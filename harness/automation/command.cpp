@@ -1,0 +1,708 @@
+#include "loopui/pch.h"
+#include "harness/automation/command.h"
+#include "harness/common.h"
+
+namespace Harness::Automation
+{
+    namespace
+    {
+        enum Option : u32
+        {
+            OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
+            OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OptionCount
+        };
+        constexpr OptionInfo c_options[OptionCount] = {
+            { S("--frame"), true }, { S("--wait"), false }, { S("--id"), true }, { S("--type"), true }, { S("--name"), true },
+            { S("--path"), true }, { S("--element"), true }, { S("--x"), true }, { S("--y"), true }, { S("--button"), true },
+            { S("--modifiers"), true }, { S("--delta-us"), true }, { S("--max-frames"), true }, { S("--timeout-ms"), true },
+            { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
+            { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
+            { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
+            { S("--offset"), true },
+        };
+        static_assert(OptionCount <= 32, "Options are bits of a u32.");
+        constexpr u32 Bit(Option option) { return 1u << option; }
+        constexpr u32 c_frame = Bit(OFrame);
+        constexpr u32 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement);
+        // A condition's operators; <, <=, > and >= compare numbers.
+        constexpr const SChar* c_operators[] = { S("=="), S("!="), S("<"), S("<="), S(">"), S(">="), S("contains") };
+        bool IsOperator(const SChar* word)
+        {
+            for (const SChar* candidate : c_operators)
+                if (Is(word, candidate)) return true;
+            return false;
+        }
+
+        struct Parser
+        {
+            SArena* Arena = nullptr;
+            Command* Out = nullptr;
+            Json::Value Error = {};
+            const SChar* Positionals[4] = {};
+            u32 PositionalCount = 0;
+            const SChar* Values[OptionCount] = {};
+
+            Json::Value Text(const SChar* text) { return Json::MakeString(Arena, text); }
+            Json::Value Object() { return Json::MakeObject(Arena, 4); }
+            void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(Arena, object, name, value); }
+
+            bool Invalid(const SChar* message, const SChar* option = nullptr)
+            {
+                Error = Object();
+                Set(&Error, S("code"), Text(S("invalid_arguments")));
+                Set(&Error, S("message"), Text(message));
+                if (option) Set(&Error, S("option"), Text(option));
+                return false;
+            }
+
+            bool Has(Option option) const { return Values[option] != nullptr; }
+            bool HasAny(u32 options) const
+            {
+                for (u32 o = 0; o < OptionCount; ++o)
+                    if ((options & Bit((Option)o)) && Values[o]) return true;
+                return false;
+            }
+            const SChar* Value(Option option) const { return Values[option]; }
+
+            bool Arguments(const SChar* const* words, u32 count, u32 allowed, u32 minPositionals, u32 maxPositionals)
+            {
+                ArgumentSlots slots = { Values, Positionals, 4 };
+                const bool read = ReadArguments(words + 1, count - 1, c_options, OptionCount, allowed, minPositionals, maxPositionals, &slots);
+                PositionalCount = slots.PositionalCount;
+                return read || Invalid(slots.Problem, slots.Option);
+            }
+
+            bool OptionInteger(Option option, i64 low, i64 high, i64 fallback, i64* result, const SChar* message)
+            {
+                *result = fallback;
+                return !Has(option) || ParseInteger(Value(option), low, high, result) || Invalid(message);
+            }
+
+            const SChar* Slice(const SChar* start, const SChar* end)
+            {
+                auto* text = (SChar*)SArena_Alloc(Arena, ((size_t)(end - start) + 1) * sizeof(SChar), alignof(SChar));
+                SStr_CopyCounted(text, (u32)(end - start) + 1, start, (u32)(end - start));
+                return text;
+            }
+
+            // Splits text on separator into an array of non-empty strings.
+            bool SplitText(const SChar* text, SChar separator, Json::Value* parts)
+            {
+                *parts = Json::MakeArray(Arena, 8);
+                for (const SChar* start = text;;)
+                {
+                    const SChar* end = start;
+                    while (*end && *end != separator) ++end;
+                    if (end == start) return false;
+                    Json::ArrayPush(Arena, parts, Text(Slice(start, end)));
+                    if (!*end) return true;
+                    start = end + 1;
+                }
+            }
+
+            // A bare word is an element id; the target options combine into a selector.
+            bool Target(const SChar* positional)
+            {
+                Json::Value* selector = &Out->Target;
+                const bool options = HasAny(c_target);
+                if (positional && options) return Invalid(S("Give the target as an id or as options, not both."));
+                if (positional)
+                {
+                    *selector = Text(positional);
+                    return true;
+                }
+                if (!options) return true;
+                if (Has(OPath))
+                {
+                    if (Has(OId) || Has(OType) || Has(OName) || Has(OElement))
+                        return Invalid(S("--path cannot be combined with other target options."));
+                    Json::Value path;
+                    if (!SplitText(Value(OPath), u'/', &path)) return Invalid(S("--path takes ids separated by '/'."));
+                    *selector = Object();
+                    Set(selector, S("path"), path);
+                    return true;
+                }
+                if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement))
+                {
+                    *selector = Text(Value(OId));
+                    return true;
+                }
+                *selector = Object();
+                if (Has(OId)) Set(selector, S("id"), Text(Value(OId)));
+                if (Has(OType)) Set(selector, S("type"), Text(Value(OType)));
+                if (Has(OName)) Set(selector, S("name"), Text(Value(OName)));
+                if (Has(OElement)) Set(selector, S("elementId"), Text(Value(OElement)));
+                return true;
+            }
+            bool OptionalTarget() { return Target(PositionalCount ? Positionals[0] : nullptr); }
+            bool RequiredTarget()
+            {
+                return OptionalTarget()
+                    && (!Json::IsNull(&Out->Target) || Invalid(S("This command needs a target: an element id or target options.")));
+            }
+
+            // Parses A+B modifier names.
+            bool Modifiers(const SChar* text, u32 length, u16* modifiers)
+            {
+                *modifiers = 0;
+                struct Name
+                {
+                    const SChar* Given;
+                    u16 Bits;
+                };
+                const Name c_names[] = { { S("primary"), Input::GetPrimaryModifier() }, { S("control"), Input::Modifier::Control },
+                    { S("ctrl"), Input::Modifier::Control }, { S("shift"), Input::Modifier::Shift }, { S("alt"), Input::Modifier::Alt },
+                    { S("super"), Input::Modifier::Super } };
+                for (u32 start = 0; start < length;)
+                {
+                    u32 end = start;
+                    while (end < length && text[end] != u'+') ++end;
+                    SChar name[16];
+                    if (end == start || end - start >= 16) return false;
+                    SStr_CopyCounted(name, 16, text + start, end - start);
+                    bool known = false;
+                    for (const auto& candidate : c_names)
+                    {
+                        if (SStr_CompareIgnoreCaseAscii(name, candidate.Given)) continue;
+                        *modifiers |= candidate.Bits;
+                        known = true;
+                    }
+                    if (!known) return false;
+                    start = end + 1;
+                    if (end + 1 == length) return false;
+                }
+                return true;
+            }
+
+            // Parses a chord such as enter, Primary+s or Shift++. One character is sent as typed,
+            // so A is Shift+a and + is Shift+=, as on a US keyboard.
+            bool Chord(const SChar* chord, Input::Key* key, u16* modifiers)
+            {
+                const u32 length = SStr_Length(chord);
+                if (!length) return false;
+                u32 keyStart = length - 1;
+                if (chord[keyStart] != u'+')
+                    while (keyStart > 0 && chord[keyStart - 1] != u'+') --keyStart;
+                if (keyStart && chord[keyStart - 1] != u'+') return false;
+                if (!Modifiers(chord, keyStart ? keyStart - 1 : 0, modifiers)) return false;
+                SChar name[32];
+                if (length - keyStart >= 32) return false;
+                SStr_Copy(name, 32, chord + keyStart);
+                Input::KeyCode code;
+                if (length - keyStart == 1)
+                    *key = Input::ParseKeyCodeStableName(name, &code) ? Input::Key::FromCode(code) : Input::Keys::Character(name[0]);
+                else
+                {
+                    SStr_ToLowerAscii(name);
+                    if (!Input::ParseKeyCodeStableName(name, &code)) return false;
+                    *key = Input::Key::FromCode(code);
+                }
+                return Input::IsValidKey(*key);
+            }
+
+            Json::Value Literal(const SChar* text)
+            {
+                bool parsed = false;
+                const auto value = Json::Parse(Arena, text, SStr_Length(text), &parsed);
+                return parsed ? value : Text(text);
+            }
+
+            // A condition, for wait and assert: a subject, then nothing (the element exists), missing,
+            // exists, or an operator and a value. The subject is an id or id.path, or with target
+            // options .path, so an id containing '.' is given as --id.
+            bool Condition()
+            {
+                const bool options = HasAny(c_target);
+                const SChar* subject = PositionalCount ? Positionals[0] : nullptr;
+                const SChar *id = nullptr, *path = nullptr;
+                u32 next = 0;
+                if (subject && (!options || subject[0] == u'.'))
+                {
+                    next = 1;
+                    const SChar* dot = subject;
+                    while (*dot && *dot != u'.') ++dot;
+                    if (*dot) path = dot + 1;
+                    if (subject[0] != u'.') id = *dot ? Slice(subject, dot) : subject;
+                    else if (!options) return Invalid(S("A .path goes with target options; with an id, write id.path."));
+                }
+                if (!Target(id)) return false;
+                Json::Value* condition = &Out->Condition;
+                *condition = Object();
+                Set(condition, S("target"), Out->Target);
+                const SChar* const* rest = Positionals + next;
+                const u32 remaining = PositionalCount - next;
+                if (!path)
+                {
+                    const bool keyword = remaining == 1 && (Is(rest[0], S("missing")) || Is(rest[0], S("exists")));
+                    if (remaining && !keyword)
+                        return Invalid(options ? S("With target options, a condition is missing, exists, or .path, an operator and a value.")
+                                               : S("A condition is missing, exists, or id.path, an operator and a value, such as field.value == Hello."));
+                    Set(condition, S("exists"), Json::MakeBool(!keyword || Is(rest[0], S("exists"))));
+                    return true;
+                }
+                Json::Value names;
+                if (!SplitText(path, u'.', &names)) return Invalid(S("A property is names separated by '.', such as field.value or field.style.opacity."));
+                if (remaining != 2) return Invalid(S("A property takes an operator and a value, such as field.value == Hello."));
+                if (!IsOperator(rest[0])) return Invalid(S("The operator is ==, !=, <, <=, >, >= or contains."));
+                const Json::Value value = Literal(rest[1]);
+                if ((rest[0][0] == u'<' || rest[0][0] == u'>') && !Json::IsNumber(&value)) return Invalid(S("<, <=, > and >= compare with a number."));
+                Set(condition, S("property"), names);
+                Set(condition, S("operator"), Text(rest[0]));
+                Set(condition, S("value"), value);
+                Set(condition, S("text"), Text(rest[1]));
+                return true;
+            }
+
+            // --fields a,b.c as paths of names, which always start with id and elementId.
+            bool Fields()
+            {
+                if (!Has(OFields)) return true;
+                const SChar* message = S("--fields takes names separated by ',', such as type,data.value.");
+                Json::Value names, path;
+                if (!SplitText(Value(OFields), u',', &names)) return Invalid(message);
+                Json::Value* fields = &Out->Fields;
+                *fields = Json::MakeArray(Arena, names.ArrayValue.Count + 2);
+                SplitText(S("id"), u'.', &path);
+                Json::ArrayPush(Arena, fields, path);
+                SplitText(S("elementId"), u'.', &path);
+                Json::ArrayPush(Arena, fields, path);
+                for (u32 i = 0; i < names.ArrayValue.Count; ++i)
+                {
+                    if (!SplitText(Json::AsString(&names.ArrayValue.Items[i]), u'.', &path)) return Invalid(message);
+                    Json::ArrayPush(Arena, fields, path);
+                }
+                return true;
+            }
+
+            bool Tolerance()
+            {
+                i64 tolerance = 0;
+                if (!OptionInteger(OTolerance, 0, 255, 0, &tolerance, S("--tolerance takes a channel difference from 0 to 255."))) return false;
+                Out->Tolerance = (u32)tolerance;
+                return true;
+            }
+
+            // X,Y, each from 0 to high.
+            bool Pair(const SChar* text, i64 high, Point32* point)
+            {
+                Json::Value parts;
+                i64 x = 0, y = 0;
+                if (!SplitText(text, u',', &parts) || parts.ArrayValue.Count != 2
+                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[0]), 0, high, &x)
+                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[1]), 0, high, &y))
+                    return false;
+                *point = { (i32)x, (i32)y };
+                return true;
+            }
+
+            // ── Verbs ────────────────────────────────────────────────────
+
+            bool Resize()
+            {
+                i64 width = 0, height = 0;
+                if (!ParseInteger(Positionals[0], 1, 16384, &width) || !ParseInteger(Positionals[1], 1, 16384, &height))
+                    return Invalid(S("resize takes a width and height in logical pixels from 1 to 16384."));
+                Out->Size = { (u32)width, (u32)height };
+                return true;
+            }
+
+            bool Query()
+            {
+                if (!OptionalTarget()) return false;
+                // Without a target --depth counts from the root; with one, from each match, which alone is the default.
+                i64 depth = 0;
+                const i64 fallback = Json::IsNull(&Out->Target) ? UINT32_MAX : 0;
+                if (!OptionInteger(ODepth, 0, 1000, fallback, &depth, S("--depth takes a level count from 0 to 1000."))) return false;
+                Out->Depth = (u32)depth;
+                return Fields();
+            }
+
+            bool Screenshot()
+            {
+                if (!OptionalTarget() || !Tolerance()) return false;
+                Out->Out = Value(OOut);
+                Out->Reference = Value(OReference);
+                if (!Has(OReference) && HasAny(Bit(OOrigin) | Bit(OTolerance))) return Invalid(S("--origin and --tolerance go with --reference."));
+                Out->HasOrigin = Has(OOrigin);
+                return !Has(OOrigin) || Pair(Value(OOrigin), 1 << 20, &Out->Origin) || Invalid(S("--origin takes X,Y in the reference's pixels."));
+            }
+
+            bool Ink()
+            {
+                if (!OptionalTarget() || !Tolerance()) return false;
+                Out->HasPoint = Has(OAt);
+                if (!Has(OAt)) return true;
+                if (!Json::IsNull(&Out->Target) || Has(OTolerance)) return Invalid(S("--at reads one pixel, so it takes no target or --tolerance."));
+                return Pair(Value(OAt), 32767, &Out->Point) || Invalid(S("--at takes X,Y in logical pixels from 0 to 32767."));
+            }
+
+            bool PointerButton()
+            {
+                const SChar* button = Has(OButton) ? Value(OButton) : S("left");
+                if (Is(button, S("left"))) Out->Button = Input::PointerButton::Left;
+                else if (Is(button, S("right"))) Out->Button = Input::PointerButton::Right;
+                else if (Is(button, S("middle"))) Out->Button = Input::PointerButton::Middle;
+                else return Invalid(S("--button takes left, right or middle."));
+                return true;
+            }
+
+            bool PointerModifiers()
+            {
+                return !Has(OModifiers) || Modifiers(Value(OModifiers), SStr_Length(Value(OModifiers)), &Out->Modifiers)
+                    || Invalid(S("--modifiers takes names such as Primary+Shift."));
+            }
+
+            // --offset X,Y: where in the target to aim, from its top-left.
+            bool AimOffset()
+            {
+                Out->HasAimOffset = Has(OOffset);
+                return !Has(OOffset) || Pair(Value(OOffset), 32767, &Out->AimOffset)
+                    || Invalid(S("--offset takes X,Y in logical pixels from the target's top-left."));
+            }
+
+            bool Click()
+            {
+                i64 count = 1;
+                if (!RequiredTarget() || !AimOffset() || !PointerButton() || !PointerModifiers()
+                    || !OptionInteger(OCount, 1, 3, 1, &count, S("--count takes 1, 2 for a double-click, or 3 for a triple-click.")))
+                    return false;
+                Out->Count = (u32)count;
+                return true;
+            }
+
+            bool Hover() { return RequiredTarget() && AimOffset(); }
+
+            // The element to drag, and where to: --to an element's id, or --by DX,DY in logical pixels.
+            bool Drag()
+            {
+                if (!RequiredTarget() || !AimOffset() || !PointerModifiers()) return false;
+                if (Has(OTo) == Has(OBy)) return Invalid(S("drag takes --to ID, to drop on an element, or --by DX,DY, to move that far."));
+                if (Has(OTo))
+                {
+                    Out->Destination = Text(Value(OTo));
+                    return true;
+                }
+                Json::Value parts;
+                i64 x = 0, y = 0;
+                if (!SplitText(Value(OBy), u',', &parts) || parts.ArrayValue.Count != 2
+                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[0]), -32767, 32767, &x)
+                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[1]), -32767, 32767, &y))
+                    return Invalid(S("--by takes DX,DY in logical pixels, such as 0,-40."));
+                if (!x && !y) return Invalid(S("--by 0,0 drags nowhere."));
+                Out->Offset = { (i32)x, (i32)y };
+                return true;
+            }
+
+            bool Type()
+            {
+                Out->Text = Positionals[PositionalCount - 1];
+                return Target(PositionalCount == 2 ? Positionals[0] : nullptr);
+            }
+
+            bool Key()
+            {
+                if (Chord(Positionals[0], &Out->Key, &Out->Modifiers)) return true;
+                return Invalid(S("The key is a name such as enter, tab, escape, arrow-down or page-up, or one character, with "
+                                 "optional modifiers such as Primary+Shift+p."));
+            }
+
+            bool Scroll()
+            {
+                i64 x = 0, y = 0;
+                if (!RequiredTarget() || !OptionInteger(OX, -10000, 10000, 0, &x, S("--x takes pixels from -10000 to 10000."))
+                    || !OptionInteger(OY, -10000, 10000, 0, &y, S("--y takes pixels from -10000 to 10000.")))
+                    return false;
+                if (!Has(OX) && !Has(OY)) return Invalid(S("scroll needs --x or --y."));
+                Out->ScrollX = (f32)x;
+                Out->ScrollY = (f32)y;
+                return true;
+            }
+
+            bool Pointer()
+            {
+                const SChar* action = Positionals[0];
+                if (Is(action, S("move"))) Out->Action = PointerAction::Move;
+                else if (Is(action, S("down"))) Out->Action = PointerAction::Down;
+                else if (Is(action, S("up"))) Out->Action = PointerAction::Up;
+                else return Invalid(S("pointer takes move, down or up."));
+                i64 x = 0, y = 0;
+                if (!ParseInteger(Positionals[1], 0, 32767, &x) || !ParseInteger(Positionals[2], 0, 32767, &y))
+                    return Invalid(S("pointer takes X and Y in logical pixels from 0 to 32767."));
+                Out->Point = { (i32)x, (i32)y };
+                Out->HasPoint = true;
+                if (Out->Action == PointerAction::Move && (Has(OButton) || Has(OModifiers)))
+                    return Invalid(S("pointer move takes no --button or --modifiers."));
+                return PointerButton() && PointerModifiers();
+            }
+
+            bool Wait()
+            {
+                i64 frames = 0, delta = 0, maxFrames = 0, timeoutMs = 0;
+                if (!OptionInteger(OFrames, 1, 600, 0, &frames, S("--frames takes a count from 1 to 600."))
+                    || !OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000."))
+                    || !OptionInteger(OMaxFrames, 0, 600, 600, &maxFrames, S("--max-frames takes a count from 0 to 600."))
+                    || !OptionInteger(OTimeoutMs, 1, 60000, 5000, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 60000.")))
+                    return false;
+                Out->Frames = (u32)frames;
+                Out->DeltaUs = (u32)delta;
+                Out->MaxFrames = (u32)maxFrames;
+                Out->TimeoutMs = (u32)timeoutMs;
+                const bool condition = PositionalCount || HasAny(c_target);
+                if (Has(OFrames))
+                    return (!condition && !HasAny(Bit(OMaxFrames) | Bit(OTimeoutMs)))
+                        || Invalid(S("--frames steps a fixed number of frames, so it takes no condition, --max-frames or --timeout-ms."));
+                if (Has(ODeltaUs)) return Invalid(S("--delta-us goes with --frames."));
+                return !condition || Condition();
+            }
+
+            bool Assert()
+            {
+                return Condition() && (!Json::IsNull(&Out->Target) || Invalid(S("assert needs a target: an element id or target options.")));
+            }
+
+            // A report, of everything or of a target's subtree; an assertion on one of its counts,
+            // [id] counter operator number; or --reset.
+            bool Perf()
+            {
+                i64 top = 0;
+                if (!OptionInteger(OTop, 0, 100, 5, &top, S("--top takes a count from 0 to 100."))) return false;
+                Out->Top = (u32)top;
+                if (Has(OBy))
+                {
+                    Json::Value names;
+                    Out->By = SplitText(Value(OBy), u'.', &names) ? FindPerfElementCounter(names) : PerfElementCounterCount;
+                    if (Out->By == PerfElementCounterCount)
+                        return Invalid(S("--by takes elements.built, elements.created, layout.computed, text.requests or text.shaped."));
+                }
+                Out->Reset = Has(OReset);
+                if (Out->Reset)
+                    return (!PositionalCount && !HasAny(c_target | Bit(OTop) | Bit(OBy))) || Invalid(S("perf --reset takes nothing else."));
+                if (PositionalCount <= 1) return OptionalTarget();
+
+                const u32 first = PositionalCount == 4 ? 1 : 0;
+                if (PositionalCount == 2 || (first && HasAny(c_target)))
+                    return Invalid(S("A perf assertion is [id] counter operator number, such as perf layout.computed < 500."));
+                if (HasAny(Bit(OTop) | Bit(OBy))) return Invalid(S("--top and --by shape a report, not an assertion."));
+                if (!Target(first ? Positionals[0] : nullptr)) return false;
+                const SChar* path = Positionals[first];
+                const SChar* op = Positionals[first + 1];
+                const SChar* operand = Positionals[first + 2];
+                Json::Value names;
+                if (!SplitText(path, u'.', &names)) return Invalid(S("A counter is names separated by '.', such as layout.computed."));
+                if (Is(Json::AsString(&names.ArrayValue.Items[0]), S("timings")))
+                    return Invalid(S("Timings vary between machines and runs, so perf asserts counts only."));
+                if (!IsOperator(op) || Is(op, S("contains"))) return Invalid(S("perf compares counts with ==, !=, <, <=, > or >=."));
+                const Json::Value value = Literal(operand);
+                if (!Json::IsNumber(&value)) return Invalid(S("perf compares counts with a number."));
+                Json::Value* condition = &Out->Condition;
+                *condition = Object();
+                Set(condition, S("target"), Out->Target);
+                Set(condition, S("property"), names);
+                Set(condition, S("operator"), Text(op));
+                Set(condition, S("value"), value);
+                Set(condition, S("text"), Text(operand));
+                return true;
+            }
+
+            bool Frame()
+            {
+                i64 frame = 0;
+                if (!OptionInteger(OFrame, 0, UINT32_MAX, 0, &frame, S("--frame takes a frame number."))) return false;
+                Out->HasFrame = Has(OFrame);
+                Out->Frame = (u32)frame;
+                Out->Wait = Has(OWait);
+                return true;
+            }
+        };
+
+        struct VerbInfo
+        {
+            const SChar* Name;
+            Automation::Verb Verb;
+            bool (Parser::*Parse)();
+            u32 Options;
+            u32 MinPositionals;
+            u32 MaxPositionals;
+        };
+        constexpr VerbInfo c_verbs[] = {
+            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 2, 2 },
+            { S("query"), Verb::Query, &Parser::Query, c_frame | c_target | Bit(OFields) | Bit(ODepth), 0, 1 },
+            { S("screenshot"), Verb::Screenshot, &Parser::Screenshot,
+                c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
+            { S("ink"), Verb::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
+            { S("click"), Verb::Click, &Parser::Click,
+                c_frame | c_target | Bit(OWait) | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("hover"), Verb::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
+            { S("drag"), Verb::Drag, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
+            { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait), 1, 1 },
+            { S("scroll"), Verb::Scroll, &Parser::Scroll, c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY), 0, 1 },
+            { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 3, 3 },
+            { S("wait"), Verb::Wait, &Parser::Wait,
+                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
+            { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
+            { S("perf"), Verb::Perf, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
+        };
+
+        const VerbInfo* FindVerb(const SChar* name)
+        {
+            for (const auto& verb : c_verbs)
+                if (Is(name, verb.Name)) return &verb;
+            return nullptr;
+        }
+    }
+
+    bool Parse(SArena* arena, const SChar* const* words, u32 count, Command* command, Json::Value* error)
+    {
+        *command = {};
+        Parser parser;
+        parser.Arena = arena;
+        parser.Out = command;
+        const VerbInfo* verb = count ? FindVerb(words[0]) : nullptr;
+        bool parsed = false;
+        if (!verb) parser.Invalid(count ? S("Unknown command.") : S("No command given."));
+        else
+        {
+            command->Verb = verb->Verb;
+            parsed = parser.Arguments(words, count, verb->Options, verb->MinPositionals, verb->MaxPositionals)
+                && (parser.*verb->Parse)() && parser.Frame();
+        }
+        *error = parsed ? Json::MakeNull() : parser.Error;
+        return parsed;
+    }
+
+    bool ParseInteger(const SChar* text, i64 low, i64 high, i64* result)
+    {
+        u32 i = text[0] == u'-' ? 1 : 0;
+        if (!text[i]) return false;
+        i64 value = 0;
+        for (; text[i]; ++i)
+        {
+            if (text[i] < u'0' || text[i] > u'9' || value > 100000000000) return false;
+            value = value * 10 + (text[i] - u'0');
+        }
+        if (text[0] == u'-') value = -value;
+        if (value < low || value > high) return false;
+        *result = value;
+        return true;
+    }
+
+    bool ParseSize(const SChar* text, Size32* size)
+    {
+        SChar width[16];
+        u32 split = 0;
+        while (text[split] && text[split] != u'x') ++split;
+        if (!text[split] || split == 0 || split >= 16) return false;
+        SStr_CopyCounted(width, 16, text, split);
+        i64 w = 0, h = 0;
+        if (!ParseInteger(width, 1, 16384, &w) || !ParseInteger(text + split + 1, 1, 16384, &h)) return false;
+        *size = { (u32)w, (u32)h };
+        return true;
+    }
+
+    u32 FindPerfElementCounter(const Json::Value& names)
+    {
+        if (!Json::IsArray(&names) || names.ArrayValue.Count != 2) return PerfElementCounterCount;
+        const SChar* group = Json::AsString(&names.ArrayValue.Items[0]);
+        const SChar* name = Json::AsString(&names.ArrayValue.Items[1]);
+        u32 k = 0;
+        while (k < PerfElementCounterCount && !(Is(PerfElementCounters[k].Group, group) && Is(PerfElementCounters[k].Name, name))) ++k;
+        return k;
+    }
+
+    bool IsCommand(const SChar* name) { return FindVerb(name) != nullptr; }
+
+    bool TakesValue(const SChar* option)
+    {
+        for (const auto& info : c_options)
+            if (Is(option, info.Name)) return info.TakesValue;
+        return false;
+    }
+
+    bool IsFatal(const SChar* code)
+    {
+        return Is(code, S("invalid_arguments")) || Is(code, S("unknown_property")) || Is(code, S("app_closed"));
+    }
+
+    bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u32 allowed,
+        u32 minPositionals, u32 maxPositionals, ArgumentSlots* slots)
+    {
+        auto problem = [&](const SChar* message, const SChar* option = nullptr)
+        {
+            slots->Problem = message;
+            slots->Option = option;
+            return false;
+        };
+        bool literal = false;
+        for (u32 i = 0; i < count; ++i)
+        {
+            const SChar* word = words[i];
+            if (!literal && Is(word, S("--")))
+            {
+                literal = true;
+                continue;
+            }
+            if (literal || word[0] != u'-' || word[1] != u'-')
+            {
+                if (slots->PositionalCount == slots->Capacity) return problem(S("Too many arguments."));
+                slots->Positionals[slots->PositionalCount++] = word;
+                continue;
+            }
+            u32 option = optionCount;
+            for (u32 o = 0; o < optionCount; ++o)
+                if (Is(word, options[o].Name)) option = o;
+            if (option == optionCount || !(allowed & (1u << option))) return problem(S("This command does not take that option."), word);
+            if (slots->Values[option]) return problem(S("An option was given twice."));
+            if (!options[option].TakesValue) slots->Values[option] = S("");
+            else if (++i < count && words[i][0]) slots->Values[option] = words[i];
+            else return problem(S("The option needs a value."), word);
+        }
+        if (slots->PositionalCount < minPositionals || slots->PositionalCount > maxPositionals) return problem(S("Wrong number of arguments."));
+        return true;
+    }
+
+    bool Split(SArena* arena, const SChar* line, u32 length, const SChar*** words, u32* count)
+    {
+        auto* text = (SChar*)SArena_Alloc(arena, ((size_t)length * 2 + 2) * sizeof(SChar), alignof(SChar));
+        auto** values = (const SChar**)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar*), alignof(SChar*));
+        u32 found = 0, used = 0;
+        for (u32 i = 0; i < length;)
+        {
+            if (line[i] == u' ' || line[i] == u'\t')
+            {
+                ++i;
+                continue;
+            }
+            values[found++] = text + used;
+            while (i < length && line[i] != u' ' && line[i] != u'\t')
+            {
+                const SChar c = line[i++];
+                if (c == u'\'')
+                {
+                    while (i < length && line[i] != u'\'') text[used++] = line[i++];
+                    if (i++ == length) return false;
+                }
+                else if (c == u'"')
+                {
+                    for (; i < length && line[i] != u'"'; ++i)
+                    {
+                        SChar d = line[i];
+                        const SChar e = i + 1 < length ? line[i + 1] : 0;
+                        if (d == u'\\' && (e == u'"' || e == u'\\' || e == u'n' || e == u't'))
+                        {
+                            d = e == u'n' ? u'\n' : e == u't' ? u'\t' : e;
+                            ++i;
+                        }
+                        text[used++] = d;
+                    }
+                    if (i++ == length) return false;
+                }
+                else text[used++] = c;
+            }
+            text[used++] = 0;
+        }
+        *words = values;
+        *count = found;
+        return true;
+    }
+}

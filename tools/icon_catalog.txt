@@ -1,0 +1,224 @@
+# PortableName fluent=<Segoe Fluent name> [sf=<SF Symbols name>|none]
+# fluent= is required. Missing sf= values block -EmitMacOS; sf=none is intentional.
+# Order defines IconId values, so append rather than reorder.
+# SF Symbols mappings still need validation on macOS.
+
+# ── Chrome / window controls ─────────────────────────────────────────────
+WindowMinimize      fluent=ChromeMinimize       sf=none
+WindowMaximize      fluent=ChromeMaximize       sf=none
+WindowRestore       fluent=ChromeRestore        sf=none
+WindowClose         fluent=ChromeClose          sf=none
+
+# ── Core actions ─────────────────────────────────────────────────────────
+Settings            fluent=Settings             sf=gearshape
+Add                 fluent=Add                  sf=plus
+Remove              fluent=Remove               sf=minus
+Close               fluent=Cancel               sf=xmark
+Checkmark           fluent=CheckMark            sf=checkmark
+Accept              fluent=Accept               sf=checkmark.circle
+Clear               fluent=Clear                sf=xmark.circle
+More                fluent=More                 sf=ellipsis
+Delete              fluent=Delete               sf=trash
+Edit                fluent=Edit                 sf=pencil
+Save                fluent=Save                 sf=square.and.arrow.down
+SaveAs              fluent=SaveAs               sf=arrow.down.doc
+Copy                fluent=Copy                 sf=doc.on.doc
+Cut                 fluent=Cut                  sf=scissors
+Paste               fluent=Paste                sf=doc.on.clipboard
+Undo                fluent=Undo                 sf=arrow.uturn.backward
+Redo                fluent=Redo                 sf=arrow.uturn.forward
+Share               fluent=Share                sf=square.and.arrow.up
+Print               fluent=Print                sf=printer
+Refresh             fluent=Refresh              sf=arrow.clockwise
+Sync                fluent=Sync                 sf=arrow.triangle.2.circlepath
+Search              fluent=Search               sf=magnifyingglass
+Filter              fluent=Filter               sf=line.3.horizontal.decrease
+Sort                fluent=Sort                 sf=arrow.up.arrow.down
+Download            fluent=Download             sf=arrow.down.circle
+Upload              fluent=Upload               sf=arrow.up.circle
+Send                fluent=Send                 sf=paperplane
+Attach              fluent=Attach               sf=paperclip
+Link                fluent=Link                 sf=link
+Rename              fluent=Rename               sf=character.cursor.ibeam
+Move                fluent=Move                 sf=arrow.up.and.down.and.arrow.left.and.right
+Repair              fluent=Repair               sf=wrench.and.screwdriver
+
+# ── Navigation ───────────────────────────────────────────────────────────
+Back                fluent=Back                 sf=chevron.backward
+Forward             fluent=Forward              sf=chevron.forward
+Home                fluent=Home                 sf=house
+Up                  fluent=Up                   sf=arrow.up
+ChevronUp           fluent=ChevronUp            sf=chevron.up
+ChevronDown         fluent=ChevronDown          sf=chevron.down
+ChevronLeft         fluent=ChevronLeft          sf=chevron.left
+ChevronRight        fluent=ChevronRight         sf=chevron.right
+ChevronUpSmall      fluent=ChevronUpSmall       sf=chevron.up
+ChevronDownSmall    fluent=ChevronDownSmall     sf=chevron.down
+ChevronLeftSmall    fluent=ChevronLeftSmall     sf=chevron.left
+ChevronRightSmall   fluent=ChevronRightSmall    sf=chevron.right
+ArrowUp             fluent=ArrowUp8             sf=arrow.up
+ArrowDown           fluent=ArrowDown8           sf=arrow.down
+ArrowLeft           fluent=ArrowLeft8           sf=arrow.left
+ArrowRight          fluent=ArrowRight8          sf=arrow.right
+
+# ── Keyboard glyphs (hotkey badges) ──────────────────────────────────────
+ReturnKey           fluent=ReturnKey            sf=return
+TabKey              fluent=HorizontalTabKey     sf=arrow.right.to.line
+BackspaceKey        fluent=BackSpaceQWERTY      sf=delete.left
+
+# ── Files and folders ────────────────────────────────────────────────────
+Folder              fluent=Folder               sf=folder
+FolderOpen          fluent=FolderOpen           sf=folder.fill
+NewFolder           fluent=NewFolder            sf=folder.badge.plus
+Document            fluent=Document             sf=doc
+Page                fluent=Page                 sf=doc.text
+OpenFile            fluent=OpenFile             sf=arrow.up.forward.square
+OpenLocal           fluent=OpenLocal            sf=internaldrive
+Import              fluent=Import               sf=square.and.arrow.down.on.square
+Export              fluent=Export               sf=square.and.arrow.up.on.square
+
+# ── Status and feedback ──────────────────────────────────────────────────
+Info                fluent=Info                 sf=info.circle
+Warning             fluent=Warning              sf=exclamationmark.triangle
+Error               fluent=Error                sf=xmark.octagon
+Help                fluent=Help                 sf=questionmark.circle
+Completed           fluent=Completed            sf=checkmark.circle.fill
+Important           fluent=Important            sf=exclamationmark.circle
+Blocked             fluent=Blocked              sf=nosign
+
+# ── Communication ────────────────────────────────────────────────────────
+Mail                fluent=Mail                 sf=envelope
+Message             fluent=Message              sf=message
+Chat                fluent=ChatBubbles          sf=bubble.left.and.bubble.right
+Comment             fluent=Comment              sf=bubble.left
+Reply               fluent=Reply                sf=arrowshape.turn.up.left
+ReplyAll            fluent=MailReplyAll         sf=arrowshape.turn.up.left.2
+Read                fluent=Read                 sf=envelope.open
+Phone               fluent=Phone                sf=phone
+Contact             fluent=Contact              sf=person.crop.circle
+People              fluent=People               sf=person.2
+Calendar            fluent=Calendar             sf=calendar
+Clock               fluent=Clock                sf=clock
+
+# ── Media ────────────────────────────────────────────────────────────────
+Play                fluent=Play                 sf=play.fill
+Pause               fluent=Pause                sf=pause.fill
+Stop                fluent=Stop                 sf=stop.fill
+Next                fluent=Next                 sf=forward.end.fill
+Previous            fluent=Previous             sf=backward.end.fill
+Volume              fluent=Volume               sf=speaker.wave.2
+Mute                fluent=Mute                 sf=speaker.slash
+Speaker             fluent=Speakers             sf=hifispeaker
+Headphone           fluent=Headphone            sf=headphones
+Camera              fluent=Camera               sf=camera
+Video               fluent=Video                sf=video
+Microphone          fluent=Microphone           sf=mic
+Photo               fluent=Photo                sf=photo
+Picture             fluent=Picture              sf=photo.on.rectangle
+Music               fluent=MusicNote            sf=music.note
+Audio               fluent=Audio                sf=waveform
+Streaming           fluent=Streaming            sf=dot.radiowaves.left.and.right
+
+# ── View and layout ──────────────────────────────────────────────────────
+Zoom                fluent=Zoom                 sf=magnifyingglass
+ZoomIn              fluent=ZoomIn               sf=plus.magnifyingglass
+ZoomOut             fluent=ZoomOut              sf=minus.magnifyingglass
+FullScreen          fluent=FullScreen           sf=arrow.up.left.and.arrow.down.right
+BackToWindow        fluent=BackToWindow         sf=arrow.down.right.and.arrow.up.left
+List                fluent=List                 sf=list.bullet
+Grid                fluent=GridView             sf=square.grid.2x2
+View                fluent=View                 sf=eye
+Hide                fluent=Hide                 sf=eye.slash
+Highlight           fluent=Highlight            sf=highlighter
+
+# ── Text formatting ──────────────────────────────────────────────────────
+Bold                fluent=Bold                 sf=bold
+Italic              fluent=Italic               sf=italic
+Underline           fluent=Underline            sf=underline
+Font                fluent=Font                 sf=textformat
+FontColor           fluent=FontColor            sf=paintbrush
+AlignLeft           fluent=AlignLeft            sf=text.alignleft
+AlignCenter         fluent=AlignCenter          sf=text.aligncenter
+AlignRight          fluent=AlignRight           sf=text.alignright
+
+# ── Security ─────────────────────────────────────────────────────────────
+Lock                fluent=Lock                 sf=lock
+Unlock              fluent=Unlock               sf=lock.open
+Permissions         fluent=Permissions          sf=key
+Shield              fluent=Shield               sf=shield
+
+# ── Devices and connectivity ─────────────────────────────────────────────
+Wifi                fluent=Wifi                 sf=wifi
+Bluetooth           fluent=Bluetooth            sf=dot.radiowaves.left.and.right
+Devices             fluent=Devices              sf=laptopcomputer.and.iphone
+Keyboard            fluent=KeyboardFull         sf=keyboard
+Mouse               fluent=Mouse                sf=computermouse
+Cloud               fluent=Cloud                sf=cloud
+Connect             fluent=Connect              sf=antenna.radiowaves.left.and.right
+Remote              fluent=Remote               sf=network
+World               fluent=World                sf=globe
+Globe               fluent=Globe                sf=globe
+MapPin              fluent=MapPin               sf=mappin
+
+# ── Content and organisation ─────────────────────────────────────────────
+Favorite            fluent=FavoriteStar         sf=star
+FavoriteFilled      fluent=FavoriteStarFill     sf=star.fill
+Unfavorite          fluent=Unfavorite           sf=star.slash
+Like                fluent=Like                 sf=hand.thumbsup
+Dislike             fluent=Dislike              sf=hand.thumbsdown
+Flag                fluent=Flag                 sf=flag
+Tag                 fluent=Tag                  sf=tag
+Label               fluent=Label                sf=tag.fill
+Bookmarks           fluent=Bookmarks            sf=bookmark
+History             fluent=History              sf=clock.arrow.circlepath
+Library             fluent=Library              sf=books.vertical
+Pin                 fluent=Pin                  sf=pin
+Unpin               fluent=Unpin                sf=pin.slash
+Package             fluent=Package              sf=shippingbox
+Certificate         fluent=Certificate          sf=rosette
+
+# ── Data and development ─────────────────────────────────────────────────
+Code                fluent=Code                 sf=chevron.left.forwardslash.chevron.right
+Bug                 fluent=Bug                  sf=ladybug
+Diagnostic          fluent=Diagnostic           sf=stethoscope
+Chart               fluent=AreaChart            sf=chart.xyaxis.line
+PieSingle           fluent=PieSingle            sf=chart.pie
+Emoji               fluent=Emoji                sf=face.smiling
+Calculator          fluent=Calculator           sf=plus.forwardslash.minus
+Ruler               fluent=Ruler                sf=ruler
+Crop                fluent=Crop                 sf=crop
+Trim                fluent=Trim                 sf=scissors
+Pointer             fluent=PointerHand          sf=hand.point.up.left
+TouchPointer        fluent=TouchPointer         sf=hand.tap
+Pen                 fluent=Pen                  sf=pencil.tip
+Marker              fluent=Marker               sf=highlighter
+Handwriting         fluent=Handwriting          sf=hand.draw
+
+# ── Commerce ─────────────────────────────────────────────────────────────
+Shop                fluent=Shop                 sf=bag
+Cart                fluent=ShoppingCart         sf=cart
+Payment             fluent=PaymentCard          sf=creditcard
+
+# ── Power ────────────────────────────────────────────────────────────────
+Power               fluent=PowerButton          sf=power
+Restart             fluent=Restart3             sf=arrow.triangle.2.circlepath
+Brightness          fluent=Brightness           sf=sun.max
+Contrast            fluent=Contrast             sf=circle.lefthalf.filled
+Lightbulb           fluent=Lightbulb            sf=lightbulb
+
+# ── Apps and shell chrome ────────────────────────────────────────────────
+App                 fluent=AppIconDefault       sf=app
+AppAdd              fluent=AppIconDefaultAdd    sf=plus.app
+Menu                fluent=GlobalNavButton      sf=line.3.horizontal
+NewWindow           fluent=NewWindow            sf=macwindow.badge.plus
+OpenInNewWindow     fluent=OpenInNewWindow      sf=arrow.up.forward.square
+Go                  fluent=Go                   sf=arrow.right.circle
+GroupList           fluent=GroupList            sf=list.bullet.indent
+Admin               fluent=Admin                sf=person.badge.key
+ReportDocument      fluent=ReportDocument       sf=chart.bar.doc.horizontal
+Hardware            fluent=OEM                  sf=cpu
+Speed               fluent=SpeedHigh            sf=speedometer
+Network             fluent=WifiEthernet         sf=network
+DockBottom          fluent=DockBottom           sf=rectangle.bottomhalf.inset.filled
+# ── Source control ───────────────────────────────────────────────────────
+Revert              fluent=RevToggleKey         sf=arrow.uturn.backward

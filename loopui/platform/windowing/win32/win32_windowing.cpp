@@ -1,0 +1,839 @@
+#include "loopui/pch_platform.h"
+
+// Win32 windowing backend system headers.
+// win32_utils.h pulls in windows.h (with NOMINMAX / WIN32_LEAN_AND_MEAN) and must
+// come first — the subsystem headers below all depend on it.
+#include <windowsx.h> // GET_X_LPARAM / GET_Y_LPARAM message crackers
+#include <imm.h>      // ImmDisableIME
+#include <dwmapi.h>   // DwmExtendFrameIntoClientArea / DwmSetWindowAttribute
+#include <dcomp.h>    // DCompositionWaitForCompositorClock (vsync pacing)
+
+// windowsx.h defines IsMaximized/IsMinimized as macros aliasing IsZoomed/IsIconic,
+// which collides with Windowing::IsMaximized.
+#undef IsMaximized
+#undef IsMinimized
+#undef IsRestored
+
+#include "loopui/platform/input/input.h"
+#include "loopui/platform/input/win32/win32_input_internal.h"
+#include "loopui/platform/renderer/renderer.h"
+#include "loopui/runtime/event_queue.h"
+#include "loopui/runtime/runtime.h"
+#include "loopui/platform/windowing/windowing.h"
+
+namespace
+{
+    constexpr u32 c_maxAppBarDragAreas = 16;
+    constexpr u32 c_maxPressedNativeKeys = 64;
+    constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
+
+    struct RegionRegistry
+    {
+        Rect32 Regions[c_maxAppBarDragAreas] = {};
+        u32 Count = 0;
+    };
+
+    struct PressedNativeKey
+    {
+        Input::Internal::NativeKey Native = {};
+        Input::Key Logical = {};
+        u16 ConsumedModifiers = 0;
+        bool Occupied = false;
+    };
+
+    struct State
+    {
+        Windowing::Handle MainWindow = {};
+        Size32 ClientSize = {};
+        u32 DPI = 96;
+        u32 CurrentCursor = 0;
+        RegionRegistry AppBarDragAreas = {};
+        bool IsDarkTheme = true;
+        // Lead unit of a surrogate pair held back between the two WM_CHARs that deliver it.
+        // Window-thread-owned; WM_CHAR is the only reader and writer.
+        SChar PendingHighSurrogate = 0;
+        PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
+        bool HasInputFocus = true;
+        // Written by the window thread on a settings change, read by the render thread.
+        u32 SystemThemeDark = 1;
+        u32 ReducedMotion = 0;
+        Windowing::LaunchConfig Launch = {};
+        void (*RenderThreadMain)(void* user) = nullptr;
+        void* RenderThreadUser = nullptr;
+        u32 FramePending = 0;
+    };
+
+    State* g_state = nullptr;
+    HWND CreateMainWindow();
+    LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+
+    HCURSOR g_Cursors[(u8)Windowing::Cursor::Count] = {};
+
+    Runtime::EventQueue::Queue* Events() { return g_state->Launch.Events; }
+
+    // Coalesced so a burst of window messages holds one queue slot.
+    void RequestWindowFrame(void*)
+    {
+        SAtomicStore(&g_state->FramePending, 0);
+        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
+    }
+
+    void RequestFrame()
+    {
+        if (SAtomicCompareExchange(&g_state->FramePending, 0, 1)) Runtime::EventQueue::Call(Events(), RequestWindowFrame, nullptr);
+    }
+
+    void RequestShutdown(void*) { Runtime::RequestShutdown(); }
+
+    // Glyphs rasterized with the old settings are dropped before the next frame draws.
+    void TextRenderingChanged(void*)
+    {
+        Renderer::InvalidateTextRenderingParameters();
+        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
+    }
+
+    bool ReadSystemThemeDark()
+    {
+        DWORD value = 0;
+        DWORD size = sizeof(value);
+        LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, ToWide(S("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")),
+            ToWide(S("AppsUseLightTheme")), RRF_RT_REG_DWORD, nullptr, &value, &size);
+        if (status != ERROR_SUCCESS) return true;
+        return value == 0;
+    }
+
+    bool ReadReducedMotion()
+    {
+        BOOL animate = TRUE;
+        if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0)) return false;
+        return !animate;
+    }
+
+    void RegistryClear(RegionRegistry* registry) { SAtomicStore(&registry->Count, 0); }
+
+    void RegistryAdd(RegionRegistry* registry, Rect32 region)
+    {
+        u32 count = SAtomicLoad(&registry->Count);
+        if (count >= c_maxAppBarDragAreas) return;
+
+        registry->Regions[count] = region;
+        SAtomicStore(&registry->Count, count + 1);
+    }
+
+    bool RegistryContains(RegionRegistry* registry, Point32 point)
+    {
+        u32 count = SAtomicLoad(&registry->Count);
+        for (u32 i = 0; i < count; i++)
+        {
+            const Rect32& region = registry->Regions[i];
+            if (point.X >= region.Left && point.X < region.Right && point.Y >= region.Top && point.Y < region.Bottom)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool IsTextRenderingSettingChange(WPARAM action)
+    {
+        switch (action)
+        {
+        case SPI_SETFONTSMOOTHING:
+        case SPI_SETFONTSMOOTHINGTYPE:
+        case SPI_SETFONTSMOOTHINGCONTRAST:
+        case SPI_SETFONTSMOOTHINGORIENTATION:
+            return true;
+        }
+        return false;
+    }
+
+    bool SameNativeKey(Input::Internal::NativeKey a, Input::Internal::NativeKey b)
+    {
+        return a.VirtualKey == b.VirtualKey && a.ScanCode == b.ScanCode && a.IsExtended == b.IsExtended;
+    }
+
+    Input::Internal::NativeKey MakeNativeKey(WPARAM wParam, LPARAM lParam)
+    {
+        Input::Internal::NativeKey nativeKey = {};
+        nativeKey.VirtualKey = (u16)wParam;
+        nativeKey.ScanCode = (u16)(((u32)lParam >> 16) & 0xFFu);
+        nativeKey.IsExtended = (((u32)lParam >> 24) & 0x01u) != 0;
+        return nativeKey;
+    }
+
+    i32 FindPressedKeyIndex(Input::Internal::NativeKey nativeKey)
+    {
+        for (u32 i = 0; i < c_maxPressedNativeKeys; i++)
+        {
+            if (g_state->PressedKeys[i].Occupied && SameNativeKey(g_state->PressedKeys[i].Native, nativeKey))
+            {
+                return (i32)i;
+            }
+        }
+        return -1;
+    }
+
+    void ClearPressedKeys()
+    {
+        for (PressedNativeKey& entry : g_state->PressedKeys) entry = {};
+    }
+
+    void RememberPressedKey(Input::Internal::NativeKey nativeKey, Input::Key logicalKey, u16 consumedModifiers)
+    {
+        i32 index = FindPressedKeyIndex(nativeKey);
+        if (index < 0)
+        {
+            for (u32 i = 0; i < c_maxPressedNativeKeys; i++)
+            {
+                if (!g_state->PressedKeys[i].Occupied)
+                {
+                    index = (i32)i;
+                    break;
+                }
+            }
+        }
+
+        if (index < 0) return;
+
+        g_state->PressedKeys[index].Native = nativeKey;
+        g_state->PressedKeys[index].Logical = logicalKey;
+        g_state->PressedKeys[index].ConsumedModifiers = consumedModifiers;
+        g_state->PressedKeys[index].Occupied = true;
+    }
+
+    bool LookupPressedKey(Input::Internal::NativeKey nativeKey, Input::Key* outLogicalKey, u16* outConsumedModifiers)
+    {
+        const i32 index = FindPressedKeyIndex(nativeKey);
+        if (index < 0) return false;
+
+        if (outLogicalKey) *outLogicalKey = g_state->PressedKeys[index].Logical;
+        if (outConsumedModifiers) *outConsumedModifiers = g_state->PressedKeys[index].ConsumedModifiers;
+        return true;
+    }
+
+    void ForgetPressedKey(Input::Internal::NativeKey nativeKey)
+    {
+        const i32 index = FindPressedKeyIndex(nativeKey);
+        if (index >= 0) g_state->PressedKeys[index] = {};
+    }
+
+    void ResetTrackedInput(HWND hwnd)
+    {
+        if (!g_state->HasInputFocus) return;
+
+        g_state->HasInputFocus = false;
+        g_state->PendingHighSurrogate = 0;
+        ClearPressedKeys();
+
+        if (::GetCapture() == hwnd) ::ReleaseCapture();
+
+        Runtime::EventQueue::PostInputReset(Events());
+    }
+
+    void InitializeCursors()
+    {
+        g_Cursors[(u8)Windowing::Cursor::Arrow] = ::LoadCursor(NULL, IDC_ARROW);
+        g_Cursors[(u8)Windowing::Cursor::IBeam] = ::LoadCursor(NULL, IDC_IBEAM);
+        g_Cursors[(u8)Windowing::Cursor::Hand] = ::LoadCursor(NULL, IDC_HAND);
+        g_Cursors[(u8)Windowing::Cursor::SizeNS] = ::LoadCursor(NULL, IDC_SIZENS);
+        g_Cursors[(u8)Windowing::Cursor::SizeWE] = ::LoadCursor(NULL, IDC_SIZEWE);
+        g_Cursors[(u8)Windowing::Cursor::SizeNWSE] = ::LoadCursor(NULL, IDC_SIZENWSE);
+        g_Cursors[(u8)Windowing::Cursor::SizeNESW] = ::LoadCursor(NULL, IDC_SIZENESW);
+        g_Cursors[(u8)Windowing::Cursor::SizeAll] = ::LoadCursor(NULL, IDC_SIZEALL);
+        g_Cursors[(u8)Windowing::Cursor::Wait] = ::LoadCursor(NULL, IDC_WAIT);
+        g_Cursors[(u8)Windowing::Cursor::NotAllowed] = ::LoadCursor(NULL, IDC_NO);
+    }
+
+    void EnableCustomFrame(HWND hwnd)
+    {
+        MARGINS margins = { 0, 0, 1, 0 };
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+        SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // DWM draws the window's border and caption in light colours unless told the app is dark.
+    void ApplyDarkMode(HWND hwnd, bool isDarkTheme)
+    {
+        constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        BOOL useDarkMode = isDarkTheme ? TRUE : FALSE;
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
+    }
+
+    DWORD WINAPI RenderThreadProc(LPVOID)
+    {
+        g_state->RenderThreadMain(g_state->RenderThreadUser);
+        return 0;
+    }
+
+    f32 DpiToScale(u32 dpi) { return (dpi > 0) ? (f32)dpi / 96.0f : 1.0f; }
+
+    Point32 PhysicalToLogical(Point32 physical, f32 scale)
+    {
+        f32 inverse = 1.0f / scale;
+        return { (i32)((f32)physical.X * inverse), (i32)((f32)physical.Y * inverse) };
+    }
+
+    // Runs on window creation and every WM_ACTIVATE.
+    void ApplyCurrentAppearance(HWND hwnd)
+    {
+        EnableCustomFrame(hwnd);
+        ApplyDarkMode(hwnd, g_state->IsDarkTheme);
+    }
+} // namespace
+
+void Windowing::Initialize(SArena* permanentArena)
+{
+    S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
+    g_state = SArena_PushAndZeroStruct(permanentArena, State);
+    g_state->DPI = 96;
+    g_state->SystemThemeDark = ReadSystemThemeDark() ? 1 : 0;
+    g_state->ReducedMotion = ReadReducedMotion() ? 1 : 0;
+}
+
+Windowing::Handle Windowing::GetMainWindow() { return g_state ? g_state->MainWindow : Windowing::Handle{}; }
+
+Size32 Windowing::GetClientSize() { return g_state->ClientSize; }
+
+f32 Windowing::GetScaleFactor() { return DpiToScale(g_state->DPI); }
+
+bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemThemeDark) != 0; }
+
+bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) != 0; }
+
+Windowing::AppBarMetrics Windowing::GetAppBarMetrics() { return {}; }
+
+void Windowing::RefreshAppearance(bool isDarkTheme)
+{
+    g_state->IsDarkTheme = isDarkTheme;
+
+    HWND hwnd = (HWND)g_state->MainWindow.Value;
+    if (hwnd) ApplyCurrentAppearance(hwnd);
+}
+
+void Windowing::Minimize(Handle window)
+{
+    if (!window.IsValid()) return;
+    ::PostMessageW((HWND)window.Value, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+}
+
+void Windowing::ToggleMaximize(Handle window, bool isCurrentlyMaximized)
+{
+    if (!window.IsValid()) return;
+    ::PostMessageW((HWND)window.Value, WM_SYSCOMMAND, isCurrentlyMaximized ? SC_RESTORE : SC_MAXIMIZE, 0);
+}
+
+void Windowing::Close(Handle window)
+{
+    if (!window.IsValid()) return;
+    ::PostMessageW((HWND)window.Value, WM_SYSCOMMAND, SC_CLOSE, 0);
+}
+
+void Windowing::Destroy(Handle window)
+{
+    if (!window.IsValid()) return;
+    // WM_APP tells the message pump the render thread has finished tearing down, so
+    // it can DestroyWindow and leave the loop. Posted rather than sent because the
+    // caller is the render thread, not the UI thread.
+    ::PostMessageW((HWND)window.Value, WM_APP, 0, 0);
+}
+
+bool Windowing::IsMaximized(Handle window)
+{
+    if (!window.IsValid()) return false;
+    return ::IsZoomed((HWND)window.Value) != 0;
+}
+
+void Windowing::ShowAndFocus(Handle window)
+{
+    if (!window.IsValid()) return;
+    ::ShowWindow((HWND)window.Value, SW_SHOW);
+    ::SetForegroundWindow((HWND)window.Value);
+}
+
+void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count)
+{
+    RegistryClear(&g_state->AppBarDragAreas);
+    for (u32 i = 0; i < count; i++) RegistryAdd(&g_state->AppBarDragAreas, areas[i]);
+}
+
+void Windowing::SetCursor(Cursor cursor) { SAtomicStore(&g_state->CurrentCursor, (u32)cursor); }
+
+Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
+
+int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user)
+{
+    S_FAIL_IF(!config.Events, S("A window needs an event queue"));
+    g_state->Launch = config;
+    g_state->RenderThreadMain = renderThreadMain;
+    g_state->RenderThreadUser = user;
+
+    ::SetProcessWorkingSetSize(::GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+
+    InitializeCursors();
+    ::ImmDisableIME(-1);
+
+    HWND mainWindow = CreateMainWindow();
+    if (!mainWindow) return 1;
+
+    HANDLE renderThread = ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0);
+    if (!renderThread)
+    {
+        ::DestroyWindow(mainWindow);
+        return 1;
+    }
+
+    SChar threadDesc[128];
+    SStr_Format(threadDesc, S("%s Render Thread"), config.AppName);
+    ::SetThreadDescription(renderThread, ToWide(threadDesc));
+
+    MSG msg = {};
+    while (::GetMessageW(&msg, 0, 0, 0))
+    {
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+    }
+
+    ::WaitForSingleObject(renderThread, 5000);
+    ::CloseHandle(renderThread);
+
+    return 0;
+}
+
+namespace
+{
+    HWND CreateMainWindow()
+    {
+        const SChar* appName = g_state->Launch.AppName;
+        SChar className[128];
+        SStr_Format(className, S("%sWindowClass"), appName);
+
+        int largeCx = ::GetSystemMetrics(SM_CXICON);
+        int largeCy = ::GetSystemMetrics(SM_CYICON);
+        int smallCx = ::GetSystemMetrics(SM_CXSMICON);
+        int smallCy = ::GetSystemMetrics(SM_CYSMICON);
+        HINSTANCE instance = ::GetModuleHandleW(nullptr);
+        HICON hIconLarge = (HICON)::LoadImageW(instance, c_appIconResourceName, IMAGE_ICON, largeCx, largeCy, LR_DEFAULTCOLOR);
+        HICON hIconSmall = (HICON)::LoadImageW(instance, c_appIconResourceName, IMAGE_ICON, smallCx, smallCy, LR_DEFAULTCOLOR);
+
+        if (!hIconLarge) hIconLarge = ::LoadIconW(NULL, IDI_APPLICATION);
+        if (!hIconSmall) hIconSmall = ::LoadIconW(NULL, IDI_APPLICATION);
+
+        WNDCLASSEXW wc = {};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = MainWndProc;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = ToWide(className);
+        wc.hbrBackground = NULL;
+        wc.hCursor = NULL;
+        wc.style = CS_DBLCLKS;
+        wc.hIcon = hIconLarge;
+        wc.hIconSm = hIconSmall;
+
+        ::RegisterClassExW(&wc);
+
+        HWND hwnd = ::CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, ToWide(className), ToWide(appName), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+            CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, NULL, NULL, ::GetModuleHandleW(nullptr), NULL);
+
+        if (!hwnd) return nullptr;
+
+        RECT clientRect = {};
+        ::GetClientRect(hwnd, &clientRect);
+        g_state->MainWindow = { hwnd };
+        g_state->ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
+        g_state->DPI = ::GetDpiForWindow(hwnd);
+        Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
+        ApplyCurrentAppearance(hwnd);
+
+        return hwnd;
+    }
+
+    void PushPointerButtonEvent(HWND hwnd, Input::PointerButton button, bool isDown, WPARAM buttonState)
+    {
+        if (isDown)
+        {
+            ::SetCapture(hwnd);
+        }
+        else
+        {
+            constexpr WPARAM supportedButtons = MK_LBUTTON | MK_MBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
+            if ((buttonState & supportedButtons) == 0 && ::GetCapture() == hwnd)
+            {
+                ::ReleaseCapture();
+            }
+        }
+
+        Runtime::EventQueue::PostPointerButton(Events(), button, isDown, Input::Internal::QueryNativeModifiers());
+    }
+
+    LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+    {
+        switch (uMsg)
+        {
+        case WM_CREATE:
+        {
+            ApplyCurrentAppearance(hwnd);
+            Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
+            break;
+        }
+        case WM_ACTIVATE:
+        {
+            ApplyCurrentAppearance(hwnd);
+            if (LOWORD(wParam) == WA_INACTIVE)
+            {
+                ResetTrackedInput(hwnd);
+            }
+            else
+            {
+                g_state->HasInputFocus = true;
+            }
+            return 0;
+        }
+        case WM_SETFOCUS:
+        {
+            g_state->HasInputFocus = true;
+            return 0;
+        }
+        case WM_KILLFOCUS:
+        {
+            ResetTrackedInput(hwnd);
+            return 0;
+        }
+        case WM_NCCALCSIZE:
+        {
+            if (wParam == TRUE)
+            {
+                // Return 0 without modifying the rect: the entire window becomes client area,
+                // removing the default title bar and frame borders.
+                // When maximized, Windows extends the window behind screen edges by the frame
+                // thickness on all sides — compensate by insetting so content stays within the
+                // visible work area.
+                if (IsZoomed(hwnd))
+                {
+                    NCCALCSIZE_PARAMS* params = (NCCALCSIZE_PARAMS*)lParam;
+                    UINT dpi = GetDpiForWindow(hwnd);
+                    int frame_x = GetSystemMetricsForDpi(SM_CXFRAME, dpi);
+                    int frame_y = GetSystemMetricsForDpi(SM_CYFRAME, dpi);
+                    int padding = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    params->rgrc[0].top += frame_y + padding;
+                    params->rgrc[0].left += frame_x + padding;
+                    params->rgrc[0].right -= frame_x + padding;
+                    params->rgrc[0].bottom -= frame_y + padding;
+                }
+                return 0;
+            }
+            break;
+        }
+        case WM_NCHITTEST:
+        {
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScreenToClient(hwnd, &pt);
+
+            RECT clientRect;
+            GetClientRect(hwnd, &clientRect);
+
+            // Resize borders (not when maximized)
+            if (!IsZoomed(hwnd))
+            {
+                UINT dpi = GetDpiForWindow(hwnd);
+                int frameSize = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                int borderSize = GetSystemMetricsForDpi(SM_CXFRAME, dpi);
+
+                if (pt.y < frameSize)
+                {
+                    if (pt.x < frameSize) return HTTOPLEFT;
+                    if (pt.x >= clientRect.right - frameSize) return HTTOPRIGHT;
+                    return HTTOP;
+                }
+
+                if (pt.y >= clientRect.bottom - borderSize)
+                {
+                    if (pt.x < frameSize) return HTBOTTOMLEFT;
+                    if (pt.x >= clientRect.right - frameSize) return HTBOTTOMRIGHT;
+                    return HTBOTTOM;
+                }
+
+                if (pt.x < borderSize) return HTLEFT;
+                if (pt.x >= clientRect.right - borderSize) return HTRIGHT;
+            }
+
+            Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::GetScaleFactor());
+            if (RegistryContains(&g_state->AppBarDragAreas, logicalPoint))
+            {
+                return HTCAPTION;
+            }
+
+            return HTCLIENT;
+        }
+        case WM_SETCURSOR:
+        {
+            if (LOWORD(lParam) == HTCLIENT)
+            {
+                u8 cursorIndex = (u8)Windowing::GetCursor();
+                if (cursorIndex < (u8)Windowing::Cursor::Count)
+                {
+                    ::SetCursor(g_Cursors[cursorIndex]);
+                }
+                else
+                {
+                    ::SetCursor(g_Cursors[0]);
+                }
+                return TRUE;
+            }
+            break;
+        }
+        case WM_NCMOUSEMOVE:
+        {
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScreenToClient(hwnd, &pt);
+            Runtime::EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
+
+            TRACKMOUSEEVENT tme = {};
+            tme.cbSize = sizeof(TRACKMOUSEEVENT);
+            tme.dwFlags = TME_LEAVE | TME_NONCLIENT;
+            tme.hwndTrack = hwnd;
+            ::TrackMouseEvent(&tme);
+            return 0;
+        }
+        case WM_NCMOUSELEAVE:
+        {
+            RequestFrame();
+            return 0;
+        }
+        case WM_CLOSE:
+        {
+            // The render thread posts WM_APP once it has shut down.
+            Runtime::EventQueue::Call(Events(), RequestShutdown, nullptr);
+            return 0;
+        }
+        case WM_APP:
+        {
+            // Render thread has finished teardown, destroy the window
+            ::DestroyWindow(hwnd);
+            return 0;
+        }
+        case WM_DESTROY:
+        {
+            ::PostQuitMessage(0);
+            return 0;
+        }
+        case WM_SIZING:
+        {
+            ::DCompositionWaitForCompositorClock(0, nullptr, 20);
+            RECT* rect = (RECT*)lParam;
+
+            // Entire window is client area (no NC borders), so width/height is the rect itself
+            u32 w = rect->right - rect->left;
+            u32 h = rect->bottom - rect->top;
+            g_state->ClientSize = { w, h };
+            RequestFrame();
+            break;
+        }
+        case WM_SIZE:
+        {
+            if (wParam == SIZE_MINIMIZED) return 0;
+
+            RECT clientRect;
+            GetClientRect(hwnd, &clientRect);
+            u32 w = clientRect.right - clientRect.left;
+            u32 h = clientRect.bottom - clientRect.top;
+            g_state->ClientSize = { w, h };
+            RequestFrame();
+            return 0;
+        }
+        case WM_MOVE:
+        {
+            RequestFrame();
+            break;
+        }
+        case WM_MOUSEMOVE:
+        {
+            TRACKMOUSEEVENT tme = {};
+            tme.cbSize = sizeof(TRACKMOUSEEVENT);
+            tme.dwFlags = TME_LEAVE;
+            tme.hwndTrack = hwnd;
+            ::TrackMouseEvent(&tme);
+
+            // GET_X/Y_LPARAM return signed int; coordinates can be negative
+            // when the mouse is captured (SetCapture) and dragged outside the
+            // client area.
+            i32 x = GET_X_LPARAM(lParam);
+            i32 y = GET_Y_LPARAM(lParam);
+
+            Runtime::EventQueue::PostPointerMove(Events(), x, y);
+            return 0;
+        }
+        // With CS_DBLCLKS, each WM_*BUTTONDBLCLK replaces the second down message.
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+        {
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Left, true, wParam);
+            return 0;
+        }
+        case WM_LBUTTONUP:
+        {
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Left, false, wParam);
+            return 0;
+        }
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONDBLCLK:
+        {
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Right, true, wParam);
+            return 0;
+        }
+        case WM_RBUTTONUP:
+        {
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Right, false, wParam);
+            return 0;
+        }
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONDBLCLK:
+        {
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Middle, true, wParam);
+            return 0;
+        }
+        case WM_MBUTTONUP:
+        {
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Middle, false, wParam);
+            return 0;
+        }
+        case WM_XBUTTONDOWN:
+        case WM_XBUTTONDBLCLK:
+        {
+            const WORD nativeButton = GET_XBUTTON_WPARAM(wParam);
+            const Input::PointerButton button = nativeButton == XBUTTON1 ? Input::PointerButton::Back : Input::PointerButton::Forward;
+            PushPointerButtonEvent(hwnd, button, true, wParam);
+            return TRUE;
+        }
+        case WM_XBUTTONUP:
+        {
+            const WORD nativeButton = GET_XBUTTON_WPARAM(wParam);
+            const Input::PointerButton button = nativeButton == XBUTTON1 ? Input::PointerButton::Back : Input::PointerButton::Forward;
+            PushPointerButtonEvent(hwnd, button, false, wParam);
+            return TRUE;
+        }
+        case WM_MOUSEWHEEL:
+        {
+            Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), false);
+            Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
+            return 0;
+        }
+        case WM_MOUSEHWHEEL:
+        {
+            Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), true);
+            Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
+            return 0;
+        }
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN:
+        {
+            const Input::Internal::NativeKey nativeKey = MakeNativeKey(wParam, lParam);
+            const u16 modifiers = Input::Internal::QueryNativeModifiers();
+            const bool wasKeyDown = (lParam & (1ll << 30)) != 0;
+
+            Input::Key key = {};
+            u16 consumedModifiers = 0;
+
+            if (!wasKeyDown || !LookupPressedKey(nativeKey, &key, &consumedModifiers))
+            {
+                const Input::Internal::KeyTranslation translation = Input::Internal::TranslateKeyDown(nativeKey, modifiers);
+                key = translation.Key;
+                consumedModifiers = translation.ConsumedModifiers;
+
+                if (!Input::IsValidKey(key)) break;
+                RememberPressedKey(nativeKey, key, consumedModifiers);
+            }
+
+            Runtime::EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers, consumedModifiers);
+            if (uMsg == WM_SYSKEYDOWN) break;
+            return 0;
+        }
+        case WM_KEYUP:
+        case WM_SYSKEYUP:
+        {
+            const Input::Internal::NativeKey nativeKey = MakeNativeKey(wParam, lParam);
+            const u16 modifiers = Input::Internal::QueryNativeModifiers();
+
+            Input::Key key = {};
+            u16 consumedModifiers = 0;
+            if (!LookupPressedKey(nativeKey, &key, &consumedModifiers))
+            {
+                key = Input::Internal::TranslateKeyCode(nativeKey);
+            }
+            ForgetPressedKey(nativeKey);
+
+            if (!Input::IsValidKey(key)) break;
+
+            Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers, consumedModifiers);
+            if (uMsg == WM_SYSKEYUP) break;
+            return 0;
+        }
+        case WM_CHAR:
+        {
+            // Win32 delivers an astral code point as two WM_CHARs, one per surrogate. Hold the
+            // lead unit back and combine the pair here, so the queue never carries a lone
+            // surrogate.
+            SChar unit = (SChar)wParam;
+
+            if (SChar_IsHighSurrogate(unit))
+            {
+                g_state->PendingHighSurrogate = unit;
+                return 0;
+            }
+
+            if (g_state->PendingHighSurrogate != 0)
+            {
+                SChar lead = g_state->PendingHighSurrogate;
+                g_state->PendingHighSurrogate = 0;
+
+                if (SChar_IsLowSurrogate(unit))
+                {
+                    Runtime::EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit));
+                    return 0;
+                }
+                // Lead with no trail is not a character. Drop it and handle `unit` normally.
+            }
+
+            Runtime::EventQueue::PostText(Events(), (u32)unit);
+            return 0;
+        }
+        case WM_INPUTLANGCHANGE:
+        {
+            Input::Internal::SetActiveKeyboardLayout((void*)lParam);
+            RequestFrame();
+            return TRUE;
+        }
+        case WM_DPICHANGED:
+        {
+            u32 dpi = HIWORD(wParam);
+            g_state->DPI = dpi > 0 ? dpi : 96;
+            RequestFrame();
+            break;
+        }
+        case WM_DISPLAYCHANGE:
+        {
+            Runtime::EventQueue::Call(Events(), TextRenderingChanged, nullptr);
+            break;
+        }
+        case WM_SETTINGCHANGE:
+        {
+            if (lParam && SStr_Compare((const SChar*)lParam, S("ImmersiveColorSet")) == 0)
+            {
+                SAtomicStore(&g_state->SystemThemeDark, ReadSystemThemeDark() ? 1 : 0);
+                RequestFrame();
+            }
+            if (wParam == SPI_SETCLIENTAREAANIMATION)
+            {
+                SAtomicStore(&g_state->ReducedMotion, ReadReducedMotion() ? 1 : 0);
+                RequestFrame();
+            }
+            if (IsTextRenderingSettingChange(wParam))
+            {
+                Runtime::EventQueue::Call(Events(), TextRenderingChanged, nullptr);
+            }
+            break;
+        }
+        }
+
+        return DefWindowProc(hwnd, uMsg, wParam, lParam);
+    }
+} // namespace

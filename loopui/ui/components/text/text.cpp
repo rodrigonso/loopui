@@ -1,0 +1,416 @@
+#include "loopui/pch.h"
+#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/text/text_core_internal.h"
+#include "loopui/ui/components/text/text_internal.h"
+#include "loopui/ui/components/component.h"
+#include "loopui/platform/input/input.h"
+namespace UI
+{
+    namespace
+    {
+        constexpr f32 c_minWrapWidth = 0.001f;
+        // A label run survives one frame unused, so text that disappears for a single frame is
+        // not reshaped when it returns.
+        constexpr u32 c_labelRunMaxAge = 1;
+        constexpr size_t c_labelRunGarbageFloor = 1024u * 1024u;
+        constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
+        constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
+
+        // Frame-lifetime text: wrapped layouts, and the label runs drawn this frame. The arena is
+        // reset each frame rather than released, so its pages stay committed.
+        SArena g_frameTextArena = {};
+        SArenaRetentionState g_frameTextRetention = {};
+        SArray<TextCore::State*> g_frameStates = {};
+        SArray<TextCore::Run*> g_frameRuns = {};
+
+        // Shaped runs for unwrapped labels, kept across frames so an unchanged label is shaped once.
+        SArena g_labelArena = {};
+        TextCore::State* g_labels = nullptr;
+
+        void EnsureFrameArrays()
+        {
+            if (g_frameRuns.Arena) return;
+            if (!g_frameTextArena.Base) g_frameTextArena = SArena_MakeSmall();
+            g_frameStates = SArray_Make<TextCore::State*>(&g_frameTextArena);
+            g_frameRuns = SArray_Make<TextCore::Run*>(&g_frameTextArena);
+        }
+
+        TextCore::State* Labels()
+        {
+            if (!g_labels)
+            {
+                g_labelArena = SArena_MakeWithReserve(sizeof(TextCore::State));
+                g_labels = TextCore::MakeState(&g_labelArena);
+            }
+            return g_labels;
+        }
+
+        bool UsesLineLayout(const TextResult::Data* data) { return data->Wrapping == TextWrap::Wrap || data->HasHardBreak; }
+
+        bool ContainsNewline(SString string)
+        {
+            if (!string.Data) return false;
+            const SChar* base = string.Data->Base;
+            for (u32 i = 0; i < string.Data->Length; i++)
+            {
+                if (base[i] == u'\n') return true;
+            }
+            return false;
+        }
+
+        const Renderer::InlineMetrics& FaceMetrics(TextResult::Data* data)
+        {
+            if (data->MetricsResolved) return data->Metrics;
+            data->MetricsResolved = true;
+
+            TextCore::Run* run = nullptr;
+            if (!UsesLineLayout(data) && data->String.Data && data->String.Data->Length)
+            {
+                run = TextCore::Retain(Labels(), { data->String.Data->Base, data->String.Data->Length,
+                    data->FontFamily, data->FontSize, data->StyleFlags, data->TextColor, nullptr, 0 });
+            }
+            if (!run)
+            {
+                data->Metrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
+                return data->Metrics;
+            }
+
+            // An unchanged label keeps its run, so its metrics and its prepared view are worked
+            // out once rather than every frame.
+            if (!run->HasWholeMetrics)
+            {
+                run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
+                run->WholeMetrics.Natural.Width = run->WholeMetrics.LineBox.Width =
+                    (u16)min(ceilf(TextCore::Measure(*run, 0, run->Request.Length)), (f32)UINT16_MAX);
+                run->HasWholeMetrics = true;
+            }
+            data->Metrics = run->WholeMetrics;
+            data->Prepared = TextCore::Internal::PrepareWhole(run, data->Overflow);
+
+            // The frame holds the run until it is drawn, so a cache clear later in the frame
+            // cannot free what this label draws from.
+            TextCore::Internal::AddRef(run);
+            EnsureFrameArrays();
+            SArray_Push(&g_frameRuns, run);
+            return data->Metrics;
+        }
+
+        void InitData(TextResult::Data* data, SString frameString, const ElementOptions& options)
+        {
+            const SChar* fontFamily = options.Text.FontFamily;
+            *data = {};
+            data->String = frameString;
+            data->TextColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
+            data->FontFamily = fontFamily ? CopyFrameString(SString_FromCStr(GetArena(), fontFamily)).Data->Base : nullptr;
+            data->FontSize = options.Text.FontSize.Or(Theme::FontSize());
+            data->StyleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
+            data->Align = options.Text.Alignment.Or(Renderer::TextAlign::MiddleLeft);
+            data->Overflow = options.Text.Overflow.Or(Renderer::TextOverflow::Hidden);
+            data->Wrapping = options.Text.Wrapping.Or(TextWrap::NoWrap);
+            data->HasHardBreak = ContainsNewline(frameString);
+            if (!UsesLineLayout(data)) FaceMetrics(data);
+        }
+
+        const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth)
+        {
+            if (!data->Lines)
+            {
+                EnsureFrameArrays();
+                // UI measurement rewinds GetArena(). Keep label text, layout and all paragraph
+                // shapes in the independent frame lifetime, including over-budget paragraphs.
+                data->Lines = TextCore::Internal::MakeTransientState(&g_frameTextArena);
+                SArray_Push(&g_frameStates, data->Lines);
+                TextCore::SetText(data->Lines, data->String.Data ? data->String.Data->Base : nullptr,
+                    data->String.Data ? data->String.Data->Length : 0);
+            }
+            return TextCore::ResolveLayout(data->Lines, GetArena(), wrapWidth, data->FontFamily, data->FontSize, data->StyleFlags);
+        }
+
+        f32 WrapWidthFor(const TextResult::Data* data, Constraints constraints)
+        {
+            if (data->Wrapping == TextWrap::NoWrap || constraints.MaxWidth == SizeUnbounded) return 0.0f;
+            return max((f32)constraints.MaxWidth, c_minWrapWidth);
+        }
+
+        Renderer::TextAlign LineAlignOf(Renderer::TextAlign align)
+        {
+            switch (align)
+            {
+            case Renderer::TextAlign::TopCenter:
+            case Renderer::TextAlign::Center:
+            case Renderer::TextAlign::BottomCenter: return Renderer::TextAlign::Center;
+            case Renderer::TextAlign::TopRight:
+            case Renderer::TextAlign::MiddleRight:
+            case Renderer::TextAlign::BottomRight:  return Renderer::TextAlign::MiddleRight;
+            default:                                return Renderer::TextAlign::MiddleLeft;
+            }
+        }
+
+        void RenderText(Element* element)
+        {
+            DefaultRenderBackground(element);
+            auto* d = &element->DataAs<TextResult>();
+            const Rect32& content = element->Geometry.ContentRect;
+            if (!UsesLineLayout(d)) return TextInternal::DrawLabel(d, content);
+
+            const u32 lineHeight = FaceMetrics(d).LineBox.Height;
+            if (lineHeight == 0) return;
+
+            const i32 contentWidth = max(0, content.Right - content.Left);
+            const f32 wrapWidth = d->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
+            const TextCore::Layout* layout = ResolveLines(d, wrapWidth);
+            if (!layout || layout->LineCount == 0) return;
+            const i32 blockHeight = (i32)(layout->LineCount * lineHeight);
+            const i32 slack = (content.Bottom - content.Top) - blockHeight;
+            i32 top = content.Top;
+            switch (BaselineAnchorOf(d->Align))
+            {
+            case BaselineAnchor::Center: top += slack / 2; break;
+            case BaselineAnchor::Bottom: top += slack; break;
+            case BaselineAnchor::Top: break;
+            }
+
+            const Renderer::TextAlign lineAlign = LineAlignOf(d->Align);
+            const auto overflow = d->Wrapping == TextWrap::Wrap && d->Overflow == Renderer::TextOverflow::Ellipsis
+                ? Renderer::TextOverflow::Hidden : d->Overflow;
+
+            const bool clip = d->Overflow != Renderer::TextOverflow::Visible;
+            d->Truncated = clip
+                && (blockHeight > content.Bottom - content.Top
+                    || (d->Wrapping == TextWrap::NoWrap && TextCore::UnwrappedContentWidth(layout) > (f32)contentWidth));
+            if (clip) Renderer::PushClipRect(content);
+
+            u32 firstLine = 0;
+            u32 lastLine = layout->LineCount;
+            if (clip)
+            {
+                const f32 first = ((f32)content.Top - (f32)top) / (f32)lineHeight;
+                const f32 last = ((f32)content.Bottom - (f32)top) / (f32)lineHeight;
+                firstLine = (u32)max(0, min((i32)floorf(first), (i32)layout->LineCount));
+                lastLine = (u32)max((i32)firstLine, min((i32)ceilf(last), (i32)layout->LineCount));
+            }
+
+            TextCore::PreparedLines prepared = {};
+            TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, overflow);
+
+            for (u32 i = firstLine; i < lastLine; i++)
+            {
+                const TextCore::Line& line = layout->Lines[i];
+                if (line.Length == 0) continue;
+
+                Rect32 lineRect = content;
+                lineRect.Top = top + (i32)(i * lineHeight);
+                lineRect.Bottom = lineRect.Top + (i32)lineHeight;
+
+                TextCore::ShapedRange range = {};
+                if (TextCore::GetShapedRange(layout, i, &prepared, &range))
+                {
+                    TextCore::Draw(range, lineRect, d->TextColor, lineAlign, overflow);
+                }
+            }
+
+            TextCore::ReleasePreparedLines(&prepared);
+            if (clip) Renderer::PopClipRect();
+        }
+
+        Size32 MeasureText(LayoutNode* node, Constraints constraints)
+        {
+            auto* data = &AsElement(node)->DataAs<TextResult>();
+            if (!UsesLineLayout(data)) return TextInternal::MeasureLabel(node, data, constraints);
+
+            const Renderer::InlineMetrics& metrics = FaceMetrics(data);
+            const f32 wrapWidth = WrapWidthFor(data, constraints);
+            const TextCore::Layout* layout = ResolveLines(data, wrapWidth);
+            SetContentMaxSize(node, { (u32)ceilf(TextCore::UnwrappedContentWidth(layout)), layout->ParagraphCount * metrics.LineBox.Height });
+            SetContentBaseline(node, metrics.Baseline, layout->LineCount * metrics.LineBox.Height, BaselineAnchorOf(data->Align));
+
+            const Size32 result = { min((u32)ceilf(layout->ContentWidth), constraints.MaxWidth), min(layout->LineCount * metrics.LineBox.Height, constraints.MaxHeight) };
+            return result;
+        }
+    } // namespace
+
+    bool TextInternal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptions& options)
+    {
+        InitData(data, string, options);
+        return !UsesLineLayout(data);
+    }
+
+    Size32 TextInternal::MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints)
+    {
+        const Renderer::InlineMetrics& metrics = FaceMetrics(data);
+        SetContentMaxSize(node, Size32{ metrics.Natural.Width, metrics.Natural.Height });
+        return InlineLayoutSize(node, metrics, constraints, BaselineAnchorOf(data->Align));
+    }
+
+    void TextInternal::DrawLabel(TextResult::Data* data, const Rect32& rect)
+    {
+        data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)FaceMetrics(data).Natural.Width > max(0, rect.Right - rect.Left);
+        TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, data->Overflow);
+    }
+
+    void TextInternal::ReleaseFrameResources()
+    {
+        for (u32 i = 0; i < g_frameRuns.Count; i++)
+            TextCore::Internal::ReleaseRun(g_frameRuns.Data[i]);
+        for (u32 i = 0; i < g_frameStates.Count; i++)
+            TextCore::ReleaseState(g_frameStates.Data[i]);
+        g_frameRuns = {};
+        g_frameStates = {};
+        TextCore::Internal::TrimRuns(g_labels, c_labelRunMaxAge, c_labelRunGarbageFloor);
+        if (g_frameTextArena.Base) SArena_ResetWithRetention(&g_frameTextArena, &g_frameTextRetention, c_frameTextRetainBytes, c_frameTextTrimBytes);
+    }
+
+    void TextInternal::Shutdown()
+    {
+        ReleaseFrameResources();
+        TextCore::ReleaseState(g_labels);
+        g_labels = nullptr;
+        if (g_labelArena.Base) SArena_Release(&g_labelArena);
+        if (g_frameTextArena.Base) SArena_Release(&g_frameTextArena);
+        g_frameTextRetention = {};
+        TextCore::Internal::ReleaseStoragePool();
+    }
+
+    bool TextInternal::SubmitSurfaces(const TextCore::Config& config, u16 modifiers)
+    {
+        return !config.Multiline || config.Interaction != TextCore::Mode::Editable || config.ReadOnly
+            || (modifiers & (::Input::Modifier::Control | ::Input::Modifier::Super));
+    }
+
+    bool TextInternal::IsEditorActive(ElementID identity)
+    {
+        const KeyboardFocusInfo focus = GetKeyboardFocus();
+        return focus.TargetID == identity && focus.State == KeyboardFocusState::Active;
+    }
+
+    TextCore::Palette TextInternal::PaletteFor(Color text)
+    {
+        return { text, Theme::GetColor(Theme::ColorToken::TextMuted),
+            Theme::GetColor(Theme::ColorToken::Selection), Theme::GetColor(Theme::ColorToken::Text) };
+    }
+
+    void TextInternal::CaptureCaret(SArena* arena, Json::Value* value, const TextCore::Frame& frame)
+    {
+        const bool selection = frame.Cursor != frame.Mark;
+        Json::ObjectSet(arena, value, S("caret"), Json::MakeNumber(frame.Cursor));
+        Json::ObjectSet(arena, value, S("selectionStart"), selection ? Json::MakeNumber(min(frame.Cursor, frame.Mark)) : Json::MakeNull());
+        Json::ObjectSet(arena, value, S("selectionEnd"), selection ? Json::MakeNumber(max(frame.Cursor, frame.Mark)) : Json::MakeNull());
+    }
+
+    f32 TextInternal::ScrollCaretX(f32 caretX, f32 scrollX, f32 contentWidth, f32 viewportWidth)
+    {
+        if (viewportWidth <= 0.0f || contentWidth <= viewportWidth) return 0.0f;
+        const f32 margin = min(viewportWidth * 0.1f, 20.0f);
+        if (caretX - scrollX < margin) scrollX = caretX - margin;
+        if (caretX - scrollX > viewportWidth - margin) scrollX = caretX - viewportWidth + margin;
+        return max(0.0f, min(scrollX, contentWidth - viewportWidth));
+    }
+
+    void TextInternal::ProcessMouseInput(TextCore::State* edit, const ElementResult& result, Element* element, const TextCore::Layout* layout,
+        const Rect32& content, f32 scrollX, u32 scrollLine, f32 scrollOffsetY, bool selectLineOnTripleClick)
+    {
+        if (!layout) return;
+        const auto hitTest = [&]() -> u32
+        {
+            const Point32 mouse = GetMousePositionInScrollSpace(element);
+            const f32 relativeX = max((f32)(mouse.X - content.Left) + scrollX, 0.0f);
+            const f32 relativeY = (f32)(mouse.Y - content.Top) + scrollOffsetY;
+            if (layout->LineCount == 0 || layout->LineHeight <= 0.0f) return 0;
+            i64 line = (i64)scrollLine + (i64)floorf(relativeY / layout->LineHeight);
+            line = max((i64)0, min(line, (i64)layout->LineCount - 1));
+            return TextCore::IndexFromLineX(layout, (u32)line, relativeX);
+        };
+        if (result.MouseTripleClicked(MouseButton::Left))
+        {
+            if (selectLineOnTripleClick)
+            {
+                const u32 line = TextCore::LineIndexFromIndex(layout, hitTest());
+                TextCore::SetSelection(edit, TextCore::LineEnd(layout, line), TextCore::LineStart(layout, line));
+            }
+            else TextCore::SelectAll(edit);
+        }
+        else if (result.MouseDoubleClicked(MouseButton::Left))
+            TextCore::SelectWordAt(edit, hitTest());
+        else if (result.Flags & LeftPressed)
+            TextCore::PlaceCursor(edit, hitTest(), false);
+
+        if ((result.Flags & LeftDragging) && !(result.Flags & LeftPressed))
+            TextCore::PlaceCursor(edit, hitTest(), true);
+    }
+
+    Json::Value TextResult::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 9);
+        Json::ObjectSet(arena, &value, S("text"), CaptureString(arena, data.String));
+        Json::ObjectSet(arena, &value, S("fontFamily"), data.FontFamily ? Json::MakeString(arena, data.FontFamily) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("fontSize"), Json::MakeNumber(data.FontSize));
+        Json::ObjectSet(arena, &value, S("color"), CaptureColor(arena, data.TextColor));
+        constexpr const SChar* styles[] = { S("bold"), S("italic"), S("underline"), S("doubleUnderline"), S("strikethrough") };
+        Json::Value style = Json::MakeArray(arena, 5);
+        for (u32 i = 0; i < 5; ++i)
+        {
+            if (data.StyleFlags & (1u << i)) Json::ArrayPush(arena, &style, Json::MakeString(arena, styles[i]));
+        }
+        Json::ObjectSet(arena, &value, S("style"), style);
+        constexpr const SChar* alignments[] = { S("middleLeft"), S("topLeft"), S("topCenter"), S("topRight"), S("center"),
+            S("middleRight"), S("bottomLeft"), S("bottomCenter"), S("bottomRight") };
+        Json::ObjectSet(arena, &value, S("alignment"), Json::MakeString(arena, alignments[(u8)data.Align]));
+        constexpr const SChar* overflows[] = { S("hidden"), S("visible"), S("ellipsis") };
+        Json::ObjectSet(arena, &value, S("overflow"), Json::MakeString(arena, overflows[(u8)data.Overflow]));
+        Json::ObjectSet(arena, &value, S("wrap"), Json::MakeBool(data.Wrapping == TextWrap::Wrap));
+        Json::ObjectSet(arena, &value, S("truncated"), Json::MakeBool(data.Truncated));
+        return value;
+    }
+
+    TextResult Text(const SChar* id, SString string, const TextOptions& options)
+    {
+        TextResult::Data frameData;
+        auto* data = &frameData;
+        InitData(data, CopyFrameString(string), options);
+
+        ElementOptions elementOptions = options;
+        elementOptions.Style.RenderBackground = RenderText;
+        elementOptions.Style.MeasureContent = MeasureText;
+
+        elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());
+        elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizeFit());
+
+        const bool wraps = data->Wrapping == TextWrap::Wrap;
+        const bool shrinkWidth = wraps || data->Overflow == Renderer::TextOverflow::Ellipsis;
+        const bool floorWidth = elementOptions.Layout.Width->Kind == SizeKind::Fill && !elementOptions.Layout.MinWidth && !shrinkWidth;
+        const bool floorHeight = elementOptions.Layout.Height->Kind == SizeKind::Fill && !elementOptions.Layout.MinHeight && !wraps;
+        if (floorWidth || floorHeight)
+        {
+            Edges pad = elementOptions.Layout.Padding.Or(Padding(0));
+            Edges bd = elementOptions.Layout.Border.Or(Border(0));
+
+            Size16 textSize = FaceMetrics(data).LineBox;
+            if (UsesLineLayout(data))
+            {
+                const TextCore::Layout* hard = ResolveLines(data, 0.0f);
+                textSize.Width = (u16)min((u32)ceilf(hard->ContentWidth), (u32)UINT16_MAX);
+                textSize.Height = (u16)min(hard->LineCount * textSize.Height, (u32)UINT16_MAX);
+            }
+
+            if (floorWidth) elementOptions.Layout.MinWidth = SizePixels((u16)(textSize.Width + pad.Left + pad.Right + bd.Left + bd.Right));
+            if (floorHeight)
+                elementOptions.Layout.MinHeight = SizePixels((u16)(textSize.Height + pad.Top + pad.Bottom + bd.Top + bd.Bottom));
+        }
+
+        if (shrinkWidth)
+        {
+            if (!elementOptions.Layout.MinWidth)
+            {
+                elementOptions.Layout.MinWidth = SizePixels(0);
+            }
+            if (!elementOptions.Layout.Overflow)
+            {
+                elementOptions.Layout.Overflow = Overflow::Hidden;
+            }
+        }
+
+        Element& element = MakeElement<TextResult>(id, elementOptions);
+        element.DataAs<TextResult>() = frameData;
+        return MakeResult<TextResult>(ResultFromElement(&element));
+    }
+}

@@ -1,0 +1,204 @@
+#include "loopui/pch_platform.h"
+#include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/core/types/arena.h"
+
+bool FileSystem::ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u32 capacity)
+{
+    if (!appName || !outPath || capacity == 0) return false;
+
+    wchar_t appDataPath[FileSystem::MaxPathLength];
+    DWORD len = ::GetEnvironmentVariableW(L"APPDATA", appDataPath, FileSystem::MaxPathLength);
+    if (len == 0 || len >= FileSystem::MaxPathLength) return false;
+
+    if (swprintf_s(ToWide(outPath), capacity, L"%s\\%s", appDataPath, ToWide(appName)) < 0) return false;
+
+    ::CreateDirectoryW(ToWide(outPath), nullptr);
+    return true;
+}
+
+bool FileSystem::MakeDirectory(const SChar* path)
+{
+    if (!path) return false;
+    if (::CreateDirectoryW(ToWide(path), nullptr)) return true;
+    return ::GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+bool FileSystem::RemoveFile(const SChar* path)
+{
+    if (!path) return false;
+    if (::DeleteFileW(ToWide(path))) return true;
+    DWORD error = ::GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+bool FileSystem::RenameFile(const SChar* from, const SChar* to)
+{
+    if (!from || !to) return false;
+    return ::MoveFileExW(ToWide(from), ToWide(to), MOVEFILE_REPLACE_EXISTING) != FALSE;
+}
+
+bool FileSystem::JoinPath(const SChar* directory, const SChar* child, SChar* outPath, u32 capacity)
+{
+    if (!directory || !child || !outPath || capacity == 0) return false;
+
+    u32 directoryLength = SStr_Length(directory);
+    bool hasTrailingSeparator = directoryLength > 0 && (directory[directoryLength - 1] == u'\\' || directory[directoryLength - 1] == u'/');
+
+    u32 childOffset = 0;
+    while (child[childOffset] == u'\\' || child[childOffset] == u'/')
+    {
+        childOffset++;
+    }
+    u32 childLength = SStr_Length(child + childOffset);
+
+    u64 requiredLength = (u64)directoryLength + (hasTrailingSeparator ? 0 : 1) + childLength;
+    if (directoryLength == 0 || childLength == 0 || requiredLength >= capacity)
+    {
+        outPath[0] = 0;
+        return false;
+    }
+
+    SStr_CopyCounted(outPath, capacity, directory, directoryLength);
+    u32 childDestination = directoryLength;
+    if (hasTrailingSeparator)
+    {
+        outPath[directoryLength - 1] = u'\\';
+    }
+    else
+    {
+        outPath[childDestination++] = u'\\';
+    }
+    SStr_CopyCounted(outPath + childDestination, capacity - childDestination, child + childOffset, childLength);
+    return true;
+}
+
+bool FileSystem::Exists(const SChar* path)
+{
+    if (!path) return false;
+    return ::GetFileAttributesW(ToWide(path)) != INVALID_FILE_ATTRIBUTES;
+}
+
+u64 FileSystem::GetSize(const SChar* path)
+{
+    if (!path) return 0;
+
+    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+
+    LARGE_INTEGER size = {};
+    BOOL ok = ::GetFileSizeEx(file, &size);
+    ::CloseHandle(file);
+
+    return (ok && size.QuadPart > 0) ? (u64)size.QuadPart : 0;
+}
+
+u64 FileSystem::ReadInto(const SChar* path, void* buffer, u64 capacity)
+{
+    if (!path || !buffer || capacity == 0) return 0;
+
+    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+
+    DWORD toRead = capacity > 0xFFFFFFFFull ? 0xFFFFFFFFul : (DWORD)capacity;
+    DWORD bytesRead = 0;
+    BOOL ok = ::ReadFile(file, buffer, toRead, &bytesRead, nullptr);
+    ::CloseHandle(file);
+
+    return ok ? (u64)bytesRead : 0;
+}
+
+bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData, u64* outSize, u64 maxBytes)
+{
+    if (outData) *outData = nullptr;
+    if (outSize) *outSize = 0;
+    if (!path || !arena || !outData || !outSize) return false;
+
+    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+
+    LARGE_INTEGER fileSize;
+    if (!::GetFileSizeEx(file, &fileSize) || fileSize.QuadPart == 0 || (u64)fileSize.QuadPart > maxBytes)
+    {
+        ::CloseHandle(file);
+        return false;
+    }
+
+    u32 byteSize = (u32)fileSize.QuadPart;
+    byte* buffer = (byte*)SArena_Alloc(arena, (u64)byteSize + 2, 8);
+
+    DWORD bytesRead = 0;
+    BOOL ok = ::ReadFile(file, buffer, byteSize, &bytesRead, nullptr);
+    ::CloseHandle(file);
+    if (!ok) return false;
+
+    buffer[bytesRead] = 0;
+    buffer[bytesRead + 1] = 0;
+
+    *outData = buffer;
+    *outSize = bytesRead;
+    return true;
+}
+
+bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+{
+    if (!path || !data) return false;
+
+    wchar_t tempPath[FileSystem::MaxPathLength + 8];
+    if (swprintf_s(tempPath, L"%s.tmp", ToWide(path)) < 0) return false;
+
+    HANDLE file = ::CreateFileW(tempPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+
+    DWORD written = 0;
+    DWORD bytesToWrite = (DWORD)size;
+    BOOL ok = ::WriteFile(file, data, bytesToWrite, &written, nullptr);
+    if (ok && written == bytesToWrite) ok = ::FlushFileBuffers(file);
+    ::CloseHandle(file);
+
+    if (!ok || written != bytesToWrite)
+    {
+        ::DeleteFileW(tempPath);
+        return false;
+    }
+
+    if (::MoveFileExW(tempPath, ToWide(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    {
+        return true;
+    }
+
+    ::DeleteFileW(tempPath);
+    return false;
+}
+
+FileSystem::File FileSystem::CreateForWrite(const SChar* path)
+{
+    File result = {};
+    if (!path) return result;
+
+    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return result;
+
+    result.Value = (void*)file;
+    return result;
+}
+
+bool FileSystem::Write(File file, const void* data, u32 size)
+{
+    if (!file.IsValid() || !data || size == 0) return false;
+    DWORD written = 0;
+    return ::WriteFile((HANDLE)file.Value, data, size, &written, nullptr) && written == size;
+}
+
+void FileSystem::Flush(File file)
+{
+    if (file.IsValid()) ::FlushFileBuffers((HANDLE)file.Value);
+}
+
+void FileSystem::Close(File* file)
+{
+    if (!file || !file->IsValid()) return;
+    ::CloseHandle((HANDLE)file->Value);
+    file->Value = nullptr;
+}

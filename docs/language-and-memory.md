@@ -1,0 +1,73 @@
+# Language and memory
+
+Use LoopUI's containers, algorithms and memory primitives in framework code rather than
+introducing C++ standard-library dependencies. Use `SArray`, `SSparseSet`, `SString` and `SArena`
+for their corresponding ownership and storage needs.
+
+## Strings
+
+LoopUI uses **`SChar`** — `char16_t`, UTF-16 — as its character type, not `wchar_t`. Write
+literals with the **`S("...")`** macro:
+
+```cpp
+config.AppName = S("MyApp");
+UI::Text(S("greeting"), SString_Literal(UI::GetArena(), S("Hello!")));
+```
+
+Two forms exist, and the difference is ownership:
+
+| | Use for | Header |
+|---|---|---|
+| `SString` | Framework-owned, arena-allocated, mutable (text buffers, labels) | `core/types/sstring.h` |
+| `SStr_*` | Operations on borrowed `const SChar*` C-strings | `core/types/schar.h` |
+
+`SStr_*` replaces the wide CRT: `SStr_Length`, `SStr_Compare`, `SStr_Copy`, `SStr_Append`,
+`SStr_Format` (a `printf`-style formatter for `SChar`).
+
+`wchar_t` is 16-bit on MSVC but 32-bit on clang/macOS, so `char16_t` keeps UTF-16 semantics
+identical on every target. UTF-16 is deliberate rather than inherited: both text backends consume
+UTF-16 code units (DirectWrite's `GetGlyphIndices`, Core Text's
+`CTFontGetGlyphsForCharacters`), and the UI's caret, selection and emoji-cluster logic is indexed
+in code units. Data at the edges — JSON, HTTP bodies, log files — is UTF-8, converted by `Text`.
+
+## Memory
+
+Application, frame, and UI payload allocations use `SArena`, a virtual-memory linear allocator.
+UI-owned typed component payloads use aligned, type-sized slots in a dedicated arena. Pruned
+or replaced slots are recycled by type; shutdown releases the arena. No `new`/`delete`.
+
+| Arena | Lifetime | Holds |
+|---|---|---|
+| `PermanentArena` | App lifetime | Settings, fonts, persistent state, `SString` buffers |
+| `FrameArena` | One frame | Temporary strings, per-frame UI data (auto-reset) |
+
+Both are handed to `App::Initialize`; the frame arena is also reachable anywhere during `Build`
+through `UI::GetArena()`.
+
+Generic interaction state lives on `UI::Element::State`. Component inputs, render inputs, and
+retained animation state share the element's one typed `Data` payload. Application-specific
+state belongs to the application, keyed by model identity rather than attached to a framework
+component's payload.
+
+> `loopui/pch.h` contains no native OS headers. App code that needs a native API must include
+> it explicitly.
+
+## Naming
+
+| Kind | Convention | Examples |
+|---|---|---|
+| Types | `S` prefix, no separator | `SChar`, `SString`, `SArray<T>`, `SArena`, `SLock` |
+| Operations on a type | `SType_Verb` | `SStr_Length`, `SString_Make`, `SArray_Push`, `SArena_Alloc` |
+| Standalone operations | `SVerb`, no separator | `SLockAcquire`, `SAtomicLoad`, `SCurrentThreadId` |
+| Macros | `S_` prefix | `S_FAIL_IF`, `S_FAIL`, `S_FORCEINLINE`, `S_PLATFORM_WINDOWS` |
+| Capability APIs | namespace, no prefix | `Text::Encoding`, `Input`, `UI::Input`, `Icons`, `Time`, `Log` |
+
+The one deliberate exception is `S("...")`, the UTF-16 literal macro, which is the prefix itself.
+CMake variables keep their own `LOOPUI_*` convention.
+
+Stateful systems own their public functions and types through namespaces, and owned type names do
+not repeat the owner: `Runtime::Config`, `Image::Handle`, `Json::Value`, `UI::Theme::Definition`,
+`Windowing::Handle`, `FileSystem::File`. Mutable subsystem state stays private behind focused
+accessors. Stateless leaf components stay flat (`UI::Button`, `UI::Text`, `UI::Image`).
+File-private symbols belong in anonymous namespaces; named `Internal` namespaces are reserved for
+contracts shared across translation units.

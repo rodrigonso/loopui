@@ -1,0 +1,456 @@
+function(_loopui_app_error target detail)
+    message(FATAL_ERROR "loopui_add_app(${target}) ${detail}")
+endfunction()
+
+function(_loopui_app_rc_path path output)
+    file(REAL_PATH "${path}" _path)
+    string(REPLACE "\\" "/" _path "${_path}")
+    string(REPLACE "\"" "\\\"" _path "${_path}")
+    set(${output} "${_path}" PARENT_SCOPE)
+endfunction()
+
+function(_loopui_validate_resource_name target name)
+    string(LENGTH "${name}" _length)
+    if(name STREQUAL "")
+        set(_reason "must not be empty")
+    elseif(_length GREATER 1024)
+        set(_reason "exceeds the portable 1024-character limit")
+    elseif(name MATCHES "\\\\")
+        set(_reason "must use forward slashes")
+    elseif(name MATCHES ":")
+        set(_reason "must not contain a drive prefix or colon")
+    elseif(name MATCHES "^/")
+        set(_reason "must be relative")
+    elseif(name MATCHES "//" OR name MATCHES "/$")
+        set(_reason "contains an empty path segment")
+    elseif(name MATCHES "(^|/)(\\.|\\.\\.)(/|$)")
+        set(_reason "must not contain '.' or '..' path segments")
+    elseif(NOT name MATCHES "^[A-Za-z0-9._/-]+$")
+        set(_reason "may contain only portable ASCII letters, digits, '.', '_', '-', and '/'")
+    endif()
+
+    if(_reason)
+        _loopui_app_error("${target}" "resource '${name}' ${_reason}.")
+    endif()
+endfunction()
+
+function(_loopui_validate_windows_manifest target path)
+    file(READ "${path}" _contents)
+    if(NOT _contents MATCHES "<assembly[ \t\r\n>]" OR NOT _contents MATCHES "manifestVersion")
+        _loopui_app_error("${target}"
+            "WINDOWS_MANIFEST is not a side-by-side assembly manifest: ${path}")
+    endif()
+
+    # LoopUI lays out in device-independent pixels and reports the Windows 10
+    # feature level, so a replacement manifest that omits either setting renders
+    # blurry or takes compatibility shims. Both failures look like framework bugs.
+    if(NOT _contents MATCHES "dpiAware")
+        list(APPEND _missing "dpiAwareness windowsSetting")
+    endif()
+    if(NOT _contents MATCHES "supportedOS")
+        list(APPEND _missing "compatibility supportedOS entry")
+    endif()
+    if(_missing)
+        list(JOIN _missing " and no " _missing)
+        _loopui_app_error("${target}"
+            "WINDOWS_MANIFEST replaces LoopUI's manifest but declares no ${_missing}. "
+            "Copy ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/windows/LoopUIApp.manifest and add to it: ${path}")
+    endif()
+endfunction()
+
+function(_loopui_validate_macos_bundle_identifier target identifier)
+    string(LENGTH "${identifier}" _length)
+    if(identifier STREQUAL "")
+        set(_reason "must not be empty")
+    elseif(_length GREATER 255)
+        set(_reason "exceeds 255 characters")
+    elseif(NOT identifier MATCHES "^[A-Za-z0-9.-]+$")
+        set(_reason "may contain only ASCII letters, digits, '-', and '.'")
+    elseif(identifier MATCHES "^\\." OR identifier MATCHES "\\.$"
+           OR identifier MATCHES "\\.\\.")
+        set(_reason "must contain non-empty dot-separated components")
+    endif()
+
+    if(NOT _reason)
+        string(REPLACE "." ";" _components "${identifier}")
+        list(LENGTH _components _component_count)
+        if(_component_count LESS 2)
+            set(_reason "must contain at least two dot-separated components")
+        else()
+            foreach(_component IN LISTS _components)
+                if(NOT _component MATCHES "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$")
+                    set(_reason
+                        "components must begin and end with an ASCII letter or digit")
+                    break()
+                endif()
+            endforeach()
+        endif()
+    endif()
+
+    if(_reason)
+        _loopui_app_error("${target}"
+            "MACOS_BUNDLE_IDENTIFIER '${identifier}' ${_reason}.")
+    endif()
+endfunction()
+
+function(_loopui_default_macos_bundle_identifier target output)
+    string(REGEX REPLACE "[^A-Za-z0-9-]" "-" _component "${target}")
+    string(REGEX REPLACE "^-+" "" _component "${_component}")
+    string(REGEX REPLACE "-+$" "" _component "${_component}")
+    string(LENGTH "${_component}" _component_length)
+    if(_component_length GREATER 200)
+        string(SUBSTRING "${_component}" 0 200 _component)
+        string(REGEX REPLACE "-+$" "" _component "${_component}")
+    endif()
+    if(_component STREQUAL "")
+        set(_component "app")
+    endif()
+    set(${output} "dev.loopui.${_component}" PARENT_SCOPE)
+endfunction()
+
+function(_loopui_windows_app_sources target windows_icon windows_manifest
+        resource_root resource_names output)
+    set(_resource_names "${${resource_names}}")
+    set(_first_resource_id 1000)
+    list(LENGTH _resource_names _resource_count)
+    math(EXPR _last_resource_id "${_first_resource_id} + ${_resource_count} - 1")
+    if(_last_resource_id GREATER 65535)
+        _loopui_app_error("${target}"
+            "has ${_resource_count} resources, exceeding Windows resource IDs ${_first_resource_id}-65535.")
+    endif()
+
+    if(_resource_count GREATER 0)
+        if(NOT resource_root)
+            _loopui_app_error("${target}" "requires RESOURCE_ROOT when RESOURCES are provided.")
+        endif()
+        get_filename_component(_resource_root "${resource_root}" ABSOLUTE
+            BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT IS_DIRECTORY "${_resource_root}")
+            _loopui_app_error("${target}"
+                "RESOURCE_ROOT must be an existing directory: ${_resource_root}")
+        endif()
+        file(REAL_PATH "${_resource_root}" _resource_root)
+
+        set(_validated_names)
+        set(_casefolded_names)
+        foreach(_name IN LISTS _resource_names)
+            _loopui_validate_resource_name("${target}" "${_name}")
+
+            string(TOLOWER "${_name}" _casefolded)
+            list(FIND _casefolded_names "${_casefolded}" _duplicate_index)
+            if(NOT _duplicate_index EQUAL -1)
+                list(GET _validated_names ${_duplicate_index} _duplicate)
+                _loopui_app_error("${target}"
+                    "resources '${_duplicate}' and '${_name}' collide case-insensitively.")
+            endif()
+
+            set(_source "${_resource_root}/${_name}")
+            if(NOT EXISTS "${_source}" OR IS_DIRECTORY "${_source}")
+                _loopui_app_error("${target}"
+                    "resource '${_name}' must name an existing file beneath RESOURCE_ROOT: ${_source}")
+            endif()
+            file(REAL_PATH "${_source}" _source)
+
+            string(TOLOWER "${_resource_root}" _root_for_compare)
+            string(TOLOWER "${_source}" _source_for_compare)
+            cmake_path(IS_PREFIX _root_for_compare "${_source_for_compare}" NORMALIZE _is_beneath_root)
+            if(NOT _is_beneath_root)
+                _loopui_app_error("${target}"
+                    "resource '${_name}' resolves outside RESOURCE_ROOT: ${_source}")
+            endif()
+
+            list(APPEND _validated_names "${_name}")
+            list(APPEND _casefolded_names "${_casefolded}")
+        endforeach()
+        list(SORT _resource_names COMPARE STRING CASE SENSITIVE ORDER ASCENDING)
+    endif()
+
+    if(windows_icon)
+        get_filename_component(_windows_icon "${windows_icon}" ABSOLUTE
+            BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT EXISTS "${_windows_icon}" OR IS_DIRECTORY "${_windows_icon}")
+            _loopui_app_error("${target}"
+                "WINDOWS_ICON must be an existing file: ${_windows_icon}")
+        endif()
+        get_filename_component(_icon_extension "${_windows_icon}" EXT)
+        string(TOLOWER "${_icon_extension}" _icon_extension)
+        if(NOT _icon_extension STREQUAL ".ico")
+            _loopui_app_error("${target}"
+                "WINDOWS_ICON must use the .ico extension: ${_windows_icon}")
+        endif()
+        file(REAL_PATH "${_windows_icon}" _windows_icon)
+    endif()
+
+    if(windows_manifest)
+        get_filename_component(_manifest "${windows_manifest}" ABSOLUTE
+            BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT EXISTS "${_manifest}" OR IS_DIRECTORY "${_manifest}")
+            _loopui_app_error("${target}"
+                "WINDOWS_MANIFEST must be an existing file: ${_manifest}")
+        endif()
+        _loopui_validate_windows_manifest("${target}" "${_manifest}")
+    else()
+        set(_manifest "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/windows/LoopUIApp.manifest")
+        if(NOT EXISTS "${_manifest}" OR IS_DIRECTORY "${_manifest}")
+            message(FATAL_ERROR "LoopUI's Windows application manifest is missing: ${_manifest}")
+        endif()
+    endif()
+    _loopui_app_rc_path("${_manifest}" _manifest)
+
+    set(_resource_script "${CMAKE_CURRENT_BINARY_DIR}/${target}.loopui.rc")
+    set(_resource_resolver "${CMAKE_CURRENT_BINARY_DIR}/${target}.loopui_resources.cpp")
+    set(_resource_inputs "${_manifest}")
+    string(CONCAT _rc
+        "// Generated by loopui_add_app; do not edit.\n"
+        "1 24 \"${_manifest}\"\n")
+    string(CONCAT _resolver
+        "// Generated by loopui_add_app; do not edit.\n"
+        "#include \"loopui/platform/app_resources/win32/win32_app_resources.h\"\n\n"
+        "namespace AppResources::Internal\n{\n"
+        "    u16 ResolveWindowsResourceId(const SChar* relativePath)\n    {\n"
+        "        if (!relativePath) return 0;\n")
+
+    if(_windows_icon)
+        _loopui_app_rc_path("${_windows_icon}" _icon_path)
+        string(APPEND _rc "LOOPUI_APP_ICON ICON \"${_icon_path}\"\n")
+        list(APPEND _resource_inputs "${_windows_icon}")
+    endif()
+
+    set(_resource_id ${_first_resource_id})
+    foreach(_name IN LISTS _resource_names)
+        set(_source "${_resource_root}/${_name}")
+        _loopui_app_rc_path("${_source}" _source)
+        string(APPEND _rc "${_resource_id} RCDATA \"${_source}\"\n")
+        string(APPEND _resolver
+            "        if (SStr_Compare(relativePath, u\"${_name}\") == 0) return ${_resource_id};\n")
+        list(APPEND _resource_inputs "${_source}")
+        math(EXPR _resource_id "${_resource_id} + 1")
+    endforeach()
+    string(APPEND _resolver "        return 0;\n    }\n}\n")
+
+    file(GENERATE OUTPUT "${_resource_script}" CONTENT "${_rc}")
+    file(GENERATE OUTPUT "${_resource_resolver}" CONTENT "${_resolver}")
+    set_source_files_properties("${_resource_script}" PROPERTIES
+        GENERATED TRUE OBJECT_DEPENDS "${_resource_inputs}")
+    set_source_files_properties("${_resource_resolver}" PROPERTIES GENERATED TRUE)
+    set(${output} "${_resource_script};${_resource_resolver}" PARENT_SCOPE)
+endfunction()
+
+function(_loopui_macos_app_sources target macos_icon resource_root resource_names output icon_name)
+    set(_resource_names "${${resource_names}}")
+    set(_platform_sources)
+    if(_resource_names)
+        if(NOT resource_root)
+            _loopui_app_error("${target}" "requires RESOURCE_ROOT when RESOURCES are provided.")
+        endif()
+        get_filename_component(_resource_root "${resource_root}" ABSOLUTE
+            BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT IS_DIRECTORY "${_resource_root}")
+            _loopui_app_error("${target}"
+                "RESOURCE_ROOT must be an existing directory: ${_resource_root}")
+        endif()
+        file(REAL_PATH "${_resource_root}" _resource_root)
+
+        set(_validated_names)
+        set(_casefolded_names)
+        foreach(_name IN LISTS _resource_names)
+            _loopui_validate_resource_name("${target}" "${_name}")
+            string(TOLOWER "${_name}" _casefolded)
+            list(FIND _casefolded_names "${_casefolded}" _duplicate_index)
+            if(NOT _duplicate_index EQUAL -1)
+                list(GET _validated_names ${_duplicate_index} _duplicate)
+                _loopui_app_error("${target}"
+                    "resources '${_duplicate}' and '${_name}' collide case-insensitively.")
+            endif()
+
+            set(_source "${_resource_root}/${_name}")
+            if(NOT EXISTS "${_source}" OR IS_DIRECTORY "${_source}")
+                _loopui_app_error("${target}"
+                    "resource '${_name}' must name an existing file beneath RESOURCE_ROOT: ${_source}")
+            endif()
+            file(REAL_PATH "${_source}" _source)
+            cmake_path(IS_PREFIX _resource_root "${_source}" NORMALIZE _is_beneath_root)
+            if(NOT _is_beneath_root)
+                _loopui_app_error("${target}"
+                    "resource '${_name}' resolves outside RESOURCE_ROOT: ${_source}")
+            endif()
+
+            cmake_path(GET _name PARENT_PATH _resource_directory)
+            if(_resource_directory)
+                set(_package_location "Resources/${_resource_directory}")
+            else()
+                set(_package_location "Resources")
+            endif()
+            set_source_files_properties("${_source}" PROPERTIES
+                MACOSX_PACKAGE_LOCATION "${_package_location}")
+            list(APPEND _platform_sources "${_source}")
+            list(APPEND _validated_names "${_name}")
+            list(APPEND _casefolded_names "${_casefolded}")
+        endforeach()
+    endif()
+
+    if(macos_icon)
+        get_filename_component(_macos_icon "${macos_icon}" ABSOLUTE
+            BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT EXISTS "${_macos_icon}" OR IS_DIRECTORY "${_macos_icon}")
+            _loopui_app_error("${target}" "MACOS_ICON must be an existing file: ${_macos_icon}")
+        endif()
+        get_filename_component(_icon_extension "${_macos_icon}" EXT)
+        string(TOLOWER "${_icon_extension}" _icon_extension)
+        if(NOT _icon_extension STREQUAL ".icns")
+            _loopui_app_error("${target}"
+                "MACOS_ICON must use the .icns extension: ${_macos_icon}")
+        endif()
+        file(REAL_PATH "${_macos_icon}" _macos_icon)
+        set_source_files_properties("${_macos_icon}" PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources")
+        list(APPEND _platform_sources "${_macos_icon}")
+        get_filename_component(_icon_name "${_macos_icon}" NAME)
+    endif()
+
+    set(${output} "${_platform_sources}" PARENT_SCOPE)
+    set(${icon_name} "${_icon_name}" PARENT_SCOPE)
+endfunction()
+
+# Creates an app's executable: a Windows executable with its manifest and resources, or a macOS
+# bundle with LoopUI.metallib. ENTRY names the object library that supplies the entry point, if
+# one does; CONSOLE gives a Windows console program, for tests.
+function(_loopui_add_executable target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "CONSOLE"
+        "ENTRY;WINDOWS_ICON;WINDOWS_MANIFEST;MACOS_ICON;MACOS_BUNDLE_IDENTIFIER;RESOURCE_ROOT"
+        "SOURCES;RESOURCES")
+    get_filename_component(_loopui_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+    set(_entry "")
+    if(ARG_ENTRY)
+        set(_entry "$<TARGET_OBJECTS:${ARG_ENTRY}>")
+    endif()
+    if(WIN32)
+        _loopui_windows_app_sources("${target}" "${ARG_WINDOWS_ICON}" "${ARG_WINDOWS_MANIFEST}"
+            "${ARG_RESOURCE_ROOT}" ARG_RESOURCES _platform_sources)
+        if(ARG_CONSOLE)
+            add_executable(${target} ${ARG_SOURCES} ${_platform_sources} ${_entry})
+        else()
+            add_executable(${target} WIN32 ${ARG_SOURCES} ${_platform_sources} ${_entry})
+        endif()
+    elseif(APPLE)
+        _loopui_macos_app_sources("${target}" "${ARG_MACOS_ICON}"
+            "${ARG_RESOURCE_ROOT}" ARG_RESOURCES _platform_sources _macos_icon_name)
+        get_target_property(_loopui_metallib
+            loopui_shaders LOOPUI_METALLIB_FILE)
+        if(NOT _loopui_metallib OR _loopui_metallib MATCHES "-NOTFOUND$")
+            _loopui_app_error("${target}"
+                "cannot locate the generated LoopUI.metallib target resource.")
+        endif()
+        if(ARG_MACOS_BUNDLE_IDENTIFIER)
+            set(LOOPUI_BUNDLE_IDENTIFIER "${ARG_MACOS_BUNDLE_IDENTIFIER}")
+        else()
+            _loopui_default_macos_bundle_identifier(
+                "${target}" LOOPUI_BUNDLE_IDENTIFIER)
+        endif()
+        _loopui_validate_macos_bundle_identifier(
+            "${target}" "${LOOPUI_BUNDLE_IDENTIFIER}")
+        set(LOOPUI_BUNDLE_EXECUTABLE "${target}")
+        set(LOOPUI_BUNDLE_NAME "${target}")
+        set(LOOPUI_BUNDLE_ICON_FILE "${_macos_icon_name}")
+        set(_info_plist "${CMAKE_CURRENT_BINARY_DIR}/${target}.Info.plist")
+        configure_file(
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/macos/Info.plist.in"
+            "${_info_plist}"
+            @ONLY)
+        add_executable(${target} MACOSX_BUNDLE
+            ${ARG_SOURCES}
+            ${_platform_sources}
+            ${_entry})
+        set_target_properties(${target} PROPERTIES
+            MACOSX_BUNDLE_INFO_PLIST "${_info_plist}"
+            MACOSX_BUNDLE_BUNDLE_NAME "${target}"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "${LOOPUI_BUNDLE_IDENTIFIER}"
+            MACOSX_BUNDLE_ICON_FILE "${_macos_icon_name}"
+            OBJCXX_STANDARD 20
+            OBJCXX_STANDARD_REQUIRED YES
+            OBJCXX_EXTENSIONS NO)
+        set_property(TARGET ${target} APPEND PROPERTY
+            LINK_DEPENDS "${_loopui_metallib}")
+        add_dependencies(${target} loopui_shaders)
+        set(_loopui_lto_object
+            "${CMAKE_CURRENT_BINARY_DIR}/${target}.$<CONFIG>.lto.o")
+        target_link_options(${target} PRIVATE
+            "$<$<CONFIG:Release>:-Wl,-object_path_lto,${_loopui_lto_object}>")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory
+                "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${_loopui_metallib}"
+                "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources/LoopUI.metallib"
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf
+                "$<TARGET_BUNDLE_DIR:${target}>.dSYM"
+            COMMAND "${LOOPUI_XCRUN}" dsymutil
+                "$<TARGET_FILE:${target}>"
+                -o "$<TARGET_BUNDLE_DIR:${target}>.dSYM"
+            VERBATIM)
+    else()
+        _loopui_app_error("${target}" "does not support this platform.")
+    endif()
+    target_link_libraries(${target} PRIVATE LoopUI::LoopUI)
+    loopui_configure_compilation(${target})
+    target_precompile_headers(${target} PRIVATE "${_loopui_root}/loopui/pch.h")
+    if(WIN32)
+        target_link_options(${target} PRIVATE
+            /MANIFEST:NO
+            /DEBUG:FULL
+            "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+    endif()
+endfunction()
+
+function(loopui_add_app target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "HARNESS;HEADLESS"
+        "WINDOWS_ICON;WINDOWS_MANIFEST;MACOS_ICON;MACOS_BUNDLE_IDENTIFIER;RESOURCE_ROOT"
+        "SOURCES;RESOURCES")
+    if(ARG_KEYWORDS_MISSING_VALUES)
+        list(JOIN ARG_KEYWORDS_MISSING_VALUES ", " _missing)
+        _loopui_app_error("${target}" "requires values for: ${_missing}.")
+    elseif(ARG_UNPARSED_ARGUMENTS)
+        list(JOIN ARG_UNPARSED_ARGUMENTS ", " _unparsed)
+        _loopui_app_error("${target}" "received unrecognized arguments: ${_unparsed}.")
+    elseif(NOT ARG_SOURCES)
+        _loopui_app_error("${target}" "requires SOURCES.")
+    elseif(ARG_HARNESS AND ARG_HEADLESS)
+        _loopui_app_error("${target}" "cannot be both HARNESS and HEADLESS: the harness drives an app's UI.")
+    endif()
+
+    # A harness app's entry point is the harness's, which runs the app in a window unless the
+    # loopui CLI launched it.
+    set(_arguments SOURCES ${ARG_SOURCES})
+    if(ARG_HEADLESS)
+        list(APPEND _arguments ENTRY LoopUIHeadlessEntry)
+    elseif(NOT ARG_HARNESS)
+        list(APPEND _arguments ENTRY LoopUIEntry)
+    endif()
+    foreach(_keyword IN ITEMS WINDOWS_ICON WINDOWS_MANIFEST MACOS_ICON MACOS_BUNDLE_IDENTIFIER RESOURCE_ROOT)
+        if(ARG_${_keyword})
+            list(APPEND _arguments ${_keyword} "${ARG_${_keyword}}")
+        endif()
+    endforeach()
+    if(ARG_RESOURCES)
+        list(APPEND _arguments RESOURCES ${ARG_RESOURCES})
+    endif()
+    _loopui_add_executable(${target} ${_arguments})
+    if(ARG_HARNESS)
+        target_link_libraries(${target} PRIVATE LoopUI::Harness)
+        set_property(GLOBAL APPEND PROPERTY LOOPUI_HARNESS_APPS ${target})
+    endif()
+endfunction()
+
+# A test program with its own main, which drives apps in offscreen hosts through
+# LoopUI::Automation. It is built like an app, so the renderer finds its resources, and is
+# registered with CTest.
+function(loopui_add_test target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES")
+    if(ARG_KEYWORDS_MISSING_VALUES OR ARG_UNPARSED_ARGUMENTS OR NOT ARG_SOURCES)
+        _loopui_app_error("${target}" "takes SOURCES and nothing else.")
+    endif()
+    _loopui_add_executable(${target} CONSOLE SOURCES ${ARG_SOURCES})
+    target_link_libraries(${target} PRIVATE LoopUI::Automation)
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES TIMEOUT 300)
+endfunction()

@@ -1,0 +1,45 @@
+# Budgets for the work the Gallery does. A count depends only on what the app did, so it is the same
+# on every machine and every run; frame times are only reported, never checked. Each test resets the
+# counts once the app has started, so they cover just the steps that follow.
+wait
+
+test "an idle frame does no new work" --reduced-motion
+perf --reset
+wait --frames 30
+perf frames == 30
+perf elements.created == 0
+perf elements.retired == 0
+perf text.shaped == 0
+perf glyphs.rasterized == 0
+perf memory.arenaCommittedChange == 0
+
+test "opening a page" --reduced-motion
+perf --reset
+click --name Inputs --wait
+perf elements.created <= 120
+perf text.shaped <= 50
+perf --reset
+wait --frames 10
+perf page text.shaped == 0
+
+test "a page seen before shapes no text" --reduced-motion
+click --name Inputs --wait
+click --name Controls --wait
+perf --reset
+click --name Inputs --wait
+perf text.shaped == 0
+perf glyphs.rasterized == 0
+
+# Drawing an icon asks for its glyph every frame; measuring it does so only when the icon changes.
+test "an unchanged icon is not measured again" --reduced-motion
+perf --reset
+wait --frames 10
+perf --path page/buttons/row/icon/__icon text.requests <= 10
+
+test "typing shapes only the field's text" --reduced-motion
+type field x --wait
+perf --reset
+type x --wait
+perf text.shaped == 1
+perf field text.shaped == 1
+perf elements.created == 0

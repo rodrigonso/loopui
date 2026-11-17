@@ -1,0 +1,48 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # A private LoopUI needs a LOOPUI_REPO_TOKEN secret: a fine-grained token that can read
+      # its contents.
+      - name: Check out LoopUI
+        shell: bash
+        env:
+          LOOPUI_REPO_TOKEN: ${{ secrets.LOOPUI_REPO_TOKEN }}
+        run: |
+          if [ -n "$LOOPUI_REPO_TOKEN" ]; then
+            basic=$(printf 'x-access-token:%s' "$LOOPUI_REPO_TOKEN" | base64 | tr -d '\n')
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" \
+              submodule update --init --recursive
+          else
+            git submodule update --init --recursive
+          fi
+
+      - name: Build and test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
+
+      - name: Build and test
+        if: runner.os == 'macOS'
+        run: ./tools/build.sh Debug --test

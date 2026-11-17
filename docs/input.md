@@ -1,0 +1,193 @@
+# Input
+
+How wheel, keyboard and shortcut input reaches the UI described in [Building UI](ui.md).
+
+## Wheel routing
+
+Scroll containers route the wheel onto axes automatically; nothing has to be wired up for
+Shift+wheel to scroll sideways. `UI::ScrollableAxes` reports which axes an element can absorb, and
+`UI::ResolveWheelDelta` turns an event into pixels on those axes:
+
+```cpp
+const UI::ScrollAxes axes = UI::ScrollableAxes(element);
+const UI::WheelDelta delta = UI::ResolveWheelDelta(*event, axes);
+```
+
+Both are public so a surface that scrolls something other than an `Element` — a virtualized list,
+a text document, a terminal — routes the wheel the same way the framework does, instead of
+re-deriving the rules:
+
+- An axis that is not offered never absorbs a delta.
+- With one axis offered, the other axis's delta folds into it. This is one-directional by design:
+  a plain mouse only ever reports Y, so a horizontal surface has to accept it or a mouse could not
+  drive it at all, while folding X into Y would turn a deliberate sideways swipe into vertical
+  motion.
+- With both offered, the wheel keeps its own axis and Shift redirects Y onto X. A device that
+  already reported sideways is left alone, so a precision touchpad scrolls diagonally.
+- A horizontally laid out container reports `Horizontal` alone: steering it sideways is the point
+  of it, so it takes the wheel without Shift.
+
+## Keyboard focus
+
+Raw elements are non-focusable by default. `.KeyboardFocusable()` enables Tab and root-level arrow
+navigation; `.KeyboardActivatable()` implies focusability and adds an internal keyboard mode.
+Runtime state is exclusively `KeyboardFocusState::None`, `Hot` or `Active`, exposed by
+`ElementResult::IsKeyboardHot()`, `IsKeyboardActive()` and `HasKeyboardFocus()`.
+
+Enter or Space invokes a hot-only control. An activatable control instead becomes active and owns
+keyboard input until Escape returns it to hot or Tab moves focus. Tabbing to another activatable
+control activates it immediately. Clicking a focusable control, or one of its descendants, focuses
+it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for programmatic focus.
+
+A newly entered root focuses its first focusable child, which for a modal is usually a header
+close button rather than the action the dialog is asking about. `Modal::SetDefaultFocus(state, id)`
+nominates the element to focus instead. It applies only while the modal holds no focus target of
+its own, so it seeds focus on open and re-seeds when the focused element stops being built,
+without pulling focus back from wherever the user has since moved it.
+
+`.KeyboardNavRootX()`, `.KeyboardNavRootY()` and `.KeyboardNavRoot()` define navigation scopes.
+Nested roots are candidates only when explicitly focusable. Transparent roots keep arrows local
+while letting Tab cross their boundary. Opaque roots entered with `EnterKeyboardNavRoot()` suspend
+and restore the exact parent target. When focus leaves a branch of nested roots, each keeps its
+last target for when focus returns, but only the roots on the path to the focused element read
+input.
+
+The generic focus ring renders after normal content for both hot and active focus. Use
+`.SuppressKeyboardFocusRing()` only when a component deliberately supplies its own visual.
+
+## Actions and hotkeys
+
+Every keyboard binding in the framework lives in one catalog: the platform's text-editing
+conventions, focus navigation, and application shortcuts alike. There is no second table and no
+privileged set of keys that bypasses it, so a collision between an app shortcut and `Ctrl+C` or
+`Tab` is a diagnostic at registration rather than a shortcut that validates, persists, and then
+silently never fires.
+
+Register app actions during `App::Initialize`, after runtime settings have loaded and before
+LoopUI closes registration:
+
+```cpp
+UI::Input::ActionHandle openSettingsAction = UI::Input::RegisterAction(
+    S("notes.openSettings"),
+    UI::Input::ActionOptions{}
+        .Label(S("Open settings"))
+        .Description(S("Show the application settings"))
+        .Default(Input::PrimaryChord(Input::Keys::Character(u','))));
+```
+
+`RegisterAction` returns an opaque `ActionHandle`. Keep that handle in app state and use it for
+dispatch, rebinding, capture and queries; the string id remains the durable persistence key.
+Use `.Defaults(staticArray)` when an action has several default chords.
+
+Then activate and query the action where it applies:
+
+```cpp
+if (UI::Input::Use(openSettingsAction))
+{
+    OpenSettings();
+}
+```
+
+`PrimaryChord` uses `Ctrl` on Windows and Command on macOS. Printable bindings store the logical
+Unicode character produced by the active layout, not a US key position. A binding to `z` therefore
+follows `z` across QWERTY, AZERTY and Dvorak layouts. Cased characters are lowercase plus a
+separate Shift modifier, while layout-required Shift is consumed for symbols: a binding to `1`
+still follows `1` onto the shifted AZERTY number row. Non-printable keys use
+`Input::KeyCode`; pointer buttons are not keyboard keys.
+
+### Built-in actions
+
+The framework registers its own actions first, under `UI::Input::Builtins::Get()`: caret movement,
+word and document navigation, delete, clipboard, undo and redo, confirm and cancel, and focus
+navigation. It also owns browser-style tab management: next/previous, select tab 1 through 9,
+new tab and close tab. Their default chords come from the platform backend, so
+`edit.moveLineStart` is `Home` on Windows and `Cmd+Left` on macOS, where `Home` and `End` go to
+the start and end of the document, as Cocoa has them. Either way, `Home` and `End` send a slider,
+a split view or a list to its ends.
+
+They are **locked**: enumerated by `GetActions` and reserving their chords against the rest of the
+catalog, but not rebindable. `SetBindings`, `ClearBindings` and `ResetBindings` on one return
+`BindingChangeStatus::Locked`, and `BeginCapture` refuses.
+
+`UI::Tabs::BeginBar`/`EndBar` consume the tab actions only in the active keyboard-navigation scope,
+and the nearest nested tab set to keyboard focus wins. On Windows that includes `Ctrl+Tab`,
+`Ctrl+Shift+Tab`, `Ctrl+1..9`, `Ctrl+T` and `Ctrl+W`; macOS uses its Command-based conventions.
+Tab 9 means the last tab. New and close fire only when the tab control shows the corresponding
+button, and `Tabs::Options::HotKeys.Enabled(false)` opts a control out. A caller that draws its own
+tab buttons can reach the same index math without a bar through `UI::Tabs::ConsumeHotkeys`. These
+locked chords are reserved in every LoopUI app, including apps that do not currently build Tabs.
+
+Attach one to a menu row with `.Action(...)` and the row displays the chord that will actually
+fire:
+
+```cpp
+UI::DropdownMenu::Item(S("copy"), menu, S("Copy"),
+    UI::DropdownMenu::ItemOptions{}.Action(UI::Input::Builtins::Get().Copy));
+```
+
+### Showing a chord on a button
+
+`UI::Button` takes the same `.Action(...)`, and renders the bound chord as a trailing
+`HotKeyBadge`. It is **display only**: the button does not consume the action and does not report
+it through `Activated()`, so the two stay independent and the action still fires only where `Use` is
+called. An action whose bindings the user cleared draws no badge rather than a stale one.
+
+```cpp
+if (UI::Button(S("create_note"), SString_Literal(frame, S("Create new note")),
+        UI::ButtonOptions{}
+            .Leading(UI::ButtonAffix{}.Icon(UI::IconId::Add))
+            // The label takes the free space, so the badge trails against the edge.
+            .Label(UI::TextOptions{}.Width(UI::SizeFill()).TextOverflow(Renderer::TextOverflow::Ellipsis))
+            .Action(state->CreateAction)).Activated())
+{
+    CreateNote();
+}
+
+if (UI::Input::Use(state->CreateAction)) CreateNote();
+```
+
+The badge sits behind an auto margin, so a content-sized button is laid out exactly as it was
+without one and only a stretched button pushes the badge to its trailing edge. `IconButton`
+ignores `.Action(...)`: a badge would cost it the squareness its padding exists to guarantee.
+
+### The scope ladder
+
+Every action declares an `ActionScope`, and the frame runs the scopes in order:
+
+| Scope | Consumed by | When |
+|---|---|---|
+| `ActiveElement` | the element that owns keyboard input, via `ElementResult` | first |
+| `NavRoot` | focus navigation and scoped components such as `UI::Tabs` | only in the active keyboard scope |
+| `Global` | `Use()` callers, after the tree is built | last |
+
+A bare arrow is a single `ActiveElement` action. Focus navigation consumes it when nothing is
+active, which is how the same key moves focus in one context and the caret in another.
+
+| Concern | Rule |
+|---|---|
+| **Resolution** | Keys enter the frame unresolved. One pass at the top of the build matches each against the catalog and rewrites it into an action carrying its handle, scope and declared semantics. An action event does not carry the key that produced it. |
+| **Precedence** | The scope ladder, run in order. `Input` reports only whether a key produced text; what a key *means* is decided by the catalog, once, where focus is known. |
+| **Eligibility** | Global app actions are fallbacks. Register them once, then call `Use` on every frame where each action should be eligible to fire. Framework-scoped actions are consumed by their owning UI component instead. |
+| **Suppression** | A modal is a focus boundary, not an input sink: it scopes focus navigation and `NavRoot` actions, and a `Global` action behind it stays eligible. Withdraw it for the frame with `UseOptions::Enabled`, or stop building the component that calls `Use` at all. |
+| **Uniqueness** | Bindings are globally unique across the catalog, built-ins included. Registering or rebinding onto a chord another action already owns is rejected; UI position and current eligibility do not create exceptions. |
+| **Repeat** | App actions fire once by default. Register with `.AllowRepeat()` only when holding the shortcut should repeat it. Built-ins repeat. |
+| **Bindings** | An action has any number of alternate chords. `GetBindings`, `GetDefaultBindings` and `GetBindingLabel` read the effective catalog state used for dispatch by `ActionHandle`. |
+| **Persistence** | `SetBindings`, `ClearBindings`, `ResetBindings` and `ResetAllBindings` persist through LoopUI's versioned `hotkeys` settings section. Locked actions never write an override. |
+
+`SetBindings` validates the whole replacement before saving. A collision anywhere in the catalog
+returns `BindingChangeStatus::Conflict` with the existing action handle, id and chord. It never
+silently unbinds the existing action.
+
+`BeginCapture` consumes the next eligible chord before normal dispatch; `GetCaptureResult` reports
+whether it was applied, cancelled with Escape, or rejected by validation. `GetActions` enumerates
+the complete catalog, including each action's handle, scope, lock state and persistence id, for a
+shortcut settings UI.
+
+Global dispatch occurs after every widget has had the chance to consume input, so `Use` reports a
+press on the following frame. The runtime debug overlay is a normal catalog action under
+`runtime.toggleDebugOverlay` and can be rebound through the same API.
+
+Scroll events carry floating-point X/Y deltas with an explicit `Input::ScrollUnit`. `Line` input
+uses LoopUI's UI-owned wheel step and easing; `Pixel` input is applied directly so touchpad
+precision and native momentum are retained. Positive deltas increase the corresponding content
+scroll offset.

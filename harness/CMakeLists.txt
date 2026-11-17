@@ -1,0 +1,92 @@
+get_filename_component(_loopui_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+
+if(WIN32)
+    set(_harness_platform win32/win32_platform.cpp)
+elseif(APPLE)
+    set(_harness_platform macos/macos_platform.cpp)
+else()
+    message(FATAL_ERROR "The LoopUI harness does not support this platform.")
+endif()
+set_source_files_properties(${_harness_platform} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+
+# The automation engine that drives an app in an offscreen host, the wire protocol, the reader of
+# crash reports, and the operating-system services the harness and the CLI share. C++ tests link it to drive apps the way the CLI does.
+add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp protocol.cpp ${_harness_platform})
+add_library(LoopUI::Automation ALIAS LoopUIAutomation)
+target_link_libraries(LoopUIAutomation PUBLIC LoopUI::LoopUI)
+target_precompile_headers(LoopUIAutomation PRIVATE "${_loopui_root}/loopui/pch.h")
+loopui_configure_compilation(LoopUIAutomation)
+
+# Linked into apps declared with loopui_add_app(... HARNESS): the app's entry point, which serves
+# the CLI when it launches the app and otherwise runs the app in a window.
+add_library(LoopUIHarness OBJECT app/app.cpp)
+add_library(LoopUI::Harness ALIAS LoopUIHarness)
+target_link_libraries(LoopUIHarness PUBLIC LoopUI::Automation)
+target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
+loopui_configure_compilation(LoopUIHarness)
+
+# The loopui CLI. It is named LoopUICli because some generators ignore case in target names.
+# It lands in harness/<config> under the top build directory, wherever LoopUI sits in the source
+# tree, so an app that adds LoopUI as a subdirectory finds it where LoopUI's own build puts it.
+set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
+add_executable(LoopUICli
+    cli/cli.cpp
+    cli/activity.cpp
+    cli/build.cpp
+    cli/dev.cpp
+    cli/new.cpp
+    cli/script.cpp
+    cli/session.cpp
+    cli/test.cpp)
+target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
+target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
+set_target_properties(LoopUICli PROPERTIES
+    OUTPUT_NAME loopui
+    RUNTIME_OUTPUT_DIRECTORY "${_loopui_cli_directory}/$<CONFIG>")
+loopui_configure_compilation(LoopUICli)
+if(WIN32)
+    target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+endif()
+
+# Describes the build tree next to the CLI: every harness app's executable and source
+# directory, so `loopui start Gallery` finds the app, and what `loopui dev` needs to rebuild
+# one and to know when to: the command that builds a target, the framework's source
+# directories, and the build directory, which lies inside a source directory and is not source.
+# The framework's root is where `loopui new` finds the app template and the commit to pin.
+function(_loopui_write_app_manifest)
+    get_property(_apps GLOBAL PROPERTY LOOPUI_HARNESS_APPS)
+    get_property(_directory GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR)
+    get_property(_root GLOBAL PROPERTY LOOPUI_HARNESS_ROOT)
+    set(_entries "")
+    foreach(_app IN LISTS _apps)
+        if(_entries)
+            string(APPEND _entries ",")
+        endif()
+        string(APPEND _entries
+            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\"}")
+    endforeach()
+
+    # The CLI appends the app's target name. Windows builds through the wrapper, which finds the
+    # SDK and the standard library the compiler and linker read from the environment.
+    set(_build "")
+    if(WIN32)
+        find_program(LOOPUI_POWERSHELL NAMES pwsh powershell)
+        if(LOOPUI_POWERSHELL)
+            set(_build "${LOOPUI_POWERSHELL}" -NoProfile -File "${_root}/tools/build.ps1"
+                -Architecture "${LOOPUI_ARCH}" -Configuration "$<CONFIG>"
+                -SourceDirectory "${CMAKE_SOURCE_DIR}" -Target)
+        endif()
+    else()
+        set(_build "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config "$<CONFIG>" --target)
+    endif()
+    list(JOIN _build "\",\"" _build)
+    if(_build)
+        set(_build "\"${_build}\"")
+    endif()
+
+    file(GENERATE OUTPUT "${_directory}/$<CONFIG>/loopui-apps.json"
+        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}],\"sources\":[\"${_root}/loopui\",\"${_root}/harness\"],\"binaryDir\":\"${CMAKE_BINARY_DIR}\",\"root\":\"${_root}\"}\n")
+endfunction()
+set_property(GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR "${_loopui_cli_directory}")
+set_property(GLOBAL PROPERTY LOOPUI_HARNESS_ROOT "${_loopui_root}")
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _loopui_write_app_manifest)

@@ -1,0 +1,773 @@
+#include "loopui/pch.h"
+#include "loopui/ui/components/flyouts/dropdown_menu.h"
+#include "loopui/ui/input/actions.h"
+#include "loopui/ui/components/badge.h"
+#include "loopui/ui/components/container.h"
+#include "loopui/ui/components/divider.h"
+#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/component.h"
+
+namespace UI::DropdownMenu
+{
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 3);
+        Json::ObjectSet(arena, &value, S("open"), Json::MakeBool(data.Open));
+        Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber(data.Count));
+        Json::ObjectSet(arena, &value, S("cursorIndex"), Json::MakeNumber(data.CursorIndex));
+        return value;
+    }
+
+    Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 5);
+        Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
+        Json::ObjectSet(arena, &value, S("index"), Json::MakeNumber(data.Index));
+        Json::ObjectSet(arena, &value, S("checkable"), Json::MakeBool(data.Checkable));
+        // An item that can't be checked has no checked state.
+        Json::ObjectSet(arena, &value, S("checked"), data.Checkable ? Json::MakeBool(data.Checked) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("submenu"), Json::MakeBool(data.Submenu));
+        return value;
+    }
+
+    namespace
+    {
+        constexpr i32 kMaxItems = 256;
+        constexpr i32 kMaxSubmenus = 16;
+        constexpr f32 c_submenuHoverDelayMs = 200.0f;
+        constexpr i32 kHoverIdle = -2;
+        constexpr i32 kHoverClose = -1;
+
+        struct OpenItem
+        {
+            i32 Index = -1;
+            ItemRole Role = ItemRole::Normal;
+            Opt<::Input::KeyChord> Shortcut = {};
+            u8 Disabled : 1 = false;
+            u8 Checkable : 1 = false;
+            u8 Checked : 1 = false;
+        };
+    } // namespace
+
+    struct State
+    {
+        FlyoutCore::State* Core = nullptr;
+        SArena* Arena = nullptr;
+        State* Parent = nullptr;
+
+        u64 ChildKeys[kMaxSubmenus] = {};
+        State* Children[kMaxSubmenus] = {};
+        i32 ChildCount = 0;
+
+        State* OpenChild = nullptr;
+        i32 TriggerIndex = -1;
+
+        f32 HoverTimerMs = 0.0f;
+        i32 HoverIntent = kHoverIdle;
+
+        u8 OpenedAtMouse : 1 = false;
+        Point32 MouseAnchor = {};
+        Point32 LastMousePosition = {};
+
+        // Settled at the end of a frame and navigated at the start of the next: rows are only
+        // known once emitted. A frame of lag on a menu that has just opened is invisible.
+        i32 CursorIndex = -1;
+        i32 ItemCount = 0;
+
+        Options _FrameOptions = {};
+        Result _FrameResult = {};
+        Element* _FrameContent = nullptr;
+        State* _FrameBuildingChild = nullptr;
+        i32 _FrameItemCount = 0;
+        ElementID _FrameLastItemID = {};
+        OpenItem _FrameOpenItem = {};
+        i32 _FrameKeyboardActivatedIndex = -1;
+        i32 _FrameKeyboardOpenIndex = -1;
+        i32 _FrameHoveredIndex = -1;
+        i32 _FrameHoveredTrigger = -1;
+        u16 _FrameRowMinWidth = 0;
+        u16 _FrameRowMaxWidth = 0;
+        u16 _FrameSurfaceInsetX = 0;
+        u16 _FrameSurfaceInsetY = 0;
+        ComponentSize _FrameSize = ComponentSize::Medium;
+        u8 _FrameContentEmitted : 1 = false;
+        u8 _FrameMouseMoved : 1 = false;
+        u8 _FrameSeedCursor : 1 = false;
+        u8 _FrameEmitted : 1 = false;
+        u8 _FrameCloseSelf : 1 = false;
+    };
+
+    namespace
+    {
+        template <typename T> T* ActiveTarget(T* state)
+        {
+            while (state && state->_FrameBuildingChild) state = state->_FrameBuildingChild;
+            return state;
+        }
+
+        State* RootOf(State* state)
+        {
+            while (state && state->Parent) state = state->Parent;
+            return state;
+        }
+
+        void CloseCascade(State* state);
+
+        void CloseOpenChild(State* state)
+        {
+            state->HoverIntent = kHoverIdle;
+            state->HoverTimerMs = 0.0f;
+
+            if (State* child = state->OpenChild)
+            {
+                state->OpenChild = nullptr;
+                CloseCascade(child);
+            }
+        }
+
+        void CloseCascade(State* state)
+        {
+            CloseOpenChild(state);
+            FlyoutCore::Close(state->Core);
+        }
+
+        void CloseSelf(State* state)
+        {
+            if (state->Parent && state->Parent->OpenChild == state) CloseOpenChild(state->Parent);
+            else CloseCascade(state);
+        }
+
+        // The cursor visits every row, disabled ones included: a disabled row is reachable and
+        // readable, it just will not activate. Skipping them would hide from the keyboard a row
+        // the mouse can still land on, and silently renumber the menu as rows enable.
+        void NavigateCursor(State* state, i8 direction)
+        {
+            i32 count = state->ItemCount;
+            if (count <= 0) return;
+
+            i32 from = (state->CursorIndex < 0) ? (direction > 0 ? 0 : count - 1) : state->CursorIndex + direction;
+
+            // Clamped, not wrapped: the ends of a menu are a place the cursor rests.
+            if (from >= 0 && from < count) state->CursorIndex = from;
+        }
+
+        void JumpCursor(State* state, i8 direction)
+        {
+            i32 count = state->ItemCount;
+            if (count <= 0) return;
+
+            state->CursorIndex = (direction < 0) ? 0 : count - 1;
+        }
+
+        void ResetInteractionState(State* state)
+        {
+            CloseOpenChild(state);
+            state->OpenedAtMouse = false;
+            state->CursorIndex = -1;
+            state->ItemCount = 0;
+        }
+
+        void OpenSubmenu(State* menu, State* child, bool fromKeyboard)
+        {
+            if (!child) return;
+
+            if (menu->OpenChild != child)
+            {
+                CloseOpenChild(menu);
+                menu->OpenChild = child;
+                FlyoutCore::Open(child->Core);
+                ResetInteractionState(child);
+            }
+
+            menu->HoverIntent = kHoverIdle;
+            menu->HoverTimerMs = 0.0f;
+
+            if (fromKeyboard) child->CursorIndex = 0;
+            if (child->TriggerIndex >= 0) menu->CursorIndex = child->TriggerIndex;
+        }
+
+        State* FindEmittedChild(State* menu, i32 triggerIndex)
+        {
+            if (triggerIndex < 0) return nullptr;
+            for (i32 i = 0; i < menu->ChildCount; i++)
+            {
+                State* child = menu->Children[i];
+                if (child->_FrameEmitted && child->TriggerIndex == triggerIndex) return child;
+            }
+            return nullptr;
+        }
+
+        // Disabled rows are dimmed by the element's own disabled opacity, so the text keeps its
+        // role colour rather than being muted a second time on top of it.
+        Color ItemTextColor(ItemRole role)
+        {
+            return Theme::GetColor(role == ItemRole::Danger ? Theme::ColorToken::Danger : Theme::ColorToken::Text);
+        }
+
+        Color ItemIconColor(ItemRole role)
+        {
+            return Theme::GetColor(role == ItemRole::Danger ? Theme::ColorToken::Danger : Theme::ColorToken::TextSecondary);
+        }
+
+        Opt<::Input::KeyChord> ResolveShortcut(const ItemOptions& options)
+        {
+            if (options._Action)
+            {
+                Input::BindingView bindings = Input::GetBindings(options._Action);
+                if (bindings.Count > 0) return bindings.Items[0].Chord;
+                return {};
+            }
+
+            if (::Input::IsValidKey(options._Shortcut.Key)) return options._Shortcut;
+            return {};
+        }
+    } // namespace
+
+    State* MakeState(SArena* arena)
+    {
+        State* state = SArena_PushAndZeroStruct(arena, State);
+        state->Core = FlyoutCore::MakeState(arena);
+        state->Arena = arena;
+
+        state->TriggerIndex = state->CursorIndex = state->_FrameKeyboardActivatedIndex = state->_FrameKeyboardOpenIndex =
+            state->_FrameHoveredIndex = state->_FrameHoveredTrigger = -1;
+        state->_FrameOpenItem = {};
+        state->HoverIntent = kHoverIdle;
+        return state;
+    }
+
+    void ReleaseState(State* state)
+    {
+        if (!state) return;
+        for (i32 i = 0; i < state->ChildCount; i++) ReleaseState(state->Children[i]);
+        FlyoutCore::ReleaseState(state->Core);
+    }
+
+    bool IsOpen(const State* state) { return state && FlyoutCore::IsOpen(state->Core); }
+
+    void Open(State* state)
+    {
+        if (!state || IsOpen(state)) return;
+        FlyoutCore::Open(state->Core);
+        ResetInteractionState(state);
+    }
+
+    void Close(State* state)
+    {
+        if (!state) return;
+        CloseCascade(state);
+    }
+
+    bool ContainsPoint(const State* state, Point32 point)
+    {
+        for (const State* menu = state; menu; menu = menu->OpenChild)
+        {
+            Rect32 rect = FlyoutCore::PanelRect(menu->Core);
+            if (point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void OpenAtMouse(State* state)
+    {
+        if (!state) return;
+
+        ResetInteractionState(state);
+        FlyoutCore::Open(state->Core);
+        if (!IsOpen(state)) return;
+
+        state->OpenedAtMouse = true;
+        state->MouseAnchor = GetMousePosition();
+    }
+
+    bool AcceptsContent(const State* state)
+    {
+        const State* menu = ActiveTarget(state);
+        return menu && FlyoutCore::AcceptsContent(menu->Core);
+    }
+
+    i32 GetCursor(const State* state)
+    {
+        const State* menu = ActiveTarget(state);
+        return menu ? menu->CursorIndex : -1;
+    }
+
+    void SetCursor(State* state, i32 index)
+    {
+        State* menu = ActiveTarget(state);
+        if (!menu) return;
+        menu->CursorIndex = (index >= 0 && index < kMaxItems) ? index : -1;
+    }
+
+    Params Params::FromElement(const Element* element, FlyoutCore::Anchor direction)
+    {
+        Params params = {};
+        params.AnchorRect = FlyoutCore::ScreenRect(element);
+        params.Direction = direction;
+        return params;
+    }
+
+    Params Params::FromResult(const ElementResult& result, FlyoutCore::Anchor direction) { return FromElement(result.Box, direction); }
+
+    namespace
+    {
+        void BeginMenuFrame(State* menu, const Options& options)
+        {
+            menu->_FrameOptions = options;
+            menu->_FrameResult = {};
+            menu->_FrameResult.IsOpen = FlyoutCore::IsOpen(menu->Core);
+            menu->_FrameContent = nullptr;
+            menu->_FrameBuildingChild = nullptr;
+            menu->_FrameItemCount = 0;
+            menu->_FrameLastItemID = {};
+            menu->_FrameOpenItem = {};
+            menu->_FrameKeyboardActivatedIndex = -1;
+            menu->_FrameKeyboardOpenIndex = -1;
+            menu->_FrameHoveredIndex = -1;
+            menu->_FrameHoveredTrigger = -1;
+            menu->_FrameContentEmitted = false;
+            menu->_FrameSeedCursor = false;
+            menu->_FrameCloseSelf = false;
+
+            for (i32 i = 0; i < menu->ChildCount; i++) menu->Children[i]->_FrameEmitted = false;
+
+            Point32 mouse = GetMousePosition();
+            menu->_FrameMouseMoved = (mouse.X != menu->LastMousePosition.X) || (mouse.Y != menu->LastMousePosition.Y);
+            menu->LastMousePosition = mouse;
+        }
+
+        Element& BeginMenuPanel(const SChar* id, State* menu, Rect32 anchorRect, FlyoutCore::Anchor anchor)
+        {
+            const Options& options = menu->_FrameOptions;
+            bool beside = FlyoutCore::IsBesideAnchor(anchor);
+
+            ComponentSize size = EffectiveComponentSize(options._Size);
+            menu->_FrameSize = size;
+
+            ElementOptions defaults = FlyoutCore::SurfaceDefaults(size).Padding(Padding(CollectionSurfaceInset(size)));
+            FlyoutCore::Options flyoutOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+
+            i32 anchorWidth = beside ? 0 : max(0, anchorRect.Right - anchorRect.Left);
+            u16 minWidth = options._PanelMinWidth.Or((u16)max(anchorWidth, (i32)FlyoutCore::DefaultMinWidth()));
+            u16 maxWidth = options._PanelMaxWidth.Or((u16)max((i32)minWidth, (i32)FlyoutCore::DefaultMaxWidth()));
+
+            Edges border = flyoutOptions.Layout.Border.Or(Border(0));
+            Edges padding = flyoutOptions.Layout.Padding.Or(Padding(0));
+            u16 inset = (u16)(border.Left + border.Right + padding.Left + padding.Right);
+            menu->_FrameRowMinWidth = (minWidth > inset) ? (u16)(minWidth - inset) : (u16)1;
+            menu->_FrameRowMaxWidth = max((maxWidth > inset) ? (u16)(maxWidth - inset) : (u16)1, menu->_FrameRowMinWidth);
+
+            menu->_FrameSurfaceInsetX = (u16)(border.Left + padding.Left);
+            menu->_FrameSurfaceInsetY = (u16)(border.Top + padding.Top);
+
+            FlyoutCore::Params coreParams = {};
+            coreParams.AnchorRect = anchorRect;
+            coreParams.Anchor = anchor;
+            coreParams.MinWidth = minWidth;
+            coreParams.MaxWidth = maxWidth;
+            coreParams.MaxHeight = options._PanelMaxHeight;
+            coreParams.Gap = (menu->OpenedAtMouse || beside) ? (u16)0 : Theme::Sp(Theme::Spacing::XS);
+            coreParams.ViewportInset = Theme::Sp(Theme::Spacing::S);
+            coreParams.ScrollWhenConstrained = true;
+            coreParams.Backdrop = menu->Parent == nullptr;
+
+            Element& flyout = FlyoutCore::BeginBuild(id, menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
+            flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };
+
+            // The core closes itself on a backdrop click or a lost nav root, bypassing
+            // CloseCascade. Close the open submenu before it is built so both exit together:
+            // a submenu outliving its parent anchors to rows that are no longer laid out.
+            if (menu->OpenChild && FlyoutCore::IsClosing(menu->Core)) CloseOpenChild(menu);
+
+            if (!FlyoutCore::AcceptsContent(menu->Core)) return flyout;
+
+            bool focusContent = options._FocusContent && options.Behavior.KeyboardFocusable.Or(true);
+
+            ElementOptions contentOptions = ElementOptions{}
+                                                // Fill, not Fit: inside the panel's Fit width this still measures as the widest row,
+                                                // but it also lets the panel's MinWidth reach whatever the caller nested inside. A
+                                                // Fit wrapper would swallow the floor and leave custom content at its own width.
+                                                .Width(SizeFill())
+                                                .Height(SizeFit())
+                                                .Vertical()
+                                                .AlignItems(AlignItems::Stretch)
+                                                .AlignContent(AlignContent::Start);
+            if (focusContent) contentOptions.KeyboardActivatable().Clickable();
+
+            Element& content = MakeElement(S("__dm_content"), contentOptions);
+            BeginParent(&content);
+
+            menu->_FrameContent = &content;
+            menu->_FrameContentEmitted = true;
+
+            // Once, on open. Claiming focus every frame would take it straight back from anything
+            // the caller nested inside a row.
+            if (focusContent && FlyoutCore::IsFreshOpen(menu->Core))
+            {
+                SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
+            }
+
+            if (focusContent && content.State.IsKeyboardActive())
+            {
+                for (Event* evt = nullptr; NextEvent(&evt);)
+                {
+                    if (evt->Kind != EventKind::Action) continue;
+
+                    if (evt->Semantics.Kind == Input::Semantic::Navigate)
+                    {
+                        const Input::ActionSemantics& nav = evt->Semantics;
+                        if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
+                        {
+                            NavigateCursor(menu, nav.DeltaY > 0 ? (i8)1 : (i8)-1);
+                            menu->_FrameSeedCursor = true;
+                        }
+                        else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
+                        {
+                            if (nav.DeltaX > 0) menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
+                            else if (menu->Parent) menu->_FrameCloseSelf = true;
+                        }
+                        else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
+                        {
+                            JumpCursor(menu, (nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX);
+                            menu->_FrameSeedCursor = true;
+                        }
+
+                        ConsumeEvent(evt);
+                    }
+                    else if (evt->Semantics.Kind == Input::Semantic::Accept && menu->CursorIndex >= 0)
+                    {
+                        // Consumed, but not acted on yet: whether the cursored row is disabled is
+                        // only known once it has been emitted, so the row itself decides in EndItem
+                        // whether this became an activation and closed the menu. Consuming
+                        // regardless keeps Enter from reaching whatever sits behind the panel.
+                        menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
+                        ConsumeEvent(evt);
+                    }
+                }
+            }
+
+            menu->_FrameResult.CursorIndex = menu->CursorIndex;
+            return flyout;
+        }
+
+        void ResolveSubmenuHover(State* menu)
+        {
+            bool pointerActive = menu->_FrameMouseMoved || menu->HoverIntent != kHoverIdle;
+            i32 openIndex = menu->OpenChild ? menu->OpenChild->TriggerIndex : -1;
+
+            i32 intent = kHoverIdle;
+            if (pointerActive)
+            {
+                if (menu->_FrameHoveredTrigger >= 0 && menu->_FrameHoveredTrigger != openIndex)
+                {
+                    intent = menu->_FrameHoveredTrigger;
+                }
+                else if (menu->OpenChild && menu->_FrameHoveredIndex >= 0 && menu->_FrameHoveredIndex != openIndex
+                         && !ContainsPoint(menu->OpenChild, menu->LastMousePosition))
+                {
+                    intent = kHoverClose;
+                }
+            }
+
+            if (intent != menu->HoverIntent)
+            {
+                menu->HoverIntent = intent;
+                menu->HoverTimerMs = 0.0f;
+            }
+            if (intent == kHoverIdle) return;
+
+            menu->HoverTimerMs += Runtime::GetFrameDeltaMs();
+            if (menu->HoverTimerMs < c_submenuHoverDelayMs)
+            {
+                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                return;
+            }
+
+            menu->HoverIntent = kHoverIdle;
+            menu->HoverTimerMs = 0.0f;
+
+            if (intent == kHoverClose) CloseOpenChild(menu);
+            else OpenSubmenu(menu, FindEmittedChild(menu, intent), false);
+        }
+
+        Result EndMenuPanel(State* menu)
+        {
+            if (menu->_FrameContentEmitted)
+            {
+                EndParent();
+                if (ResultFromElement(menu->_FrameContent).Cancelled) menu->_FrameCloseSelf = true;
+
+                menu->ItemCount = menu->_FrameItemCount;
+
+                // Only once navigation has been asked for: a menu opened with the pointer should
+                // come up with nothing highlighted.
+                if (menu->CursorIndex < 0 && menu->_FrameSeedCursor && menu->ItemCount > 0)
+                {
+                    menu->CursorIndex = 0;
+                }
+
+                if (menu->OpenChild && !menu->OpenChild->_FrameEmitted) CloseOpenChild(menu);
+
+                ResolveSubmenuHover(menu);
+            }
+
+            FlyoutCore::Result coreResult = FlyoutCore::EndBuild(menu->Core);
+            static_cast<ElementResult&>(menu->_FrameResult) = coreResult;
+            menu->_FrameResult.IsOpen = coreResult.IsOpen;
+            menu->_FrameResult.Closed = coreResult.Closed;
+            coreResult.Box->DataAs<Result>() = { IsOpen(menu), menu->_FrameItemCount, menu->CursorIndex };
+            menu->_FrameResult.CursorIndex = menu->CursorIndex;
+
+            if (coreResult.Closed)
+            {
+                ResetInteractionState(menu);
+                menu->_FrameResult.CursorIndex = -1;
+            }
+
+            if (menu->_FrameCloseSelf) CloseSelf(menu);
+
+            return menu->_FrameResult;
+        }
+    } // namespace
+
+    Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options)
+    {
+        S_FAIL_IF(id == nullptr);
+
+        BeginMenuFrame(state, options);
+
+        Rect32 anchorRect = params.AnchorRect;
+        if (state->OpenedAtMouse)
+        {
+            anchorRect = { state->MouseAnchor.X, state->MouseAnchor.Y, state->MouseAnchor.X, state->MouseAnchor.Y };
+        }
+
+        return BeginMenuPanel(id, state, anchorRect, params.Direction);
+    }
+
+    Result EndBuild(State* state)
+    {
+        S_FAIL_IF(state->_FrameBuildingChild != nullptr, S("DropdownMenu::EndBuild with a submenu still open"));
+        return EndMenuPanel(state);
+    }
+
+    Element& BeginItem(const SChar* id, State* state, const ItemOptions& options)
+    {
+        State* menu = ActiveTarget(state);
+
+        i32 itemIndex = menu->_FrameItemCount++;
+        S_FAIL_IF(itemIndex >= kMaxItems);
+
+        menu->_FrameOpenItem = {
+            .Index = itemIndex,
+            .Role = options._Role,
+            .Shortcut = ResolveShortcut(options),
+            .Disabled = options.Behavior.Disabled.Or(false),
+            .Checkable = options._Checkable,
+            .Checked = options._Checked,
+        };
+
+        ComponentSize specSize = EffectiveComponentSize(options._Size);
+
+        bool isCursor = (itemIndex == menu->CursorIndex) || (menu->OpenChild && menu->OpenChild->TriggerIndex == itemIndex);
+
+        ElementOptions rowDefaults = ElementOptions{}
+                                         .Width(SizeFit())
+                                         .Height(SizePixels((u16)ComputeControlHeight(specSize)))
+                                         .MinWidth(SizePixels(menu->_FrameRowMinWidth))
+                                         .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))
+                                         .Horizontal()
+                                         .AlignItems(AlignItems::Center)
+                                         .Padding(CollectionItemPadding())
+                                         .Gap(CollectionItemGap())
+                                         .BgColor(isCursor ? Theme::GetColor(Theme::ColorToken::Selection) : Color{})
+                                         .Selected(isCursor)
+                                         .CornerRadius(CornerRadius(ControlCornerRadius(specSize)))
+                                         .Hoverable()
+                                         .Clickable();
+
+        Element& row = BeginContainer<ItemResult>(id, MergeElementOptions(static_cast<const ElementOptions&>(options), rowDefaults));
+        row.DataAs<ItemResult>() = { {}, itemIndex, options._Checkable != 0, options._Checked != 0 };
+        menu->_FrameLastItemID = row.ID;
+
+        if (options._Icon) Icon(S("__icon"), options._Icon, IconOptions{}.FontColor(ItemIconColor(options._Role)));
+
+        return row;
+    }
+
+    namespace
+    {
+        ItemResult FinishItem(State* menu, bool isTrigger)
+        {
+            const OpenItem item = menu->_FrameOpenItem;
+            menu->_FrameOpenItem = {};
+
+            bool trailingPushed = false;
+            auto trailingMargin = [&trailingPushed]
+            {
+                if (trailingPushed) return Margin{};
+                trailingPushed = true;
+                return Margin(MarginAuto, 0, 0, 0);
+            };
+
+            if (!isTrigger && item.Shortcut)
+            {
+                HotKeyBadge(S("__shortcut"), *item.Shortcut, BadgeOptions{}.Margin(trailingMargin()).Small());
+            }
+
+            if (item.Checkable)
+            {
+                Icon(S("__check"), IconId::Checkmark,
+                    IconOptions{}.FontColor(ItemTextColor(item.Role)).Opacity(item.Checked ? 1.0f : 0.0f).Margin(trailingMargin()));
+            }
+
+            if (isTrigger)
+            {
+                Icon(S("__submenu_icon"), IconId::ChevronRight,
+                    IconOptions{}.FontColor(ItemIconColor(item.Role)).FontSize(Em(Theme::Type::Caption)).Margin(trailingMargin()));
+            }
+
+            ElementResult elementResult = EndContainer();
+            elementResult.Box->DataAs<ItemResult>().Submenu = isTrigger;
+            bool mouseClicked = elementResult.Activated();
+
+            if (elementResult.Hovering())
+            {
+                if (menu->_FrameMouseMoved) menu->CursorIndex = item.Index;
+                menu->_FrameHoveredIndex = item.Index;
+                if (isTrigger) menu->_FrameHoveredTrigger = item.Index;
+            }
+
+            ItemResult result = MakeResult<ItemResult>(elementResult);
+            result.Index = item.Index;
+
+            bool keyboardActivated = !item.Disabled && item.Index >= 0 && item.Index == menu->_FrameKeyboardActivatedIndex;
+            if (keyboardActivated)
+            {
+                result.Flags |= ElementResultFlag::KeyboardPressed;
+            }
+
+            result.IsCursor = (item.Index == menu->CursorIndex);
+
+            if (isTrigger) return result;
+
+            if (mouseClicked || keyboardActivated) Close(RootOf(menu));
+            if (result.Activated()) menu->_FrameResult.ActivatedIndex = item.Index;
+
+            return result;
+        }
+
+        State* ResolveChild(State* menu, const SChar* id)
+        {
+            u64 key = Hash64Chars(id, SStr_Length(id));
+            for (i32 i = 0; i < menu->ChildCount; i++)
+            {
+                if (menu->ChildKeys[i] == key) return menu->Children[i];
+            }
+
+            S_FAIL_IF(menu->ChildCount >= kMaxSubmenus, S("DropdownMenu: too many submenus in one menu"));
+
+            State* child = MakeState(menu->Arena);
+            child->Parent = menu;
+            menu->ChildKeys[menu->ChildCount] = key;
+            menu->Children[menu->ChildCount] = child;
+            menu->ChildCount++;
+            return child;
+        }
+    } // namespace
+
+    ItemResult EndItem(State* state) { return FinishItem(ActiveTarget(state), false); }
+
+    ItemResult Item(const SChar* id, State* state, SString label, const ItemOptions& options)
+    {
+        BeginItem(id, state, options).DataAs<ItemResult>().Label = CopyFrameString(label);
+        Text(S("__label"), label, TextOptions::Of(options).FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role))).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+        return EndItem(state);
+    }
+
+    ItemResult BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options)
+    {
+        S_FAIL_IF(id == nullptr);
+
+        State* menu = ActiveTarget(state);
+
+        BeginItem(id, menu, options).DataAs<ItemResult>().Label = CopyFrameString(label);
+        Text(S("__label"), label, TextOptions::Of(options).FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role))).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+        ItemResult row = FinishItem(menu, true);
+
+        State* child = ResolveChild(menu, id);
+        child->TriggerIndex = row.Index;
+        child->_FrameEmitted = true;
+
+        bool disabled = options.Behavior.Disabled.Or(false);
+        bool fromKeyboard = !disabled && row.Index >= 0
+                            && (row.Index == menu->_FrameKeyboardOpenIndex || !!(row.Flags & ElementResultFlag::KeyboardPressed));
+        if (fromKeyboard || (!disabled && row.MouseClicked(MouseButton::Left)))
+        {
+            OpenSubmenu(menu, child, fromKeyboard);
+        }
+
+        row.Flags &= ~(u32)(ElementResultFlag::LeftClicked | ElementResultFlag::KeyboardPressed);
+
+        Rect32 anchor = FlyoutCore::ScreenRect(row.Box);
+        anchor.Left -= menu->_FrameSurfaceInsetX;
+        anchor.Right += menu->_FrameSurfaceInsetX;
+        anchor.Top -= menu->_FrameSurfaceInsetY;
+
+        BeginMenuFrame(child, menu->_FrameOptions);
+        BeginMenuPanel(KeyedID(S("__submenu"), row.Box->ID.Value), child, anchor, FlyoutCore::Anchor::Right);
+
+        menu->_FrameBuildingChild = child;
+        return row;
+    }
+
+    void EndSubmenu(State* state)
+    {
+        State* child = ActiveTarget(state);
+        S_FAIL_IF(child->Parent == nullptr, S("DropdownMenu::EndSubmenu without a matching BeginSubmenu"));
+
+        State* menu = child->Parent;
+        EndMenuPanel(child);
+        menu->_FrameBuildingChild = nullptr;
+    }
+
+    void Separator(State* state)
+    {
+        State* menu = ActiveTarget(state);
+
+        // No ordinal is taken: a separator is not a row, which keeps the cursor indices
+        // readable as plain item ordinals.
+        // Half a gap on each side, so a separator between two rows adds one gap of separation
+        // rather than two. Halved in design pixels and scaled once — halving the scaled value
+        // rounds the margin away to nothing at a small font size.
+        u16 halfGap = Sp((u16)(c_sizeMetrics[(u32)menu->_FrameSize].Gap / 2));
+
+        Divider(KeyedID(S("__separator"), menu->_FrameLastItemID.Value), DividerOptions{}.Width(SizeFit()).Margin(Margin(0, halfGap)));
+    }
+
+    void SectionHeader(State* state, SString label)
+    {
+        State* menu = ActiveTarget(state);
+        Padding pad = CollectionItemPadding();
+
+        // Half a collection item's vertical padding. Halved in design pixels — CollectionItemPadding
+        // is already scaled, and halving that rounds to nothing at a small font size.
+        u16 padV = Sp(Theme::Spacing::XXS / 2);
+
+        BeginContainer(KeyedID(S("__section"), Hash64Chars(SString_Cstr(label), SString_Length(label))), ElementOptions{}
+                                    .Width(SizeFit())
+                                    .Height(SizeFit())
+                                    .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))
+                                    .Padding(Padding(pad.Left, padV, pad.Right, padV)));
+
+        Text(S("__label"), label, TextOptions{}
+                        .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
+                        .FontSize(Em(Theme::Type::Small))
+                        .TextOverflow(Renderer::TextOverflow::Ellipsis));
+
+        EndContainer();
+    }
+}

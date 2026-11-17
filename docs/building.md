@@ -1,0 +1,67 @@
+# Building
+
+```powershell
+.\tools\build.ps1 -Architecture AMD64 -Configuration Debug
+.\tools\build.ps1 -Architecture ARM64 -Configuration Release
+```
+
+`AMD64` and `x64` select the same `windows-x64` preset.
+
+The wrappers configure a build tree once; afterwards the build regenerates it when a CMake
+file changes, and `-ConfigureOnly` (`--configure-only`) configures again on request. A build
+with nothing to do takes under a second. `-Target Gallery` builds one target and what it needs
+instead of everything, which is what [`loopui dev`](harness.md#edit-build-look) does after a
+change to an app. `-KeepGoing` builds everything it can after an error, so that one run shows
+every error: for a change that touches many files. A step that fails ends the script with that
+step's exit code.
+
+The Windows wrapper builds with CMake, Ninja Multi-Config, `clang-cl`, `lld-link`, `llvm-lib`
+and `llvm-rc`. It discovers the installed tools, Windows SDK and target-specific Microsoft
+STL/UCRT libraries without invoking MSBuild, `cl.exe`, `link.exe`, `lib.exe`, `rc.exe`,
+`vcvarsall` or `VsDevCmd`. The Microsoft ABI and runtime are retained deliberately; only the
+compiler and build driver are replaced.
+
+Every configuration emits a full `Gallery.pdb`. Release keeps those symbols while using
+aggressive optimization, dead-code/data folding and LLVM full LTO.
+
+**Requirements**
+
+- CMake 3.25+ and Ninja
+- Standalone LLVM with `clang-cl`, `lld-link`, `llvm-lib` and `llvm-rc`
+- Windows 10/11 SDK with `Presentation.h` and `fxc`
+- MSVC-compatible STL/vcruntime headers and x64/ARM64 libraries
+
+The toolchain finds LLVM under `C:\Program Files\LLVM`, on `PATH`, or via `LOOPUI_LLVM_ROOT`;
+no developer shell is needed. Visual Studio can open the repository as a CMake project and use
+the checked-in presets. With the environment already configured, the wrapper is equivalent to:
+
+```powershell
+cmake --preset windows-x64
+cmake --build --preset windows-x64-debug
+```
+
+**macOS** is Apple Silicon only, uses AppleClang and Ninja Multi-Config, and targets macOS 14.0.
+Every configuration emits `Gallery.app.dSYM`; Release adds full LTO.
+
+```sh
+./tools/build.sh Debug
+# Equivalent:
+cmake --preset macos-arm64
+cmake --build --preset macos-arm64-release
+```
+
+Nine checked-in Metal shader sources compile offline with `xcrun metal` into one
+`LoopUI.metallib`, which every app bundle embeds. `./tools/verify-build.sh Debug|Release`
+inspects the archive, executable architecture, deployment target, frameworks, bundle metadata,
+resources, metallib and Ninja commands without launching the app.
+
+## Releases
+
+Push a `v*` tag to publish a GitHub Release once both platform builds succeed:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Each release carries Windows x64, Windows ARM64 and Apple Silicon macOS packages for the Release
+configuration, with native debug symbols and `SHA256SUMS.txt`.

@@ -1,0 +1,305 @@
+# Every component renders in both themes, and its floating layers open and close. Each test runs
+# with --reduced-motion, so each change lands in the frame it happens.
+wait
+
+test "controls in both themes" --reduced-motion
+click --name Dark --wait
+assert field.style.borderColor == "#ffffff10"
+assert read_only.style.borderColor == "#ffffff10"
+assert picker.style.borderColor == "#ffffff10"
+assert spinner
+click picker --wait
+assert picker_popup.expanded == true
+assert picker_popup.style.borderColor == "#ffffff10"
+key escape --wait
+assert picker_popup.expanded == false
+click open_dialog --wait
+assert dialog
+key escape --wait
+assert dialog missing
+click toggle --wait
+assert toggle.on == false
+# A double-click selects a word and a triple-click the line; two quick clicks far apart are two clicks.
+type field "hello world"
+click field --offset 20,10 --count 2 --wait
+assert field.selectionStart == 0
+assert field.selectionEnd == 5
+click field --offset 20,10 --count 3 --wait
+assert field.selectionEnd == 11
+click field --offset 20,10 --wait
+click field --offset 120,10 --wait
+assert field.selectionEnd == null
+assert field.caret == 11
+click --name Light --wait
+assert --name Light .behavior.selected == true
+assert field.style.borderColor == "#00000010"
+assert read_only.style.borderColor == "#00000010"
+assert picker.style.borderColor == "#00000010"
+click frost --wait
+click open_dialog --wait
+screenshot
+key escape --wait
+click --name Large --wait
+screenshot
+
+test "inputs" --reduced-motion
+click --name Inputs --wait
+assert volume_slider.value == 40
+click volume_slider --wait
+key home --wait
+assert volume_slider.value == 0
+key end --wait
+assert volume_slider.value == 100
+key arrow-left --wait
+assert volume_slider.value == 99
+key page-down --wait
+assert volume_slider.value == 89
+click rating_slider --wait
+key arrow-right --wait
+assert rating_slider.value == 4
+assert disabled_slider.behavior.disabled == true
+click --path page/sliders/range_row/price_range/__low --wait
+key end --wait
+assert price_range.low == 80
+key tab --wait
+key home --wait
+assert price_range.high == 80
+key end --wait
+assert price_range.high == 100
+click --name Team --wait
+assert plan_radio.selected == 2
+assert plan_radio.value == Team
+key arrow-down --wait
+assert plan_radio.selected == 0
+key arrow-up --wait
+assert plan_radio.selected == 2
+assert --name Enterprise .behavior.disabled == true
+click --name Express --wait
+assert shipping_radio.selected == 1
+click --name Center --wait
+key arrow-right --wait
+assert align_radio.selected == 2
+assert disabled_radio.behavior.disabled == true
+click --path page/number_fields/row/quantity_field/__field --wait
+key Primary+a
+type 12
+key enter --wait
+assert quantity_field.value == 10
+assert --path page/number_fields/row/quantity_field/__field/__steppers/__increment .behavior.disabled == true
+key arrow-down --wait
+assert quantity_field.value == 9
+key Primary+a
+type abc
+key enter --wait
+assert quantity_field.value == 9
+assert --path page/number_fields/row/quantity_field/__field .value == 9
+click --path page/number_fields/row/price_field/__field/__steppers/__increment --wait
+assert price_field.value == 20.24
+assert --path page/number_fields/row/max_field/__field/__steppers/__increment .behavior.disabled == true
+assert --path page/number_fields/row/disabled_field/__field .behavior.disabled == true
+type password_field secret
+assert password_field.masked == true
+assert password_field.caret == 6
+assert reveal_password.masked == true
+click --path page/password_fields/row/reveal_password/__text_input_trailing_cluster/__text_input_trailing_button --wait
+assert reveal_password.value == "open sesame"
+click --path page/password_fields/row/reveal_password/__text_input_trailing_cluster/__text_input_trailing_button --wait
+assert reveal_password.masked == true
+assert disabled_password.behavior.disabled == true
+
+test "overlays" --reduced-motion
+click --name Overlays --wait
+# Tooltip: shows after the hover delay, Escape hides it, and keyboard focus shows it too.
+hover tip_above
+wait --frames 40
+assert above_tip.open == true
+assert above_tip.text == "Opens above"
+key escape
+wait
+assert above_tip.open == false
+pointer move 700 650
+wait
+click tip_start
+pointer move 700 650
+key tab
+wait --frames 40
+assert end_tip.open == true
+key escape
+wait
+assert end_tip.open == false
+# Popover: Escape and an outside click close it.
+click popover_trigger --wait
+assert filters_popover.open == true
+click archived --wait
+assert archived.checked == false
+key escape --wait
+assert filters_popover.open == false
+click popover_trigger --wait
+assert filters_popover.open == true
+pointer down 700 600
+pointer up 700 600
+wait
+assert filters_popover.open == false
+# Toasts: close button, action, and auto-dismiss after the duration.
+click toast_success --wait
+assert toast_stack.count == 1
+assert toast:1.title == "Note saved"
+assert toast:1.kind == success
+click toast_close:1 --wait
+assert toast:1 missing
+click toast_sticky --wait
+assert toast:2.sticky == true
+click toast_action:2 --wait
+assert toast:2 missing
+assert toast:3.title == "Note restored"
+click toast_close:3 --wait
+click toast_info --wait
+assert toast:4
+wait --frames 250
+wait
+assert toast:4 missing
+# Sheet: Escape, a scrim click and the footer close it.
+click open_sheet --wait
+assert sheet.open == true
+assert sheet.title == "Edit profile"
+key escape --wait
+assert sheet missing
+click open_sheet_left --wait
+assert sheet.side == left
+pointer down 1000 400
+pointer up 1000 400
+wait
+assert sheet missing
+click open_sheet_bottom --wait
+assert sheet.side == bottom
+click save --wait
+assert sheet missing
+assert toast:5.title == "Profile saved"
+click toast_close:5 --wait
+assert toast_stack.count == 0
+
+test "layout" --reduced-motion
+click --name Layout --wait
+click --path page/split_section/split_frame/split_view/__handle --wait
+key home --wait
+assert split_view.position == 120
+key arrow-right --wait
+assert split_view.position == 128
+drag --path page/split_section/split_frame/split_view/__handle --by 60,0 --wait
+assert split_view.position == 188
+click --type accordionHeader --name "Getting started" --wait
+assert --type accordionHeader --name "Getting started" .expanded == true
+assert --type accordionHeader --name "What is LoopUI?" .expanded == false
+key arrow-down --wait
+key enter --wait
+assert --type accordionHeader --name "Keyboard support" .expanded == true
+assert --type accordionHeader --name "Getting started" .expanded == false
+click --path page/accordion_section/accordion_row/accordion_custom/__item:2/__header --wait
+assert --path page/accordion_section/accordion_row/accordion_custom/__item:2 .expanded == true
+assert --path page/accordion_section/accordion_row/accordion_custom/__item:3/__header .behavior.clickable == false
+scroll page --y 600 --wait
+click card_clickable --wait
+assert card_clicks.text == "Times opened: 1"
+click --name Bold --wait
+assert status_text.text == "Actions: 1"
+scroll page --y 600 --wait
+click --type breadcrumbItem --name Projects --wait
+assert crumb_clicks.text == "Breadcrumb clicks: 1"
+click link_docs --wait
+assert link_clicks.text == "Links followed: 1"
+assert link_disabled.behavior.disabled == true
+
+test "feedback" --reduced-motion
+click --name Feedback --wait
+assert progress_0.value == 0
+assert progress_100.value == 1
+assert progress_indeterminate.indeterminate == true
+assert ring_indeterminate.indeterminate == true
+assert progress_live.value == 0.5
+click progress_step --wait
+click progress_step --wait
+assert progress_live.value == 1
+assert ring_live.value == 1
+assert alert_danger.kind == danger
+click --path page/alerts/stack/alert_danger/__action --wait
+assert alert_danger.message == "The server could not be reached. Tried again once."
+click --path page/alerts/stack/alert_warning/__dismiss --wait
+assert alert_warning missing
+click --path page/alerts/banner/__dismiss --wait
+assert banner missing
+click alerts_restore --wait
+assert alert_warning
+assert banner
+assert avatar_large.initials == AT
+assert avatar_single.initials == L
+assert avatar_online.presence == online
+scroll page --y 10000 --wait
+assert empty_state.title == "No projects yet"
+click chip_unselected --wait
+assert chip_unselected.selected == true
+click chip_selected --wait
+assert chip_selected.selected == false
+click --path page/chips/row/chip_removable/__remove --wait
+assert chip_removable missing
+click chip_restore --wait
+assert chip_removable
+assert tags.count == 4
+type --path page/tag_inputs/tags/__tag_input_field "ux\n" --wait
+assert tags.count == 5
+type "alpha,beta," --wait
+assert tags.count == 7
+key backspace --wait
+assert tags.count == 6
+click --path page/tag_inputs/tags/tag:0/__remove --wait
+assert tags.count == 5
+assert tags_disabled.count == 2
+screenshot
+
+test "pickers" --reduced-motion
+click --name Pickers --wait
+click inline_calendar:20240520 --wait
+assert inline_calendar:20240520.selected == true
+assert inline_calendar.selected == "2024-05-20"
+assert calendar_value.text == "2024-05-20"
+assert inline_calendar:20240505.behavior.disabled == true
+key arrow-right
+key enter
+assert inline_calendar.selected == "2024-05-21"
+click date_value --wait
+assert date_value.expanded == true
+click date_value_calendar:20240524 --wait
+assert date_value.value == "2024-05-24"
+assert date_value.expanded == false
+click date_long --wait
+key page-down
+key enter --wait
+assert date_long.value == "2024-06-17"
+assert date_long.expanded == false
+click time_24 --wait
+assert time_24.expanded == true
+key arrow-down
+assert __hours.value == "15"
+key escape --wait
+assert time_24.value == "14:30"
+assert time_24.expanded == false
+click time_24 --wait
+key arrow-right
+key arrow-down
+key enter --wait
+assert time_24.value == "14:35"
+assert time_24.expanded == false
+click time_12 --wait
+click __pm --wait
+click __ok --wait
+assert time_12.value == "21:15"
+assert time_12.expanded == false
+click color_presets --wait
+assert color_presets.expanded == true
+click __hex
+key Primary+a
+type "#ff0000\n"
+assert color_presets.value == "#ff0000ff"
+click __preset:3 --wait
+assert color_presets.value == "#30a46cff"
+key escape --wait
+assert color_presets.expanded == false

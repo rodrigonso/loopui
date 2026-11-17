@@ -1,0 +1,612 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(LoopUI LANGUAGES CXX)
+
+if(WIN32)
+    enable_language(RC)
+elseif(APPLE)
+    enable_language(OBJCXX)
+else()
+    message(FATAL_ERROR "LoopUI's CMake build supports Windows and macOS only.")
+endif()
+
+if(NOT CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
+    message(FATAL_ERROR "LoopUI requires the Ninja Multi-Config generator.")
+endif()
+
+if(WIN32)
+    get_filename_component(_loopui_cxx_compiler "${CMAKE_CXX_COMPILER}" NAME)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+       OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"
+       OR NOT _loopui_cxx_compiler MATCHES "^clang-cl(\\.exe)?$")
+        message(FATAL_ERROR "LoopUI requires LLVM clang-cl; cl.exe and other compilers are unsupported.")
+    endif()
+
+    foreach(_tool_var IN ITEMS CMAKE_LINKER CMAKE_AR CMAKE_RC_COMPILER)
+        get_filename_component(_tool_name "${${_tool_var}}" NAME)
+        if(_tool_var STREQUAL "CMAKE_LINKER" AND NOT _tool_name MATCHES "^lld-link(\\.exe)?$")
+            message(FATAL_ERROR "LoopUI requires lld-link.")
+        elseif(_tool_var STREQUAL "CMAKE_AR" AND NOT _tool_name MATCHES "^llvm-lib(\\.exe)?$")
+            message(FATAL_ERROR "LoopUI requires llvm-lib.")
+        elseif(_tool_var STREQUAL "CMAKE_RC_COMPILER" AND NOT _tool_name MATCHES "^llvm-rc(\\.exe)?$")
+            message(FATAL_ERROR "LoopUI requires llvm-rc.")
+        endif()
+    endforeach()
+
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+
+    # CMake's MSVC defaults enable exceptions globally and use /Ob2 in Release. Keep
+    # Debug's exception model, but express the optimized Release contract without
+    # contradictory flags later on each target.
+    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    string(APPEND CMAKE_CXX_FLAGS_DEBUG " /EHsc")
+    string(REPLACE "/Ob2" "/Ob3" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+    string(APPEND CMAKE_CXX_FLAGS_RELEASE " /EHs-c-")
+
+    set(LOOPUI_COMMON_COMPILE_OPTIONS
+        /W3
+        /GS
+        /permissive-)
+    set(LOOPUI_RELEASE_COMPILE_OPTIONS
+        /Gw
+        /fp:fast
+        -flto=full)
+elseif(APPLE)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"
+       OR NOT CMAKE_OBJCXX_COMPILER_ID STREQUAL "AppleClang")
+        message(FATAL_ERROR "LoopUI requires AppleClang for C++ and Objective-C++ on macOS.")
+    endif()
+    if(NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+        message(FATAL_ERROR "LoopUI's macOS build requires CMAKE_OSX_ARCHITECTURES=arm64.")
+    endif()
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET STREQUAL "14.0")
+        message(FATAL_ERROR "LoopUI's macOS build requires CMAKE_OSX_DEPLOYMENT_TARGET=14.0.")
+    endif()
+
+    set(LOOPUI_COMMON_COMPILE_OPTIONS
+        -Wall
+        -Wextra)
+    set(LOOPUI_RELEASE_COMPILE_OPTIONS
+        -ffast-math
+        -g
+        -flto=full)
+endif()
+
+function(loopui_configure_compilation target)
+    if(WIN32)
+        set_property(TARGET ${target} PROPERTY
+            MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
+    endif()
+    target_compile_options(${target} PRIVATE
+        ${LOOPUI_COMMON_COMPILE_OPTIONS}
+        "$<$<CONFIG:Release>:${LOOPUI_RELEASE_COMPILE_OPTIONS}>"
+        "$<$<AND:$<BOOL:${APPLE}>,$<COMPILE_LANGUAGE:OBJCXX>>:-fobjc-arc>")
+    if(APPLE)
+        get_target_property(_loopui_target_type ${target} TYPE)
+        if(_loopui_target_type STREQUAL "EXECUTABLE"
+           OR _loopui_target_type STREQUAL "SHARED_LIBRARY"
+           OR _loopui_target_type STREQUAL "MODULE_LIBRARY")
+            target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:-flto=full>")
+        endif()
+    endif()
+endfunction()
+
+set(LOOPUI_CORE_SOURCES
+    loopui/layering_check.cpp
+    loopui/core/perf.cpp
+    loopui/core/time.cpp
+    loopui/core/types/arena.cpp
+    loopui/core/types/basictypes.cpp
+    loopui/core/types/schar.cpp
+    loopui/core/types/synchronization.cpp
+    loopui/platform/app_resources/app_resources.cpp
+    loopui/platform/crash/crash.cpp
+    loopui/platform/icons/icons.cpp
+    loopui/platform/input/input.cpp
+    loopui/platform/logging/logger.cpp)
+
+set(LOOPUI_RUNTIME_SOURCES
+    loopui/runtime/context.cpp
+    loopui/runtime/event_queue.cpp
+    loopui/runtime/headless_host.cpp
+    loopui/runtime/offscreen_host.cpp
+    loopui/runtime/process.cpp
+    loopui/runtime/settings.cpp
+    loopui/runtime/window_host.cpp)
+
+set(LOOPUI_IMAGE_SOURCES
+    loopui/platform/image/image_internal.cpp)
+
+set(LOOPUI_RENDERER_SOURCES
+    loopui/platform/renderer/commands.cpp
+    loopui/platform/renderer/draw_list.cpp
+    loopui/platform/renderer/glyph_atlas.cpp
+    loopui/platform/renderer/image_cache.cpp
+    loopui/platform/renderer/material.cpp
+    loopui/platform/renderer/path.cpp
+    loopui/platform/renderer/text_shaper.cpp
+    loopui/platform/renderer/text_policy.cpp)
+
+set(LOOPUI_UI_SOURCES
+    loopui/ui/ui.cpp
+    loopui/ui/input/actions.cpp
+    loopui/ui/input/builtin_actions.cpp
+    loopui/ui/input/router.cpp
+    loopui/ui/layout.cpp
+    loopui/ui/animations.cpp
+    loopui/ui/debug_overlay.cpp
+    loopui/ui/settings.cpp
+    loopui/ui/theme.cpp
+    loopui/ui/components/app_bar.cpp
+    loopui/ui/components/badge.cpp
+    loopui/ui/components/button.cpp
+    loopui/ui/components/checkbox.cpp
+    loopui/ui/components/checkbox_button.cpp
+    loopui/ui/components/container.cpp
+    loopui/ui/components/divider.cpp
+    loopui/ui/components/collections/command_palette.cpp
+    loopui/ui/components/collections/filterable_list_view.cpp
+    loopui/ui/components/flyouts/combo_box.cpp
+    loopui/ui/components/flyouts/dropdown_menu.cpp
+    loopui/ui/components/flyouts/flyout_core.cpp
+    loopui/ui/components/grid.cpp
+    loopui/ui/components/icon.cpp
+    loopui/ui/components/image.cpp
+    loopui/ui/components/collections/grid_core.cpp
+    loopui/ui/components/collections/list_core.cpp
+    loopui/ui/components/collections/list_view.cpp
+    loopui/ui/components/collections/virtualization_core.cpp
+    loopui/ui/components/modal.cpp
+    loopui/ui/components/scroll_core.cpp
+    loopui/ui/components/reorder_core.cpp
+    loopui/ui/components/scrollbar.cpp
+    loopui/ui/components/segmented_button.cpp
+    loopui/ui/components/spinner.cpp
+    loopui/ui/components/collections/table_view.cpp
+    loopui/ui/components/tabs/tabs.cpp
+    loopui/ui/components/tabs/tabs_bar.cpp
+    loopui/ui/components/tabs/tabs_coverstrip.cpp
+    loopui/ui/components/text/text.cpp
+    loopui/ui/components/text/text_core.cpp
+    loopui/ui/components/text/text_core_edit.cpp
+    loopui/ui/components/text/text_core_layout.cpp
+    loopui/ui/components/text/text_editor.cpp
+    loopui/ui/components/text/text_input.cpp
+    loopui/ui/components/toggle.cpp
+    loopui/ui/components/flyouts/tooltip.cpp
+    loopui/ui/components/flyouts/popover.cpp
+    loopui/ui/components/toast.cpp
+    loopui/ui/components/sheet.cpp
+    loopui/ui/components/overlay_internal.cpp
+    loopui/ui/components/slider.cpp
+    loopui/ui/components/radio_group.cpp
+    loopui/ui/components/text/number_field.cpp
+    loopui/ui/components/split_view.cpp
+    loopui/ui/components/accordion.cpp
+    loopui/ui/components/card.cpp
+    loopui/ui/components/toolbar.cpp
+    loopui/ui/components/breadcrumb.cpp
+    loopui/ui/components/link.cpp
+    loopui/ui/components/progress.cpp
+    loopui/ui/components/alert.cpp
+    loopui/ui/components/avatar.cpp
+    loopui/ui/components/empty_state.cpp
+    loopui/ui/components/chip.cpp
+    loopui/ui/components/text/tag_input.cpp
+    loopui/ui/components/calendar.cpp
+    loopui/ui/components/flyouts/date_picker.cpp
+    loopui/ui/components/flyouts/time_picker.cpp
+    loopui/ui/components/flyouts/color_picker.cpp
+    loopui/ui/components/flyouts/picker_field.cpp
+    loopui/ui/components/collections/tree_view.cpp)
+
+set(LOOPUI_WINDOWS_BACKEND_SOURCES
+    loopui/platform/app_resources/win32/win32_app_resources.cpp
+    loopui/platform/crash/win32/win32_crash.cpp
+    loopui/platform/filesystem/win32/win32_filesystem.cpp
+    loopui/platform/http/winhttp/winhttp_http.cpp
+    loopui/platform/image/wic/wic_image.cpp
+    loopui/platform/icons/win32/win32_icons.cpp
+    loopui/platform/input/win32/win32_input.cpp
+    loopui/platform/windowing/win32/win32_windowing.cpp
+    loopui/platform/tasks/win32/win32_tasks.cpp
+    loopui/platform/memory/win32/win32_memory.cpp
+    loopui/platform/logging/win32/win32_logger.cpp
+    loopui/platform/text/win32/win32_typography.cpp
+    loopui/platform/renderer/d3d11/d3d11_image.cpp
+    loopui/platform/renderer/d3d11/d3d11_material.cpp
+    loopui/platform/renderer/d3d11/d3d11_path.cpp
+    loopui/platform/renderer/d3d11/d3d11_renderer.cpp
+    loopui/platform/renderer/d3d11/d3d11_text.cpp)
+
+if(APPLE)
+    function(_loopui_select_apple_source output)
+        foreach(_candidate IN LISTS ARGN)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_candidate}")
+                set(${output} "${_candidate}" PARENT_SCOPE)
+                return()
+            endif()
+        endforeach()
+        list(JOIN ARGN " or " _expected)
+        message(FATAL_ERROR "LoopUI's macOS backend is missing ${_expected}.")
+    endfunction()
+
+    _loopui_select_apple_source(LOOPUI_IMAGEIO_SOURCE
+        loopui/platform/image/imageio/imageio_image.mm
+        loopui/platform/image/imageio/imageio_image.cpp)
+    _loopui_select_apple_source(LOOPUI_MACOS_TYPOGRAPHY_SOURCE
+        loopui/platform/text/macos/macos_typography.mm
+        loopui/platform/text/macos/macos_typography.cpp)
+    file(GLOB LOOPUI_METAL_BACKEND_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/metal/*.mm")
+    if(NOT LOOPUI_METAL_BACKEND_SOURCES)
+        message(FATAL_ERROR "LoopUI's macOS backend has no renderer/metal/*.mm sources.")
+    endif()
+
+    set(LOOPUI_MACOS_BACKEND_SOURCES
+        loopui/platform/app_resources/macos/macos_app_resources.mm
+        loopui/platform/crash/macos/macos_crash.cpp
+        loopui/platform/filesystem/macos/macos_filesystem.mm
+        loopui/platform/http/nsurlsession/nsurlsession_http.mm
+        loopui/platform/icons/macos/macos_icons.cpp
+        ${LOOPUI_IMAGEIO_SOURCE}
+        loopui/platform/input/macos/macos_input.mm
+        loopui/platform/windowing/macos/macos_windowing.mm
+        loopui/platform/tasks/macos/macos_tasks.mm
+        loopui/platform/memory/macos/macos_memory.cpp
+        loopui/platform/logging/macos/macos_logger.cpp
+        ${LOOPUI_MACOS_TYPOGRAPHY_SOURCE}
+        ${LOOPUI_METAL_BACKEND_SOURCES})
+endif()
+
+# Every portable header, each compiled alone in a generated translation unit below.
+#
+# This is what proves a header is self-contained. layering_check.cpp includes the same set
+# in one TU, which catches transitive platform leakage but cannot catch a missing include:
+# once schar.h has been seen, every later header can use SChar without asking for it. Only
+# a TU that includes exactly one header can tell.
+#
+# A header added here must compile with nothing else included first.
+set(LOOPUI_PORTABLE_HEADERS
+    loopui/core/compiler.h
+    loopui/core/emoji.h
+    loopui/core/json.h
+    loopui/core/perf.h
+    loopui/core/time.h
+    loopui/core/utils.h
+    loopui/core/types/arena.h
+    loopui/core/types/basictypes.h
+    loopui/core/types/sarray.h
+    loopui/core/types/ssparseset.h
+    loopui/core/types/schar.h
+    loopui/core/types/sstring.h
+    loopui/core/types/synchronization.h
+    loopui/platform/app_resources/app_resources.h
+    loopui/platform/crash/crash.h
+    loopui/platform/crash/crash_internal.h
+    loopui/platform/filesystem/filesystem.h
+    loopui/platform/http/http.h
+    loopui/platform/icons/icons.h
+    loopui/platform/icons/icons_internal.h
+    loopui/platform/image/image.h
+    loopui/platform/image/image_internal.h
+    loopui/platform/input/input.h
+    loopui/platform/input/input_internal.h
+    loopui/platform/logging/logger.h
+    loopui/platform/memory/memory.h
+    loopui/platform/renderer/glyph_atlas.h
+    loopui/platform/renderer/draw_list.h
+    loopui/platform/renderer/image_cache.h
+    loopui/platform/renderer/material.h
+    loopui/platform/renderer/path.h
+    loopui/platform/renderer/path_internal.h
+    loopui/platform/renderer/text_policy.h
+    loopui/platform/renderer/renderer.h
+    loopui/platform/renderer/shader_abi.h
+    loopui/platform/renderer/types.h
+    loopui/runtime/app.h
+    loopui/runtime/context.h
+    loopui/runtime/event_queue.h
+    loopui/runtime/host_loop.h
+    loopui/runtime/hosts.h
+    loopui/runtime/offscreen_host.h
+    loopui/runtime/process.h
+    loopui/runtime/runtime.h
+    loopui/runtime/settings.h
+    loopui/platform/tasks/tasks.h
+    loopui/platform/text/text.h
+    loopui/ui/settings.h
+    loopui/ui/input/actions.h
+    loopui/ui/input/actions_internal.h
+    loopui/ui/input/builtin_actions.h
+    loopui/ui/input/router.h
+    loopui/ui/layout.h
+    loopui/ui/theme.h
+    loopui/ui/ui.h
+    loopui/ui/animations.h
+    loopui/ui/debug_overlay.h
+    loopui/ui/components/component.h
+    loopui/platform/windowing/windowing.h
+    loopui/ui/components/app_bar.h
+    loopui/ui/components/badge.h
+    loopui/ui/components/button.h
+    loopui/ui/components/checkbox.h
+    loopui/ui/components/checkbox_button.h
+    loopui/ui/components/container.h
+    loopui/ui/components/divider.h
+    loopui/ui/components/collections/command_palette.h
+    loopui/ui/components/collections/filterable_list_view.h
+    loopui/ui/components/grid.h
+    loopui/ui/components/icon.h
+    loopui/ui/components/image.h
+    loopui/ui/components/collections/grid_core.h
+    loopui/ui/components/collections/list_core.h
+    loopui/ui/components/collections/list_view.h
+    loopui/ui/components/modal.h
+    loopui/ui/components/scroll_core.h
+    loopui/ui/components/reorder_core.h
+    loopui/ui/components/scrollbar.h
+    loopui/ui/components/segmented_button.h
+    loopui/ui/components/spinner.h
+    loopui/ui/components/collections/table_view.h
+    loopui/ui/components/collections/virtualization_core.h
+    loopui/ui/components/tabs/tabs.h
+    loopui/ui/components/tabs/tabs_internal.h
+    loopui/ui/components/text/text.h
+    loopui/ui/components/text/text_core.h
+    loopui/ui/components/text/text_editor.h
+    loopui/ui/components/text/text_input.h
+    loopui/ui/components/toggle.h
+    loopui/ui/components/collections/tree_internals.h
+    loopui/ui/components/collections/tree_view.h
+    loopui/ui/components/flyouts/combo_box.h
+    loopui/ui/components/flyouts/dropdown_menu.h
+    loopui/ui/components/flyouts/tooltip.h
+    loopui/ui/components/flyouts/popover.h
+    loopui/ui/components/toast.h
+    loopui/ui/components/sheet.h
+    loopui/ui/components/overlay_internal.h
+    loopui/ui/components/slider.h
+    loopui/ui/components/radio_group.h
+    loopui/ui/components/text/number_field.h
+    loopui/ui/components/split_view.h
+    loopui/ui/components/accordion.h
+    loopui/ui/components/card.h
+    loopui/ui/components/toolbar.h
+    loopui/ui/components/breadcrumb.h
+    loopui/ui/components/link.h
+    loopui/ui/components/progress.h
+    loopui/ui/components/alert.h
+    loopui/ui/components/avatar.h
+    loopui/ui/components/empty_state.h
+    loopui/ui/components/chip.h
+    loopui/ui/components/text/tag_input.h
+    loopui/ui/components/calendar.h
+    loopui/ui/components/flyouts/date_picker.h
+    loopui/ui/components/flyouts/time_picker.h
+    loopui/ui/components/flyouts/color_picker.h
+    loopui/ui/components/flyouts/picker_field.h
+    loopui/ui/components/flyouts/flyout_core.h)
+
+set(LOOPUI_SELF_CONTAINED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/self_contained")
+set(LOOPUI_SELF_CONTAINED_SOURCES "")
+foreach(_header IN LISTS LOOPUI_PORTABLE_HEADERS)
+    string(REGEX REPLACE "[/.]" "_" _stem "${_header}")
+    set(_generated "${LOOPUI_SELF_CONTAINED_DIR}/${_stem}.cpp")
+    file(GENERATE OUTPUT "${_generated}" CONTENT
+"// Generated by CMakeLists.txt — do not edit.
+//
+// Compiles ${_header} with nothing included before it. A failure here means the header is
+// not self-contained: add the include it depends on rather than relying on include order.
+#include \"${_header}\"
+#include \"loopui/layering_assertions.h\"
+namespace LoopUISelfContained { inline constexpr int ${_stem} = 1; }
+")
+    list(APPEND LOOPUI_SELF_CONTAINED_SOURCES "${_generated}")
+endforeach()
+
+# The check reads every file under loopui/, which takes over a second, so it runs when one of
+# them changes rather than on every build. The glob is re-checked on each build, so a file
+# that is added or removed runs it too.
+file(GLOB_RECURSE LOOPUI_LAYERING_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/loopui/*")
+set(LOOPUI_LAYERING_STAMP "${CMAKE_CURRENT_BINARY_DIR}/loopui_layering_check.stamp")
+add_custom_command(
+    OUTPUT "${LOOPUI_LAYERING_STAMP}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DLOOPUI_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_layering.cmake"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${LOOPUI_LAYERING_STAMP}"
+    DEPENDS ${LOOPUI_LAYERING_INPUTS} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_layering.cmake"
+    VERBATIM)
+add_custom_target(loopui_layering_check DEPENDS "${LOOPUI_LAYERING_STAMP}")
+
+set(LOOPUI_SHADER_ABI_HEADER
+    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shader_abi.h")
+
+if(WIN32)
+    find_program(LOOPUI_FXC NAMES fxc REQUIRED)
+    set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
+
+    function(loopui_compile_shader filename profile)
+        set(_source "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/d3d11/shaders/${filename}.hlsl")
+        set(_header "${LOOPUI_SHADER_OUTPUT_DIR}/${filename}.h")
+        add_custom_command(
+            OUTPUT "${_header}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
+            # FXC offers no way to tell HLSL apart from MSL or C++ inside the shared
+            # ABI header, so the build says which language is compiling.
+            COMMAND "${LOOPUI_FXC}" /nologo /E main /T "${profile}" /O3
+                    /I "${CMAKE_CURRENT_SOURCE_DIR}" /D LOOPUI_HLSL=1
+                    /Fh "${_header}" /Vn "g_${filename}" "${_source}"
+            DEPENDS "${_source}" "${LOOPUI_SHADER_ABI_HEADER}"
+            VERBATIM)
+        set_property(GLOBAL APPEND PROPERTY LOOPUI_SHADER_OUTPUTS "${_header}")
+    endfunction()
+
+    loopui_compile_shader(quad_vs vs_5_0)
+    loopui_compile_shader(quad_ps ps_5_0)
+    loopui_compile_shader(path_vs vs_5_0)
+    loopui_compile_shader(path_ps ps_5_0)
+    loopui_compile_shader(kawase_blur_cs cs_5_0)
+    loopui_compile_shader(compose_cs cs_5_0)
+    loopui_compile_shader(downscale_cs cs_5_0)
+    get_property(LOOPUI_SHADER_OUTPUTS GLOBAL PROPERTY LOOPUI_SHADER_OUTPUTS)
+    set(LOOPUI_LIBRARY_SHADER_SOURCES ${LOOPUI_SHADER_OUTPUTS})
+elseif(APPLE)
+    find_program(LOOPUI_XCRUN xcrun REQUIRED)
+    set(LOOPUI_SHADER_OUTPUT_DIR
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/macos/$<CONFIG>/metal")
+    set(_loopui_metal_shader_names
+        quad_vs
+        quad_ps
+        path_vs
+        path_ps
+        kawase_blur_cs
+        compose_cs
+        downscale_cs)
+    set(_loopui_air_outputs)
+    foreach(_shader IN LISTS _loopui_metal_shader_names)
+        set(_source
+            "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/metal/shaders/${_shader}.metal")
+        set(_air "${LOOPUI_SHADER_OUTPUT_DIR}/${_shader}.air")
+        add_custom_command(
+            OUTPUT "${_air}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
+            COMMAND "${LOOPUI_XCRUN}" -sdk macosx metal -c
+                    -mmacosx-version-min=14.0 "${_source}" -o "${_air}"
+            DEPENDS "${_source}" "${LOOPUI_SHADER_ABI_HEADER}"
+            VERBATIM)
+        list(APPEND _loopui_air_outputs "${_air}")
+    endforeach()
+    set(LOOPUI_METALLIB "${LOOPUI_SHADER_OUTPUT_DIR}/LoopUI.metallib")
+    add_custom_command(
+        OUTPUT "${LOOPUI_METALLIB}"
+        COMMAND "${LOOPUI_XCRUN}" -sdk macosx metallib
+                ${_loopui_air_outputs} -o "${LOOPUI_METALLIB}"
+        DEPENDS ${_loopui_air_outputs}
+        VERBATIM)
+    set(LOOPUI_SHADER_OUTPUTS "${LOOPUI_METALLIB}")
+endif()
+add_custom_target(loopui_shaders DEPENDS ${LOOPUI_SHADER_OUTPUTS})
+if(APPLE)
+    set_property(TARGET loopui_shaders PROPERTY
+        LOOPUI_METALLIB_FILE "${LOOPUI_METALLIB}")
+endif()
+
+add_library(LoopUI STATIC
+    ${LOOPUI_CORE_SOURCES}
+    ${LOOPUI_RUNTIME_SOURCES}
+    ${LOOPUI_IMAGE_SOURCES}
+    ${LOOPUI_RENDERER_SOURCES}
+    ${LOOPUI_UI_SOURCES}
+    ${LOOPUI_LIBRARY_SHADER_SOURCES})
+add_library(LoopUI::LoopUI ALIAS LoopUI)
+add_dependencies(LoopUI loopui_layering_check loopui_shaders)
+
+set_source_files_properties(loopui/layering_check.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+target_precompile_headers(LoopUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
+target_include_directories(LoopUI
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+    PRIVATE "${LOOPUI_SHADER_OUTPUT_DIR}")
+target_compile_features(LoopUI PUBLIC cxx_std_20)
+target_compile_definitions(LoopUI PUBLIC "$<$<CONFIG:Debug>:_DEBUG>")
+if(WIN32)
+    target_compile_definitions(LoopUI PUBLIC UNICODE _UNICODE)
+endif()
+loopui_configure_compilation(LoopUI)
+if(WIN32)
+    target_link_libraries(LoopUI PUBLIC
+        d3d11.lib
+        dxgi.lib
+        dwrite.lib
+        d2d1.lib
+        dcomp.lib
+        mincore.lib
+        dxguid.lib
+        imm32.lib
+        dwmapi.lib
+        winhttp.lib
+        windowscodecs.lib)
+
+    # The Windows backend set, as its own target. Linking the object library folds its
+    # objects into LoopUI.lib while allowing it to carry the native Windows PCH.
+    add_library(LoopUIWin32 OBJECT ${LOOPUI_WINDOWS_BACKEND_SOURCES})
+    add_dependencies(LoopUIWin32 loopui_shaders)
+    target_precompile_headers(LoopUIWin32 PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch_platform.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/win32.h")
+    target_include_directories(LoopUIWin32 PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${LOOPUI_SHADER_OUTPUT_DIR}")
+    target_compile_features(LoopUIWin32 PRIVATE cxx_std_20)
+    target_compile_definitions(LoopUIWin32 PRIVATE
+        UNICODE
+        _UNICODE
+        "$<$<CONFIG:Debug>:_DEBUG>")
+    loopui_configure_compilation(LoopUIWin32)
+    target_link_libraries(LoopUI PRIVATE LoopUIWin32)
+elseif(APPLE)
+    foreach(_framework IN ITEMS
+            AppKit Foundation QuartzCore Metal CoreText CoreGraphics ImageIO)
+        find_library(LOOPUI_${_framework}_LIBRARY "${_framework}" REQUIRED)
+        list(APPEND LOOPUI_MACOS_LIBRARIES "${LOOPUI_${_framework}_LIBRARY}")
+    endforeach()
+
+    add_library(LoopUIMacOS OBJECT ${LOOPUI_MACOS_BACKEND_SOURCES})
+    add_dependencies(LoopUIMacOS loopui_shaders)
+    target_precompile_headers(LoopUIMacOS PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch_platform.h")
+    target_include_directories(LoopUIMacOS PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_features(LoopUIMacOS PRIVATE cxx_std_20)
+    set_target_properties(LoopUIMacOS PROPERTIES
+        OBJCXX_STANDARD 20
+        OBJCXX_STANDARD_REQUIRED YES
+        OBJCXX_EXTENSIONS NO)
+    target_compile_definitions(LoopUIMacOS PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
+    loopui_configure_compilation(LoopUIMacOS)
+    target_link_libraries(LoopUI PRIVATE LoopUIMacOS)
+    target_link_libraries(LoopUI PUBLIC ${LOOPUI_MACOS_LIBRARIES})
+endif()
+
+# Self-containment checks. A separate object library so these single-include translation
+# units stay out of LoopUI.lib, and never precompiled — the PCH would define everything the
+# headers are being asked to declare for themselves. They guard LoopUI's own headers, so an
+# app that builds LoopUI as a subproject skips them by default.
+option(LOOPUI_BUILD_HEADER_CHECKS "Compile each portable header on its own" ${PROJECT_IS_TOP_LEVEL})
+if(LOOPUI_BUILD_HEADER_CHECKS)
+    add_library(LoopUIHeaderChecks OBJECT ${LOOPUI_SELF_CONTAINED_SOURCES})
+    set_target_properties(LoopUIHeaderChecks PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+    target_include_directories(LoopUIHeaderChecks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_features(LoopUIHeaderChecks PRIVATE cxx_std_20)
+    target_compile_definitions(LoopUIHeaderChecks PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
+    if(WIN32)
+        target_compile_definitions(LoopUIHeaderChecks PRIVATE UNICODE _UNICODE)
+    endif()
+    loopui_configure_compilation(LoopUIHeaderChecks)
+    add_dependencies(LoopUI LoopUIHeaderChecks)
+endif()
+
+add_library(LoopUIEntry OBJECT loopui/runtime/entry.cpp)
+target_link_libraries(LoopUIEntry PRIVATE LoopUI::LoopUI)
+target_precompile_headers(LoopUIEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
+loopui_configure_compilation(LoopUIEntry)
+
+add_library(LoopUIHeadlessEntry OBJECT loopui/runtime/entry.cpp)
+target_link_libraries(LoopUIHeadlessEntry PRIVATE LoopUI::LoopUI)
+target_compile_definitions(LoopUIHeadlessEntry PRIVATE LOOPUI_HEADLESS_ENTRY=1)
+target_precompile_headers(LoopUIHeadlessEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
+loopui_configure_compilation(LoopUIHeadlessEntry)
+
+include(cmake/LoopUIApp.cmake)
+add_subdirectory(harness)
+option(LOOPUI_BUILD_EXAMPLES "Build the LoopUI example applications" ${PROJECT_IS_TOP_LEVEL})
+if(LOOPUI_BUILD_EXAMPLES)
+    add_subdirectory(examples/Gallery)
+endif()
+# After the examples: LoopUIGalleryTests runs the Gallery's tests, and LoopUITemplateTests the
+# app template's.
+option(LOOPUI_BUILD_TESTS "Build the LoopUI tests" ${PROJECT_IS_TOP_LEVEL})
+if(LOOPUI_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

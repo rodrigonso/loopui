@@ -1,0 +1,225 @@
+name: Build
+
+on:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: Windows x64 Debug canary
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and test
+        shell: pwsh
+        run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
+
+      - name: Verify
+        shell: pwsh
+        run: ./tools/verify-build.ps1 -Architecture x64 -Configuration Debug
+
+  macos-canary:
+    name: macOS ARM64 Debug canary
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and test
+        run: ./tools/build.sh Debug --test
+
+      - name: Verify
+        run: ./tools/verify-build.sh Debug
+
+  windows-release:
+    name: Windows ${{ matrix.architecture }} Release
+    if: github.event_name == 'push'
+    needs: [canary, macos-canary]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        architecture: [x64, ARM64]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        shell: pwsh
+        run: ./tools/build.ps1 -Architecture ${{ matrix.architecture }} -Configuration Release
+
+      - name: Verify
+        shell: pwsh
+        run: ./tools/verify-build.ps1 -Architecture ${{ matrix.architecture }} -Configuration Release
+
+      - name: Package
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $architecture = '${{ matrix.architecture }}'.ToLowerInvariant()
+          $packageName = "LoopUI-windows-$architecture-release"
+          $packageRoot = Join-Path 'dist' $packageName
+          $buildRoot = "build/cmake/windows-$architecture"
+          $appRoot = Join-Path $buildRoot 'examples/Gallery/Release'
+
+          New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $buildRoot 'Release/LoopUI.lib') -Destination $packageRoot
+          Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.exe') -Destination $packageRoot
+          Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.pdb') -Destination $packageRoot
+
+          @(
+            "Commit: $env:GITHUB_SHA"
+            "Platform: Windows"
+            "Architecture: ${{ matrix.architecture }}"
+            "Configuration: Release"
+          ) | Set-Content -LiteralPath (Join-Path $packageRoot 'BUILD_INFO.txt') -Encoding utf8
+
+          Compress-Archive `
+            -Path (Join-Path $packageRoot '*') `
+            -DestinationPath "dist/$packageName.zip"
+
+      - name: Upload release artifact
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: loopui-windows-${{ matrix.architecture }}
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/*.zip
+
+  macos-release:
+    name: macOS ARM64 Release
+    if: github.event_name == 'push'
+    needs: [canary, macos-canary]
+    runs-on: macos-15
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: ./tools/build.sh Release
+
+      - name: Verify
+        run: ./tools/verify-build.sh Release
+
+      - name: Package
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_name="LoopUI-macos-arm64-release"
+          package_root="dist/$package_name"
+          build_root="build/cmake/macos-arm64"
+          app="$build_root/examples/Gallery/Release/Gallery.app"
+
+          mkdir -p "$package_root"
+          ditto "$app" "$package_root/Gallery.app"
+          ditto "$app.dSYM" "$package_root/Gallery.app.dSYM"
+          cp "$build_root/Release/libLoopUI.a" "$package_root/"
+          {
+            printf 'Commit: %s\n' "$GITHUB_SHA"
+            printf 'Platform: macOS\n'
+            printf 'Architecture: arm64\n'
+            printf 'Configuration: Release\n'
+            printf 'Minimum macOS: 14.0\n'
+          } > "$package_root/BUILD_INFO.txt"
+
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$package_root" "dist/$package_name.zip"
+
+      - name: Upload release artifact
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: loopui-macos-arm64
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/*.zip
+
+  publish-release:
+    name: Publish release
+    if: github.ref_type == 'tag'
+    needs: [windows-release, macos-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: loopui-*
+          path: dist
+          merge-multiple: true
+
+      - name: Verify release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=(
+            LoopUI-windows-x64-release.zip
+            LoopUI-windows-arm64-release.zip
+            LoopUI-macos-arm64-release.zip
+          )
+          for asset in "${expected[@]}"; do
+            test -s "dist/$asset"
+          done
+          (
+            cd dist
+            sha256sum "${expected[@]}" > SHA256SUMS.txt
+          )
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          title="LoopUI $tag"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          cat > release-notes.md <<EOF
+          Release for commit \`${GITHUB_SHA}\`.
+
+          [GitHub Actions run ${GITHUB_RUN_NUMBER}](${run_url})
+
+          The release contains Windows x64/ARM64 and Apple Silicon macOS Release packages. Each package includes native debug symbols; the macOS package contains \`Gallery.app\`, \`Gallery.app.dSYM\`, and \`libLoopUI.a\`.
+          EOF
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+            gh release edit "$tag" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              --notes-file release-notes.md
+          else
+            gh release create "$tag" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --title "$title" \
+              --notes-file release-notes.md
+          fi

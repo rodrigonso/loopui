@@ -1,0 +1,299 @@
+#include "loopui/pch.h"
+#include "harness/common.h"
+#include "harness/crash.h"
+#include "harness/platform.h"
+#include "harness/protocol.h"
+#include "loopui/platform/crash/crash.h"
+#include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/runtime/offscreen_host.h"
+#include "loopui/runtime/process.h"
+#include "loopui/runtime/context.h"
+#include "loopui/ui/components/container.h"
+#include "loopui/ui/components/text/text.h"
+#include <stdio.h>
+#include <string.h>
+#include <thread>
+
+// Crash reports: this program runs itself once for each way of dying, and reads what the copy
+// left behind the way the loopui CLI does, stack names included.
+namespace
+{
+    using namespace Harness;
+
+    // ── The ways of dying, run in the copy ───────────────────────────────
+
+    S_NOINLINE void Checked(int value) { S_FAIL_IF(value != 7, S("The value must be seven")); }
+
+    S_NOINLINE void CheckedBare(u32 count) { S_FAIL_IF(count == 0); }
+
+    S_NOINLINE void WriteThroughNull()
+    {
+        int* volatile nowhere = nullptr;
+        *nowhere = 1;
+    }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winfinite-recursion"
+    S_NOINLINE int Recurse(int depth)
+    {
+        volatile char room[4096];
+        room[0] = (char)depth;
+        return Recurse(depth + 1) + room[0];
+    }
+#pragma clang diagnostic pop
+
+    S_NOINLINE void Noted()
+    {
+        const SChar* words[] = { S("click"), S("increment") };
+        Crash::NoteCommand(words, 2);
+        Crash::NoteFrame(SCurrentThreadId(), 12);
+        Crash::NotePhase(Crash::Phase::Build);
+        Crash::NoteElement(S("increment"), S("actions"));
+        S_FAIL(S("Failed while building"));
+    }
+
+    // An End too many: the second closes nothing.
+    S_NOINLINE void BuildExtraEnd()
+    {
+        UI::BeginContainer(S("page"));
+        UI::EndContainer();
+        UI::EndContainer();
+    }
+
+    // An End too few: the one End closes actions, and page stays open.
+    S_NOINLINE void BuildMissingEnd()
+    {
+        UI::BeginContainer(S("page"));
+        UI::BeginContainer(S("actions"));
+        UI::EndContainer();
+    }
+
+    // A string from the frame arena, kept into the frames after the one that made it.
+    S_NOINLINE void BuildStale()
+    {
+        static SString kept = {};
+        if (!kept.Data) kept = SString_Literal(UI::GetArena(), S("kept"));
+        UI::Text(S("kept"), kept);
+    }
+
+    // Debug builds guard the frame arena themselves; this makes every build do it.
+    void GuardFrameMemory(SArena*, SArena* frameArena, const SChar*)
+    {
+        if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Runtime::c_frameMemory);
+    }
+
+    // Runs a few frames of an app whose Build is build.
+    int DieBuilding(void (*build)(), const SChar* directory)
+    {
+        Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
+        static Runtime::Config config = {};
+        config.AppName = S("LoopUICrashTests");
+        config.Initialize = GuardFrameMemory;
+        config.Build = build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &config;
+        Runtime::Offscreen::Host* host = Runtime::Offscreen::Create(desc);
+        for (int frame = 0; frame < 3; ++frame) Runtime::Offscreen::Step(host, 16667);
+        return 0;
+    }
+
+    int Die(const char* how, const SChar* directory)
+    {
+        if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
+        if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
+        if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
+        Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
+        if (!strcmp(how, "check")) Checked(3);
+        else if (!strcmp(how, "bare")) CheckedBare(0);
+        else if (!strcmp(how, "null")) WriteThroughNull();
+        else if (!strcmp(how, "worker")) std::thread(WriteThroughNull).join();
+        else if (!strcmp(how, "overflow")) return Recurse(0);
+        else if (!strcmp(how, "notes")) Noted();
+        // Reached only when a case did not end the process.
+        return 0;
+    }
+
+    // ── What each should leave ───────────────────────────────────────────
+
+    struct Expected
+    {
+        const char* How;
+        const SChar* Kind;
+        // Null for a member that must be absent.
+        const SChar* Message = nullptr;
+        // Instead of Message: text the message must hold.
+        const SChar* MessageHas = nullptr;
+        const SChar* Expression = nullptr;
+        const SChar* Detail = nullptr;
+        // Instead of Detail: text the report's account of the memory at the address must hold.
+        const SChar* MemoryHas = nullptr;
+        const SChar* Thread = S("other");
+        // A function of this file the stack must name, which is then where the report points;
+        // null when the failure is found after the function has returned.
+        const SChar* Function = nullptr;
+    };
+
+    constexpr Expected c_cases[] = {
+        { .How = "check", .Kind = S("fail"), .Message = S("The value must be seven"), .Expression = S("value != 7"), .Function = S("Checked") },
+        { .How = "bare", .Kind = S("fail"), .Expression = S("count == 0"), .Function = S("CheckedBare") },
+        { .How = "null", .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
+        { .How = "worker", .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
+        { .How = "overflow", .Kind = S("stack_overflow"), .Function = S("Recurse") },
+        { .How = "notes", .Kind = S("fail"), .Message = S("Failed while building"), .Thread = S("ui"), .Function = S("Noted") },
+        { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
+        { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
+        { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
+    };
+
+    SArena g_arena = {};
+    const char* g_case = "";
+    bool g_passed = true;
+
+    void Expect(bool condition, const char* what)
+    {
+        if (condition) return;
+        g_passed = false;
+        printf("  %s: %s\n", g_case, what);
+    }
+
+    const SChar* Member(const Json::Value& crash, const SChar* name)
+    {
+        const auto* value = Json::Get(&crash, name);
+        return String(value) ? Json::AsString(value) : nullptr;
+    }
+
+    void ExpectMember(const Json::Value& crash, const SChar* name, const SChar* expected, const char* what)
+    {
+        const SChar* actual = Member(crash, name);
+        Expect(expected ? Is(actual, expected) : !actual, what);
+    }
+
+    const SChar* Wide(const char* text)
+    {
+        const u32 length = (u32)strlen(text);
+        const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
+        auto* wide = (SChar*)SArena_Alloc(&g_arena, ((size_t)units + 1) * sizeof(SChar), alignof(SChar));
+        SStr_FromUtf8(text, length, wide, units);
+        wide[units] = 0;
+        return wide;
+    }
+
+    void Run(const Expected& expected, const SChar* self, const SChar* directory, const CrashSources& sources)
+    {
+        g_case = expected.How;
+        g_passed = true;
+        SChar output[FileSystem::MaxPathLength], report[FileSystem::MaxPathLength];
+        FileSystem::JoinPath(directory, S("output.txt"), output, FileSystem::MaxPathLength);
+        FileSystem::JoinPath(directory, S("loopuicrashtests.crash.json"), report, FileSystem::MaxPathLength);
+
+        const SChar* arguments[] = { self, S("--die"), Wide(expected.How), directory };
+        Platform::Process process;
+        int code = 0;
+        const bool launched = Platform::Launch(arguments, 4, output, &process);
+        Expect(launched, "the copy did not start");
+        if (launched)
+        {
+            const bool exited = Platform::WaitForExit(process, 60000, &code) == Platform::Result::Success;
+            Expect(exited, "the copy did not exit");
+            if (!exited) Platform::Terminate(process);
+            else Expect(code != 0, "the copy exited cleanly");
+            Platform::Release(&process);
+        }
+
+        Json::Value crash;
+        const bool read = ReadCrash(&g_arena, report, sources, &crash);
+        Expect(read, "there is no crash report");
+        if (read)
+        {
+            ExpectMember(crash, S("kind"), expected.Kind, "kind");
+            if (expected.MessageHas) Expect(Member(crash, S("message")) && Contains(Member(crash, S("message")), expected.MessageHas, true), "message");
+            else ExpectMember(crash, S("message"), expected.Message, "message");
+            if (!expected.MessageHas) ExpectMember(crash, S("expression"), expected.Expression, "expression");
+            if (expected.MemoryHas) Expect(Member(crash, S("memory")) && Contains(Member(crash, S("memory")), expected.MemoryHas, true), "memory");
+            else
+            {
+                ExpectMember(crash, S("detail"), expected.Detail, "detail");
+                ExpectMember(crash, S("memory"), nullptr, "memory");
+            }
+            ExpectMember(crash, S("thread"), expected.Thread, "thread");
+
+            const bool failed = Is(expected.Kind, S("fail"));
+            const SChar* check = Member(crash, S("check"));
+            Expect(failed ? check != nullptr : !check, "check");
+            const SChar* at = Member(crash, S("at"));
+            if (expected.Function) Expect(at && Contains(at, S("crash_tests.cpp:")), "at");
+
+            const auto* stack = Json::Get(&crash, S("stack"));
+            bool named = false;
+            for (u32 i = 0; stack && Json::IsArray(stack) && i < stack->ArrayValue.Count; ++i)
+            {
+                const SChar* entry = Json::AsString(&stack->ArrayValue.Items[i]);
+                // The name, then the place, as in "Checked  crash_tests.cpp:21".
+                named = named || (expected.Function && Contains(entry, expected.Function, true) && Contains(entry, S("crash_tests.cpp:")));
+            }
+            if (expected.Function) Expect(named, "the stack does not name the function and its file");
+            // The frames that read the stack are not part of it.
+            const SChar* innermost = stack && Json::IsArray(stack) && stack->ArrayValue.Count ? Json::AsString(&stack->ArrayValue.Items[0]) : S("");
+            Expect(!Contains(innermost, S("Crash::"), true), "the stack starts in the crash code");
+
+            if (!strcmp(expected.How, "notes"))
+            {
+                const auto* frame = Json::Get(&crash, S("frame"));
+                Expect(frame && Json::IsNumber(frame) && frame->NumberValue == 12, "frame");
+                ExpectMember(crash, S("phase"), S("build"), "phase");
+                ExpectMember(crash, S("element"), S("increment"), "element");
+                ExpectMember(crash, S("parent"), S("actions"), "parent");
+                ExpectMember(crash, S("after"), S("click increment"), "after");
+            }
+            if (!g_passed)
+            {
+                u32 length = 0;
+                const char* text = Protocol::Encode(&g_arena, crash, &length, true);
+                printf("%.*s", (int)length, text);
+            }
+        }
+        printf("%s %s\n", g_passed ? "pass" : "FAIL", expected.How);
+    }
+}
+
+int main(int argc, char** argv)
+{
+    g_arena = SArena_Make();
+    const auto arguments = Platform::ReadArguments(&g_arena, argc, argv);
+    if (arguments.Count == 4 && Is(arguments.Values[1], S("--die")))
+    {
+        char how[32] = {};
+        SStr_ToUtf8(arguments.Values[2], SStr_Length(arguments.Values[2]), how, sizeof(how) - 1);
+        return Die(how, arguments.Values[3]);
+    }
+
+    SChar self[FileSystem::MaxPathLength], temp[FileSystem::MaxPathLength], directory[FileSystem::MaxPathLength], name[64];
+    SStr_Format(name, S("loopui-crash-tests-%llu"), (unsigned long long)Platform::CurrentProcessID());
+    if (!Platform::ExecutablePath(self, FileSystem::MaxPathLength) || !Platform::TempDirectory(temp, FileSystem::MaxPathLength)
+        || !FileSystem::JoinPath(temp, name, directory, FileSystem::MaxPathLength) || !FileSystem::MakeDirectory(directory))
+    {
+        printf("FAIL could not make a directory for the reports\n");
+        return 1;
+    }
+
+    // This file's directory stands for an app's sources.
+    SChar* sourceDirectory = (SChar*)Wide(__FILE__);
+    for (u32 i = SStr_Length(sourceDirectory); i > 0; --i)
+    {
+        if (sourceDirectory[i - 1] != u'/' && sourceDirectory[i - 1] != u'\\') continue;
+        sourceDirectory[i - 1] = 0;
+        break;
+    }
+    CrashSources sources;
+    sources.App = sourceDirectory;
+
+    int failed = 0;
+    for (const Expected& expected : c_cases)
+    {
+        Run(expected, self, directory, sources);
+        if (!g_passed) ++failed;
+    }
+    Platform::RemoveTree(directory);
+    printf("%d of %d tests failed\n", failed, (int)(sizeof(c_cases) / sizeof(c_cases[0])));
+    return failed ? 1 : 0;
+}

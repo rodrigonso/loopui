@@ -1,0 +1,28 @@
+# Drives the Gallery through the harness as an agent would, at full motion.
+
+test "commands at full motion"
+# The Controls page's spinner never stops, so it never settles: wait on conditions there.
+type field "Smoke test"
+assert field.value == "Smoke test"
+click open_dialog
+wait dialog
+wait --frames 30
+assert dialog
+key escape
+wait dialog missing
+# The Inputs page has no endless animation, so it settles.
+click --name Inputs --wait
+query --type textInput --fields data.value
+query --depth 2 --fields type,name
+resize 900 600 --wait
+assert --id __root .geometry.border.width == 900
+screenshot
+ink volume_slider
+ink --at 1,1
+click __maximize --wait
+wait --max-frames 120
+
+test "starts at the size it is given" --size 900x600
+assert --id __root .geometry.border.width == 900
+click --name Inputs --wait
+assert volume_slider.value == 40

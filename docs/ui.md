@@ -1,0 +1,357 @@
+# Building UI
+
+How a frame's UI is built: the components, how elements keep their identity and state between
+frames, and how they are sized and laid out.
+
+## Components
+
+Every namespaced UI component emits itself through one of two entry points, and the names are
+fixed so a caller can guess them:
+
+- **`Build`** — the one-shot: the whole component in a single call. Provided where a component
+  can present a complete default composition on its own (`UI::TextInput::Build`,
+  `UI::Modal::Build`).
+- **`BeginBuild` / `EndBuild`** — the scoped pair, for callers composing their own content into
+  the component. Provided by every namespaced component, without exception.
+
+A component may offer both, and both share one `Options` and one `Result` — a component never
+grows a parallel set of types for its one-shot.
+
+```cpp
+// One-shot: the common case.
+UI::TextInput::Result r = UI::TextInput::Build(S("search"), input);
+
+// Scoped pair: the caller owns what goes inside.
+UI::ListView::RowInfo rows[] = {
+    { .Key = note.Id, .Height = rowHeight },
+};
+UI::ListView::BeginBuild(S("notes"), list,
+    { .Rows = {
+        .Rows = rows,
+        .Count = 1,
+    } });
+{
+    UI::ListView::BeginRow(list);
+    // row content
+    UI::ListView::EndRow(list);
+}
+UI::ListView::EndBuild(list);
+```
+
+`BeginBuild`/`EndBuild` is deliberately not spelled `Begin`/`End`: a component that nests another
+calls both from inside its own `BeginBuild`, and the longer name keeps an unqualified call from
+resolving to the enclosing namespace's pair. Nested sub-scopes keep their own descriptive names —
+`BeginRow`/`EndRow`, `BeginHeader`/`EndHeader`, `BeginItem`/`EndItem` — because they open a region
+*inside* the component rather than the component itself. Flat, stateless scopes stay flat
+(`UI::BeginContainer`, `UI::BeginButton`, `UI::BeginGrid`), since there is no namespace to supply
+the subject.
+
+Every namespaced component declares the same four things, even when one carries nothing of its
+own — uniformity is the point, so a caller never has to check:
+
+- **`Options`**, deriving `ElementOptions` and taking the builder groups it honours. Never raw
+  `ElementOptions` in a component's own signature. See [Options](#options-do-something).
+- **`Result`**, deriving `ElementResult`, returned by `Build` and `EndBuild` — even with no extra
+  fields, so `result.Activated()` and `result.Box` are always reachable.
+- **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
+- **`MakeState`** and **`ReleaseState`**. `ReleaseState` is always safe to skip — most components
+  live entirely on the caller's arena — but it is always present, and a component owning nested
+  component states releases those too.
+
+Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
+
+### Options do something
+
+An option a component offers has something to act on. One it has no use for is not offered, so
+calling it is a compile error rather than a call that is accepted and ignored: `.Bold()` on a
+container, `.Gap()` on a slider and `.AlignSelf()` on a dialog do not compile.
+
+The builders come in groups (`loopui/ui/ui.h`), and what a component is decides which it takes:
+
+| Group | Builders | Taken by |
+|---|---|---|
+| Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
+| Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Offset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
+| Surface | `Padding`, `Border`, `BorderColor`, `BgColor`, `CornerRadius`, `Shadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
+| Flow | Direction (`Direction`, `Horizontal`, `Vertical`) and Arrange (`Gap`, `CrossGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `Wrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `BeginButton`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
+| Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `Bold`, `Italic`, `Underline`, `DoubleUnderline`, `Strikethrough`, `TextStyleFlags`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. Single-line fields take Glyph and Face. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
+| Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
+| Size | `Size`, `Small`, `Large` | Components whose metrics follow the component size, or which pass it to what is built inside. |
+
+`UI::ElementOptions`, which `BeginContainer` takes, has every group but Text: a container has no
+text of its own, and text does not inherit a style from the element it is in. `UI::Text` takes
+`UI::TextOptions` and `UI::Icon` takes `UI::IconOptions`:
+
+```cpp
+UI::BeginContainer(S("row"), UI::ElementOptions{}.Horizontal().Gap(8));
+UI::Text(S("name"), name, UI::TextOptions{}.Bold().TextOverflow(Renderer::TextOverflow::Ellipsis));
+UI::Icon(S("state"), UI::IconId::Checkmark, UI::IconOptions{}.FontColor(color));
+UI::EndContainer();
+```
+
+A component with one text forwards its Text options to it, so `UI::ButtonOptions{}.Bold()` makes
+the label bold. Those that also take `.Label(UI::TextOptions)` (buttons, checkboxes and toggles)
+apply it over their own, and it can size the label as well. A component with several texts takes
+no Text options of its own, which could only style them all alike, but takes `UI::TextOptions`
+for each text by name, over the component's own styling of it:
+
+```cpp
+UI::Alert(S("saved"), title, message, UI::AlertOptions{}.Success().Message(UI::TextOptions{}.Italic()));
+UI::CardHeader(S("head"), name, path, UI::CardHeaderOptions{}.Subtitle(UI::TextOptions{}.FontFamily(mono)));
+```
+
+An alert takes `.Title` and `.Message`, an empty state `.Title` and `.Description`, and a card
+header `.Title` and `.Subtitle`. A style flag replaces the component's own, so `.Italic()` on an
+alert's title leaves it italic and no longer bold; `.Bold().Italic()` keeps both. A text given an
+`AlignSelf` and no `Width` takes its own width rather than the component's, so that it has room
+to move in, and still wraps within the component. In a component given a `Height`, a text's
+`FlexGrow` takes the room its content leaves.
+
+`tests/options_tests.cpp` holds every component to this. It builds each one plainly and then
+with each option it offers, at two values, and fails for any option that changes neither the
+frame's geometry, behaviour or data, nor a pixel. The few options that do nothing by a
+component's design are listed there, each with its reason, and one that starts to do something
+has to leave the list. **A new component goes into that file**, and takes only the groups it
+passes with.
+
+### Every Begin needs its End
+
+A scope that is opened must be closed in the same `App::Build`, by the End that belongs to it.
+The framework [fails](architecture.md#failing) in the frame an imbalance happens, with the ids
+involved, instead of building a tree that is quietly nested wrong:
+
+| Mistake | Fails with | Where |
+|---|---|---|
+| An End too many | `An End call has no matching Begin: no element is open.` | At the extra End, so the report's `at` is its line. |
+| An End too few | `App::Build ended with 1 element still open: 'page'.` The elements are listed from the outermost in. | When `App::Build` returns, so there is no line: find the Begin of the innermost element named. |
+| A component's End while another element is open | `Expected a 'listView' element, but 'actions' is a 'container'.` | At that End, when it reads its component's data. |
+| A floating layer left open, or an element left open inside one | `... ended with a floating layer still open`, or `A floating layer ended with 1 element still open: ...` | At `EndFloatingLayer`, or when `App::Build` returns. |
+
+With an End too few, the element named may not be the one whose End is missing: an End meant
+for an outer element closes the innermost one open, so the name left over is the outer one's.
+The missing End is somewhere inside the element named. An End that returns early, from a branch
+taken only in some frames, is the usual cause.
+
+## Element identity, state, and frame capture
+
+Every component requires a nonempty element ID, including text, icons, images, and dividers.
+IDs are scoped by parent: use `S("title")` in each row, but give sibling rows different model
+keys. `UI::KeyedID(S("row"), modelKey)` generates a frame-local name; collections do this
+automatically from row keys, so reordering or virtualizing rows does not rename them.
+
+`ElementID` holds a scoped numeric `Value` and the full, interned UTF-16 `Text`. Equality uses
+`Value`. `Text` is valid while its element is in the pool; `GetHotID`, `GetActiveID` and
+`GetKeyboardFocus` look it up from the live element, and return null `Text` once it is gone. An
+`ElementID` you keep after its element is pruned still identifies it by `Value`, but its `Text`
+may have been reclaimed: interned text that no live element uses is freed once it builds up, so
+ids that come and go (keyed rows scrolling through a list) do not grow memory without bound.
+There is no separate automation name or diagnostic-only ID table.
+
+An element exposes:
+
+- `Type` and `Data`: component identity and one persistent, typed payload.
+- `Style`: resolved paint, opacity, material, cursor, and `UI::Layer`.
+- `Behavior`: interaction capabilities, disabled/selected flags, and keyboard capture.
+- `State`: current interaction state and framework bookkeeping.
+- The existing layout, geometry, scroll, visual-parent, and logical-parent information.
+
+`InheritedStyle` (with `PushInheritedStyle`, `PopInheritedStyle`, and `GetInheritedStyle`) is the
+separate inherited component-size context. Cursor and layer are element style, not inherited
+component-size defaults.
+
+Each component result declares a `TypeName`, a `Data` type, and
+`static Json::Value CaptureData(const Data&, SArena*)`. `ElementTypeOf<TResult>` supplies its
+descriptor and payload lifecycle; no enum registry, RTTI, or application registration is needed.
+`Data` must be trivially copyable, like LoopUI's other arena-owned records, and is initialized
+from `Data{}` whenever a slot is acquired. A component owning additional resources can declare
+`static void ReleaseData(Data&)`; it runs before replacement, recycling, or shutdown. C++
+destructors are not used for payload cleanup.
+Component authors construct the actual root with `MakeElement<TResult>` or
+`BeginContainer<TResult>` before measurement or rendering, then refresh frame inputs while
+preserving retained animation fields. `element.Is<TResult>()` checks identity and
+`element.DataAs<TResult>()` provides checked const/mutable access. Returning a result does not
+relabel an existing container or button as another component.
+
+Payloads persist across consecutive builds of the same identity and type, and are released on
+type changes, pruning, or shutdown. **Persistent storage does not extend the lifetime of borrowed
+pointers.** Live payload access is UI-thread-only and current-frame-only; do not retain an
+element pointer or read frame strings/caches after the frame closes. Large editor buffers and
+application model state keep their existing owners.
+
+Capture a completed frame from `App::End`:
+
+```cpp
+// snapshotArena is caller-owned and separate from UI::GetArena().
+UI::FrameSnapshot snapshot = UI::CaptureFrame(&snapshotArena);
+// snapshot.Root is an owned Json::Value tree; serialize or inspect it later.
+```
+
+Capture is synchronous on the UI thread, after layout/rendering and before `EndFrameData`
+and the frame arena reset. All strings, arrays, and component values are copied into the
+destination arena. The snapshot survives subsequent frames until that arena is reset.
+Custom `CaptureData` implementations must also copy their output and exclude pointers/caches.
+`CaptureData` writes **every field on every call**, with `null` where there is no value (no icon,
+no date; `CaptureIcon` gives `null` for no icon), so that capturing `Data{}` lists every field the type has. `CaptureFrame` captures
+`Data{}` once per type, drops the fields that equal it, and fails fast when a capture has a field
+that `Data{}`'s lacks: a field written only some of the time.
+
+Schema version 2 contains the frame number, logical viewport and scale, focus/hot/active IDs and
+focus state, pointer routing, and a preorder `elements` array. 64-bit identities are strings to
+avoid JSON number precision loss. **Fields holding their default value are omitted**: an element
+field when it is false, 0, empty, `null` or an enum's first value (1 for opacity and transform
+scales), and a `data` field when it equals the type's `Data{}` capture. The snapshot keeps both
+sets of defaults (`ElementDefaults`, and `DataDefaults` by type name), and
+`UI::FindProperty(snapshot, element, path)` reads a property back with its default filled in, or
+reports that the type has no such path. Enums are camelCase names and colours are `#rrggbbaa`.
+Each element has:
+
+| Field | Contents |
+|---|---|
+| `id`, `elementId`, `type` | Local ID text, scoped identity, component type name. |
+| `name` | Interactive (clickable or focusable) elements only: the element's own `label`, `title` or `text`, else the names of its descendants in order (a named descendant speaks for its subtree), else the first icon's name. |
+| `parent`, `visualParent` | The logical parent; the visual parent only where it differs (floating layers). |
+| `geometry` | Window-space `border` rect; `content` and `hit` only where they differ from it; the element's own `transform` when not identity. |
+| `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `gap`, `direction`, alignment, `position`, flex values, `wrap`. |
+| `style` | `backgroundColor`, `borderColor`, `cornerRadius`, `opacity`, `shadow`, `layer`, `cursor`, `material`. |
+| `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `hideScrollbar`. |
+| `state` | `hot`, `active`, and `keyboardFocus` (`"hot"` or `"active"`). |
+| `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
+| `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
+| `data` | The component payload, for example current text, checked value, icon name or text style. |
+
+The [harness](harness.md) exposes this state through the `loopui` CLI.
+
+## The box model
+
+Sizes are **border-box**, matching `box-sizing: border-box` on the web:
+
+```cpp
+UI::ElementOptions{}
+    .Width(UI::SizePixels(100))
+    .Padding(UI::Padding(10))
+    .Border(UI::Border(1))
+// 100px wide, with 78px of content inside it. Not 122px.
+```
+
+`SizePixels` and `SizePercent` include padding and border; only margin sits outside. An element
+never resolves smaller than its own padding and border, so a size below that floors its content
+box at zero rather than clipping into the frame — again matching CSS.
+
+`SizeFit` is content-driven and `SizeFill` takes what it is offered, so neither is affected. Min
+and max bounds follow the same rule as sizes, and percentages resolve against the containing
+block's content box on both axes.
+
+This is the one box model in the framework; there is no per-element opt-out. It is also why
+`ComputeControlHeight` and `ListView::DefaultRowHeight` can be passed straight
+to `SizePixels`: they already return border-box heights, so nothing has to be subtracted first.
+
+The one exception is `LayoutMeasureFn`, the hook for content the engine cannot see (text, images).
+It measures in content-box units, because it is describing content, not a box.
+
+### Baseline alignment
+
+`AlignItems::Baseline` and `AlignSelf::Baseline` align items on a shared text baseline rather than
+on their box edges or centres.
+
+The engine remains font-independent: content records a baseline with `SetContentBaseline`, and
+layout resolves `LayoutGeometry::Baseline` from the node's margin-box top. `UI::Text` and
+`UI::Icon` supply it from `InlineMetrics::Baseline`.
+
+`BaselineAnchor::Top`, `Center` and `Bottom` describe how that baseline follows a box whose final
+height differs from its measured height. Inline content uses `Center`, matching how it is drawn.
+
+The line grows to `maxAscent + maxDescent` across its baseline-aligned items, which can make it
+taller than any single item. Containers propagate the baseline painted by their first flex line
+or first in-flow child; an empty box synthesises one at the bottom of its border box.
+
+Baseline alignment only applies to horizontal containers. It falls back to `Start` for columns and
+for `SizeFill` or `SizePercent` cross sizes. LoopUI centres a baseline-sharing group when its line
+is taller, but individual item centres can still differ; fixed-height control rows use `Center`.
+
+## Scrollbars
+
+Scrolling containers, `ListView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:
+an overlay that floats over the content and takes no layout space. It is emitted as an absolutely
+positioned child of the element that scrolls, exempted from that element's scroll transform, so it
+pins to the viewport while the content moves underneath and needs no gutter, no sibling and no
+wrapper element around the content.
+
+Content therefore never shifts, because the bar's thickness is never part of the flow. The classic
+behaviour that does shift — reserving a gutter once the content grows past the viewport — is
+deliberately not offered: crossing that threshold reflows everything, and it is the problem
+`scrollbar-gutter: stable` was added to the web to escape. Overlay is also what macOS and
+Windows 11 both ship by default.
+
+The bar stays visible for as long as there is something to scroll; only its thickness changes, from
+a 3 design pixel rail at rest to the full 8 while the pointer is over the bar or while it is being
+dragged. Scrolling on its own does not thicken it, and neither does a pointer that is over the
+content but not over the bar. The element keeps full width in every state, so the hit target does
+not change, and the expansion runs over `Motion::Hover`.
+
+Inside a rounded parent the **track** stops short of the corners. A clipping element masks its
+children to the curve it paints, so a track that ran corner to corner would have its ends carved
+away by that mask. The track therefore stops where the parent's edge stops being straight — by the
+parent's inner clip radius, less whatever padding already holds the bar off it. Only the track
+shrinks: the element stays full length, so a press anywhere along the edge still pages the view,
+and paint, hit-testing and dragging all read the same rect.
+
+`.HideScrollbar()` suppresses the built-in bar. That is the escape hatch for a surface that wants
+to place and decorate its own — call `UI::Scrollbar(&element)` wherever you want it, passing the
+scrolling element, and it will drive that element's scroll position from anywhere in the tree.
+
+```cpp
+Element& log = UI::BeginContainer(S("log"), UI::ElementOptions{}
+    .Height(UI::SizeFill())
+    .Overflow(UI::Overflow::Scroll)
+    .HideScrollbar());
+// ... content ...
+UI::EndContainer();
+
+UI::Scrollbar(&log);   // placed by the caller, decorated however the caller likes
+```
+
+Wheel events are unaffected: scroll routing only considers scrollable elements, and a scrollbar is
+not one, so the wheel passes through it to the viewport underneath.
+
+## Images
+
+LoopUI decodes PNG, JPEG, BMP, TIFF, ICO and GIF through Windows Imaging Component or ImageIO.
+GIF and TIFF use frame 0; ICO selects the largest valid frame. Images load from a file, an encoded
+memory buffer, a packaged app resource, or explicit pixel data.
+
+Handles own their source data, survive D3D device loss, and must be released once:
+
+```cpp
+#include "loopui/ui/components/image.h"
+
+Image::Handle logo;
+
+void App::Initialize(SArena*, SArena*, const SChar*)
+{
+    Image::LoadResult loaded = Image::LoadFromAppResource(S("logo.png"));
+    if (loaded.Succeeded()) logo = loaded.Image;
+}
+
+void App::Build()
+{
+    UI::Image(S("logo"), logo, UI::ImageOptions{}
+        .Width(UI::SizePixels(320))
+        .Height(UI::SizePixels(180))
+        .Fit(UI::ImageFit::Cover)
+        .CornerRadius(UI::CornerRadius(8)));
+}
+
+void App::Shutdown() { Image::Release(&logo); }
+```
+
+`LoadFromFile`, `LoadFromMemory` and `LoadFromAppResource` are synchronous and thread-safe. For
+large images, call them from `Tasks::Submit` and publish the handle in the completion callback; if
+work is cancelled after decoding, release the unpublished handle from the worker. The framework
+copies encoded data, normalizes pixels to premultiplied BGRA, applies EXIF orientation by default,
+and uploads GPU textures lazily on the thread that draws frames.
+
+`UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
+source rectangles, tint, and linear or nearest-neighbour sampling.
+
+For non-image files, `AppResources::Open(S("data/defaults.json"))` returns a borrowed byte view
+valid until `AppResources::Close(&view)`. The name must match its `RESOURCES` entry exactly.

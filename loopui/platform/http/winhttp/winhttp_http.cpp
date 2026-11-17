@@ -1,0 +1,862 @@
+#include "loopui/pch_platform.h"
+
+#include <winhttp.h>
+
+#include "loopui/platform/http/http.h"
+#include "loopui/runtime/event_queue.h"
+#include "loopui/runtime/runtime.h"
+
+namespace Http
+{
+    namespace
+    {
+        constexpr u32 c_maxRequestSlots = 8;
+
+        struct WinHTTPDwordOption
+        {
+            DWORD Option;
+            DWORD Value;
+        };
+
+        constexpr WinHTTPDwordOption c_sessionOptions[] = {
+            { WINHTTP_OPTION_MAX_CONNS_PER_1_0_SERVER, c_maxRequestSlots },
+            { WINHTTP_OPTION_MAX_CONNS_PER_SERVER, c_maxRequestSlots },
+            { WINHTTP_OPTION_SEND_TIMEOUT, 15000 },
+            { WINHTTP_OPTION_RECEIVE_TIMEOUT, 15000 },
+            { WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, 15000 },
+            { WINHTTP_OPTION_CONNECT_TIMEOUT, 5000 },
+            { WINHTTP_OPTION_RESOLVE_TIMEOUT, 5000 },
+            { WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_ALL },
+            { WINHTTP_OPTION_IPV6_FAST_FALLBACK, TRUE },
+        };
+
+        constexpr WinHTTPDwordOption c_requestOptions[] = {
+            { WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_LOW },
+        };
+
+        struct Entry
+        {
+            Response Public;
+            SArena Arena;
+            ParseFn ParseCallback;
+            ResponseFn ResponseCallback;
+            // The queue of the context that started the request, which runs its completion.
+            Runtime::EventQueue::Queue* Completions;
+
+            HINTERNET ConnectionHandle;
+            HINTERNET RequestHandle;
+            bool RequestHandleClosed;
+
+            volatile LONG CompletionPosted;
+            // Under the lock. EventQueued: the completion is in the queue. Abandoned: the queue's
+            // context is gone, so whoever finishes the request frees it instead of posting.
+            bool EventQueued;
+            bool Abandoned;
+            u8* ResponseWritePos;
+            SChar* Url;
+        };
+
+        struct HTTPSystem
+        {
+            HINTERNET Session;
+            Entry Entries[c_maxRequestSlots];
+            u32 NextRequestId;
+            u32 EntriesInUse;
+            volatile LONG ShuttingDown;
+            RTL_SRWLOCK Lock;
+        };
+
+        struct CrackedUrl
+        {
+            URL_COMPONENTS Components;
+            bool Secure;
+        };
+
+        HTTPSystem* g_httpSystem = nullptr;
+
+        bool IsShuttingDown()
+        {
+            HTTPSystem* system = g_httpSystem;
+            return !system || ::InterlockedCompareExchange(&system->ShuttingDown, 0, 0) != 0;
+        }
+
+        bool IsHeaderNameCharacter(SChar c)
+        {
+            return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') || c == u'!' || c == u'#' || c == u'$'
+                   || c == u'%' || c == u'&' || c == u'\'' || c == u'*' || c == u'+' || c == u'-' || c == u'.' || c == u'^' || c == u'_'
+                   || c == u'`' || c == u'|' || c == u'~';
+        }
+
+        bool ValidateRequest(const Request& request)
+        {
+            if (!request.Url || request.Url[0] == u'\0') return false;
+            if (request.Method != Method::Get && request.Method != Method::Post) return false;
+            if (request.HeaderCount > 0 && !request.Headers) return false;
+            if (request.BodyLengthBytes > 0 && !request.Body) return false;
+            if (request.Method == Method::Get && request.BodyLengthBytes > 0) return false;
+
+            for (u32 i = 0; i < request.HeaderCount; i++)
+            {
+                const Header& header = request.Headers[i];
+                if (!header.Name || !header.Value || header.Name[0] == u'\0') return false;
+
+                for (const SChar* p = header.Name; *p; p++)
+                {
+                    if (!IsHeaderNameCharacter(*p)) return false;
+                }
+
+                for (const SChar* p = header.Value; *p; p++)
+                {
+                    if (*p == u'\r' || *p == u'\n') return false;
+                }
+            }
+
+            return true;
+        }
+
+        bool CrackUrl(const SChar* url, CrackedUrl* outUrl)
+        {
+            URL_COMPONENTS components = {};
+            components.dwStructSize = sizeof(components);
+            components.dwSchemeLength = (DWORD)-1;
+            components.dwHostNameLength = (DWORD)-1;
+            components.dwUserNameLength = (DWORD)-1;
+            components.dwPasswordLength = (DWORD)-1;
+            components.dwUrlPathLength = (DWORD)-1;
+            components.dwExtraInfoLength = (DWORD)-1;
+
+            if (!::WinHttpCrackUrl(ToWide(url), 0, 0, &components)) return false;
+
+            const bool secure = components.nScheme == INTERNET_SCHEME_HTTPS;
+            const bool supportedScheme = secure || components.nScheme == INTERNET_SCHEME_HTTP;
+
+            if (!supportedScheme || !components.lpszHostName || components.dwHostNameLength == 0 || components.dwUserNameLength != 0
+                || components.dwPasswordLength != 0)
+            {
+                return false;
+            }
+
+            outUrl->Components = components;
+            outUrl->Secure = secure;
+            return true;
+        }
+
+        SChar* CopyString(SArena* arena, const SChar* source, u32 length)
+        {
+            SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            S_FAIL_IF(copy == nullptr);
+            SStr_CopyCounted(copy, length + 1, source, length);
+            return copy;
+        }
+
+        SChar* BuildRequestPath(SArena* arena, const URL_COMPONENTS& components)
+        {
+            const u32 pathLength = components.dwUrlPathLength;
+            u32 extraLength = components.dwExtraInfoLength;
+            for (u32 i = 0; i < extraLength; i++)
+            {
+                if (components.lpszExtraInfo[i] == L'#')
+                {
+                    extraLength = i;
+                    break;
+                }
+            }
+            const u32 effectivePathLength = pathLength > 0 ? pathLength : 1;
+            S_FAIL_IF(effectivePathLength > UINT32_MAX - extraLength);
+
+            const u32 totalLength = effectivePathLength + extraLength;
+            SChar* path = (SChar*)SArena_Alloc(arena, ((size_t)totalLength + 1) * sizeof(SChar), alignof(SChar));
+            S_FAIL_IF(path == nullptr);
+
+            u32 offset = 0;
+            if (pathLength > 0)
+            {
+                SStr_CopyRaw(path, (const SChar*)components.lpszUrlPath, pathLength);
+                offset = pathLength;
+            }
+            else
+            {
+                path[offset++] = u'/';
+            }
+
+            if (extraLength > 0)
+            {
+                SStr_CopyRaw(path + offset, (const SChar*)components.lpszExtraInfo, extraLength);
+                offset += extraLength;
+            }
+            path[offset] = u'\0';
+            return path;
+        }
+
+        SChar* BuildRequestHeaders(SArena* arena, const Header* headers, u32 headerCount, DWORD* outLength)
+        {
+            if (headerCount == 0)
+            {
+                *outLength = 0;
+                return nullptr;
+            }
+
+            u64 totalLength = 0;
+            for (u32 i = 0; i < headerCount; i++)
+            {
+                totalLength += SStr_Length(headers[i].Name);
+                totalLength += 2; // ": "
+                totalLength += SStr_Length(headers[i].Value);
+                totalLength += 2; // CRLF
+            }
+            S_FAIL_IF(totalLength > UINT32_MAX);
+
+            SChar* block = (SChar*)SArena_Alloc(arena, ((size_t)totalLength + 1) * sizeof(SChar), alignof(SChar));
+            S_FAIL_IF(block == nullptr);
+
+            u32 offset = 0;
+            for (u32 i = 0; i < headerCount; i++)
+            {
+                const u32 nameLength = SStr_Length(headers[i].Name);
+                const u32 valueLength = SStr_Length(headers[i].Value);
+                SStr_CopyRaw(block + offset, headers[i].Name, nameLength);
+                offset += nameLength;
+                block[offset++] = u':';
+                block[offset++] = u' ';
+                SStr_CopyRaw(block + offset, headers[i].Value, valueLength);
+                offset += valueLength;
+                block[offset++] = u'\r';
+                block[offset++] = u'\n';
+            }
+            block[offset] = u'\0';
+            *outLength = offset;
+            return block;
+        }
+
+        Entry* FindEntryForId_LockHeld(RequestId requestId)
+        {
+            HTTPSystem* system = g_httpSystem;
+            for (u32 i = 0; i < c_maxRequestSlots; i++)
+            {
+                if (system->Entries[i].Public.Id == requestId)
+                {
+                    return &system->Entries[i];
+                }
+            }
+            return nullptr;
+        }
+
+        Entry* FindEntryForResponse_LockHeld(Response* response)
+        {
+            HTTPSystem* system = g_httpSystem;
+            for (u32 i = 0; i < c_maxRequestSlots; i++)
+            {
+                Entry* entry = &system->Entries[i];
+                if (entry->Public.Id != InvalidRequestId && &entry->Public == response)
+                {
+                    return entry;
+                }
+            }
+            return nullptr;
+        }
+
+        Entry* FindEntryForCallback(RequestId requestId, HINTERNET requestHandle)
+        {
+            HTTPSystem* system = g_httpSystem;
+            ::AcquireSRWLockShared(&system->Lock);
+            Entry* entry = FindEntryForId_LockHeld(requestId);
+            if (entry && entry->RequestHandle != requestHandle)
+            {
+                entry = nullptr;
+            }
+            ::ReleaseSRWLockShared(&system->Lock);
+            return entry;
+        }
+
+        Entry* AcquireEntry()
+        {
+            HTTPSystem* system = g_httpSystem;
+            if (!system || IsShuttingDown()) return nullptr;
+
+            ::AcquireSRWLockExclusive(&system->Lock);
+            if (system->EntriesInUse >= c_maxRequestSlots || ::InterlockedCompareExchange(&system->ShuttingDown, 0, 0) != 0)
+            {
+                ::ReleaseSRWLockExclusive(&system->Lock);
+                return nullptr;
+            }
+
+            for (u32 i = 0; i < c_maxRequestSlots; i++)
+            {
+                Entry* entry = &system->Entries[i];
+                if (entry->Public.Id != InvalidRequestId) continue;
+
+                SArena preservedArena = entry->Arena;
+                ZeroMemory(entry, sizeof(*entry));
+                entry->Arena = preservedArena;
+                if (!entry->Arena.Base)
+                {
+                    entry->Arena = SArena_MakeSmall();
+                }
+
+                RequestId requestId = system->NextRequestId++;
+                if (requestId == InvalidRequestId)
+                {
+                    requestId = system->NextRequestId++;
+                }
+
+                entry->Public.Id = requestId;
+                entry->Public.Arena = &entry->Arena;
+                system->EntriesInUse++;
+                ::ReleaseSRWLockExclusive(&system->Lock);
+                return entry;
+            }
+
+            ::ReleaseSRWLockExclusive(&system->Lock);
+            return nullptr;
+        }
+
+        bool IsCompletionPosted(Entry* entry) { return ::InterlockedCompareExchange(&entry->CompletionPosted, 0, 0) != 0; }
+
+        const SChar* ErrorName(Error error)
+        {
+            switch (error)
+            {
+            case Error::None:
+                return S("None");
+            case Error::Transport:
+                return S("Transport");
+            case Error::InvalidResponse:
+                return S("InvalidResponse");
+            case Error::HttpStatus:
+                return S("HttpStatus");
+            case Error::Cancelled:
+                return S("Cancelled");
+            }
+            return S("Unknown");
+        }
+
+        const char* WindowsErrorDescription(u32 code)
+        {
+            switch (code)
+            {
+            case 12001:
+                return "Out of handles";
+            case 12002:
+                return "Timeout";
+            case 12005:
+                return "Invalid URL";
+            case 12007:
+                return "Name not resolved (DNS failure)";
+            case 12009:
+                return "Invalid option";
+            case 12029:
+                return "Cannot connect";
+            case 12030:
+                return "Connection aborted";
+            case 12031:
+                return "Connection reset";
+            case 12032:
+                return "Force retry";
+            case 12037:
+                return "Secure cert date invalid";
+            case 12038:
+                return "Secure cert CN invalid";
+            case 12044:
+                return "Client auth cert needed";
+            case 12045:
+                return "Invalid CA";
+            case 12057:
+                return "Secure channel error";
+            case 12152:
+                return "Invalid server response";
+            case 12169:
+                return "Invalid certificate";
+            case 12175:
+                return "Secure failure (TLS/SSL error)";
+            default:
+                return nullptr;
+            }
+        }
+
+        void LogFailure(Entry* entry)
+        {
+            if (IsShuttingDown() || entry->Public.Error == Error::Cancelled) return;
+
+            Log::Error(S("HTTP request failed on %s | Error: %s | Status: %u"), entry->Url ? entry->Url : S("(unknown)"),
+                ErrorName(entry->Public.Error), entry->Public.StatusCode);
+
+            if (entry->Public.Platform.Domain && entry->Public.Platform.Code != 0)
+            {
+                const u32 code = (u32)entry->Public.Platform.Code;
+                const char* description = WindowsErrorDescription(code);
+                if (description)
+                {
+                    Log::Error("  %u (%s)", code, description);
+                }
+                else
+                {
+                    Log::Error("  Native error: %u", code);
+                }
+            }
+
+            if (entry->Public.BodyLengthBytes > 0)
+            {
+                int logLength = entry->Public.BodyLengthBytes > 4096 ? 4096 : (int)entry->Public.BodyLengthBytes;
+                Log::Error("  Response body: %.*s", logLength, (const char*)entry->Public.Body);
+            }
+        }
+
+        void Complete(void* data);
+        void ReleaseEntry(Entry* entry);
+
+        bool IsAbandoned(Entry* entry)
+        {
+            HTTPSystem* system = g_httpSystem;
+            ::AcquireSRWLockShared(&system->Lock);
+            const bool abandoned = entry->Abandoned;
+            ::ReleaseSRWLockShared(&system->Lock);
+            return abandoned;
+        }
+
+        void CALLBACK WinHTTPContinuation(PTP_CALLBACK_INSTANCE, PVOID context)
+        {
+            Entry* entry = (Entry*)context;
+            if (IsShuttingDown()) return;
+
+            if (entry->ParseCallback && !IsAbandoned(entry))
+            {
+                entry->ParseCallback(&entry->Public);
+            }
+
+            // Posted under the lock, so releasing the queue sees either a queued event or none.
+            HTTPSystem* system = g_httpSystem;
+            ::AcquireSRWLockExclusive(&system->Lock);
+            const bool abandoned = entry->Abandoned;
+            if (!abandoned && !IsShuttingDown())
+            {
+                Runtime::EventQueue::Call(entry->Completions, Complete, (void*)(uintptr_t)entry->Public.Id);
+                entry->EventQueued = true;
+            }
+            ::ReleaseSRWLockExclusive(&system->Lock);
+            if (abandoned) ReleaseEntry(entry);
+        }
+
+        void QueueClaimedCompletion(Entry* entry)
+        {
+            if (entry->Public.Error != Error::None)
+            {
+                LogFailure(entry);
+            }
+            if (IsShuttingDown()) return;
+
+            if (!::TrySubmitThreadpoolCallback(WinHTTPContinuation, entry, nullptr))
+            {
+                S_FAIL_IF(true);
+            }
+        }
+
+        bool ClaimCompletion(Entry* entry, bool setError, Error error = Error::None, u32 nativeCode = 0)
+        {
+            HTTPSystem* system = g_httpSystem;
+            bool claimed = false;
+
+            ::AcquireSRWLockExclusive(&system->Lock);
+            if (entry->Public.Id != InvalidRequestId && entry->CompletionPosted == 0)
+            {
+                if (setError && entry->Public.Error != Error::Cancelled)
+                {
+                    entry->Public.Error = error;
+                    entry->Public.Platform.Domain = nativeCode != 0 ? S("win32") : nullptr;
+                    entry->Public.Platform.Code = (i64)nativeCode;
+                }
+                ::InterlockedExchange(&entry->CompletionPosted, 1);
+                claimed = true;
+            }
+            ::ReleaseSRWLockExclusive(&system->Lock);
+
+            if (claimed)
+            {
+                QueueClaimedCompletion(entry);
+            }
+            return claimed;
+        }
+
+        void SetHttpStatus(Entry* entry, u32 statusCode)
+        {
+            HTTPSystem* system = g_httpSystem;
+            ::AcquireSRWLockExclusive(&system->Lock);
+            if (entry->Public.Id != InvalidRequestId && entry->CompletionPosted == 0)
+            {
+                entry->Public.StatusCode = statusCode;
+                if (statusCode < 200 || statusCode >= 300)
+                {
+                    entry->Public.Error = Error::HttpStatus;
+                }
+            }
+            ::ReleaseSRWLockExclusive(&system->Lock);
+        }
+
+        void ReleaseEntry(Entry* entry)
+        {
+            HTTPSystem* system = g_httpSystem;
+            HINTERNET requestHandle = nullptr;
+            HINTERNET connectionHandle = nullptr;
+
+            ::AcquireSRWLockExclusive(&system->Lock);
+            requestHandle = entry->RequestHandleClosed ? nullptr : entry->RequestHandle;
+            connectionHandle = entry->ConnectionHandle;
+            entry->Public.Id = InvalidRequestId;
+            entry->RequestHandle = nullptr;
+            entry->ConnectionHandle = nullptr;
+            SArena_ResetAndDecommit(&entry->Arena);
+            if (system->EntriesInUse > 0) system->EntriesInUse--;
+            ::ReleaseSRWLockExclusive(&system->Lock);
+
+            if (requestHandle) ::WinHttpCloseHandle(requestHandle);
+            if (connectionHandle) ::WinHttpCloseHandle(connectionHandle);
+        }
+
+        void OnSendRequestComplete(Entry* entry)
+        {
+            if (IsCompletionPosted(entry)) return;
+            if (!::WinHttpReceiveResponse(entry->RequestHandle, nullptr))
+            {
+                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+            }
+        }
+
+        void OnHeadersAvailable(Entry* entry)
+        {
+            if (IsCompletionPosted(entry)) return;
+
+            DWORD statusCode = 0;
+            DWORD size = sizeof(statusCode);
+            if (!::WinHttpQueryHeaders(entry->RequestHandle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                    WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &size, WINHTTP_NO_HEADER_INDEX))
+            {
+                ClaimCompletion(entry, true, Error::InvalidResponse, ::GetLastError());
+                return;
+            }
+
+            SetHttpStatus(entry, statusCode);
+            if (IsCompletionPosted(entry)) return;
+
+            if (!::WinHttpQueryDataAvailable(entry->RequestHandle, nullptr))
+            {
+                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+            }
+        }
+
+        void OnDataAvailable(Entry* entry, const DWORD* availableBytes)
+        {
+            if (IsCompletionPosted(entry)) return;
+            if (!availableBytes)
+            {
+                ClaimCompletion(entry, true, Error::InvalidResponse);
+                return;
+            }
+
+            const DWORD bytesAvailable = *availableBytes;
+            if (bytesAvailable == 0)
+            {
+                ClaimCompletion(entry, false);
+                return;
+            }
+
+            u32 arenaBytesAvailable = SArena_GetCommittedUnused(&entry->Arena);
+            if (arenaBytesAvailable < bytesAvailable)
+            {
+                const size_t targetCommit = entry->Arena.Used + (size_t)bytesAvailable + 4096;
+                SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
+                arenaBytesAvailable = SArena_GetCommittedUnused(&entry->Arena);
+            }
+
+            if (!::WinHttpReadData(entry->RequestHandle, entry->ResponseWritePos, arenaBytesAvailable, nullptr))
+            {
+                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+            }
+        }
+
+        void OnReadComplete(Entry* entry, u32 bytesRead)
+        {
+            if (IsCompletionPosted(entry)) return;
+            if (bytesRead == 0)
+            {
+                ClaimCompletion(entry, false);
+                return;
+            }
+
+            if (!entry->Public.Body)
+            {
+                entry->Public.Body = entry->ResponseWritePos;
+            }
+            entry->Public.BodyLengthBytes += bytesRead;
+            entry->ResponseWritePos += bytesRead;
+            SArena_AddBytesUsed(&entry->Arena, bytesRead);
+
+            if (!::WinHttpQueryDataAvailable(entry->RequestHandle, nullptr))
+            {
+                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+            }
+        }
+
+        void OnRequestError(Entry* entry, const WINHTTP_ASYNC_RESULT* result)
+        {
+            const u32 nativeCode = result ? result->dwError : 0;
+            ClaimCompletion(entry, true, Error::Transport, nativeCode);
+        }
+
+        void CALLBACK WinHTTPCallback(HINTERNET requestHandle, DWORD_PTR context, DWORD status, LPVOID statusInformation,
+            DWORD statusInformationLength)
+        {
+            const RequestId requestId = (RequestId)context;
+            Entry* entry = FindEntryForCallback(requestId, requestHandle);
+            if (!entry) return;
+
+            switch (status)
+            {
+            case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+                OnSendRequestComplete(entry);
+                break;
+            case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+                OnHeadersAvailable(entry);
+                break;
+            case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+                OnDataAvailable(entry, (const DWORD*)statusInformation);
+                break;
+            case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+                OnReadComplete(entry, statusInformationLength);
+                break;
+            case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+                OnRequestError(entry, (const WINHTTP_ASYNC_RESULT*)statusInformation);
+                break;
+            }
+        }
+    } // namespace
+
+    void Initialize(SArena* permanentArena, const SChar* appName)
+    {
+        HTTPSystem* system = SArena_PushAndZeroStruct(permanentArena, HTTPSystem);
+        g_httpSystem = system;
+        system->NextRequestId = 1;
+
+        SChar userAgent[128];
+        SStr_Format(userAgent, S("%s/1.0"), appName);
+
+        system->Session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+            WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+        S_FAIL_IF(system->Session == nullptr);
+
+        for (u32 i = 0; i < ARRAYSIZE(c_sessionOptions); i++)
+        {
+            S_FAIL_IF(!::WinHttpSetOption(system->Session, c_sessionOptions[i].Option, (void*)&c_sessionOptions[i].Value,
+                sizeof(c_sessionOptions[i].Value)));
+        }
+
+        WINHTTP_STATUS_CALLBACK previous =
+            ::WinHttpSetStatusCallback(system->Session, WinHTTPCallback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+        S_FAIL_IF(previous == WINHTTP_INVALID_STATUS_CALLBACK);
+    }
+
+    RequestId Start(const Request& request)
+    {
+        CrackedUrl crackedUrl = {};
+        if (!ValidateRequest(request) || !CrackUrl(request.Url, &crackedUrl))
+        {
+            return InvalidRequestId;
+        }
+
+        Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
+        S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
+        Entry* entry = AcquireEntry();
+        if (!entry) return InvalidRequestId;
+        const RequestId requestId = entry->Public.Id;
+
+        entry->Completions = completions;
+        entry->ParseCallback = request.ParseCallback;
+        entry->ResponseCallback = request.ResponseCallback;
+        entry->Url = CopyString(&entry->Arena, request.Url, SStr_Length(request.Url));
+
+        SChar* host = CopyString(&entry->Arena, (const SChar*)crackedUrl.Components.lpszHostName, crackedUrl.Components.dwHostNameLength);
+        SChar* path = BuildRequestPath(&entry->Arena, crackedUrl.Components);
+
+        DWORD headerLength = 0;
+        SChar* headers = BuildRequestHeaders(&entry->Arena, request.Headers, request.HeaderCount, &headerLength);
+
+        void* requestBody = nullptr;
+        if (request.BodyLengthBytes > 0)
+        {
+            requestBody = SArena_Alloc(&entry->Arena, request.BodyLengthBytes, alignof(byte));
+            S_FAIL_IF(requestBody == nullptr);
+            memcpy(requestBody, request.Body, request.BodyLengthBytes);
+        }
+
+        entry->ResponseWritePos = (u8*)entry->Arena.Base + entry->Arena.Used;
+        if (request.PreallocateResponseBytes > 0)
+        {
+            const size_t targetCommit = entry->Arena.Used + request.PreallocateResponseBytes;
+            SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
+        }
+
+        entry->ConnectionHandle = ::WinHttpConnect(g_httpSystem->Session, ToWide(host), crackedUrl.Components.nPort, 0);
+        if (!entry->ConnectionHandle)
+        {
+            ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+            return requestId;
+        }
+
+        const SChar* method = request.Method == Method::Get ? S("GET") : S("POST");
+        const DWORD requestFlags = crackedUrl.Secure ? WINHTTP_FLAG_SECURE : 0;
+        entry->RequestHandle = ::WinHttpOpenRequest(entry->ConnectionHandle, ToWide(method), ToWide(path), nullptr, WINHTTP_NO_REFERER,
+            WINHTTP_DEFAULT_ACCEPT_TYPES, requestFlags);
+        if (!entry->RequestHandle)
+        {
+            ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+            return requestId;
+        }
+
+        for (u32 i = 0; i < ARRAYSIZE(c_requestOptions); i++)
+        {
+            if (!::WinHttpSetOption(entry->RequestHandle, c_requestOptions[i].Option, (void*)&c_requestOptions[i].Value,
+                    sizeof(c_requestOptions[i].Value)))
+            {
+                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+                return requestId;
+            }
+        }
+
+        const BOOL sent = ::WinHttpSendRequest(entry->RequestHandle, headers ? ToWide(headers) : WINHTTP_NO_ADDITIONAL_HEADERS,
+            headerLength, requestBody, request.BodyLengthBytes, request.BodyLengthBytes, (DWORD_PTR)requestId);
+        if (!sent)
+        {
+            ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+        }
+
+        return requestId;
+    }
+
+    void Cancel(RequestId requestId)
+    {
+        if (requestId == InvalidRequestId) return;
+
+        HTTPSystem* system = g_httpSystem;
+        if (!system) return;
+
+        HINTERNET requestHandle = nullptr;
+        ::AcquireSRWLockExclusive(&system->Lock);
+        Entry* entry = FindEntryForId_LockHeld(requestId);
+        if (entry && entry->CompletionPosted == 0 && !entry->RequestHandleClosed)
+        {
+            entry->Public.Error = Error::Cancelled;
+            entry->Public.Platform = {};
+            requestHandle = entry->RequestHandle;
+            entry->RequestHandleClosed = requestHandle != nullptr;
+        }
+        ::ReleaseSRWLockExclusive(&system->Lock);
+
+        if (requestHandle)
+        {
+            ::WinHttpCloseHandle(requestHandle);
+        }
+    }
+
+    const SChar* GetResponseHeader(Response* response, const SChar* name)
+    {
+        if (!response || !name || name[0] == u'\0') return nullptr;
+
+        HTTPSystem* system = g_httpSystem;
+        if (!system) return nullptr;
+
+        HINTERNET requestHandle = nullptr;
+        ::AcquireSRWLockShared(&system->Lock);
+        Entry* entry = FindEntryForResponse_LockHeld(response);
+        if (entry && !entry->RequestHandleClosed)
+        {
+            requestHandle = entry->RequestHandle;
+        }
+        ::ReleaseSRWLockShared(&system->Lock);
+        if (!entry || !requestHandle) return nullptr;
+
+        DWORD byteCount = 0;
+        DWORD index = 0;
+        ::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), WINHTTP_NO_OUTPUT_BUFFER, &byteCount, &index);
+        if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER || byteCount < sizeof(SChar))
+        {
+            return nullptr;
+        }
+
+        index = 0;
+        SChar* value = (SChar*)SArena_Alloc(response->Arena, byteCount, alignof(SChar));
+        if (!::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), value, &byteCount, &index))
+        {
+            return nullptr;
+        }
+        return value;
+    }
+
+    namespace
+    {
+        void Complete(void* data)
+        {
+            const RequestId requestId = (RequestId)(uintptr_t)data;
+            HTTPSystem* system = g_httpSystem;
+            if (!system) return;
+
+            ::AcquireSRWLockShared(&system->Lock);
+            Entry* entry = FindEntryForId_LockHeld(requestId);
+            ::ReleaseSRWLockShared(&system->Lock);
+            if (!entry || !IsCompletionPosted(entry)) return;
+
+            if (entry->ResponseCallback)
+            {
+                entry->ResponseCallback(&entry->Public);
+            }
+            ReleaseEntry(entry);
+        }
+    } // namespace
+
+    void Shutdown()
+    {
+        HTTPSystem* system = g_httpSystem;
+        if (!system) return;
+        ::InterlockedExchange(&system->ShuttingDown, 1);
+    }
+
+    u32 InFlight(Runtime::EventQueue::Queue* queue)
+    {
+        HTTPSystem* system = g_httpSystem;
+        if (!system) return 0;
+        u32 count = 0;
+        ::AcquireSRWLockShared(&system->Lock);
+        for (const Entry& entry : system->Entries)
+        {
+            if (entry.Public.Id != InvalidRequestId && entry.Completions == queue) count++;
+        }
+        ::ReleaseSRWLockShared(&system->Lock);
+        return count;
+    }
+
+    void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    {
+        HTTPSystem* system = g_httpSystem;
+        if (!system || IsShuttingDown()) return;
+
+        Entry* queued[c_maxRequestSlots] = {};
+        HINTERNET handles[c_maxRequestSlots] = {};
+        u32 queuedCount = 0, handleCount = 0;
+        ::AcquireSRWLockExclusive(&system->Lock);
+        for (Entry& entry : system->Entries)
+        {
+            if (entry.Public.Id == InvalidRequestId || entry.Completions != queue) continue;
+            entry.Abandoned = true;
+            if (entry.EventQueued) queued[queuedCount++] = &entry;
+            else if (entry.CompletionPosted == 0 && !entry.RequestHandleClosed && entry.RequestHandle)
+            {
+                // Closing the handle ends the request with an error callback, whose continuation
+                // frees the abandoned entry.
+                entry.Public.Error = Error::Cancelled;
+                handles[handleCount++] = entry.RequestHandle;
+                entry.RequestHandleClosed = true;
+            }
+        }
+        ::ReleaseSRWLockExclusive(&system->Lock);
+
+        for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
+        for (u32 i = 0; i < queuedCount; i++) ReleaseEntry(queued[i]);
+    }
+}

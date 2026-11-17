@@ -1,0 +1,407 @@
+#include "loopui/pch.h"
+#include "harness/cli/cli.h"
+#include "loopui/core/time.h"
+
+// A command's outcome, the helpers every command uses, its arguments, and the dispatch of a command
+// line or a script line to the command that runs it.
+namespace Harness::Cli
+{
+    namespace
+    {
+        constexpr Automation::OptionInfo c_options[OptionCount] = {
+            { S("--session"), true }, { S("--data-dir"), true }, { S("--size"), true },
+            { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
+            { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
+        };
+
+        // Whether an option of any command takes a value.
+        bool TakesValue(const SChar* name)
+        {
+            for (const auto& option : c_options)
+                if (Is(name, option.Name)) return option.TakesValue;
+            return Automation::TakesValue(name);
+        }
+
+        bool ParseArguments(const Platform::Arguments& arguments, u32 allowed, u32 minPositionals, u32 maxPositionals)
+        {
+            Automation::ArgumentSlots slots = { g_values, g_positionals, c_maxPositionals };
+            const bool read = Automation::ReadArguments(arguments.Values + 2, arguments.Count - 2, c_options, OptionCount, allowed,
+                minPositionals, maxPositionals, &slots);
+            g_positionalCount = slots.PositionalCount;
+            if (read) return true;
+            if (slots.Option) Detail(S("option"), Text(slots.Option));
+            return Invalid(slots.Problem);
+        }
+
+        struct Command
+        {
+            const SChar* Name;
+            void (*Run)();
+            u32 Options;
+            u32 MinPositionals;
+            u32 MaxPositionals;
+        };
+        // The commands the CLI runs itself, in the session.
+        constexpr Command c_commands[] = {
+            { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | Bit(OSize) | Bit(OReducedMotion), 1, 1 },
+            { S("stop"), Stop, Bit(OSession), 0, 0 },
+            { S("status"), Status, Bit(OSession), 0, 0 },
+            { S("logs"), Logs, Bit(OSession) | Bit(OTail), 0, 0 },
+        };
+        const Command* FindCommand(const SChar* name)
+        {
+            for (const auto& command : c_commands)
+                if (Is(name, command.Name)) return &command;
+            return nullptr;
+        }
+
+        constexpr const char* c_usage =
+            "usage: loopui <command> [arguments] [--session NAME]\n"
+            "\n"
+            "Session\n"
+            "  start <app|path> [--console] [--data-dir DIR] [--size WxH] [--reduced-motion]\n"
+            "                                                Launch an app under the harness, offscreen at WxH\n"
+            "                                                logical pixels (1280x800 by default). --console opens\n"
+            "                                                a window that shows each command as it runs.\n"
+            "                                                --reduced-motion makes every animation land at once.\n"
+            "                                                An app older than its sources fails with stale_build.\n"
+            "  stop                                          Quit the app.\n"
+            "  dev [app] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--reduced-motion]\n"
+            "                                                Build the app, start it again with the data it had\n"
+            "                                                and run a script. --watch repeats this whenever a\n"
+            "                                                source file changes, for a person: it never returns.\n"
+            "  status                                        Show the running app.\n"
+            "  logs [--tail N]                               Show the end of the app's log.\n"
+            "  watch [--tail N]                              Follow the commands run in the session, for a person.\n"
+            "  resize W H                                    Resize the app's viewport, in logical pixels.\n"
+            "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
+            "Test\n"
+            "  test <app> [file|dir ...] [--only TEXT] [--no-build]\n"
+            "                                                Build the app and run its .test files, from its\n"
+            "                                                tests directory unless named, each test in a fresh\n"
+            "                                                app with fresh data. --only runs the tests whose\n"
+            "                                                names contain TEXT. The session is test by default.\n"
+            "Create\n"
+            "  new <Name> [--path DIR] [--no-build]          Make an app from LoopUI's template in DIR, or\n"
+            "                                                ./Name: a git repository with this LoopUI checkout's\n"
+            "                                                commit as the submodule extern/loopui. Then build\n"
+            "                                                it and run its tests, unless --no-build.\n"
+            "Observe\n"
+            "  query [target] [--depth N] [--fields a,b.c]   The UI tree, or the elements a target matches\n"
+            "                                                and their descendants to --depth (0 by default).\n"
+            "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
+            "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
+            "                                                Count the pixels that differ from a reference image.\n"
+            "  ink [target] [--tolerance N]                  The bounds of what is drawn against the background.\n"
+            "  ink --at X,Y                                  The colour at a logical position.\n"
+            "Act (add --wait to let the app settle afterwards; the result says whether it did)\n"
+            "  click <target> [--button right|middle] [--count 2|3] [--modifiers A+B]\n"
+            "                                                --count 2 is a double-click.\n"
+            "  hover <target>                                Rest the pointer on the target.\n"
+            "  drag <target> --to <id> | --by DX,DY [--modifiers A+B]\n"
+            "                                                Press on the target, move to the id or by DX,DY\n"
+            "                                                logical pixels, and release.\n"
+            "  click, hover and drag take --offset X,Y: where in the target to aim, from its top-left,\n"
+            "  rather than its centre.\n"
+            "  type [id] <text>                              Types into the id, or the focused input.\n"
+            "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
+            "  scroll <target> [--x N] [--y N]\n"
+            "  pointer <move|down|up> X Y [--button left|right|middle] [--modifiers A+B]\n"
+            "                                                Raw input at a position, for any other gesture.\n"
+            "Time and checks\n"
+            "  wait [condition] [--max-frames N] [--timeout-ms N]\n"
+            "                                                Until the condition holds, or the app is idle.\n"
+            "  wait --frames N [--delta-us N]                Step exactly N frames of virtual time.\n"
+            "  assert <condition>                            Check a condition once.\n"
+            "Perf (counts of the app's work since the app started or the last --reset)\n"
+            "  perf [target] [--top N] [--by COUNTER]        Report the counts, the busiest elements and frame\n"
+            "                                                times; with a target, its subtree's counts.\n"
+            "  perf [target] <count> <op> <number>           Check a count: perf text.shaped == 0.\n"
+            "  perf --reset                                  Start counting again from zero.\n"
+            "\n"
+            "A target is an element id, or --id, --type, --name, --element 0x..., --path a/b/c.\n"
+            "A condition is a target, then missing, or a property, an operator and a value: field missing,\n"
+            "field.value == Hello, count.text >= 3. Operators: == != < <= > >= contains. A property is read\n"
+            "from data unless it is one of the element's own fields: value is data.value. With target\n"
+            "options, write the property as .path: --type dialog .open == true.\n"
+            "App commands accept --frame N, which fails with stale_frame if the UI has moved on.\n";
+
+        // The session a command line names, or null when the name is not valid.
+        const SChar* SessionArgument(const Platform::Arguments& arguments)
+        {
+            for (u32 i = 2; i + 1 < arguments.Count; ++i)
+            {
+                if (Is(arguments.Values[i], S("--"))) break;
+                if (Is(arguments.Values[i], S("--session")))
+                    return ValidSessionName(arguments.Values[i + 1]) ? arguments.Values[i + 1] : nullptr;
+                if (TakesValue(arguments.Values[i])) ++i;
+            }
+            return S("default");
+        }
+    }
+
+    SArena g_arena = SArena_Make();
+    SArena g_scriptArena = SArena_Make();
+
+    const SChar* g_error = nullptr;
+    bool g_transport = false;
+    Json::Value g_details = {};
+    Json::Value g_result = {};
+    u32 g_frame = 0;
+
+    const SChar* g_values[OptionCount] = {};
+    const SChar* g_positionals[c_maxPositionals] = {};
+    u32 g_positionalCount = 0;
+
+    bool Fail(const SChar* code)
+    {
+        if (!g_transport) g_error = code;
+        return false;
+    }
+    bool FailTransport(const SChar* code)
+    {
+        if (!g_transport) g_error = code;
+        g_transport = true;
+        return false;
+    }
+    void Detail(const SChar* name, const Json::Value& value)
+    {
+        if (Json::IsNull(&g_details)) g_details = Json::MakeObject(&g_arena, 4);
+        Json::ObjectSet(&g_arena, &g_details, name, value);
+    }
+
+    Json::Value Text(const SChar* text) { return Json::MakeString(&g_arena, text); }
+    Json::Value Text(const char* bytes, u32 length)
+    {
+        const u32 units = SStr_FromUtf8(bytes, length, nullptr, 0);
+        auto* text = (SChar*)SArena_Alloc(&g_arena, ((size_t)units + 1) * sizeof(SChar), alignof(SChar));
+        SStr_FromUtf8(bytes, length, text, units);
+        text[units] = 0;
+        return Text(text);
+    }
+    Json::Value Object() { return Json::MakeObject(&g_arena, 4); }
+    void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(&g_arena, object, name, value); }
+
+    char* Utf8(SArena* arena, const SChar* text, u32* length)
+    {
+        const u32 units = SStr_Length(text);
+        const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
+        auto* output = (char*)SArena_Alloc(arena, (size_t)bytes + 2, 1);
+        SStr_ToUtf8(text, units, output, bytes);
+        output[bytes] = 0;
+        *length = bytes;
+        return output;
+    }
+
+    // A copy of the first length characters of text.
+    SChar* Copy(SArena* arena, const SChar* text, u32 length)
+    {
+        auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        SStr_CopyCounted(copy, length + 1, text, length);
+        return copy;
+    }
+
+    // Whether text starts or ends with part, ignoring the case of ASCII letters. EndsWith asks for
+    // at least one character before part.
+    bool StartsWith(const SChar* text, const SChar* part)
+    {
+        for (; *part; ++text, ++part)
+            if (SChar_ToLowerAscii(*text) != SChar_ToLowerAscii(*part)) return false;
+        return true;
+    }
+    bool EndsWith(const SChar* text, const SChar* part)
+    {
+        const u32 length = SStr_Length(text), partLength = SStr_Length(part);
+        return length > partLength && !SStr_CompareIgnoreCaseAscii(text + length - partLength, part);
+    }
+
+    // text, or when it is longer than max characters, its start followed by "...".
+    Json::Value Shorten(const SChar* text, u32 max)
+    {
+        u32 length = SStr_Length(text);
+        if (length <= max) return Text(text);
+        length = max;
+        if (SChar_IsHighSurrogate(text[length - 1])) --length;
+        auto* cut = (SChar*)SArena_Alloc(&g_arena, ((size_t)length + 4) * sizeof(SChar), alignof(SChar));
+        SStr_CopyCounted(cut, length + 1, text, length);
+        SStr_Append(cut, length + 4, S("..."));
+        return Text(cut);
+    }
+
+    const SChar* LastComponent(const SChar* path)
+    {
+        const SChar* last = path;
+        for (const SChar* c = path; *c; ++c)
+            if (*c == u'\\' || *c == u'/') last = c + 1;
+        return last;
+    }
+
+    // The directory a path is in.
+    void ParentDirectory(const SChar* path, SChar* directory)
+    {
+        const u32 length = (u32)(LastComponent(path) - path);
+        SStr_CopyCounted(directory, c_maxPath, path, length ? length - 1 : 0);
+    }
+
+    // A directory's full path, without a separator at its end unless it is a drive's root.
+    bool FullDirectoryPath(const SChar* path, SChar* full)
+    {
+        if (!Platform::FullPath(path, full, c_maxPath)) return false;
+        u32 length = SStr_Length(full);
+        while (length > 3 && (full[length - 1] == u'\\' || full[length - 1] == u'/')) full[--length] = 0;
+        return true;
+    }
+
+    const SChar* StringField(const Json::Value* object, const SChar* name)
+    {
+        const auto* value = Field(object, name);
+        return value && Json::IsString(value) ? Json::AsString(value) : S("");
+    }
+
+    bool Has(Option option) { return g_values[option] != nullptr; }
+    bool Invalid(const SChar* message)
+    {
+        Detail(S("message"), Text(message));
+        return FailTransport(S("invalid_arguments"));
+    }
+
+    bool OptionInteger(Option option, i64 low, i64 high, i64 fallback, i64* result, const SChar* message)
+    {
+        *result = fallback;
+        return !Has(option) || Automation::ParseInteger(g_values[option], low, high, result) || Invalid(message);
+    }
+
+    u64 Random()
+    {
+        static u64 s_state = Time::GetHighResTicks() ^ (Platform::CurrentProcessID() << 32);
+        u64 z = (s_state += 0x9E3779B97F4A7C15ull);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+        return z ^ (z >> 31);
+    }
+
+    // A new name in the temporary directory: loopui-STEM-RANDOM followed by extension.
+    bool TempPath(const SChar* stem, const SChar* extension, SChar* path)
+    {
+        SChar temp[c_maxPath], name[64];
+        SStr_Format(name, S("loopui-%s-%08x%s"), stem, (u32)Random(), extension);
+        return Platform::TempDirectory(temp, c_maxPath) && FileSystem::JoinPath(temp, name, path, c_maxPath);
+    }
+
+    // The commands the CLI runs on its own, which a script or a test cannot run.
+    bool Standalone(const SChar* name)
+    {
+        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("dev")) || Is(name, S("test")) || Is(name, S("new"));
+    }
+    bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
+
+    int ExitCode() { return g_error ? (g_transport ? 2 : 1) : 0; }
+
+    // The error a command failed with: its code and details.
+    Json::Value ErrorObject()
+    {
+        auto error = Object();
+        Set(&error, S("code"), Text(g_error));
+        for (u32 i = 0; Json::IsObject(&g_details) && i < g_details.ObjectValue.Count; ++i)
+            Set(&error, g_details.ObjectValue.Members[i].Key, g_details.ObjectValue.Members[i].Value);
+        return error;
+    }
+
+    // Prints the result of a command, numbered with its script line if it has one, and returns its exit code.
+    int Emit(u32 line)
+    {
+        auto output = Object();
+        if (line) Set(&output, S("line"), Json::MakeNumber(line));
+        Set(&output, S("ok"), Json::MakeBool(!g_error));
+        if (g_frame) Set(&output, S("frame"), Json::MakeNumber(g_frame));
+        if (g_error) Set(&output, S("error"), ErrorObject());
+        else Set(&output, S("result"), g_result);
+        u32 length = 0;
+        const char* text = Protocol::Encode(&g_arena, output, &length);
+        Platform::WriteOutput(text, length);
+        return ExitCode();
+    }
+
+    // Prints a command line's error, then the usage. Returns the exit code.
+    int Usage()
+    {
+        const int code = Emit(0);
+        Platform::WriteError(c_usage);
+        return code;
+    }
+
+    // Clears what one command leaves behind. A script keeps its session name and connection.
+    void Reset()
+    {
+        SArena_Reset(&g_arena);
+        g_error = nullptr;
+        g_transport = false;
+        g_details = Json::MakeNull();
+        g_result = Json::MakeNull();
+        g_positionalCount = 0;
+        g_openConsole = false;
+        for (auto& value : g_values) value = nullptr;
+        const SChar* name = g_session.Name;
+        g_session = Session();
+        g_session.Name = name;
+        if (!g_connected) g_frame = 0;
+    }
+
+    bool Parse(const Platform::Arguments& arguments, u32 options, u32 minPositionals, u32 maxPositionals)
+    {
+        if (!ParseArguments(arguments, options, minPositionals, maxPositionals)) return false;
+        if (!Has(OSession)) return true;
+        if (!ValidSessionName(g_values[OSession])) return Invalid(S("A session name has up to 32 letters, digits, '-' or '_'."));
+        g_session.Name = g_values[OSession];
+        return true;
+    }
+
+    // Runs one command without printing its result. A script's commands use the session it runs in.
+    void Perform(const Platform::Arguments& arguments, bool script)
+    {
+        Reset();
+        const SChar* session = script ? g_session.Name : SessionArgument(arguments);
+        const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
+        const Command* command = FindCommand(name);
+        if (script && Standalone(name)) Invalid(c_standaloneMessage);
+        else if (Automation::IsCommand(name)) Forward(arguments, script);
+        else if (!command) Invalid(arguments.Count > 1 ? S("Unknown command.") : S("No command given."));
+        else if (Parse(arguments, script ? command->Options & ~Bit(OSession) : command->Options, command->MinPositionals,
+                     command->MaxPositionals))
+            command->Run();
+        // Recorded first, so a console opened for this command begins with it.
+        Record(arguments, session);
+        if (g_openConsole) OpenConsole(session);
+    }
+
+    // Runs one command and prints its result; line is its script line, or 0 on the command line.
+    int Execute(const Platform::Arguments& arguments, u32 line)
+    {
+        Perform(arguments, line != 0);
+        return Emit(line);
+    }
+}
+
+int main(int argc, char** argv)
+{
+    using namespace Harness;
+    using namespace Harness::Cli;
+    // Holds the command line for the whole process.
+    SArena input = SArena_Make();
+    const auto arguments = Platform::ReadArguments(&input, argc, argv);
+    const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
+    if (Is(name, S("help")) || Is(name, S("--help")) || Is(name, S("-h")))
+    {
+        Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
+        return 0;
+    }
+    if (Is(name, S("run"))) return RunScript(arguments);
+    if (Is(name, S("dev"))) return Dev(arguments);
+    if (Is(name, S("test"))) return Test(arguments);
+    if (Is(name, S("new"))) return New(arguments);
+    if (Is(name, S("watch"))) return Watch(arguments);
+    const int code = Execute(arguments, 0);
+    Disconnect();
+    if (Is(g_error, S("invalid_arguments"))) Platform::WriteError(c_usage);
+    return code;
+}
