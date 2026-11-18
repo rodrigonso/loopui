@@ -121,3 +121,7 @@ See [Harness](docs/harness.md) for every command.
 | [Recipes](docs/recipes.md) | Short examples: text, rows, buttons, editors, the AppBar, dialogs, menus |
 | [Architecture](docs/architecture.md) | Repository layout, layering, threading, text rendering |
 | [Contributing](docs/contributing.md) | Tests and code conventions |
+
+## License
+
+LoopUI is licensed under the [Apache License 2.0](LICENSE).

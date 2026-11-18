@@ -9,6 +9,9 @@
 // runtime context that started the request, which is current when Start is called. LoopUI owns
 // the Response and releases it after ResponseFn returns. A context that is destroyed drops its
 // requests: neither callback runs for them again.
+//
+// A response body is at most 32 MB: a larger one completes with Error::InvalidResponse. Start
+// refuses a request whose PreallocateResponseBytes is larger than that.
 
 namespace Runtime::EventQueue
 {

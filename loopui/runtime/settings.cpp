@@ -7,6 +7,10 @@ namespace Runtime::Settings
     namespace
     {
         constexpr u32 c_maxRegisteredSections = 16;
+
+        // A settings file larger than this is set aside unread, as a file that doesn't parse is.
+        // What is read stays in memory for the life of the app.
+        constexpr u64 c_maxSettingsBytes = 16ull * 1024 * 1024;
     }
 
     struct Internal::State
@@ -51,7 +55,7 @@ namespace Runtime::Settings
 
             byte* rawBytes = nullptr;
             u64 byteCount = 0;
-            if (!FileSystem::ReadEntireFile(path, arena, &rawBytes, &byteCount, 1024 * 1024))
+            if (!FileSystem::ReadEntireFile(path, arena, &rawBytes, &byteCount, c_maxSettingsBytes))
             {
                 return false;
             }
@@ -93,6 +97,46 @@ namespace Runtime::Settings
             if (!g_settings->HasLoadedRoot || !name || !Json::IsObject(&g_settings->LoadedRoot)) return nullptr;
             return Json::Get(&g_settings->LoadedRoot, name);
         }
+
+        bool IsRegistered(const SChar* name)
+        {
+            for (u32 i = 0; i < g_settings->SectionCount; i++)
+                if (SStr_Compare(g_settings->Sections[i].Name, name) == 0) return true;
+            return false;
+        }
+
+        void LoadSection(const Section& section)
+        {
+            if (!section.Load) return;
+            SuppressSaves(true);
+            section.Load(GetLoadedSection(section.Name), section.UserData);
+            SuppressSaves(false);
+        }
+
+        // Moves a settings file that can't be read to config.unreadable.json, or the first free
+        // config.unreadable-N.json, so the next save starts a new file instead of replacing what
+        // the user had. Returns false when it couldn't be moved.
+        bool SetAside(const SChar* path, SChar* asidePath, u32 capacity)
+        {
+            SChar directory[FileSystem::MaxPathLength];
+            SStr_Copy(directory, path);
+            for (u32 i = SStr_Length(directory); i > 0; --i)
+            {
+                if (directory[i - 1] != u'/' && directory[i - 1] != u'\\') continue;
+                directory[i - 1] = 0;
+                break;
+            }
+            for (u32 n = 1; n <= 99; n++)
+            {
+                SChar name[40];
+                if (n == 1) SStr_Copy(name, S("config.unreadable.json"));
+                else SStr_Format(name, S("config.unreadable-%u.json"), n);
+                if (!FileSystem::JoinPath(directory, name, asidePath, capacity)) return false;
+                if (FileSystem::Exists(asidePath)) continue;
+                return FileSystem::RenameFile(path, asidePath);
+            }
+            return false;
+        }
     }
 
     Internal::State* Internal::Create(SArena* permanentArena, const SChar* appDataDirectory)
@@ -101,9 +145,22 @@ namespace Runtime::Settings
         if (!ResolveSettingsPath(settings, appDataDirectory)) return settings;
 
         settings->HasLoadedRoot = ReadJsonFile(permanentArena, settings->Path, &settings->LoadedRoot);
-        if (!settings->HasLoadedRoot && FileSystem::Exists(settings->Path))
+        // An empty file holds nothing to keep. Any other file that couldn't be read, being
+        // too large, not JSON or not an object, may hold what the user saved, so it is never
+        // overwritten.
+        if (!settings->HasLoadedRoot && FileSystem::Exists(settings->Path) && FileSystem::GetSize(settings->Path) > 0)
         {
-            Log::Info(S("Settings: failed to parse '%s'; using defaults"), settings->Path);
+            SChar aside[FileSystem::MaxPathLength];
+            if (SetAside(settings->Path, aside, FileSystem::MaxPathLength))
+            {
+                Log::Warn(S("Settings: '%s' could not be read; moved it to '%s' and started from defaults"), settings->Path, aside);
+            }
+            else
+            {
+                Log::Error(S("Settings: '%s' could not be read or moved aside; settings won't be saved, so it isn't overwritten"),
+                    settings->Path);
+                settings->Path[0] = u'\0';
+            }
         }
         return settings;
     }
@@ -132,17 +189,20 @@ namespace Runtime::Settings
             if (SStr_Compare(g_settings->Sections[i].Name, section.Name) == 0)
             {
                 g_settings->Sections[i] = section;
+                LoadSection(section);
                 return;
             }
         }
 
         if (g_settings->SectionCount >= c_maxRegisteredSections)
         {
-            Log::Info(S("Settings: cannot register section '%s'; section capacity reached"), section.Name);
+            Log::Error(S("Settings: cannot register section '%s'; %u sections are the most, so it won't be saved"), section.Name,
+                c_maxRegisteredSections);
             return;
         }
 
         g_settings->Sections[g_settings->SectionCount++] = section;
+        LoadSection(section);
     }
 
     void LoadRegisteredSection(const SChar* name)
@@ -155,15 +215,8 @@ namespace Runtime::Settings
 
         for (u32 i = 0; i < g_settings->SectionCount; i++)
         {
-            Section& section = g_settings->Sections[i];
-            if (SStr_Compare(section.Name, name) != 0) continue;
-
-            if (section.Load)
-            {
-                SuppressSaves(true);
-                section.Load(GetLoadedSection(name), section.UserData);
-                SuppressSaves(false);
-            }
+            if (SStr_Compare(g_settings->Sections[i].Name, name) != 0) continue;
+            LoadSection(g_settings->Sections[i]);
             return;
         }
 
@@ -185,9 +238,19 @@ namespace Runtime::Settings
             Json::ObjectSet(&scratch, &root, section.Name, section.Save(&scratch, section.UserData));
         }
 
+        // A section in the file that nothing registered this run, as from a feature that's off
+        // or another version of the app, is written back as it was read.
+        const Json::Value* loaded = g_settings->HasLoadedRoot ? &g_settings->LoadedRoot : nullptr;
+        for (u32 i = 0; loaded && Json::IsObject(loaded) && i < loaded->ObjectValue.Count; i++)
+        {
+            const Json::Member& member = loaded->ObjectValue.Members[i];
+            if (SStr_Compare(member.Key, S("version")) == 0 || IsRegistered(member.Key)) continue;
+            Json::ObjectSet(&scratch, &root, member.Key, member.Value);
+        }
+
         if (!WriteJsonFile(&scratch, g_settings->Path, root))
         {
-            Log::Info(S("Settings: failed to save '%s'"), g_settings->Path);
+            Log::Warn(S("Settings: failed to save '%s'"), g_settings->Path);
         }
 
         SArena_Release(&scratch);

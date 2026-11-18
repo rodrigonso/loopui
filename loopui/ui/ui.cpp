@@ -1631,7 +1631,6 @@ namespace UI
         context->Actions = Input::Internal::Create(permanentArena, { Runtime::Settings::Save, Runtime::Settings::RequestSaveAfterInitialization });
         Input::Internal::Bind(context->Actions);
         Runtime::Settings::RegisterSection({ S("hotkeys"), Input::Internal::LoadBindings, Input::Internal::SaveBindings, nullptr });
-        Runtime::Settings::LoadRegisteredSection(S("hotkeys"));
         // Framework bindings win collisions with application shortcuts.
         Input::Internal::RegisterBuiltins();
         context->Overlay = DebugOverlay::Create(permanentArena);

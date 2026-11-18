@@ -1,0 +1,301 @@
+#include "loopui/pch.h"
+#include "harness/platform.h"
+#include "loopui/core/json.h"
+#include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/runtime/event_queue.h"
+#include "loopui/runtime/settings.h"
+#include <stdio.h>
+#include <string.h>
+
+// The runtime's own state: the settings file and the event queue, used directly, without an app.
+namespace
+{
+    namespace Settings = Runtime::Settings;
+    namespace Queue = Runtime::EventQueue;
+
+    int g_failed = 0;
+    int g_count = 0;
+
+    void Expect(bool condition, const char* what)
+    {
+        ++g_count;
+        if (condition) return;
+        ++g_failed;
+        printf("FAIL %s\n", what);
+    }
+
+    // ── Settings ─────────────────────────────────────────────────────────
+
+    SChar g_directory[FileSystem::MaxPathLength];
+
+    const SChar* PathOf(const SChar* name)
+    {
+        static SChar s_paths[4][FileSystem::MaxPathLength];
+        static u32 s_next = 0;
+        SChar* path = s_paths[s_next++ % 4];
+        FileSystem::JoinPath(g_directory, name, path, FileSystem::MaxPathLength);
+        return path;
+    }
+
+    void WriteFile(const SChar* name, const char* text, u64 length)
+    {
+        FileSystem::WriteEntireFileAtomic(PathOf(name), text, length);
+    }
+
+    void WriteFile(const SChar* name, const char* text) { WriteFile(name, text, strlen(text)); }
+
+    // The file's bytes, or null when it doesn't exist.
+    const char* ReadFile(SArena* arena, const SChar* name)
+    {
+        byte* bytes = nullptr;
+        u64 length = 0;
+        if (!FileSystem::ReadEntireFile(PathOf(name), arena, &bytes, &length, 64ull * 1024 * 1024)) return nullptr;
+        char* text = (char*)SArena_Alloc(arena, length + 1, 1);
+        memcpy(text, bytes, length);
+        text[length] = 0;
+        return text;
+    }
+
+    Json::Value ReadJson(SArena* arena, const SChar* name)
+    {
+        const char* text = ReadFile(arena, name);
+        if (!text) return Json::MakeNull();
+        const u32 length = (u32)strlen(text);
+        SChar* wide = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        const u32 units = SStr_FromUtf8(text, length, wide, length);
+        wide[units] = 0;
+        return Json::Parse(arena, wide, units);
+    }
+
+    f64 NumberAt(const Json::Value* root, const SChar* section, const SChar* key)
+    {
+        const Json::Value* object = Json::Get(root, section);
+        const Json::Value* value = object ? Json::Get(object, key) : nullptr;
+        return value && Json::IsNumber(value) ? value->NumberValue : -1.0;
+    }
+
+    void Reset()
+    {
+        Harness::Platform::RemoveTree(g_directory);
+        FileSystem::MakeDirectory(g_directory);
+    }
+
+    // An app's section: one number.
+    struct Counter
+    {
+        f64 Count = 0;
+        u32 Loads = 0;
+    };
+
+    void LoadCounter(const Json::Value* section, void* data)
+    {
+        Counter* counter = (Counter*)data;
+        counter->Loads++;
+        const Json::Value* count = section ? Json::Get(section, S("count")) : nullptr;
+        if (count && Json::IsNumber(count)) counter->Count = count->NumberValue;
+    }
+
+    Json::Value SaveCounter(SArena* arena, void* data)
+    {
+        Json::Value section = Json::MakeObject(arena, 1);
+        Json::ObjectSet(arena, &section, S("count"), Json::MakeNumber(((Counter*)data)->Count));
+        return section;
+    }
+
+    // A run of the app: settings read from the directory, with nothing registered yet.
+    Settings::Internal::State* Start(SArena* arena)
+    {
+        Settings::Internal::State* state = Settings::Internal::Create(arena, g_directory);
+        Settings::Internal::Bind(state);
+        return state;
+    }
+
+    void SettingsRegisterLoads()
+    {
+        Reset();
+        WriteFile(S("config.json"), "{\"version\":1,\"app\":{\"count\":5},\"legacy\":{\"x\":1}}");
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+
+        Counter counter;
+        Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
+        Expect(counter.Count == 5 && counter.Loads == 1, "RegisterSection loads the section");
+
+        counter.Count = 6;
+        Settings::Save();
+        Json::Value root = ReadJson(&arena, S("config.json"));
+        Expect(NumberAt(&root, S("app"), S("count")) == 6, "Save writes the section");
+        Expect(NumberAt(&root, S("legacy"), S("x")) == 1, "Save keeps a section nothing registered");
+        SArena_Release(&arena);
+    }
+
+    // The framework saves its own section, as on a theme change, before the app registers its
+    // own: the app's saved data stays.
+    void SettingsSaveBeforeAppRegisters()
+    {
+        Reset();
+        WriteFile(S("config.json"), "{\"version\":1,\"framework\":{\"count\":1},\"app\":{\"count\":42}}");
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+
+        Counter framework;
+        Settings::RegisterSection({ S("framework"), LoadCounter, SaveCounter, &framework });
+        framework.Count = 2;
+        Settings::Save();
+
+        Json::Value root = ReadJson(&arena, S("config.json"));
+        Expect(NumberAt(&root, S("app"), S("count")) == 42, "a save before the app registers keeps the app's data");
+
+        Counter app;
+        Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &app });
+        Expect(app.Count == 42, "the app then loads its data");
+        SArena_Release(&arena);
+    }
+
+    void SettingsUnreadable()
+    {
+        Reset();
+        const char* broken = "{\"version\":1,\"app\":{\"count\":";
+        WriteFile(S("config.json"), broken);
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+
+        Counter counter;
+        Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
+        Expect(counter.Count == 0 && counter.Loads == 1, "an unreadable file loads as defaults");
+        const char* aside = ReadFile(&arena, S("config.unreadable.json"));
+        Expect(aside && strcmp(aside, broken) == 0, "an unreadable file is moved aside unchanged");
+        Expect(!FileSystem::Exists(PathOf(S("config.json"))), "nothing is left at config.json");
+
+        counter.Count = 3;
+        Settings::Save();
+        Json::Value root = ReadJson(&arena, S("config.json"));
+        Expect(NumberAt(&root, S("app"), S("count")) == 3, "a save starts a new file");
+        aside = ReadFile(&arena, S("config.unreadable.json"));
+        Expect(aside && strcmp(aside, broken) == 0, "the file set aside is kept after a save");
+
+        // A second unreadable file takes the next name.
+        WriteFile(S("config.json"), "[1, 2, 3]");
+        Start(&arena);
+        const char* second = ReadFile(&arena, S("config.unreadable-2.json"));
+        Expect(second && strcmp(second, "[1, 2, 3]") == 0, "a JSON file that isn't an object is moved to the next free name");
+        SArena_Release(&arena);
+    }
+
+    void SettingsTooLarge()
+    {
+        Reset();
+        // Valid JSON, an object padded with spaces past the 16 MB limit.
+        const u64 length = 17ull * 1024 * 1024;
+        SArena scratch = SArena_Make();
+        char* text = (char*)SArena_Alloc(&scratch, length, 1);
+        memset(text, ' ', length);
+        text[0] = '{';
+        text[length - 1] = '}';
+        WriteFile(S("config.json"), text, length);
+
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+        Expect(FileSystem::GetSize(PathOf(S("config.unreadable.json"))) == length, "a file over 16 MB is moved aside whole");
+        SArena_Release(&arena);
+        SArena_Release(&scratch);
+    }
+
+    void SettingsEmpty()
+    {
+        Reset();
+        WriteFile(S("config.json"), "");
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+        Expect(!FileSystem::Exists(PathOf(S("config.unreadable.json"))), "an empty file isn't set aside");
+        SArena_Release(&arena);
+    }
+
+    // ── Event queue ──────────────────────────────────────────────────────
+
+    u64 g_clock = 0;
+    u64 Clock(void*) { return ++g_clock; }
+
+    u32 g_calls = 0;
+    void CountCall(void* data) { g_calls += (u32)(uintptr_t)data; }
+
+    // A context's thread stalled for a long time: input and completions keep coming.
+    void QueueStall()
+    {
+        SArena arena = SArena_MakeSmall();
+        Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
+
+        // Far more than the 256 the queue starts with.
+        Queue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        for (i32 i = 0; i < 20000; i++) Queue::PostPointerMove(queue, i, i);
+        Queue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        for (u32 i = 0; i < 1000; i++) Queue::Call(queue, CountCall, (void*)(uintptr_t)1);
+
+        u32 moves = 0, buttons = 0, calls = 0;
+        bool ordered = true;
+        i32 lastX = -1;
+        Queue::Event event;
+        while (Queue::Pop(queue, &event))
+        {
+            if (event.Kind == Queue::EventKind::PointerMove)
+            {
+                ordered = ordered && event.PointerPosition.X > lastX && buttons == 1;
+                lastX = event.PointerPosition.X;
+                moves++;
+            }
+            else if (event.Kind == Queue::EventKind::PointerButton)
+            {
+                ordered = ordered && (buttons == 0 ? event.PointerDown : !event.PointerDown);
+                buttons++;
+            }
+            else if (event.Kind == Queue::EventKind::Call)
+            {
+                ordered = ordered && buttons == 2;
+                event.Fn(event.Data);
+                calls++;
+            }
+        }
+        Expect(buttons == 2 && calls == 1000 && g_calls == 1000, "a long stall keeps every press, release and call");
+        Expect(ordered, "a long stall keeps events in order");
+        Expect(lastX == 19999, "the last pointer move is kept");
+        // 128 events are queued (the press and 127 moves) before moves start merging.
+        Expect(moves == 127, "moves are merged once the queue is half full");
+        SArena_Release(&arena);
+    }
+
+    // Moves are kept one by one while the queue is short, for what reads their timing.
+    void QueueShort()
+    {
+        SArena arena = SArena_MakeSmall();
+        Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
+        for (i32 i = 0; i < 50; i++) Queue::PostPointerMove(queue, i, 0);
+        u32 moves = 0;
+        Queue::Event event;
+        while (Queue::Pop(queue, &event)) moves++;
+        Expect(moves == 50, "a short queue keeps every move");
+        SArena_Release(&arena);
+    }
+}
+
+int main(int, char**)
+{
+    SChar temp[FileSystem::MaxPathLength], name[64];
+    SStr_Format(name, S("loopui-runtime-tests-%llu"), (unsigned long long)Harness::Platform::CurrentProcessID());
+    if (!Harness::Platform::TempDirectory(temp, FileSystem::MaxPathLength) || !FileSystem::JoinPath(temp, name, g_directory, FileSystem::MaxPathLength))
+    {
+        printf("FAIL could not make a directory for the settings\n");
+        return 1;
+    }
+
+    SettingsRegisterLoads();
+    SettingsSaveBeforeAppRegisters();
+    SettingsUnreadable();
+    SettingsTooLarge();
+    SettingsEmpty();
+    QueueStall();
+    QueueShort();
+
+    Harness::Platform::RemoveTree(g_directory);
+    printf("%s Runtime: %d of %d checks failed\n", g_failed ? "FAIL" : "pass", g_failed, g_count);
+    return g_failed ? 1 : 0;
+}

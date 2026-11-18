@@ -12,6 +12,11 @@ namespace Http
     {
         constexpr u32 c_maxRequestSlots = 8;
 
+        // A response body larger than this completes with Error::InvalidResponse, as on macOS.
+        // Each request's arena reserves 64 MB, and the rest is left for its headers and for what
+        // ParseFn allocates.
+        constexpr u64 c_maxResponseBodyBytes = 32ull * 1024 * 1024;
+
         struct WinHTTPDwordOption
         {
             DWORD Option;
@@ -94,6 +99,7 @@ namespace Http
             if (request.HeaderCount > 0 && !request.Headers) return false;
             if (request.BodyLengthBytes > 0 && !request.Body) return false;
             if (request.Method == Method::Get && request.BodyLengthBytes > 0) return false;
+            if (request.PreallocateResponseBytes > c_maxResponseBodyBytes) return false;
 
             for (u32 i = 0; i < request.HeaderCount; i++)
             {
@@ -558,6 +564,15 @@ namespace Http
                 return;
             }
 
+            // A body past the limit fails the request rather than outgrowing the arena, which
+            // would end the process.
+            const u64 bodyRoom = c_maxResponseBodyBytes - entry->Public.BodyLengthBytes;
+            if (bytesAvailable > bodyRoom)
+            {
+                ClaimCompletion(entry, true, Error::InvalidResponse, ERROR_FILE_TOO_LARGE);
+                return;
+            }
+
             u32 arenaBytesAvailable = SArena_GetCommittedUnused(&entry->Arena);
             if (arenaBytesAvailable < bytesAvailable)
             {
@@ -565,8 +580,10 @@ namespace Http
                 SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
                 arenaBytesAvailable = SArena_GetCommittedUnused(&entry->Arena);
             }
+            // Never read past the limit, however much is committed.
+            const u32 readBytes = arenaBytesAvailable < bodyRoom ? arenaBytesAvailable : (u32)bodyRoom;
 
-            if (!::WinHttpReadData(entry->RequestHandle, entry->ResponseWritePos, arenaBytesAvailable, nullptr))
+            if (!::WinHttpReadData(entry->RequestHandle, entry->ResponseWritePos, readBytes, nullptr))
             {
                 ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
             }

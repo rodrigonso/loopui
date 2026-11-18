@@ -201,7 +201,6 @@ namespace UI::Settings
     void Internal::Load()
     {
         Runtime::Settings::RegisterSection({ S("config"), LoadConfig, SaveConfig, nullptr });
-        Runtime::Settings::LoadRegisteredSection(S("config"));
 
         Theme::SetAccent(g_settings->Accent);
         if (g_settings->CustomAccent) Theme::SetCustomAccent(*g_settings->CustomAccent);

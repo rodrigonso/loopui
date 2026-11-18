@@ -3,6 +3,7 @@ loopui_add_test(LoopUIHeadlessTests SOURCES headless_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 loopui_add_test(LoopUIOptionsTests SOURCES options_tests.cpp)
 loopui_add_test(LoopUICoreTests SOURCES core_tests.cpp)
+loopui_add_test(LoopUIRuntimeTests SOURCES runtime_tests.cpp)
 
 # loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in
 # this tree, so they never run at once.
