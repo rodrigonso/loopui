@@ -63,9 +63,10 @@ namespace Json
     };
 
     // Whether the double stored at `value` is neither NaN nor infinite, read from its bits in
-    // memory. Release builds use fast math, which lets the compiler assume no double is NaN or
-    // infinite: it folds std::isfinite to true, and even a test of the bits of an f64 passed by
-    // value. A pointer to stored bits is the one thing it can't assume about.
+    // memory. This header is compiled into apps, and an app built with finite-math-only (as
+    // -ffast-math alone gives) may assume no double is NaN or infinite: that folds std::isfinite
+    // to true, and even a test of the bits of an f64 passed by value. LoopUI's own builds keep NaN
+    // and infinity, but a pointer to stored bits holds up either way.
     inline bool IsFinite(const f64* value)
     {
         u64 bits;

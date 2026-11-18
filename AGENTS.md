@@ -35,7 +35,10 @@ needs: `.\tools\build.ps1 -Architecture x64 -Configuration Debug`, with every ap
 
 - **`dev` is the edit loop.** It builds only the app's target, in about two seconds for a
   one-file change to the Gallery, and prints `buildMs`. A failed build prints `build_failed` with
-  the compiler's output and leaves the app stopped: fix the code and `dev` again. The app
+  the compiler's output and leaves the app stopped: fix the code and `dev` again. A build that
+  succeeds with warnings lists them in `compilerWarnings` (and `test` in its summary): the
+  warnings in what it rebuilt, each once. Treat them as bugs: a warning such as
+  `-Wsizeof-pointer-div` or `-Wformat` is often a mistake that runs without crashing. The app
   starts afresh, so in-memory state is gone; what it saved to its data directory is kept.
   `--script FILE` takes the lines `run` takes. Never pass `--watch`: it does not return.
 - **App names** come from `loopui-apps.json` next to the CLI: every `loopui_add_app(... HARNESS)`

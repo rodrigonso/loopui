@@ -26,6 +26,55 @@ namespace Harness::Cli
                 Json::ArrayPush(&g_arena, &lines, kept.ArrayValue.Items[i]);
             return lines;
         }
+
+        // The build output of the last Build, for its warnings.
+        SChar g_lastBuildOutput[c_maxPath] = {};
+
+        bool HasWarning(const char* line, u32 length)
+        {
+            static const char c_marker[] = ": warning:";
+            constexpr u32 c_markerLength = sizeof(c_marker) - 1;
+            for (u32 i = 0; i + c_markerLength <= length; ++i)
+                if (!memcmp(line + i, c_marker, c_markerLength)) return true;
+            return false;
+        }
+    }
+
+    void AddCompilerWarnings(Json::Value* result)
+    {
+        // Ninja prints a compiler's output only for what it rebuilt, so these are the warnings in
+        // what changed: the ones a change just made.
+        constexpr u32 c_shown = 20;
+        if (!g_lastBuildOutput[0]) return;
+        char* bytes = nullptr;
+        u32 length = 0;
+        if (!Platform::ReadTail(g_lastBuildOutput, 4u << 20, &g_arena, &bytes, &length)) return;
+        auto warnings = Json::MakeArray(&g_arena, 8);
+        u32 count = 0;
+        for (u32 start = 0; start < length;)
+        {
+            u32 stop = start;
+            while (stop < length && bytes[stop] != '\n') ++stop;
+            u32 end = stop;
+            if (end > start && bytes[end - 1] == '\r') --end;
+            if (HasWarning(bytes + start, end - start))
+            {
+                // A warning in a header is printed once for every file that includes it.
+                const Json::Value text = Text(bytes + start, end - start);
+                bool seen = false;
+                for (u32 i = 0; i < warnings.ArrayValue.Count && !seen; ++i)
+                    seen = !SStr_Compare(Json::AsString(&warnings.ArrayValue.Items[i]), Json::AsString(&text));
+                if (!seen)
+                {
+                    ++count;
+                    if (warnings.ArrayValue.Count < c_shown) Json::ArrayPush(&g_arena, &warnings, Shorten(Json::AsString(&text), 300));
+                }
+            }
+            start = stop + 1;
+        }
+        if (!count) return;
+        Set(result, S("compilerWarnings"), warnings);
+        Set(result, S("compilerWarningCount"), Json::MakeNumber(count));
     }
 
     Manifest LoadManifest()
@@ -193,7 +242,9 @@ namespace Harness::Cli
         }
         arguments[words] = app;
         const u64 buildStarted = Platform::FileTimeNow();
+        g_lastBuildOutput[0] = 0;
         if (!RunBuild(arguments, words + 1, output, elapsedMs)) return false;
+        SStr_Copy(g_lastBuildOutput, output);
         // A build with nothing to relink leaves the executable older than sources it is up to
         // date with, and start judges an executable by its time.
         if (Platform::ModifiedTime(executable) < buildStarted) Platform::SetModifiedTime(executable, buildStarted);

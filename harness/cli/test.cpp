@@ -357,7 +357,11 @@ namespace Harness::Cli
         Set(&summary, S("passed"), Json::MakeNumber(passed));
         Set(&summary, S("failed"), Json::MakeNumber(failed));
         Set(&summary, S("ms"), Json::MakeNumber((f64)((Time::GetTickCountUs() - started) / 1000)));
-        if (build) Set(&summary, S("buildMs"), Json::MakeNumber(buildMs));
+        if (build)
+        {
+            Set(&summary, S("buildMs"), Json::MakeNumber(buildMs));
+            AddCompilerWarnings(&summary);
+        }
         if (failed)
         {
             g_details = summary;

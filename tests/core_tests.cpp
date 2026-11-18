@@ -49,14 +49,29 @@ namespace
         return SStr_Compare(text, expected) == 0;
     }
 
-    // A number holding these bits. Release builds use fast math, under which a NaN or an infinity
-    // passed as an f64 is undefined, so a test builds one straight in the value's memory, as
-    // arithmetic in an app would leave it.
+    // A number holding these bits, built straight in the value's memory, as arithmetic in an app
+    // would leave it: under finite-math-only, a NaN or an infinity passed as an f64 is undefined.
     Json::Value NumberFromBits(u64 bits)
     {
         Json::Value value = Json::MakeNumber(0.0);
         memcpy(&value.NumberValue, &bits, sizeof(bits));
         return value;
+    }
+
+    // Release builds use fast math but keep NaN and infinity. Under finite-math-only these fold to
+    // constants: a NaN would read as a number and an infinity as finite.
+    void FloatingPointKeepsNaN()
+    {
+        const Json::Value nan = NumberFromBits(0x7FF8000000000000ull);
+        const Json::Value infinity = NumberFromBits(0x7FF0000000000000ull);
+        volatile f64 zero = 0.0;
+        Expect(std::isnan(nan.NumberValue), "isnan holds for a NaN in this build");
+        Expect(!std::isfinite(infinity.NumberValue), "isfinite is false for infinity in this build");
+        Expect(std::isnan(zero / zero), "0/0 is NaN in this build");
+
+        // Reciprocal math would make this 103 * 0.001, which is 0.10300000000000001.
+        volatile f64 millis = 103.0;
+        Expect(millis / 1000.0 == 0.103, "a division by a constant rounds as written in this build");
     }
 
     bool WritesNull(u64 bits)
@@ -200,6 +215,7 @@ int main(int, char**)
 {
     g_arena = SArena_Make();
     JsonNumbers();
+    FloatingPointKeepsNaN();
     JsonDepth();
     JsonAsUInt();
     Strings();

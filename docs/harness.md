@@ -158,7 +158,9 @@ has run before keeps its data directory, `--size`, `--reduced-motion` and `--con
 option to change it. Without a name, `dev` builds the app the session last ran. It takes an
 app's name, not a path: an app started from a path has no build to bring up to date.
 
-It prints what `start` prints, with `buildMs`, the time the build took, and then one line for
+It prints what `start` prints, with `buildMs`, the time the build took, and, when the build
+printed warnings, `compilerWarnings` (up to 20 lines, each warning once) and `compilerWarningCount`.
+Those are the warnings in what the build recompiled. Then it prints one line for
 each line of the script; its exit code is the worst of them. A build that fails prints
 `build_failed` with the build's `exitCode`, the end of its `output` and the `outputPath` of all
 of it, and leaves the app stopped. For the Gallery, a change to one of its files takes about
@@ -213,7 +215,7 @@ the tails of its log and output.
 Each test prints one line, `{"ok":true,"test":...,"file":...,"ms":N}`. A failure adds the `line`
 and `command` that failed, its `error`, a `screenshot` of the app at that moment and the
 `dataDir`, kept for a look at its log and output; a test that passes deletes its data. A last
-line sums up: `{"passed":N,"failed":N,"ms":N,"buildMs":N}` as the result, or as the details of
+line sums up: `{"passed":N,"failed":N,"ms":N,"buildMs":N}`, with `compilerWarnings` as `dev` gives them, as the result, or as the details of
 `tests_failed` when any test failed. `test` exits with the worst code of its tests and summary,
 so a failed check gives 1 and an app that exited gives 2.
 

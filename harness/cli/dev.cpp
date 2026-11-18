@@ -70,7 +70,10 @@ namespace Harness::Cli
                 g_frame = 0;
                 u32 elapsedMs = 0;
                 if (Build(manifest, name, executable, &elapsedMs) && StartApp(name, executable, dataDirectory, console, size, reducedMotion))
+                {
                     Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+                    AddCompilerWarnings(&g_result);
+                }
             }
             Record(arguments, g_session.Name);
             if (g_openConsole) OpenConsole(g_session.Name);

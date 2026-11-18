@@ -47,9 +47,16 @@ if(WIN32)
         /W3
         /GS
         /permissive-)
+    # Fast math, with two exceptions that keep Release giving the values Debug does. NaN and
+    # infinity stay real values: under finite-math-only the compiler may assume no double is
+    # either, which folds every isnan and isfinite to a constant. And a division stays a division:
+    # reciprocal math turns x / 1000 into x * 0.001, which is a bit off, so a value rounded to
+    # 0.291 reads as 0.29100000000000004 and no longer equals 0.291.
     set(LOOPUI_RELEASE_COMPILE_OPTIONS
         /Gw
         /fp:fast
+        /clang:-fno-finite-math-only
+        /clang:-fno-reciprocal-math
         -flto=full)
 elseif(APPLE)
     if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"
@@ -66,8 +73,11 @@ elseif(APPLE)
     set(LOOPUI_COMMON_COMPILE_OPTIONS
         -Wall
         -Wextra)
+    # As on Windows: fast math, with NaN and infinity kept and divisions exact.
     set(LOOPUI_RELEASE_COMPILE_OPTIONS
         -ffast-math
+        -fno-finite-math-only
+        -fno-reciprocal-math
         -g
         -flto=full)
 endif()

@@ -166,6 +166,9 @@ namespace Harness::Cli
     bool CheckBuilt(const SChar* executable);
     bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, u32* elapsedMs);
     bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs);
+    // After a Build that succeeded: sets compilerWarnings and compilerWarningCount on result when
+    // the build printed any warnings, each one once.
+    void AddCompilerWarnings(Json::Value* result);
 
     // ── activity.cpp: the session's activity log, and watch ──────────────
 

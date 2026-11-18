@@ -133,7 +133,8 @@ namespace
 #endif
 
     // Fails with what went wrong, the argument's place and the whole format.
-    [[noreturn]] S_NOINLINE void FailFormat(const SChar* format, u32 index, const char* problem, const char* hint)
+    // Unused in a release build, which marks a mismatch instead.
+    [[noreturn, maybe_unused]] S_NOINLINE void FailFormat(const SChar* format, u32 index, const char* problem, const char* hint)
     {
         static SChar s_message[512];
         u32 length = 0;
@@ -163,7 +164,7 @@ namespace
         const char* What;
     };
 
-    const char* HintFor(SFormatArg given, SFormatArg wanted)
+    [[maybe_unused]] const char* HintFor(SFormatArg given, SFormatArg wanted)
     {
         if (given == SFormatArg::NarrowString) return "Use %hs for a UTF-8 const char*";
         if (given == SFormatArg::WideString) return "Use %s for a const SChar*";
