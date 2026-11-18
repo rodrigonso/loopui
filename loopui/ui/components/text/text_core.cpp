@@ -951,9 +951,19 @@ namespace UI::TextCore
         return state->Current;
     }
 
+    void NotePainted(State* state)
+    {
+        if (state) state->PaintedFrame = UI::GetCurrentFrame();
+    }
+
     void ReleaseState(State* state)
     {
         if (!state) return;
+        // The renderer reads a field's layout after Build returns, so a release before then would
+        // free memory it is about to read, and fault in the renderer far from the mistake.
+        S_FAIL_IF(state->PaintedFrame != 0 && UI::Internal::IsFrameRendering() && state->PaintedFrame == UI::GetCurrentFrame(),
+            S("A text field's state was released in the frame that built it, before the frame was drawn. Release it in "
+              "App::End or the next App::Begin, or before building the field this frame."));
         ClearRuns(state);
         Internal::ReleaseLayoutStorage(state);
         if (state->ContentArena.Base) SArena_Release(&state->ContentArena);

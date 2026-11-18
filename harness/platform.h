@@ -71,8 +71,9 @@ namespace Harness::Platform
         SChar NewestPath[1024] = {};
     };
     // Adds the files under directory, at any depth, to tree. It leaves out the directory skip, when
-    // given, directories whose names start with a dot, and .test files, which loopui test runs
-    // rather than the build. Both paths are full paths.
+    // given, directories whose names start with a dot, and what the build doesn't read: tests
+    // directories, which hold .test files, fixtures and scripts that loopui test runs, .test
+    // files anywhere, and Markdown. Both paths are full paths.
     void ScanTree(const SChar* directory, const SChar* skip, Tree* tree);
     // When a file was last modified, in ScanTree's unit; 0 when it does not exist.
     u64 ModifiedTime(const SChar* path);

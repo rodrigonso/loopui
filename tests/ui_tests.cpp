@@ -11,6 +11,7 @@
 #include "loopui/ui/components/avatar.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/slider.h"
+#include "loopui/ui/components/spinner.h"
 #include "loopui/ui/components/calendar.h"
 #include "loopui/ui/components/collections/list_core.h"
 #include "loopui/ui/components/collections/list_view.h"
@@ -164,6 +165,7 @@ namespace
             u32 Clicks = 0;
             u32 Completions = 0;
             bool TaskSubmitted = false;
+            bool SpinningTask = false;
             UI::Input::ActionHandle Increment = {};
             UI::Input::ActionHandle OpenDialog = {};
             UI::TextInput::State* Name = nullptr;
@@ -191,6 +193,12 @@ namespace
         static void Work(void*) {}
         static void SlowWork(void*) { Harness::Platform::Pause(300); }
         static void Completed(void*) { ++g->Completions; }
+        static void VerySlowWork(void*) { Harness::Platform::Pause(2000); }
+        static void SpinningCompleted(void*)
+        {
+            g->SpinningTask = false;
+            ++g->Completions;
+        }
 
         static void Text(const SChar* id, u64 value)
         {
@@ -220,6 +228,10 @@ namespace
                 UI::TextInput::Build(S("copy"), g->Copy, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 openMenu = UI::Button(S("open_menu"), SString_Literal(frame, S("Open menu")));
                 if (openMenu.Activated()) UI::DropdownMenu::Open(g->Menu);
+                if (UI::Button(S("submit_spinning_task"), SString_Literal(frame, S("Submit spinning task"))).Activated())
+                    g->SpinningTask = Tasks::IsValid(Tasks::Submit(VerySlowWork, SpinningCompleted, nullptr));
+                // An endless animation while the task runs, as a loading state shows.
+                if (g->SpinningTask) UI::Spinner(S("busy"));
             }
             UI::EndContainer();
             UI::DropdownMenu::BeginBuild(S("menu"), g->Menu, UI::DropdownMenu::Params::FromResult(openMenu));
@@ -512,7 +524,7 @@ namespace
     {
         Session* app = Open<0>();
         CHECK(QueryCount(app->Engine, S("query root")) == 1);
-        CHECK(QueryCount(app->Engine, S("query root --depth 1")) == 11);
+        CHECK(QueryCount(app->Engine, S("query root --depth 1")) == 12);
         CHECK(QueryCount(app->Engine, S("query time --depth 1000")) == 1);
         Close(app);
     }
@@ -523,6 +535,19 @@ namespace
         Session* app = Open<0>();
         DO(app->Engine, "click submit_task");
         DO(app->Engine, "wait completions.text == 1");
+        Close(app);
+    }
+
+    // A conditional wait reaches a task's result while a spinner animates: frames wait for real
+    // time while the task runs, rather than using up the frame limit before it is done.
+    void TaskCompletionWhileAnimating()
+    {
+        // Full motion, so the spinner animates.
+        Session* app = Open<0>({ 640, 480 }, false);
+        DO(app->Engine, "click submit_spinning_task");
+        DO(app->Engine, "assert busy");
+        DO(app->Engine, "wait completions.text == 1");
+        DO(app->Engine, "assert busy missing");
         Close(app);
     }
 
@@ -2157,6 +2182,7 @@ namespace
         { "ManualClock", ManualClock },
         { "QueryDepth", QueryDepth },
         { "TaskCompletion", TaskCompletion },
+        { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },
         { "DebugOverlayToggles", DebugOverlayToggles },
         { "PropertyPaths", PropertyPaths },

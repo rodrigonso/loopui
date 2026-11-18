@@ -34,7 +34,10 @@ namespace UI::TextCore
     };
 
     State* MakeState(SArena* arena, const Config& config = {});
+    // Fails when the state was handed to the renderer this frame and the frame isn't drawn yet.
     void ReleaseState(State* state);
+    // For a component, as it hands the state's layout to the renderer for this frame.
+    void NotePainted(State* state);
     void SetConfig(State* state, const Config& config);
     Config GetConfig(const State* state);
 

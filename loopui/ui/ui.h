@@ -725,6 +725,8 @@ namespace UI
         void Destroy(Context* context);
         // Null unbinds.
         void Bind(Context* context);
+        // Whether a frame has begun and isn't drawn yet: what is built in it may still be read.
+        bool IsFrameRendering();
         // Fails unless every element and floating layer begun since UI::Build has been ended,
         // naming the ones left open. builder is who was building, such as "App::Build".
         void CheckBalanced(const SChar* builder);

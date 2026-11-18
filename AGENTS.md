@@ -40,7 +40,9 @@ needs: `.\tools\build.ps1 -Architecture x64 -Configuration Debug`, with every ap
   `--script FILE` takes the lines `run` takes. Never pass `--watch`: it does not return.
 - **App names** come from `loopui-apps.json` next to the CLI: every `loopui_add_app(... HARNESS)`
   target. `start` runs an app without building it, so after a code change it fails
-  with `stale_build`, naming the `changed` file: use `dev`. `start` also takes a path to an
+  with `stale_build`, naming the `changed` file: use `dev`. Files under `tests/` and Markdown
+  don't count, and a `tools/build` run that finds nothing to rebuild doesn't clear it; `dev` and
+  `test` do. `start` also takes a path to an
   executable, which it doesn't check.
 - **Data is disposable.** Commands perform real actions: they save, rename and delete data.
   `start` gives the app a fresh temporary data directory, never the user's real one. Pass
@@ -215,6 +217,9 @@ commands.
   follow it with `wait`, before asserting. Its result says whether the app settled:
   `{"settled":true,"frames":N}`, or `settled: false` with the busy `reasons`.
 - **Use a conditional `wait`** for results that arrive later, such as background tasks or HTTP.
+  While a task or request is running, each frame waits about as long as a real frame, so a
+  spinner on screen doesn't use up the 600 frames before the result arrives; the 5 s timeout
+  still applies.
 - **Endless animations never settle.** With a spinner or indeterminate progress on screen, as on
   the Gallery's Controls and Feedback pages, `--wait` steps 600 frames and returns
   `settled: false` (reason `animation`), and a plain `wait` fails with `settle_timeout`. Wait on a
@@ -240,7 +245,7 @@ about the UI, not as a harness bug to work around.
 | `moving_target` / `transformed_target` | The element is still animating. Settle with `wait` and retry. |
 | `not_text_target` / `read_only_target` / `focus_failed` / `focus_changed` | Typing couldn't reach an editable, focused input. |
 | `pointer_busy` | A raw `pointer` button is still held down. Release it first. |
-| `assertion_failed` / `condition_timeout` | The UI isn't in the expected state. Query it and look at the actual values. |
+| `assertion_failed` / `condition_timeout` | The UI isn't in the expected state. Query it and look at the actual values. A `condition_timeout`'s `reasons` say what was still busy: `tasks` or `requests` means the result hadn't arrived in time. |
 | `outside_frame` / `size_mismatch` / `reference_unreadable` / `reference_invalid` | An image command's position or a drag's end is off the frame, or a reference image is too small, missing or not an image. |
 | `outside_target` | An `--offset` lies outside the target's hit area, which the error gives as `hit`. |
 | `settle_timeout` | A plain `wait` ran out before the app became idle. `reasons` lists what was still busy (`animation`, `tasks`, `requests`, ...). |
@@ -268,8 +273,12 @@ about the UI, not as a harness bug to work around.
   each frame, or copy it into the permanent arena. Debug builds catch this; release builds do not.
 - **`phase`, `element` and `after`** say what the app was doing: which callback, the last element
   it built and that element's parent, and the command you sent.
-- A crash in the framework's code with no mistake at `at` is a framework bug: report it with the
-  `crash` and leave `extern/loopui` alone.
+- **A fault with no `at`**, every frame in the framework's code, usually happened after your code
+  returned, in memory your code gave back or handed over: the renderer reads what Build made
+  after Build returns. Look at what the app did in that frame (`after`, `element`): released a
+  component's state (`ReleaseState`), released or reset an arena (`SArena_Release`), or freed
+  something a component still holds. Only when nothing your code did can explain it is it a
+  framework bug: report it with the `crash` and leave `extern/loopui` alone.
 
 The app is stopped after a crash. Fix the code and `dev` again.
 

@@ -10,6 +10,7 @@
 #include "loopui/runtime/context.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/text/text_input.h"
 #include <stdio.h>
 #include <string.h>
 #include <thread>
@@ -84,6 +85,15 @@ namespace
         UI::EndContainer();
     }
 
+    // A field's state released in the frame that built it, as when deleting a row in Build.
+    S_NOINLINE void BuildReleased()
+    {
+        static SArena s_arena = SArena_MakeSmall();
+        static UI::TextInput::State* s_notes = UI::TextInput::MakeState(&s_arena);
+        UI::TextInput::Build(S("notes"), s_notes);
+        UI::TextInput::ReleaseState(s_notes);
+    }
+
     // A string from the frame arena, kept into the frames after the one that made it.
     S_NOINLINE void BuildStale()
     {
@@ -118,6 +128,7 @@ namespace
         if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
         if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
+        if (!strcmp(how, "released")) return DieBuilding(BuildReleased, directory);
         Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
         if (!strcmp(how, "check")) Checked(3);
         else if (!strcmp(how, "bare")) CheckedBare(0);
@@ -167,6 +178,8 @@ namespace
             .Function = S("AllocateWrapped") },
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
+        { .How = "released", .Kind = S("fail"), .MessageHas = S("A text field's state was released in the frame that built it"), .Thread = S("ui"),
+            .Function = S("BuildReleased") },
         { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
     };
 

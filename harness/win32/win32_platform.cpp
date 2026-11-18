@@ -190,10 +190,11 @@ namespace Harness::Platform
                 if (entry.cFileName[0] == L'.') return;
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
+                    if (!SStr_CompareIgnoreCaseAscii((const SChar*)entry.cFileName, S("tests"))) return;
                     if (!skip || SStr_CompareIgnoreCaseAscii(path, skip)) AddToTree(path, skip, tree);
                     return;
                 }
-                if (EndsWith(entry.cFileName, S(".test"))) return;
+                if (EndsWith(entry.cFileName, S(".test")) || EndsWith(entry.cFileName, S(".md"))) return;
                 const u64 modified = ((u64)entry.ftLastWriteTime.dwHighDateTime << 32) | entry.ftLastWriteTime.dwLowDateTime;
                 const u64 size = ((u64)entry.nFileSizeHigh << 32) | entry.nFileSizeLow;
                 // A sum, so the order files are listed in does not matter.

@@ -108,10 +108,11 @@ namespace Harness::Platform
                 if (name[0] == '.') return;
                 if (S_ISDIR(info.st_mode))
                 {
+                    if (!strcasecmp(name, "tests")) return;
                     if (!skip || strcmp(path, skip)) AddToTree(path, skip, tree);
                     return;
                 }
-                if (!S_ISREG(info.st_mode) || EndsWith(name, ".test")) return;
+                if (!S_ISREG(info.st_mode) || EndsWith(name, ".test") || EndsWith(name, ".md")) return;
                 const u64 modified = Nanoseconds(info.st_mtimespec);
                 // A sum, so the order files are listed in does not matter.
                 tree->Stamp += (modified ^ ((u64)info.st_size << 20)) * 0x9E3779B97F4A7C15ull + 1;

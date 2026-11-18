@@ -135,8 +135,11 @@ namespace Harness::Cli
             FindSources(manifest, StringField(&member.Value, S("sources")), &s_sources);
             const Platform::Tree tree = Scan(s_sources);
             if (tree.Newest <= Platform::ModifiedTime(full)) return true;
-            SChar message[160];
-            SStr_Format(message, S("A source file changed after the app was built. Run loopui dev %s to build and start it."), member.Key);
+            SChar message[320];
+            SStr_Format(message,
+                S("A source file changed after the app was built. Run loopui dev %s to build and start it. A build by "
+                  "tools/build that finds nothing to do leaves this as it is; loopui dev and loopui test mark the app current."),
+                member.Key);
             Detail(S("executable"), Text(full));
             Detail(S("changed"), Text(tree.NewestPath));
             Detail(S("message"), Text(message));

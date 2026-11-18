@@ -498,6 +498,7 @@ namespace UI::TextEditor
         renderData->LineNumbers = options._LineNumbers;
 
         renderData->Frame.Layout = layout;
+        TextCore::NotePainted(state->Edit);
         renderData->Content = state->Edit;
         renderData->Frame.Cursor = cursor;
         renderData->Frame.Mark = mark;

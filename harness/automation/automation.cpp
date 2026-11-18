@@ -937,6 +937,10 @@ namespace Harness::Automation
                     Platform::Pause(1);
                     continue;
                 }
+                // Something animates while background work runs, as a spinner does during a
+                // request. Virtual frames would use up maxFrames in a moment of real time, long
+                // before the work is done, so each frame waits about as long as a frame lasts.
+                if (background) Platform::Pause(16);
                 if (!Step()) return Waited::Failed;
                 ++i;
             }
@@ -951,9 +955,10 @@ namespace Harness::Automation
             case Waited::Failed: return false;
             default: break;
             }
-            if (condition) return Fail(S("condition_timeout"));
+            // What was still going on says whether the condition was waiting on work that hadn't
+            // finished, or on something that won't happen.
             Detail(S("reasons"), Busy(busy));
-            return Fail(S("settle_timeout"));
+            return Fail(condition ? S("condition_timeout") : S("settle_timeout"));
         }
 
         // Steps until the window has settled after a change of size.

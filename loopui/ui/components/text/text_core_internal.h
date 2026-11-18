@@ -110,6 +110,8 @@ namespace UI::TextCore
         Paragraph* Paragraphs = nullptr;
         u32 ParagraphCount = 0;
         u32 TextRevision = 0;
+        // The UI frame whose rendering reads Current, set as a field hands its layout over.
+        u32 PaintedFrame = 0;
         f32 WrapWidth = 0.0f;
         const SChar* FontFamily = nullptr;
         u16 FontSize = 0;

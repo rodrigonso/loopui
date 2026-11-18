@@ -2989,6 +2989,8 @@ namespace UI
 
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
 
+    bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
+
     f32 GetAnimationRate() { return g_Context->AnimRate; }
 
     void ValidateElementData(const Element& element, const ElementType& type)

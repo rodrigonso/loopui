@@ -385,6 +385,8 @@ namespace UI::TextInput
         renderData->Masked = masked;
         renderData->EditorIdentity = container.ID;
         renderData->Frame.Layout = layout;
+        TextCore::NotePainted(state->Edit);
+        TextCore::NotePainted(state->Mask);
         renderData->Frame.Placeholder = options._Placeholder;
         renderData->Frame.Multiline = multiline;
         renderData->Palette = TextInternal::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
@@ -567,6 +569,8 @@ namespace UI::TextInput
 
         Result::Data* renderData = &container.DataAs<Result>();
         renderData->Frame.Layout = layout;
+        TextCore::NotePainted(state->Edit);
+        TextCore::NotePainted(state->Mask);
         renderData->Masked = masked;
         renderData->Content = masked ? state->Mask : state->Edit;
         renderData->Frame.Cursor = cursor;
