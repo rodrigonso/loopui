@@ -1,9 +1,16 @@
 #pragma once
 
+#include "loopui/core/compiler.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/schar.h"
+#include <charconv> // std::to_chars
 #include <cmath>
+#include <locale.h>
+#include <stdlib.h>
 #include <string.h> // memcpy
+#if S_PLATFORM_MACOS
+#include <xlocale.h>
+#endif
 
 namespace Json
 {
@@ -55,6 +62,17 @@ namespace Json
         Json::Value Value;
     };
 
+    // Whether the double stored at `value` is neither NaN nor infinite, read from its bits in
+    // memory. Release builds use fast math, which lets the compiler assume no double is NaN or
+    // infinite: it folds std::isfinite to true, and even a test of the bits of an f64 passed by
+    // value. A pointer to stored bits is the one thing it can't assume about.
+    inline bool IsFinite(const f64* value)
+    {
+        u64 bits;
+        memcpy(&bits, value, sizeof(bits));
+        return (bits & 0x7FF0000000000000ull) != 0x7FF0000000000000ull;
+    }
+
     // ── Type queries ──────────────────────────────────────────────────────
 
     inline bool IsNull(const Value* v) { return v->Type == Type::Null; }
@@ -72,9 +90,12 @@ namespace Json
         return fallback;
     }
 
+    // A number that fits in a u32, with any fraction dropped. A negative, too large or NaN
+    // number gives the fallback, as a value of another type does.
     inline u32 AsUInt(const Value* v, u32 fallback = 0)
     {
-        if (v->Type == Type::Number) return (u32)v->NumberValue;
+        if (v->Type == Type::Number && IsFinite(&v->NumberValue) && v->NumberValue >= 0.0 && v->NumberValue < 4294967296.0)
+            return (u32)v->NumberValue;
         return fallback;
     }
 
@@ -257,8 +278,28 @@ namespace Json
             const SChar* Src;
             u32 Pos;
             u32 Len;
+            u32 Depth;
             bool Error;
         };
+
+        // Arrays and objects nested deeper than this fail to parse. Each level is a recursive
+        // call, so without a limit a document of a few thousand ['s, from a file or a server,
+        // would overflow the stack.
+        inline constexpr u32 c_maxDepth = 256;
+
+        // The C library's strtod, in the "C" locale whatever the process's locale is, so a
+        // decimal point is always '.'. It rounds correctly, which adding up digits does not:
+        // 0.3 must read as the double nearest 0.3, the one a C++ literal 0.3 is.
+        inline f64 ParseDouble(const char* text)
+        {
+#if S_PLATFORM_WINDOWS
+            static const _locale_t s_locale = _create_locale(LC_NUMERIC, "C");
+            return _strtod_l(text, nullptr, s_locale);
+#else
+            static const locale_t s_locale = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+            return strtod_l(text, nullptr, s_locale);
+#endif
+        }
 
         inline void SkipWhitespace(Parser& p)
         {
@@ -438,14 +479,8 @@ namespace Json
 
         inline Value ParseNumber(Parser& p)
         {
-            f64 value = 0.0;
-            f64 sign = 1.0;
-
-            if (p.Src[p.Pos] == u'-')
-            {
-                sign = -1.0;
-                p.Pos++;
-            }
+            const u32 start = p.Pos;
+            if (p.Src[p.Pos] == u'-') p.Pos++;
             if (p.Pos >= p.Len || p.Src[p.Pos] < u'0' || p.Src[p.Pos] > u'9')
             {
                 p.Error = true;
@@ -457,11 +492,7 @@ namespace Json
                 return MakeNull();
             }
 
-            while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9')
-            {
-                value = value * 10.0 + (p.Src[p.Pos] - u'0');
-                p.Pos++;
-            }
+            while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9') p.Pos++;
 
             if (p.Pos < p.Len && p.Src[p.Pos] == u'.')
             {
@@ -471,46 +502,31 @@ namespace Json
                     p.Error = true;
                     return MakeNull();
                 }
-                f64 fraction = 0.1;
-                while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9')
-                {
-                    value += (p.Src[p.Pos] - u'0') * fraction;
-                    fraction *= 0.1;
-                    p.Pos++;
-                }
+                while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9') p.Pos++;
             }
 
             if (p.Pos < p.Len && (p.Src[p.Pos] == u'e' || p.Src[p.Pos] == u'E'))
             {
                 p.Pos++;
-                f64 expSign = 1.0;
-                if (p.Pos < p.Len && p.Src[p.Pos] == u'+')
-                {
-                    p.Pos++;
-                }
-                else if (p.Pos < p.Len && p.Src[p.Pos] == u'-')
-                {
-                    expSign = -1.0;
-                    p.Pos++;
-                }
-
-                f64 exp = 0.0;
+                if (p.Pos < p.Len && (p.Src[p.Pos] == u'+' || p.Src[p.Pos] == u'-')) p.Pos++;
                 if (p.Pos >= p.Len || p.Src[p.Pos] < u'0' || p.Src[p.Pos] > u'9')
                 {
                     p.Error = true;
                     return MakeNull();
                 }
-                while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9')
-                {
-                    exp = exp * 10.0 + (p.Src[p.Pos] - u'0');
-                    p.Pos++;
-                }
-                value *= pow(10.0, exp * expSign);
+                while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9') p.Pos++;
             }
+
+            // The text is checked to be a JSON number, all ASCII, so strtod reads exactly it.
+            const u32 length = p.Pos - start;
+            char small[64];
+            char* text = length < sizeof(small) ? small : (char*)SArena_Alloc(p.Alloc, length + 1, 1);
+            for (u32 i = 0; i < length; i++) text[i] = (char)p.Src[start + i];
+            text[length] = '\0';
 
             Value result = {};
             result.Type = Type::Number;
-            result.NumberValue = sign * value;
+            result.NumberValue = ParseDouble(text);
             return result;
         }
 
@@ -654,8 +670,18 @@ namespace Json
             SChar c = p.Src[p.Pos];
 
             if (c == u'"') return ParseString(p);
-            if (c == u'{') return ParseObject(p);
-            if (c == u'[') return ParseArray(p);
+            if (c == u'{' || c == u'[')
+            {
+                if (p.Depth == c_maxDepth)
+                {
+                    p.Error = true;
+                    return MakeNull();
+                }
+                p.Depth++;
+                Value nested = c == u'{' ? ParseObject(p) : ParseArray(p);
+                p.Depth--;
+                return nested;
+            }
             if (c == u'-' || (c >= u'0' && c <= u'9')) return ParseNumber(p);
 
             if (MatchLiteral(p, S("true"))) return MakeBool(true);
@@ -771,16 +797,27 @@ namespace Json
 
             case Type::Number:
             {
-                SChar numBuf[64];
-                f64 val = v.NumberValue;
-                if (val == (f64)(i64)val)
+                // JSON has no NaN or infinity, and writing `nan` would make the file unreadable.
+                if (!IsFinite(&v.NumberValue))
                 {
-                    SStr_Format(numBuf, S("%lld"), (i64)val);
+                    WriteStr(w, S("null"));
+                    break;
                 }
+                // A whole number that a double holds exactly is written with all its digits, so
+                // 1731860000000 stays as it is rather than becoming 1.73186e+12.
+                const f64 val = v.NumberValue;
+                char text[32];
+                char* end;
+                if (std::fabs(val) < 9007199254740992.0 && val == std::trunc(val))
+                    end = std::to_chars(text, text + sizeof(text), (long long)val).ptr;
+                // Otherwise the fewest digits that read back as the same double: 0.57, not
+                // 0.56999999999999995, and never fewer than that, which %.6g gave.
                 else
-                {
-                    SStr_Format(numBuf, S("%.6g"), val);
-                }
+                    end = std::to_chars(text, text + sizeof(text), val).ptr;
+                SChar numBuf[32];
+                const u32 length = (u32)(end - text);
+                for (u32 i = 0; i < length; i++) numBuf[i] = (SChar)text[i];
+                numBuf[length] = 0;
                 WriteStr(w, numBuf);
                 break;
             }

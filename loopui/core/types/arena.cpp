@@ -38,6 +38,21 @@ namespace
         result.PeakUsed = 0;
         return result;
     }
+
+    // An allocation that doesn't fit in what the arena reserved: either far too large, such as
+    // a size computed from a negative or wrapped count, or the arena keeps growing because
+    // nothing resets or releases it.
+    [[noreturn]] S_NOINLINE void FailOutOfReserve(const SArena* a, size_t size)
+    {
+        static SChar s_message[320];
+        SStr_Format(s_message,
+            S("An arena ran out of space: %llu bytes were asked for, with %llu of its %llu reserved bytes in use. A size this large "
+              "is usually a negative or wrapped count; otherwise reset or release what the arena holds, or make it with "
+              "SArena_MakeWithReserve."),
+            (unsigned long long)size, (unsigned long long)a->Used, (unsigned long long)a->Reserved);
+        S_FAIL(s_message);
+        __builtin_unreachable();
+    }
 } // namespace
 
 SArena SArena_Make() { return CreateArenaWithReserve(c_defaultReserveSize); }
@@ -60,16 +75,17 @@ void* SArena_Alloc(SArena* a, size_t size, size_t alignment)
     SLockAcquire(&a->Lock);
 
     size_t aligned_pos = align_forward(a->Used, alignment);
+
+    // Compared before adding, so a size near SIZE_MAX (a negative count cast to size_t, or a
+    // count times a size that wrapped) can't wrap new_used back to something small.
+    if (aligned_pos > a->Reserved || size > a->Reserved - aligned_pos) FailOutOfReserve(a, size);
     size_t new_used = aligned_pos + size;
 
     if (new_used > a->Committed)
     {
         size_t commit_target = align_forward(new_used, c_defaultCommitGranularity);
 
-        if (commit_target > a->Reserved)
-        {
-            S_FAIL();
-        }
+        if (commit_target > a->Reserved) FailOutOfReserve(a, size);
 
         S_FAIL_IF(commit_target <= a->Committed);
 

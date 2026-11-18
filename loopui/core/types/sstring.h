@@ -23,7 +23,10 @@
 // Distinct from the SStr_* helpers in schar.h, which act on borrowed const SChar*
 // buffers. SString means the framework owns the storage; SStr_* means somebody else does.
 
-#define SString_Literal(arena, str) SString_Make(arena, (sizeof(str) / sizeof(SChar)), str, (sizeof(str) / sizeof(SChar)) - 1)
+// Copies a string literal, S("..."), taking its length from the literal's type. It takes only an
+// array: a const SChar* does not compile, since its size would be the pointer's. Copy a string
+// held through a pointer with SString_FromCStr.
+#define SString_Literal(arena, str) SStringInternal::FromLiteral(arena, str)
 
 // Reservations cost address space, not memory — pages are committed only as the text grows.
 inline constexpr size_t SString_DefaultGrowableReserve = 64ULL * 1024 * 1024;
@@ -187,6 +190,16 @@ inline SString SString_FromCStr(SArena* arena, const SChar* str)
 {
     u32 len = (u32)SStr_Length(str);
     return SString_Make(arena, len + 1, str, len);
+}
+
+namespace SStringInternal
+{
+    template <size_t N>
+    inline SString FromLiteral(SArena* arena, const SChar (&str)[N])
+    {
+        static_assert(N > 0, "SString_Literal takes a string literal, S(\"...\")");
+        return SString_Make(arena, (u32)N, str, (u32)N - 1);
+    }
 }
 
 inline void SString_Clear(SString str)

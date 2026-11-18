@@ -24,6 +24,25 @@ Two forms exist, and the difference is ownership:
 `SStr_*` replaces the wide CRT: `SStr_Length`, `SStr_Compare`, `SStr_Copy`, `SStr_Append`,
 `SStr_Format` (a `printf`-style formatter for `SChar`).
 
+`SString_Literal` takes only a literal, `S("...")`, and reads its length from the literal's type.
+A string you hold through a `const SChar*` is copied with `SString_FromCStr(arena, text)`;
+passing one to `SString_Literal` doesn't compile.
+
+`SStr_Format` and the `SChar` forms of `Log::Info`, `Log::Warn` and `Log::Error` check each
+argument against its conversion. When one doesn't match, a debug build fails with the format and
+the argument's place; a release build writes a marker in the text, such as
+`<%s got a const char*>`, and goes on.
+
+| Conversion | Takes |
+|---|---|
+| `%s` | a LoopUI string, `const SChar*` |
+| `%hs` | a UTF-8 string, `const char*`: `argv`, a file, an HTTP body |
+| `%d` `%u` `%x` | an `int`, `u32` or smaller |
+| `%lld` `%llu` `%zu` | a 64-bit integer: `i64`, `u64`, `size_t` |
+| `%f` `%g` | a `float` or `double` |
+
+An `SString` doesn't compile as an argument: pass `SString_Cstr(s)`.
+
 `wchar_t` is 16-bit on MSVC but 32-bit on clang/macOS, so `char16_t` keeps UTF-16 semantics
 identical on every target. UTF-16 is deliberate rather than inherited: both text backends consume
 UTF-16 code units (DirectWrite's `GetGlyphIndices`, Core Text's

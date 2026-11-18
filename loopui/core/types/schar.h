@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
 #include <stdarg.h>
+#include <type_traits>
 
 // LoopUI's character type: UTF-16, written with the S("...") literal macro.
 //
@@ -30,14 +31,68 @@ u32 SStr_Append(SChar* dest, u32 capacity, const SChar* src);
 
 void SStr_ToLowerAscii(SChar* str);
 
-// Supports %s %c %d %i %u %x %X %o %f %F %e %E %g %G %p %% with the usual flags, width,
-// precision and l/ll/h/hh/z/j/t modifiers.
+// Supports %s %hs %c %d %i %u %x %X %o %f %F %e %E %g %G %p %% with the usual flags, width,
+// precision and l/ll/h/hh/z/j/t modifiers. Width and precision are given as digits, never `*`.
+//
+//   %s   a LoopUI string, const SChar*
+//   %hs  a UTF-8 string, const char*, as from argv, a file or an HTTP body
+//   %d   an int or smaller; %lld, %llu or %zu for a 64-bit value
+//
+// SStr_Format checks every argument against its conversion: a char* for %s, a u64 for %d, an int
+// for %f, or the wrong count. A debug build fails with the format and the argument's place. A
+// release build writes a marker in the text, such as <%s got a const char*>, and reads the
+// argument as what it is. Unchecked, the wrong argument would be read as another type, which
+// prints garbage or crashes. A struct, such as an SString, doesn't compile: pass
+// SString_Cstr(s).
 //
 // No standard printf exists for char16_t, so this walks the format itself and hands numeric
 // conversions to narrow snprintf before widening the result — which keeps %f, %g and precision
 // correct without reimplementing them.
-u32 SStr_Format(SChar* buffer, u32 capacity, const SChar* format, ...);
+//
+// SStr_FormatV takes a va_list, whose types it cannot know, so it checks nothing.
 u32 SStr_FormatV(SChar* buffer, u32 capacity, const SChar* format, va_list args);
+
+// What an argument to SStr_Format is, so it can be checked against its conversion.
+enum class SFormatArg : u8
+{
+    Int32,        // an integer or enum of 4 bytes or fewer: bool, char, SChar, int, u32
+    Int64,        // an 8-byte integer: i64, u64, size_t
+    Double,       // float or double
+    WideString,   // const SChar*
+    NarrowString, // const char*
+    Pointer,      // any other pointer
+    Null,         // nullptr
+    Other,        // anything else, which can't be formatted
+};
+
+namespace SStrInternal
+{
+    template <typename T> constexpr SFormatArg FormatArgOf()
+    {
+        if constexpr (std::is_null_pointer_v<T>) return SFormatArg::Null;
+        else if constexpr (std::is_pointer_v<T>)
+        {
+            using Pointee = std::remove_cv_t<std::remove_pointer_t<T>>;
+            if constexpr (std::is_same_v<Pointee, SChar>) return SFormatArg::WideString;
+            else if constexpr (std::is_same_v<Pointee, char> || std::is_same_v<Pointee, char8_t>) return SFormatArg::NarrowString;
+            else return SFormatArg::Pointer;
+        }
+        else if constexpr (std::is_integral_v<T> || std::is_enum_v<T>) return sizeof(T) <= 4 ? SFormatArg::Int32 : SFormatArg::Int64;
+        else if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) return SFormatArg::Double;
+        else return SFormatArg::Other;
+    }
+
+    u32 FormatChecked(SChar* buffer, u32 capacity, const SChar* format, const SFormatArg* args, u32 count, ...);
+    u32 FormatCheckedV(SChar* buffer, u32 capacity, const SChar* format, const SFormatArg* args, u32 count, va_list list);
+}
+
+template <typename... Args> inline u32 SStr_Format(SChar* buffer, u32 capacity, const SChar* format, Args... args)
+{
+    static_assert(((SStrInternal::FormatArgOf<Args>() != SFormatArg::Other) && ...),
+        "SStr_Format takes numbers, pointers and strings. For an SString, pass SString_Cstr(s).");
+    static constexpr SFormatArg c_args[sizeof...(Args) + 1] = {SStrInternal::FormatArgOf<Args>()..., SFormatArg::Other};
+    return SStrInternal::FormatChecked(buffer, capacity, format, c_args, (u32)sizeof...(Args), args...);
+}
 
 // Array overloads, so fixed buffers keep capacity safety without restating it.
 template <u32 N> inline u32 SStr_Copy(SChar (&dest)[N], const SChar* src) { return SStr_Copy(dest, N, src); }

@@ -65,11 +65,11 @@ namespace
         WriteToLog(buffer, totalLen);
     }
 
-    void LogMessageW(const char* prefix, const SChar* fmt, va_list args)
+    void LogMessageW(const char* prefix, const SChar* fmt, const SFormatArg* types, u32 typeCount, va_list args)
     {
         SChar wbuffer[2048];
         constexpr u32 wbufferCount = (u32)(sizeof(wbuffer) / sizeof(wbuffer[0]));
-        u32 written = SStr_FormatV(wbuffer, wbufferCount, fmt, args);
+        u32 written = SStrInternal::FormatCheckedV(wbuffer, wbufferCount, fmt, types, typeCount, args);
 
         // SStr_FormatV truncates rather than failing, so a full buffer means the
         // message was clipped.
@@ -159,27 +159,11 @@ void Log::Info(const char* fmt, ...)
     va_end(args);
 }
 
-void Log::Info(const SChar* fmt, ...)
-{
-    va_list args;
-    va_start(args, fmt);
-    LogMessageW("[INFO] ", fmt, args);
-    va_end(args);
-}
-
 void Log::Warn(const char* fmt, ...)
 {
     va_list args;
     va_start(args, fmt);
     LogMessage("[WARN] ", fmt, args);
-    va_end(args);
-}
-
-void Log::Warn(const SChar* fmt, ...)
-{
-    va_list args;
-    va_start(args, fmt);
-    LogMessageW("[WARN] ", fmt, args);
     va_end(args);
 }
 
@@ -191,10 +175,11 @@ void Log::Error(const char* fmt, ...)
     va_end(args);
 }
 
-void Log::Error(const SChar* fmt, ...)
+void Log::Internal::WriteChecked(Level level, const SChar* fmt, const SFormatArg* types, u32 typeCount, ...)
 {
+    const char* prefix = level == Level::Error ? "[ERROR] " : level == Level::Warn ? "[WARN] " : "[INFO] ";
     va_list args;
-    va_start(args, fmt);
-    LogMessageW("[ERROR] ", fmt, args);
+    va_start(args, typeCount);
+    LogMessageW(prefix, fmt, types, typeCount, args);
     va_end(args);
 }

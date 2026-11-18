@@ -52,6 +52,22 @@ namespace
         S_FAIL(S("Failed while building"));
     }
 
+    // A UTF-8 string given to %s, which takes a const SChar*.
+    S_NOINLINE void FormatNarrowAsWide()
+    {
+        SChar buffer[32];
+        const char* utf8 = "hello";
+        SStr_Format(buffer, S("[%s]"), utf8);
+    }
+
+    // A size from a negative count, which wraps to nearly SIZE_MAX.
+    S_NOINLINE void AllocateWrapped()
+    {
+        SArena arena = SArena_MakeSmall();
+        volatile i32 count = -1;
+        SArena_Alloc(&arena, (size_t)count * sizeof(u32), alignof(u32));
+    }
+
     // An End too many: the second closes nothing.
     S_NOINLINE void BuildExtraEnd()
     {
@@ -109,6 +125,8 @@ namespace
         else if (!strcmp(how, "worker")) std::thread(WriteThroughNull).join();
         else if (!strcmp(how, "overflow")) return Recurse(0);
         else if (!strcmp(how, "notes")) Noted();
+        else if (!strcmp(how, "format")) FormatNarrowAsWide();
+        else if (!strcmp(how, "arena")) AllocateWrapped();
         // Reached only when a case did not end the process.
         return 0;
     }
@@ -140,6 +158,13 @@ namespace
         { .How = "worker", .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
         { .How = "overflow", .Kind = S("stack_overflow"), .Function = S("Recurse") },
         { .How = "notes", .Kind = S("fail"), .Message = S("Failed while building"), .Thread = S("ui"), .Function = S("Noted") },
+#if defined(_DEBUG)
+        // A release build writes a marker instead, which core_tests.cpp checks.
+        { .How = "format", .Kind = S("fail"), .MessageHas = S("SStr_Format argument 1 is a const char*, but its conversion %s takes a const SChar*. Use %hs"),
+            .Function = S("FormatNarrowAsWide") },
+#endif
+        { .How = "arena", .Kind = S("fail"), .MessageHas = S("An arena ran out of space: 18446744073709551612 bytes were asked for"),
+            .Function = S("AllocateWrapped") },
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
         { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
