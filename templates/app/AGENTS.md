@@ -45,3 +45,5 @@ On macOS, build with `./tools/build.sh` and use `build/cmake/macos-arm64/harness
 - [extern/loopui/docs/writing-an-app.md](extern/loopui/docs/writing-an-app.md) covers the
   `App::` lifecycle, CMake options and how to lay out a larger app, and
   [extern/loopui/docs/components.md](extern/loopui/docs/components.md) the components.
+- [extern/loopui/docs/services.md](extern/loopui/docs/services.md) covers HTTP, background tasks,
+  JSON, files, settings and logging, and the threads their callbacks run on.

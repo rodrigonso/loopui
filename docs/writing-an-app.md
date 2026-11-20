@@ -111,7 +111,8 @@ every frame, so a window only asks for one. `Runtime::EventQueue::Current()` is 
 context's queue; Tasks and HTTP capture it when work starts, so each completion runs in a frame
 of the context that started the work. `Tasks::InFlight(queue)` and `Http::InFlight(queue)` count
 a context's outstanding work, and destroying a context drops its work without running the
-completions, so the queue is never touched after it goes.
+completions, so the queue is never touched after it goes. [Services](services.md) covers
+Tasks, HTTP and the other services in full.
 
 The host also provides the clipboard: app and UI code use `Runtime::Clipboard::SetText` and
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own

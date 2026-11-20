@@ -79,7 +79,8 @@ loopui_add_app(MyApp SOURCES src/app.cpp)
 ```
 
 [Writing an app](docs/writing-an-app.md) covers the frame lifecycle, hosts, every CMake option
-and the recommended project layout.
+and the recommended project layout. [Services](docs/services.md) covers HTTP, background tasks,
+JSON, files, settings and logging.
 
 ## Building
 
@@ -112,6 +113,7 @@ See [Harness](docs/harness.md) for every command.
 | [Building](docs/building.md) | Toolchains, requirements, presets, build verification, releases |
 | [Writing an app](docs/writing-an-app.md) | The `App::` contract, hosts and the runtime context, CMake, project layout |
 | [Language and memory](docs/language-and-memory.md) | Strings, arenas, naming |
+| [Services](docs/services.md) | HTTP, background tasks, JSON, files, settings, logging, strings and arrays |
 | [Coming from CSS](docs/css.md) | Flexbox and style options mapped from CSS, and where LoopUI differs |
 | [Building UI](docs/ui.md) | Components, element identity and state, the box model, scrollbars, images |
 | [Input](docs/input.md) | Wheel routing, keyboard focus, actions and hotkeys |

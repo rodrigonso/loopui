@@ -8,7 +8,8 @@ The full reference is [docs/harness.md](docs/harness.md). This file covers
 the workflow and the mistakes to avoid.
 
 Building the UI itself: layout is flexbox with CSS's names, defaults and edge orders.
-[docs/css.md](docs/css.md) maps CSS to LoopUI and lists where it differs.
+[docs/css.md](docs/css.md) maps CSS to LoopUI and lists where it differs. HTTP, background tasks,
+JSON, files, settings and logging are in [docs/services.md](docs/services.md).
 
 ## The loop
 
