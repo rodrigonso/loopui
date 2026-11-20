@@ -1089,8 +1089,6 @@ namespace Renderer
                 current[i].TopY = y;
             }
 
-            // Swap instead of copying: the reconciled list becomes the open
-            // list and the old open buffer is reused as next round's scratch.
             scratch->OpenSpans = current;
             scratch->CurrentSpans = open;
             scratch->OpenCount = currentCount;
@@ -1181,8 +1179,6 @@ namespace Renderer
                 destination = swap;
             }
 
-            // Odd pass count leaves the result in scratch; copy it back so the
-            // caller's array always owns the sorted data.
             if (source != events->Data)
             {
                 memcpy(events->Data, source, (size_t)count * sizeof(EdgeEvent));
@@ -1630,8 +1626,6 @@ namespace Renderer
                 }
 
                 Point miter = {};
-                // Squared comparison: the fringe is one pixel wide, so a miter
-                // further than 4px from the vertex is rejected as degenerate.
                 const bool usableMiter = IntersectOffsetLines(current, previousDirection, nextDirection, previousOuter, nextOuter, &miter)
                                          && LengthSquared(Subtract(miter, current)) <= 16.0f;
                 if (usableMiter)

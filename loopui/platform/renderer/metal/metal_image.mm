@@ -3,8 +3,6 @@
 #include "loopui/platform/renderer/metal/metal_renderer.h"
 #include "loopui/platform/renderer/image_cache.h"
 
-// The Metal half of the image cache: uploads only. Which images keep a texture is
-// decided in renderer/image_cache.cpp.
 namespace Renderer
 {
     namespace
@@ -78,10 +76,6 @@ namespace Renderer
 
     u32 Backend::MaxImageTextureDimension()
     {
-        // The macOS target is arm64/macOS 14, whose supported Apple GPU
-        // families expose the 16K 2D-texture tier. Keep a conservative
-        // fallback for an unexpected device instead of querying a
-        // nonexistent MTLDevice dimension property.
         id<MTLDevice> device = MetalOwner().Device;
         if ([device supportsFamily:MTLGPUFamilyApple7] || [device supportsFamily:MTLGPUFamilyMac2])
         {
@@ -101,7 +95,6 @@ namespace Renderer
                 if (outError) *outError = { S("metal"), errorCode };
                 return nullptr;
             }
-            // Handed to the cache with a +1 retain, matched by DestroyImageTexture.
             return MetalRetainObject(texture);
         }
     }

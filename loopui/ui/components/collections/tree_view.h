@@ -12,15 +12,14 @@ namespace UI::TreeView
 
     struct Node
     {
-        u64 ID = 0;                 // unique identifier (used as expand-state key)
-        u64 ParentID = 0;           // ID of parent node (0 = root-level)
-        u8 HasChildren : 1 = false; // whether this node can expand
+        u64 ID = 0;
+        u64 ParentID = 0;
+        u8 HasChildren : 1 = false;
     };
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the tree's own reservations; optional
+    void ReleaseState(State* state);
 
-    // Node identity survives sorting, filtering, and collapsing.
     u64 GetCursorNodeID(const State* state);
     void SetCursorNodeID(State* state, u64 nodeID);
 
@@ -33,18 +32,15 @@ namespace UI::TreeView
     void RequestFocus(State* state);
     void Navigate(State* state, const Input::NavigateInfo& nav);
 
-    // Expand/collapse
     bool IsExpanded(const State* state, u64 nodeID);
     void SetExpanded(State* state, u64 nodeID, bool expanded);
     void SetSubtreesExpanded(State* state, const Node* nodes, i64 nodeCount, const u64* rootIDs, i64 rootCount, bool expanded);
     void ExpandAll(State* state);
     void CollapseAll(State* state);
 
-    // Visible range valid between BeginBuild and EndBuild.
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
 
-    // Row metrics
     f32 RowHeight(const State* state);
     f32 DefaultRowHeight(ComponentSize size);
 
@@ -52,15 +48,14 @@ namespace UI::TreeView
     bool RowIsExpanded(const State* state, i64 visibleRow);
     bool RowHasChildren(const State* state, i64 visibleRow);
     u64 RowNodeID(const State* state, i64 visibleRow);
-    // Index in Params::Nodes.
     i64 RowNodeIndex(const State* state, i64 visibleRow);
 
     struct Params
     {
-        Node* Nodes = nullptr; // full tree in pre-order
+        Node* Nodes = nullptr;
         i64 NodeCount = 0;
-        f32 RowHeight = 0.0f; // 0 uses DefaultRowHeight(size)
-        f32 IndentWidth = 0.0f; // 0 uses the theme default
+        f32 RowHeight = 0.0f;
+        f32 IndentWidth = 0.0f;
         GridCore::Column* Columns = nullptr;
         u32 ColumnCount = 0;
         ColumnLayoutMode ColumnLayout = ColumnLayoutMode::Flex;
@@ -79,8 +74,7 @@ namespace UI::TreeView
         u8 ShowHeader : 1 = true;
         u8 CustomHeader : 1 = false;
         u8 AlternatingRows : 1 = false;
-        u8 RowSnap : 1 = false; // wheel notches move whole rows
-        // Shows filtered descendants without changing stored expansion state.
+        u8 RowSnap : 1 = false;
         u8 ForceExpanded : 1 = false;
     };
 

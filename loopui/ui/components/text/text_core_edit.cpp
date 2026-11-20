@@ -9,11 +9,9 @@ namespace UI::TextCore
     namespace
     {
         constexpr u32 c_undoMax = 128;
-        constexpr u32 c_undoInsertSlack = 64; // spare units so a typing run coalesces in place
+        constexpr u32 c_undoInsertSlack = 64;
         constexpr u64 c_undoCoalesceWindowUs = 2000000;
 
-        // An edit larger than this clears the history rather than being recorded, which keeps undo
-        // memory bounded by this constant instead of by document size.
         constexpr size_t c_undoMaxRecordBytes = 1u * 1024u * 1024u;
 
         void EnsureUndoRecords(State* state)
@@ -42,8 +40,6 @@ namespace UI::TextCore
             return copy;
         }
 
-        // Edit text accumulates in the arena with no way to free one record, so the history is
-        // periodically rewritten into the other arena and the first is reset wholesale.
         void CompactUndoArena(State* state)
         {
             u8 nextIndex = state->UndoArenaIndex ^ 1;
@@ -74,7 +70,6 @@ namespace UI::TextCore
             return total;
         }
 
-        // The dropped record's text stays in the arena until the next compaction.
         void DropOldestRecord(State* state)
         {
             if (state->RecordCount == 0) return;
@@ -88,7 +83,6 @@ namespace UI::TextCore
         {
             const u64 nowUs = Runtime::GetFrameTimeUs();
 
-            // A run of ordinary typing folds into one record while its buffer has room.
             if (coalescable && removedLength == 0 && insertedLength > 0 && state->RecordPosition > 0
                 && state->RecordPosition == state->RecordCount)
             {
@@ -106,14 +100,11 @@ namespace UI::TextCore
                 }
             }
 
-            // Anything new invalidates the redo tail.
             state->RecordCount = state->RecordPosition;
 
             u32 insertedCapacity = insertedLength;
             if (coalescable && removedLength == 0) insertedCapacity += c_undoInsertSlack;
 
-            // Skipping just this record while keeping older ones would make undo replay the wrong
-            // text, so the whole history has to go.
             size_t recordBytes = ((size_t)removedLength + insertedCapacity) * sizeof(SChar);
             if (recordBytes > c_undoMaxRecordBytes || recordBytes > state->UndoBudgetBytes)
             {
@@ -126,8 +117,6 @@ namespace UI::TextCore
                 DropOldestRecord(state);
             }
 
-            // Compaction alone only reclaims what the redo tail abandoned; with a large document
-            // the live records themselves can fill the arena.
             while (state->RecordCount > 0 && LiveRecordBytes(state) + recordBytes > state->UndoBudgetBytes)
             {
                 DropOldestRecord(state);
@@ -173,14 +162,12 @@ namespace UI::TextCore
                 if (limit > available) limit = available;
             }
 
-            // Capacity has to hold the null terminator too, hence one unit reserved.
             if (!SString_Reserve(buffer, postDeleteLength + limit + 1))
             {
                 u32 headroom = buffer.Data->Capacity - 1 - postDeleteLength;
                 if (limit > headroom) limit = headroom;
             }
 
-            // Truncating to fit must not cut a surrogate pair in half.
             if (limit > 0 && limit < length && SChar_IsHighSurrogate(text[limit - 1]))
             {
                 limit--;
@@ -188,7 +175,6 @@ namespace UI::TextCore
             return limit;
         }
 
-        // All user edits pass through this transaction so they participate in undo.
         bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length, bool coalescable, SArena* scratch)
         {
             if (state->Configuration.Interaction != Mode::Editable || state->Configuration.ReadOnly) return false;
@@ -252,8 +238,6 @@ namespace UI::TextCore
 
         bool IsWordChar(SChar c) { return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') || c == u'_'; }
 
-        // A line break is its own boundary in multiline text: word motion steps onto it and stops,
-        // rather than skipping across a paragraph of blank lines in one keystroke.
         u32 FindWordBoundaryLeft(const SChar* base, u32 pos, bool multiline)
         {
             if (pos == 0) return 0;
@@ -318,8 +302,6 @@ namespace UI::TextCore
                 step = (i32)max(1.0f, floorf(viewport / lineHeight));
             }
 
-            // Running off either end parks the caret at the document boundary, which is what makes
-            // Up on the first line and Down on the last feel like Home and End.
             if (deltaY < 0 && line == 0)
             {
                 state->Cursor = 0;
@@ -355,7 +337,6 @@ namespace UI::TextCore
             state->Cursor = direction > 0 ? TextCore::LineEnd(lines.Layout, line) : TextCore::LineStart(lines.Layout, line);
         }
 
-        // Normalize line endings and strip control characters; fields reject line breaks.
         u32 NormalizeNewlines(const SChar* text, u32 length, bool multiline, SChar* out, bool* coalescable)
         {
             u32 count = 0;
@@ -519,8 +500,6 @@ namespace UI::TextCore
                 if (!keepMark) state->Mark = state->Cursor;
             }
 
-            // Vertical navigation stays unconsumed in a single-line field on purpose:
-            // FilterableListView forwards it to the list underneath the filter box.
             if (dy != 0 && multiline)
             {
                 MoveVertical(state, lines, dy, nav.DeltaUnit, keepMark);
@@ -647,8 +626,6 @@ namespace UI::TextCore
                 band.Left = content.Left + (i32)min(startX, endX);
                 band.Right = content.Left + (i32)max(startX, endX);
 
-                // A range continuing past this line covers the break itself, so an empty line in
-                // the middle of a selection still reads as selected.
                 if (rangeEnd > lineEnd && frame.Multiline)
                 {
                     band.Right = max(band.Right, band.Left + (i32)(layout->LineHeight * 0.35f));

@@ -11,8 +11,8 @@ namespace UI::TagInput
 {
     struct State
     {
-        SString* Tags; // MaxTags fixed strings; the first Count are held, in order
-        u32* Keys;     // one per held tag, so a chip keeps its element when an earlier tag goes
+        SString* Tags;
+        u32* Keys;
         u32 Count;
         u32 MaxTags;
         u32 MaxTagLength;
@@ -22,10 +22,8 @@ namespace UI::TagInput
 
     namespace
     {
-        // The narrowest the typing area gets before it wraps under the chips.
         constexpr u16 c_minFieldWidthDesign = 80;
         constexpr u16 c_minWidthDesign = 120;
-        // A longer tag's chip ends in an ellipsis.
         constexpr u16 c_maxChipWidthDesign = 240;
 
         bool EqualsIgnoringAsciiCase(SString held, const SChar* text, u32 length)
@@ -60,7 +58,7 @@ namespace UI::TagInput
             if (length > state->MaxTagLength)
             {
                 length = state->MaxTagLength;
-                if (length > 0 && SChar_IsHighSurrogate(text[length - 1])) length--; // never split a pair
+                if (length > 0 && SChar_IsHighSurrogate(text[length - 1])) length--;
                 if (length == 0) return AddOutcome::Empty;
             }
 
@@ -81,8 +79,6 @@ namespace UI::TagInput
             return AddOutcome::Added;
         }
 
-        // Backspace in the empty, focused field takes the last tag. Read off the queue before the
-        // field builds, because the field would swallow it without reporting anything.
         u32 TakeBackspacesOnEmpty(State* state)
         {
             if (state->Count == 0 || !TextInput::IsFocused(state->Field) || !SString_IsEmpty(TextInput::GetText(state->Field))) return 0;
@@ -99,8 +95,6 @@ namespace UI::TagInput
             return taken;
         }
 
-        // Commits the field's text: every comma-separated piece but the last on a comma, all of it
-        // on Enter. What could not be held (the state is full) stays in the field.
         bool CommitText(State* state, bool submitted, bool allowDuplicates)
         {
             const SString text = TextInput::GetText(state->Field);
@@ -112,7 +106,6 @@ namespace UI::TagInput
             for (u32 i = 0; i < length && !hasComma; i++) hasComma = typed[i] == u',';
             if (!submitted && !hasComma) return false;
 
-            // The field's buffer is about to be rewritten, so work from a copy.
             SChar* chars = (SChar*)SArena_Alloc(GetArena(), (size_t)length * sizeof(SChar), alignof(SChar));
             SStr_CopyRaw(chars, typed, length);
 
@@ -130,23 +123,18 @@ namespace UI::TagInput
             }
 
             TextInput::SetText(state->Field, chars + rest, length - rest);
-            // The field drew the text before it was committed; draw the result.
             Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             return added;
         }
 
-        // The frame shows the field's keyboard focus, since the field itself is set flush inside it.
         void RenderTagFrame(Element* element)
         {
             DefaultRenderForeground(element);
             Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, element->DataAs<Result>().FieldFocusT);
         }
 
-        // One chip per tag, keyed so a chip keeps its element when an earlier tag goes. Returns the
-        // first tag whose chip asked to be removed, or -1.
         i32 BuildChips(const State* state, ComponentSize size, bool disabled)
         {
-            // A disabled frame already fades everything in it; a chip must not fade twice.
             ChipOptions options = ChipOptions{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Theme::Sp(c_maxChipWidthDesign)));
             if (disabled) options.Disabled().KeyboardFocusable(false).Opacity(1.0f);
 
@@ -159,7 +147,6 @@ namespace UI::TagInput
             return removeIndex;
         }
 
-        // The field the text is typed into, set flush inside the frame after the chips.
         TextInput::Options FieldOptions(const Options& options, bool hasTags, u16 fontSize, u16 inset, bool disabled)
         {
             TextInput::Options field = TextInput::Options{}
@@ -178,7 +165,7 @@ namespace UI::TagInput
             field.Text.StyleFlags = options.Text.StyleFlags;
             return field;
         }
-    } // namespace
+    }
 
     State* MakeState(SArena* arena, u32 maxTags, u32 maxTagLength)
     {
@@ -222,7 +209,6 @@ namespace UI::TagInput
     void Remove(State* state, u32 index)
     {
         if (!state || index >= state->Count) return;
-        // Rotate the removed slot's string to the end so every slot keeps its reservation.
         const SString removed = state->Tags[index];
         for (u32 i = index; i + 1 < state->Count; i++)
         {
@@ -274,16 +260,12 @@ namespace UI::TagInput
             }
         }
 
-        // Chips and the typed line centre in a box as tall as a field's, so with one line of tags
-        // the frame is exactly a field's height and lines up with fields beside it.
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.FontFamily, fontSize);
         const u16 tallest = max(ChipHeight(size), lineHeight);
         const f32 inner = ComputeControlHeightNoBorder(size);
         const u16 padV = inner > (f32)tallest ? (u16)((inner - (f32)tallest) / 2.0f) : (u16)0;
         const u16 gap = Theme::Sp(Theme::Spacing::XS);
 
-        // A chip sits as close to the frame's leading edge as to its top, and the typed text lines
-        // up with an ordinary field's once there are no chips before it.
         const u16 fieldInset = metrics.Insets.Left > padV ? (u16)(metrics.Insets.Left - padV) : (u16)0;
 
         ElementOptions defaults = Chrome::FieldFrame(size, FieldStyle::Outlined)
@@ -320,7 +302,6 @@ namespace UI::TagInput
         bool added = false;
         if (!disabled && (fieldResult.Changed || fieldResult.Submitted)) added = CommitText(state, fieldResult.Submitted, options._AllowDuplicates);
 
-        // A click on the frame around the chips types into the field.
         if (!disabled && base.Activated()) TextInput::RequestFocus(state->Field, false);
         if (removed || added) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
 

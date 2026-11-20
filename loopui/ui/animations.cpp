@@ -54,7 +54,6 @@ namespace UI
             return target;
         }
 
-        // Retarget on change
         u32 frame = GetCurrentFrame();
         if (target != a->Target)
         {
@@ -76,13 +75,10 @@ namespace UI
                 a->Easing = easing;
                 a->Finished = false;
             }
-            // Mark this frame so the advance section below doesn't
-            // immediately consume a stale delta on the retarget frame.
             a->LastUpdatedFrame = frame;
             Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         }
 
-        // Advance (once per frame)
         if (!a->Finished && a->LastUpdatedFrame != frame)
         {
             a->LastUpdatedFrame = frame;
@@ -150,7 +146,6 @@ namespace UI
             return target;
         }
 
-        // Retarget on change
         u32 frame = GetCurrentFrame();
         if (target.R != a->Target.R || target.G != a->Target.G || target.B != a->Target.B || target.A != a->Target.A)
         {
@@ -176,7 +171,6 @@ namespace UI
             Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         }
 
-        // Advance (once per frame)
         if (!a->Finished && a->LastUpdatedFrame != frame)
         {
             a->LastUpdatedFrame = frame;
@@ -204,13 +198,6 @@ namespace UI
     {
         if (a->Finished) return a->Value;
 
-        // Claim the frame the way Animate() does. A component that drives one AnimFloat with both,
-        // as every scrolling collection does by retargeting from an event and ticking from the
-        // build, would otherwise land here on the retarget frame and swallow the delta Animate()
-        // had just stepped over. That delta measures the gap since the last rendered frame, which
-        // under demand-driven rendering is however long the UI sat idle, so the first visible frame
-        // would start deep into the curve. Claiming the frame also keeps a second call in one frame
-        // from ticking twice.
         u32 frame = GetCurrentFrame();
         if (a->LastUpdatedFrame == frame) return a->Value;
         a->LastUpdatedFrame = frame;

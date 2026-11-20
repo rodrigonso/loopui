@@ -17,8 +17,6 @@ namespace UI
                                                                                      : Chrome::Emphasis::Neutral;
             Chrome::Paint paint = Chrome::FillFor(emphasis);
 
-            // Neutral is deliberately quiet — secondary text on a subtle chip — rather than
-            // contrasting. The filled variants take what their own fill demands.
             if (emphasis == Chrome::Emphasis::Neutral) paint.Content = Theme::GetColor(Theme::ColorToken::TextSecondary);
 
             if (options.Style.BackgroundColor)
@@ -28,7 +26,7 @@ namespace UI
             }
             return paint;
         }
-    } // namespace
+    }
 
     Json::Value BadgeResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -116,7 +114,6 @@ namespace UI
             }
         }
 
-        // Builds a space-joined platform label for the physical modifiers.
         void BuildModifierPrefix(u16 modifiers, SChar (&out)[32])
         {
             out[0] = 0;
@@ -135,7 +132,7 @@ namespace UI
             }
 
             u32 len = (u32)SStr_Length(out);
-            if (len > 0) out[len - 1] = 0; // trim trailing separator space
+            if (len > 0) out[len - 1] = 0;
         }
 
         HotKeyBadgeResult HotKeyBadgeImpl(const SChar* id, const SChar* prefix, IconId keyIcon, const SChar* keyLabel,
@@ -146,15 +143,10 @@ namespace UI
 
             if (keyIcon != IconId::None)
             {
-                // The Badge container's own Gap separates the prefix text from
-                // the icon glyph, so no manual "+"/space joiner is needed here.
                 bo.TrailingIcon(keyIcon);
                 return BadgeImpl<HotKeyBadgeResult>(id, SString_FromCStr(frame, prefix), bo);
             }
 
-            // No icon for this key — fall back to spelling it out. Since both
-            // segments render as one Text run, join them with a plain space
-            // instead of the platform chord separator.
             u32 prefixLen = (u32)SStr_Length(prefix);
             u32 keyLen = (u32)SStr_Length(keyLabel);
             u32 combinedCapacity = prefixLen + 1 + keyLen + 1;
@@ -168,7 +160,7 @@ namespace UI
 
             return BadgeImpl<HotKeyBadgeResult>(id, SString_FromCStr(frame, combined), bo);
         }
-    } // namespace
+    }
 
     HotKeyBadgeResult HotKeyBadge(const SChar* id, ::Input::KeyChord hotkey, const BadgeOptions& options)
     {

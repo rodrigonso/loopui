@@ -508,8 +508,6 @@ namespace Renderer
             const Target* target = g_rendererState->CurrentTarget;
             if (!target) return ShadingType::GlyphGrayscale;
 
-            // Texture targets always take grayscale, so their pixels do not depend on the display
-            // they would have gone to.
             const TextRenderingState& textRendering = target->TextRendering;
             if (!target->NativeWindow || textRendering.PixelGeometry == DWRITE_PIXEL_GEOMETRY_FLAT || textRendering.ClearTypeLevel <= 0.0f)
             {
@@ -2112,9 +2110,6 @@ namespace Renderer
     {
         namespace
         {
-            // A page is handed out as its SRV, because that is what the batch group binds.
-            // Uploading needs the texture, so the pair is kept here and matched by SRV; with
-            // at most a dozen pages a linear scan is cheaper than any indirection.
             struct AtlasPage
             {
                 ID3D11Texture2D* Texture;
@@ -2167,9 +2162,6 @@ namespace Renderer
             }
         }
 
-        // BGRA8, not R8: a monochrome glyph carries ClearType's three coverage channels in
-        // BGR and grayscale coverage in A of the same texel, and the shader picks between
-        // them per quad (see ResolveMonochromeGlyphShading).
         TexelFormat MonochromePageFormat() { return TexelFormat::BGRA8; }
 
         void* CreatePage(TexelFormat format, u16 dimension)
@@ -2217,8 +2209,6 @@ namespace Renderer
             *page = nullptr;
         }
 
-        // The immediate context needs no upload scope: UpdateSubresource can be issued at any
-        // point, and the atlas only ever writes regions no recorded quad is sampling.
         bool BeginUploads() { return true; }
         void EndUploads() {}
 
@@ -2334,8 +2324,6 @@ namespace Renderer
             layout->Release();
             if (FAILED(endHr)) return false;
 
-            // D2D drew on the GPU; the atlas uploads from CPU pixels, so read the result back
-            // once here rather than teaching the shared module about texture-to-texture copies.
             D3D11_BOX source = { 0, 0, 0, (UINT)width, (UINT)height, 1 };
             context->CopySubresourceRegion(cg->StagingTexture, 0, 0, 0, 0, cg->ScratchTexture, 0, &source);
 

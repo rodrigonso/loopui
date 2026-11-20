@@ -40,6 +40,5 @@ namespace AppResources::Internal
 
     void CloseBackend(View*)
     {
-        // NOOP: PE resource storage remains valid for the lifetime of the process.
     }
 }

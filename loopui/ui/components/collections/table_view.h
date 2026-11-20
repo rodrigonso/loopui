@@ -13,7 +13,7 @@ namespace UI::TableView
     using ColumnLayoutMode = GridCore::LayoutMode;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the table's own reservations; optional
+    void ReleaseState(State* state);
     u64 GetCursorRowID(const State* state);
     void SetCursorRowID(State* state, u64 rowID);
     void SelectOnlyRow(State* state, u64 rowID);
@@ -32,29 +32,29 @@ namespace UI::TableView
 
     struct Params
     {
-        i64 ItemCount = 0;                  // total number of data rows
-        const u64* RowIDs = nullptr;        // complete row-ID order; required for virtualized multi-select/navigation
-        const u8* RowSelectable = nullptr;  // optional per-row flags; null means every row is selectable
-        f32 RowHeight = 0.0f;               // uniform row height in pixels; 0 uses DefaultRowHeight(size)
+        i64 ItemCount = 0;
+        const u64* RowIDs = nullptr;
+        const u8* RowSelectable = nullptr;
+        f32 RowHeight = 0.0f;
         Column* Columns = nullptr;
         u32 ColumnCount = 0;
         ColumnLayoutMode ColumnLayout = ColumnLayoutMode::Flex;
         u32 FrozenColumnCount =
-            0; // pin the first N columns so they stay visible while scrolling horizontally (ColumnLayoutMode::Fixed only)
-        i32 SortColumnIndex = -1; // currently sorted column (-1 = none)
+            0;
+        i32 SortColumnIndex = -1;
         SortDirection SortDirection = SortDirection::None;
         f32 DividerSpacing = 0.0f;
         f32 DividerThickness = 0.0f;
         Opt<Color> DividerColor = {};
         f32 ColumnDividerThickness = 0.0f;
         Opt<Color> ColumnDividerColor = {};
-        ElementOptions HeaderOptions = {}; // caller overrides for the header container
-        Opt<Padding> BodyPadding = {};     // padding inside the scroll content (above first / below last row)
+        ElementOptions HeaderOptions = {};
+        Opt<Padding> BodyPadding = {};
         u8 AlternatingRows : 1 = false;
-        u8 RowSnap : 1 = false; // wheel notches move whole rows
+        u8 RowSnap : 1 = false;
         u8 ShowHeader : 1 = true;
-        u8 CustomHeader : 1 = false; // if true, caller uses BeginHeader/Cell/End
-        u8 MultiSelect : 1 = false;  // enable platform toggle/Shift range selection and Select All
+        u8 CustomHeader : 1 = false;
+        u8 MultiSelect : 1 = false;
     };
 
     struct Options : ElementOptions

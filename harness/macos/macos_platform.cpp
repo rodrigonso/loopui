@@ -31,7 +31,6 @@ namespace Harness::Platform
 
         bool WriteAll(int descriptor, const char* bytes, u32 length)
         {
-            // A closed reader must surface as a write error, not terminate the process.
             signal(SIGPIPE, SIG_IGN);
             while (length)
             {
@@ -53,7 +52,6 @@ namespace Harness::Platform
             return Result::Error;
         }
 
-        // Converts to UTF-8 in a caller buffer.
         bool Utf8(const SChar* text, char* out, u32 capacity)
         {
             const u32 units = SStr_Length(text);
@@ -82,8 +80,6 @@ namespace Harness::Platform
             return length >= suffixLength && !strcasecmp(name + length - suffixLength, suffix);
         }
 
-        // Calls visit(path, name, info) for each entry in a directory but . and .., with what lstat
-        // says of it; false when the directory cannot be listed, as when it is a file.
         template <typename Visit> bool ForEachEntry(const char* directory, Visit&& visit)
         {
             DIR* listing = opendir(directory);
@@ -114,7 +110,6 @@ namespace Harness::Platform
                 }
                 if (!S_ISREG(info.st_mode) || EndsWith(name, ".test") || EndsWith(name, ".md")) return;
                 const u64 modified = Nanoseconds(info.st_mtimespec);
-                // A sum, so the order files are listed in does not matter.
                 tree->Stamp += (modified ^ ((u64)info.st_size << 20)) * 0x9E3779B97F4A7C15ull + 1;
                 if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
                     tree->Newest = modified;
@@ -125,7 +120,6 @@ namespace Harness::Platform
         {
             ForEachEntry(directory, [](const char* path, const char*, const struct stat& info)
             {
-                // lstat does not follow links, so a link is removed itself.
                 if (S_ISDIR(info.st_mode)) RemoveTreeAt(path);
                 else unlink(path);
             });
@@ -137,7 +131,6 @@ namespace Harness::Platform
         {
             return ForEachEntry(directory, [&](const char* path, const char* name, const struct stat& info)
             {
-                // lstat does not follow links, so a link to a directory is not descended into.
                 if (S_ISDIR(info.st_mode))
                 {
                     if (recursive) AddFiles(path, suffix, true, arena, paths, count, capacity);
@@ -387,8 +380,6 @@ namespace Harness::Platform
                 sigemptyset(&defaults);
                 sigaddset(&defaults, SIGPIPE);
                 pid_t pid = 0;
-                // A new session keeps the app alive when the caller's terminal closes; only the
-                // standard handles below survive into it.
                 launched = !posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
                     && !posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, output, O_WRONLY | O_CREAT | O_APPEND, 0600)
                     && !posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO)
@@ -416,7 +407,6 @@ namespace Harness::Platform
         return true;
     }
 
-    // Only a parent can read a process's exit status, so an exit observed from elsewhere reports 0.
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode)
     {
         const u64 deadline = Time::GetTickCountUs() / 1000 + timeoutMs;
@@ -514,7 +504,6 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        // Whoever may read it may run it, as chmod +x does under the usual umask.
         return Utf8(path, name, sizeof(name)) && !stat(name, &info) && !chmod(name, (info.st_mode & 07777) | ((info.st_mode & 0444) >> 2));
     }
 
@@ -614,7 +603,6 @@ namespace Harness::Platform
 
     bool OpenTerminal(const SChar* const* arguments, u32 count)
     {
-        // The default terminal runs a .command file it is asked to open. The script deletes itself first.
         SChar temp[PATH_MAX];
         char script[PATH_MAX];
         const char* c_name = "/loopui-watch-XXXXXX.command";
@@ -635,7 +623,6 @@ namespace Harness::Platform
             const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
             auto* argument = (char*)SArena_Alloc(&arena, (size_t)bytes + 1, 1);
             SStr_ToUtf8(arguments[i], units, argument, bytes);
-            // Single quotes keep everything literal; a quote inside closes, escapes and reopens them.
             text[length++] = ' ';
             text[length++] = '\'';
             for (u32 j = 0; j < bytes; ++j)
@@ -670,10 +657,6 @@ namespace Harness::Platform
 
     bool EnableColors() { return isatty(STDOUT_FILENO) != 0; }
 
-    // atos names addresses from the module's file and its dSYM, or the object files a debug build
-    // points to. Each address gets one line, such as
-    //   App::Build() (in Gallery) (/Users/me/app/src/app.cpp:60)
-    // and an address it cannot name comes back as the address.
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols)
     {
         for (u32 i = 0; i < count; ++i) symbols[i] = {};
@@ -732,13 +715,11 @@ namespace Harness::Platform
             const char* line = bytes + at;
             const u32 size = end - at;
             at = end + 1;
-            // An address atos could not name.
             if (size >= 2 && line[0] == '0' && line[1] == 'x') continue;
             u32 nameEnd = 0;
             while (nameEnd + 5 <= size && memcmp(line + nameEnd, " (in ", 5) != 0) ++nameEnd;
             if (nameEnd + 5 > size) nameEnd = size;
             if (nameEnd) symbols[i].Function = keep(line, nameEnd);
-            // The place is the last parenthesis, as path:line.
             if (!size || line[size - 1] != ')') continue;
             u32 open = size - 1;
             while (open > nameEnd && line[open] != '(') --open;

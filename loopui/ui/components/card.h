@@ -6,13 +6,11 @@ namespace UI
 {
     enum class CardVariant : u8
     {
-        Outlined = 0, // the panel surface: a quiet edge, no shadow
-        Elevated,     // lifted off the window with a shadow, for content that has to stand out
-        Filled,       // a muted fill with no visible edge
+        Outlined = 0,
+        Elevated,
+        Filled,
     };
 
-    // .Clickable() makes the whole card one target: hover and press overlays, a Hand cursor,
-    // keyboard focus, and Activated() in the result.
     struct CardOptions : ElementOptions
     {
         S_UI_INHERITED_TEXT_BUILDERS(CardOptions)
@@ -62,7 +60,6 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    // A framed container for one piece of content. Vertical, full width and padded by default.
     Element& BeginCard(const SChar* id, const CardOptions& options = {});
     CardResult EndCard();
 
@@ -77,7 +74,6 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    // A card header lays out its own two lines, and takes options for each.
     struct CardHeaderOptions : ElementOptions
     {
         S_UI_NO_TEXT_BUILDERS
@@ -90,8 +86,6 @@ namespace UI
         TextOptions _Title = {};
         TextOptions _Subtitle = {};
 
-        // How the title and the subtitle are drawn, over the header's own bold title and smaller,
-        // quieter subtitle, both cut short with an ellipsis.
         CardHeaderOptions& Title(const TextOptions& options)
         {
             _Title = options;
@@ -104,7 +98,5 @@ namespace UI
         }
     };
 
-    // A card's title, with an optional secondary line under it. Its title also names a clickable
-    // card.
     CardHeaderResult CardHeader(const SChar* id, SString title, SString subtitle = {}, const CardHeaderOptions& options = {});
 }

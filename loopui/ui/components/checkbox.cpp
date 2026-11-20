@@ -24,7 +24,6 @@ namespace UI
             Color borderColor = data->IsChecked ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
             Renderer::DrawBorder(boxRect, bgColor, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom, boxCR, boxCR, boxCR, boxCR);
 
-            // The row is the interaction target, so the box reacts wherever the pointer is on it.
             Chrome::DrawStateOverlays(outer, boxRect, boxCR);
 
             f32 checkTarget = data->IsChecked ? 1.0f : 0.0f;
@@ -32,9 +31,6 @@ namespace UI
 
             if (checkOpacity > 0.01f)
             {
-                // Contrast against the checked fill rather than the animating one. The mark exists to
-                // say the box is checked, so its hue should not chase the fill across the contrast
-                // threshold mid-transition — that flips it while the glyph is at full opacity.
                 Color checkColor = Chrome::ContentOn(data->CheckedColor).ScaleAlpha(checkOpacity);
                 Renderer::DrawIcon(IconId::Checkmark, boxRect, checkColor, data->IconSize);
             }
@@ -45,11 +41,8 @@ namespace UI
             if (Element* outer = VisualParentOf(box)) DrawCheckboxBox(outer, box->Geometry.BorderRect);
         }
 
-        // The row's padding reserves the box's slot beside the label, so it draws the box itself
-        // where a box child would have been placed, centred on the cross axis.
         void RenderCheckboxRow(Element* row)
         {
-            // The component draws over its own surface, as any element's content does.
             DefaultRenderBackground(row);
             const auto& data = row->DataAs<CheckboxResult>();
             const Rect32 content = row->Geometry.ContentRect;
@@ -63,8 +56,6 @@ namespace UI
         Size32 MeasureCheckboxRow(LayoutNode* node, Constraints)
         {
             const auto& data = AsElement(node)->DataAs<CheckboxResult>();
-            // A row's baseline is its first child's. That was the box unless a label sat to its left,
-            // and the box, a leaf, has its baseline at its bottom edge.
             if (!node->Hierarchy.First || data.LabelSide != CheckboxLabelSide::Left) SetContentBaseline(node, data.BoxSize, data.BoxSize, BaselineAnchor::Center);
             return { 0, data.BoxSize };
         }
@@ -78,11 +69,6 @@ namespace UI
             u16 fontSize = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
             CheckboxMetrics metrics = GetCheckboxMetrics(size, fontSize);
 
-            // The floor makes a checkbox the same height as every other control, so one sitting in a
-            // settings row lines up with the buttons and fields beside it. The box keeps its own
-            // ladder against the font — only the row around it grows. It draws no frame of its own
-            // but still floors to the full one: what has to match is the slot a control occupies,
-            // not the ink.
             ElementOptions checkboxDefaults = ElementOptions{}.Width(SizeFit()).Height(SizeFit()).KeyboardFocusable();
             if (!options.Layout.Height.Set) checkboxDefaults.Layout.MinHeight = ControlMinHeight(size);
 
@@ -96,8 +82,6 @@ namespace UI
             outerOpts.Behavior.SuppressPressedOverlay = true;
             outerOpts.Style.Cursor = Cursor::Hand;
 
-            // Folding the box into the row saves an element per checkbox, but only a start-packed,
-            // single-line, unscrolled row puts it where a box child would have gone.
             const ElementLayout& layout = outerOpts.Layout;
             const Overflow overflow = layout.Overflow.Or(Overflow::Visible);
             const bool folded = layout.JustifyContent.Or(JustifyContent::Start) == JustifyContent::Start && layout.AlignContent.Or(AlignContent::Stretch) == AlignContent::Stretch &&
@@ -106,7 +90,6 @@ namespace UI
             const bool labelLeft = hasLabel && options._LabelSide == CheckboxLabelSide::Left;
             if (folded)
             {
-                // BeginContainer applies the size's insets only to a row that set no padding, and this one now always does.
                 Padding padding = layout.Padding.Or(outerOpts._Size ? GetComponentMetrics(*outerOpts._Size).Insets : Padding(0));
                 (labelLeft ? padding.Right : padding.Left) += metrics.Box + (hasLabel ? *layout.ColumnGap : 0);
                 outerOpts.Layout.Padding = padding;
@@ -146,7 +129,7 @@ namespace UI
             result.Toggled = baseResult.Activated();
             return result;
         }
-    } // namespace
+    }
 
     Json::Value CheckboxResult::CaptureData(const Data& data, SArena* arena)
     {

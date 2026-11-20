@@ -5,7 +5,6 @@
 #include "loopui/ui/components/text/number_field.h"
 #include "loopui/ui/components/text/text_input.h"
 
-// Sliders, radio groups, number fields and password fields, each in every state it has.
 namespace Gallery
 {
     namespace

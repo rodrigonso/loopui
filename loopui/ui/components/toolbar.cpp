@@ -9,7 +9,6 @@ namespace UI
 {
     namespace
     {
-        // A row whose arrow keys move between its controls; Tab still walks through them.
         ElementOptions BarOptions(const ElementOptions& options, const ElementOptions& defaults)
         {
             ElementOptions bar = MergeElementOptions(options, defaults);
@@ -52,7 +51,6 @@ namespace UI
 
     ElementResult ToolbarSpacer(const SChar* id)
     {
-        // One pixel tall rather than none, so it is not reported as a zero-size element.
         Element& spacer = MakeElement(id, ElementOptions{}.Width(SizeFill()).Height(SizePixels(1)));
         return ResultFromElement(&spacer);
     }
@@ -94,7 +92,6 @@ namespace UI
 
     StatusBarItemResult StatusBarItem(const SChar* id, SString label, Icons::Icon icon, const StatusBarItemOptions& options)
     {
-        // Sized like the status bar it sits in, which is Small unless set otherwise.
         const ComponentSize size = EffectiveComponentSize(options._Size);
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFit())

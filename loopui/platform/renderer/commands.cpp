@@ -1,15 +1,3 @@
-// The public draw commands, and the shape emission they are built from.
-//
-// The rounded-rect and rounded-border split paths are why this file is larger than
-// the API it exposes. A rounded shape can be a single SDF-evaluated quad, but a large
-// one is much cheaper to fill as a few sharp rects plus four corner quads, so the
-// emitters split shapes above a size threshold and fall back to the single quad for
-// small ones, or when the geometry has no room for the split.
-//
-// Every decomposition here is pixel-disjoint, which is what lets it hold for a
-// translucent colour or under an opacity layer: blending the pieces separately gives
-// the same result as blending one quad. Overlap them and it stops being true.
-
 #include "loopui/pch.h"
 
 #include "loopui/platform/renderer/draw_list.h"
@@ -20,7 +8,6 @@ namespace Renderer
 {
     namespace
     {
-        // Per-edge border widths in logical pixels, clamped to >= 0 by DrawBorder.
         struct Widths
         {
             i16 L, T, R, B;
@@ -29,15 +16,8 @@ namespace Renderer
             bool Any() const { return L > 0 || T > 0 || R > 0 || B > 0; }
         };
 
-        // Logical-to-physical scale for lengths that are not the rect's own geometry:
-        // corner radii, stroke and border widths. TransformRect handles the rect.
-        //
-        // fabsf because a flip makes M11 negative, and sdRoundedBox is not defined for
-        // a negative radius -- the corner turns inside out instead of mirroring.
         f32 PhysicalLengthScale() { return g_frameState->DpiScale * fabsf(g_frameState->CurrentTransform.M11); }
 
-        // Snapping implies a unit scale, so the two branches agree there. Under a scale
-        // the thickness has to track the same factor the radii do.
         f32 PhysicalThickness(f32 logicalThickness)
         {
             return ShouldSnapToPixelGrid() ? SnapThickness(logicalThickness, g_frameState->DpiScale)
@@ -46,9 +26,6 @@ namespace Renderer
 
         f32 PhysicalBorderWidth(i16 logicalWidth) { return logicalWidth > 0 ? PhysicalThickness((f32)logicalWidth) : 0.0f; }
 
-        // A logical offset from an already-transformed physical origin. Snapping implies
-        // a unit linear transform, so the offset survives it and only the translation
-        // has to have gone through TransformRect.
         f32 EdgeOffset(f32 physicalOrigin, i32 logicalOffset, f32 dpi, bool snap)
         {
             f32 edge = physicalOrigin + (f32)logicalOffset * dpi;
@@ -75,8 +52,6 @@ namespace Renderer
             inst->Flags = (u32)type;
         }
 
-        // Transform, snap and cull the geometry, then push and fill an instance.
-        // Callers set only what makes their shading type different.
         DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii = {}, TextureHandle texture = nullptr)
         {
             PreparedPhysicalRect phys;
@@ -93,8 +68,6 @@ namespace Renderer
                 (f32)(position.Bottom - position.Top), color, type, radii);
         }
 
-        // Already-physical geometry, for the sharp border path, which snaps the whole
-        // box before subdividing it so the strips land on the snapped edges.
         void EmitPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color)
         {
             if (w <= 0.0f || h <= 0.0f) return;
@@ -122,7 +95,6 @@ namespace Renderer
             return inst;
         }
 
-        // The four widths ride in the Tex slots; see LoopUIShadingTypeAsymmetricBorder.
         DrawInstance* EmitAsymmetricBorderRect(Rect32 position, Color color, Widths widths, Corners radii)
         {
             DrawInstance* inst = EmitRect(position, color, ShadingType::AsymmetricBorder, radii);
@@ -134,31 +106,16 @@ namespace Renderer
             return inst;
         }
 
-        // Strips never carry rounded corners, so this skips the TryFillRoundedRectSplit
-        // recursion the public FillRect would do.
         void EmitStrip(Rect32 position, Color color)
         {
             if (position.Right <= position.Left || position.Bottom <= position.Top) return;
             EmitFillRect(position, color, {});
         }
 
-        // Top and bottom span the full width and own the corners; left and right fill
-        // what is left between them. Overlapping strips would be invisible at full
-        // alpha but blend each shared corner twice.
-        //
-        //   +--------------------+
-        //   |        top         |
-        //   +---+------------+---+
-        //   | L |            | R |
-        //   +---+------------+---+
-        //   |       bottom       |
-        //   +--------------------+
         void DrawBorderSharp(Rect32 position, Color color, Widths widths)
         {
             if (!ShouldSnapToPixelGrid())
             {
-                // Under a scale the border animates with the element; keep the
-                // faithful fractional geometry.
                 const i32 innerTop = position.Top + widths.T;
                 const i32 innerBottom = position.Bottom - widths.B;
                 EmitStrip({ position.Left, position.Top, position.Right, innerTop }, color);
@@ -172,7 +129,6 @@ namespace Renderer
             TransformRect((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
                 (f32)(position.Bottom - position.Top), g_frameState->CurrentTransform, txX, txY, txW, txH);
 
-            // Snapping implies a unit scale, so the effective scale is just DPI.
             f32 dpi = g_frameState->DpiScale;
             f32 boxL = SnapPhysical(txX * dpi);
             f32 boxT = SnapPhysical(txY * dpi);
@@ -200,17 +156,11 @@ namespace Renderer
             if (width <= 0 || height <= 0) return false;
             if ((radii.TopLeft | radii.TopRight | radii.BottomRight | radii.BottomLeft) == 0) return false;
 
-            // Every split needs room for a positive inner strip on each side, or the
-            // decomposition produces zero-sized or overlapping pieces.
             if ((i32)radii.TopLeft * 2 + (i32)radii.TopRight * 2 >= width) return false;
             if ((i32)radii.BottomLeft * 2 + (i32)radii.BottomRight * 2 >= width) return false;
             if ((i32)radii.TopLeft * 2 + (i32)radii.BottomLeft * 2 >= height) return false;
             if ((i32)radii.TopRight * 2 + (i32)radii.BottomRight * 2 >= height) return false;
 
-            // Below this the split costs more than it saves. Its 5-9 pieces are each emitted,
-            // clipped, compacted and uploaded on the CPU every frame, while one SDF quad over a
-            // control-sized area is a negligible amount of fragment work. Panels, cards and
-            // dialogs still split, where the SDF across the whole area would be real fill rate.
             constexpr i64 c_minRoundedSplitArea = 256 * 256;
             return (i64)width * (i64)height >= c_minRoundedSplitArea;
         }
@@ -220,9 +170,6 @@ namespace Renderer
             f32 Left, Top, Right, Bottom;
         };
 
-        // Intersect an already-physical corner region with the parent scissor. Split out
-        // because the rounded border builds its corner regions from the same physical
-        // numbers its strips use, rather than from snapping a logical rect on its own.
         bool ClipCornerToScissor(CornerClip* clip)
         {
             const DrawList& dl = g_frameState->DrawList;
@@ -272,19 +219,6 @@ namespace Renderer
             ApplyCornerClip(inst, clip);
         }
 
-        //   +---+--------+---+
-        //   |TL |  top   |TR |   corner band (height = maxTop)
-        //   +---+--------+---+
-        //   |                |   center band (full width, flat)
-        //   +---+--------+---+
-        //   |BL | bottom |BR |   corner band (height = maxBot)
-        //   +---+--------+---+
-        //
-        // The corner quads stay SDF but each is clipped to its r x r outside region,
-        // ~r^2 px instead of (2r)^2. Every inner strip is a flat fill on the NoSDF
-        // fast path. The 2r x 2r quad geometry is what sdRoundedBox needs to see
-        // halfSize == r at the outside corner; the clip kills the inner three
-        // quarters.
         bool TryFillRoundedRectSplit(Rect32 position, Color color, Corners radii)
         {
             if (!CanSplitRoundedRect(position, radii)) return false;
@@ -299,8 +233,6 @@ namespace Renderer
             EmitStrip({ L, T + maxTop, R, B - maxBot }, color);
 
             EmitStrip({ L + tl, T, R - tr, T + maxTop }, color);
-            // Residual below the smaller of TL/TR, so the band is covered when the
-            // two radii differ.
             if (tl < maxTop) EmitStrip({ L, T + tl, L + tl, T + maxTop }, color);
             if (tr < maxTop) EmitStrip({ R - tr, T + tr, R, T + maxTop }, color);
 
@@ -322,14 +254,6 @@ namespace Renderer
             return true;
         }
 
-        // Stroke the whole border rect but confine the instance to one corner.
-        // Stroking a rect local to the corner instead would leave that rect's own
-        // straight inner edges visible inside the clip.
-        //
-        // A uniform width is the outer SDF offset inward, which StrokedRect gets in
-        // one evaluation; only a genuine taper between two widths needs the ellipse.
-        // Skipping the corner when neither edge meeting it was asked for is what lets
-        // Border(0, 0, 1, 0) come out as a rule with two rounded ends rather than a box.
         void EmitBorderCorner(Rect32 borderRect, const CornerClip& clip, Color color, Widths widths, Corners radii, bool present)
         {
             if (!present) return;
@@ -343,28 +267,6 @@ namespace Renderer
             ApplyCornerClip(inst, clipped);
         }
 
-        // Four flat strips at their own widths plus four corner patches, all
-        // pixel-disjoint.
-        //
-        //   +---+------------+---+
-        //   |TL |    top     |TR |
-        //   +---+------------+---+
-        //   | L |            | R |
-        //   +---+------------+---+
-        //   |BL |   bottom   |BR |
-        //   +---+------------+---+
-        //
-        // Each corner square's side clears both widths meeting it as well as the
-        // radius. A width thicker than the radius would otherwise let two strips
-        // reach into the same corner.
-        //
-        // Everything below is decided in physical pixels, once, and every boundary two
-        // pieces meet on is read from the same variable by both of them. Laying the
-        // strips out logically and letting each one snap its own edges does not work:
-        // snap(inner) - snap(outer) depends on where the strip sits, so at 150% a 1px
-        // border would measure 2 physical pixels along one edge and 1 along the next, and
-        // neither would match the corner arcs, whose width comes from SnapThickness.
-        // DrawBorderSharp snaps its box before subdividing for the same reason.
         bool TryDrawRoundedBorderSplit(Rect32 position, Color color, Widths widths, Corners radii)
         {
             if (!CanSplitRoundedRect(position, radii)) return false;
@@ -397,11 +299,6 @@ namespace Renderer
             const f32 rightW = PhysicalBorderWidth(widths.R);
             const f32 bottomH = PhysicalBorderWidth(widths.B);
 
-            // A corner band is the snapped radius square, but never smaller than the
-            // strokes meeting it. Snapping the band and the thickness independently can
-            // put the thickness outside a band that only just contained it logically,
-            // and two pieces would then share a pixel -- invisible at full alpha, a
-            // double blend for anything translucent.
             const f32 bandTLx = max(EdgeOffset(originX, cTL, dpi, snap), x0 + leftW);
             const f32 bandTLy = max(EdgeOffset(originY, cTL, dpi, snap), y0 + topH);
             const f32 bandTRx = min(EdgeOffset(originX, R - L - cTR, dpi, snap), x1 - rightW);
@@ -411,8 +308,6 @@ namespace Renderer
             const f32 bandBLx = max(EdgeOffset(originX, cBL, dpi, snap), x0 + leftW);
             const f32 bandBLy = min(EdgeOffset(originY, B - T - cBL, dpi, snap), y1 - bottomH);
 
-            // Rounding can still close the gap the logical checks above left open.
-            // Falling back keeps the guarantee rather than emitting overlapping pieces.
             if (bandTLx >= bandTRx || bandBLx >= bandBRx) return false;
             if (bandTLy >= bandBLy || bandTRy >= bandBRy) return false;
 
@@ -433,13 +328,11 @@ namespace Renderer
         {
             if (TryDrawRoundedBorderSplit(position, color, widths, radii)) return;
 
-            // Too small to decompose. One quad over the whole element still draws the
-            // requested edges; it just pays the SDF across all of it.
             if (widths.Uniform()) EmitStrokedRect(position, color, widths.L, radii);
             else EmitAsymmetricBorderRect(position, color, widths, radii);
         }
 
-    } // namespace
+    }
 
     void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling, Color tint)
     {
@@ -511,9 +404,6 @@ namespace Renderer
         if (fill.A > 0) FillRect(rect, fill, crTL, crTR, crBR, crBL);
         if (borderColor.A == 0) return;
 
-        // A negative width is an absent edge, not a thin one. Clamping at the entry
-        // point is what stops the sharp and rounded paths disagreeing about which
-        // edges were asked for.
         Widths widths{ (i16)max((i32)bL, 0), (i16)max((i32)bT, 0), (i16)max((i32)bR, 0), (i16)max((i32)bB, 0) };
         if (!widths.Any()) return;
 
@@ -562,7 +452,6 @@ namespace Renderer
         f32 txX, txY, txW, txH;
         TransformRect((f32)rect.Left, (f32)rect.Top, elemW, elemH, g_frameState->CurrentTransform, txX, txY, txW, txH);
 
-        // Expanded shadow quad (covers the full blur halo)
         f32 quadX = txX * dpi + offsetX - spreadPx - expand;
         f32 quadY = txY * dpi + offsetY - spreadPx - expand;
         f32 quadW = txW * dpi + spreadPx * 2.0f + expand * 2.0f;
@@ -584,12 +473,6 @@ namespace Renderer
         f32 coveredH = coveredBottom - coveredTop;
         f32 shadowMPix = (quadW * quadH) / 1000000.0f;
 
-        // Dropping the core is a fill-rate win only if something actually paints over it. That
-        // is the caster's promise (casterFillsCore) plus two things it cannot know: an ancestor
-        // opacity layer makes even an opaque fill translucent, and the radii above have to
-        // describe the shape that gets painted. Under-report either and the core is skipped
-        // while nothing covers it, so the backdrop shows through — as bare corner wedges when
-        // the radii are too small, or as a full rectangular hole when the caster is see-through.
         bool skipCoveredCore =
             casterFillsCore && g_frameState->CurrentOpacity >= 1.0f && shadowMPix >= 0.5f && coveredW > 0.0f && coveredH > 0.0f;
 
@@ -646,7 +529,6 @@ namespace Renderer
         f32 clipRadii[4] = {};
         if (hasRadii)
         {
-            // Radii scale with the transform as well as the DPI, like every other length.
             const f32 scale = PhysicalLengthScale();
             clipRadii[0] = (f32)crTL * scale;
             clipRadii[1] = (f32)crTR * scale;
@@ -700,8 +582,6 @@ namespace Renderer
 
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize)
     {
-        // A process that never draws has no renderer, and the contexts it runs still publish
-        // their theme's font; there is nothing to set.
         if (!g_frameState) return;
 
         SChar family[MAX_FONT_FAMILY_NAME] = {};

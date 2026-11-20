@@ -18,7 +18,6 @@ namespace Harness::Platform
             DWORD mode;
             if (GetConsoleMode(output, &mode))
             {
-                // A console shows raw UTF-8 bytes in its own code page, so hand it UTF-16.
                 SArena arena = SArena_MakeSmall();
                 auto* text = (SChar*)SArena_Alloc(&arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
                 const u32 units = SStr_FromUtf8(bytes, length, text, length);
@@ -61,7 +60,6 @@ namespace Harness::Platform
             return true;
         }
 
-        // Grants the current user, and only the current user, access to the endpoint.
         bool UserOnly(SECURITY_DESCRIPTOR* descriptor, byte* aclBuffer, u32 aclSize)
         {
             HANDLE token = nullptr;
@@ -99,7 +97,6 @@ namespace Harness::Platform
                     const DWORD wait = WaitForSingleObject(event, now < deadline ? (DWORD)(deadline - now) : 0);
                     if (wait != WAIT_OBJECT_0)
                     {
-                        // The transfer may complete before the cancel lands; its bytes still count.
                         CancelIoEx(handle, &operation);
                         if (!GetOverlappedResult(handle, &operation, &count, TRUE) || !count)
                         {
@@ -116,7 +113,6 @@ namespace Harness::Platform
             return result;
         }
 
-        // Quotes one argument so CommandLineToArgvW reads it back unchanged.
         void AppendArgument(wchar_t* line, u32 capacity, u32* length, const wchar_t* argument)
         {
             auto push = [&](wchar_t c) { if (*length + 1 < capacity) line[(*length)++] = c; };
@@ -162,8 +158,6 @@ namespace Harness::Platform
                 && !SStr_CompareIgnoreCaseAscii(reinterpret_cast<const SChar*>(name) + length - suffixLength, suffix);
         }
 
-        // Calls visit(path, entry) for each entry in a directory but . and ..; false when the
-        // directory cannot be listed, as when it is a file.
         template <typename Visit> bool ForEachEntry(const SChar* directory, Visit&& visit)
         {
             constexpr u32 c_maxPath = 1024;
@@ -197,7 +191,6 @@ namespace Harness::Platform
                 if (EndsWith(entry.cFileName, S(".test")) || EndsWith(entry.cFileName, S(".md"))) return;
                 const u64 modified = ((u64)entry.ftLastWriteTime.dwHighDateTime << 32) | entry.ftLastWriteTime.dwLowDateTime;
                 const u64 size = ((u64)entry.nFileSizeHigh << 32) | entry.nFileSizeLow;
-                // A sum, so the order files are listed in does not matter.
                 tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
                 if (modified > tree->Newest)
                 {
@@ -215,7 +208,6 @@ namespace Harness::Platform
                 const DWORD attributes = entry.dwFileAttributes;
                 if (attributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
-                    // A link to a directory is not descended into.
                     if (recursive && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) AddFiles(path, suffix, true, arena, paths, count, capacity);
                     return;
                 }
@@ -273,7 +265,6 @@ namespace Harness::Platform
             DWORD read = 0;
             if (!::ReadFile(input, buffer + total, maxBytes - total, &read, nullptr))
             {
-                // A pipe reports its end as broken once the writer closes it.
                 if (::GetLastError() != ERROR_BROKEN_PIPE) return false;
                 break;
             }
@@ -432,7 +423,6 @@ namespace Harness::Platform
                     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
                     PROCESS_INFORMATION information = {};
                     const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
-                    // Leave the caller's job when allowed, so closing the caller's shell does not end the app.
                     launched = CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, flags | CREATE_BREAKAWAY_FROM_JOB,
                         nullptr, nullptr, &startup.StartupInfo, &information) != FALSE;
                     if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
@@ -533,7 +523,6 @@ namespace Harness::Platform
         {
             const DWORD attributes = entry.dwFileAttributes;
             if (attributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW((LPCWSTR)path, attributes & ~FILE_ATTRIBUTE_READONLY);
-            // A link to a directory is removed itself, never followed.
             if ((attributes & FILE_ATTRIBUTE_DIRECTORY) && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) RemoveTree(path);
             else if (attributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW((LPCWSTR)path);
             else DeleteFileW((LPCWSTR)path);
@@ -641,8 +630,6 @@ namespace Harness::Platform
         STARTUPINFOW startup = {};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION information = {};
-        // A console of its own, which Windows hands to the user's default terminal. Breaking away from
-        // the caller's job keeps it open when the caller's shell goes away.
         bool launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_BREAKAWAY_FROM_JOB,
             nullptr, nullptr, &startup, &information) != FALSE;
         if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
@@ -664,13 +651,10 @@ namespace Harness::Platform
         return GetConsoleMode(output, &mode) && SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 
-    // dbghelp reads the module's file and the PDB it names, so nothing of the crashed process is
-    // needed. It is loaded on first use: an app that links the harness never asks for it.
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols)
     {
         for (u32 i = 0; i < count; ++i) symbols[i] = {};
 
-        // dbghelp.h's SYMBOL_INFOW and IMAGEHLP_LINEW64.
         struct SymbolInfo
         {
             ULONG SizeOfStruct, TypeIndex;
@@ -690,7 +674,6 @@ namespace Harness::Platform
             PWSTR FileName;
             DWORD64 Address;
         };
-        // SYMOPT_UNDNAME, SYMOPT_LOAD_LINES, SYMOPT_FAIL_CRITICAL_ERRORS and SYMOPT_NO_PROMPTS.
         constexpr DWORD c_options = 0x2 | 0x10 | 0x200 | 0x80000;
 
         static HMODULE library = ::LoadLibraryW(L"dbghelp.dll");
@@ -704,7 +687,6 @@ namespace Harness::Platform
         const auto lineFromAddress = (BOOL(WINAPI*)(HANDLE, DWORD64, DWORD*, LineInfo*))::GetProcAddress(library, "SymGetLineFromAddrW64");
         if (!setOptions || !initialize || !loadModule || !unloadModule || !fromAddress || !lineFromAddress) return;
 
-        // Any value names the set of modules dbghelp keeps; this one is no process's handle.
         const HANDLE session = (HANDLE)(uintptr_t)0x57A1DE;
         static bool initialized = false;
         if (!initialized)

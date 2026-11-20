@@ -43,22 +43,19 @@ namespace UI::TimePicker
         };
 
         constexpr u32 c_columnCount = (u32)Column::Count;
-        // An odd count, so the picked row can sit in the middle with as many either side.
         constexpr u32 c_visibleRows = 7;
-        // Wide enough for "00" or "PM" with room either side.
         constexpr f32 c_columnWidthEm = 3.5f;
-        // Wide enough for "12:30 PM" with the icon.
         constexpr f32 c_defaultWidthEm = 9.0f;
 
         u8 ValidStep(u8 step) { return step >= 1 && step <= 60 && 60 % step == 0 ? step : 1; }
-    } // namespace
+    }
 
     struct State
     {
         FlyoutCore::State* Core = nullptr;
         TimeOfDay Pending = {};
         bool Reveal[c_columnCount] = {};
-        i8 FocusColumn = -1; // the column to give keyboard focus on the next build
+        i8 FocusColumn = -1;
         u8 NeedsSeed : 1 = false;
         u8 Keyed : 1 = false;
     };
@@ -130,7 +127,6 @@ namespace UI::TimePicker
             }
         }
 
-        // The row holding the time, or -1 for a minute between steps.
         i32 RowOf(Column column, TimeOfDay time, const Clock& clock)
         {
             switch (column)
@@ -152,7 +148,6 @@ namespace UI::TimePicker
             return time;
         }
 
-        // The number a row shows, which also keys its id: "__hour:14", "__minute:30".
         u32 RowNumber(Column column, u32 row, const Clock& clock)
         {
             if (column == Column::Hour) return clock.Use12Hour && row == 0 ? 12 : row;
@@ -188,8 +183,6 @@ namespace UI::TimePicker
             }
         }
 
-        // The row one key press away. Up and down wrap, as a clock face does; the page and
-        // end keys stop at the ends.
         i32 SteppedRow(const Input::NavigateInfo& nav, Column column, TimeOfDay time, const Clock& clock)
         {
             const i32 count = (i32)RowCount(column, clock);
@@ -202,7 +195,6 @@ namespace UI::TimePicker
             case Input::Unit::Word:
             {
                 if (nav.DeltaY == 0) return -1;
-                // From between two steps, down lands on the next one and up on the one before.
                 const i32 delta = between && nav.DeltaY < 0 ? 0 : nav.DeltaY;
                 return ((row + delta) % count + count) % count;
             }
@@ -217,17 +209,13 @@ namespace UI::TimePicker
             return -1;
         }
 
-        // What the keys and buttons in the flyout asked for.
         struct Outcome
         {
             bool Commit = false;
             bool Cancel = false;
-            i32 FocusNeighbour = 0; // from a column: -1 or +1, the left or right arrow asked for the next column
+            i32 FocusNeighbour = 0;
         };
 
-        // The framework's ring, but also shown once the arrow keys are used in a flyout opened
-        // with the pointer, which leaves the window in pointer mode and would hide which column
-        // the arrows step.
         void RenderColumnForeground(Element* column)
         {
             DefaultRenderForeground(column);
@@ -235,8 +223,6 @@ namespace UI::TimePicker
             Chrome::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.FocusT);
         }
 
-        // Enter commits, up and down step the column's row, and left and right ask for the
-        // column beside it.
         Outcome HandleColumnKeys(State* state, const Element& element, Column column, const Clock& clock)
         {
             Outcome outcome = {};
@@ -305,8 +291,6 @@ namespace UI::TimePicker
 
             Outcome outcome = HandleColumnKeys(state, element, column, clock);
 
-            // Centres the picked row once the column has been laid out, which a column that has
-            // just opened has not.
             if (state->Reveal[(u32)column])
             {
                 const i32 viewHeight = element.Geometry.BorderRect.Bottom - element.Geometry.BorderRect.Top;
@@ -358,7 +342,6 @@ namespace UI::TimePicker
             {
                 state->Pending = WithRow(column, clicked, state->Pending, clock);
                 state->Keyed = false;
-                // The rows before the click were already built with the old pick.
                 Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             }
 
@@ -367,7 +350,6 @@ namespace UI::TimePicker
             return outcome;
         }
 
-        // The flyout's columns, and the buttons under them.
         Outcome BuildContent(State* state, const Clock& clock, ComponentSize size)
         {
             Outcome outcome = {};
@@ -390,7 +372,6 @@ namespace UI::TimePicker
                 }
                 EndContainer();
 
-                // Dismiss and accept, as icons so that they fit under two narrow columns.
                 BeginContainer(S("__actions"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
                 const ButtonOptions action = ButtonOptions{}.Size(size).Width(SizeFill()).FlexGrow(1);
                 if (IconButton(S("__cancel"), IconId::Close, ButtonOptions(action).Secondary()).Activated()) outcome.Cancel = true;
@@ -460,7 +441,7 @@ namespace UI::TimePicker
 
             return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, IsOpen(state));
         }
-    } // namespace
+    }
 
     Result Build(const SChar* id, State* state, TimeOfDay* value, const Options& options)
     {

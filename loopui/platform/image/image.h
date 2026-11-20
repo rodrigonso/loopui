@@ -64,14 +64,8 @@ namespace Image
         u32 Height = 0;
     };
 
-    // Why a load failed, in the platform's own terms. Portable code branches on Error; this is
-    // what makes a bug report actionable. Modelled on NSError: a code is meaningless without
-    // the namespace it belongs to.
     struct PlatformError
     {
-        // Names the numbering system Code belongs to, not the API that raised it — "hresult"
-        // and "win32" are different spaces even though both come from Windows. Null when the
-        // failure was detected by portable code and has no platform error behind it.
         const SChar* Domain = nullptr;
         i64 Code = 0;
     };
@@ -106,7 +100,6 @@ namespace Image
     Error GetError(Handle image, PlatformError* outPlatform = nullptr);
     void Release(Handle* image);
 
-    // Tightly packed, top-down, premultiplied BGRA.
     struct Pixels
     {
         u32 Width = 0;
@@ -115,9 +108,6 @@ namespace Image
         byte* Data = nullptr;
     };
 
-    // Encodes pixels as a PNG in arena memory. Does not require Initialize.
     bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, byte** outData, u32* outSize);
-    // Decodes an encoded image into arena memory exactly as stored, without colour management or
-    // orientation. Does not require Initialize.
     bool DecodePixels(SArena* arena, const void* encodedBytes, u32 encodedByteCount, Pixels* outPixels);
 }

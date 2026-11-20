@@ -2,18 +2,13 @@
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
 
-// test: an app's .test files, each test in a fresh app with fresh data.
 namespace Harness::Cli
 {
     namespace
     {
-        // A test file holds script lines. The lines before its first `test "name"` line set up each of
-        // its tests; a test runs them, then its own lines up to the next test line, in a fresh app
-        // with fresh data. A file without test lines is one test, named after the file.
         struct Step
         {
             Platform::Arguments Arguments = {};
-            // Where a failure happened: the line's number from 1, and its text.
             u32 Line = 0;
             const SChar* Source = nullptr;
         };
@@ -21,7 +16,6 @@ namespace Harness::Cli
         {
             const SChar* Name = nullptr;
             const SChar* File = nullptr;
-            // The test line; for a file that is one test, a line made up to stand for it.
             Step Header = {};
             Size32 Size = {};
             bool ReducedMotion = false;
@@ -31,7 +25,6 @@ namespace Harness::Cli
             u32 BodyCount = 0;
         };
 
-        // Appends an item to an array in g_scriptArena, growing it as needed.
         template <typename T> T* Append(T** items, u32* count, u32* capacity)
         {
             if (*count == *capacity)
@@ -44,7 +37,6 @@ namespace Harness::Cli
             return &(*items)[(*count)++];
         }
 
-        // Copies, in g_scriptArena, of what the next command would reset.
         const SChar* Keep(const SChar* text) { return Copy(&g_scriptArena, text, SStr_Length(text)); }
         Json::Value Keep(const Json::Value& value)
         {
@@ -60,7 +52,6 @@ namespace Harness::Cli
             return FailTransport(S("invalid_test"));
         }
 
-        // Reads a test line: test "name" [--size WxH] [--reduced-motion].
         bool ParseTestLine(const SChar* file, TestCase* test)
         {
             const Platform::Arguments& arguments = test->Header.Arguments;
@@ -79,7 +70,6 @@ namespace Harness::Cli
             return true;
         }
 
-        // Checks a line of a test file before any test runs, so a mistake fails without an app.
         bool CheckStep(const SChar* file, const SChar* directory, Step* step)
         {
             const Platform::Arguments& arguments = step->Arguments;
@@ -89,7 +79,6 @@ namespace Harness::Cli
                 return InvalidTest(file, step->Line, S("The runner starts and stops each test's app, so a test cannot."));
             if (IsSessionCommand(name)) return true;
             if (!Automation::IsCommand(name)) return InvalidTest(file, step->Line, S("Unknown command."));
-            // Paths in a test are relative to its file, wherever the tests run from.
             for (u32 i = 2; i + 1 < arguments.Count; ++i)
             {
                 const SChar* word = arguments.Values[i];
@@ -109,7 +98,6 @@ namespace Harness::Cli
             return InvalidTest(file, step->Line, nullptr);
         }
 
-        // Reads a test file and adds its tests.
         bool LoadTests(const SChar* file, TestCase** tests, u32* count, u32* capacity)
         {
             ScriptLines lines;
@@ -149,7 +137,6 @@ namespace Harness::Cli
             }
             if (*count == first)
             {
-                // Named after the file, without its extension.
                 const SChar* base = LastComponent(file);
                 u32 length = SStr_Length(base), dot = length;
                 while (dot && base[dot - 1] != u'.') --dot;
@@ -176,8 +163,6 @@ namespace Harness::Cli
             return true;
         }
 
-        // The test files to run: those given, and the .test files in the directories given or, when
-        // none are, in the app's tests directory.
         bool FindTestFiles(const SChar* const* paths, u32 pathCount, const SChar* appDirectory, const SChar*** files, u32* count)
         {
             u32 capacity = 0;
@@ -204,7 +189,6 @@ namespace Harness::Cli
                 u32 listedCount = 0;
                 if (!Platform::ListFiles(full, S(".test"), false, &g_scriptArena, &listed, &listedCount))
                 {
-                    // Not a directory, so a file, which may have any name.
                     if (given) *Append(files, count, &capacity) = Keep(full);
                     continue;
                 }
@@ -223,7 +207,6 @@ namespace Harness::Cli
             return FailTransport(S("no_tests"));
         }
 
-        // Runs a test in a fresh app with fresh data and prints how it went. Returns its exit code.
         int RunTest(const TestCase& test, const SChar* app, const SChar* executable)
         {
             const u64 started = Time::GetTickCountUs();
@@ -231,7 +214,6 @@ namespace Harness::Cli
             int code = 0;
             const Step* failedStep = nullptr;
             Json::Value error = Json::MakeNull();
-            // Kept, since the next command clears the error.
             auto fail = [&](const Step* step)
             {
                 ok = false;
@@ -251,7 +233,6 @@ namespace Harness::Cli
                 Perform(step.Arguments, true);
                 if (g_error) fail(&step);
             }
-            // What the app showed when the test failed, unless it is gone.
             const SChar* screenshot = nullptr;
             if (!ok && g_connected)
             {
@@ -296,8 +277,6 @@ namespace Harness::Cli
         }
     }
 
-    // Builds an app and runs its tests, each in a fresh app with fresh data, in the session test
-    // unless told otherwise. Prints a line for each test and a summary, and returns the worst exit code.
     int Test(const Platform::Arguments& arguments)
     {
         Reset();
@@ -333,7 +312,6 @@ namespace Harness::Cli
                 ok = FailTransport(S("no_tests"));
             }
         }
-        // An app left running in the session keeps the build from replacing its executable.
         if (ok && LoadSession()) StopApp();
         if (ok) ok = build ? Build(manifest, name, executable, &buildMs) : CheckBuilt(executable);
         if (!ok)
@@ -341,7 +319,6 @@ namespace Harness::Cli
             Record(arguments, g_session.Name);
             return Emit(0);
         }
-        // What the commands the tests run would reset.
         const SChar* app = Keep(name);
         u32 passed = 0, failed = 0;
         int worst = 0;

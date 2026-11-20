@@ -3,11 +3,11 @@
 #include "loopui/core/compiler.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/schar.h"
-#include <charconv> // std::to_chars
+#include <charconv>
 #include <cmath>
 #include <locale.h>
 #include <stdlib.h>
-#include <string.h> // memcpy
+#include <string.h>
 #if S_PLATFORM_MACOS
 #include <xlocale.h>
 #endif
@@ -62,19 +62,14 @@ namespace Json
         Json::Value Value;
     };
 
-    // Whether the double stored at `value` is neither NaN nor infinite, read from its bits in
-    // memory. This header is compiled into apps, and an app built with finite-math-only (as
-    // -ffast-math alone gives) may assume no double is NaN or infinite: that folds std::isfinite
-    // to true, and even a test of the bits of an f64 passed by value. LoopUI's own builds keep NaN
-    // and infinity, but a pointer to stored bits holds up either way.
+    // Reads the bits from memory: under finite-math-only, isfinite and a test of an f64 passed by
+    // value can fold to true.
     inline bool IsFinite(const f64* value)
     {
         u64 bits;
         memcpy(&bits, value, sizeof(bits));
         return (bits & 0x7FF0000000000000ull) != 0x7FF0000000000000ull;
     }
-
-    // ── Type queries ──────────────────────────────────────────────────────
 
     inline bool IsNull(const Value* v) { return v->Type == Type::Null; }
     inline bool IsObject(const Value* v) { return v->Type == Type::Object; }
@@ -83,16 +78,12 @@ namespace Json
     inline bool IsNumber(const Value* v) { return v->Type == Type::Number; }
     inline bool IsBool(const Value* v) { return v->Type == Type::Bool; }
 
-    // ── Typed accessors ───────────────────────────────────────────────────
-
     inline bool AsBool(const Value* v, bool fallback = false)
     {
         if (v->Type == Type::Bool) return v->BoolValue;
         return fallback;
     }
 
-    // A number that fits in a u32, with any fraction dropped. A negative, too large or NaN
-    // number gives the fallback, as a value of another type does.
     inline u32 AsUInt(const Value* v, u32 fallback = 0)
     {
         if (v->Type == Type::Number && IsFinite(&v->NumberValue) && v->NumberValue >= 0.0 && v->NumberValue < 4294967296.0)
@@ -105,8 +96,6 @@ namespace Json
         if (v->Type == Type::String) return v->StringValue.Chars;
         return fallback;
     }
-
-    // ── Object member lookup ──────────────────────────────────────────────
 
     inline const Value* Get(const Value* v, const SChar* key)
     {
@@ -121,7 +110,6 @@ namespace Json
         return nullptr;
     }
 
-    // Deep equality. Objects are equal when they have the same keys with equal values, in any order.
     inline bool Equal(const Value* a, const Value* b)
     {
         if (!a || !b || a->Type != b->Type) return false;
@@ -150,8 +138,6 @@ namespace Json
         }
         return false;
     }
-
-    // ── Builder helpers ───────────────────────────────────────────────────
 
     inline Value MakeNull()
     {
@@ -209,8 +195,6 @@ namespace Json
         return v;
     }
 
-    // Grows the array's backing storage (arena bump allocation, so the old
-    // buffer is simply abandoned) whenever Count would exceed Capacity.
     inline void ArrayPush(SArena* arena, Value* array, const Value& item)
     {
         if (!array || array->Type != Type::Array) return;
@@ -231,8 +215,6 @@ namespace Json
         array->ArrayValue.Count++;
     }
 
-    // Grows the object's backing storage (arena bump allocation, so the old
-    // buffer is simply abandoned) whenever Count would exceed Capacity.
     inline void ObjectSet(SArena* arena, Value* object, const SChar* key, const Value& value)
     {
         if (!object || object->Type != Type::Object) return;
@@ -269,8 +251,6 @@ namespace Json
         object->ObjectValue.Count++;
     }
 
-    // ── Internal parser / serializer ──────────────────────────────────────
-
     namespace Internal
     {
         struct Parser
@@ -288,9 +268,6 @@ namespace Json
         // would overflow the stack.
         inline constexpr u32 c_maxDepth = 256;
 
-        // The C library's strtod, in the "C" locale whatever the process's locale is, so a
-        // decimal point is always '.'. It rounds correctly, which adding up digits does not:
-        // 0.3 must read as the double nearest 0.3, the one a C++ literal 0.3 is.
         inline f64 ParseDouble(const char* text)
         {
 #if S_PLATFORM_WINDOWS
@@ -518,7 +495,6 @@ namespace Json
                 while (p.Pos < p.Len && p.Src[p.Pos] >= u'0' && p.Src[p.Pos] <= u'9') p.Pos++;
             }
 
-            // The text is checked to be a JSON number, all ASCII, so strtod reads exactly it.
             const u32 length = p.Pos - start;
             char small[64];
             char* text = length < sizeof(small) ? small : (char*)SArena_Alloc(p.Alloc, length + 1, 1);
@@ -693,8 +669,6 @@ namespace Json
             return MakeNull();
         }
 
-        // ── Serializer ────────────────────────────────────────────────────
-
         struct Writer
         {
             SArena* Alloc;
@@ -798,21 +772,16 @@ namespace Json
 
             case Type::Number:
             {
-                // JSON has no NaN or infinity, and writing `nan` would make the file unreadable.
                 if (!IsFinite(&v.NumberValue))
                 {
                     WriteStr(w, S("null"));
                     break;
                 }
-                // A whole number that a double holds exactly is written with all its digits, so
-                // 1731860000000 stays as it is rather than becoming 1.73186e+12.
                 const f64 val = v.NumberValue;
                 char text[32];
                 char* end;
                 if (std::fabs(val) < 9007199254740992.0 && val == std::trunc(val))
                     end = std::to_chars(text, text + sizeof(text), (long long)val).ptr;
-                // Otherwise the fewest digits that read back as the same double: 0.57, not
-                // 0.56999999999999995, and never fewer than that, which %.6g gave.
                 else
                     end = std::to_chars(text, text + sizeof(text), val).ptr;
                 SChar numBuf[32];
@@ -876,9 +845,7 @@ namespace Json
             }
         }
 
-    } // namespace Internal
-
-    // ── Public Parse / Serialize ──────────────────────────────────────────
+    }
 
     inline Value Parse(SArena* arena, const SChar* json, u32 length, bool* outSuccess = nullptr)
     {
@@ -915,4 +882,4 @@ namespace Json
         return w.Buf;
     }
 
-} // namespace Json
+}

@@ -4,46 +4,23 @@
 #include "loopui/core/utils.h"
 #include "loopui/core/compiler.h"
 
-#include <string.h> // memcpy / memmove
+#include <string.h>
 
-// SString — an arena-allocated, mutable string, editable in place (text inputs, per-frame
-// labels). It is a handle: copying an SString copies the pointer, not the characters.
-//
-// A string is either fixed or growable, decided at construction:
-//
-//   SString_MakeEmpty / SString_Make  — fixed capacity in a caller-supplied arena. Overflowing
-//                                       one is a programming error and fails fast, unchanged.
-//   SString_MakeGrowable              — grows on demand, bounded only by its reservation.
-//
-// A growable string owns a private arena and is the sole allocation in it, so growth only
-// commits more pages: Data never moves and a growable string is never reallocated. That is
-// load-bearing rather than an optimization — SString is handed out by value all over the UI and
-// cached across a frame, so a reallocating growth would dangle every one of those copies.
-//
-// Distinct from the SStr_* helpers in schar.h, which act on borrowed const SChar*
-// buffers. SString means the framework owns the storage; SStr_* means somebody else does.
+// A handle: copying an SString copies the pointer, not the characters. A growable string never
+// moves its data, since copies are kept across a frame.
 
-// Copies a string literal, S("..."), taking its length from the literal's type. It takes only an
-// array: a const SChar* does not compile, since its size would be the pointer's. Copy a string
-// held through a pointer with SString_FromCStr.
 #define SString_Literal(arena, str) SStringInternal::FromLiteral(arena, str)
 
-// Reservations cost address space, not memory — pages are committed only as the text grows.
 inline constexpr size_t SString_DefaultGrowableReserve = 64ULL * 1024 * 1024;
 
-// Internal.
 struct SStringData
 {
-    SArena* OwnedArena; // non-null only for a growable string, which owns it exclusively
+    SArena* OwnedArena;
     u32 Length;
     u32 Capacity;
 
-    // Bumped by every mutation, so a consumer can detect "did this text change?" in O(1) rather
-    // than hashing the buffer. TextCore's layout relies on it.
     u32 Revision;
 
-    // The flexible array member means the implicit copy constructor silently ignores the
-    // character data — never copy an SStringData by value.
     S_FLEXIBLE_ARRAY_BEGIN
     SChar Base[];
     S_FLEXIBLE_ARRAY_END
@@ -54,8 +31,6 @@ struct SString
     SStringData* Data;
 };
 
-// Returns false if the string is fixed, or if its reservation is exhausted. `minCapacity`
-// includes the terminator.
 inline bool SString_Reserve(SString str, u32 minCapacity)
 {
     S_FAIL_IF(str.Data == nullptr);
@@ -66,7 +41,6 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
 
     SArena* arena = data->OwnedArena;
 
-    // Geometric growth, so repeated appends do not commit a page at a time.
     u32 newCapacity = data->Capacity < 64 ? 64 : data->Capacity;
     while (newCapacity < minCapacity)
     {
@@ -81,8 +55,6 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
     size_t needed = sizeof(SStringData) + (size_t)newCapacity * sizeof(SChar);
     if (needed > arena->Reserved)
     {
-        // Fall back to exactly what was asked for before giving up: a geometric step may
-        // overshoot a reservation that could still satisfy the request.
         needed = sizeof(SStringData) + (size_t)minCapacity * sizeof(SChar);
         if (needed > arena->Reserved) return false;
         newCapacity = minCapacity;
@@ -90,8 +62,6 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
 
     SArena_CommitWithoutUsing(arena, needed, alignof(SStringData));
 
-    // Commit granularity rounds up, so claim the whole committed region rather than leaving a
-    // sliver unused and re-committing on the next insert.
     size_t usable = (arena->Committed - sizeof(SStringData)) / sizeof(SChar);
     if (usable > 0xFFFFFFFFu) usable = 0xFFFFFFFFu;
     if ((u32)usable > newCapacity) newCapacity = (u32)usable;
@@ -101,7 +71,6 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
     return true;
 }
 
-// Fails fast when a fixed string would overflow.
 inline void SString_EnsureRoom(SString str, u32 additional)
 {
     S_FAIL_IF(str.Data == nullptr);
@@ -158,9 +127,6 @@ inline SString SString_MakeEmpty(SArena* arena, u32 capacity)
     return result;
 }
 
-// `initialCapacity` is only a starting point; `reserveBytes` is the real ceiling. The arena
-// struct lives in the parent arena and the reservation is private to this string, exactly as
-// SArray_MakeOwned does for arrays.
 inline SString SString_MakeGrowable(SArena* parentArena, u32 initialCapacity, size_t reserveBytes = SString_DefaultGrowableReserve)
 {
     S_FAIL_IF(parentArena == nullptr);
@@ -168,7 +134,6 @@ inline SString SString_MakeGrowable(SArena* parentArena, u32 initialCapacity, si
     return SStringInternal::MakeGrowableInOwnedArena(owned, initialCapacity, reserveBytes);
 }
 
-// No-op for a fixed string, whose storage belongs to the arena it was allocated from.
 inline void SString_Release(SString str)
 {
     if (!str.Data || !str.Data->OwnedArena) return;
@@ -267,8 +232,6 @@ inline void SString_RemoveRange(SString str, u32 startOffset, u32 endOffset)
     u32 removeCount = endOffset - startOffset;
     if (removeCount == 0) return;
 
-    // memmove rather than a per-character loop: this runs on every deletion, and the tail of a
-    // large document is far too much to copy one unit at a time.
     u32 tailCount = data->Length - endOffset;
     if (tailCount > 0)
     {

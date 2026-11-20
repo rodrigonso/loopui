@@ -1,8 +1,5 @@
 #pragma once
 
-// Shared macOS backend helpers. Portable code must not include this header: CoreFoundation
-// types are intentionally confined to native backend translation units.
-
 #if !defined(__APPLE__)
 #error "loopui/macos.h is for macOS backends only"
 #endif

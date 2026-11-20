@@ -10,7 +10,6 @@ namespace UI
 {
     namespace
     {
-        // Every crumb but the current one leads somewhere, so only those take the pointer and focus.
         ElementOptions CrumbOptions(ComponentSize size, bool current)
         {
             ElementOptions crumb = ElementOptions{}
@@ -55,12 +54,10 @@ namespace UI
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
-        // The inset leaves room for an item's focus ring, which the clip would otherwise cut.
         ElementOptions defaults = ElementOptions{}.Width(SizeFit()).Height(SizeFit()).Padding(Padding(Sp(Theme::Spacing::XXS))).Gap(Sp(Theme::Spacing::XXS));
         ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
-        // Hidden lets the row shrink in a narrow parent, and the labels ellipsize instead.
         root.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);
         root.Behavior.KeyboardNavRootX = true;
         root.Behavior.KeyboardNavRootTransparent = true;
@@ -90,8 +87,6 @@ namespace UI
             data.Index = i;
             data.Current = current;
 
-            // The current place reads as primary text; the way back reads secondary and brightens
-            // as the pointer reaches or presses it. The blend is last frame's; a caller's colour wins.
             const f32 lit = current ? 1.0f : crumbElement.State.EngagedT();
             const Color color = options.Text.FontColor.Or(
                 Color::Lerp(Theme::GetColor(Theme::ColorToken::TextSecondary), Theme::GetColor(Theme::ColorToken::Text), lit));
@@ -104,7 +99,6 @@ namespace UI
 
             const ElementResult crumbResult = EndContainer();
             if (!current && crumbResult.Activated()) clicked = (i32)i;
-            // The blend settles at the end of the build, so its last step shows on the next frame.
             if (!current && crumbElement.State.EngagedT() != lit) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         }
 

@@ -8,7 +8,7 @@ namespace UI
     struct BreadcrumbItem
     {
         SString Label = {};
-        Icons::Icon Icon = {}; // shown before the label, or alone when there is no label
+        Icons::Icon Icon = {};
     };
 
     struct BreadcrumbOptions : ElementOptions
@@ -32,7 +32,7 @@ namespace UI
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
-        i32 Clicked = -1; // index of the item activated this frame, or -1
+        i32 Clicked = -1;
     };
 
     struct BreadcrumbItemResult : ElementResult
@@ -48,8 +48,5 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    // A path of places separated by chevrons. Every item but the last is a link back to that
-    // place; the last is the current one and is not interactive. Labels truncate with an ellipsis
-    // when the row runs out of width.
     BreadcrumbResult Breadcrumb(const SChar* id, const BreadcrumbItem* items, u32 count, const BreadcrumbOptions& options = {});
 }

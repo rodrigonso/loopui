@@ -9,12 +9,12 @@ namespace UI
 {
     enum class ButtonVariant : u8
     {
-        None = 0,  // the caller owns the fill
-        Secondary, // Chrome::Emphasis::Neutral: muted fill, quiet edge
-        Primary,   // Chrome::Emphasis::Accent: the view's one primary action
-        Ghost,     // Chrome::Emphasis::Quiet: no fill or edge until hovered
-        Danger,    // Chrome::Emphasis::Danger: an action that destroys
-        Outline,   // Chrome::Emphasis::Outline: a quiet edge, no fill
+        None = 0,
+        Secondary,
+        Primary,
+        Ghost,
+        Danger,
+        Outline,
     };
 
     struct ButtonAffix : ElementOptions
@@ -54,9 +54,6 @@ namespace UI
         TextOptions _Label;
         Input::ActionHandle _Action = {};
 
-        // Set by IconButton. A square button's height is its width, so the control height floor
-        // would stretch it into a rectangle; its padding already sizes a default one to the
-        // control height, and one built smaller on purpose is an affix inside another control.
         bool _Square = false;
 
         ButtonOptions& Variant(ButtonVariant v)
@@ -105,10 +102,6 @@ namespace UI
             return *this;
         }
 
-        // Displays the chord currently bound to the action, the way a menu row does. Display
-        // only: the button neither consumes the action nor reports it through Clicked(), so the
-        // caller still declares where it fires with UI::Input::Use. IconButton ignores this — a
-        // badge would cost it the squareness its padding exists to guarantee.
         ButtonOptions& Action(Input::ActionHandle handle)
         {
             _Action = handle;
@@ -117,20 +110,12 @@ namespace UI
     };
 
     u16 SquareIconInset(u16 side, u16 iconWidth);
-    // Split out of the measurement so the squareness invariant is testable with no
-    // renderer: iconWidth + Left + Right always equals the square side.
     Padding SquareIconPadding(u16 iconWidth, u16 iconHeight, u16 padV);
 
-    // The padding a square icon button takes when it is an affix inside another control rather
-    // than a control in its own right — a tab's close button, a field's clear button. Capped to
-    // whatever contentBox leaves over so the affix can never drive the height of the box around
-    // it; preferredPadV is what the same button would take standing alone.
     Padding FitAffixPadding(u16 iconWidth, u16 iconHeight, u16 preferredPadV, u16 contentBox);
 
     Padding ResolveIconButtonPadding(Icons::Icon icon, const ButtonOptions& options = {});
 
-    // The square footprint an IconButton occupies, for callers that must reserve a row's
-    // leading slot before the button that may later fill it is built.
     u16 IconButtonExtent(Icons::Icon icon, const ButtonOptions& options = {});
 
     struct ButtonResult : ElementResult
@@ -141,7 +126,6 @@ namespace UI
             SString Label = {};
             ButtonVariant Variant = ButtonVariant::Secondary;
             Icons::Icon Icon = {};
-            // Set when the button draws its label itself rather than through a Text child.
             TextResult::Data LabelText = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

@@ -29,15 +29,13 @@ namespace UI::CommandPalette
         ListView::State* List = nullptr;
 
         u32 PageStack[c_maxPageDepth] = {};
-        u32 PageDepth = 1; // PageStack[0] is always the root
+        u32 PageDepth = 1;
 
         u8 AppearanceApplied : 1 = false;
         u8 FocusRequested : 1 = false;
 
-        // Resolved when the filter builds, so a Peek can name it a frame later.
         ElementID FilterElementId = 0;
 
-        // Frame-scoped, all set in BeginBuild and consumed by EndBuild.
         u8 _FrameBackRequested : 1 = false;
         u8 _FrameBackspaceOnEmpty : 1 = false;
         u8 _FrameCompletionRequested : 1 = false;
@@ -99,9 +97,6 @@ namespace UI::CommandPalette
 
     i64 LastVisibleRow(const State* state) { return state ? ListView::LastVisibleRow(state->List) : 0; }
 
-    // Reset the filter/cursor/focus so a freshly-shown page starts clean. The cursor cannot be
-    // set here -- the row model for the new page does not exist yet -- so it is reseeded from
-    // the model on the next build instead.
     static void ResetInput(State* state)
     {
         TextInput::Clear(state->Filter);
@@ -171,10 +166,6 @@ namespace UI::CommandPalette
         Modal::Close(state->Modal);
     }
 
-    // Tab reaches an application only as the locked nav.focusNext action. The filter claims it by
-    // declaring KeyboardCapture::FocusNav, which stops navigation consuming it and makes it visible
-    // here. Scoped narrowly rather than around the whole peek: an Activate-reserved action like
-    // Accept would be hidden by this mask, and the loop below still needs to see it.
     static bool TakeCompletionGesture(State* state)
     {
         if (!state->FilterElementId.IsValid()) return false;
@@ -193,10 +184,6 @@ namespace UI::CommandPalette
         return taken;
     }
 
-    // Three gestures the filter field would otherwise swallow without reporting. Reading them off
-    // the queue before the field builds is the only place they are still visible; Accept is left
-    // unconsumed so the field still reports Submitted, while Backspace-on-empty and Tab are consumed
-    // because the palette is handling them instead of the field.
     static void PeekFrameEvents(State* state, const Options& options)
     {
         bool filterFocused = TextInput::IsFocused(state->Filter);
@@ -217,7 +204,6 @@ namespace UI::CommandPalette
                 continue;
             }
 
-            // A backwards character delete on an already-empty filter is the drill-out gesture.
             if (filterFocused && filterEmpty && evt->Semantics.Kind == Input::Semantic::Edit && evt->Semantics.Op == Input::EditOp::Delete
                 && evt->Semantics.DeltaX < 0)
             {
@@ -238,7 +224,6 @@ namespace UI::CommandPalette
         state->_FrameSubmitModifiers = 0;
         state->_FrameResult = {};
 
-        // A palette that was closed and reopened must autofocus and reseed again.
         u32 currentFrame = GetCurrentFrame();
         if (state->LastFrameBuilt + 1 < currentFrame) state->AppearanceApplied = false;
         state->LastFrameBuilt = currentFrame;
@@ -271,7 +256,6 @@ namespace UI::CommandPalette
 
         ComponentSize size = EffectiveComponentSize(options._Size);
 
-        // The modal around the content casts the shadow; the content is the floating surface.
         ElementOptions contentDefaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
                                              .Column()
                                              .Gap(0)
@@ -324,8 +308,6 @@ namespace UI::CommandPalette
         state->_FrameEscaped = inputResult.Cancelled;
         state->_FrameResult.SubmitModifiers = inputResult.Submitted ? state->_FrameSubmitModifiers : (u16)0;
 
-        // The field owns keyboard focus for the whole palette, so arrow keys reach it rather
-        // than the list. Forwarding its vertical navigation is what drives the list cursor.
         state->_FrameNavigate = inputResult.Navigate.DeltaY != 0 ? inputResult.Navigate : Input::NavigateInfo{};
 
         if (state->_FrameReseedCursor) ListView::SelectFirstRow(state->List, params.Rows);
@@ -358,7 +340,7 @@ namespace UI::CommandPalette
     Result EndBuild(State* state)
     {
         ListView::Result listResult = ListView::EndBuild(state->List);
-        ElementResult content = EndContainer(); // __cp_content
+        ElementResult content = EndContainer();
         auto& data = content.Box->DataAs<Result>();
         data.Filter = CopyFrameString(GetFilterText(state));
         data.CursorIndex = Cursor(state);
@@ -369,19 +351,14 @@ namespace UI::CommandPalette
         result.ActivatedIndex = listResult.ActivatedIndex;
         result.CompletionRequested = state->_FrameCompletionRequested;
 
-        // The backdrop already dismissed the palette; nothing left to navigate.
         if (modalResult.Closed)
         {
             result.Cancelled = true;
             return result;
         }
 
-        // Uniform dismissal navigation. These gestures are mutually exclusive with a positive
-        // commit (click/Enter) in the same frame, so the caller's commit dispatch never collides
-        // with the drill-out/close handled here.
         if (state->_FrameCloseClicked)
         {
-            // The explicit close button always dismisses the whole palette.
             Close(state);
             result.Cancelled = true;
         }
@@ -391,7 +368,6 @@ namespace UI::CommandPalette
         }
         else if (state->_FrameEscaped)
         {
-            // Escape drills out one level; at the root it closes.
             if (!DrillOut(state))
             {
                 Close(state);
@@ -400,7 +376,6 @@ namespace UI::CommandPalette
         }
         else if (state->_FrameBackspaceOnEmpty)
         {
-            // Backspace on an empty filter drills out (no-op at the root).
             DrillOut(state);
         }
 

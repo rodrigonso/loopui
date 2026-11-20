@@ -30,7 +30,6 @@ namespace UI
         root.Layout.AlignItems = AlignItems::Center;
         root.Behavior.MouseClickable = root.Behavior.MouseClickable.Or(true);
         root.Behavior.Hoverable = root.Behavior.Hoverable.Or(true);
-        // A link marks itself with its underline, not with a filled box under the pointer.
         root.Behavior.SuppressHoverOverlay = true;
         root.Behavior.SuppressPressedOverlay = true;
         root.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
@@ -39,7 +38,6 @@ namespace UI
 
         Element& element = BeginContainer<LinkResult>(id, root);
 
-        // Hot is last frame's, which is the frame the pointer was seen over the link.
         const bool underlined = alwaysUnderlined || (!disabled && element.State.IsHot);
         auto& data = element.DataAs<LinkResult>();
         data.Label = CopyFrameString(label);
@@ -52,7 +50,6 @@ namespace UI
         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
         LinkResult result = MakeResult<LinkResult>(EndContainer());
-        // Hover only becomes known at the end of the build, so a change shows on the next frame.
         if (!alwaysUnderlined && !disabled && (bool)element.State.IsHot != underlined) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         return result;
     }

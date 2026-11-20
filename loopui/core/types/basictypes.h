@@ -17,8 +17,6 @@ constexpr f32 PI = 3.14159265f;
 constexpr f32 TWO_PI = 6.28318530f;
 constexpr f32 HALF_PI = 1.57079632f;
 
-// Maximum font family name length, including the null terminator: GDI's LF_FULLFACESIZE, without
-// the windows.h dependency. Lives here so the theme and the renderer cannot drift apart.
 inline constexpr u32 MAX_FONT_FAMILY_NAME = 32;
 
 struct Rect32
@@ -55,8 +53,6 @@ struct Point32
     i32 Y;
 };
 
-// A value for each side of a box, taken in CSS's order: Edges(all), Edges(vertical, horizontal),
-// Edges(top, horizontal, bottom) and Edges(top, right, bottom, left), as `padding: 8px 4px` is.
 struct Edges
 {
     u16 Left = 0, Top = 0, Right = 0, Bottom = 0;
@@ -86,8 +82,6 @@ struct Color
 
     constexpr Color() = default;
     constexpr Color(u8 r, u8 g, u8 b, u8 a = 255) : R(r), G(g), B(b), A(a) {}
-    // A colour as CSS writes it in hex: Color::Rgb(0xRRGGBB), opaque, and Color::Rgba(0xRRGGBBAA),
-    // with alpha last, as #RRGGBBAA has it and as the harness prints colours.
     static constexpr Color Rgb(u32 rrggbb) { return Color((u8)(rrggbb >> 16), (u8)(rrggbb >> 8), (u8)rrggbb, 255); }
     static constexpr Color Rgba(u32 rrggbbaa) { return Color((u8)(rrggbbaa >> 24), (u8)(rrggbbaa >> 16), (u8)(rrggbbaa >> 8), (u8)rrggbbaa); }
     // Color(0xRRGGBB): six hex digits, opaque. More than six don't compile, since an integer can't
@@ -98,7 +92,6 @@ struct Color
     }
 
 private:
-    // Not constexpr, so reaching it fails the consteval constructor at compile time.
     static void Color_HexTakesSixDigits_UseColorRgbaForAlpha() {}
 
 public:

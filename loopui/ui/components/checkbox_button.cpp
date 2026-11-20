@@ -31,7 +31,7 @@ namespace UI
             }
         }
 
-    } // namespace
+    }
 
     Json::Value CheckboxButtonResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -64,13 +64,6 @@ namespace UI
 
         u16 boxCR = SquareCornerRadius((f32)boxSize);
 
-        // A button's horizontal inset is measured for text, which has no edge of its own to
-        // relate to the frame. The box does: it is a square nested inside a rounded rectangle,
-        // and a gap beside it that differs from the gaps above and below reads as the box being
-        // pushed off the edge it is nearest. Give the leading edge the vertical inset instead,
-        // plus the share of the line box left open above and below the box, so all three gaps
-        // around it come out equal. The trailing inset is unchanged — that one sits beside the
-        // label, which wants the text measure.
         CheckboxButtonOptions boxed = options;
         if (!boxed.Layout.Padding)
         {

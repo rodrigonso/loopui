@@ -236,7 +236,6 @@ namespace UI::TextCore
             return true;
         }
 
-        // An editor breaks a word too long for its line, as a textarea does; display text never does.
         bool BreaksWords(const State* cache) { return cache && cache->Configuration.Interaction == Mode::Editable; }
 
         void PushLine(SArray<Line>* lines, u32 start, u32 visibleEnd, f32 startX, f32 visibleEndX, bool hardBreak)
@@ -250,8 +249,6 @@ namespace UI::TextCore
             SArray_Push(lines, line);
         }
 
-        // breakWords is overflow-wrap: break-word, which an editor takes as a textarea does: a word longer
-        // than the line is cut where it reaches the edge. Otherwise it overflows the line whole.
         void LayoutParagraph(SArray<Line>* lines, u32 length, f32 wrapWidth, f32 initialCaret, const WrapUnit* units, const u8* packedFlags,
             u32 unitCount, bool breakWords)
         {
@@ -346,10 +343,6 @@ namespace UI::TextCore
                         }
                     }
 
-                    // As CSS's overflow-wrap: normal, a line breaks only where a break is allowed: a
-                    // word longer than the line takes a line of its own and overflows it, rather than
-                    // being cut. So the narrowest a text can be laid out is its longest word, which
-                    // is the min-content size a flex item shrinks to.
                     if (reachedWidth > wrapWidth && (hasFitting || hasCandidate))
                     {
                         const Candidate& end = hasFitting ? fitting : candidate;

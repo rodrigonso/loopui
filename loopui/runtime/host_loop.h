@@ -5,14 +5,10 @@
 #include "loopui/core/types/synchronization.h"
 #include "loopui/runtime/context.h"
 
-// The wait shared by hosts that run on the system clock.
 namespace Runtime::HostLoop
 {
     inline u64 Now() { return Time::GetTickCountUs(); }
 
-    // Sleeps until the next frame is due: at once when the last frame asked for another,
-    // otherwise until something is posted to the context's queue or its scheduled time
-    // arrives. Returns whether it slept; a frame after an idle wait advances no animation.
     inline bool WaitForFrame(SEvent* wake, const FrameOutput& last)
     {
         if (last.Reasons) return false;

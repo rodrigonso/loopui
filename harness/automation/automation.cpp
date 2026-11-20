@@ -34,13 +34,9 @@ namespace Harness::Automation
         SChar ImageDirectory[c_maxPath] = {};
         bool HasImageDirectory = false;
 
-        // Reset before each command; the reply lives in it.
         SArena Arena = {};
-        // Reset before each script line Run splits.
         SArena LineArena = {};
-        // Reset before each snapshot; snapshot values die at the next one.
         SArena SnapshotArena = {};
-        // Reset before each read of the frame's pixels.
         SArena PixelArena = {};
 
         const SChar* Error = nullptr;
@@ -61,7 +57,6 @@ namespace Harness::Automation
         using Runtime::EventQueue::EventKind;
         namespace FrameReason = Runtime::FrameReason;
 
-        // The engine running a command.
         Engine* g = nullptr;
 
         bool Fail(const SChar* code)
@@ -103,9 +98,6 @@ namespace Harness::Automation
         using Json::Equal;
         bool Named(const Json::Value* value, const SChar* name) { return String(value) && Is(Json::AsString(value), name); }
 
-        // ── Frames ───────────────────────────────────────────────────────
-
-        // What keeps the app from being idle after the last completed frame.
         struct Report
         {
             u32 Reasons = 0;
@@ -136,7 +128,6 @@ namespace Harness::Automation
             return true;
         }
 
-        // The snapshot of the last completed frame, captured once per frame.
         const Json::Value* Root()
         {
             if (g->HasRoot) return &g->Snapshot.Root;
@@ -147,7 +138,6 @@ namespace Harness::Automation
             }
             Runtime::MakeCurrent(Runtime::Offscreen::GetContext(g->Host));
             SArena_Reset(&g->SnapshotArena);
-            // The capture is the engine's work, not the app's, so the perf counters leave it out.
             const bool counting = Perf::IsEnabled();
             Perf::Enable(false);
             g->Snapshot = UI::CaptureFrame(&g->SnapshotArena);
@@ -161,8 +151,6 @@ namespace Harness::Automation
             if (Closed()) return FailFatal(S("app_closed"));
             return Runtime::EventQueue::Post(Runtime::Offscreen::GetEvents(g->Host), event) || Fail(S("queue_full"));
         }
-
-        // ── Elements ─────────────────────────────────────────────────────
 
         const Json::Value* Elements()
         {
@@ -184,8 +172,6 @@ namespace Harness::Automation
             }
             return nullptr;
         }
-        // The number of logical parents between element and its ancestor with identity, or the top of its
-        // tree when identity is null; -1 when it is not within that ancestor or is deeper than maxDepth.
         i32 Depth(const Json::Value* element, const Json::Value* identity, u32 maxDepth)
         {
             for (u32 depth = 0; element && depth <= maxDepth; ++depth)
@@ -228,7 +214,6 @@ namespace Harness::Automation
                 && (!identity || Equal(Field(element, S("elementId")), identity))
                 && (!name || Equal(Field(element, S("name")), name));
         }
-        // A copy of a snapshot value that outlives the snapshot.
         Json::Value Copy(const Json::Value* value)
         {
             if (!value) return Json::MakeNull();
@@ -249,7 +234,6 @@ namespace Harness::Automation
             return *value;
         }
 
-        // Text joined from parts, with a separator between each two.
         Json::Value Join(const SChar* const* parts, u32 count, SChar separator)
         {
             u32 length = 0;
@@ -267,8 +251,6 @@ namespace Harness::Automation
             return Text(text);
         }
 
-        // An element named enough to pick it out: its id, type, name and identity, and its path, the
-        // ids from below the root down to it joined with "/" as --path takes them.
         Json::Value Describe(const Json::Value* element)
         {
             constexpr const SChar* c_keys[] = { S("id"), S("type"), S("name"), S("elementId") };
@@ -285,8 +267,6 @@ namespace Harness::Automation
             return result;
         }
 
-        // The case-insensitive edit distance between two strings, where swapping two neighbouring
-        // characters is one edit, or UINT32_MAX when either is too long to compare.
         u32 Distance(const SChar* a, const SChar* b)
         {
             constexpr u32 c_max = 128;
@@ -310,14 +290,12 @@ namespace Harness::Automation
             }
             return rows[(m + 1) % 3][n];
         }
-        // Whether a name was likely meant to be another: a few edits away, or one within the other.
         bool Near(const SChar* query, const SChar* actual, u32 distance)
         {
             const u32 length = SStr_Length(query);
             return distance <= max(1u, length / 3) || (length >= 3 && (Contains(actual, query) || (SStr_Length(actual) >= 3 && Contains(query, actual))));
         }
 
-        // The single element a selector matches; count is how many it matches, up to two.
         const Json::Value* Find(const Json::Value* selector, u32* count)
         {
             const Json::Value* result = nullptr;
@@ -333,8 +311,6 @@ namespace Harness::Automation
             return *count == 1 ? result : nullptr;
         }
 
-        // Elements close to a selector that matched none, closest first: those with each given field
-        // equal or near, or with at least one equal.
         void Suggest(const Json::Value* selector)
         {
             const SChar* wanted[3] = {};
@@ -395,8 +371,6 @@ namespace Harness::Automation
             Detail(S("suggestions"), suggestions);
         }
 
-        // The element a selector matches, failing when it matches none or several. The failure
-        // lists the elements it may have meant or every one it matched.
         const Json::Value* Resolve(const Json::Value* selector)
         {
             u32 count = 0;
@@ -423,14 +397,8 @@ namespace Harness::Automation
             return nullptr;
         }
 
-        // ── Input ────────────────────────────────────────────────────────
-
-        // Each US-layout key's character followed by the character it gives with Shift.
         constexpr char c_shiftPairs[] = "`~1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
 
-        // Translates a key the way a native backend does with a US layout, and returns the text the
-        // key types, or 0. A shifted character implies Shift; Shift on a symbol gives the shifted
-        // symbol with Shift consumed; letters stay lowercase with Shift left for shortcuts.
         u32 Translate(Event* event)
         {
             u32 text = 0;
@@ -509,7 +477,6 @@ namespace Harness::Automation
             return true;
         }
 
-        // A logical position as {x, y}.
         Json::Value Point(Point32 point)
         {
             Json::Value value = Object();
@@ -518,7 +485,6 @@ namespace Harness::Automation
             return value;
         }
 
-        // Snapshots omit default values: an absent opacity is fully opaque.
         bool Transparent(const Json::Value* element)
         {
             const auto* opacity = Field(Field(element, S("style")), S("opacity"));
@@ -529,7 +495,6 @@ namespace Harness::Automation
             const auto* visual = Field(element, S("visualParent"));
             return ByIdentity(visual ? visual : Field(element, S("parent")));
         }
-        // The centre of the element's hit area, or offset from its top-left when given.
         const SChar* AimPoint(const Json::Value* element, Point32* point, const Point32* offset = nullptr)
         {
             if (Flag(Field(element, S("behavior")), S("disabled"))) return S("disabled_target");
@@ -556,9 +521,6 @@ namespace Harness::Automation
         const SChar* Routed(const SChar* purpose, const Json::Value& identity)
         {
             const auto* hit = ByIdentity(Field(Pointer(), purpose));
-            // The pointer over an element is what a hover is, whether or not the element takes the
-            // hover itself: a tooltip's anchor or a cell reads it from geometry. So the hover may
-            // land on the target, inside it, on what holds it, or on nothing, but not elsewhere.
             if (Is(purpose, S("hover")))
             {
                 const auto* target = ByIdentity(&identity);
@@ -582,8 +544,6 @@ namespace Harness::Automation
                 if (const auto* error = AimPoint(target, &point, offset)) return Fail(error);
                 if (attempt && point.X == aimed.X && point.Y == aimed.Y)
                 {
-                    // The router reads the previous frame's layout, so the pointer rests for two frames
-                    // before its routed target reflects anything the hover itself changed.
                     if (++restingFrames == 2)
                     {
                         if (at) *at = aimed;
@@ -602,7 +562,6 @@ namespace Harness::Automation
             return Fail(S("moving_target"));
         }
 
-        // count presses a frame apart, well inside the double-click time, so 2 is a double-click.
         bool Press(const Json::Value& identity, Input::PointerButton button = Input::PointerButton::Left, u32 count = 1, u16 modifiers = 0,
             const Point32* offset = nullptr)
         {
@@ -624,13 +583,8 @@ namespace Harness::Automation
             return target && Aim(Keep(Field(target, S("elementId"))), S("hover"), nullptr, offset) && Follow();
         }
 
-        // Moves this many steps between press and release: enough to pass any drag threshold
-        // before the end, and to let what follows the pointer, a reordered row, see it on the way.
         constexpr i32 c_dragSteps = 8;
 
-        // Presses on the source, moves to the end in steps, rests there a frame, and releases.
-        // destination, when given, is an element whose hit area's centre is the end; otherwise the end
-        // is offset from where the source was pressed.
         bool Drag(const Json::Value* selector, const Json::Value* destination, Point32 offset, u16 modifiers, const Point32* grip)
         {
             if (!PointerReleased()) return false;
@@ -661,7 +615,6 @@ namespace Harness::Automation
             Set(&g->Result, S("to"), Point(to));
             return true;
         }
-        // Presses and releases a key, with the text a native backend posts for it.
         bool Key(Input::Key key, u16 modifiers)
         {
             Event press = {};
@@ -753,18 +706,11 @@ namespace Harness::Automation
             event.Scroll.Y = y;
             return Push(event) && Step() && Follow();
         }
-        // A raw pointer move, optionally with a button press or release, in logical pixels.
         bool PointerAt(i32 x, i32 y, const Input::PointerButton* button, bool down, u16 modifiers)
         {
             return Move({ x, y }) && (!button || Button(*button, down, modifiers)) && Step() && Follow();
         }
 
-        // ── Conditions ───────────────────────────────────────────────────
-
-        // An element's property at a path of names, its default when the snapshot leaves it out. A
-        // first name that isn't one of the element's own fields is read from its data, so value is
-        // data.value. A path that no element of its type has fails with what the level it broke at
-        // does have.
         const Json::Value* Property(const Json::Value* element, const Json::Value* given)
         {
             Root();
@@ -782,8 +728,6 @@ namespace Harness::Automation
             Detail(S("type"), Copy(Field(element, S("type"))));
             if (lookup.Known && Json::IsObject(lookup.Known))
             {
-                // Where data was implied, the name given first could also have been one of the
-                // element's own fields; a type without data has only those.
                 const bool first = implied && lookup.Depth <= 1;
                 const Json::Value* levels[] = { first && lookup.Depth == 0 ? nullptr : lookup.Known, first ? own : nullptr };
                 const SChar* name = names[first ? 1 : lookup.Depth];
@@ -812,7 +756,6 @@ namespace Harness::Automation
             return nullptr;
         }
 
-        // A number, or a string that holds one.
         bool Numeric(const Json::Value* value, f64* number)
         {
             Json::Value parsed = *value;
@@ -828,9 +771,6 @@ namespace Harness::Automation
             return true;
         }
 
-        // Whether a property's value satisfies a condition's operator and value. A string also
-        // compares with the value's text as given, so == 9 matches "9" as well as 9, and the ordering
-        // operators read the number a string holds.
         bool Holds(const Json::Value* actual, const Json::Value* condition)
         {
             const SChar* op = Json::AsString(Field(condition, S("operator")));
@@ -855,7 +795,6 @@ namespace Harness::Automation
             return number >= bound;
         }
 
-        // A condition is {exists}, or {property, operator, value, text}, on the element a target resolves to.
         bool Condition(const Json::Value* condition, bool* matches)
         {
             *matches = false;
@@ -891,7 +830,6 @@ namespace Harness::Automation
             Failed,
         };
 
-        // What kept the app busy, by name.
         Json::Value Busy(const Report& report)
         {
             auto reasons = Json::MakeArray(&g->Arena, 7);
@@ -909,8 +847,6 @@ namespace Harness::Automation
             return reasons;
         }
 
-        // Steps until the condition holds, or with no condition until the app is idle. On a timeout,
-        // busy is what was still going on.
         Waited Until(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames, Report* busy)
         {
             const u64 deadline = Time::GetTickCountUs() + (u64)timeoutMs * 1000;
@@ -931,15 +867,11 @@ namespace Harness::Automation
                     *busy = report;
                     return Waited::TimedOut;
                 }
-                // Background work finishes by posting an event, so there is nothing to step until it does.
                 if (!report.Reasons && !report.Events && background)
                 {
                     Platform::Pause(1);
                     continue;
                 }
-                // Something animates while background work runs, as a spinner does during a
-                // request. Virtual frames would use up maxFrames in a moment of real time, long
-                // before the work is done, so each frame waits about as long as a frame lasts.
                 if (background) Platform::Pause(16);
                 if (!Step()) return Waited::Failed;
                 ++i;
@@ -955,13 +887,10 @@ namespace Harness::Automation
             case Waited::Failed: return false;
             default: break;
             }
-            // What was still going on says whether the condition was waiting on work that hadn't
-            // finished, or on something that won't happen.
             Detail(S("reasons"), Busy(busy));
             return Fail(condition ? S("condition_timeout") : S("settle_timeout"));
         }
 
-        // Steps until the window has settled after a change of size.
         bool SettleWindow()
         {
             for (u32 i = 0; i < 8; ++i)
@@ -973,17 +902,12 @@ namespace Harness::Automation
             return true;
         }
 
-        // Resizes the viewport, in logical pixels.
         bool Resize(Size32 size)
         {
             Runtime::Offscreen::Resize(g->Host, size, Runtime::Offscreen::GetScale(g->Host));
             return Step() && SettleWindow();
         }
 
-        // ── Pixels ───────────────────────────────────────────────────────
-
-        // The region of the last completed frame that a target's box covers, in physical pixels and
-        // clipped to the frame; with no target, the whole frame.
         bool Region(const Json::Value* selector, const SChar* box, Rect32* region)
         {
             *region = { 0, 0, 1 << 30, 1 << 30 };
@@ -1009,7 +933,6 @@ namespace Harness::Automation
             return true;
         }
 
-        // Copies a region of the last completed frame, and narrows the region to what was copied.
         bool Capture(Rect32* region, Renderer::FramePixels* pixels)
         {
             if (Closed()) return FailFatal(S("app_closed"));
@@ -1023,7 +946,6 @@ namespace Harness::Automation
 
         const byte* PixelAt(const Renderer::FramePixels& pixels, u32 x, u32 y) { return pixels.Pixels + (size_t)y * pixels.Stride + x * 4; }
 
-        // A premultiplied BGRA pixel as straight #rrggbbaa.
         Json::Value ColorText(const byte* bgra)
         {
             const u32 alpha = bgra[3];
@@ -1062,7 +984,6 @@ namespace Harness::Automation
                 && FileSystem::WriteEntireFileAtomic(path, png, size);
         }
 
-        // Physical bounds as the logical {x, y, width, height} that covers them.
         Json::Value LogicalBounds(const Rect32& bounds)
         {
             if (bounds.Right <= bounds.Left) return Json::MakeNull();
@@ -1077,9 +998,6 @@ namespace Harness::Automation
             return result;
         }
 
-        // ── Views ────────────────────────────────────────────────────────
-
-        // Copies the fields of an element that it has; each field is a path of names such as data.value.
         Json::Value Project(const Json::Value* element, const Json::Value& fields)
         {
             auto result = Object();
@@ -1101,7 +1019,6 @@ namespace Harness::Automation
             return result;
         }
 
-        // The snapshot, its elements down to maxDepth levels, each projected to fields when given.
         Json::Value View(u32 maxDepth, const Json::Value* fields)
         {
             const auto* snapshot = Root();
@@ -1123,7 +1040,6 @@ namespace Harness::Automation
             return result;
         }
 
-        // Whether an element matches a target, or is a logical descendant of one at most depth levels below it.
         bool MatchesWithin(const Json::Value* element, const Json::Value* target, u32 depth)
         {
             for (u32 level = 0; element; element = ByIdentity(Field(element, S("parent"))))
@@ -1134,12 +1050,8 @@ namespace Harness::Automation
             return false;
         }
 
-        // ── Commands ─────────────────────────────────────────────────────
-
         const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
 
-        // After an action given --wait, steps until the app is idle, and adds to the result whether it
-        // got there. An app still busy after the budget is not an error: the action happened.
         bool Settle(const Command& c)
         {
             if (!c.Wait) return true;
@@ -1154,8 +1066,6 @@ namespace Harness::Automation
             return true;
         }
 
-        // Without a target, the snapshot. With one, the elements it matches, any number of them, and
-        // their logical descendants down to --depth levels.
         void QueryCommand(const Command& c)
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
@@ -1219,7 +1129,6 @@ namespace Harness::Automation
             const auto* target = Find(&c.Target, &count);
             if (!target)
             {
-                // A property can't be read from a missing element; an existence check names what it may have meant.
                 if (path)
                 {
                     Resolve(&c.Target);
@@ -1237,7 +1146,6 @@ namespace Harness::Automation
             Detail(S("expected"), *Field(&c.Condition, String(actual) ? S("text") : S("value")));
         }
 
-        // Steps a fixed number of frames with --frames; otherwise until a condition holds, or the app is idle.
         void WaitCommand(const Command& c)
         {
             u32 frames = 0;
@@ -1259,7 +1167,6 @@ namespace Harness::Automation
             Set(&g->Result, S("height"), Json::MakeNumber(Number(Root(), S("height"))));
         }
 
-        // Where an image goes: out, or a new numbered file in the image directory.
         bool ImagePath(const SChar* out, const SChar* prefix, SChar* path)
         {
             if (out)
@@ -1283,10 +1190,8 @@ namespace Harness::Automation
             }
         }
 
-        // ink --at: the colour of the pixel at a logical position in the last completed frame.
         void InkAt(const Command& c)
         {
-            // The physical pixel under the centre of the logical one.
             const f64 scale = Number(Root(), S("scale"));
             const i32 x = (i32)floor((c.Point.X + 0.5) * scale), y = (i32)floor((c.Point.Y + 0.5) * scale);
             Rect32 region = { x, y, x + 1, y + 1 };
@@ -1298,8 +1203,6 @@ namespace Harness::Automation
             Set(&g->Result, S("color"), ColorText(frame.Pixels));
         }
 
-        // The bounds of what is drawn within a target's content box, or the frame, against its
-        // background: the colour most common along the region's edge.
         void InkCommand(const Command& c)
         {
             if (c.HasPoint)
@@ -1340,8 +1243,6 @@ namespace Harness::Automation
             Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
         }
 
-        // screenshot --reference: compares the last completed frame, or a target's border box within
-        // it, with a reference PNG, and writes an image of the differences.
         void CompareScreenshot(const Command& c)
         {
             Rect32 region;
@@ -1361,7 +1262,6 @@ namespace Harness::Automation
                 Fail(S("reference_invalid"));
                 return;
             }
-            // A reference the region's size is the region itself; any other is taken to be the whole frame.
             const bool cropped = expected.Width == frame.Width && expected.Height == frame.Height;
             const i64 x = c.HasOrigin ? c.Origin.X : cropped ? 0 : region.Left;
             const i64 y = c.HasOrigin ? c.Origin.Y : cropped ? 0 : region.Top;
@@ -1382,7 +1282,6 @@ namespace Harness::Automation
                     byte* out = diff.Pixels + (size_t)row * diff.Stride + column * 4;
                     if (Similar(actual, wanted, (i32)c.Tolerance))
                     {
-                        // Matching pixels are a faint grey copy of the frame, so differences stand out in place.
                         const u32 luma = (actual[2] * 77 + actual[1] * 150 + actual[0] * 29) >> 8;
                         out[0] = out[1] = out[2] = (byte)(255 - (255 - luma) / 4);
                     }
@@ -1410,7 +1309,6 @@ namespace Harness::Automation
             Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
         }
 
-        // Writes the last completed frame, or the target's border box within it, to a PNG.
         void ScreenshotCommand(const Command& c)
         {
             if (c.Reference)
@@ -1434,27 +1332,21 @@ namespace Harness::Automation
             Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
         }
 
-        // ── Perf ─────────────────────────────────────────────────────────
-
         static_assert(PerfElementCounterCount == (u32)Perf::ElementCounter::Count);
 
         Json::Value Amount(u64 value) { return Json::MakeNumber((f64)value); }
         Json::Value Milliseconds(f64 value) { return Json::MakeNumber(round(value * 1000.0) / 1000.0); }
 
-        // The snapshot's elements, indexed by their id value, with each one's logical parent.
         struct IndexedElements
         {
             const Json::Value* Items = nullptr;
             u32 Count = 0;
             u64* Keys = nullptr;
-            // Each element's logical parent's index, or UINT32_MAX.
             u32* Parents = nullptr;
-            // Index + 1 of the element in each slot, or 0.
             u32* Slots = nullptr;
             u32 Mask = 0;
         };
 
-        // The value of an elementId, 0 if it isn't one.
         u64 IdentityValue(const Json::Value* identity)
         {
             if (!String(identity)) return 0;
@@ -1509,7 +1401,6 @@ namespace Harness::Automation
             return result;
         }
 
-        // For each element, whether it is the target or one of its logical descendants.
         const bool* Subtree(const IndexedElements& elements, u32 target)
         {
             enum : u8
@@ -1538,8 +1429,6 @@ namespace Harness::Automation
             return inside;
         }
 
-        // Counts kept for each element, added to the groups a report has them under, as elements.built
-        // goes under elements. Zero counts are left out unless zeros.
         template <typename T> void SetElementCounts(Json::Value* object, const T* counts, bool zeros)
         {
             for (u32 k = 0; k < PerfElementCounterCount; ++k)
@@ -1553,8 +1442,6 @@ namespace Harness::Automation
             }
         }
 
-        // The elements that did the most of one kind of work, most first: within a subtree, or among
-        // every element counted, including those gone since.
         Json::Value Busiest(const IndexedElements& elements, const bool* subtree, u32 by, u32 top)
         {
             auto result = Json::MakeArray(&g->Arena, top);
@@ -1608,7 +1495,6 @@ namespace Harness::Automation
             return result;
         }
 
-        // Every count since the last reset.
         Json::Value PerfReport(const IndexedElements& elements)
         {
             using Perf::Counter;
@@ -1663,7 +1549,6 @@ namespace Harness::Automation
             return report;
         }
 
-        // The counts of the elements now in a target's subtree.
         Json::Value PerfTargetReport(const IndexedElements& elements, const bool* subtree, const Json::Value* target)
         {
             u64 sums[PerfElementCounterCount] = {};
@@ -1685,7 +1570,6 @@ namespace Harness::Automation
             return report;
         }
 
-        // Frame times, to read rather than assert: the median, 95th percentile, slowest and mean of each.
         Json::Value PerfTimings()
         {
             constexpr u32 c_capacity = 4096;
@@ -1709,7 +1593,6 @@ namespace Harness::Automation
             auto* values = (f32*)SArena_Alloc(&g->Arena, sizeof(f32) * (count + 1), alignof(f32));
             for (const Phase& phase : c_phases)
             {
-                // The GPU's time arrives some frames late, so a frame without one yet is left out.
                 const bool gpu = phase.Member == &Perf::FrameTiming::GpuMs;
                 u32 n = 0;
                 f64 total = 0;
@@ -1733,8 +1616,6 @@ namespace Harness::Automation
             return timings;
         }
 
-        // Fails with unknown_property: the counter named parts[0..count) is not in the report, whose
-        // level at holds either no parts[at] or, at count, no number.
         void UnknownCount(const SChar** parts, u32 count, u32 at, const Json::Value* level, const Json::Value& property)
         {
             Detail(S("property"), property);
@@ -1765,7 +1646,6 @@ namespace Harness::Automation
         {
             const auto* names = Field(&c.Condition, S("property"));
             const u32 count = names->ArrayValue.Count;
-            // One more, for UnknownCount to name what the last level has.
             auto** parts = (const SChar**)SArena_Alloc(&g->Arena, sizeof(SChar*) * (count + 1), alignof(SChar*));
             for (u32 i = 0; i < count; ++i) parts[i] = Json::AsString(&names->ArrayValue.Items[i]);
             const Json::Value property = Join(parts, count, u'.');
@@ -1795,7 +1675,6 @@ namespace Harness::Automation
             Detail(S("actual"), *actual);
             Detail(S("operator"), *Field(&c.Condition, S("operator")));
             Detail(S("expected"), *Field(&c.Condition, S("value")));
-            // A count kept for each element as well says where to start looking.
             if (const u32 counter = FindPerfElementCounter(*names); counter < PerfElementCounterCount)
             {
                 const Json::Value busiest = Busiest(elements, subtree, counter, 5);
@@ -1803,7 +1682,6 @@ namespace Harness::Automation
             }
         }
 
-        // A report of the work counted since the last reset, an assertion on one of its counts, or a reset.
         void PerfCommand(const Command& c)
         {
             if (c.Reset)
@@ -1837,7 +1715,6 @@ namespace Harness::Automation
             g->Result = report;
         }
 
-        // Leaves the engine's memory out of the app's, or, as the engine goes, puts it back.
         void ExcludeArenas(Engine* engine, bool exclude)
         {
             for (const SArena* arena : { &engine->Permanent, &engine->Arena, &engine->LineArena, &engine->SnapshotArena, &engine->PixelArena })
@@ -1919,7 +1796,6 @@ namespace Harness::Automation
         ExcludeArenas(engine, true);
 
         g = engine;
-        // Count the app's work from here, on this thread, which steps the app.
         Perf::Enable(true);
         Perf::Reset();
         const Runtime::FrameOutput& output = Runtime::Offscreen::GetLastOutput(engine->Host);
@@ -1948,7 +1824,6 @@ namespace Harness::Automation
         engine->Fatal = false;
         engine->Details = Json::MakeNull();
         engine->Result = Json::MakeNull();
-        // The host may have been stepped by its owner since the last command.
         engine->HasRoot = false;
         if (Runtime::Offscreen::GetLastOutput(engine->Host).Frame) engine->Frame = Runtime::Offscreen::GetLastOutput(engine->Host).Frame;
 

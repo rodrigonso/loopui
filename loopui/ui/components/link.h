@@ -4,8 +4,6 @@
 
 namespace UI
 {
-    // .Underline() keeps the underline on at rest; otherwise it appears while the pointer is over
-    // the link. .FontColor(), .FontSize() and .FontFamily() style the label.
     struct LinkOptions : ElementOptions
     {
         S_UI_BOX_BUILDERS(LinkOptions)
@@ -29,7 +27,5 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    // An inline text hyperlink: accent text that activates on click, Enter or Space. It reports
-    // Activated() and leaves navigation to the caller.
     LinkResult Link(const SChar* id, SString label, const LinkOptions& options = {});
 }

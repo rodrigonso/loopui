@@ -11,7 +11,6 @@ namespace UI
         bool Disabled = false;
     };
 
-    // Stacks its items vertically; Horizontal() lays them out in a row.
     struct RadioGroupOptions : ElementOptions
     {
         S_UI_BOX_BUILDERS(RadioGroupOptions)
@@ -31,7 +30,6 @@ namespace UI
         }
     };
 
-    // One item of a RadioGroup, __item:N. Its name is its label.
     struct RadioItemResult : ElementResult
     {
         static constexpr const SChar* TypeName = S("radioItem");
@@ -42,7 +40,7 @@ namespace UI
             ElementID Group = {};
             u16 CircleSize = 0;
             u8 Selected : 1 = false;
-            u8 Cursor : 1 = false; // where the group's keyboard focus sits
+            u8 Cursor : 1 = false;
             AnimColor Fill = {};
             AnimFloat Dot = {};
         };
@@ -54,18 +52,15 @@ namespace UI
         static constexpr const SChar* TypeName = S("radioGroup");
         struct Data
         {
-            SString Value = {}; // the selected item's label
+            SString Value = {};
             i32 Selected = -1;
             i32 Cursor = -1;
             u32 Count = 0;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
-        i32 Selected = -1; // the new selection when Changed, otherwise the one passed in
+        i32 Selected = -1;
         u8 Changed : 1 = false;
     };
 
-    // Picks one of count items, or none while selected is -1. The group is a single keyboard
-    // stop: the arrow keys move the selection to the next enabled item either way round, wrapping,
-    // Home and End go to the first and last, and Space or Enter picks the focused item.
     RadioGroupResult RadioGroup(const SChar* id, const RadioGroupItem* items, u32 count, i32 selected, const RadioGroupOptions& options = {});
 }

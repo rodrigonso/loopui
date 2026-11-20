@@ -1,10 +1,6 @@
 #pragma once
 
-// Precompiled header for portable code — the platform subset plus the UI layer on top.
-// Backends use loopui/pch_platform.h instead; see the comment there for why.
-//
-// Portable: no windows.h, no backend system headers. Each backend includes its own
-// (win32.h, renderer/d3d11/d3d11_renderer.h, image/wic/, ...).
+// No windows.h or backend system headers here; backends include their own.
 
 #include "loopui/pch_platform.h"
 

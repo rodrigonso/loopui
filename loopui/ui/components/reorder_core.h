@@ -1,7 +1,6 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
 
-// Borrowed models use unique nonzero keys and untransformed layout coordinates.
 namespace UI::ReorderCore
 {
     struct Item
@@ -23,10 +22,9 @@ namespace UI::ReorderCore
     {
         u64 AnchorKey = 0;
         u8 After : 1 = false;
-        u8 AllowUnchangedOrder : 1 = false; // Reparenting can preserve flat order.
+        u8 AllowUnchangedOrder : 1 = false;
     };
 
-    // Move the inclusive SourceKey..LastSourceKey span beside an external anchor.
     struct Move
     {
         u64 SourceKey = 0;
@@ -48,7 +46,6 @@ namespace UI::ReorderCore
         f32 Origin = 0;
         f32 Offset = 0;
         Destination Drop = {};
-        // Where SourceKey and Drop.AnchorKey were last found; checked before searching the model.
         i64 SourceIndex = -1;
         i64 DropIndex = -1;
 
@@ -75,14 +72,12 @@ namespace UI::ReorderCore
     struct Result
     {
         Move Reorder = {};
-        u8 Active : 1 = false; // Includes release/cancellation.
-        u8 Dragging : 1 = false; // Latched even on an invalid release.
+        u8 Active : 1 = false;
+        u8 Dragging : 1 = false;
         u8 Released : 1 = false;
         u8 Cancelled : 1 = false;
     };
 
-    // How a drag displaces the model: the source span follows the pointer by Offset, and the items
-    // between it and the insertion point, [ShiftFirst, ShiftLast), move by Shift to make room.
     struct Arrangement
     {
         i64 First = -1;

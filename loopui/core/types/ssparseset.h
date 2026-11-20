@@ -3,16 +3,14 @@
 #include "loopui/core/types/arena.h"
 #include "loopui/core/compiler.h"
 
-#include <string.h> // memset / memmove
+#include <string.h>
 
 namespace SSparseSetInternal
 {
-    // Open-addressing slot. Keeping the id beside the dense index lets a probe decide hit, miss
-    // or collision from this one entry rather than chasing the dense columns.
     struct Slot
     {
         u64 ID;
-        u32 Dense; // UINT32_MAX when empty
+        u32 Dense;
     };
 }
 
@@ -48,8 +46,6 @@ namespace SSparseSetInternal
         return v + 1;
     }
 
-    // The slot holding id, or the empty slot where it would go. Every occupied slot names a live
-    // dense entry: removal only happens through Prune and Clear, which rebuild the table.
     template <typename TValue> u32 FindSlot(SSparseSet<TValue>* set, u64 id)
     {
         u32 mask = set->SparseCapacity - 1;
@@ -100,7 +96,6 @@ namespace SSparseSetInternal
         set->FreeStack = (u32*)SArena_Alloc(set->Arena, sizeof(u32) * newDenseCapacity, alignof(u32));
         set->Sparse = (Slot*)SArena_Alloc(set->Arena, sizeof(Slot) * newSparseCapacity, alignof(Slot));
 
-        // Move trailing columns first, before expanded earlier columns overwrite their sources.
         memmove(set->FreeStack, oldFree, sizeof(u32) * savedFreeCount);
         memmove(set->Alive, oldAlive, sizeof(u8) * savedHigh);
         memmove(set->IDs, oldIDs, sizeof(u64) * savedHigh);
@@ -115,7 +110,6 @@ namespace SSparseSetInternal
     }
 }
 
-// Non-owning sets append on growth; value pointers may move. The caller owns the arena lifetime.
 template <typename TValue> SSparseSet<TValue> SSparseSet_MakeInArena(SArena* arena, u32 initialCapacity = 256)
 {
     SSparseSet<TValue> set = {};
@@ -185,7 +179,6 @@ template <typename TValue> TValue* SSparseSet_GetOrCreate(SSparseSet<TValue>* se
     {
         if (set->HighWater >= set->DenseCapacity) SSparseSetInternal::Grow(set);
         newDense = set->HighWater++;
-        // Re-find slot after grow (sparse table rebuilt)
         slot = SSparseSetInternal::FindSlot(set, id);
         if (slot == UINT32_MAX) return nullptr;
     }

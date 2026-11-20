@@ -2,15 +2,10 @@
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
 
-// The build tree the CLI came from, as loopui-apps.json describes it: the apps it builds, whether an
-// app is older than its sources, and building one.
 namespace Harness::Cli
 {
     namespace
     {
-        // The end of a build's output: what the compiler and linker said. The command line Ninja
-        // prints under each FAILED says nothing a reader can act on, so it is left out; the whole
-        // output is in the file.
         Json::Value BuildOutput(const SChar* path)
         {
             constexpr u32 c_shown = 40;
@@ -27,7 +22,6 @@ namespace Harness::Cli
             return lines;
         }
 
-        // The build output of the last Build, for its warnings.
         SChar g_lastBuildOutput[c_maxPath] = {};
 
         bool HasWarning(const char* line, u32 length)
@@ -42,8 +36,6 @@ namespace Harness::Cli
 
     void AddCompilerWarnings(Json::Value* result)
     {
-        // Ninja prints a compiler's output only for what it rebuilt, so these are the warnings in
-        // what changed: the ones a change just made.
         constexpr u32 c_shown = 20;
         if (!g_lastBuildOutput[0]) return;
         char* bytes = nullptr;
@@ -59,7 +51,6 @@ namespace Harness::Cli
             if (end > start && bytes[end - 1] == '\r') --end;
             if (HasWarning(bytes + start, end - start))
             {
-                // A warning in a header is printed once for every file that includes it.
                 const Json::Value text = Text(bytes + start, end - start);
                 bool seen = false;
                 for (u32 i = 0; i < warnings.ArrayValue.Count && !seen; ++i)
@@ -98,7 +89,6 @@ namespace Harness::Cli
         return manifest;
     }
 
-    // Finds an app by its name in the manifest; built asks that its executable exists.
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources)
     {
         auto names = Json::MakeArray(&g_arena, 8);
@@ -120,7 +110,6 @@ namespace Harness::Cli
         return FailTransport(S("unknown_app"));
     }
 
-    // Whether an app is given as a path to its executable rather than by name.
     bool IsPath(const SChar* app)
     {
         if (EndsWith(app, S(".exe"))) return true;
@@ -167,8 +156,6 @@ namespace Harness::Cli
         return tree;
     }
 
-    // Fails when a registered app's executable is older than a file it is built from: it would run
-    // code that is not the code on disk.
     bool CheckBuilt(const SChar* executable)
     {
         const Manifest manifest = LoadManifest();
@@ -197,11 +184,9 @@ namespace Harness::Cli
         return true;
     }
 
-    // Runs a build command with its output in a file, and waits for it.
     bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, u32* elapsedMs)
     {
         constexpr u32 c_buildTimeoutMs = 30 * 60 * 1000;
-        // The output is appended to, so each build starts it afresh.
         FileSystem::RemoveFile(output);
         const u64 started = Time::GetTickCountUs();
         Platform::Process process;
@@ -224,7 +209,6 @@ namespace Harness::Cli
         return FailTransport(S("build_failed"));
     }
 
-    // Builds an app's target with the build tree's own command, and waits for it.
     bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs)
     {
         const u32 words = Json::IsArray(&manifest.Build) ? manifest.Build.ArrayValue.Count : 0;
@@ -245,8 +229,6 @@ namespace Harness::Cli
         g_lastBuildOutput[0] = 0;
         if (!RunBuild(arguments, words + 1, output, elapsedMs)) return false;
         SStr_Copy(g_lastBuildOutput, output);
-        // A build with nothing to relink leaves the executable older than sources it is up to
-        // date with, and start judges an executable by its time.
         if (Platform::ModifiedTime(executable) < buildStarted) Platform::SetModifiedTime(executable, buildStarted);
         return true;
     }

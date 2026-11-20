@@ -1,8 +1,5 @@
 #pragma once
 
-// Compiler and platform macros. Portable code uses these instead of compiler- or ISA-specific
-// intrinsics; backends may use native intrinsics directly.
-
 #if defined(_WIN32)
 #define S_PLATFORM_WINDOWS 1
 #else
@@ -23,7 +20,6 @@
 #define S_FORCEINLINE inline
 #endif
 
-// Prevents inlining cold paths with large stack frames.
 #if defined(__clang__) || defined(__GNUC__)
 #define S_NOINLINE __attribute__((noinline))
 #elif defined(_MSC_VER)

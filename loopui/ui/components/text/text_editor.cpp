@@ -47,7 +47,6 @@ namespace UI::TextEditor
         u8 SelectionRequested : 1 = false;
         u8 SelectionFocusRequested : 1 = false;
         u8 RevealSelectionRequested : 1 = false;
-        // Set from the options each build.
         u8 ScrollPastEnd : 1 = true;
 
         u32 RequestedSelectionStart = 0;
@@ -57,7 +56,6 @@ namespace UI::TextEditor
         f32 RevealViewportHeight = -1.0f;
         Viewport FrameViewport = {};
 
-        // Frame-scoped (set by BeginBuild, read by EndBuild)
         Element* _FrameOuter = nullptr;
         ElementResult _FrameContentResult = {};
         u8 _FrameChanged : 1 = false;
@@ -162,8 +160,6 @@ namespace UI::TextEditor
 
             metrics.RowCount = (i64)layout->LineCount;
             metrics.Stride = layout->LineHeight;
-            // Scrolling past the end treats the viewport as one line tall, so the scroll runs on
-            // until the final line reaches the top.
             metrics.ViewportExtent = state->ScrollPastEnd
                 ? min(state->ViewportHeight, layout->LineHeight) : state->ViewportHeight;
             return metrics;
@@ -192,8 +188,6 @@ namespace UI::TextEditor
             return document + trailing;
         }
 
-        // Numbers count logical lines, so a paragraph that wraps over four visual lines is still
-        // one number, printed against the first of them.
         void RenderGutter(const Result::Data* d, const TextCore::Layout* layout, const Rect32& content)
         {
             Rect32 gutter = content;
@@ -247,8 +241,6 @@ namespace UI::TextEditor
             ScrollCore::SnapTo(metrics, &state->Scroll, pt);
         }
 
-        // Keeps the caret on screen after typing or navigation, without disturbing a scroll the
-        // user drove with the wheel.
         void ScrollCaretIntoView(State* state, const TextCore::Layout* layout, u32 cursor, bool wraps, bool programmaticReveal, RevealAlignment alignment)
         {
             if (!layout || state->ViewportHeight <= 0.0f) return;
@@ -288,7 +280,7 @@ namespace UI::TextEditor
             state->ScrollX = TextInternal::ScrollCaretX(caret.X, state->ScrollX, layout->ContentWidth, state->ViewportWidth);
         }
 
-    } // namespace
+    }
 
     Viewport GetViewport(State* state)
     {
@@ -331,8 +323,6 @@ namespace UI::TextEditor
         ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
 
-        // A page of text is not a button: hover and pressed washes over the whole document read
-        // as a rendering fault rather than as feedback.
         outerOpts.Behavior.SuppressHoverOverlay = true;
         outerOpts.Behavior.SuppressPressedOverlay = true;
         Padding textPadding = outerOpts.Layout.Padding.Or(metrics.Insets);
@@ -342,13 +332,10 @@ namespace UI::TextEditor
         BeginParent(&outer);
 
         TextCore::ClampSelection(state->Edit);
-        // Wrap to the previous frame's text column: this frame's geometry is not resolved yet.
         f32 wrapWidth = options._WrapText ? max(0.0f, state->ViewportWidth) : 0.0f;
         const TextCore::Layout* layout =
             TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
 
-        // The gutter is sized from the digits the document actually needs, so it does not jump
-        // width while scrolling.
         f32 gutterWidth = 0.0f;
         if (options._LineNumbers)
         {
@@ -365,9 +352,6 @@ namespace UI::TextEditor
         *renderData = {};
         renderData->ReadOnly = options._ReadOnly;
 
-        // Overflow::Scroll rather than Auto: the framework only sees the leaf, never the document
-        // behind it, so it cannot detect the overflow itself — but it must still route the wheel.
-        // A document with nothing to scroll leaves the wheel to the elements around it instead.
         const ScrollCore::Metrics scrollMetrics = ScrollMetrics(state);
         ScrollCore::ClampState(scrollMetrics, &state->Scroll);
 
@@ -393,7 +377,6 @@ namespace UI::TextEditor
         Element& content = MakeElement<ViewportResult>(S("__te_content"), contentOpts);
         content.DataAs<ViewportResult>().Owner = outer.ID;
 
-        // Wheel scrolling, driven by hand for the same reason as the Overflow choice above.
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             if (evt->Kind != EventKind::Scroll || evt->TargetID != content.ID) continue;
@@ -477,7 +460,6 @@ namespace UI::TextEditor
 
         bool isActive = TextInternal::IsEditorActive(content.ID);
 
-        // Resolve the layout the renderer will use — the text may have changed just above.
         layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
         u32 cursor = TextCore::GetCursor(state->Edit);
         u32 mark = TextCore::GetMark(state->Edit);
@@ -519,7 +501,6 @@ namespace UI::TextEditor
 
         renderData->Palette = TextInternal::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
 
-        // Cache the viewport for the next frame's wrap width and visible-line maths.
         Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
         state->ViewportWidth = (f32)(textBox.Right - textBox.Left);
         state->ViewportHeight = (f32)(textBox.Bottom - textBox.Top);
@@ -559,8 +540,6 @@ namespace UI::TextEditor
             }
         }
 
-        // The seam sits after the scrollbar, whose extents depend on measurements taken above, so
-        // anything the caller emits before EndBuild lands at the outer edge of the row.
         state->_FrameOuter = &outer;
         state->_FrameContentResult = contentResult;
         state->_FrameChanged = changed;
@@ -577,12 +556,10 @@ namespace UI::TextEditor
         ElementResult contentResult = state->_FrameContentResult;
         bool changed = state->_FrameChanged;
 
-        // Consumed so an unbalanced EndBuild trips the guard above instead of popping a foreign parent.
         state->_FrameOuter = nullptr;
 
         EndParent();
 
-        // The row is the element callers address, but the viewport is what they interact with.
         Result result = MakeResult<Result>(contentResult, &outer);
         result.Box = ResultFromElement(&outer).Box;
         result.Changed = changed;

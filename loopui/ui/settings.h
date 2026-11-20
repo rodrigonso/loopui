@@ -17,7 +17,6 @@ namespace UI::Settings
         Custom = 0xff
     };
 
-    // Whether animations play. System follows the platform's reduce-motion setting.
     enum class MotionPreference : u8
     {
         System = 0,
@@ -36,16 +35,13 @@ namespace UI::Settings
     i64 GetSelectedThemeOptionIndex();
     void RefreshTheme();
 
-    // The accent of the built-in themes. A preset replaces a custom accent.
     void SetAccent(Theme::Accent accent);
     Theme::Accent GetAccent();
-    // Any colour as the accent, saved as "#RRGGBB" in place of a preset's name.
     void SetCustomAccent(Color color);
     Opt<Color> GetCustomAccent();
 
     void SetMotionPreference(MotionPreference preference);
     MotionPreference GetMotionPreference();
-    // Whether animations land at once: the preference, or the platform's setting under System.
     bool IsMotionReduced();
 
     ComponentSize GetDefaultComponentSize();
@@ -54,8 +50,6 @@ namespace UI::Settings
     void SetUseRoundedCorners(bool enabled);
     void SetDefaultComponentSize(ComponentSize size);
     void SetShadowsEnabled(bool enabled);
-    // Floating layers (menus, popovers, dialogs) draw the theme's frost material instead of a
-    // solid fill. Off by default.
     void SetFrostedLayers(bool enabled);
 
     bool IsShadowsEnabled();
@@ -63,14 +57,11 @@ namespace UI::Settings
     bool IsEffectiveThemeDark();
     void ResetToDefaults();
 
-    // A context owns one set of presentation settings and binds it while current.
     namespace Internal
     {
         struct State;
         State* Create(SArena* permanentArena);
         void Bind(State* settings);
-        // Reads the "config" section and resolves the theme it names. Runs once the theme
-        // catalog is bound.
         void Load();
     }
 }

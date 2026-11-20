@@ -52,19 +52,12 @@ namespace UI
         ComponentMetrics metrics = GetComponentMetrics(size);
         u16 cr = ControlCornerRadius(size);
         u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        // Shared with list and tree views so a segmented track and a list inset match.
         u16 trackInset = CollectionSurfaceInset(size);
 
-        // Absorb the track inset out of the segment's own padding so the track still totals
-        // the height of a plain button.
         Padding segPad = metrics.Insets;
         segPad.Top = segPad.Top > trackInset ? segPad.Top - trackInset : 0;
         segPad.Bottom = segPad.Bottom > trackInset ? segPad.Bottom - trackInset : 0;
 
-        // A segment is a control in its own right, so it rounds against its own height. Strictly
-        // concentric nesting would subtract the inset from the track radius, but that inset is
-        // most of a Small radius and flattened the tile to square. Capped so a tile can never
-        // read rounder than the track enclosing it.
         f32 segmentHeight = ComputeControlHeightNoBorder(segPad);
         u16 tileCR = min(CornerRadiusForHeight(segmentHeight), cr);
 
@@ -72,7 +65,6 @@ namespace UI
         Color activeFont = options._ActiveFontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
         Color inactiveFont = options._InactiveFontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
 
-        // Track: painted like a neutral button, padded so the active tile sits inset from its edges.
         const Chrome::Paint track = Chrome::FillFor(Chrome::Emphasis::Neutral);
         ElementOptions trackDefaults = ElementOptions{}
                                            .Width(SizeFit())
@@ -85,8 +77,6 @@ namespace UI
                                            .BorderColor(track.Outline)
                                            .BorderRadius(BorderRadius(cr));
 
-        // The absorbed track inset already makes the track total a plain button's height; the
-        // floor holds that true when trackInset exceeds the padding it is taken out of.
         if (!options.Layout.Height.Set)
         {
             trackDefaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));

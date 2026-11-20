@@ -1,10 +1,8 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
 
-// run: commands from a file or standard input, one per line, over one connection to the app.
 namespace Harness::Cli
 {
-    // Splits a script line into arguments after the program name.
     bool Tokenize(const SChar* line, u32 length, Platform::Arguments* arguments)
     {
         const SChar** words = nullptr;
@@ -18,7 +16,6 @@ namespace Harness::Cli
         return true;
     }
 
-    // Reads a script from a file, or with "-" from standard input, into g_scriptArena.
     bool ReadScript(const SChar* source, SChar** text, u32* length)
     {
         constexpr u32 c_maxScript = 1 << 20;
@@ -69,9 +66,6 @@ namespace Harness::Cli
         return false;
     }
 
-    // Runs a script of commands, one per line, from a file or with "-" standard input, over one
-    // connection to the app. Each line prints its own result. The script stops at the first
-    // failure unless keepGoing, and returns the worst exit code.
     int RunLines(const SChar* source, bool keepGoing)
     {
         SArena_Reset(&g_scriptArena);

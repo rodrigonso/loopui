@@ -20,20 +20,16 @@ namespace UI
         TextOptions _Title = {};
         TextOptions _Description = {};
 
-        // The illustration above the title. None shows no illustration.
         EmptyStateOptions& Icon(Icons::Icon icon)
         {
             _Icon = icon;
             return *this;
         }
-        // A primary button under the description that reports ActionActivated. Empty means none.
         EmptyStateOptions& ActionLabel(SString label)
         {
             _ActionLabel = label;
             return *this;
         }
-        // How the title and the description are drawn, over the empty state's own large bold
-        // title and quieter description, both centred and wrapping within a readable measure.
         EmptyStateOptions& Title(const TextOptions& options)
         {
             _Title = options;
@@ -60,8 +56,5 @@ namespace UI
         u8 ActionActivated : 1 = false;
     };
 
-    // What a view shows when it has nothing to show: an illustration, a title, why it is empty
-    // and, optionally, the one thing to do about it. Centred in the space it is given; it fills
-    // its parent's width and is as tall as its content unless given a Height.
     EmptyStateResult EmptyState(const SChar* id, SString title, SString description, const EmptyStateOptions& options = {});
 }

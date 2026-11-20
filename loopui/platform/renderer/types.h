@@ -6,30 +6,28 @@ namespace Renderer
     struct ShadowStyle
     {
         Color ShadowColor = Color(0, 0, 0, 64);
-        f32 BlurRadius = 8.0f; // DIPs — controls softness
-        f32 OffsetX = 0.0f;    // DIPs — horizontal offset
-        f32 OffsetY = 4.0f;    // DIPs — vertical offset (positive = down)
-        f32 Spread = 0.0f;     // DIPs — inflate the shadow shape before blurring
+        f32 BlurRadius = 8.0f;
+        f32 OffsetX = 0.0f;
+        f32 OffsetY = 4.0f;
+        f32 Spread = 0.0f;
     };
 
     struct MaterialStyle
     {
         Color TintColor;
         f32 TintOpacity = 0.5f;
-        // How much of the backdrop's lightness gives way to the tint's (WinUI's TintLuminosityOpacity).
-        // Unset, it follows TintOpacity.
         Opt<f32> LuminosityOpacity;
-        f32 BlurSigma = 30.0f; // DIPs
+        f32 BlurSigma = 30.0f;
         f32 SaturationBoost = 1.25f;
         f32 NoiseStrength = 0.02f;
-        f32 MaxOverlayOpacity = 0.65f; // most of the blur any one fill over the material may hide
+        f32 MaxOverlayOpacity = 0.65f;
     };
 
     struct GradientStyle
     {
         Color StartColor;
         Color EndColor;
-        f32 AngleDegrees = 0.0f; // 0 = left-to-right, 90 = top-to-bottom
+        f32 AngleDegrees = 0.0f;
     };
 
     enum class TextAlign : u8
@@ -60,7 +58,6 @@ namespace Renderer
         TextStyle_Strikethrough = 1 << 4,
     };
 
-    // Descent and Leading are positive distances below the baseline and between lines.
     struct FontMetrics
     {
         f32 CharWidth = 0.0f;
@@ -75,7 +72,6 @@ namespace Renderer
         f32 StrikethroughThickness = 0.0f;
     };
 
-    // Natural is the painted size; LineBox and Baseline are used for inline layout.
     struct InlineMetrics
     {
         Size16 Natural = {};

@@ -138,7 +138,6 @@ namespace UI::Tabs
         {
             if (tabID != state->Drag.ElemID || !state->Drag.Core.Active()) return;
             if (!GetDragState(tabID).Released) return;
-            // Suppress clicks now; commit release after all tab geometry is built.
             if (Element* tab = GetElement(tabID))
             {
                 ReorderCore::Input input = SampleDragInput(state, frame, tab);
@@ -210,7 +209,6 @@ namespace UI::Tabs
             }
         }
 
-        // The new-tab group trails the last tab, so it closes up with the tabs behind a torn-out one.
         void DragAnimateNewTab(State* state, const DragFrame& frame, Element* group, u16 tabGap, bool snap)
         {
             const DragMachine& drag = state->Drag;
@@ -317,8 +315,6 @@ namespace UI::Tabs
                 if (!IsTabRoot(element)) continue;
                 return element->ID == root->ID;
             }
-            // Focus can sit in sibling chrome within the same nav root; fall back to
-            // build order when no nested tab set owns it.
             return true;
         }
 
@@ -351,8 +347,6 @@ namespace UI::Tabs
             }
         }
 
-        // Reads the last completed layout pass, so callers get the same one-frame-old
-        // rects the framework itself lays out against.
         void ResolveBarGeometry(State* state, BarResult* result)
         {
             result->Geometry.BarID = state->BarElementID;
@@ -370,7 +364,6 @@ namespace UI::Tabs
             {
                 end = max(end, axis.MainEnd(tab->Geometry.BorderRect));
             }
-            // Horizontal tabs shrink and clip rather than scroll.
             result->Geometry.TabsEnd = min(end, axis.MainEnd(result->Geometry.List));
         }
 
@@ -400,7 +393,6 @@ namespace UI::Tabs
                 }
                 if (drag.Released)
                 {
-                    // Caller chrome beside the tabs still belongs to this bar.
                     result->Drag.StableID = tabs[i].StableID;
                     result->Drag.EndedOutside = !PointHitsElement(GetElement(state->BarElementID), drag.Position);
                     return;
@@ -415,7 +407,6 @@ namespace UI::Tabs
             return -1;
         }
 
-        // Seed before BeginContent; accepted clicks must not replay, declined clicks must not reverse.
         void SeedContentTransition(State* state, const Options& options, i32 clickedIndex)
         {
             const u32 seeded = state->ContentSeededStableID;
@@ -445,7 +436,7 @@ namespace UI::Tabs
             }
         }
 
-    } // namespace
+    }
 
     void SeedTransition(ContentTransition* transition, i32 direction, Orientation orientation)
     {
@@ -487,7 +478,7 @@ namespace UI::Tabs
         if (transition && transition->_WrapperOpen)
         {
             transition->_WrapperOpen = 0;
-            EndContainer(); // close __tabs_transition
+            EndContainer();
         }
         return EndContainer();
     }
@@ -565,7 +556,6 @@ namespace UI::Tabs
         state->BarElementID = barID;
         if (stripRD) stripRD->BarElementID = barID;
 
-        // BuildTab needs the fade before the final drag geometry pass.
         const f32 hideT = DragUpdateTearOut(state, options);
 
         const ElementID listID = OpenList(m).ID;
@@ -578,13 +568,11 @@ namespace UI::Tabs
         for (u32 index = 0; index < count; index++)
         {
             const bool isActiveTab = (activeIndex == (i32)index);
-            // Host dragging lifts the caller's surface, not the tab.
             const bool isLifted = (frame.DragIndex == (i32)index) && state->Drag.Core.Arranged() && !options._AllowHostDrag;
 
             TabBuildResult tab = BuildTab(options, m, tabs[index], isActiveTab, isLifted, isLifted ? 1.0f - hideT : 1.0f);
             tabElements[index] = tab.ID;
 
-            // Invisible tabs must not leave a notch in the strip.
             if (stripRD && isLifted && !isActiveTab && hideT < 1.0f) stripRD->LiftedTabElementID = tab.ID;
 
             if (tabs[index].Closable && (tab.CloseClicked || (tab.MiddleClicked && options._CloseOnMiddleClick)))
@@ -649,9 +637,6 @@ namespace UI::Tabs
             bar->State.KeyboardFocusInitialized = true;
         }
 
-        // The rail needs settled geometry to scroll, so a change is only consumed once it
-        // could be acted on — otherwise the first frame, where ContentRect is still zero,
-        // swallows the trigger and an initially out-of-view tab never scrolls in.
         if (activeTabID != 0)
         {
             const u32 activeStableID = tabs[activeIndex].StableID;
@@ -670,9 +655,6 @@ namespace UI::Tabs
             }
         }
 
-        // A horizontal bar's button follows its last tab inside the list. A rail's is a sibling of
-        // the list, so it doesn't move with the scroll extent. Grouped with its divider so the two
-        // move, measure and hit-test as one.
         const bool newTabTrails = options._ShowNewTabButton && !m.TabAxis.Vertical;
         ElementResult newTab = {};
         state->NewTabElementID = ElementID{};
@@ -686,14 +668,9 @@ namespace UI::Tabs
                                                          .AlignSelf(AlignSelf::Center)
                                                          .Gap(m.Gap)
                                                          .FlexShrink(0));
-            // Beside an active last tab, whose background already divides the two, it is left out
-            // entirely so the button sits at the ordinary tab gap.
             const bool lastActive = count == 0 || activeIndex == (i32)count - 1;
             if (options._ShowNewTabDivider && !lastActive)
             {
-                // Centred between the last tab's trailing glyph (its close button's, else where
-                // its padding starts) and the button's glyph, the nearer side taking up the
-                // difference as margin.
                 const u16 tabMargin = options.Tab.Margin.Or(Margin{}).Right;
                 u16 tabInset = (u16)((tabMargin == MarginAuto ? 0 : tabMargin) + m.TabPad.Right);
                 if (options._ShowCloseButtons && tabs[count - 1].Closable) tabInset = (u16)(tabInset + c_controlBorderWidth + m.ClosePad.Right);
@@ -712,7 +689,7 @@ namespace UI::Tabs
                 state->NewTabElementID = group.Box->ID;
             }
         }
-        EndContainer(); // close __tabs_scroll
+        EndContainer();
         if (options._ShowNewTabButton && m.TabAxis.Vertical) newTab = BuildNewTabButton(options, m);
         if (newTab.Activated()) result.NewTabClicked = true;
 
@@ -732,10 +709,7 @@ namespace UI::Tabs
         const bool isVertical = (options._Orientation == Orientation::Vertical);
         BarResult result = state->_BarResult;
 
-        // MouseOver, not IsHot: IsHot is exclusive to the deepest hot element, so a child
-        // tab claiming it would read as the cursor leaving the bar. The resulting 1-frame
-        // lag is absorbed by the width animation.
-        ElementResult barResult = EndContainer(); // close bar
+        ElementResult barResult = EndContainer();
         state->BarWasMouseOver = (isVertical && barResult.MouseOver()) ? 1 : 0;
         if (options._BarRightClickable) result.BarRightClicked = barResult.MouseClicked(MouseButton::Right);
 
@@ -762,7 +736,6 @@ namespace UI::Tabs
         i32 index = 0;
         for (Element* tab = FirstChildOf(GetElement(state->ListElementID)); tab; tab = NextSiblingOf(tab))
         {
-            // The new-tab button and its divider trailing the tabs count as bar.
             if (tab->ID == state->NewTabElementID) continue;
             if (PointHitsElement(tab, point)) result.Index = index;
             index++;
@@ -785,8 +758,6 @@ namespace UI::Tabs
         S_FAIL_IF(!state);
         S_FAIL_IF(!state->_FrameRootElementID.IsValid());
 
-        // Consumed so an unbalanced EndBuild trips the guard above rather than popping a
-        // foreign container.
         state->_FrameRootElementID = 0;
 
         return MakeResult<Result>(EndContainer());
@@ -794,8 +765,6 @@ namespace UI::Tabs
 
     Element& BeginContent(State* state, const SChar* id, const ElementOptions& options)
     {
-        // Size-scaled like the bar's, so the active tab still merges into the content edge
-        // at every component size.
         u16 ecr = ControlCornerRadius(EffectiveComponentSize(state->_FrameOptions._Size));
 
         ElementOptions opts = options;
@@ -803,8 +772,6 @@ namespace UI::Tabs
         opts.Layout.Height = options.Layout.Height.Or(SizeFill());
         opts.Layout.Border = options.Layout.Border.Or(Border{ 1 });
         opts.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);
-        // Defaulted from Options::Content, which the bar read to place its first tab, so
-        // the two cannot disagree.
         opts.Layout.Margin = options.Layout.Margin.Or(state->_FrameOptions.Content.Margin.Or(Margin{}));
         opts.Style.BackgroundColor = options.Style.BackgroundColor.Or(DefaultTabContentBackground());
         opts.Style.BorderRadius = options.Style.BorderRadius.Or(state->_FrameOptions.Content.BorderRadius.Or(BorderRadius(ecr)));

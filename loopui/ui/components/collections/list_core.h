@@ -5,8 +5,6 @@
 #include "loopui/ui/components/collections/virtualization_core.h"
 #include "loopui/ui/components/collections/collection_data.h"
 
-// Shared vertical virtualization for row-based components.
-
 namespace UI::ListCore
 {
     struct State;
@@ -23,9 +21,7 @@ namespace UI::ListCore
     void SelectionRemove(Selection* selection, u64 id);
     void SelectionToggle(Selection* selection, u64 id);
     void SelectionClear(Selection* selection);
-    // Changes whenever the selection's contents may have.
     u32 SelectionRevision(const Selection* selection);
-    // Keeps only the selected ids found in ids[0, count) whose keep flag is set (keep may be null).
     void SelectionRetain(Selection* selection, const u64* ids, const u8* keep, i64 count, SArena* scratch);
 
     struct RowMetrics
@@ -35,7 +31,6 @@ namespace UI::ListCore
         u8 DividerBefore : 1 = false;
     };
 
-    // Runs for every row unless Options::Reconcile owns retained metric freshness.
     using RowMetricsResolver = RowMetrics (*)(i64 rowIndex, void* context);
     f32 MeasureRow(const RowMetrics& metrics, f32 dividerThickness);
 
@@ -49,23 +44,19 @@ namespace UI::ListCore
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;
         u8 AlternatingRows : 1 = false;
-        // Wheel notches move whole rows, so the list rests with a whole row at the top.
         u8 RowSnap : 1 = false;
     };
 
     using EventHandler = bool (*)(State* core, Event* event, void* context);
     using BeforeResolveHandler = void (*)(State* core, void* context);
 
-    // How a host displaces its rows, as a drag reorder does.
     struct Projection
     {
         ReorderCore::Arrangement Arrangement = {};
-        i64 Pinned = -1; // built even when out of view
+        i64 Pinned = -1;
     };
-    // Runs after the scroll animation; must not change scroll or metrics.
     using ProjectHandler = Projection (*)(State* core, void* context);
 
-    // Updates retained metrics for [first, last). Return true when geometry changed.
     using ReconcileHandler = bool (*)(State* core, i64 first, i64 last, void* context);
 
     struct Result : ElementResult
@@ -77,7 +68,6 @@ namespace UI::ListCore
 
     struct Options
     {
-        // A composite may own the viewport's typed payload and render callbacks.
         const ElementType* Type = &ElementTypeOf<Result>;
         ElementOptions ScrollOptions = {};
         Opt<Size> RowWidth = {};
@@ -87,8 +77,6 @@ namespace UI::ListCore
         void* ReconcileContext = nullptr;
         BeforeResolveHandler BeforeResolve = nullptr;
         void* BeforeResolveContext = nullptr;
-        // With a projection the host places each row with PositionRow, and builds the rows
-        // BuildRowCount and BuildRowIndex give, which include displaced rows moving into view.
         ProjectHandler Project = nullptr;
         void* ProjectContext = nullptr;
     };
@@ -116,12 +104,9 @@ namespace UI::ListCore
     Element* ScrollElement(const State* state);
     f32 RowStart(const State* state, i64 rowIndex);
     void PositionRow(State* state, Element* row, i64 rowIndex);
-    // Keeps out-of-range positions in signed visual space instead of u16 layout offsets.
     void PositionRowAt(Element* row, f32 rowStart, f32 sliceStart);
 
-    // Retained geometry for indexed rows.
     VirtualizationCore::State* Virtualization(State* state);
-    // Re-resolves the retained scroll anchor after a host updates item extents.
     void RefreshExtents(State* state);
 
     f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 dividerHeight);
@@ -131,7 +116,7 @@ namespace UI::ListCore
     struct VisibleRange
     {
         i64 First = 0;
-        i64 Last = 0; // exclusive
+        i64 Last = 0;
         i64 VisibleRows = 0;
         f32 OffsetPixels = 0.0f;
     };
@@ -139,7 +124,6 @@ namespace UI::ListCore
     constexpr i64 c_unmeasuredViewportRowCap = 64;
     VisibleRange ResolveVisibleRange(const ScrollCore::Metrics& metrics, ScrollCore::Pt pt);
 
-    // How far a sticky edge's shadow reaches over what slides beneath it.
     constexpr u16 c_stickyShadowWidthDesign = 6;
 
     f32 StickyShadowFade(f32 scrollPx);

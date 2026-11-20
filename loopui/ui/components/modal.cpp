@@ -72,9 +72,6 @@ namespace UI::Modal
             Renderer::FillRect(rect, color);
         }
 
-        // The panel paints where its visual transform puts it (scaled about its center, then
-        // offset), which can leave part of its layout rect bare once a caller animates it.
-        // Rounded inward so only pixels the panel fully covers are left out of the scrim.
         Rect32 PanelPaintedRect(const Element* panel)
         {
             Rect32 rect = panel->Geometry.BorderRect;
@@ -129,11 +126,10 @@ namespace UI::Modal
             FillRectIfValid({ backdrop.Left, coveredCore.Top, coveredCore.Left, coveredCore.Bottom }, bgColor);
             FillRectIfValid({ coveredCore.Right, coveredCore.Top, backdrop.Right, coveredCore.Bottom }, bgColor);
         }
-    } // namespace
+    }
 
     void Open(State* state)
     {
-        // Caught mid-close, it grows back from where it is.
         if (state && OverlayInternal::Open(state)) state->ResumeOpenAnim = true;
     }
 
@@ -173,8 +169,6 @@ namespace UI::Modal
     {
         constexpr u16 c_defaultPanelWidthDesign = 420;
 
-        // How far the panel sits below the top of the window. A modal is positioned against
-        // the viewport rather than built out of the spacing scale, so this is its own number.
         constexpr u16 c_defaultTopOffsetDesign = 100;
 
         ElementOptions ResolveModalPanelOptions(const ElementOptions& overrides, ComponentSize size)
@@ -199,7 +193,7 @@ namespace UI::Modal
 
             return o;
         }
-    } // namespace
+    }
 
     Element& BeginBuild(const SChar* id, State* state, const Options& options)
     {
@@ -210,20 +204,13 @@ namespace UI::Modal
         state->_FrameFooterDefaults = options.Footer;
         state->_FrameSize = EffectiveComponentSize(options._Size);
         state->_FrameClosed = false;
-        // The parts fill the panel's width, unless the panel is given an alignment for them: as
-        // `align-items` does on the web, anything but stretch leaves each part its own width.
         const bool aligned = options.Layout.AlignItems && options.Layout.AlignItems.Value != UI::AlignItems::Stretch;
         state->_FramePartWidth = aligned ? SizeFit() : SizeFill();
 
-        // Escape unwinding the nav chain, or focus taken elsewhere, closes the modal.
         if (OverlayInternal::LostKeyboard(state)) Close(state);
 
         BeginFloatingLayer(Layer::Modal);
 
-        // Full-screen backdrop. Width/Height/Position are always forced —
-        // a backdrop that isn't fullscreen-absolute would defeat its purpose.
-        // All other styling (color, border, opacity, ...) flows through
-        // Options.Backdrop unchanged.
         ElementOptions backdropOpts = static_cast<const ElementOptions&>(options.Backdrop);
         if (options._Scrim && !backdropOpts.Style.BackgroundColor) backdropOpts.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Scrim);
         backdropOpts.Layout.Width = SizeFill();
@@ -243,10 +230,6 @@ namespace UI::Modal
         backdrop.DataAs<BackdropResult>().PanelID = panel.ID;
         Element& panelSurface = panel;
 
-        // Open/close animation: panel + backdrop fade and scale together.
-        // PendingClose is set via Close(); when both anims run to
-        // completion we finalize the close so the panel stops being emitted
-        // next frame.
         bool freshOpen = state->IsOpen && state->PanelID == 0;
         bool wantClose = state->PendingClose;
         bool skipOpenAnim = freshOpen && state->SkipNextOpenAnim;
@@ -259,7 +242,6 @@ namespace UI::Modal
         state->SkipNextOpenAnim = false;
         state->ResumeOpenAnim = false;
 
-        // A backdrop with a fill fades with the panel's open and close.
         if (state->_FrameBackdropElement && state->_FrameBackdropElement->Style.BackgroundColor.A > 0)
         {
             state->_FrameBackdropElement->Style.Opacity *= state->Anim.Opacity.Value;
@@ -271,7 +253,6 @@ namespace UI::Modal
             state->_FrameClosed = true;
         }
 
-        // Enter the nav chain on the first frame the modal opens (edge-triggered).
         OverlayInternal::TakeKeyboard(state, panel.ID);
 
         panel.DataAs<Result>() = { state->IsOpen != 0 };

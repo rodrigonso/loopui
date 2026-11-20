@@ -17,12 +17,8 @@ namespace UI::Input
         constexpr bool operator!=(const ActionHandle& other) const { return Value != other.Value; }
     };
 
-    // Consumed in order: ActiveElement, NavRoot, then Global.
     enum class ActionScope : u8
     {
-        // Belongs to the element that currently owns keyboard input. Surfaced on
-        // ElementResult. Focus navigation may also consume these when no element is active,
-        // which is how a bare arrow key moves focus in one context and the caret in another.
         ActiveElement,
         NavRoot,
         Global,
@@ -37,17 +33,12 @@ namespace UI::Input
         Cancel
     };
 
-    // Reservations focus navigation holds over an Active element, which this element takes back.
-    // FocusNav and Cancel are genuinely taken from navigation; Activate only decides whether a
-    // capture surface may claim Enter/Space ahead of ElementResult, since navigation ignores them
-    // while an element is Active. Activate covers both spellings because Plain() leaves Control
-    // optional on nav.activate, and Ctrl+Space is real terminal input.
     enum class KeyboardCapture : u8
     {
         None = 0,
-        FocusNav = 1 << 0, // Tab and Shift+Tab
-        Cancel = 1 << 1,   // Escape
-        Activate = 1 << 2, // Enter (edit.accept) and Space (nav.activate)
+        FocusNav = 1 << 0,
+        Cancel = 1 << 1,
+        Activate = 1 << 2,
         All = FocusNav | Cancel | Activate,
     };
 
@@ -57,10 +48,6 @@ namespace UI::Input
 
     constexpr bool HasKeyboardCapture(KeyboardCapture mask, KeyboardCapture bit) { return (mask & bit) != KeyboardCapture::None; }
 
-    // The other side of KeyboardCapture: which bit, if any, releases this action. Carried per
-    // action so an application can put its own action behind a bit without the framework knowing
-    // it exists. Defaulted from scope and semantics at registration: ActiveElement reserves
-    // nothing unless it carries Accept or Cancel, NavRoot and Global reserve unconditionally.
     enum class KeyboardReservation : u8
     {
         None,
@@ -106,7 +93,6 @@ namespace UI::Input
         Unit DeltaUnit = Unit::Char;
         i8 DeltaX = 0;
         i8 DeltaY = 0;
-        // Shift was held: extend the selection rather than collapsing it.
         bool KeepMark = false;
     };
 
@@ -118,13 +104,10 @@ namespace UI::Input
         i8 DeltaX = 0;
     };
 
-    // Built-in bindings may tolerate or forbid additional modifiers.
     struct Binding
     {
         ::Input::KeyChord Chord = {};
-        // Canonical modifiers tolerated in addition to Chord.Modifiers.
         u16 OptionalModifiers = 0;
-        // Raw physical modifiers that prevent this binding from matching.
         u16 ForbiddenModifiers = 0;
     };
 
@@ -210,8 +193,6 @@ namespace UI::Input
             return *this;
         }
 
-        // Take the default bindings from the platform's editing conventions, matched by action
-        // id. Registration fails fast if the platform supplies none.
         ActionOptions& PlatformDefaults(bool platform = true)
         {
             _PlatformDefaults = platform;
@@ -229,7 +210,6 @@ namespace UI::Input
             return *this;
         }
 
-        // Override the reservation implied by scope and semantics.
         ActionOptions& Reservation(KeyboardReservation reservation)
         {
             _Reservation = reservation;
@@ -237,8 +217,6 @@ namespace UI::Input
             return *this;
         }
 
-        // Locked actions carry the platform's or framework's own conventions. They are visible
-        // and reserve their chords against the rest of the catalog, but cannot be rebound.
         ActionOptions& Locked(bool locked = true)
         {
             _Locked = locked;
@@ -252,9 +230,6 @@ namespace UI::Input
         }
     };
 
-    // Programming errors (closed catalog, empty id/label, duplicate id, invalid/duplicate
-    // default bindings, conflicting defaults, missing platform defaults) fail fast via
-    // S_FAIL().
     ActionHandle RegisterAction(const SChar* id, const ActionOptions& options);
 
     struct UseOptions
@@ -268,9 +243,6 @@ namespace UI::Input
         }
     };
 
-    // Marks a registered action as active for this frame and reports whether it was triggered
-    // during the previous frame's resolution pass. Eligibility is declared where the action
-    // applies, so an action not reached this frame simply cannot fire.
     bool Use(ActionHandle handle, const UseOptions& options = {});
 
     struct BindingConflict

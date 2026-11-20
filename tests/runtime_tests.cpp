@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <string.h>
 
-// The runtime's own state: the settings file and the event queue, used directly, without an app.
 namespace
 {
     namespace Settings = Runtime::Settings;
@@ -23,8 +22,6 @@ namespace
         ++g_failed;
         printf("FAIL %s\n", what);
     }
-
-    // ── Settings ─────────────────────────────────────────────────────────
 
     SChar g_directory[FileSystem::MaxPathLength];
 
@@ -44,7 +41,6 @@ namespace
 
     void WriteFile(const SChar* name, const char* text) { WriteFile(name, text, strlen(text)); }
 
-    // The file's bytes, or null when it doesn't exist.
     const char* ReadFile(SArena* arena, const SChar* name)
     {
         byte* bytes = nullptr;
@@ -80,7 +76,6 @@ namespace
         FileSystem::MakeDirectory(g_directory);
     }
 
-    // An app's section: one number.
     struct Counter
     {
         f64 Count = 0;
@@ -102,7 +97,6 @@ namespace
         return section;
     }
 
-    // A run of the app: settings read from the directory, with nothing registered yet.
     Settings::Internal::State* Start(SArena* arena)
     {
         Settings::Internal::State* state = Settings::Internal::Create(arena, g_directory);
@@ -129,8 +123,6 @@ namespace
         SArena_Release(&arena);
     }
 
-    // The framework saves its own section, as on a theme change, before the app registers its
-    // own: the app's saved data stays.
     void SettingsSaveBeforeAppRegisters()
     {
         Reset();
@@ -174,7 +166,6 @@ namespace
         aside = ReadFile(&arena, S("config.unreadable.json"));
         Expect(aside && strcmp(aside, broken) == 0, "the file set aside is kept after a save");
 
-        // A second unreadable file takes the next name.
         WriteFile(S("config.json"), "[1, 2, 3]");
         Start(&arena);
         const char* second = ReadFile(&arena, S("config.unreadable-2.json"));
@@ -185,7 +176,6 @@ namespace
     void SettingsTooLarge()
     {
         Reset();
-        // Valid JSON, an object padded with spaces past the 16 MB limit.
         const u64 length = 17ull * 1024 * 1024;
         SArena scratch = SArena_Make();
         char* text = (char*)SArena_Alloc(&scratch, length, 1);
@@ -211,21 +201,17 @@ namespace
         SArena_Release(&arena);
     }
 
-    // ── Event queue ──────────────────────────────────────────────────────
-
     u64 g_clock = 0;
     u64 Clock(void*) { return ++g_clock; }
 
     u32 g_calls = 0;
     void CountCall(void* data) { g_calls += (u32)(uintptr_t)data; }
 
-    // A context's thread stalled for a long time: input and completions keep coming.
     void QueueStall()
     {
         SArena arena = SArena_MakeSmall();
         Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
 
-        // Far more than the 256 the queue starts with.
         Queue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
         for (i32 i = 0; i < 20000; i++) Queue::PostPointerMove(queue, i, i);
         Queue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
@@ -258,12 +244,10 @@ namespace
         Expect(buttons == 2 && calls == 1000 && g_calls == 1000, "a long stall keeps every press, release and call");
         Expect(ordered, "a long stall keeps events in order");
         Expect(lastX == 19999, "the last pointer move is kept");
-        // 128 events are queued (the press and 127 moves) before moves start merging.
         Expect(moves == 127, "moves are merged once the queue is half full");
         SArena_Release(&arena);
     }
 
-    // Moves are kept one by one while the queue is short, for what reads their timing.
     void QueueShort()
     {
         SArena arena = SArena_MakeSmall();

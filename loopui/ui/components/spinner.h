@@ -3,9 +3,6 @@
 
 namespace UI
 {
-    // An indeterminate loading spinner: a ring ("donut") with a bright arc that
-    // rotates continuously. While built, it keeps the render loop animating
-    // (vsync-throttled) and stops as soon as it leaves the UI tree.
     struct SpinnerOptions : ElementOptions
     {
         S_UI_NO_TEXT_BUILDERS
@@ -17,12 +14,12 @@ namespace UI
         S_UI_NO_DIRECTION_BUILDERS
         S_UI_NO_ARRANGE_BUILDERS
 
-        u16 _Diameter = 0;           // outer diameter in DIPs; 0 = derive from the component size (~1.1em at Medium)
-        f32 _Thickness = 0.0f;       // ring thickness in DIPs; 0 = Diameter * 0.12
-        f32 _PeriodMs = 500.0f;      // milliseconds per full revolution
-        f32 _Sweep = 0.78f;          // arc length as a fraction of the full circle (0..1)
-        Opt<Color> _Color = {};      // arc color; default Theme::ColorToken::Accent
-        Opt<Color> _TrackColor = {}; // faint full ring behind the arc; default none (transparent)
+        u16 _Diameter = 0;
+        f32 _Thickness = 0.0f;
+        f32 _PeriodMs = 500.0f;
+        f32 _Sweep = 0.78f;
+        Opt<Color> _Color = {};
+        Opt<Color> _TrackColor = {};
 
         SpinnerOptions& Diameter(u16 d)
         {

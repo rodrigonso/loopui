@@ -1,12 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/icons/icons_internal.h"
 
-// The app catalog registry, and the dispatch that sits in front of the backend.
-//
-// Portable on purpose: an app catalog is a font family or a function the app supplied, so
-// resolving one needs nothing from the OS. That leaves the backend with a single job —
-// Internal::ResolveSemantic — instead of a switch over catalogs it does not own.
-
 namespace Icons
 {
     namespace
@@ -17,8 +11,6 @@ namespace Icons
             CatalogResolveFn Resolve = nullptr;
         };
 
-        // Fixed storage rather than an arena: the table is tiny, and registration happens
-        // during app initialization, before any arena the icon subsystem could claim.
         CatalogEntry g_catalogs[MaxAppCatalogs] = {};
 
         bool CatalogSlot(CatalogId catalog, u32* outSlot)
@@ -32,8 +24,6 @@ namespace Icons
             return true;
         }
 
-        // Registration is the app telling us something we cannot check later, so complain
-        // loudly now rather than drawing nothing at some unrelated point in a frame.
         CatalogEntry* SlotForRegistration(CatalogId catalog)
         {
             u32 slot = 0;

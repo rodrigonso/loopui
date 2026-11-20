@@ -23,7 +23,7 @@ namespace UI::Sheet
 
     struct State : OverlayInternal::Lifecycle
     {
-        AnimFloat Presence = {}; // 0 off screen, 1 in place
+        AnimFloat Presence = {};
 
         Element* _FrameBackdrop = nullptr;
         SString _FrameTitle = {};
@@ -41,8 +41,6 @@ namespace UI::Sheet
         constexpr u16 c_defaultWidthDesign = 400;
         constexpr u16 c_defaultHeightDesign = 320;
 
-        // Side sheets stop below the app bar, so the window's title and caption controls stay
-        // visible and in reach while the sheet is open.
         u16 AppBarBottom()
         {
             u32 count = 0;
@@ -55,7 +53,6 @@ namespace UI::Sheet
             return (u16)clamp(bottom, 0, (i32)UINT16_MAX);
         }
 
-        // Flush against its edge, so only the inner edge has a border and rounded corners.
         ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Size32 window)
         {
             const u16 top = options._Side == Sheet::Side::Bottom ? 0 : AppBarBottom();
@@ -83,7 +80,6 @@ namespace UI::Sheet
             }
 
             ElementOptions resolved = MergeElementOptions(options, defaults);
-            // The panel stacks the header, the body and the footer; the caller's flow is the body's.
             resolved.Layout.Direction = FlexDirection::Column;
             resolved.Layout.RowGap = (u16)0;
             resolved.Layout.ColumnGap = {};
@@ -103,7 +99,7 @@ namespace UI::Sheet
             resolved.Behavior.SuppressPressedOverlay = true;
             return resolved;
         }
-    } // namespace
+    }
 
     State* MakeState(SArena* arena)
     {
@@ -116,7 +112,6 @@ namespace UI::Sheet
 
     bool IsOpen(const State* state) { return state && state->IsOpen; }
 
-    // Caught mid-close, it slides back from where it is.
     void Open(State* state)
     {
         if (state) OverlayInternal::Open(state);
@@ -134,8 +129,6 @@ namespace UI::Sheet
 
     namespace
     {
-        // How far the panel travels to leave the window: its last measured size along the slide,
-        // or the whole window before it has been measured.
         i32 SlideExtent(const State* state, Sheet::Side side, Size32 window)
         {
             const bool bottom = side == Sheet::Side::Bottom;
@@ -187,7 +180,7 @@ namespace UI::Sheet
             EndContainer();
             state->_FrameBodyOpen = false;
         }
-    } // namespace
+    }
 
     bool BeginBuild(const SChar* id, State* state, const Options& options)
     {
@@ -203,8 +196,6 @@ namespace UI::Sheet
 
         if (!state->IsOpen) return false;
 
-        // Escape unwinds the nav chain, and focus can be taken elsewhere: either way the sheet
-        // has lost the keyboard. One that can't be dismissed takes it back.
         if (OverlayInternal::LostKeyboard(state))
         {
             if (options._Dismissable) Close(state);

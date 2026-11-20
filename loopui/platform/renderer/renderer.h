@@ -14,7 +14,6 @@ namespace Renderer
         struct ShapedText;
     }
 
-    // Tightly packed, top-down, premultiplied BGRA in device pixels.
     struct FramePixels
     {
         u32 Width = 0;
@@ -23,12 +22,8 @@ namespace Renderer
         byte* Pixels = nullptr;
     };
 
-    // Where frames are drawn: a window, which they are presented to, or a texture, which keeps
-    // its last frame readable.
     struct Target;
 
-    // Once per process: the GPU device and the text system. Window presentation comes up with
-    // the first window target, so a process that only draws offscreen never needs it.
     void Initialize(SArena* permanentArena);
     void Shutdown();
     bool RegisterFontData(const void* fontData, u32 fontDataSize);
@@ -37,33 +32,21 @@ namespace Renderer
     Target* CreateTextureTarget();
     void DestroyTarget(Target* target);
 
-    // Records one frame for target, size in physical pixels. Drawing calls between BeginFrame
-    // and EndFrame go to it; measurement works at any time, at the scale of the last frame.
     void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor);
-    // Submits the frame: a window target presents it, a texture target keeps it for ReadTarget.
     void EndFrame();
     void CancelFrame();
 
-    // Copies the part of a texture target's last frame inside region, in device pixels, clipped
-    // to the frame. Between frames only. Empty when nothing is inside the region.
     FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena);
 
-    // Diagnostics, in milliseconds.
     struct FrameTimings
     {
-        // How long the GPU took to run a recent frame, from its clear to its last draw. Results
-        // come back a few frames after EndFrame; zero until the first one has.
         f32 GpuMs = 0.0f;
-        // How long the last BeginFrame and EndFrame spent blocked on the GPU or the compositor
-        // rather than working.
         f32 WaitMs = 0.0f;
     };
     FrameTimings GetFrameTimings();
 
     void InvalidateTextRenderingParameters();
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize);
-    // Bumped whenever SetDefaultFont changes the family or size. Text shaped against the default
-    // (a null family or zero size) and kept across frames compares against this to know it is stale.
     u32 GetDefaultFontGeneration();
 
     void FillRect(Rect32 rect, Color color, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
@@ -89,8 +72,6 @@ namespace Renderer
     u16 MeasureInlineLineHeight(const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
     InlineMetrics MeasureInlineFaceMetrics(const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
 
-    // The raw-pointer forms let callers measure a slice of a larger buffer — a single wrapped
-    // line inside a document — without copying it into a temporary SString every frame.
     u32 HitTestString(SString string, f32 relativeX, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
     u32 HitTestString(const SChar* chars, u32 length, f32 relativeX, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
     void MeasureCaretOffsets(SString string, const u32* positions, u32 positionCount, f32* outWidths, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
@@ -100,9 +81,6 @@ namespace Renderer
     void PopClipRect();
     bool LogicalRectIntersectsCurrentClip(f32 x, f32 y, f32 w, f32 h);
 
-    // Multiplies the alpha of everything drawn until the matching pop, nested pushes
-    // multiplying together. It applies to each primitive separately, with no offscreen
-    // layer, so where translucent primitives overlap each other the overlap shows.
     void PushOpacity(f32 opacity);
     void PopOpacity();
 

@@ -1,21 +1,3 @@
-// Aggregate layering guard, compiled into LoopUI.lib.
-//
-// Includes the whole portable surface at once, then fails if any of it dragged in a
-// platform header — directly or transitively. Paired with tools/check_layering.ps1, which
-// catches direct includes earlier and with a better diagnostic.
-//
-// Compiled without the shared PCH: a PCH would inject its own includes and mask exactly
-// what is being tested.
-//
-// This file answers "did anything leak?" for the surface as a whole. It deliberately cannot
-// answer "is each header self-contained?" — after the first include, every later header sees
-// whatever the earlier ones defined, so a header using SChar without including schar.h still
-// compiles here. That question is answered one header at a time by the generated translation
-// units in CMakeLists.txt (see LOOPUI_PORTABLE_HEADERS).
-//
-// If the build failed here, move the offending code into its subsystem backend.
-
-// ── The portable surface ─────────────────────────────────────────────────
 #include "loopui/core/compiler.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
@@ -41,7 +23,6 @@
 #include "loopui/platform/icons/icons.h"
 #include "loopui/platform/input/input.h"
 
-// Subsystem interfaces — each must stay backend-agnostic
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/platform/tasks/tasks.h"
@@ -56,20 +37,16 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/http/http.h"
 
-// UI layer
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/animations.h"
 
-// App-facing contract
 #include "loopui/runtime/runtime.h"
 #include "loopui/runtime/app.h"
 #include "loopui/pch.h"
 
-// ── The assertions ───────────────────────────────────────────────────────
 #include "loopui/layering_assertions.h"
 
-// Keeps the translation unit non-empty.
 namespace LoopUILayering
 {
     inline constexpr int Verified = 1;

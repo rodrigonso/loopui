@@ -28,7 +28,6 @@ namespace
     {
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
-        // Where the window posts its input and lifecycle events.
         Runtime::EventQueue::Queue* Events = nullptr;
         u32 FramePending = 0;
         void* MainWindow = nullptr;
@@ -557,7 +556,6 @@ namespace
     LoopUIMetalView* MetalView() { return (__bridge LoopUIMetalView*)g_state->MetalView; }
 
 
-    // Coalesced so a burst of window messages holds one queue slot.
     void RequestWindowFrame(void*)
     {
         SAtomicStore(&g_state->FramePending, 0);
@@ -586,7 +584,6 @@ namespace
         u32 previous = SAtomicExchange(&g_state->SystemDark, dark ? 1u : 0u);
         if (previous == (dark ? 1u : 0u)) return;
 
-        // The next frame reads the new appearance from the environment.
         RequestFrame();
     }
 

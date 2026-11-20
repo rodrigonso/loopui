@@ -28,9 +28,6 @@ namespace UI::TextCore
         constexpr size_t c_leasePageBytes = 64u * 1024u;
         constexpr size_t c_inlineLeaseBytes = 4u * 1024u;
         constexpr size_t c_inlineLeaseBlockBytes = 512;
-        // Run storages are recycled rather than released: labels and wrapped text create and drop
-        // them every frame, and a fresh reservation each time costs a VirtualAlloc, a VirtualFree
-        // and the page faults to touch it again. UI thread only, like the rest of TextCore.
         constexpr u32 c_storagePoolCapacity = 32;
         constexpr size_t c_pooledStorageCommitBytes = 64u * 1024u;
         SArena g_storagePool[c_storagePoolCapacity] = {};
@@ -97,7 +94,6 @@ namespace UI::TextCore
             const u32 start = run.Boundaries[range.First].Position;
             const u32 end = run.Boundaries[range.Last].Position;
             if (start == end) return {};
-            // Both renderer backends use Width directly for a complete shaped run.
             if (start == 0 && end == run.Request.Length) return { 0.0f, run.Shaped.Width };
 
             u32 first = run.Boundaries[range.First].LogicalCluster + run.Shaped.ClusterCount;
@@ -143,8 +139,6 @@ namespace UI::TextCore
                     });
             }
 
-            // Intersect Unicode-safe boundaries with the union of native shaping
-            // clusters. Overlapping/style-split clusters cannot introduce a cut.
             run->Boundaries = (Boundary*)SArena_Alloc(&run->Storage->Arena,
                 ((size_t)run->Request.Length + 1) * sizeof(Boundary), alignof(Boundary));
             run->Boundaries[run->BoundaryCount++] = {};
@@ -214,7 +208,6 @@ namespace UI::TextCore
             const bool inlinePage = !storage->InlineLeasePage && blockSize <= c_inlineLeaseBlockBytes;
             if (inlinePage)
             {
-                // Mixed small leases share generation storage, without a page per size class.
                 arena.Base = SArena_Alloc(&storage->Arena, c_inlineLeaseBytes, alignof(LeasePage));
                 arena.Reserved = arena.Committed = c_inlineLeaseBytes;
             }
@@ -250,7 +243,6 @@ namespace UI::TextCore
         page->Free = block;
         if (--page->Live == 0)
         {
-            // Keep the inline slab and one small spill page; reclaim burst/oversized pages.
             if (page == storage->InlineLeasePage
                 || (!storage->SpareLeasePage && page->Arena.Reserved <= c_leasePageBytes))
             {
@@ -314,7 +306,6 @@ namespace UI::TextCore
     {
         if (!storage || --storage->References) return;
         while (storage->LeasePages) ReleasePage(storage->LeasePages);
-        // The header lives in the reservation being recycled or released.
         SArena arena = storage->Arena;
         if (g_storagePoolCount < c_storagePoolCapacity)
         {
@@ -425,7 +416,6 @@ namespace UI::TextCore
             prepared.VisualClusters = run->VisualClusters;
             prepared.VisualClusterCount = last - first;
             memcpy(run->VisualClusters, run->Shaped.LogicalClusters + first, (size_t)(last - first) * sizeof(u32));
-            // Sorting selected indices avoids scanning unrelated bidi clusters.
             SArray_Sort(run->VisualClusters, prepared.VisualClusterCount, [](u32 a, u32 b) { return a < b; });
         }
         run->Prepared = prepared;
@@ -513,8 +503,6 @@ namespace UI::TextCore
 
     namespace
     {
-        // The ellipsis marker is shaped with the run's own font the first time a range of the run
-        // is prepared to draw with it.
         bool EnsureOverflowMarker(Run* run, Renderer::TextOverflow overflow)
         {
             if (overflow != Renderer::TextOverflow::Ellipsis || run->Ellipsis) return true;
@@ -529,8 +517,6 @@ namespace UI::TextCore
             return true;
         }
 
-        // A lease on [start, start + length) of the run's geometry. It takes no run reference;
-        // the caller decides whether the lease keeps the run alive.
         PreparedRange* LeaseRange(Run* run, u32 start, u32 length)
         {
             const ShapedRange view = Internal::PrepareGeometry(run, start, length);
@@ -707,7 +693,6 @@ namespace UI::TextCore
                 if (undo.Base) SArena_Release(&undo);
             state->UndoArenaIndex = 0;
         }
-        // Budget changes affect future histories, never shrink a live undo reservation.
         if (!state->UndoArenas[0].Base && !state->UndoArenas[1].Base)
             state->UndoBudgetBytes = config.UndoBudgetBytes ? config.UndoBudgetBytes : 1;
     }
@@ -768,7 +753,6 @@ namespace UI::TextCore
             && SChar_IsLowSurrogate(text[length])) --length;
         if (aliasOffset != UINT32_MAX)
         {
-            // Trim aliases in place instead of copying through temporary storage.
             SString_RemoveRange(state->Buffer, aliasOffset + length, state->Buffer.Data->Length);
             SString_RemoveRange(state->Buffer, 0, aliasOffset);
         }
@@ -959,8 +943,6 @@ namespace UI::TextCore
     void ReleaseState(State* state)
     {
         if (!state) return;
-        // The renderer reads a field's layout after Build returns, so a release before then would
-        // free memory it is about to read, and fault in the renderer far from the mistake.
         S_FAIL_IF(state->PaintedFrame != 0 && UI::Internal::IsFrameRendering() && state->PaintedFrame == UI::GetCurrentFrame(),
             S("A text field's state was released in the frame that built it, before the frame was drawn. Release it in "
               "App::End or the next App::Begin, or before building the field this frame."));

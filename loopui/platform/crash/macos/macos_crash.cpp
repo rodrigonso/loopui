@@ -9,20 +9,13 @@
 #include <sys/mman.h>
 #include <sys/ucontext.h>
 
-// macOS: faults arrive as signals, handled on a stack of their own so that a thread which ran out
-// of stack can still report. The stack is read by following frame pointers, which arm64 code
-// always keeps, from the registers the signal interrupted.
 namespace Crash
 {
     namespace
     {
         constexpr int c_signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP };
-        // User addresses are 47 bits; the rest of a saved return address is not part of it.
         constexpr u64 c_addressMask = 0x00007FFFFFFFFFFFull;
 
-        // The frames of the calling thread, from a frame record at fp. pc, when not zero, is the
-        // innermost frame, and lr, when not zero, its caller, for a pc in code that has not yet
-        // pushed a frame record. A frame pointer that leaves the thread's stack ends the walk.
         u32 Walk(u64 pc, u64 lr, u64 fp, u64* frames, u32 capacity)
         {
             const pthread_t self = pthread_self();
@@ -38,8 +31,6 @@ namespace Crash
                 const u64 next = record[0];
                 const u64 caller = record[1] & c_addressMask;
                 if (!caller) break;
-                // Where the call returns to may belong to the next line: one byte back is inside
-                // the call.
                 frames[count++] = caller - 1;
                 if (next <= fp) break;
                 fp = next;
@@ -57,8 +48,6 @@ namespace Crash
 
         void OnSignal(int signal, siginfo_t* info, void* raw)
         {
-            // The default action ends the process as this signal once the handler returns: a
-            // fault runs again and is not caught, and anything else is raised again below.
             RestoreDefaults();
             if (Internal::Enter())
             {
@@ -85,15 +74,9 @@ namespace Crash
                         fault.Kind = "access_violation";
                         fault.HasAddress = true;
                         fault.Address = info ? (u64)info->si_addr : 0;
-                        // The exception class says whether an instruction or data was touched,
-                        // and for data, bit 6 says whether it was a write.
                         const u64 exceptionClass = syndrome >> 26;
                         if (exceptionClass == 0x20 || exceptionClass == 0x21) fault.Access = "execute";
                         else if (exceptionClass == 0x24 || exceptionClass == 0x25) fault.Access = (syndrome & 0x40) ? "write" : "read";
-                        // A touch just past the end of the stack is the stack running out. Its
-                        // address is only the guard page's, so like the Windows report it has none.
-                        // It faults in a stack probe or a prologue, before the function has pushed
-                        // a frame record, so its caller is the link register's.
                         const pthread_t self = pthread_self();
                         const u64 top = (u64)pthread_get_stackaddr_np(self);
                         const u64 bottom = top - (u64)pthread_get_stacksize_np(self);
@@ -132,8 +115,6 @@ namespace Crash
         static thread_local bool prepared = false;
         if (prepared) return;
         prepared = true;
-        // Lives as long as the thread, which for the threads that call this is as long as the
-        // process.
         constexpr size_t size = 128 * 1024;
         void* memory = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
         if (memory == MAP_FAILED) return;
@@ -159,8 +140,6 @@ namespace Crash
 
     void Internal::Terminate()
     {
-        // The report is written, so the trap goes to the system rather than back to OnSignal. A
-        // debugger that is attached stops here.
         RestoreDefaults();
         __builtin_trap();
     }

@@ -23,7 +23,7 @@ namespace UI::Popover
             if (!size || size.Value.Kind != SizeKind::Pixels) return {};
             return size.Value.Value;
         }
-    } // namespace
+    }
 
     State* MakeState(SArena* arena)
     {
@@ -73,7 +73,6 @@ namespace UI::Popover
         params.Anchor = options._Side;
         params.Width = PixelSize(options.Layout.Width);
         params.Height = PixelSize(options.Layout.Height);
-        // A width the caller gives is the width, even below the minimum a popover sizing itself keeps.
         const u16 defaultMinWidth = params.Width ? min(*params.Width, FlyoutCore::DefaultMinWidth()) : FlyoutCore::DefaultMinWidth();
         params.MinWidth = PixelSize(options.Layout.MinWidth).Or(defaultMinWidth);
         params.MaxWidth = (u16)max((i32)params.MinWidth, (i32)PixelSize(options.Layout.MaxWidth).Or(FlyoutCore::DefaultMaxWidth()));

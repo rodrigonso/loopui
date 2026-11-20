@@ -2,17 +2,6 @@
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sstring.h"
 
-// Asynchronous HTTP capability.
-//
-// Start copies the request data it needs and returns an id immediately. ParseFn runs on a
-// worker thread to turn the raw response into app data, then ResponseFn runs in a frame of the
-// runtime context that started the request, which is current when Start is called. LoopUI owns
-// the Response and releases it after ResponseFn returns. A context that is destroyed drops its
-// requests: neither callback runs for them again.
-//
-// A response body is at most 32 MB: a larger one completes with Error::InvalidResponse. Start
-// refuses a request whose PreallocateResponseBytes is larger than that.
-
 namespace Runtime::EventQueue
 {
     struct Queue;
@@ -25,10 +14,8 @@ namespace Http
 
     struct Response;
 
-    // Worker thread: read Body, query response headers, and store app data in Parsed using Arena.
     typedef void (*ParseFn)(Response* response);
 
-    // The starting context's frame: read Parsed and update app state.
     typedef void (*ResponseFn)(Response* response);
 
     enum class Method : u8
@@ -63,7 +50,7 @@ namespace Http
         void* Data;
         u32 DataLengthBytes;
         u32 ItemCount;
-        u32 TotalCount; // Total results available (for pagination; 0 if unknown)
+        u32 TotalCount;
     };
 
     struct Response
@@ -99,13 +86,8 @@ namespace Http
     void Initialize(SArena* permanentArena, const SChar* appName);
     void Shutdown();
 
-    // Returns InvalidRequestId when the request cannot be accepted, in which case no callback
-    // fires. During normal runtime, every accepted request completes exactly once, including
-    // cancellation and native setup failures. Shutdown suppresses outstanding callbacks.
     RequestId Start(const Request& request);
 
-    // A no-op for an invalid, unknown, or already-completed id. Unless completion had already
-    // begun, ResponseFn still fires in a frame with Error::Cancelled.
     void Cancel(RequestId requestId);
 
     // Returns the first matching response-header value using case-insensitive name matching.
@@ -113,13 +95,10 @@ namespace Http
     // Returns null when the header is absent or the response has no native headers.
     const SChar* GetResponseHeader(Response* response, const SChar* name);
 
-    // Requests started from the context that owns queue whose ResponseFn has not run.
     u32 InFlight(Runtime::EventQueue::Queue* queue);
 
     namespace Internal
     {
-        // For the runtime, as the context that owns queue is destroyed: cancels its requests and
-        // drops their callbacks, so nothing touches the queue again.
         void ReleaseQueue(Runtime::EventQueue::Queue* queue);
     }
 }

@@ -86,12 +86,8 @@ void SStr_ToLowerAscii(SChar* str)
     for (u32 i = 0; str[i]; i++) str[i] = ToLowerAscii(str[i]);
 }
 
-// ── Formatting ───────────────────────────────────────────────────────────
-
 namespace
 {
-    // Appends one code unit if it fits; always tracks the true length so callers can
-    // detect truncation.
     inline void PushChar(SChar* buffer, u32 capacity, u32& length, SChar c)
     {
         if (length < capacity - 1) buffer[length] = c;
@@ -121,19 +117,12 @@ namespace
         return "a value that can't be formatted";
     }
 
-    // A call whose arguments don't match its format is found in every build. A debug build fails
-    // with the format and the argument's place. A release build writes a marker where that
-    // conversion's text would go, such as <%s got a const char*>, and reads the argument as what it
-    // really is, so a log line with a mistake in it shows the mistake instead of taking a user's
-    // app down.
 #if defined(_DEBUG)
     constexpr bool c_failOnMismatch = true;
 #else
     constexpr bool c_failOnMismatch = false;
 #endif
 
-    // Fails with what went wrong, the argument's place and the whole format.
-    // Unused in a release build, which marks a mismatch instead.
     [[noreturn, maybe_unused]] S_NOINLINE void FailFormat(const SChar* format, u32 index, const char* problem, const char* hint)
     {
         static SChar s_message[512];
@@ -156,7 +145,6 @@ namespace
         __builtin_unreachable();
     }
 
-    // What one conversion takes.
     struct Conversion
     {
         SFormatArg Wanted[3];
@@ -186,7 +174,6 @@ namespace
         u32 length = 0;
         u32 argIndex = 0;
 
-        // A release build's marker in place of a conversion's text: <what problem>.
         auto mark = [&](const char* what, const char* problem)
         {
             PushChar(buffer, capacity, length, u'<');
@@ -196,7 +183,6 @@ namespace
             PushChar(buffer, capacity, length, u'>');
         };
 
-        // Reads past the next argument as the type it really is, when the conversion can't use it.
         auto skip = [&]()
         {
             if (argIndex >= typeCount) return;
@@ -209,8 +195,6 @@ namespace
             }
         };
 
-        // Whether the next argument is one the conversion takes, so it can be read as that. When
-        // the caller's types are unknown (SStr_FormatV) it is taken on trust.
         auto take = [&](const Conversion& conversion) -> bool
         {
             if (!types) return true;
@@ -249,7 +233,7 @@ namespace
                 continue;
             }
 
-            p++; // consume '%'
+            p++;
             if (*p == u'%')
             {
                 PushChar(buffer, capacity, length, u'%');
@@ -257,8 +241,6 @@ namespace
                 continue;
             }
 
-            // Copy the conversion spec into an ASCII buffer so snprintf can execute it.
-            // Everything in a spec (flags, width, precision, length modifiers) is ASCII.
             char spec[32];
             u32 specLen = 0;
             spec[specLen++] = '%';
@@ -273,7 +255,7 @@ namespace
                 p++;
             }
 
-            if (!*p) break; // malformed trailing spec
+            if (!*p) break;
             SChar conversion = *p++;
             spec[specLen++] = (char)conversion;
             spec[specLen] = '\0';
@@ -281,8 +263,8 @@ namespace
             char what[8] = {};
             for (u32 i = 0; i < specLen && i < sizeof(what) - 1; i++) what[i] = spec[i];
 
-            bool isWide = false;  // ll / l / z / j / t
-            bool isShort = false; // h / hh
+            bool isWide = false;
+            bool isShort = false;
             bool hasStar = false;
             for (u32 i = 0; i < specLen; i++)
             {
@@ -291,8 +273,6 @@ namespace
                 if (spec[i] == '*') hasStar = true;
             }
 
-            // A `*` would read the width from an argument, which the spec handed to snprintf
-            // below has no way to pass on.
             if (hasStar && types)
             {
                 if constexpr (c_failOnMismatch)
@@ -308,7 +288,6 @@ namespace
             {
                 if (isShort)
                 {
-                    // %hs: a UTF-8 string, decoded as it is copied.
                     if (!take({{SFormatArg::NarrowString, SFormatArg::Null}, 2, "%hs"})) break;
                     const char* str = va_arg(args, const char*);
                     if (!str) str = "(null)";
@@ -322,7 +301,6 @@ namespace
                     }
                     break;
                 }
-                // LoopUI strings are SChar; copy directly rather than via snprintf.
                 if (!take({{SFormatArg::WideString, SFormatArg::Null}, 2, "%s"})) break;
                 const SChar* str = va_arg(args, const SChar*);
                 if (!str) str = S("(null)");
@@ -332,14 +310,12 @@ namespace
             case u'c':
             {
                 if (!take({{SFormatArg::Int32}, 1, "%c"})) break;
-                SChar c = (SChar)va_arg(args, int); // promoted through varargs
+                SChar c = (SChar)va_arg(args, int);
                 PushChar(buffer, capacity, length, c);
                 break;
             }
             default:
             {
-                // Delegate every numeric/pointer conversion to the CRT, then widen. The
-                // result is always ASCII, so widening is a byte-wise cast.
                 char narrow[128];
                 int written = 0;
 
@@ -375,7 +351,7 @@ namespace
                     skip();
                     break;
                 }
-                else break; // Unchecked: an unknown conversion reads nothing.
+                else break;
 
                 if (written > 0) PushAscii(buffer, capacity, length, narrow);
                 break;
@@ -383,7 +359,6 @@ namespace
             }
         }
 
-        // Arguments the format never used are harmless to leave unread, but a debug build says so.
         if constexpr (c_failOnMismatch)
             if (types && argIndex < typeCount) FailFormat(format, argIndex, "is one too many: the format has fewer conversions than arguments", nullptr);
 
@@ -409,16 +384,10 @@ u32 SStrInternal::FormatChecked(SChar* buffer, u32 capacity, const SChar* format
     return result;
 }
 
-// ── UTF-8 conversion ─────────────────────────────────────────────────────
 namespace
 {
     constexpr u32 c_replacementCharacter = 0xFFFD;
 
-    // Decodes the scalar starting at bytes[*index] and advances *index past it.
-    //
-    // Ill-formed input yields U+FFFD and consumes the maximal valid subpart, so *index always
-    // advances by at least one — a malformed byte can neither stall the loop nor read past
-    // `length`.
     u32 DecodeUtf8(const u8* bytes, u32 length, u32* index)
     {
         u32 start = *index;
@@ -430,9 +399,9 @@ namespace
             return lead;
         }
 
-        u32 continuations; // trailing bytes this lead promises
+        u32 continuations;
         u32 codePoint;
-        u32 smallestLegal; // anything below this is an overlong encoding
+        u32 smallestLegal;
 
         if (lead >= 0xC2 && lead <= 0xDF)
         {
@@ -454,8 +423,6 @@ namespace
         }
         else
         {
-            // 0x80-0xC1 is a stray continuation or an overlong two-byte lead; 0xF5-0xFF can
-            // only encode above U+10FFFF. Neither can begin a sequence.
             *index = start + 1;
             return c_replacementCharacter;
         }
@@ -473,7 +440,6 @@ namespace
 
         *index = start + consumed;
 
-        // Truncated, or interrupted by something that was not a continuation byte.
         if (consumed != continuations + 1) return c_replacementCharacter;
 
         bool isSurrogate = codePoint >= 0xD800 && codePoint <= 0xDFFF;
@@ -560,7 +526,6 @@ u32 SStr_ToUtf8(const SChar* utf16, u32 utf16Length, char* out, u32 outCapacity)
         }
         else
         {
-            // A lone surrogate is not a scalar value, so it has no UTF-8 form.
             bool isUnpairedSurrogate = SChar_IsHighSurrogate(unit) || SChar_IsLowSurrogate(unit);
             codePoint = isUnpairedSurrogate ? c_replacementCharacter : (u32)unit;
             i += 1;

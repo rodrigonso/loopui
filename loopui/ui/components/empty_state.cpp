@@ -10,15 +10,11 @@ namespace UI
 {
     namespace
     {
-        // The illustration's disc, and the share of it its glyph takes.
         constexpr u16 c_artDesign[(u32)ComponentSize::Count] = { 40, 56, 72 };
         constexpr f32 c_glyphScale = 0.5f;
 
-        // The text's measure: past this a centred paragraph is hard to read, so the description
-        // wraps instead of running the width of a wide view.
         constexpr u16 c_measureDesign = 360;
 
-        // The icon on a muted disc, with an extra gap under it to set it apart from the text.
         void Illustration(Icons::Icon icon, ComponentSize size, u16 gap)
         {
             const u16 art = Theme::Sp(c_artDesign[(u32)size]);
@@ -36,7 +32,7 @@ namespace UI
                 IconOptions{}.FontSize((u16)((f32)art * c_glyphScale + 0.5f)).FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)));
             EndContainer();
         }
-    } // namespace
+    }
 
     Json::Value EmptyStateResult::CaptureData(const Data& data, SArena* arena)
     {

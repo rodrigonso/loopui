@@ -65,7 +65,6 @@ namespace UI::GridCore
         u8 _FrameSortChanged : 1 = false;
         u8 _FrameHeaderRightClicked : 1 = false;
         i32 _FrameHeaderColumn = -1;
-        // Each column's resize handle this frame, or none; its dividers follow the handle's look.
         ElementID* _FrameResizeHandles = nullptr;
 
         i32 ResizeDragCol = -1;
@@ -90,9 +89,6 @@ namespace UI::GridCore
 
     static f32 DesignToPx(f32 designPixels) { return (f32)Theme::FontSize() * designPixels / c_designFontSize; }
 
-    // The inverse of DesignToPx, so a width the user produced by dragging is stored in a unit
-    // that survives a font-size change. Grid-local: nothing else in the framework converts a
-    // live measurement back into design pixels.
     static f32 PxToDesign(f32 pixels)
     {
         f32 fontSize = (f32)Theme::FontSize();
@@ -108,9 +104,6 @@ namespace UI::GridCore
 
     static u16 MinColumnWidthPx(const Column& col) { return col.MinWidth > 0 ? Sp(col.MinWidth) : Sp(c_defaultMinColumnWidthDesign); }
 
-    // Scale a float column weight to the u16 FlexGrow the layout engine consumes
-    // (1000× gives enough precision). ResolveColumnWidths must derive BoundaryX
-    // from the very same integers, otherwise dividers drift off the cell edges.
     static u16 FlexGrowWeight(f32 flexWeight) { return (u16)max(1.0f, flexWeight * 1000.0f); }
 
     static void ApplyColumnLayout(ElementOptions& opts, const ColumnLayout& layout)
@@ -198,9 +191,6 @@ namespace UI::GridCore
     static void TrackCellContentWidth(State* state, const Element* cell, i32 col)
     {
         if (col < 0 || col >= (i32)state->_FrameColumnCount || !state->_FrameMaxContentWidth) return;
-        // Max-content, not ChildrenSize: cell content is routinely Fill-sized, and a Fill
-        // child just echoes back the column width it was given. Asking for that would size
-        // a column to whatever it happens to be, making auto-fit and Fit columns no-ops.
         f32 contentW = (f32)cell->Geometry.MaxContentSize.Width;
         if (contentW > state->_FrameMaxContentWidth[col]) state->_FrameMaxContentWidth[col] = contentW;
     }
@@ -414,13 +404,6 @@ namespace UI::GridCore
         f32 flexSpace = max(0.0f, availableContentWidth - fixedTotal);
         f32 flexExtra = max(0.0f, flexSpace - flexMinTotal);
 
-        // Distribute the free space exactly the way the layout engine does for
-        // FlexGrow children: Bresenham-style error accumulation in child order
-        // (see UI::Measure). Any other rounding — per-column floor plus a
-        // largest-remainder pass, for instance — hands the leftover pixels to
-        // different columns, so the running BoundaryX total slides off the real
-        // cell edges and dividers/resize handles no longer line up with the
-        // cell backgrounds.
         u32 freeSpace = (u32)max(0.0f, floorf(flexExtra));
         u64 growAccum = 0;
         for (u32 i = 0; i < count; i++)
@@ -846,18 +829,9 @@ namespace UI::GridCore
         Color defaultColor = params.ColumnDividerColor.Or(Chrome::DividerColor());
         if (thickness <= 0.0f || defaultColor.A == 0) return;
 
-        // Flex columns always end flush with the table's own border, so only the
-        // interior boundaries get a divider. Fixed columns stop wherever their
-        // widths land, so the trailing edge needs one too — it closes the grid
-        // and marks the last column's resize handle.
         u32 dividerCount = state->_FrameFixedColumns ? state->_FrameColumnCount : state->_FrameColumnCount - 1;
         if (dividerCount == 0) return;
 
-        // Re-resolve BoundaryX from actual post-layout width so dividers stay
-        // aligned with FlexGrow cells even when the container width changes.
-        // The element bounds already exclude the scrollbar (it's a sibling),
-        // so we only subtract cell padding here. Fixed columns ignore the
-        // available width entirely, so this is a no-op for them.
         f32 actualWidth = (f32)(bounds.Right - bounds.Left);
         f32 totalCellPadding = state->_FrameCellPadH * (f32)state->_FrameColumnCount;
         f32 availableWidth = max(0.0f, actualWidth - totalCellPadding);
@@ -878,7 +852,6 @@ namespace UI::GridCore
             if (x1 <= x0) x1 = x0 + 1;
             if (x1 <= bounds.Left || x0 >= bounds.Right) continue;
 
-            // The handle's divider shows a faint accent under the pointer and the full one in hand.
             Color color = defaultColor;
             const Element* handle = state->_FrameResizeHandles && state->_FrameResizeHandles[i].Value ? GetElement(state->_FrameResizeHandles[i]) : nullptr;
             const f32 engaged = handle ? handle->State.EngagedT() : 0.0f;

@@ -10,11 +10,7 @@ namespace Renderer
         struct ImageTexture
         {
             TextureHandle Texture = nullptr;
-            // Zero means unused; otherwise the generation this texture was uploaded
-            // for, which is how a recycled slot is detected.
             u32 HandleGeneration = 0;
-            // Stops a permanently unusable image retrying every frame. Only meaningful
-            // while HandleGeneration still matches.
             u8 UploadFailed : 1 = false;
         };
 
@@ -33,7 +29,7 @@ namespace Renderer
             texture->HandleGeneration = 0;
             texture->UploadFailed = false;
         }
-    } // namespace
+    }
 
     void InitializeImageResources(SArena* permanentArena)
     {
@@ -84,7 +80,6 @@ namespace Renderer
         }
 
         ImageTexture* texture = &g_imageResources->Textures[image.Index];
-        // The slot has been recycled by a different image; the old texture is stale.
         if (texture->HandleGeneration != 0 && texture->HandleGeneration != image.Generation)
         {
             ReleaseTexture(texture);

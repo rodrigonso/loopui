@@ -17,10 +17,10 @@ namespace UI::FlyoutCore
     struct State;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the flyout's own reservations; optional
+    void ReleaseState(State* state);
 
     bool IsOpen(const State* state);
-    bool IsClosing(const State* state); // open, but playing its exit animation
+    bool IsClosing(const State* state);
     void Open(State* state);
     void Close(State* state);
 
@@ -60,7 +60,7 @@ namespace UI::FlyoutCore
         struct Placement
         {
             Inset PanelOffset = {};
-            Opt<u16> Width = {}; // Unset: size to content between MinWidth and MaxWidth.
+            Opt<u16> Width = {};
             u16 MinWidth = 1;
             u16 MaxWidth = 1;
             Opt<u16> Height = {};
@@ -83,7 +83,6 @@ namespace UI::FlyoutCore
         u8 Closed : 1 = false;
     };
 
-    // Composite controls supply their root descriptor without replacing the payload after creation.
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options = {},
         const ElementType& type = ElementTypeOf<Result>);
     Result EndBuild(State* state);
@@ -95,8 +94,6 @@ namespace UI::FlyoutCore
     Rect32 ScreenRect(const Element* element);
     Rect32 PanelRect(const State* state);
 
-    // id with suffix appended, in the frame arena. Flyouts reparent to the tree root, so a picker
-    // derives its panel's id from its field's to keep it unique across pickers.
     const SChar* SuffixedID(const SChar* id, const SChar* suffix);
 
     ElementOptions SurfaceDefaults(ComponentSize size);

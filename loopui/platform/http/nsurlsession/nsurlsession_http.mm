@@ -124,15 +124,12 @@ namespace Http
             SArena Arena;
             ParseFn ParseCallback;
             ResponseFn ResponseCallback;
-            // The queue of the context that started the request, which runs its completion.
             Runtime::EventQueue::Queue* Completions;
 
             void* NativeTask;
             u32 CompletionClaimed;
             u32 EventPosted;
             u32 ResponseStarted;
-            // The queue's context is gone: whoever finishes the request frees it instead of
-            // posting. Under the lock.
             u32 Abandoned;
 
             SChar* Url;
@@ -586,7 +583,6 @@ namespace Http
             }
             if (IsShuttingDown()) return;
 
-            // Posted under the lock, so releasing the queue sees either a queued event or none.
             bool release = false;
             SLockAcquire(&system->Lock);
             entry = FindEntryForIdLocked(requestId);
@@ -1034,7 +1030,7 @@ namespace Http
 
             ReleaseNativeTask(ReleaseEntry(entry));
         }
-    } // namespace
+    }
 
     u32 InFlight(Runtime::EventQueue::Queue* queue)
     {
@@ -1067,7 +1063,6 @@ namespace Http
             if (entry.EventPosted == 1) queued[queuedCount++] = &entry;
             else if (entry.CompletionClaimed == 0)
             {
-                // Finishing the cancellation frees the abandoned entry.
                 entry.CompletionClaimed = 1;
                 entry.Public.Error = Error::Cancelled;
                 if (entry.NativeTask) tasks[taskCount++] = (__bridge NSURLSessionDataTask*)entry.NativeTask;

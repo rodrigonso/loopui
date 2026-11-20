@@ -16,8 +16,6 @@ namespace UI
 
     Element& BeginGrid(const SChar* id, const GridOptions& options)
     {
-        // Direction and Wrap are forced: the sizing EndGrid stamps on the cells assumes a
-        // horizontal main axis.
         ElementOptions opts = options;
         if (!options.Layout.AlignContent) opts.Layout.AlignContent = AlignContent::Start;
         if (!options.Layout.RowGap) opts.Layout.RowGap = options.Layout.ColumnGap.Or((u16)0);
@@ -34,7 +32,6 @@ namespace UI
         data->Uniform = options._Uniform;
 
         BeginParent(&element);
-        // A grid holds the caller's content, which takes its size and text style as a container's does.
         Internal::ApplyInheritedStyle(element, opts);
         return element;
     }
@@ -44,11 +41,6 @@ namespace UI
         Element* grid = GetCurrentParent();
         auto* data = &grid->DataAs<GridResult>();
 
-        // Resolve the per-cell main-axis basis once for the whole grid.
-        // In Columns mode we use a SizePercent slightly under 100/N so the
-        // row gap doesn't push past 100% and trigger an unintended wrap;
-        // FlexGrow then distributes the slack so cells fill the row
-        // exactly. In auto-fit mode the basis is the pixel MinColWidth.
         const bool fixedCols = (data->Columns > 0);
         Size cellBasis;
         if (fixedCols)
@@ -62,13 +54,6 @@ namespace UI
             cellBasis = SizePixels(data->MinColWidth);
         }
 
-        // In Uniform mode, pad the last partial row with invisible
-        // placeholders so every row has the same cell count. This ensures
-        // FlexGrow distributes space identically across all rows, giving
-        // the last row's real cells the same width as full-row cells.
-        // Uses previous-frame ContentRect width (Element persists in the
-        // pool; Geometry is not cleared in MakeElement). First frame
-        // (width==0) skips padding; self-corrects on frame 2.
         if (data->Uniform)
         {
             i32 childCount = 0;
@@ -104,35 +89,18 @@ namespace UI
         {
             if (child->Layout.Position == Position::Absolute) continue;
 
-            // Width: Grid is authoritative about main-axis sizing. We
-            // can't reliably distinguish caller-set from default after
-            // MakeElement (.Or() defaults erase the .Set signal for
-            // Width), so any heuristic would silently break when a
-            // sub-component's Options sets a non-default Width. Stamp
-            // unconditionally; callers wanting an escape hatch use
-            // Position::Absolute (handled above).
             child->Layout.Width = cellBasis;
 
-            // 0 is the resolved default, so it is read as not set by the caller.
             if (child->Layout.FlexGrow == 0)
             {
                 child->Layout.FlexGrow = 1;
             }
 
-            // Overflow: the shrink path in the layout engine only engages
-            // when Overflow != Visible (see ui.cpp). MakeElement resolves
-            // Overflow to a concrete value, so we can't recover caller
-            // intent from .Set; instead override the framework default
-            // (Visible) and honor any explicit non-Visible choice.
             if (child->Layout.Overflow == Overflow::Visible)
             {
                 child->Layout.Overflow = Overflow::Hidden;
             }
 
-            // MaxColWidth: cap post-grow cell width when requested.
-            // The resolved unset state is {0, Pixels} (the layout engine
-            // ignores pixel maxima of 0) — only stamp the cap when the
-            // caller hasn't set MaxWidth themselves.
             if (data->MaxColWidth > 0 && child->Layout.MaxWidth.Kind == SizeKind::Pixels && child->Layout.MaxWidth.Value == 0)
             {
                 child->Layout.MaxWidth = SizePixels(data->MaxColWidth);

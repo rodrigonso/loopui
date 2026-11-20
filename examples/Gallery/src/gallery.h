@@ -3,7 +3,6 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/text/text.h"
 
-// What the Gallery's pages share: a section with a title, and a row of components in it.
 namespace Gallery
 {
     inline SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
@@ -21,8 +20,6 @@ namespace Gallery
 
     inline void EndSection() { UI::EndContainer(); }
 
-    // Each page initializes once, builds inside the scrolling page while it is shown, and builds
-    // its layers every frame after the page, shown or not, for what floats over the window.
     struct Page
     {
         const SChar* Name;

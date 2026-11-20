@@ -3,7 +3,6 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/ui/components/scroll_core.h"
 
-// Retained variable extents and viewport resolution for one-dimensional content.
 namespace UI::VirtualizationCore
 {
     enum class Quality : u8
@@ -28,15 +27,13 @@ namespace UI::VirtualizationCore
     struct Range
     {
         i64 First = 0;
-        i64 Last = 0; // exclusive
+        i64 Last = 0;
     };
 
-    // Returns the newly initialized range. Truncated metrics remain available if regrown.
     Range SyncCount(State* state, i64 itemCount, f32 defaultExtent);
 
     i64 ItemCount(const State* state);
 
-    // Returns whether the extent or quality changed.
     bool SetExtent(State* state, i64 index, f32 extent, Quality quality = Quality::Exact);
 
     Metric GetMetric(const State* state, i64 index);
@@ -52,8 +49,7 @@ namespace UI::VirtualizationCore
     struct Window
     {
         i64 First = 0;
-        i64 Last = 0; // exclusive
-        // Visible: offset into First. Build: absolute start of First.
+        i64 Last = 0;
         f32 OffsetPixels = 0.0f;
     };
 
@@ -65,6 +61,5 @@ namespace UI::VirtualizationCore
 
     constexpr i64 c_unmeasuredViewportItemCap = 64;
 
-    // Resolves visible and overdraw windows around an item-plus-offset scroll anchor.
     Resolved Resolve(const State* state, ScrollCore::Pt pt, f32 viewportExtent, f32 overdrawPixels = 0.0f);
 }

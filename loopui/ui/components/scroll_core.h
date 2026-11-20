@@ -3,7 +3,6 @@
 
 namespace UI::ScrollCore
 {
-    // Anchoring the pixel remainder to a row preserves precision in very long content.
     struct Pt
     {
         i64 Idx = 0;
@@ -36,19 +35,15 @@ namespace UI::ScrollCore
     Pt Normalize(const Metrics& metrics, Pt pt);
     Pt MaxPt(const Metrics& metrics);
     Pt Clamp(const Metrics& metrics, Pt pt);
-    // Rounds to the nearer row boundary, so a snapped list rests with a whole row at the top.
     Pt AlignToRow(const Metrics& metrics, Pt pt);
     i32 Compare(Pt a, Pt b);
     f32 Distance(const Metrics& metrics, Pt from, Pt to);
 
-    // Absolute conversions are intended for scrollbar and hit-test boundaries.
     f32 ToPixels(const Metrics& metrics, Pt pt);
     Pt FromPixels(const Metrics& metrics, f32 pixels);
 
     Pt Displayed(const Metrics& metrics, const State& state);
     f32 ApplyDelta(const Metrics& metrics, State* state, f32 deltaPixels, bool animate);
-    // ApplyDelta quantised to whole rows. The delta is rounded to a row count rather than
-    // truncated, and never to zero, so the smallest nudge still advances exactly one row.
     f32 ApplyDeltaByRows(const Metrics& metrics, State* state, f32 deltaPixels, bool animate);
     void SnapTo(const Metrics& metrics, State* state, Pt pt);
     void SnapToPixels(const Metrics& metrics, State* state, f32 pixels);

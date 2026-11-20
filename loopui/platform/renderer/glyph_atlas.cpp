@@ -11,9 +11,7 @@ namespace Renderer::GlyphAtlas
 {
     namespace
     {
-        // ── Sizing ───────────────────────────────────────────────────────────
-
-        constexpr u32 c_initialSlotCapacity = 2048; // power of two; probing masks with it
+        constexpr u32 c_initialSlotCapacity = 2048;
         constexpr u32 c_maxSlotCapacity = 65536;
         constexpr u32 c_initialMetricsCapacity = 1024;
         constexpr u32 c_maxMetricsCapacity = 65536;
@@ -23,15 +21,11 @@ namespace Renderer::GlyphAtlas
         constexpr u32 c_initialGlyphRecordMapCapacity = 1024;
         constexpr u32 c_maxGlyphRecordMapCapacity = 131072;
 
-        // Cluster keys hash their text rather than storing it, so a hit is verified against
-        // this pool. Only color clusters pay for it: at 24 units apiece, this holds ~1300.
         constexpr u32 c_clusterTextCapacity = 32768;
 
-        constexpr u32 c_maxPages = c_maxPagesPerFormat * 2; // one budget per format
+        constexpr u32 c_maxPages = c_maxPagesPerFormat * 2;
         constexpr u32 c_maxPlots = c_maxPages * c_plotsPerPage;
 
-        // Every rect gets a one-texel gutter so bilinear taps at a glyph's edge cannot pull
-        // in its neighbour.
         constexpr u16 c_rectGutter = 1;
 
         enum class EntryKind : u8
@@ -43,24 +37,18 @@ namespace Renderer::GlyphAtlas
 
         u32 TexelSize(TexelFormat format) { return format == TexelFormat::BGRA8 ? 4u : 1u; }
 
-        // ── Key ──────────────────────────────────────────────────────────────
-
         struct SlotKey
         {
-            u64 FontId;         // family + style traits, not size
-            u64 ContentId;      // glyph index, or a hash of cluster text / symbol name
-            u16 PhysicalSize64; // logical size * dpi * 64: DPI lives in the key
+            u64 FontId;
+            u64 ContentId;
+            u16 PhysicalSize64;
             u8 PhaseX;
             u8 PhaseY;
             u8 Kind;
         };
 
-        // Hashed field by field rather than over the struct bytes: the padding in SlotKey is
-        // not guaranteed to be zeroed, and hashing it would make equal keys hash differently.
         u64 HashKey(const SlotKey& key)
         {
-            // The small fields are packed into one word rather than mixed one at a time:
-            // this runs once per glyph per frame, so it is worth two mixes instead of six.
             const u64 packed = (u64)key.PhysicalSize64 | ((u64)key.PhaseX << 16) | ((u64)key.PhaseY << 24) | ((u64)key.Kind << 32);
             u64 hash = Hash64Value(key.FontId ^ packed);
             return Hash64Value(key.ContentId, hash);
@@ -72,14 +60,12 @@ namespace Renderer::GlyphAtlas
                    && a.PhaseY == b.PhaseY && a.Kind == b.Kind;
         }
 
-        // ── Slots ────────────────────────────────────────────────────────────
-
         enum class SlotState : u8
         {
             Empty = 0,
-            Resident,  // has pixels in a plot, or is legitimately blank (Width == 0)
-            Missing,   // the backend cannot rasterize this; never ask again
-            Tombstone, // was resident, evicted or stale; probing must walk past it
+            Resident,
+            Missing,
+            Tombstone,
         };
 
         struct Slot
@@ -89,7 +75,7 @@ namespace Renderer::GlyphAtlas
             u32 LastUsedFrame;
             u32 ClusterTextOffset;
             u16 PlotIndex;
-            u16 PlotGeneration; // stale once it disagrees with the plot's
+            u16 PlotGeneration;
             u8 ClusterTextLength;
             SlotState State;
         };
@@ -125,8 +111,6 @@ namespace Renderer::GlyphAtlas
             u8 Occupied : 1;
         };
 
-        // ── Pages and plots ──────────────────────────────────────────────────
-
         struct Page
         {
             void* Handle;
@@ -138,23 +122,17 @@ namespace Renderer::GlyphAtlas
             u16 PageIndex;
             u16 OriginX, OriginY;
             u16 Width, Height;
-            u16 CursorX, CursorY, RowHeight; // shelf state
+            u16 CursorX, CursorY, RowHeight;
             u16 Generation;
             u32 LastUsedFrame;
             u8 InUse : 1;
         };
 
-        // ── State ────────────────────────────────────────────────────────────
-
-        // Appends may run while the draw list is being recorded, because appending cannot
-        // move a rect that an already-recorded quad points at. Eviction can, and the draw
-        // list is not submitted until the end of the frame, so eviction is confined to
-        // Reclaim. Every mutation asserts the phase it is legal in.
         enum class Phase : u8
         {
-            Idle,      // between frames; appends still allowed (measurement outside a frame)
-            Reclaim,   // inside BeginFrame: the only window for eviction and table growth
-            Recording, // draw list is being built
+            Idle,
+            Reclaim,
+            Recording,
         };
 
         struct AtlasState
@@ -162,9 +140,6 @@ namespace Renderer::GlyphAtlas
             SArena* PermanentArena;
             SArena* FrameArena;
 
-            // Scratch for rasterization that happens outside a frame — measuring an icon
-            // before the first BeginFrame, for one. Rolling back the permanent arena instead
-            // would be correct only as long as nothing else allocated from it in between.
             SArena OutOfFrameArena;
 
             SArena SlotArenas[2];
@@ -244,8 +219,6 @@ namespace Renderer::GlyphAtlas
 
         u32 FormatIndex(TexelFormat format) { return format == TexelFormat::BGRA8 ? 1u : 0u; }
 
-        // ── Slot table ───────────────────────────────────────────────────────
-
         template <typename T>
         T* AllocateTable(SArena* arenas, u8 arenaIndex, u32 capacity, u32 maximumCapacity)
         {
@@ -275,13 +248,10 @@ namespace Renderer::GlyphAtlas
             return true;
         }
 
-        // A plot's generation moving on invalidates every entry that lived in it. Nothing
-        // walks the table to clear them; they are found here, one probe at a time, and
-        // retired as they are met.
         bool SlotIsStale(const Slot& slot)
         {
             if (slot.State != SlotState::Resident) return false;
-            if (slot.Placed.Width == 0) return false; // blank: occupies no plot space
+            if (slot.Placed.Width == 0) return false;
             return slot.PlotGeneration != g_atlas->Plots[slot.PlotIndex].Generation;
         }
 
@@ -292,8 +262,6 @@ namespace Renderer::GlyphAtlas
             g_atlas->TombstoneCount++;
         }
 
-        // `units` is only meaningful for cluster keys, where the key's ContentId is a hash
-        // and a hit has to be confirmed against the stored text.
         Slot* LookupSlot(const SlotKey& key, const SChar* units, u32 unitCount, u64 hash)
         {
             u32 mask = g_atlas->SlotCapacity - 1;
@@ -323,9 +291,6 @@ namespace Renderer::GlyphAtlas
             return nullptr;
         }
 
-        // Claims the first empty or tombstoned slot on the probe path. Never grows the table
-        // — growth is a Reclaim-phase operation, so a table that fills mid-frame fails soft
-        // and is resized at the top of the next frame.
         Slot* ClaimSlot(const SlotKey& key, u64 hash)
         {
             u32 mask = g_atlas->SlotCapacity - 1;
@@ -379,8 +344,6 @@ namespace Renderer::GlyphAtlas
             SArena_ResetAndDecommit(&g_atlas->SlotArenas[oldArenaIndex]);
         }
 
-        // ── Metrics table ────────────────────────────────────────────────────
-
         MetricsSlot* LookupMetrics(const SlotKey& key)
         {
             u32 mask = g_atlas->MetricsCapacity - 1;
@@ -398,12 +361,9 @@ namespace Renderer::GlyphAtlas
 
         bool MetricsUnderPressure()
         {
-            return g_atlas->MetricsCount * 4 >= g_atlas->MetricsCapacity * 3; // load factor 0.75
+            return g_atlas->MetricsCount * 4 >= g_atlas->MetricsCapacity * 3;
         }
 
-        // Metrics are never evicted, so the table only ever grows. At the ceiling it stops
-        // accepting new keys rather than probing a nearly-full table forever; measurement then
-        // falls back to whatever the caller estimates.
         void RehashMetrics(u32 newCapacity)
         {
             S_FAIL_IF(g_atlas->CurrentPhase != Phase::Reclaim);
@@ -470,8 +430,6 @@ namespace Renderer::GlyphAtlas
 
         void StoreMetrics(const SlotKey& key, const Metrics& metrics)
         {
-            // Growth happens in Reclaim; a table that fills mid-frame declines the new key
-            // and picks it up once it has been resized.
             if (MetricsUnderPressure()) return;
 
             u32 mask = g_atlas->MetricsCapacity - 1;
@@ -488,12 +446,10 @@ namespace Renderer::GlyphAtlas
                     g_atlas->MetricsCount++;
                     return;
                 }
-                if (KeysEqual(slot->Key, key)) return; // already known; advance never changes
+                if (KeysEqual(slot->Key, key)) return;
                 index = (index + 1) & mask;
             }
         }
-
-        // ── Cluster text pool ────────────────────────────────────────────────
 
         bool AppendClusterText(const SChar* units, u32 unitCount, u32* outOffset)
         {
@@ -504,15 +460,12 @@ namespace Renderer::GlyphAtlas
             return true;
         }
 
-        // ── Rect allocation ──────────────────────────────────────────────────
-
         bool PlotFits(const Plot& plot, u16 width, u16 height)
         {
             if (plot.CursorX + width <= plot.Width && plot.CursorY + height <= plot.Height)
             {
                 return true;
             }
-            // Next shelf.
             return plot.CursorY + plot.RowHeight + height <= plot.Height && width <= plot.Width;
         }
 
@@ -539,8 +492,6 @@ namespace Renderer::GlyphAtlas
             plot->RowHeight = 0;
         }
 
-        // Carves a page into plots. A glyph too big for the standard grid gets a page of its
-        // own, as one plot spanning the whole texture.
         bool CreatePage(TexelFormat format, bool oversize)
         {
             u32 formatIndex = FormatIndex(format);
@@ -581,8 +532,6 @@ namespace Renderer::GlyphAtlas
             return true;
         }
 
-        // First-fit by lowest plot index, never round-robin: concentrating a screen's glyphs
-        // in the earliest pages is what keeps a text run inside one batch.
         bool AllocateRect(TexelFormat format, u16 width, u16 height, u16* outPlotIndex, u16* outX, u16* outY)
         {
             u16 paddedWidth = (u16)(width + c_rectGutter);
@@ -603,14 +552,11 @@ namespace Renderer::GlyphAtlas
 
             for (u32 attempt = 0; attempt < 2; attempt++)
             {
-                // Pass 1: plots already in use. Pass 2 (after a page is added): everything.
                 for (u32 i = 0; i < g_atlas->PlotCount; i++)
                 {
                     Plot* plot = &g_atlas->Plots[i];
                     if (g_atlas->Pages[plot->PageIndex].Format != format) continue;
                     if (plot->Width < paddedWidth || plot->Height < paddedHeight) continue;
-                    // Pass 1 packs into plots already open, so a screen's glyphs concentrate
-                    // instead of spreading a new plot per glyph.
                     if (attempt == 0 && !plot->InUse) continue;
                     if (!PlotFits(*plot, paddedWidth, paddedHeight)) continue;
 
@@ -620,7 +566,6 @@ namespace Renderer::GlyphAtlas
                     return true;
                 }
 
-                // Nothing live had room. Take a free plot if there is one, otherwise add a page.
                 bool freePlotExists = false;
                 for (u32 i = 0; i < g_atlas->PlotCount && !freePlotExists; i++)
                 {
@@ -635,8 +580,6 @@ namespace Renderer::GlyphAtlas
             return false;
         }
 
-        // ── Eviction ─────────────────────────────────────────────────────────
-
         void EvictOldestPlots()
         {
             S_FAIL_IF(g_atlas->CurrentPhase != Phase::Reclaim);
@@ -650,8 +593,6 @@ namespace Renderer::GlyphAtlas
                 {
                     Plot& plot = g_atlas->Plots[i];
                     if (!plot.InUse) continue;
-                    // A plot drawn from recently may still be referenced by a command buffer
-                    // that has not retired. Overwriting it would corrupt a frame in flight.
                     if (plot.LastUsedFrame + c_plotEvictionGraceFrames > g_atlas->FrameIndex) continue;
 
                     if (plot.LastUsedFrame < oldestFrame)
@@ -661,7 +602,7 @@ namespace Renderer::GlyphAtlas
                     }
                 }
 
-                if (oldestIndex == c_maxPlots) return; // nothing evictable; fail soft
+                if (oldestIndex == c_maxPlots) return;
 
                 Plot& plot = g_atlas->Plots[oldestIndex];
                 plot.Generation++;
@@ -670,8 +611,6 @@ namespace Renderer::GlyphAtlas
             }
         }
 
-        // Entries whose plot has moved on are dead but still occupy slots. Lookup retires
-        // them as it meets them; this catches the ones nothing asks for again.
         void SweepStaleSlots()
         {
             S_FAIL_IF(g_atlas->CurrentPhase != Phase::Reclaim);
@@ -684,10 +623,6 @@ namespace Renderer::GlyphAtlas
             }
         }
 
-        // ── Rasterize and place ──────────────────────────────────────────────
-
-        // Uploads the raster and fills in the slot. Blank rasters (a space, a combining mark)
-        // become resident entries with no pixels, so they are never asked for twice.
         bool PlaceRaster(Slot* slot, const Raster& raster, TexelFormat format)
         {
             slot->Placed = {};
@@ -714,8 +649,6 @@ namespace Renderer::GlyphAtlas
 
             if (!Backend::BeginUploads())
             {
-                // The frame protocol is supposed to make this impossible. If it fires, an
-                // upload was attempted after the backend closed its window for them.
                 Log::Error("GlyphAtlas: upload scope refused; glyph dropped this frame");
                 RetireSlot(slot);
                 return false;
@@ -831,8 +764,6 @@ namespace Renderer::GlyphAtlas
             return metrics;
         }
 
-        // The frame arena while a frame is running, a private one otherwise. Never the
-        // permanent arena: rasterization is transient and rolling that back is a trap.
         SArena* RasterScratchArena()
         {
             if (g_atlas->FrameArena) return g_atlas->FrameArena;
@@ -858,8 +789,6 @@ namespace Renderer::GlyphAtlas
         }
     }
 
-    // ── Lifecycle ────────────────────────────────────────────────────────────
-
     void Initialize(SArena* permanentArena)
     {
         S_FAIL_IF(!permanentArena);
@@ -879,7 +808,7 @@ namespace Renderer::GlyphAtlas
         g_atlas->ClusterText = (SChar*)SArena_Alloc(permanentArena, c_clusterTextCapacity * sizeof(SChar), alignof(SChar));
 
         g_atlas->MonochromeFormat = Backend::MonochromePageFormat();
-        g_atlas->FrameIndex = 1; // 0 means "never used"
+        g_atlas->FrameIndex = 1;
         g_atlas->DpiScale = 1.0f;
         g_atlas->MetricsGeneration = 1;
         g_atlas->GlyphRecordGeneration = 1;
@@ -921,7 +850,6 @@ namespace Renderer::GlyphAtlas
         g_atlas->PageCount = 0;
         g_atlas->PlotCount = 0;
 
-        // Residency is gone; measurement is not. Layout keeps its advances across the reset.
         memset(g_atlas->Slots, 0, g_atlas->SlotCapacity * sizeof(Slot));
         g_atlas->LiveCount = 0;
         g_atlas->TombstoneCount = 0;
@@ -936,9 +864,6 @@ namespace Renderer::GlyphAtlas
     {
         if (!g_atlas) return;
 
-        // Every cached bitmap was rendered with the old gamma/geometry. The pixels are wrong,
-        // the metrics are not, so only residency is dropped: bumping each plot's generation
-        // invalidates its entries without touching the metrics table.
         for (u32 i = 0; i < g_atlas->PlotCount; i++)
         {
             g_atlas->Plots[i].Generation++;
@@ -958,8 +883,6 @@ namespace Renderer::GlyphAtlas
 
         if (g_atlas->DpiScale != dpiScale)
         {
-            // DPI is part of the key, so nothing is invalidated — but every live layout
-            // measured at the old scale needs to be rebuilt.
             g_atlas->DpiScale = dpiScale;
             g_atlas->MetricsGeneration++;
             g_atlas->GlyphRecordGeneration++;
@@ -999,8 +922,6 @@ namespace Renderer::GlyphAtlas
         g_atlas->FrameArena = nullptr;
     }
 
-    // ── Placement ────────────────────────────────────────────────────────────
-
     Placement ResolvePlacement(f32 physicalX, f32 physicalY)
     {
         Placement placement = {};
@@ -1020,8 +941,6 @@ namespace Renderer::GlyphAtlas
         if (!placement) return;
         placement->PhaseY = QuantizePhase(physicalY, c_subpixelPhaseCountY, &placement->BaselineY);
     }
-
-    // ── Acquisition ──────────────────────────────────────────────────────────
 
     const Entry* AcquireGlyph(u64 fontId, const void* fontHandle, u16 glyphIndex, u16 physicalSize64, Placement placement)
     {
@@ -1292,7 +1211,6 @@ namespace Renderer::GlyphAtlas
 
         if (!rasterized)
         {
-            // Negative-cached: an unavailable symbol must not be re-resolved every frame.
             slot->State = SlotState::Missing;
             SArena_Restore(arena, mark);
             return nullptr;
@@ -1305,8 +1223,6 @@ namespace Renderer::GlyphAtlas
         if (!placed || slot->Placed.Width == 0) return nullptr;
         return &slot->Placed;
     }
-
-    // ── Measurement ──────────────────────────────────────────────────────────
 
     bool GetSymbolMetrics(const SChar* name, u16 physicalSize64, Metrics* outMetrics)
     {

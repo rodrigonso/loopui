@@ -33,8 +33,6 @@ namespace UI::Input::Internal
         {
             if (!IsResolvableKeyEvent(*evt)) continue;
 
-            // Rebinding capture takes the chord ahead of the catalog, so the key being bound
-            // cannot also fire whatever it is currently bound to.
             if (IsCapturing())
             {
                 if (ApplyCapture(evt->Key, evt->Modifiers, evt->ConsumedModifiers, evt->KeyPhase))
@@ -52,10 +50,6 @@ namespace UI::Input::Internal
                 continue;
             }
 
-            // Global chords stay raw for DispatchGlobal, but record that they are spoken for.
-            // Matched as a press so a held hotkey does not leak its repeats to a capture
-            // surface, and ignoring eligibility keeps chord ownership from depending on the
-            // build order in which Use() happens to be declared.
             evt->IsGlobalChord = !!ResolveAnyGlobal(evt->Key, evt->Modifiers, evt->ConsumedModifiers, ::Input::KeyPhase::Press);
         }
 
@@ -66,15 +60,10 @@ namespace UI::Input::Internal
     {
         bool fired = false;
 
-        // Global actions match here, at the end of the frame, against the key events nothing
-        // else claimed. Matching them earlier would rewrite the event and strip its key, which
-        // would break editors and navigation even in frames where no global action is eligible.
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             if (!IsResolvableKeyEvent(*evt)) continue;
 
-            // Eligibility is declared by Use() during the build. An action the frame never
-            // reached simply cannot fire, which is what keeps shortcuts scoped to context.
             const ActionHandle handle = ResolveEligibleGlobal(evt->Key, evt->Modifiers, evt->ConsumedModifiers, evt->KeyPhase);
             if (!handle) continue;
 

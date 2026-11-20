@@ -2,14 +2,6 @@
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/text/text_input.h"
 
-// A numeric field: a TextInput whose text is committed as a number, with decrement and increment
-// buttons at its trailing edge.
-//
-// Typed text is committed on Enter, on losing focus, or before a step; it is rounded to the
-// field's decimals and clamped to its bounds, and text that is not a number reverts to the
-// previous value. The caller owns the value, like Slider: pass it in, store Result::Value when
-// Changed.
-
 namespace UI::NumberField
 {
     struct Options : ElementOptions
@@ -24,13 +16,11 @@ namespace UI::NumberField
         S_UI_SIZE_BUILDERS(Options)
         S_UI_NO_DIRECTION_BUILDERS
         S_UI_NO_ARRANGE_BUILDERS
-        // Unset bounds are ±1e15, the range a double holds to the unit with decimals to spare.
         Opt<f64> _Min = {};
         Opt<f64> _Max = {};
         f64 _Step = 1.0;
-        f64 _PageStep = 0.0; // 0 takes ten steps
+        f64 _PageStep = 0.0;
         const SChar* _Placeholder = nullptr;
-        // Digits after the point. A step finer than this widens it, so stepping never rounds away.
         u8 _Decimals = 0;
 
         Options& Min(f64 v)
@@ -83,7 +73,7 @@ namespace UI::NumberField
             u8 Decimals = 0;
             u8 HasMin : 1 = false;
             u8 HasMax : 1 = false;
-            u8 Editing : 1 = false; // the text holds an edit not yet committed
+            u8 Editing : 1 = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -94,14 +84,12 @@ namespace UI::NumberField
     struct State;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the field's own reservations; optional
+    void ReleaseState(State* state);
 
     bool IsFocused(const State* state);
 
     Result Build(const SChar* id, State* state, f64 value, const Options& options = {});
 
-    // The scoped pair: what the caller builds in between goes inside the field, after the text and
-    // before the buttons, such as a unit.
     Element& BeginBuild(const SChar* id, State* state, f64 value, const Options& options = {});
     Result EndBuild(State* state);
 }

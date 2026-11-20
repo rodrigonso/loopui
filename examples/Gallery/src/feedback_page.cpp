@@ -12,8 +12,6 @@
 #include "loopui/ui/components/text/tag_input.h"
 #include "loopui/ui/theme.h"
 
-// Progress, alerts, avatars, empty states, chips and tag input: what tells a person how
-// things stand, and the small pieces that label and collect.
 namespace Gallery
 {
     namespace
@@ -38,7 +36,6 @@ namespace Gallery
 
         void AddTag(UI::TagInput::State* tags, const SChar* text) { UI::TagInput::Add(tags, text, SStr_Length(text)); }
 
-        // A row as tall as its tallest item, so rows keep their height when the page scrolls.
         UI::ElementOptions Row() { return RowOptions().Height(UI::SizeFit()); }
 
         UI::ElementOptions ColumnOptions(u16 gap)
@@ -46,8 +43,6 @@ namespace Gallery
             return UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(gap));
         }
 
-        // No picture ships with the Gallery, so the photo avatar shows a gradient painted between
-        // two accent swatches the first time it builds.
         ::Image::Handle Photo()
         {
             if (g->PhotoMade) return g->Photo;
@@ -102,7 +97,6 @@ namespace Gallery
                 UI::ProgressRing(S("ring_danger"), 0.6f, UI::ProgressOptions{}.Danger());
             }
             UI::EndContainer();
-            // A value that moves, to see a determinate change animate.
             UI::BeginContainer(S("live"), Row());
             {
                 if (UI::Button(S("progress_step"), Label(S("Advance"))).Activated()) g->Progress = g->Progress >= 1.0f ? 0.0f : g->Progress + 0.25f;

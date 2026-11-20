@@ -14,8 +14,6 @@ namespace Harness
 
         SChar Folded(SChar c) { return c == u'\\' ? u'/' : SChar_ToLowerAscii(c); }
 
-        // Whether path lies under directory, whichever way their slashes lean and whatever their
-        // case. rest is what follows the directory.
         bool Under(const SChar* path, const SChar* directory, const SChar** rest)
         {
             if (!path || !directory || !directory[0]) return false;
@@ -43,7 +41,6 @@ namespace Harness
             return true;
         }
 
-        // An object's string member, or "".
         const SChar* StringField(const Json::Value* object, const SChar* name)
         {
             const auto* value = Field(object, name);
@@ -81,7 +78,6 @@ namespace Harness
                 for (; text && *text && Length < Capacity; ++text) Chars[Length++] = *text;
                 Chars[Length] = 0;
             }
-            // A path, with the slashes of every platform leaning one way.
             void AddPath(const SChar* path)
             {
                 for (; path && *path && Length < Capacity; ++path) Chars[Length++] = *path == u'\\' ? u'/' : *path;
@@ -96,8 +92,6 @@ namespace Harness
             Json::Value Value() const { return Json::MakeString(Arena, Chars); }
         };
 
-        // A source file as the report shows it: from the app's directory or the framework's
-        // checkout when it lies in one, and whole otherwise.
         void AddSource(Text& text, const CrashSources& sources, const SChar* file, u32 line)
         {
             const SChar* rest = file;
@@ -107,7 +101,6 @@ namespace Harness
             text.AddNumber(line, false);
         }
 
-        // Code in the app's directory, or elsewhere in the checkout, that is not the framework's.
         bool IsAppCode(const CrashSources& sources, const SChar* file)
         {
             if (!file || (!Under(file, sources.App, nullptr) && !Under(file, sources.Root, nullptr))) return false;
@@ -157,10 +150,8 @@ namespace Harness
             Json::ObjectSet(arena, crash, S("detail"), detail.Value());
         }
         if (Is(StringField(&report, S("kind")), S("exception"))) CopyString(arena, report, S("code"), crash, S("code"));
-        // What the address belongs to, when the app said a fault there means one thing.
         CopyString(arena, report, S("region"), crash, S("memory"));
 
-        // Filled in below, and kept here so that it reads before the notes and the stack.
         Json::ObjectSet(arena, crash, S("at"), Json::MakeNull());
         CopyString(arena, report, S("thread"), crash, S("thread"));
         if (const auto* frame = Json::Get(&report, S("frame")); frame && Json::IsNumber(frame)) Json::ObjectSet(arena, crash, S("frame"), *frame);
@@ -169,7 +160,6 @@ namespace Harness
         CopyString(arena, report, S("parent"), crash, S("parent"));
         CopyString(arena, report, S("command"), crash, S("after"));
 
-        // The frames, and for each module the names of those that lie in it.
         const auto* frames = Json::Get(&report, S("frames"));
         const auto* modules = Json::Get(&report, S("modules"));
         const u32 frameCount = frames && Json::IsArray(frames) ? (frames->ArrayValue.Count < c_maxFrames ? frames->ArrayValue.Count : c_maxFrames) : 0;
@@ -200,17 +190,14 @@ namespace Harness
                 if (moduleOf[i] == m) symbols[i] = named[count++];
         }
 
-        // The innermost frames are the crash code's own, reading the stack.
         u32 first = 0;
         while (first < frameCount && symbols[first].Function && StartsWith(symbols[first].Function, S("Crash::"))) ++first;
 
-        // Below the frame that runs the app's callbacks is the host's loop and the system's, which
-        // say nothing about the app. The report file keeps every frame.
         u32 shown = frameCount - first < c_shownFrames ? frameCount - first : c_shownFrames;
         for (u32 i = first; i < first + shown; ++i)
         {
             const SChar* function = symbols[i].Function;
-            const u32 length = 14; // Runtime::Frame
+            const u32 length = 14;
             if (function && StartsWith(function, S("Runtime::Frame")) && (!function[length] || function[length] == u'(')) shown = i - first + 1;
         }
 
@@ -231,7 +218,6 @@ namespace Harness
             if (symbol.Function) entry.Add(symbol.Function);
             else if (moduleOf[i] != UINT32_MAX)
             {
-                // No name: the module and how far into it, which a symbol file can still resolve.
                 const auto* module = &modules->ArrayValue.Items[moduleOf[i]];
                 u64 base = 0;
                 ParseHex(StringField(module, S("base")), &base);
@@ -258,7 +244,6 @@ namespace Harness
         Json::ObjectSet(arena, crash, S("stack"), stack);
         Json::ObjectSet(arena, crash, S("reportPath"), Json::MakeString(arena, path));
 
-        // "at" was a place held, and nothing took it.
         if (!located)
         {
             auto trimmed = Json::MakeObject(arena, crash->ObjectValue.Count);

@@ -42,8 +42,6 @@ namespace UI::Modal
         }
     };
 
-    // The header, body and footer fill the panel's width unless AlignItems places them, as
-    // `align-items` does on the web. The panel fades in to the Opacity it is given.
     struct Options : ElementOptions
     {
         S_UI_NO_TEXT_BUILDERS
@@ -60,21 +58,17 @@ namespace UI::Modal
         ElementOptions Body = {};
         ElementOptions Footer = {};
 
-        // Content for the one-shot Build. BeginBuild/EndBuild ignores these — a caller driving
-        // the scoped pair emits its own header, body and footer.
         const SChar* _Title = nullptr;
         const SChar* _Message = nullptr;
         Button* _Buttons = nullptr;
         i32 _ButtonCount = 0;
         u8 _Scrim : 1 = true;
 
-        // Convenience pass-throughs.
         Options& LightDismiss(bool v = true)
         {
             Backdrop._LightDismiss = v;
             return *this;
         }
-        // Dims the window behind the dialog. On by default.
         Options& Scrim(bool v = true)
         {
             _Scrim = v;
@@ -108,8 +102,6 @@ namespace UI::Modal
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
-        // Footer button clicked this frame, or -1. Only Build fills this in; the scoped pair
-        // leaves it at -1, since the caller owns the footer and sees its own click results.
         i32 ButtonIndex = -1;
         u8 Closed : 1 = false;
     };
@@ -117,13 +109,13 @@ namespace UI::Modal
     struct State;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the modal's own reservations; optional
+    void ReleaseState(State* state);
     bool IsOpen(State* state);
     bool IsClosing(State* state);
-    f32 OpenProgress(State* state); // 1 once the open animation settles; 0 while closed or closing
+    f32 OpenProgress(State* state);
     f32 CloseProgress(State* state);
     void Open(State* state);
-    void Close(State* state); // starts the close animation; does nothing if already closed or closing
+    void Close(State* state);
     void Reset(State* state);
     void Reenter(State* state);
 

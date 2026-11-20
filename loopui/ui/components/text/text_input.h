@@ -4,12 +4,6 @@
 #include "loopui/ui/components/text/text_core.h"
 #include "loopui/core/types/sstring.h"
 
-// A single- or few-line editable field.
-//
-// The field lays out as a row: an optional leading icon, the text area, then an optional trailing
-// icon. Callers using BeginBuild/EndBuild may emit their own elements before EndBuild; those land
-// after the trailing icon, at the outer edge of the row.
-
 namespace UI::TextInput
 {
     struct Options : ElementOptions
@@ -33,16 +27,13 @@ namespace UI::TextInput
         Icons::Icon _TrailingButton = {};
         u8 _TrailingButtonDivider : 1 = false;
         u16 _MinLines = 1;
-        u16 _MaxLines = 0; // 0 = grow without limit; beyond it the field scrolls
+        u16 _MaxLines = 0;
 
-        // In UTF-16 code units. 0, the default, means unlimited. Bounds insertions only — it does
-        // not truncate text already in the buffer, so seed the field through SetText with a value
-        // that already fits.
         u32 _MaxLength = 0;
         u8 _AutoFocus : 1 = false;
-        u8 _Multiline : 1 = false; // Enter inserts a newline; Ctrl/Cmd+Enter still submits
-        u8 _WrapText : 1 = true;   // multiline only; unwrapped lines scroll horizontally
-        u8 _ReadOnly : 1 = false;  // still focusable, selectable and copyable; edits are refused
+        u8 _Multiline : 1 = false;
+        u8 _WrapText : 1 = true;
+        u8 _ReadOnly : 1 = false;
         u8 _Password : 1 = false;
         u8 _Revealable : 1 = false;
 
@@ -51,7 +42,6 @@ namespace UI::TextInput
             _Placeholder = p;
             return *this;
         }
-        // No fill or edge, for a field set into a surface that already frames it.
         Options& Bare(bool v = true)
         {
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
@@ -117,16 +107,11 @@ namespace UI::TextInput
             _MaxLength = v;
             return *this;
         }
-        // Draws a bullet per UTF-16 code unit and refuses copy and cut; paste still works. Word
-        // motion and double-click span the whole text. Always a single line. While the text is
-        // hidden, snapshots report the bullets as the value, never the text.
         Options& Password(bool v = true)
         {
             _Password = v;
             return *this;
         }
-        // With Password: a trailing button that shows the text while toggled on. It takes the
-        // trailing button slot, so it is ignored when a TrailingButton is also set.
         Options& Revealable(bool v = true)
         {
             _Revealable = v;
@@ -139,14 +124,13 @@ namespace UI::TextInput
         static constexpr const SChar* TypeName = S("textInput");
         struct Data
         {
-            // Read when the frame is captured rather than copied every frame.
             const TextCore::State* Content = nullptr;
             TextCore::Frame Frame = {};
             TextCore::Palette Palette = {};
             ElementID EditorIdentity = {};
             bool ReadOnly = false;
             bool Password = false;
-            bool Masked = false; // Content holds the bullets drawn in place of a password
+            bool Masked = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -162,7 +146,7 @@ namespace UI::TextInput
     // The arena must live as long as the state: a password field adds its mask to it on first use.
     // It must also outlive every frame that builds the field, until the next frame begins.
     State* MakeState(SArena* arena, u32 initialCapacity = 256);
-    void ReleaseState(State* state); // frees the field's own reservations; optional
+    void ReleaseState(State* state);
 
     // The returned string aliases the live buffer: it is valid until the next edit, and never
     // across frames. Copy it if it has to outlive the call.
@@ -173,8 +157,6 @@ namespace UI::TextInput
     void RequestFocus(State* state, bool selectAll = true);
     bool IsFocused(const State* state);
 
-    // The whole field in one call. Use BeginBuild/EndBuild instead only to emit elements into the
-    // field's own row.
     Result Build(const SChar* id, State* state, const Options& options = {});
 
     Element& BeginBuild(const SChar* id, State* state, const Options& options = {});

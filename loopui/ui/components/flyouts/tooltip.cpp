@@ -24,7 +24,7 @@ namespace UI
         enum : u8
         {
             c_phaseHidden = 0,
-            c_phaseMeasuring, // built once, invisibly, so the next frame can place it by its size
+            c_phaseMeasuring,
             c_phaseShown,
         };
 
@@ -41,8 +41,6 @@ namespace UI
             }
         }
 
-        // Centred on the anchor along the cross axis, flipped when the preferred side has no
-        // room, and kept inside the window either way.
         Inset PlaceBubble(Rect32 anchor, Size32 size, TooltipPlacement preferred, TooltipPlacement* resolved)
         {
             const Size32 window = GetWindowSize();
@@ -85,14 +83,12 @@ namespace UI
             return Inset((u16)y, InsetAuto, InsetAuto, (u16)x);
         }
 
-        // Whether the pointer rests on the anchor or keyboard focus sits on it.
         bool IsEngaged(const ElementResult& anchor)
         {
             const Element* box = anchor.Box;
             if (!box || box->Behavior.Disabled) return false;
             const bool interactive = box->Behavior.MouseClickable || box->Behavior.Hoverable;
             const bool pointerOver = interactive ? anchor.Hovering() : anchor.MouseOver();
-            // FocusT only rises for keyboard focus, so a click that leaves focus behind does not count.
             const bool keyboardFocus = anchor.KeyboardFocus != KeyboardFocusState::None && box->State.FocusT > 0.0f;
             return pointerOver || keyboardFocus;
         }
@@ -112,14 +108,13 @@ namespace UI
             ElementOptions resolved = MergeElementOptions(options, defaults);
             resolved.Layout.Position = Position::Absolute;
             resolved.Layout.Inset = offset;
-            // Pointer-transparent: it must never take the hover that keeps it open.
             resolved.Behavior.MouseClickable = false;
             resolved.Behavior.Hoverable = false;
             resolved.Behavior.KeyboardFocusable = false;
             resolved.Behavior.KeyboardActivatable = false;
             return resolved;
         }
-    } // namespace
+    }
 
     TooltipResult Tooltip(const SChar* id, const ElementResult& anchor, SString text, const TooltipOptions& options)
     {
@@ -152,13 +147,11 @@ namespace UI
             }
             const u64 delayUs = (u64)options._DelayMs.Or(c_tooltipDelayMs) * 1000;
             const u64 elapsedUs = now - data.EngagedAtUs;
-            // Once shown, it stays shown while engaged, whatever the delay says.
             visible = data.Phase != c_phaseHidden || elapsedUs >= delayUs;
             if (!visible) Runtime::RequestFrameAfter(delayUs - elapsedUs);
         }
 
         if (visible && data.Phase == c_phaseHidden) data.Phase = c_phaseMeasuring;
-        // An anchor that is gone leaves nothing to place against, so there is no fade-out either.
         if (!anchorBox) data.Phase = c_phaseHidden;
         if (!visible && data.Phase == c_phaseMeasuring) data.Phase = c_phaseHidden;
 

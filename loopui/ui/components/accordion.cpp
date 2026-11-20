@@ -37,15 +37,11 @@ namespace UI::Accordion
         {
             const i32 index = FindKey(state, key);
             if (index < 0) return;
-            // Keeps the order the sections were opened in, which settles who stays open when the
-            // accordion turns out to be single-open.
             const u32 after = state->KeyCount - (u32)index - 1;
             if (after) memmove(&state->Keys[index], &state->Keys[index + 1], sizeof(u64) * after);
             --state->KeyCount;
         }
 
-        // The panel's corner, less the edge it draws inside, so a header's hover fill meets the
-        // frame's curve instead of poking past it.
         u16 InnerRadius(const State* state)
         {
             if (state->Bare) return ControlCornerRadius(state->Size);
@@ -55,7 +51,6 @@ namespace UI::Accordion
 
         void RenderChevron(Element* element)
         {
-            // The chevron may sit anywhere inside a caller's header, so look up past its parent.
             const Element* header = VisualParentOf(element);
             while (header && !header->Is<HeaderResult>()) header = VisualParentOf(header);
             if (!header) return;
@@ -69,7 +64,6 @@ namespace UI::Accordion
 
             const f32 cx = (f32)r.Left + w * 0.5f;
             const f32 cy = (f32)r.Top + h * 0.5f;
-            // A right-pointing chevron, turned a quarter towards pointing down as the section opens.
             const f32 arm = dim * 0.2f;
             const f32 points[3][2] = { { -arm * 0.5f, -arm }, { arm * 0.5f, 0.0f }, { -arm * 0.5f, arm } };
             constexpr f32 c_quarterTurn = 1.57079633f;
@@ -122,12 +116,8 @@ namespace UI::Accordion
             return header;
         }
 
-        // The clip grows with the animation while the content inside keeps its natural height,
-        // which EndItem measures.
         void BeginContent(const State* state, f32 contentHeight, bool expanded, f32 t)
         {
-            // Until the content has been measured once there is no height to grow towards, so the
-            // first frame lays it out at zero and the animation picks the height up from the next.
             const bool settled = expanded && t >= 1.0f;
             const Size clipHeight = settled ? SizeFit() : SizePixels((u16)(t * contentHeight + 0.5f));
             BeginContainer(S("__clip"), ElementOptions{}.Column().Width(SizeFill()).Height(clipHeight).Overflow(Overflow::Hidden));
@@ -139,9 +129,7 @@ namespace UI::Accordion
                                           .Gap(Sp(Theme::Spacing::M))
                                           .Padding(Padding(0, inset, inset, inset));
             ElementOptions content = MergeElementOptions(state->Content, defaults);
-            // The clip measures the content's natural height, so it never shrinks to fit.
             content.Layout.FlexShrink = 0;
-            // A nav root of its own keeps Up and Down on the headers; Tab still walks into it.
             content.Behavior.KeyboardNavRootX = true;
             content.Behavior.KeyboardNavRootY = true;
             content.Behavior.KeyboardNavRootTransparent = true;
@@ -174,7 +162,6 @@ namespace UI::Accordion
             RemoveKey(state, key);
             return;
         }
-        // Until the first build says whether several may be open, every section opened stays open.
         if (state->Built && !state->AllowMultiple) state->KeyCount = 0;
         AddKey(state, key);
     }
@@ -223,8 +210,6 @@ namespace UI::Accordion
         state->Toggled = false;
         state->ToggledKey = 0;
 
-        // Turning single-open keeps the first section that was open, or before the first build,
-        // the last one opened, as if each opening had closed the others.
         if (!state->AllowMultiple && state->KeyCount > 1)
         {
             if (!state->Built) state->Keys[0] = state->Keys[state->KeyCount - 1];
@@ -237,7 +222,6 @@ namespace UI::Accordion
         ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         root.Layout.Direction = FlexDirection::Column;
         root.Layout.RowGap = 0;
-        // Up and Down walk the headers; Tab reaches each one and what is open under it.
         root.Behavior.KeyboardNavRootY = true;
         root.Behavior.KeyboardNavRootTransparent = true;
 
@@ -287,7 +271,6 @@ namespace UI::Accordion
 
         if (!state->ItemStatic && headerResult.Activated())
         {
-            // A section the caller owns opens when the caller says so, on the next frame.
             if (state->ItemExpanded) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             else SetExpanded(state, key, !IsExpanded(state, key));
             state->Toggled = true;
@@ -324,7 +307,6 @@ namespace UI::Accordion
 
     bool BeginItem(State* state, u64 key, SString title, const ItemOptions& options)
     {
-        // The options' text styles the title rather than the header.
         ItemOptions headerOptions = options;
         headerOptions.Text = {};
         Element& header = BeginHeader(state, key, headerOptions);
@@ -374,7 +356,6 @@ namespace UI::Accordion
     Result EndBuild(State* state)
     {
         S_FAIL_IF(state->ItemOpen, S("Accordion: an item was left open; pair BeginItem with EndItem"));
-        // The last header rounds its lower corners too, while nothing hangs below it.
         if (state->LastHeader && !state->LastHeaderOpen && !state->Bare)
         {
             const u16 radius = InnerRadius(state);

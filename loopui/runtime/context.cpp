@@ -16,7 +16,6 @@ namespace Runtime
 {
     namespace
     {
-        // A frame after a long stall advances animation by at most this much.
         constexpr u64 c_maxFrameDeltaUs = 100000;
     }
 
@@ -28,7 +27,6 @@ namespace Runtime
         SChar AppDataDirectory[FileSystem::MaxPathLength] = {};
         bool HasAppDataDirectory = false;
         bool Headless = false;
-        // A headless context has no UI to count its frames.
         u32 HeadlessFrame = 0;
 
         SArena PermanentArena = {};
@@ -36,7 +34,6 @@ namespace Runtime
         SArenaRetentionState FrameArenaRetention = {};
 
         Settings::Internal::State* Settings = nullptr;
-        // Null for a headless context.
         UI::Internal::Context* Ui = nullptr;
 
         Environment Env = {};
@@ -47,7 +44,6 @@ namespace Runtime
         u64 DeadlineUs = 0;
         bool HasDeadline = false;
         bool ShutdownRequested = false;
-        // The last frame's UI data is still readable; the next frame closes it.
         bool FrameOpen = false;
     };
 
@@ -66,8 +62,6 @@ namespace Runtime
             SArena_ResetWithRetention(&context->FrameArena, &context->FrameArenaRetention, 256 * 1024, 1024 * 1024);
         }
 
-        // Ends the previous frame's lifetime: its UI data stops being readable and its frame
-        // memory is reused.
         void CloseFrame(Context* context)
         {
             if (!context->FrameOpen) return;
@@ -83,7 +77,6 @@ namespace Runtime
             {
                 if (context->Headless)
                 {
-                    // Only work handed back from other threads reaches a context with no UI.
                     if (evt.Kind == EventQueue::EventKind::Call) evt.Fn(evt.Data);
                     continue;
                 }
@@ -123,8 +116,6 @@ namespace Runtime
                 }
                 case EventQueue::EventKind::Key:
                 {
-                    // Keys go into the queue as they arrived. What they mean is decided once, by
-                    // the action router, at the top of the build where focus is known.
                     UI::PushEvent({
                         .Kind = UI::EventKind::Key,
                         .Modifiers = evt.Modifiers,
@@ -173,7 +164,6 @@ namespace Runtime
             return output;
         }
 
-        // Counts the frame and why it asked for another, and keeps its times.
         void RecordPerf(Context* context, u64 frameStartTick, u64 buildTicks)
         {
             const u32 reasons = context->FrameReasons;
@@ -188,7 +178,7 @@ namespace Runtime
             const f32 cpuMs = (f32)((f64)(Time::GetHighResTicks() - frameStartTick) * ticksToMs) - timings.WaitMs;
             Perf::EndFrame(cpuMs > 0.0f ? cpuMs : 0.0f, (f32)((f64)buildTicks * ticksToMs), timings.GpuMs, (u64)context->FrameArena.PeakUsed);
         }
-    } // namespace
+    }
 
     void MakeCurrent(Context* context)
     {
@@ -207,8 +197,6 @@ namespace Runtime
         context->PermanentArena = permanentArena;
         context->FrameArena = SArena_MakeSmall();
 #if defined(_DEBUG)
-        // A pointer or string kept from one frame into the next is the easiest mistake to make
-        // with frame memory, and without this it reads whatever the next frame put there.
         SArena_GuardResets(&context->FrameArena, Runtime::c_frameMemory);
 #endif
         context->App = *desc.App;
@@ -224,7 +212,6 @@ namespace Runtime
         const SChar* appDataDirectory = context->HasAppDataDirectory ? context->AppDataDirectory : nullptr;
         SArena* arena = &context->PermanentArena;
 
-        // Settings first: the UI loads its own from them.
         MakeCurrent(context);
         context->Settings = Settings::Internal::Create(arena, appDataDirectory);
         Settings::Internal::Bind(context->Settings);
@@ -246,7 +233,6 @@ namespace Runtime
         Crash::NotePhase(Crash::Phase::Shutdown);
         if (context->App.Shutdown) context->App.Shutdown();
         Crash::NotePhase(Crash::Phase::None);
-        // Work the app left running must not return to a queue that is going away.
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
         if (context->Ui) UI::Internal::Destroy(context->Ui);
@@ -313,11 +299,9 @@ namespace Runtime
         Crash::NotePhase(Crash::Phase::Build);
         UI::Build();
         context->App.Build();
-        // Before anything else builds into what the app left open.
         UI::Internal::CheckBalanced(S("App::Build"));
         UI::Internal::DebugOverlay::Build();
         const u64 buildEndTick = Time::GetHighResTicks();
-        // UI::EndFrame notes the layout and render phases as it reaches them.
         UI::EndFrame();
         Renderer::EndFrame();
 

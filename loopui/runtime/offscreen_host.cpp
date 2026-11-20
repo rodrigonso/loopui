@@ -5,7 +5,6 @@ namespace Runtime::Offscreen
 {
     namespace
     {
-        // Frame times start away from zero, which reads as "no time" in the frame output.
         constexpr u64 c_startTimeUs = 1000000;
     }
 

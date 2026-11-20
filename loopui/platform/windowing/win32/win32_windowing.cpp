@@ -1,12 +1,9 @@
 #include "loopui/pch_platform.h"
 
-// Win32 windowing backend system headers.
-// win32_utils.h pulls in windows.h (with NOMINMAX / WIN32_LEAN_AND_MEAN) and must
-// come first — the subsystem headers below all depend on it.
-#include <windowsx.h> // GET_X_LPARAM / GET_Y_LPARAM message crackers
-#include <imm.h>      // ImmDisableIME
-#include <dwmapi.h>   // DwmExtendFrameIntoClientArea / DwmSetWindowAttribute
-#include <dcomp.h>    // DCompositionWaitForCompositorClock (vsync pacing)
+#include <windowsx.h>
+#include <imm.h>
+#include <dwmapi.h>
+#include <dcomp.h>
 
 // windowsx.h defines IsMaximized/IsMinimized as macros aliasing IsZoomed/IsIconic,
 // which collides with Windowing::IsMaximized.
@@ -49,8 +46,6 @@ namespace
         u32 CurrentCursor = 0;
         RegionRegistry AppBarDragAreas = {};
         bool IsDarkTheme = true;
-        // Lead unit of a surrogate pair held back between the two WM_CHARs that deliver it.
-        // Window-thread-owned; WM_CHAR is the only reader and writer.
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
@@ -71,7 +66,6 @@ namespace
 
     Runtime::EventQueue::Queue* Events() { return g_state->Launch.Events; }
 
-    // Coalesced so a burst of window messages holds one queue slot.
     void RequestWindowFrame(void*)
     {
         SAtomicStore(&g_state->FramePending, 0);
@@ -85,7 +79,6 @@ namespace
 
     void RequestShutdown(void*) { Runtime::RequestShutdown(); }
 
-    // Glyphs rasterized with the old settings are dropped before the next frame draws.
     void TextRenderingChanged(void*)
     {
         Renderer::InvalidateTextRenderingParameters();
@@ -251,7 +244,6 @@ namespace
         SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    // DWM draws the window's border and caption in light colours unless told the app is dark.
     void ApplyDarkMode(HWND hwnd, bool isDarkTheme)
     {
         constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
@@ -273,13 +265,12 @@ namespace
         return { (i32)((f32)physical.X * inverse), (i32)((f32)physical.Y * inverse) };
     }
 
-    // Runs on window creation and every WM_ACTIVATE.
     void ApplyCurrentAppearance(HWND hwnd)
     {
         EnableCustomFrame(hwnd);
         ApplyDarkMode(hwnd, g_state->IsDarkTheme);
     }
-} // namespace
+}
 
 void Windowing::Initialize(SArena* permanentArena)
 {
@@ -502,11 +493,6 @@ namespace
         {
             if (wParam == TRUE)
             {
-                // Return 0 without modifying the rect: the entire window becomes client area,
-                // removing the default title bar and frame borders.
-                // When maximized, Windows extends the window behind screen edges by the frame
-                // thickness on all sides — compensate by insetting so content stays within the
-                // visible work area.
                 if (IsZoomed(hwnd))
                 {
                     NCCALCSIZE_PARAMS* params = (NCCALCSIZE_PARAMS*)lParam;
@@ -531,7 +517,6 @@ namespace
             RECT clientRect;
             GetClientRect(hwnd, &clientRect);
 
-            // Resize borders (not when maximized)
             if (!IsZoomed(hwnd))
             {
                 UINT dpi = GetDpiForWindow(hwnd);
@@ -601,13 +586,11 @@ namespace
         }
         case WM_CLOSE:
         {
-            // The render thread posts WM_APP once it has shut down.
             Runtime::EventQueue::Call(Events(), RequestShutdown, nullptr);
             return 0;
         }
         case WM_APP:
         {
-            // Render thread has finished teardown, destroy the window
             ::DestroyWindow(hwnd);
             return 0;
         }
@@ -621,7 +604,6 @@ namespace
             ::DCompositionWaitForCompositorClock(0, nullptr, 20);
             RECT* rect = (RECT*)lParam;
 
-            // Entire window is client area (no NC borders), so width/height is the rect itself
             u32 w = rect->right - rect->left;
             u32 h = rect->bottom - rect->top;
             g_state->ClientSize = { w, h };
@@ -653,16 +635,12 @@ namespace
             tme.hwndTrack = hwnd;
             ::TrackMouseEvent(&tme);
 
-            // GET_X/Y_LPARAM return signed int; coordinates can be negative
-            // when the mouse is captured (SetCapture) and dragged outside the
-            // client area.
             i32 x = GET_X_LPARAM(lParam);
             i32 y = GET_Y_LPARAM(lParam);
 
             Runtime::EventQueue::PostPointerMove(Events(), x, y);
             return 0;
         }
-        // With CS_DBLCLKS, each WM_*BUTTONDBLCLK replaces the second down message.
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
         {
@@ -769,9 +747,6 @@ namespace
         }
         case WM_CHAR:
         {
-            // Win32 delivers an astral code point as two WM_CHARs, one per surrogate. Hold the
-            // lead unit back and combine the pair here, so the queue never carries a lone
-            // surrogate.
             SChar unit = (SChar)wParam;
 
             if (SChar_IsHighSurrogate(unit))
@@ -790,7 +765,6 @@ namespace
                     Runtime::EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit));
                     return 0;
                 }
-                // Lead with no trail is not a character. Drop it and handle `unit` normally.
             }
 
             Runtime::EventQueue::PostText(Events(), (u32)unit);
@@ -836,4 +810,4 @@ namespace
 
         return DefWindowProc(hwnd, uMsg, wParam, lParam);
     }
-} // namespace
+}

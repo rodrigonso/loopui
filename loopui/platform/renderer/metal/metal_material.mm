@@ -5,7 +5,6 @@
 
 namespace Renderer
 {
-    // A backdrop is read from the frame's render target, so it needs a live frame with one.
     bool Backend::CanCaptureBackdrop() { return g_rendererState && g_rendererState->FrameActive && MetalOwner().Target != nil; }
 
     namespace
@@ -121,8 +120,6 @@ namespace Renderer
         EnsureMaterialResources(pass.SrcW, pass.SrcH);
         if (!g_rendererState->RenderPassStarted)
         {
-            // A material can be the first recorded item. Store the frame clear
-            // into the render target before the backdrop blit reads from it.
             MetalEnsureRenderEncoder(false);
         }
         MetalEndRenderEncoder();

@@ -6,7 +6,6 @@ namespace UI
 {
     using IconId = Icons::Id;
 
-    // An icon is a glyph: it has a colour and a size, and none of the rest of a run of text.
     struct IconOptions : ElementOptions
     {
         S_UI_NO_FACE_BUILDERS
@@ -31,8 +30,6 @@ namespace UI
             Icons::Icon Icon = {};
             Color IconColor = {};
             u16 FontSize = 0;
-            // Data lasts from frame to frame, so the metrics do too, until the icon, its size or
-            // the fonts it was measured with change.
             Renderer::InlineMetrics Metrics = {};
             u32 MetricsGeneration = 0;
             u32 FontGeneration = 0;

@@ -22,8 +22,6 @@ namespace Renderer
         constexpr u32 c_shapeCacheCapacity = 1024;
         constexpr u32 c_shapeCacheIndexCapacity = c_shapeCacheCapacity * 2;
 
-        // One staging buffer per frame in flight: a buffer written this frame is read by a
-        // blit that has not retired, so reusing it before then would corrupt the upload.
         constexpr u32 c_stagingBufferBytes = 1u << 20;
         constexpr u32 c_blitRowAlignment = 256;
 
@@ -246,8 +244,6 @@ namespace Renderer
             CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, stride, colorSpace, kCGImageAlphaNone);
             CGColorSpaceRelease(colorSpace);
             if (!context) return nullptr;
-            // Bitmap row zero is uploaded as the atlas top. CoreText receives
-            // the bottom-origin baseline calculated by the rasterizer.
             CGContextSetTextMatrix(context, CGAffineTransformIdentity);
             CGContextSetAllowsAntialiasing(context, true);
             CGContextSetShouldAntialias(context, true);
@@ -264,7 +260,6 @@ namespace Renderer
                 kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
             CGColorSpaceRelease(colorSpace);
             if (!context) return nullptr;
-            // Keep the bitmap's native row order and use y-up CoreText baselines.
             CGContextSetTextMatrix(context, CGAffineTransformIdentity);
             CGContextSetAllowsAntialiasing(context, true);
             CGContextSetShouldAntialias(context, true);
@@ -1238,7 +1233,7 @@ namespace Renderer
             Text::Release(&shaped);
             SArena_Restore(frameArena, arenaPosition);
         }
-    } // namespace
+    }
 
     namespace Text::Backend
     {
@@ -1259,7 +1254,7 @@ namespace Renderer
         }
 
         void ClearCache() { ClearShapeCache(); }
-    } // namespace Text::Backend
+    }
 
     void InitializeTextResources(SArena* permanentArena)
     {
@@ -1533,7 +1528,7 @@ namespace Renderer
             }
             return true;
         }
-    } // namespace
+    }
 
     Size16 MeasureString(const SChar* characters, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
     {
@@ -1756,8 +1751,6 @@ namespace Renderer
         static_assert(c_maxFramesInFlight <= GlyphAtlas::c_plotEvictionGraceFrames,
             "GlyphAtlas::c_plotEvictionGraceFrames must cover the renderer's frames in flight");
 
-        // CoreGraphics gives us single-channel coverage; there is no ClearType path on this
-        // backend, so a monochrome page needs one byte per texel and no more.
         TexelFormat MonochromePageFormat() { return TexelFormat::R8; }
 
         void* CreatePage(TexelFormat format, u16 dimension)
@@ -2034,5 +2027,5 @@ namespace Renderer
                 return true;
             }
         }
-    } // namespace GlyphAtlas::Backend
-} // namespace Renderer
+    }
+}

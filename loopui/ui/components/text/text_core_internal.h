@@ -29,12 +29,8 @@ namespace UI::TextCore
         ShapedRange Prepared = {};
         Run* Ellipsis = nullptr;
         Run* NextHashMatch = nullptr;
-        // Retained runs only: the owning state's RunClock when the run was last retained, and the
-        // storage bytes its creation took, so TrimRuns can age it out and account for it.
         u32 LastUsed = 0;
         size_t Bytes = 0;
-        // For hosts that draw a run whole every frame (labels): its inline face metrics with the
-        // run's width, and a full-range view, owned by the run and released with it.
         Renderer::InlineMetrics WholeMetrics = {};
         PreparedRange* Whole = nullptr;
         u8 HasWholeMetrics : 1 = false;
@@ -110,7 +106,6 @@ namespace UI::TextCore
         Paragraph* Paragraphs = nullptr;
         u32 ParagraphCount = 0;
         u32 TextRevision = 0;
-        // The UI frame whose rendering reads Current, set as a field hands its layout over.
         u32 PaintedFrame = 0;
         f32 WrapWidth = 0.0f;
         const SChar* FontFamily = nullptr;
@@ -147,13 +142,8 @@ namespace UI::TextCore
         void ReleaseLayoutStorage(State* state);
         void EnsureContent(State* state);
         void ClearHistory(State* state);
-        // Evicts retained runs not retained within maxAge calls of this one, then advances the
-        // clock. Evicted runs leave their bytes in the storage until it is dropped as a whole, so
-        // once that garbage exceeds both garbageFloor and the live bytes, every run is dropped.
         void TrimRuns(State* state, u32 maxAge, size_t garbageFloor);
         void ReleaseStoragePool();
-        // The run's own full-range view, prepared on first use and released with the run. Unlike
-        // PrepareRange it takes no reference: the caller keeps the run alive.
         PreparedRange* PrepareWhole(Run* run, Renderer::TextOverflow overflow);
     }
 }

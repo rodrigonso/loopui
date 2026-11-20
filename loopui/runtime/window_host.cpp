@@ -7,9 +7,6 @@
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/windowing/windowing.h"
 
-// A context in a native window. The window's thread pumps messages and posts input into the
-// context's queue; a render thread of its own runs frames on the system clock and presents
-// them, so a modal resize or move loop on the window thread never stalls drawing.
 namespace Runtime
 {
     namespace
@@ -18,7 +15,6 @@ namespace Runtime
         {
             const Config* App = nullptr;
             SChar AppDataDirectoryPath[FileSystem::MaxPathLength] = {};
-            // Null when no directory could be resolved: the app runs without persistence.
             const SChar* AppDataDirectory = nullptr;
             EventQueue::Queue* Events = nullptr;
             SEvent Wake = {};
@@ -117,7 +113,6 @@ namespace Runtime
                 }
             }
 
-            // Background callbacks stop before the app shuts down; process exit abandons the work.
             BeginProcessShutdown();
             DestroyContext(context);
             Renderer::DestroyTarget(target);

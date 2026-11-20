@@ -8,8 +8,6 @@ namespace Runtime::Settings
     {
         constexpr u32 c_maxRegisteredSections = 16;
 
-        // A settings file larger than this is set aside unread, as a file that doesn't parse is.
-        // What is read stays in memory for the life of the app.
         constexpr u64 c_maxSettingsBytes = 16ull * 1024 * 1024;
     }
 
@@ -113,9 +111,6 @@ namespace Runtime::Settings
             SuppressSaves(false);
         }
 
-        // Moves a settings file that can't be read to config.unreadable.json, or the first free
-        // config.unreadable-N.json, so the next save starts a new file instead of replacing what
-        // the user had. Returns false when it couldn't be moved.
         bool SetAside(const SChar* path, SChar* asidePath, u32 capacity)
         {
             SChar directory[FileSystem::MaxPathLength];
@@ -145,9 +140,6 @@ namespace Runtime::Settings
         if (!ResolveSettingsPath(settings, appDataDirectory)) return settings;
 
         settings->HasLoadedRoot = ReadJsonFile(permanentArena, settings->Path, &settings->LoadedRoot);
-        // An empty file holds nothing to keep. Any other file that couldn't be read, being
-        // too large, not JSON or not an object, may hold what the user saved, so it is never
-        // overwritten.
         if (!settings->HasLoadedRoot && FileSystem::Exists(settings->Path) && FileSystem::GetSize(settings->Path) > 0)
         {
             SChar aside[FileSystem::MaxPathLength];
@@ -238,8 +230,6 @@ namespace Runtime::Settings
             Json::ObjectSet(&scratch, &root, section.Name, section.Save(&scratch, section.UserData));
         }
 
-        // A section in the file that nothing registered this run, as from a feature that's off
-        // or another version of the app, is written back as it was read.
         const Json::Value* loaded = g_settings->HasLoadedRoot ? &g_settings->LoadedRoot : nullptr;
         for (u32 i = 0; loaded && Json::IsObject(loaded) && i < loaded->ObjectValue.Count; i++)
         {

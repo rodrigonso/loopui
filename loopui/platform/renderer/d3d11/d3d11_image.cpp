@@ -3,8 +3,6 @@
 #include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
 #include "loopui/platform/renderer/image_cache.h"
 
-// The D3D11 half of the image cache: uploads only. Which images keep a texture is
-// decided in renderer/image_cache.cpp.
 namespace Renderer
 {
     namespace
@@ -72,11 +70,10 @@ namespace Renderer
             }
 
             if (generateMipmaps) context->GenerateMips(*outSRV);
-            // The cache stores and releases the view; the resource dies with it.
             texture->Release();
             return S_OK;
         }
-    } // namespace
+    }
 
     u32 Backend::MaxImageTextureDimension()
     {

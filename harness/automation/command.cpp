@@ -24,7 +24,6 @@ namespace Harness::Automation
         constexpr u32 Bit(Option option) { return 1u << option; }
         constexpr u32 c_frame = Bit(OFrame);
         constexpr u32 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement);
-        // A condition's operators; <, <=, > and >= compare numbers.
         constexpr const SChar* c_operators[] = { S("=="), S("!="), S("<"), S("<="), S(">"), S(">="), S("contains") };
         bool IsOperator(const SChar* word)
         {
@@ -85,7 +84,6 @@ namespace Harness::Automation
                 return text;
             }
 
-            // Splits text on separator into an array of non-empty strings.
             bool SplitText(const SChar* text, SChar separator, Json::Value* parts)
             {
                 *parts = Json::MakeArray(Arena, 8);
@@ -100,7 +98,6 @@ namespace Harness::Automation
                 }
             }
 
-            // A bare word is an element id; the target options combine into a selector.
             bool Target(const SChar* positional)
             {
                 Json::Value* selector = &Out->Target;
@@ -141,7 +138,6 @@ namespace Harness::Automation
                     && (!Json::IsNull(&Out->Target) || Invalid(S("This command needs a target: an element id or target options.")));
             }
 
-            // Parses A+B modifier names.
             bool Modifiers(const SChar* text, u32 length, u16* modifiers)
             {
                 *modifiers = 0;
@@ -174,8 +170,6 @@ namespace Harness::Automation
                 return true;
             }
 
-            // Parses a chord such as enter, Primary+s or Shift++. One character is sent as typed,
-            // so A is Shift+a and + is Shift+=, as on a US keyboard.
             bool Chord(const SChar* chord, Input::Key* key, u16* modifiers)
             {
                 const u32 length = SStr_Length(chord);
@@ -207,9 +201,6 @@ namespace Harness::Automation
                 return parsed ? value : Text(text);
             }
 
-            // A condition, for wait and assert: a subject, then nothing (the element exists), missing,
-            // exists, or an operator and a value. The subject is an id or id.path, or with target
-            // options .path, so an id containing '.' is given as --id.
             bool Condition()
             {
                 const bool options = HasAny(c_target);
@@ -253,7 +244,6 @@ namespace Harness::Automation
                 return true;
             }
 
-            // --fields a,b.c as paths of names, which always start with id and elementId.
             bool Fields()
             {
                 if (!Has(OFields)) return true;
@@ -282,7 +272,6 @@ namespace Harness::Automation
                 return true;
             }
 
-            // X,Y, each from 0 to high.
             bool Pair(const SChar* text, i64 high, Point32* point)
             {
                 Json::Value parts;
@@ -294,8 +283,6 @@ namespace Harness::Automation
                 *point = { (i32)x, (i32)y };
                 return true;
             }
-
-            // ── Verbs ────────────────────────────────────────────────────
 
             bool Resize()
             {
@@ -309,7 +296,6 @@ namespace Harness::Automation
             bool Query()
             {
                 if (!OptionalTarget()) return false;
-                // Without a target --depth counts from the root; with one, from each match, which alone is the default.
                 i64 depth = 0;
                 const i64 fallback = Json::IsNull(&Out->Target) ? UINT32_MAX : 0;
                 if (!OptionInteger(ODepth, 0, 1000, fallback, &depth, S("--depth takes a level count from 0 to 1000."))) return false;
@@ -352,7 +338,6 @@ namespace Harness::Automation
                     || Invalid(S("--modifiers takes names such as Primary+Shift."));
             }
 
-            // --offset X,Y: where in the target to aim, from its top-left.
             bool AimOffset()
             {
                 Out->HasAimOffset = Has(OOffset);
@@ -372,7 +357,6 @@ namespace Harness::Automation
 
             bool Hover() { return RequiredTarget() && AimOffset(); }
 
-            // The element to drag, and where to: --to an element's id, or --by DX,DY in logical pixels.
             bool Drag()
             {
                 if (!RequiredTarget() || !AimOffset() || !PointerModifiers()) return false;
@@ -460,8 +444,6 @@ namespace Harness::Automation
                 return Condition() && (!Json::IsNull(&Out->Target) || Invalid(S("assert needs a target: an element id or target options.")));
             }
 
-            // A report, of everything or of a target's subtree; an assertion on one of its counts,
-            // [id] counter operator number; or --reset.
             bool Perf()
             {
                 i64 top = 0;

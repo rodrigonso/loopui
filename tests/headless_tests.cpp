@@ -4,8 +4,6 @@
 #include "loopui/runtime/runtime.h"
 #include <stdio.h>
 
-// The headless host: frames run when work comes back from other threads or the app asks for one,
-// and each task's completion runs in a frame of the context that submitted it.
 namespace
 {
     constexpr u32 c_tasks = 3;
@@ -43,7 +41,6 @@ int main(int, char**)
 {
     Runtime::Config config = {};
     config.AppName = S("LoopUIHeadlessTests");
-    // Relative to the test's working directory, so the test leaves nothing in the user's app data.
     config.AppDataDirectory = S("headless-test-data");
     config.Initialize = Initialize;
     config.Begin = Begin;

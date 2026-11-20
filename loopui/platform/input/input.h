@@ -9,8 +9,6 @@ namespace Input
 {
     namespace Modifier
     {
-        // Raw input state uses Shift/Control/Alt/Super. Canonical shortcut masks use the same
-        // vocabulary and replace the platform accelerator key with Primary.
         enum : u16
         {
             Shift = 1 << 0,
@@ -160,8 +158,6 @@ namespace Input
         inline constexpr Key SuperLeft = Key::FromCode(KeyCode::SuperLeft);
         inline constexpr Key SuperRight = Key::FromCode(KeyCode::SuperRight);
 
-        // Native key events normalize cased characters to lowercase and retain Shift in the
-        // chord. Shift remains consumed when it selects a different symbol on the active layout.
         constexpr Key Character(u32 scalar) { return Key::Character(scalar); }
     }
 
@@ -205,25 +201,12 @@ namespace Input
         ScrollUnit Unit = ScrollUnit::Line;
     };
 
-    // Classifies a key-down press as text-producing. True when the key carries a character and
-    // the remaining physical modifiers (modifiers & ~consumedModifiers) contain nothing beyond
-    // Shift. Shift is permitted because it participates in casing (Shift+letter) and because
-    // layout-required Shift is already absorbed by consumedModifiers (Shift+1 producing '!').
-    //
-    // Whether a text-producing key is *used* as text is a routing decision the UI layer makes
-    // once focus is known; this only reports what the device produced.
     bool IsTextKey(Key key, u16 modifiers, u16 consumedModifiers);
 
-    // The system setting. UI reads the double-click time its host reports in
-    // Runtime::Environment, which an offscreen host fixes.
     u32 GetDoubleClickTimeMs();
 
-    // The platform's accelerator modifier: Control on Windows, Command on macOS. This is the
-    // physical bit that Modifier::Primary stands for in a portable chord.
     u16 GetPrimaryModifier();
 
-    // The platform's additive-selection modifier for pointer input: Control on Windows,
-    // Command on macOS. Range selection is Shift everywhere and needs no accessor.
     u16 GetMultiSelectModifier();
 
     inline bool HasMultiSelectModifier(u16 modifiers)

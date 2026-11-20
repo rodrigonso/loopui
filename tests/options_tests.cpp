@@ -43,23 +43,8 @@
 #include <stdio.h>
 #include <string.h>
 
-// Every option a component offers must do something. Each component is built once plainly and
-// once with each builder its Options type has, and a builder that changes neither the captured
-// frame nor a pixel is one a caller can chain, compile and get nothing from.
-//
-// Not yet here, and so not yet held to it: Image, Tooltip, DropdownMenu and its items, ComboBox
-// and its trigger, FlyoutCore, CommandPalette, FilterableListView, TableView, TreeView, Tabs, the
-// modal's backdrop, a button's affixes, and the options a collection's rows and a split view's
-// panes take.
 namespace
 {
-    // The options an Options type may offer. Each is tried with two values, since one of them may
-    // be what the component does anyway, over a setup that gives it something to act on: text
-    // cannot wrap unless it is wider than its box, and a border has no colour without a width.
-    //
-    // Left out are those a still frame cannot show: the render callbacks, the cursor and layer,
-    // keyboard navigation roots and capture, the overlays that draw only under the pointer, and
-    // the flex values that act only when a line overflows or wraps.
 #define OPTIONS(X)                                                                                                                         \
     X(Width, (void)o, o.Width(UI::SizePixels(137)), o.Width(UI::SizePixels(211)))                                                          \
     X(Height, (void)o, o.Height(UI::SizePixels(93)), o.Height(UI::SizePixels(151)))                                                        \
@@ -124,8 +109,6 @@ namespace
 #undef X
     };
 
-    // What the component under test builds this frame: an option's setup alone, or with one of
-    // its two values.
     enum Value : u32
     {
         Setup,
@@ -135,8 +118,6 @@ namespace
     u32 g_option = 0;
     Value g_value = Setup;
 
-    // Applies the variation to a component's options. False when its Options type does not offer
-    // the option.
     template <typename TOptions> bool Vary(TOptions& o)
     {
         switch (g_option)
@@ -157,7 +138,6 @@ namespace
         }
     }
 
-    // Whether the component under test offers the option; set as it builds.
     bool g_offered = true;
 
     template <typename TOptions> TOptions Options()
@@ -169,8 +149,6 @@ namespace
 
     SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
 
-    // The state of the component under test, made the first time it builds in each app. A
-    // component that must be opened or filled does that on the frame g_created is set.
     SArena* g_permanent = nullptr;
     void* g_state = nullptr;
     bool g_created = false;
@@ -181,8 +159,6 @@ namespace
         if (!g_state) g_state = make(g_permanent);
         return (TState*)g_state;
     }
-
-    // ── The components ───────────────────────────────────────────────────
 
     struct Component
     {
@@ -202,7 +178,6 @@ namespace
                 UI::Text(S("b"), Label(S("Two")));
                 UI::EndContainer();
             } },
-        // With an affix, so that the options which arrange a button's parts have two to arrange.
         { "Button", [] { UI::Button(S("c"), Label(S("Button")), Options<UI::ButtonOptions>().Leading(UI::ButtonAffix{}.Icon(UI::IconId::Save))); } },
         { "IconButton", [] { UI::IconButton(S("c"), UI::IconId::Save, Options<UI::ButtonOptions>()); } },
         { "BeginButton",
@@ -258,7 +233,6 @@ namespace
                 UI::EndCard();
             } },
         { "CardHeader", [] { UI::CardHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), Options<UI::CardHeaderOptions>()); } },
-        // A component's texts, each through the options it takes for it.
         { "ButtonLabel", [] { UI::Button(S("c"), Label(S("Button")), UI::ButtonOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
         { "CheckboxLabel", [] { UI::Checkbox(S("c"), true, Label(S("Checkbox")), UI::CheckboxOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
         { "ToggleLabel", [] { UI::Toggle(S("c"), true, Label(S("Toggle")), UI::ToggleOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
@@ -318,8 +292,6 @@ namespace
         { "Grid",
             []
             {
-                // Capped cells leave room in a row to justify them, and a taller cell gives the
-                // others room to align against.
                 UI::BeginGrid(S("c"), Options<UI::GridOptions>().MinColWidth(60).MaxColWidth(60));
                 UI::Text(S("a"), Label(S("One")));
                 UI::Text(S("b"), Label(S("Two")), UI::TextOptions{}.FontSize(30));
@@ -485,8 +457,6 @@ namespace
         { "AppBar", [] { UI::AppBar(S("c"), Label(S("A title")), Options<UI::AppBarOptions>()); } },
     };
 
-    // ── Running one ──────────────────────────────────────────────────────
-
     const Component* g_component = nullptr;
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
@@ -495,8 +465,6 @@ namespace
         g_state = nullptr;
     }
 
-    // Options that do nothing where they are, for a reason that is the component's design. Each
-    // is checked too: one that starts to do something has to leave this list.
     struct Exemption
     {
         const char* Component;
@@ -529,8 +497,6 @@ namespace
         return false;
     }
 
-    // The component among siblings, in a parent with room on both axes, so that sizing, alignment
-    // and position have something to show against.
     void Build()
     {
         UI::BeginContainer(S("page"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Padding(UI::Padding(40)).Gap(8));
@@ -548,15 +514,10 @@ namespace
         Renderer::FramePixels Pixels = {};
     };
 
-    // The frame as an option can show in it: what was laid out, what each element can do and
-    // holds, and what was drawn. The layout and style an element was asked for are left out,
-    // because asking is not doing: a gap on an element with one child is recorded and changes
-    // nothing.
     Frame Capture(Runtime::Offscreen::Host* host, u32 option, Value value, SArena* arena)
     {
         g_option = option;
         g_value = value;
-        // The second frame is the settled one: the first is where a changed option lands.
         Runtime::Offscreen::Step(host, 16667);
         Runtime::Offscreen::Step(host, 16667);
         Frame frame;
@@ -623,7 +584,6 @@ int main(int, char**)
             const bool exempt = Exempt(component.Name, c_optionNames[option]);
             if (does && !exempt) continue;
             if (!does && exempt) continue;
-            // Does nothing, or is listed as doing nothing and does something.
             printf(does ? " %s(exempt-but-works)" : " %s", c_optionNames[option]);
             ++(does ? stale : inert);
         }

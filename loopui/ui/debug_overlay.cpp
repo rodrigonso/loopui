@@ -71,14 +71,12 @@ namespace UI::Internal::DebugOverlay
         if (Input::Use(g_state->Toggle))
         {
             g_state->Shown = !g_state->Shown;
-            // Samples are only taken while shown, so none span the frames it was hidden.
             g_state->FrameTimes = {};
             g_state->WorkTimes = {};
             g_state->GpuTimes = {};
             g_state->LastFrameTick = 0;
         }
         if (!g_state->Shown) return;
-        // Its numbers change every frame.
         Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
 
             SArena* frame = GetArena();

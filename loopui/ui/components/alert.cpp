@@ -11,8 +11,6 @@ namespace UI
 {
     namespace
     {
-        // How much of the kind's colour shows through the surface: a wash behind the text, and a
-        // stronger edge so the alert's bounds still read on a surface of the same lightness.
         constexpr f32 c_fillTint = 0.12f;
         constexpr f32 c_edgeTint = 0.45f;
 
@@ -20,9 +18,6 @@ namespace UI
                       && (u8)AlertKind::Success == (u8)Chrome::Status::Success);
         Chrome::Status StatusOf(AlertKind kind) { return (Chrome::Status)kind; }
 
-        // The title over the message. lineInset pads the text so its first line centres on the
-        // buttons at the end. In an alert given a height, the body runs its height, so that a
-        // text can grow into what is left.
         void AlertBody(SString title, SString message, const TextOptions& titleOptions, const TextOptions& messageOptions, u16 lineInset, bool tall)
         {
             BeginContainer(S("__body"), ElementOptions{}
@@ -37,7 +32,7 @@ namespace UI
             }
             EndContainer();
         }
-    } // namespace
+    }
 
     Json::Value AlertResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -67,13 +62,9 @@ namespace UI
         const TextOptions messageOptions =
             MergeTextOptions(options._Message, TextOptions(text).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)));
 
-        // The first line is the title's, or the message's when there is no title.
         const TextOptions& first = SString_IsEmpty(title) ? messageOptions : titleOptions;
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(first.Text.FontFamily, first.Text.FontSize.Or((u16)Theme::FontSize()));
 
-        // With buttons at the end, the first line of text centres on them, so the text's inset
-        // moves from the frame's padding into the icon's and body's, and the buttons sit as close
-        // to the frame as the text would.
         const u16 textPadV = (u16)(metrics.Insets.Top + metrics.Gap);
         const bool trailing = hasAction || options._Dismissible;
         const u16 firstRow = trailing ? (u16)(ComputeControlHeight(size) + 0.5f) : lineHeight;

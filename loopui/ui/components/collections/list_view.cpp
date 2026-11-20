@@ -60,12 +60,10 @@ namespace UI::ListView
         f32 PointerInContent(State* state, Point32 pointer)
         {
             Element* scroll = GetElement(state->ScrollElementID);
-            // Ancestor transform excludes this scrollport's virtual slice remainder.
             const f32 top = scroll ? (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY : 0.0f;
             return (f32)pointer.Y - top + ListCore::ScrollPixels(state->Core, FlexDirection::Column);
         }
 
-        // Every row's key, built only on frames that reorder: a drag, its press, or a keyboard move.
         const ReorderCore::Model& ReorderModel(State* state)
         {
             if (!state->_FrameReorderModel.Items && state->_FrameModel.Count > 0)
@@ -155,7 +153,6 @@ namespace UI::ListView
             state->CursorKey = state->_FrameModel.Rows[rowIndex].Key;
         }
 
-        // Preserve the key across filtering; if its row disappears, keep the nearest position.
         void ResolveCursor(State* state)
         {
             const Model& model = state->_FrameModel;
@@ -356,7 +353,6 @@ namespace UI::ListView
             }
             ListCore::Projection projection = {};
             if (state->Reorder.Arranged()) projection.Arrangement = ReorderCore::Arrange(state->Reorder, state->_FrameReorderModel);
-            // The drag source stays built so its pointer capture survives scrolling out of view.
             if (state->_FrameReorderActive && state->CapturedKey) projection.Pinned = CapturedIndex(state);
             state->_FrameArrangement = projection.Arrangement;
             return projection;
@@ -485,7 +481,6 @@ namespace UI::ListView
         state->ScrollElementID = ListCore::BeginBuild(S("__lv_scroll_content"), state->Core, coreParams, coreOptions).ID;
         if (fitHeight)
         {
-            // The core has every row's extent once it has begun.
             const f32 height = (f32)listPadding.Top + (f32)listPadding.Bottom + (f32)outer.Layout.Border.Top + (f32)outer.Layout.Border.Bottom + ListCore::ContentHeight(state->Core);
             outer.Layout.Height = SizePixels((u16)min(height, (f32)UINT16_MAX));
         }
@@ -534,7 +529,6 @@ namespace UI::ListView
 
         Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), info.Key), merged);
         row.DataAs<Collections::RowResult>() = { info.Key, rowIndex, info.Selectable && rowIndex == state->CursorIndex };
-        // A press lands on a row built the frame before, whose key is known once it is built again.
         const DragState& drag = state->_FrameDrag;
         if (drag.Started && !drag.Released && !drag.Cancelled && row.ID == drag.SourceID && merged.Behavior.Draggable && !row.Behavior.Disabled
             && !state->_FrameCancelled && ReorderCore::Begin(&state->Reorder, ReorderModel(state), info.Key, PointerInContent(state, drag.PressPosition)))
@@ -546,7 +540,6 @@ namespace UI::ListView
         BeginParent(&row);
         if (state->_FrameAllowReorder)
         {
-            // First child holds the row's animated displacement; the row's own data belongs to the caller.
             Element& storage = MakeElement<RowStateResult>(S("__lv_row_state"), ElementOptions{}.Position(Position::Absolute).Width(SizePixels(0)).Height(SizePixels(0)));
             auto* data = &storage.DataAs<RowStateResult>();
             ListCore::PositionRow(state->Core, &row, rowIndex);

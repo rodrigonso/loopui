@@ -7,9 +7,6 @@
 #include <signal.h>
 #include <stdlib.h>
 
-// Windows: faults arrive as structured exceptions no handler took, and the stack is read from the
-// thread's context with the unwind tables, the way the system's own unwinder reads it. That needs
-// no debugging library in the app, and it works from the context of a fault as well as from here.
 namespace Crash
 {
     namespace
@@ -24,7 +21,6 @@ namespace Crash
 #error "LoopUI's crash reports need a stack walker for this architecture."
 #endif
 
-        // The frames of a thread stopped at context. A stack too damaged to read ends the walk.
         u32 Walk(CONTEXT context, u64* frames, u32 capacity)
         {
             u32 count = 0;
@@ -34,15 +30,11 @@ namespace Crash
                 {
                     const u64 pc = ProgramCounter(context);
                     if (!pc && count) break;
-                    // A caller's address is where its call returns to, which may belong to the
-                    // next line: one byte back is inside the call.
                     frames[count] = count && pc ? pc - 1 : pc;
                     ++count;
 
                     DWORD64 imageBase = 0;
 #if defined(_M_ARM64)
-                    // A call that never returns can end its function, leaving the return address
-                    // in the next one.
                     const u64 lookup = count > 1 ? pc - 4 : pc;
 #else
                     const u64 lookup = pc;
@@ -55,8 +47,6 @@ namespace Crash
                         ::RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, lookup, function, &context, &handlerData, &establisher, nullptr);
                         continue;
                     }
-                    // No unwind data: a leaf function, or a call through a bad pointer. The
-                    // caller is where the return address says.
 #if defined(_M_X64)
                     context.Rip = *(const u64*)context.Rsp;
                     context.Rsp += 8;
@@ -106,7 +96,6 @@ namespace Crash
             }
             fault.FrameCount = Walk(*info->ContextRecord, fault.Frames, Internal::MaxFrames);
             Internal::Report(fault);
-            // Ends the process with the exception's code, and without the system's crash dialog.
             return EXCEPTION_EXECUTE_HANDLER;
         }
 
@@ -129,7 +118,6 @@ namespace Crash
         void OnAbort(int) { Abort(S("abort() was called.")); }
 
 #if defined(_DEBUG)
-        // The debug runtime's own checks, which would otherwise ask a person what to do.
         int OnRuntimeReport(int type, char* message, int*)
         {
             if (type == _CRT_WARN) return FALSE;
@@ -145,7 +133,6 @@ namespace Crash
         _set_purecall_handler(OnPureCall);
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
         signal(SIGABRT, OnAbort);
-        // assert() reports to standard error and aborts, rather than opening a dialog.
         _set_error_mode(_OUT_TO_STDERR);
 #if defined(_DEBUG)
         _CrtSetReportHook2(_CRT_RPTHOOK_INSTALL, OnRuntimeReport);
@@ -154,7 +141,6 @@ namespace Crash
 
     void PrepareThread()
     {
-        // Room for the report after the stack has run out.
         ULONG bytes = 96 * 1024;
         ::SetThreadStackGuarantee(&bytes);
     }
@@ -182,7 +168,6 @@ namespace Crash
     void Internal::Terminate()
     {
         if (::IsDebuggerPresent()) __debugbreak();
-        // A fail-fast: no unwinding, no exit handlers, and no filter that could swallow it.
         __fastfail(FAST_FAIL_FATAL_APP_EXIT);
     }
 }

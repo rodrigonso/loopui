@@ -17,14 +17,10 @@ namespace UI
             u16 KnobDiameter;
         };
 
-        // A toggle's track is a shape, not a control box: its proportions are what make it read
-        // as a switch rather than a short pill, so the three numbers move together and none of
-        // them is a spacing token. Kept as a ladder here rather than in component.h because no
-        // other component has a track.
         constexpr ToggleMetrics c_toggleDesignMetrics[(u32)ComponentSize::Count] = {
-            { 32, 16, 10 }, // Small
-            { 36, 18, 12 }, // Medium
-            { 40, 20, 14 }, // Large
+            { 32, 16, 10 },
+            { 36, 18, 12 },
+            { 40, 20, 14 },
         };
 
         ToggleMetrics GetToggleMetrics(ComponentSize size)
@@ -42,22 +38,17 @@ namespace UI
             Color targetColor = data->IsOn ? data->OnColor : data->OffColor;
             Color trackColor = Animate(&data->TrackColor, targetColor, Motion::State);
 
-            // A toggle track is a capsule by design, so it takes the full clamp rather than the
-            // proportional control radius — but it still has to square off when corners are off.
             const bool rounded = Theme::UseRoundedCorners();
             u16 trackCR = rounded ? ClampCornerRadius((u16)data->TrackHeight, (f32)data->TrackWidth, (f32)data->TrackHeight) : 0;
 
             Rect32 trackRect = element->Geometry.BorderRect;
             Renderer::FillRect(trackRect, trackColor, trackCR, trackCR, trackCR, trackCR);
 
-            // The row is the interaction target, so the track reacts wherever the pointer is on it.
             Chrome::DrawStateOverlays(outer, trackRect, trackCR);
 
-            // A render callback replaces the default border, so the track draws its own.
             Renderer::DrawBorder(trackRect, {}, Chrome::EdgeColor(Chrome::Edge::Quiet), c_controlBorderWidth, c_controlBorderWidth,
                 c_controlBorderWidth, c_controlBorderWidth, trackCR, trackCR, trackCR, trackCR);
 
-            // Animate knob position (0 = off/left, 1 = on/right)
             f32 knobTarget = data->IsOn ? 1.0f : 0.0f;
             f32 knobT = Animate(&data->KnobT, knobTarget, Motion::State);
 
@@ -73,7 +64,6 @@ namespace UI
             f32 centerX = leftX + knobT * (rightX - leftX);
             f32 centerY = trackTop + trackH / 2.0f;
 
-            // The thumb rides the off track, and takes the foreground of the fill on the on track.
             Color knobColor = Color::Lerp(Theme::GetColor(Theme::ColorToken::ControlThumb), Chrome::ContentOn(data->OnColor), knobT);
 
             if (rounded)
@@ -99,7 +89,6 @@ namespace UI
             ComponentSize size = EffectiveComponentSize(options._Size);
             ToggleMetrics metrics = GetToggleMetrics(size);
 
-            // Outer container: horizontal row with track + optional label
             ElementOptions outerOpts = static_cast<const ElementOptions&>(options);
             outerOpts.Layout.Width = outerOpts.Layout.Width.Or(SizeFit());
             outerOpts.Layout.Height = outerOpts.Layout.Height.Or(SizeFit());
@@ -108,9 +97,6 @@ namespace UI
             outerOpts.Layout.ColumnGap = ComponentGap(size);
             outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
             outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
-            // The row is only an interaction target; the visuals live on the track.
-            // Without this the framework paints the Hover/Pressed overlays across the
-            // whole row (track + gap + label) in DefaultRenderForeground.
             outerOpts.Behavior.SuppressHoverOverlay = true;
             outerOpts.Behavior.SuppressPressedOverlay = true;
             outerOpts.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
@@ -141,8 +127,6 @@ namespace UI
             trackOpts.Layout.Width = SizePixels(metrics.TrackWidth);
             trackOpts.Layout.Height = SizePixels(metrics.TrackHeight);
             trackOpts.Style.RenderBackground = RenderToggleTrack;
-            // Deliberately not Hoverable: that would make the track a hover-routing
-            // candidate and steal HotID (and the Hand cursor) from the outer row.
 
             MakeElement(S("__toggle_track"), trackOpts);
             buildLabel(ToggleLabelSide::Right);
@@ -153,7 +137,7 @@ namespace UI
             result.Toggled = baseResult.Activated();
             return result;
         }
-    } // namespace
+    }
 
     Json::Value ToggleResult::CaptureData(const Data& data, SArena* arena)
     {

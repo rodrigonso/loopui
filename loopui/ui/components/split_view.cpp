@@ -21,7 +21,6 @@ namespace UI::SplitView
 
         u16 HitThickness() { return max(Sp(Theme::Spacing::M), DividerThickness()); }
 
-        // The hit strip straddles the hairline between the panes, kept inside the view.
         Inset HandleOffset(const State* state, f32 position)
         {
             const f32 gap = (f32)DividerThickness();
@@ -33,8 +32,6 @@ namespace UI::SplitView
             return state->Vertical ? Inset(value, InsetAuto, InsetAuto, 0) : Inset(0, InsetAuto, InsetAuto, value);
         }
 
-        // Drawn from the first pane's laid-out edge rather than the stored position, so the line
-        // stays on the seam even in the frame a resize squeezes the pane.
         void RenderHandle(Element* handle)
         {
             const auto& data = handle->DataAs<HandleResult>();
@@ -42,8 +39,6 @@ namespace UI::SplitView
             const Element* first = FirstChildOf(root);
             if (!first || first == handle) return;
 
-            // The view's size is only known once this frame is laid out. If it has moved, the next
-            // frame builds the panes against it.
             const f32 thin = (f32)DividerThickness();
             const f32 available = max(0.0f, MainExtent(root->Geometry.ContentRect, data.Vertical) - thin);
             if (available > 0.0f && available != root->DataAs<Result>().Available) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
@@ -93,8 +88,6 @@ namespace UI::SplitView
             return options;
         }
 
-        // The arrow keys along the split move the divider by the step, Page Up and Page Down by a
-        // larger one, and Home and End send it to either end.
         f32 NavigatedPosition(const State* state, const UI::Input::NavigateInfo& nav, f32 position)
         {
             const i32 along = state->Vertical ? nav.DeltaY : nav.DeltaX;
@@ -173,7 +166,6 @@ namespace UI::SplitView
         state->MinSecond = (f32)options._MinSecond;
         state->Step = (f32)(options._Step ? options._Step : Sp(Theme::Spacing::M));
 
-        // Last frame's layout is the newest size there is while this one is being built.
         const f32 available = max(0.0f, MainExtent(element.Geometry.ContentRect, vertical) - (f32)gap);
         if (available > 0.0f)
         {
@@ -185,7 +177,6 @@ namespace UI::SplitView
         }
         else
         {
-            // Not laid out yet: the first pane takes its share as a percentage until it has been.
             Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
         }
         state->StartPosition = state->Position;

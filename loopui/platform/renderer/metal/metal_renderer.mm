@@ -34,7 +34,7 @@ namespace Renderer
             if (g_rendererState) MetalReleaseObject(retained);
             else if (retained) *retained = nullptr;
         }
-    } // namespace Backend
+    }
 
     namespace
     {
@@ -247,7 +247,7 @@ namespace Renderer
             state->MaterialFullShrinkPending = pending;
             state->MaterialDownShrinkPending = pending;
         }
-    } // namespace
+    }
 
     void MetalEnsureCorePipeline()
     {
@@ -470,7 +470,6 @@ namespace Renderer
             S_FAIL_IF(g_rendererState->FrameActive, S("A frame is already being recorded"));
             g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
 
-            // Blocked time is the GPU's or the compositor's, not the frame's CPU work.
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
             LoopUIMetalOwner* owner = MetalOwner();
             u64 waitStart = Time::GetHighResTicks();
@@ -667,7 +666,6 @@ namespace Renderer
 
     void InvalidateTextRenderingParameters()
     {
-        // Drops rasterized pixels while keeping metrics, so no cached layout is disturbed.
         if (g_rendererState) GlyphAtlas::OnRasterizationParamsChanged();
     }
 
@@ -701,8 +699,6 @@ namespace Renderer
         quadUniforms.ViewportH = (f32)viewportHeight;
         LoopUIPathUniforms pathUniforms = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
 
-        // Encoder state is lost whenever a material pass ends the render encoder, so
-        // everything below is tracked per encoder.
         enum class BoundPipeline : u8
         {
             None,
@@ -718,8 +714,6 @@ namespace Renderer
             id<MTLRenderCommandEncoder> current = MetalEnsureRenderEncoder(g_rendererState->RenderPassStarted);
             if (current == encoder) return current;
 
-            // Both pipelines read the clip table, the vertex stage for the rect and the
-            // fragment stage for the rounded chain.
             encoder = current;
             bound = BoundPipeline::None;
             [encoder setVertexBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
@@ -765,8 +759,6 @@ namespace Renderer
             return current;
         };
 
-        // A null texture means no quad in the command samples that slot, so whatever
-        // is bound there can stay.
         auto BindTexture = [&](id<MTLRenderCommandEncoder> current, u32 slot, TextureHandle texture)
         {
             if (!texture || boundTextures[slot] == texture) return;
@@ -809,8 +801,6 @@ namespace Renderer
 
             case DrawCommandKind::Material:
             {
-                // The blur ends the render encoder; the next one binds the blurred
-                // output as the backdrop.
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 DrawQuads(BindQuadPipeline(), pass.InstanceIndex, 1);
@@ -819,4 +809,4 @@ namespace Renderer
             }
         }
     }
-} // namespace Renderer
+}

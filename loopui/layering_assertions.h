@@ -1,14 +1,5 @@
 #pragma once
 
-// Platform-leakage assertions, shared by every layering test translation unit.
-//
-// Each macro below is a platform header's own include guard. If one is defined by the time
-// this header is reached, that platform header was pulled in — directly or transitively —
-// by whatever was included before it.
-//
-// Include this *after* the code under test, never before. Include it from nothing else:
-// it is a test instrument, not part of the framework.
-
 #if defined(_WINDOWS_)
 #error "LAYERING VIOLATION: <windows.h> reached the portable layer. Move native code into its subsystem backend."
 #endif

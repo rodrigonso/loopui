@@ -4,8 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-// The core library's values: JSON numbers and nesting, string literals and formatting. The ways
-// these fail loudly are in crash_tests.cpp.
 namespace
 {
     SArena g_arena = {};
@@ -80,7 +78,6 @@ namespace
         return SStr_Compare(text, S("null")) == 0;
     }
 
-    // Writing a number and reading it back gives the same double.
     bool RoundTrips(f64 number)
     {
         const SChar* text = Json::Serialize(&g_arena, Json::MakeNumber(number), false);
@@ -98,7 +95,6 @@ namespace
 
     void JsonNumbers()
     {
-        // Each must read as the double its C++ literal is, as the app holding it does.
         Expect(ParsesTo("0.3", 0.3), "0.3 parses to the nearest double");
         Expect(ParsesTo("0.57", 0.57), "0.57 parses to the nearest double");
         Expect(ParsesTo("0.7", 0.7), "0.7 parses to the nearest double");
@@ -126,7 +122,6 @@ namespace
         Expect(RoundTrips(5e-324), "the smallest double round-trips");
         Expect(RoundTrips(9007199254740993.0 * 4), "a whole number past 2^53 round-trips");
 
-        // A whole document with a NaN in it still parses after writing.
         Json::Value object = Json::MakeObject(&g_arena, 4);
         Json::ObjectSet(&g_arena, &object, S("nan"), NumberFromBits(0x7FF8000000000000ull));
         const SChar* text = Json::Serialize(&g_arena, object, false);
@@ -145,7 +140,6 @@ namespace
         Expect(!Parse(text, &value), "257 nested arrays fail to parse");
         Nested('[', ']', 5000, text);
         Expect(!Parse(text, &value), "5000 nested arrays fail without overflowing the stack");
-        // Objects count towards the same depth.
         char objects[] = "{\"a\":{\"a\":[1,{\"a\":2}]}}";
         Expect(Parse(objects, &value), "mixed nesting parses");
     }
@@ -166,7 +160,6 @@ namespace
         Expect(AsUInt(4294967295.0) == 4294967295u, "AsUInt of the largest u32");
     }
 
-    // SString_Literal takes an array, and so the literal's real length; a pointer doesn't compile.
     template <typename T> constexpr bool c_literalTakes = requires(SArena* arena, T text) { SString_Literal(arena, text); };
     static_assert(c_literalTakes<const SChar (&)[4]>, "SString_Literal takes an array");
     static_assert(!c_literalTakes<const SChar*>, "SString_Literal must not take a pointer");
@@ -194,8 +187,6 @@ namespace
     }
 
 #if !defined(_DEBUG)
-    // A release build marks an argument that doesn't match its conversion, reads it as what it is
-    // and carries on with the rest; a debug build fails, as crash_tests.cpp checks.
     void ReleaseFormatMarkers()
     {
         SChar buffer[128];
@@ -210,7 +201,6 @@ namespace
     }
 #endif
 
-    // Colours in hex take CSS's byte order: alpha last.
     void Colors()
     {
         static_assert(Color(0x336699) == Color(0x33, 0x66, 0x99, 0xFF), "Color(0xRRGGBB) is opaque RGB");

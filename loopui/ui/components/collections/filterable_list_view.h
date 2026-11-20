@@ -82,11 +82,9 @@ namespace UI::FilterableListView
 
     f32 ComputeHeight(const Options& options, const ListView::Model& rows, f32 dividerThickness);
 
-    // BeginBuild processes the filter field before BeginList accepts the resulting row model.
     Element& BeginBuild(const SChar* id, State* state, const Options& options = {});
     void BeginList(State* state, const ListView::Params& params);
 
-    // Valid between BeginList and EndList.
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
     i64 BuildRowCount(const State* state);

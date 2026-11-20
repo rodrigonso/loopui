@@ -43,7 +43,7 @@ namespace
     {
         char buffer[4096];
         u32 prefixLen = CopyPrefix(buffer, (u32)sizeof(buffer) - 2, prefix);
-        int remaining = (int)(sizeof(buffer) - prefixLen - 2); // reserve space for \n\0
+        int remaining = (int)(sizeof(buffer) - prefixLen - 2);
         int formattedLength = vsnprintf(buffer + prefixLen, remaining + 1, fmt, args);
         bool truncated = formattedLength < 0 || formattedLength > remaining;
         int msgLen = formattedLength < 0 ? 0 : (formattedLength > remaining ? remaining : formattedLength);
@@ -71,8 +71,6 @@ namespace
         constexpr u32 wbufferCount = (u32)(sizeof(wbuffer) / sizeof(wbuffer[0]));
         u32 written = SStrInternal::FormatCheckedV(wbuffer, wbufferCount, fmt, types, typeCount, args);
 
-        // SStr_FormatV truncates rather than failing, so a full buffer means the
-        // message was clipped.
         bool truncated = written >= wbufferCount - 1;
         int msgLen = (int)written;
 
@@ -84,7 +82,6 @@ namespace
             msgLen = writeAt + suffixLen;
         }
 
-        // Convert to narrow for file output
         char buffer[4096];
         u32 prefixLen = CopyPrefix(buffer, (u32)sizeof(buffer) - 2, prefix);
         int converted = (int)SStr_ToUtf8(wbuffer, (u32)msgLen, buffer + prefixLen, (u32)(sizeof(buffer) - prefixLen - 2));
@@ -98,19 +95,16 @@ namespace
 
         WriteToLog(buffer, totalLen);
     }
-} // namespace
+}
 
 void Log::Initialize(const SChar* appName, const SChar* appDataDirectory)
 {
     if (!appDataDirectory || appDataDirectory[0] == u'\0') return;
 
-    // Build a lowercase copy of appName for the filename prefix
     SChar lowerName[128];
     SStr_Copy(lowerName, appName);
     SStr_ToLowerAscii(lowerName);
 
-    // Only the current session's log and the previous one are kept: <app>.log is rotated to
-    // <app>.old.log, replacing the older one, before a fresh <app>.log is created.
     constexpr u32 c_fileNameCapacity = 160;
     SChar fileName[c_fileNameCapacity];
     SChar oldFileName[c_fileNameCapacity];
@@ -122,20 +116,16 @@ void Log::Initialize(const SChar* appName, const SChar* appDataDirectory)
     if (!FileSystem::JoinPath(appDataDirectory, fileName, path, FileSystem::MaxPathLength)) return;
     if (!FileSystem::JoinPath(appDataDirectory, oldFileName, oldPath, FileSystem::MaxPathLength)) return;
 
-    // Fails harmlessly on first run. If another running instance still holds <app>.log, the
-    // rename fails and so does CreateForWrite below, leaving that instance's log intact.
     FileSystem::RenameFile(path, oldPath);
 
     g_logFile = FileSystem::CreateForWrite(path);
 
-    // Write UTF-8 BOM for easier viewing in editors
     if (g_logFile.IsValid())
     {
         const unsigned char bom[] = { 0xEF, 0xBB, 0xBF };
         FileSystem::Write(g_logFile, bom, sizeof(bom));
     }
 
-    // The file name carries no time, so the log records when the session started.
     Time::DateTime now = Time::GetLocalDateTime();
     Info("Logger initialized %04d-%02d-%02d %02d:%02d:%02d", now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second);
 }

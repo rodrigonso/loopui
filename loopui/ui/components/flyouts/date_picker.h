@@ -8,14 +8,14 @@ namespace UI::DatePicker
 {
     enum class Format : u8
     {
-        Iso = 0, // 2024-05-17
-        Long,    // May 17, 2024
+        Iso = 0,
+        Long,
     };
 
     struct State;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the picker's own reservations; optional
+    void ReleaseState(State* state);
 
     bool IsOpen(const State* state);
     void Open(State* state);
@@ -33,7 +33,7 @@ namespace UI::DatePicker
         S_UI_NO_ARRANGE_BUILDERS
 
         SString _Placeholder = {};
-        Date _Min = {}; // no date: unbounded
+        Date _Min = {};
         Date _Max = {};
         DatePicker::Format _Format = DatePicker::Format::Iso;
         Weekday _FirstDayOfWeek = Weekday::Sunday;
@@ -70,7 +70,6 @@ namespace UI::DatePicker
             _Anchor = a;
             return *this;
         }
-        // No fill or edge until the pointer reaches it, for a picker set into a toolbar.
         Options& Bare(bool v = true)
         {
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
@@ -78,8 +77,6 @@ namespace UI::DatePicker
         }
     };
 
-    // The field. The flyout under it is a FlyoutCore panel with id "<id>_flyout" holding a
-    // Calendar with id "<id>_calendar".
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = S("datePicker");
@@ -95,7 +92,6 @@ namespace UI::DatePicker
         u8 Open : 1 = false;
     };
 
-    // The pointer form writes a newly picked date back through value.
     Result Build(const SChar* id, State* state, Date* value, const Options& options = {});
     Result Build(const SChar* id, State* state, Date value, const Options& options = {});
 }

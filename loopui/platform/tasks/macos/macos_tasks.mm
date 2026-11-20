@@ -108,7 +108,6 @@ namespace Tasks
             Fn Work;
             CompletionFn Completion;
             void* Context;
-            // The queue of the context that submitted the task, which runs its completion.
             Runtime::EventQueue::Queue* Completions;
             void* Native;
             u32 PeriodMs;
@@ -166,7 +165,6 @@ namespace Tasks
             return native;
         }
 
-        // Completion data packs the entry index and generation into a pointer.
         static_assert(sizeof(void*) == 8);
         void Complete(void* data);
 
@@ -204,7 +202,6 @@ namespace Tasks
 
             void* nativeToRelease = nullptr;
 
-            // Posted under the lock, so releasing the queue sees either a queued completion or none.
             SLockAcquire(&system->Lock);
             entry = &system->Entries[index];
             if (entry->Generation == generation)
@@ -392,7 +389,7 @@ namespace Tasks
             SLockRelease(&system->Lock);
             ReleaseNative(nativeToRelease);
         }
-    } // namespace
+    }
 
     Handle Submit(Fn work, CompletionFn done, void* context) { return SubmitInternal(work, done, context, 0, 0); }
 
@@ -481,8 +478,6 @@ namespace Tasks
             if (!owned) continue;
 
             Cancel(handle);
-            // Cancel leaves an entry whose completion is already queued for Complete to free,
-            // but that queue is going away with its events.
             void* nativeToRelease = nullptr;
             SLockAcquire(&system->Lock);
             if (entry->Generation == handle.Generation && entry->State == ES_Canceled) nativeToRelease = FreeEntryLocked(system, index);

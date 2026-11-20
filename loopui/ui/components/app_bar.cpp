@@ -11,9 +11,6 @@ namespace UI
 {
     namespace
     {
-        // Window chrome, not control geometry: the bar's height and the caption buttons' width
-        // come from what the platform's own title bar measures, so they sit off the spacing
-        // scale deliberately rather than by omission.
         constexpr u16 c_appBarHeightDesign = 35;
         constexpr u16 c_captionButtonWidthDesign = 46;
     }
@@ -59,8 +56,6 @@ namespace UI
             return sum > UINT16_MAX ? UINT16_MAX : (u16)sum;
         }
 
-        // One fill eases from the hover colour to the pressed one as hover hands over to press. The
-        // close button's are opaque, so two fills cross-fading would let the bar show through.
         void RenderCaptionButton(Element* element)
         {
             auto* data = &element->DataAs<CaptionButtonResult>();
@@ -147,8 +142,6 @@ namespace UI
                                       .Height(SizePixels(height))
                                       .BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         ElementOptions outer = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
-        // Where the content sits along the bar: the free space either side of it is drag area, so
-        // the bar justifies its content by where it puts that space, and keeps it draggable.
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);
         outer.Layout.Direction = FlexDirection::Row;
         outer.Layout.JustifyContent = JustifyContent::Start;
@@ -199,7 +192,6 @@ namespace UI
             {
                 AddAppBarDragArea(lead->Geometry.BorderRect);
             }
-            // Content at the end leaves no space after it; centred content shares it evenly.
             ElementOptions trailing = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
             if (data.Justify == JustifyContent::End) trailing.Width(SizePixels(0));
             if (data.Justify == JustifyContent::Center) trailing.Width(SizePixels(0)).FlexGrow(1);

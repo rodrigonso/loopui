@@ -9,7 +9,6 @@ namespace UI
     {
         void RenderIcon(Element* element)
         {
-            // The glyph is drawn over the element's own surface, as any element's content is.
             DefaultRenderBackground(element);
             auto* d = &element->DataAs<IconResult>();
             Renderer::DrawIcon(d->Icon, element->Geometry.ContentRect, d->IconColor, d->FontSize);
@@ -29,7 +28,7 @@ namespace UI
             }
             return InlineLayoutSize(node, d->Metrics, constraints);
         }
-    } // namespace
+    }
 
     Json::Value IconResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -42,8 +41,6 @@ namespace UI
 
     IconResult Icon(const SChar* id, Icons::Icon icon, const IconOptions& options)
     {
-        // A glyph takes the colour and size of the text around it, as an icon font does, unless it
-        // is a component's own.
         static const InheritedStyle s_none = {};
         const InheritedStyle& from = IsComponentPart(id) ? s_none : GetInheritedStyle();
         u16 fontSize = options.Text.FontSize.Or(from.FontSize).Or((u16)Theme::FontSize());
@@ -56,8 +53,6 @@ namespace UI
         elementOptions.Style.MeasureContent = MeasureIcon;
         Element& element = MakeElement<IconResult>(id, elementOptions);
         IconResult::Data& data = element.DataAs<IconResult>();
-        // An image icon is measured again every frame: its width follows the image's, which is
-        // only known once the image loads.
         if (data.Icon != icon || data.FontSize != fontSize || Image::IsValid(icon.Bitmap)) data.MetricsResolved = false;
         data.Icon = icon;
         data.IconColor = iconColor;

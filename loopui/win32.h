@@ -1,14 +1,5 @@
 #pragma once
 
-// The shared Win32 prelude: windows.h with LoopUI's required macro settings, the
-// SChar/wchar_t bridge, and HRESULT diagnostics.
-//
-// CMake names this as one of LoopUIWin32's precompiled headers, so every backend translation
-// unit gets it without restating the include. Backend *headers* include it explicitly anyway,
-// since a header must compile on its own terms rather than depending on a PCH.
-//
-// Backend code only.
-
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -18,9 +9,6 @@
 #include <windows.h>
 #include <objbase.h>
 
-// Legacy convenience macros that collide with ordinary function names. windowsx.h redefines
-// IsMaximized/IsMinimized, so files including it must repeat these undefs (win32_windowing.cpp
-// does).
 #undef IsMaximized
 #undef IsMinimized
 #undef IsRestored
@@ -39,7 +27,6 @@ namespace Win32
     }
 }
 
-// Fails unless the call returned S_OK. The report carries the call's text and its HRESULT.
 #define S_FAIL_IF_FAILED(hr)                                                                                                               \
     do                                                                                                                                     \
     {                                                                                                                                      \

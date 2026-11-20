@@ -29,7 +29,6 @@ namespace Runtime
         g_process->Arena = arena;
         g_process->Graphics = desc.Graphics;
 
-        // First, so that a failure in anything below is reported.
         Crash::Install(desc.LogName ? desc.LogName : desc.AppName, desc.LogDirectory);
         Log::Initialize(desc.LogName ? desc.LogName : desc.AppName, desc.LogDirectory);
         Tasks::Initialize(&g_process->Arena);
@@ -63,7 +62,6 @@ namespace Runtime
         BeginProcessShutdown();
         if (g_process->Graphics)
         {
-            // Text the contexts shared still holds shaping from the renderer's text system.
             UI::Internal::ShutdownProcess();
             Renderer::Shutdown();
         }

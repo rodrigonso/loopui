@@ -26,11 +26,6 @@ inline i64 min(i64 a, i64 b) { return a < b ? a : b; }
 
 inline i32 clamp(i32 value, i32 minVal, i32 maxVal) { return min(max(value, minVal), maxVal); }
 
-// Hashing
-//
-// FNV-1a. Not a cryptographic hash and not collision-proof — callers that key a cache on the
-// digest alone must verify the original bytes on a hit, or accept the collision.
-
 inline constexpr u64 c_hash64Offset = 1469598103934665603ull;
 
 inline u64 Hash64Bytes(const void* bytes, u32 byteCount, u64 seed = c_hash64Offset)
@@ -56,10 +51,6 @@ inline u64 Hash64Chars(const SChar* chars, u32 length, u64 seed = c_hash64Offset
     return hash;
 }
 
-// Mixes a value that is already 64 bits wide. Deliberately not FNV: byte-looping an integer
-// spends eight rounds doing what three multiply-shifts do better, and this sits on the
-// per-glyph atlas lookup path where it runs thousands of times a frame. Same finalizer
-// SSparseSet uses.
 inline u64 Hash64Value(u64 value, u64 seed = c_hash64Offset)
 {
     u64 hash = value ^ (seed * 0x9E3779B97F4A7C15ull);
@@ -70,8 +61,6 @@ inline u64 Hash64Value(u64 value, u64 seed = c_hash64Offset)
     hash ^= hash >> 31;
     return hash;
 }
-
-// Geometry helpers
 
 inline bool PointInRect(Point32 point, Rect32 rect)
 {

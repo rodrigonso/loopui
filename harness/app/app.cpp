@@ -13,14 +13,6 @@
 #include "loopui/runtime/offscreen_host.h"
 #include "loopui/runtime/process.h"
 
-// The app side of the harness. Launched by the loopui CLI, an app runs in an offscreen host with
-// an automation engine, and answers the CLI's commands over a local endpoint. Launched any other
-// way, it runs in a window like any app.
-//
-// After the hello (harness/protocol.h), every line the client sends gets exactly one line back:
-//   { "args": ["click", "save", "--wait"] }  runs a command and replies as Automation::Execute does
-//   { "quit": true }                          asks the app to quit, and replies { "ok": true }
-// A line that is not one of these gets { "ok": false, "error": { "code": "..." } }.
 namespace Harness
 {
     namespace
@@ -49,7 +41,6 @@ namespace Harness
 
         void RequestShutdown(void*) { Runtime::RequestShutdown(); }
 
-        // Asks the app to quit the way its own close button would, and runs the frame that sees it.
         void Quit(Server* server)
         {
             if (Closing(server)) return;
@@ -88,7 +79,6 @@ namespace Harness
                 if (!Json::IsString(word)) return Failure(arena, S("unknown_message"));
                 words[i] = Json::AsString(word);
             }
-            // A crash while the command runs, or in the frames after it, says which it was.
             Crash::NoteCommand(words, count);
             return Automation::Execute(server->Engine, words, count);
         }
@@ -107,7 +97,6 @@ namespace Harness
             Send(server, connection, parsed ? Respond(server, &message) : Failure(arena, S("invalid_json")));
         }
 
-        // One client at a time; every line it sends gets exactly one line back.
         void Converse(Server* server, Platform::Connection connection)
         {
             SArena* arena = &server->ReplyArena;
@@ -134,8 +123,6 @@ namespace Harness
                     Send(server, connection, Failure(arena, S("message_too_large")));
                     return;
                 }
-                // Disconnecting first would discard a reply the client has not read, so a closing
-                // app waits briefly for the client to hang up.
                 if (Closing(server))
                 {
                     const u64 now = Time::GetTickCountUs();
@@ -149,7 +136,6 @@ namespace Harness
             }
         }
 
-        // Drives the app until it quits.
         int Serve(Server* server)
         {
             Runtime::Offscreen::HostDesc desc = {};
@@ -176,7 +162,6 @@ namespace Harness
                 Platform::Close(&connection);
             }
 
-            // Background callbacks stop before the app shuts down; process exit abandons the work.
             Runtime::BeginProcessShutdown();
             Automation::Destroy(server->Engine);
             Runtime::Offscreen::Destroy(server->Host);
@@ -199,7 +184,6 @@ namespace Harness
                 SArena_Release(&arena);
                 return 2;
             }
-            // Claim the endpoint before the app initializes, so a duplicate touches nothing.
             const Result listening = Platform::Listen(endpoint);
             if (listening != Result::Success)
             {
@@ -209,7 +193,6 @@ namespace Harness
                 return 2;
             }
             server->ReplyArena = SArena_Make();
-            // Replies are the harness's memory, not the app's.
             Perf::ExcludeArena(&server->ReplyArena);
 
             Runtime::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
@@ -224,7 +207,6 @@ namespace Harness
         }
     }
 
-    // Launched by the loopui CLI as: App --harness ENDPOINT --data-dir DIRECTORY [--size WxH] [--reduced-motion]
     int Main(int argc, char** argv)
     {
         SArena arena = SArena_MakeSmall();

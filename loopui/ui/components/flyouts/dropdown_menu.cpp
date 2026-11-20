@@ -24,7 +24,6 @@ namespace UI::DropdownMenu
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("index"), Json::MakeNumber(data.Index));
         Json::ObjectSet(arena, &value, S("checkable"), Json::MakeBool(data.Checkable));
-        // An item that can't be checked has no checked state.
         Json::ObjectSet(arena, &value, S("checked"), data.Checkable ? Json::MakeBool(data.Checked) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("submenu"), Json::MakeBool(data.Submenu));
         return value;
@@ -47,7 +46,7 @@ namespace UI::DropdownMenu
             u8 Checkable : 1 = false;
             u8 Checked : 1 = false;
         };
-    } // namespace
+    }
 
     struct State
     {
@@ -69,8 +68,6 @@ namespace UI::DropdownMenu
         Point32 MouseAnchor = {};
         Point32 LastMousePosition = {};
 
-        // Settled at the end of a frame and navigated at the start of the next: rows are only
-        // known once emitted. A frame of lag on a menu that has just opened is invisible.
         i32 CursorIndex = -1;
         i32 ItemCount = 0;
 
@@ -137,9 +134,6 @@ namespace UI::DropdownMenu
             else CloseCascade(state);
         }
 
-        // The cursor visits every row, disabled ones included: a disabled row is reachable and
-        // readable, it just will not activate. Skipping them would hide from the keyboard a row
-        // the mouse can still land on, and silently renumber the menu as rows enable.
         void NavigateCursor(State* state, i8 direction)
         {
             i32 count = state->ItemCount;
@@ -147,7 +141,6 @@ namespace UI::DropdownMenu
 
             i32 from = (state->CursorIndex < 0) ? (direction > 0 ? 0 : count - 1) : state->CursorIndex + direction;
 
-            // Clamped, not wrapped: the ends of a menu are a place the cursor rests.
             if (from >= 0 && from < count) state->CursorIndex = from;
         }
 
@@ -197,8 +190,6 @@ namespace UI::DropdownMenu
             return nullptr;
         }
 
-        // Disabled rows are dimmed by the element's own disabled opacity, so the text keeps its
-        // role colour rather than being muted a second time on top of it.
         Color ItemTextColor(ItemRole role)
         {
             return Theme::GetColor(role == ItemRole::Danger ? Theme::ColorToken::Danger : Theme::ColorToken::Text);
@@ -221,7 +212,7 @@ namespace UI::DropdownMenu
             if (::Input::IsValidKey(options._Shortcut.Key)) return options._Shortcut;
             return {};
         }
-    } // namespace
+    }
 
     State* MakeState(SArena* arena)
     {
@@ -377,9 +368,6 @@ namespace UI::DropdownMenu
             Element& flyout = FlyoutCore::BeginBuild(id, menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };
 
-            // The core closes itself on a backdrop click or a lost nav root, bypassing
-            // CloseCascade. Close the open submenu before it is built so both exit together:
-            // a submenu outliving its parent anchors to rows that are no longer laid out.
             if (menu->OpenChild && FlyoutCore::IsClosing(menu->Core)) CloseOpenChild(menu);
 
             if (!FlyoutCore::AcceptsContent(menu->Core)) return flyout;
@@ -387,9 +375,6 @@ namespace UI::DropdownMenu
             bool focusContent = options._FocusContent && options.Behavior.KeyboardFocusable.Or(true);
 
             ElementOptions contentOptions = ElementOptions{}
-                                                // Fill, not Fit: inside the panel's Fit width this still measures as the widest row,
-                                                // but it also lets the panel's MinWidth reach whatever the caller nested inside. A
-                                                // Fit wrapper would swallow the floor and leave custom content at its own width.
                                                 .Width(SizeFill())
                                                 .Height(SizeFit())
                                                 .Column()
@@ -403,8 +388,6 @@ namespace UI::DropdownMenu
             menu->_FrameContent = &content;
             menu->_FrameContentEmitted = true;
 
-            // Once, on open. Claiming focus every frame would take it straight back from anything
-            // the caller nested inside a row.
             if (focusContent && FlyoutCore::IsFreshOpen(menu->Core))
             {
                 SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
@@ -439,10 +422,6 @@ namespace UI::DropdownMenu
                     }
                     else if (evt->Semantics.Kind == Input::Semantic::Accept && menu->CursorIndex >= 0)
                     {
-                        // Consumed, but not acted on yet: whether the cursored row is disabled is
-                        // only known once it has been emitted, so the row itself decides in EndItem
-                        // whether this became an activation and closed the menu. Consuming
-                        // regardless keeps Enter from reaching whatever sits behind the panel.
                         menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
                         ConsumeEvent(evt);
                     }
@@ -502,8 +481,6 @@ namespace UI::DropdownMenu
 
                 menu->ItemCount = menu->_FrameItemCount;
 
-                // Only once navigation has been asked for: a menu opened with the pointer should
-                // come up with nothing highlighted.
                 if (menu->CursorIndex < 0 && menu->_FrameSeedCursor && menu->ItemCount > 0)
                 {
                     menu->CursorIndex = 0;
@@ -531,7 +508,7 @@ namespace UI::DropdownMenu
 
             return menu->_FrameResult;
         }
-    } // namespace
+    }
 
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options)
     {
@@ -677,7 +654,7 @@ namespace UI::DropdownMenu
             menu->ChildCount++;
             return child;
         }
-    } // namespace
+    }
 
     ItemResult EndItem(State* state) { return FinishItem(ActiveTarget(state), false); }
 
@@ -738,11 +715,6 @@ namespace UI::DropdownMenu
     {
         State* menu = ActiveTarget(state);
 
-        // No ordinal is taken: a separator is not a row, which keeps the cursor indices
-        // readable as plain item ordinals.
-        // Half a gap on each side, so a separator between two rows adds one gap of separation
-        // rather than two. Halved in design pixels and scaled once — halving the scaled value
-        // rounds the margin away to nothing at a small font size.
         u16 halfGap = Sp((u16)(c_sizeMetrics[(u32)menu->_FrameSize].Gap / 2));
 
         Divider(KeyedID(S("__separator"), menu->_FrameLastItemID.Value), DividerOptions{}.Width(SizeFit()).Margin(Margin(halfGap, 0)));
@@ -753,8 +725,6 @@ namespace UI::DropdownMenu
         State* menu = ActiveTarget(state);
         Padding pad = CollectionItemPadding();
 
-        // Half a collection item's vertical padding. Halved in design pixels — CollectionItemPadding
-        // is already scaled, and halving that rounds to nothing at a small font size.
         u16 padV = Sp(Theme::Spacing::XXS / 2);
 
         BeginContainer(KeyedID(S("__section"), Hash64Chars(SString_Cstr(label), SString_Length(label))), ElementOptions{}

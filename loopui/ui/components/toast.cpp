@@ -13,7 +13,6 @@ namespace UI::Toast
 {
     namespace
     {
-        // The most each text keeps, terminator included.
         constexpr u32 c_titleLimit = 128;
         constexpr u32 c_messageLimit = 512;
         constexpr u32 c_actionLimit = 48;
@@ -26,9 +25,6 @@ namespace UI::Toast
                       && (u8)Toast::Kind::Warning == (u8)Chrome::Status::Warning && (u8)Toast::Kind::Danger == (u8)Chrome::Status::Danger);
         Chrome::Status StatusOf(Toast::Kind kind) { return (Chrome::Status)kind; }
 
-        // Copies as much of `source` as `limit` holds, never ending on half a surrogate pair. `target`
-        // is made on first use and remade, in powers of two up to `limit`, only for a longer text:
-        // slots are reused, so each settles at the size of the longest text it has held.
         void CopyInto(SArena* arena, SString& target, SString source, u32 limit)
         {
             const u32 sourceLength = SString_IsEmpty(source) ? 0 : SString_Length(source);
@@ -47,7 +43,7 @@ namespace UI::Toast
             }
             if (length > 0) SString_InsertRange(target, 0, chars, length);
         }
-    } // namespace
+    }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
@@ -72,7 +68,7 @@ namespace UI::Toast
     {
         struct Entry
         {
-            Toast::Handle ID = 0; // zero while the slot is free
+            Toast::Handle ID = 0;
             SString Title = {};
             SString Message = {};
             SString Action = {};
@@ -83,12 +79,12 @@ namespace UI::Toast
             AnimFloat Presence = {};
             ElementID CardID = 0;
             u8 Leaving : 1 = false;
-            u8 Paused : 1 = false; // hovered or focused when last built
+            u8 Paused : 1 = false;
         };
 
-        SArena* Arena = nullptr; // holds the entries' text, made as toasts need it
+        SArena* Arena = nullptr;
         Entry* Slots = nullptr;
-        u32* Order = nullptr; // indices into Slots, oldest first
+        u32* Order = nullptr;
         u32 Capacity = 0;
         u32 Count = 0;
         Toast::Handle NextHandle = 1;
@@ -124,7 +120,6 @@ namespace UI::Toast
             Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         }
 
-        // Counts down each toast's time, then retires the ones done leaving.
         void Age(State* state, u64 now)
         {
             for (u32 i = 0; i < state->Count;)
@@ -166,8 +161,6 @@ namespace UI::Toast
             resolved.Layout.AlignItems = AlignItems::Start;
             resolved.Layout.FlexShrink = 0;
             resolved.Layout.Margin = margin;
-            // Takes the pointer so clicks land on the toast rather than what it covers, and so
-            // hovering it can pause its timer.
             resolved.Behavior.MouseClickable = true;
             resolved.Behavior.SuppressHoverOverlay = true;
             resolved.Behavior.SuppressPressedOverlay = true;
@@ -180,7 +173,6 @@ namespace UI::Toast
             IconButtonResult Close = {};
         };
 
-        // The status icon, the text and action button beside it, then the close button.
         CardControls BuildCardContent(const State::Entry& entry, ComponentSize size)
         {
             const ComponentSize controlSize = size == ComponentSize::Large ? ComponentSize::Medium : ComponentSize::Small;
@@ -208,7 +200,7 @@ namespace UI::Toast
             controls.Close = IconButton(KeyedID(S("toast_close"), entry.ID), Icons::Id::Close, ButtonOptions{}.Ghost().Size(controlSize));
             return controls;
         }
-    } // namespace
+    }
 
     State* MakeState(SArena* arena, u32 capacity)
     {
@@ -289,7 +281,6 @@ namespace UI::Toast
         const bool bottom = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::BottomLeft;
         const bool right = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::TopRight;
 
-        // Age, then retire, before anything is built: a toast that is done leaving is not drawn.
         Age(state, Runtime::GetFrameTimeUs());
 
         BeginFloatingLayer(Layer::Modal);
@@ -308,7 +299,6 @@ namespace UI::Toast
         const ElementOptions cardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
 
         Handle actionToast = 0;
-        // Bottom stacks grow upward, so the newest sits nearest the corner either way.
         for (u32 n = 0; n < state->Count; ++n)
         {
             State::Entry& entry = state->Slots[state->Order[bottom ? n : state->Count - 1 - n]];
@@ -318,7 +308,6 @@ namespace UI::Toast
             const i32 cardHeight = lastCard ? lastCard->Geometry.BorderRect.Bottom - lastCard->Geometry.BorderRect.Top : 0;
             const i32 extent = cardHeight + gap;
 
-            // The slot grows and shrinks with the toast so its neighbours glide rather than jump.
             ElementOptions slotOptions = ElementOptions{}.Width(SizeFit()).Column().AlignItems(right ? AlignItems::End : AlignItems::Start).FlexShrink(0);
             slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePixels((u16)max(0, (i32)(presence * extent + 0.5f)));
             BeginContainer(KeyedID(S("__slot"), entry.ID), slotOptions);
@@ -328,14 +317,13 @@ namespace UI::Toast
             if (presence < 1.0f)
             {
                 card.Style.Opacity *= presence;
-                // Rides the slot's growing edge: up from below for bottom stacks, down from above for top ones.
                 card.VisualTransform.TranslateY = bottom ? 0 : -(i32)((1.0f - presence) * extent);
             }
 
             const CardControls controls = BuildCardContent(entry, size);
 
             ElementResult cardResult = EndContainer();
-            EndContainer(); // slot
+            EndContainer();
 
             entry.CardID = card.ID;
             entry.Paused = cardResult.MouseOver() || controls.Close.KeyboardFocus != KeyboardFocusState::None

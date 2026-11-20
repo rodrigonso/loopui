@@ -68,7 +68,7 @@ namespace UI::ComboBox
                 Close(state);
             }
         }
-    } // namespace
+    }
 
     i64 GetSelectedIndex(const State* state) { return state ? state->SelectedIndex : -1; }
 
@@ -113,8 +113,6 @@ namespace UI::ComboBox
         state->_FrameLastVisibleRow = 0;
         state->_FrameCursorIndex = -1;
 
-        // A picker is a field that opens a list: the field frame paints it, and the button under
-        // it only makes it interactive.
         ButtonOptions btnOpts = {};
         static_cast<ElementOptions&>(btnOpts) =
             MergeElementOptions(static_cast<const ElementOptions&>(options), Chrome::FieldFrame(state->_FrameSize, options._Style));
@@ -167,8 +165,6 @@ namespace UI::ComboBox
 
         Rect32 screenAnchor = FlyoutCore::ScreenRect(state->_FrameTriggerBox);
 
-        // Unlike a menu, the popup matches the control it drops out of rather than its own
-        // content, so the width is fixed here instead of left to fit.
         u16 flyoutW = (u16)max(1, screenAnchor.Right - screenAnchor.Left);
 
         i64 visibleRows = params.ItemCount < (i64)params.PopupMaxRows ? params.ItemCount : (i64)params.PopupMaxRows;
@@ -178,9 +174,6 @@ namespace UI::ComboBox
 
         FlyoutCore::Options flyoutOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
 
-        // The height below is the surface's border box, so its own border and padding have to
-        // be counted too. Leaving them out costs the list exactly that much room and strands a
-        // scrollbar on a popup that was sized to fit every row.
         Edges surfaceBorder = flyoutOptions.Layout.Border.Or(Border(0));
         Edges surfacePadding = flyoutOptions.Layout.Padding.Or(Padding(0));
         i32 surfaceFrame = (i32)surfaceBorder.Top + (i32)surfaceBorder.Bottom + (i32)surfacePadding.Top + (i32)surfacePadding.Bottom;
@@ -221,7 +214,6 @@ namespace UI::ComboBox
                 .BorderRadius(BorderRadius(0))
                 .Size(state->_FrameSize));
 
-        // Once, on open. Claiming focus every frame would take it back from anything nested.
         if (FlyoutCore::IsFreshOpen(state->Core))
         {
             SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);

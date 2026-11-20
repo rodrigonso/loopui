@@ -1,16 +1,12 @@
 #pragma once
-// Internal shared types for TreeView.
-// NOT part of the public API — only included by tree_view.cpp.
 
 #include "loopui/ui/components/collections/tree_view.h"
 #include "loopui/core/types/arena.h"
 
-#include <string.h> // memset, memcpy
+#include <string.h>
 
 namespace UI
 {
-    // --- Expand state: open-addressing hash map from nodeID → bool ---
-
     enum ExpandState : u8
     {
         ExpandStateEmpty = 0,
@@ -159,9 +155,6 @@ namespace UI
             if (rootIDs[i] != 0) ExpandMapSet(&roots, rootIDs[i], true);
         }
 
-        // Nodes are pre-order, so a parent's membership has been recorded by the time its
-        // children arrive. Keeping membership separate from expansion state also makes
-        // collapse work when the subtree already contains collapsed branches.
         for (i64 i = 0; i < nodeCount; ++i)
         {
             const TreeView::Node& node = nodes[i];
@@ -177,8 +170,6 @@ namespace UI
         ExpandMapRelease(&roots);
     }
 
-    // --- Flattened visible row ---
-
     struct VisibleRow
     {
         i64 OriginalIndex;
@@ -188,12 +179,7 @@ namespace UI
         u8 IsExpanded : 1;
     };
 
-    // --- Flatten algorithm ---
-    // Walk the caller's pre-order node array, emitting only nodes whose
-    // entire ancestry chain is expanded.
-    //
-    // Rows go to rowArena, which must hold nothing else: the chunks pushed one after another
-    // form a single array that grows with the visible rows, not with the whole tree.
+    // rowArena must hold nothing else: its chunks form one contiguous array.
     inline i64 FlattenTree(SArena* rowArena, SArena* scratch, const TreeView::Node* nodes, i64 nodeCount, const ExpandMap* expandState,
         VisibleRow** outRows, bool forceExpanded = false)
     {
@@ -205,11 +191,6 @@ namespace UI
         i64 rowCapacity = 0;
         i64 visibleCount = 0;
 
-        // The stack tracks *structural* ancestry, not visible ancestry. A node hidden
-        // under a collapsed parent must still be pushed: otherwise its own children find
-        // no parent on the stack, unwind it to empty, and every later node in the array
-        // is dropped until the next top-level one. Whether an entry's children show is
-        // decided once, when it is pushed. The stack grows with the tree's depth.
         struct AncestorEntry
         {
             u64 ID;
@@ -232,9 +213,6 @@ namespace UI
             }
             else
             {
-                // Located without popping, so that an unresolvable parent costs only its
-                // own node. Unwinding in place would discard the ancestors that the nodes
-                // *after* the orphan still need.
                 i64 parentSlot = 0;
                 for (i64 s = stackDepth; s > 0; --s)
                 {
@@ -247,7 +225,7 @@ namespace UI
 
                 if (parentSlot == 0)
                 {
-                    continue; // Orphan: parent is not an ancestor anywhere above it.
+                    continue;
                 }
 
                 stackDepth = parentSlot;

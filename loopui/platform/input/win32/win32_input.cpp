@@ -21,8 +21,6 @@ namespace
         return Input::IsUnicodeScalar(scalar) && scalar >= 0x20 && !(scalar >= 0x7F && scalar <= 0x9F);
     }
 
-    // Keep binding labels locale-independent and preserve case mappings that expand to
-    // multiple scalars.
     u32 MapScalarCase(u32 scalar, DWORD mapFlags)
     {
         SChar source[3] = {};
@@ -572,7 +570,6 @@ const SChar* Input::GetKeyDisplayName(Key key)
 
     if (key.IsCharacter())
     {
-        // Bindings remain lowercase; only their display labels are capitalized.
         thread_local SChar result[3] = {};
         const u32 count = SChar_EncodeUtf16(UppercaseScalar(key.AsCharacter()), result);
         result[count] = 0;
@@ -644,7 +641,6 @@ bool Input::Internal::Clipboard::SetText(const SChar* text, u32 length)
     dest[length] = L'\0';
     ::GlobalUnlock(memory);
 
-    // SetClipboardData transfers ownership on success; on failure we still own it.
     if (!::SetClipboardData(CF_UNICODETEXT, memory))
     {
         ::GlobalFree(memory);
@@ -683,8 +679,6 @@ SChar* Input::Internal::Clipboard::GetText(SArena* arena, u32* outLength)
     {
         result = (SChar*)SArena_Alloc(arena, ((u64)length + 1) * sizeof(SChar), alignof(SChar));
 
-        // Verbatim: only the consumer knows whether newlines and control characters are content
-        // or noise - see TextEditCore's NormalizeNewlines.
         SStr_CopyRaw(result, clipboardText, length);
         result[length] = L'\0';
         if (outLength) *outLength = length;

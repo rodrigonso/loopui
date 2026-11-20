@@ -4,18 +4,10 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/image/image_internal.h"
 
-#include <stdlib.h> // malloc / free
-
-// The portable image registry.
-//
-// Owns image handles and their lifetimes: the record table, generation counters,
-// pin counts and the lock guarding them. Nothing here is
-// platform-specific — decoding encoded bytes is delegated to the platform decoder
-// through Internal::DecodeEncodedImage (image/wic/wic_image.cpp on Windows).
+#include <stdlib.h>
 
 namespace Image
 {
-    // Shared registry/decoder helpers: buffer allocation, limits, validation.
     using namespace Internal;
 
     namespace
@@ -55,9 +47,6 @@ namespace Image
             u32 NextIndex = 0;
             u32 ShuttingDown = 0;
 
-            // Guards every field above. Held only across record bookkeeping — decoding
-            // runs with it released (see AcquirePixels), which is why an exclusive-only
-            // lock costs nothing here.
             SLock Lock = {};
         };
 
@@ -73,7 +62,7 @@ namespace Image
             return result;
         }
 
-    } // namespace
+    }
 
     namespace Internal
     {
@@ -407,8 +396,6 @@ namespace Image
             return MakeError(Image::Error::OutOfMemory);
         }
 
-        // A short read means the file changed between sizing and reading, or the read
-        // failed outright; either way the bytes are not a complete image.
         if (FileSystem::ReadInto(path, ownedBytes, byteCount) != byteCount)
         {
             FreeBuffer((void**)&ownedBytes);

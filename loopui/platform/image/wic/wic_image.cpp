@@ -4,15 +4,10 @@
 #include <wincodec.h>
 #include <propvarutil.h>
 
-// Windows image decoding via WIC: encoded bytes to premultiplied BGRA. Knows nothing about
-// handles, lifetimes or the record table — those live in image_internal.cpp, and the contract
-// between the two is image_internal.h.
-
 namespace Image
 {
     namespace
     {
-        // Shared registry/decoder helpers (buffer allocation, limits, validation).
         using namespace Internal;
         using Win32::ComApartment;
         using Win32::ComObject;
@@ -345,9 +340,7 @@ namespace Image
             outImage->Info.Height = orientedHeight;
             return true;
         }
-    } // namespace
-
-    // ── Portable decoder entry point ─────────────────────────────────────
+    }
 
     bool Internal::DecodeEncodedImage(const byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options,
         Internal::DecodedImage* outImage, Image::Error* outError, Image::PlatformError* outPlatform)
@@ -355,9 +348,6 @@ namespace Image
         HRESULT hr = S_OK;
         bool ok = DecodeEncoded(encodedBytes, encodedByteCount, options, outImage, outError, &hr);
 
-        // "hresult", not "win32": WIC reports HRESULTs, which are a different numbering space
-        // from the Win32 error codes that GetLastError returns. Labelling both "win32" would
-        // make the code unlookupable, since 0x88982F50 and 12029 need different tables.
         if (outPlatform) *outPlatform = ok ? Image::PlatformError{} : Image::PlatformError{ S("hresult"), (i64)hr };
         return ok;
     }
@@ -422,4 +412,4 @@ namespace Image
         return true;
     }
 
-} // namespace Image
+}

@@ -2,8 +2,6 @@
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
 
-// A command's outcome, the helpers every command uses, its arguments, and the dispatch of a command
-// line or a script line to the command that runs it.
 namespace Harness::Cli
 {
     namespace
@@ -14,7 +12,6 @@ namespace Harness::Cli
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
         };
 
-        // Whether an option of any command takes a value.
         bool TakesValue(const SChar* name)
         {
             for (const auto& option : c_options)
@@ -41,7 +38,6 @@ namespace Harness::Cli
             u32 MinPositionals;
             u32 MaxPositionals;
         };
-        // The commands the CLI runs itself, in the session.
         constexpr Command c_commands[] = {
             { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | Bit(OSize) | Bit(OReducedMotion), 1, 1 },
             { S("stop"), Stop, Bit(OSession), 0, 0 },
@@ -126,7 +122,6 @@ namespace Harness::Cli
             "options, write the property as .path: --type dialog .open == true.\n"
             "App commands accept --frame N, which fails with stale_frame if the UI has moved on.\n";
 
-        // The session a command line names, or null when the name is not valid.
         const SChar* SessionArgument(const Platform::Arguments& arguments)
         {
             for (u32 i = 2; i + 1 < arguments.Count; ++i)
@@ -193,7 +188,6 @@ namespace Harness::Cli
         return output;
     }
 
-    // A copy of the first length characters of text.
     SChar* Copy(SArena* arena, const SChar* text, u32 length)
     {
         auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
@@ -201,8 +195,6 @@ namespace Harness::Cli
         return copy;
     }
 
-    // Whether text starts or ends with part, ignoring the case of ASCII letters. EndsWith asks for
-    // at least one character before part.
     bool StartsWith(const SChar* text, const SChar* part)
     {
         for (; *part; ++text, ++part)
@@ -215,7 +207,6 @@ namespace Harness::Cli
         return length > partLength && !SStr_CompareIgnoreCaseAscii(text + length - partLength, part);
     }
 
-    // text, or when it is longer than max characters, its start followed by "...".
     Json::Value Shorten(const SChar* text, u32 max)
     {
         u32 length = SStr_Length(text);
@@ -236,14 +227,12 @@ namespace Harness::Cli
         return last;
     }
 
-    // The directory a path is in.
     void ParentDirectory(const SChar* path, SChar* directory)
     {
         const u32 length = (u32)(LastComponent(path) - path);
         SStr_CopyCounted(directory, c_maxPath, path, length ? length - 1 : 0);
     }
 
-    // A directory's full path, without a separator at its end unless it is a drive's root.
     bool FullDirectoryPath(const SChar* path, SChar* full)
     {
         if (!Platform::FullPath(path, full, c_maxPath)) return false;
@@ -280,7 +269,6 @@ namespace Harness::Cli
         return z ^ (z >> 31);
     }
 
-    // A new name in the temporary directory: loopui-STEM-RANDOM followed by extension.
     bool TempPath(const SChar* stem, const SChar* extension, SChar* path)
     {
         SChar temp[c_maxPath], name[64];
@@ -288,7 +276,6 @@ namespace Harness::Cli
         return Platform::TempDirectory(temp, c_maxPath) && FileSystem::JoinPath(temp, name, path, c_maxPath);
     }
 
-    // The commands the CLI runs on its own, which a script or a test cannot run.
     bool Standalone(const SChar* name)
     {
         return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("dev")) || Is(name, S("test")) || Is(name, S("new"));
@@ -297,7 +284,6 @@ namespace Harness::Cli
 
     int ExitCode() { return g_error ? (g_transport ? 2 : 1) : 0; }
 
-    // The error a command failed with: its code and details.
     Json::Value ErrorObject()
     {
         auto error = Object();
@@ -307,7 +293,6 @@ namespace Harness::Cli
         return error;
     }
 
-    // Prints the result of a command, numbered with its script line if it has one, and returns its exit code.
     int Emit(u32 line)
     {
         auto output = Object();
@@ -322,7 +307,6 @@ namespace Harness::Cli
         return ExitCode();
     }
 
-    // Prints a command line's error, then the usage. Returns the exit code.
     int Usage()
     {
         const int code = Emit(0);
@@ -330,7 +314,6 @@ namespace Harness::Cli
         return code;
     }
 
-    // Clears what one command leaves behind. A script keeps its session name and connection.
     void Reset()
     {
         SArena_Reset(&g_arena);
@@ -356,7 +339,6 @@ namespace Harness::Cli
         return true;
     }
 
-    // Runs one command without printing its result. A script's commands use the session it runs in.
     void Perform(const Platform::Arguments& arguments, bool script)
     {
         Reset();
@@ -369,12 +351,10 @@ namespace Harness::Cli
         else if (Parse(arguments, script ? command->Options & ~Bit(OSession) : command->Options, command->MinPositionals,
                      command->MaxPositionals))
             command->Run();
-        // Recorded first, so a console opened for this command begins with it.
         Record(arguments, session);
         if (g_openConsole) OpenConsole(session);
     }
 
-    // Runs one command and prints its result; line is its script line, or 0 on the command line.
     int Execute(const Platform::Arguments& arguments, u32 line)
     {
         Perform(arguments, line != 0);
@@ -386,7 +366,6 @@ int main(int argc, char** argv)
 {
     using namespace Harness;
     using namespace Harness::Cli;
-    // Holds the command line for the whole process.
     SArena input = SArena_Make();
     const auto arguments = Platform::ReadArguments(&input, argc, argv);
     const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");

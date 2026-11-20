@@ -7,9 +7,6 @@ namespace UI
 {
     namespace
     {
-        // A spinner stands in for an inline glyph, so it sizes against the font like one, but as a
-        // diameter rather than a type size, which is why these are their own multipliers and not
-        // Theme::Type tokens.
         inline constexpr f32 c_spinnerDiameterEm[(u32)ComponentSize::Count] = { 0.9f, 1.1f, 1.4f };
 
         u16 SpinnerDiameter(ComponentSize size) { return Em(c_spinnerDiameterEm[(u32)size]); }
@@ -37,7 +34,6 @@ namespace UI
 
             f32 period = d->PeriodMs > 1.0f ? d->PeriodMs : 500.0f;
             const u64 periodUs = (u64)(period * 1000.0f);
-            // Under reduced motion the arc holds still: still a sign of work, without the movement.
             f32 phase = Settings::IsMotionReduced() ? 0.0f : (f32)(Runtime::GetFrameTimeUs() % periodUs) / (f32)periodUs;
             constexpr f32 c_twoPi = 6.28318531f;
             f32 head = phase * c_twoPi;
@@ -60,7 +56,7 @@ namespace UI
                                                 .Join(Renderer::PathStrokeJoin::Round)
                                                 .Cap(Renderer::PathStrokeCap::Round));
         }
-    } // namespace
+    }
 
     Json::Value SpinnerResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -86,7 +82,6 @@ namespace UI
         element.DataAs<SpinnerResult>() = { options._Thickness, options._PeriodMs, options._Sweep,
             options._Color.Or(Theme::GetColor(Theme::ColorToken::Accent)), options._TrackColor.Or(Color{}), (bool)options._TrackColor };
 
-        // Keep the render loop alive so the spinner animates while it's on screen.
         if (!Settings::IsMotionReduced()) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
 
         return MakeResult<SpinnerResult>(ResultFromElement(&element));

@@ -9,7 +9,7 @@ namespace UI::DropdownMenu
     struct State;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the menu's own reservations; optional
+    void ReleaseState(State* state);
 
     bool IsOpen(const State* state);
     void Open(State* state);
@@ -19,8 +19,6 @@ namespace UI::DropdownMenu
 
     void OpenAtMouse(State* state);
 
-    // Where the panel hangs from. Defaults to the pointer position when the menu was opened with
-    // OpenAtMouse, so a context menu needs no anchor at all.
     struct Params
     {
         Rect32 AnchorRect = {};
@@ -86,14 +84,12 @@ namespace UI::DropdownMenu
         i32 ActivatedIndex = -1;
     };
 
-    // `id` is required: the panel is reparented to the tree root, so menus sharing a literal
-    // would all derive the same element id and collide.
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options = {});
     Result EndBuild(State* state);
 
     bool AcceptsContent(const State* state);
     i32 GetCursor(const State* state);
-    void SetCursor(State* state, i32 index); // -1 clears the highlight
+    void SetCursor(State* state, i32 index);
 
     enum class ItemRole : u8
     {
@@ -179,7 +175,6 @@ namespace UI::DropdownMenu
     Element& BeginItem(const SChar* id, State* state, const ItemOptions& options = {});
     ItemResult EndItem(State* state);
 
-    // Builds a nested submenu.
     ItemResult BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options = {});
     void EndSubmenu(State* state);
 

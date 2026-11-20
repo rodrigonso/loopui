@@ -22,7 +22,7 @@ namespace UI
             if (c >= u'A' && c <= u'F') return c - u'A' + 10;
             return -1;
         }
-    } // namespace
+    }
 
     Hsv RgbToHsv(Color color)
     {
@@ -119,8 +119,6 @@ namespace UI::ColorPicker
     {
         FlyoutCore::State* Core = nullptr;
         TextInput::State* Hex = nullptr;
-        // Kept apart from the value: a grey or black has no hue of its own, and dragging through
-        // one must not lose the hue the user had.
         Hsv Picked = {};
         Color Last = {};
         u8 HasLast : 1 = false;
@@ -131,13 +129,12 @@ namespace UI::ColorPicker
     {
         f64 Rounded(f32 value, f32 scale) { return (f64)floorf(value * scale + 0.5f) / (f64)scale; }
 
-        // A grey or black keeps the hue it was reached from.
         Hsv PickedFrom(Color color, const Hsv& previous)
         {
             const Hsv hsv = RgbToHsv(color);
             return { hsv.S > 0.0f && hsv.V > 0.0f ? hsv.H : previous.H, hsv.S, hsv.V };
         }
-    } // namespace
+    }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
@@ -205,10 +202,8 @@ namespace UI::ColorPicker
 
     namespace
     {
-        // Wide enough for "#RRGGBB" or "#RRGGBBAA" beside the swatch.
         constexpr f32 c_defaultWidthEm = 8.5f;
         constexpr f32 c_defaultAlphaWidthEm = 10.0f;
-        // The editor is this many control heights wide, so it scales with the component size.
         constexpr u32 c_editorWidthControls = 7;
 
         bool TextEquals(SString text, const SChar* other, u32 length)
@@ -225,7 +220,6 @@ namespace UI::ColorPicker
 
         Color Opaque(Color color) { return Color(color.R, color.G, color.B, 255); }
 
-        // over drawn on the opaque under, by over's alpha.
         Color Blend(Color under, Color over)
         {
             const f32 t = over.A / 255.0f;
@@ -233,7 +227,6 @@ namespace UI::ColorPicker
                 (u8)(under.B + (over.B - under.B) * t + 0.5f), 255);
         }
 
-        // The squares that show through a translucent colour.
         void FillChecker(Rect32 rect, u16 radius)
         {
             Renderer::PushClipRect(rect, radius, radius, radius, radius);
@@ -291,8 +284,6 @@ namespace UI::ColorPicker
             const Rect32 rect = element->Geometry.BorderRect;
             const u16 radius = element->Style.BorderRadius.TopLeft;
             const Hsv hsv = element->DataAs<AreaResult>().Value;
-            // White to the pure hue across, then clear to black down: the saturation blend scaled
-            // by value, which is what HSV means.
             Renderer::FillGradient(rect, { Color(255, 255, 255), HsvToRgb({ hsv.H, 1.0f, 1.0f }), 0.0f }, radius, radius, radius, radius);
             Renderer::FillGradient(rect, { Color(0, 0, 0, 0), Color(0, 0, 0, 255), 90.0f }, radius, radius, radius, radius);
             Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), 1, radius, radius, radius, radius);
@@ -311,7 +302,6 @@ namespace UI::ColorPicker
             Color handle = {};
             if (data.Hue)
             {
-                // Red, yellow, green, cyan, blue, magenta and back to red.
                 for (i32 segment = 0; segment < 6; segment++)
                 {
                     const Rect32 part = { rect.Left + width * segment / 6, rect.Top, rect.Left + width * (segment + 1) / 6, rect.Bottom };
@@ -336,16 +326,11 @@ namespace UI::ColorPicker
             DrawHandle((f32)rect.Left + t * (f32)width, (f32)(rect.Top + rect.Bottom) * 0.5f, StripHandleRadius(rect), handle);
         }
 
-        // How far one arrow press moves: a hundredth of the range, or a tenth with Ctrl or on
-        // the page keys.
         f32 KeyStep(const Input::NavigateInfo& nav)
         {
             return nav.DeltaUnit == Input::Unit::Word || nav.DeltaUnit == Input::Unit::Page ? 0.1f : 0.01f;
         }
 
-        // Arrow keys for a focused square or strip: right and up raise, left and down lower. For
-        // the square x is saturation and y is value; a strip has no y. Enter sets done. Returns
-        // whether anything moved.
         bool HandleKeys(Element& element, f32* x, f32 xMax, f32* y, bool* done)
         {
             if (!element.State.IsKeyboardActive() || GetKeyboardFocus().TargetID != element.ID) return false;
@@ -368,13 +353,11 @@ namespace UI::ColorPicker
                 const f32 fromY = y ? *y : 0.0f;
                 if (nav.DeltaUnit == Input::Unit::Line || nav.DeltaUnit == Input::Unit::Document)
                 {
-                    // Home and End: the ends of the strip, or of the square's saturation.
                     if (nav.DeltaX != 0) *x = nav.DeltaX < 0 ? 0.0f : xMax;
                     else if (y && nav.DeltaY != 0) *y = nav.DeltaY < 0 ? 1.0f : 0.0f;
                 }
                 else if (nav.DeltaUnit == Input::Unit::Page)
                 {
-                    // Page Up raises, Page Down lowers.
                     const f32 step = KeyStep(nav) * (nav.DeltaY < 0 || nav.DeltaX > 0 ? 1.0f : -1.0f);
                     if (y) *y = Clamp01(*y + step);
                     else *x = *x + step * xMax;
@@ -398,7 +381,6 @@ namespace UI::ColorPicker
             return moved;
         }
 
-        // Where the pointer sits across, and down, the element while the left button is held on it.
         bool PointerFraction(const ElementResult& result, Element& element, f32* fx, f32* fy)
         {
             if (!result.MouseDragging(MouseButton::Left)) return false;
@@ -412,14 +394,11 @@ namespace UI::ColorPicker
             return true;
         }
 
-        // A square sample of a colour, which RenderSwatch paints from its SwatchResult data.
         ElementOptions SwatchOptions(u16 extent, u16 radius)
         {
             return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
         }
 
-        // The hue or opacity strip, from 0 at the left to maximum at the right. Sets edited when the
-        // keys or the pointer move value, and done on Enter or Escape.
         Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done)
         {
             Element& strip = BeginContainer<SliderResult>(id, options);
@@ -435,8 +414,6 @@ namespace UI::ColorPicker
             return strip;
         }
 
-        // The hex field, beside a sample of the colour. Returns the colour a submitted hex code
-        // names, or picked.
         Color BuildHexRow(State* state, Color picked, bool showAlpha, ComponentSize size)
         {
             BeginContainer(S("__edit"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::S)));
@@ -462,7 +439,6 @@ namespace UI::ColorPicker
                     state->Picked = PickedFrom(parsed, state->Picked);
                     picked = parsed;
                 }
-                // Shows the colour as it now is: normalised, or back to the last good one.
                 const u32 length = FormatColorHex(picked, showAlpha, hexText, 12);
                 TextInput::SetText(state->Hex, hexText, length);
             }
@@ -471,7 +447,6 @@ namespace UI::ColorPicker
             return picked;
         }
 
-        // Presets, as many to a row as fit in width. Returns the preset clicked, or picked.
         Color BuildPresets(State* state, Color picked, const Options& options, u16 width, ComponentSize size)
         {
             const u16 gap = Sp(Theme::Spacing::XS);
@@ -490,7 +465,6 @@ namespace UI::ColorPicker
                 {
                     state->Picked = PickedFrom(preset, state->Picked);
                     picked = preset;
-                    // The swatches before this one were built against the old colour.
                     Runtime::RequestNextFrame(Runtime::FrameReason::Input);
                 }
                 if (index % perRow == perRow - 1 || index + 1 == options._PresetCount) EndContainer();
@@ -499,8 +473,6 @@ namespace UI::ColorPicker
             return picked;
         }
 
-        // The flyout's content: the square and strips, the hex field and the presets. Returns the
-        // colour as edited, and sets done on Enter or Escape.
         Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done)
         {
             const bool showAlpha = options._ShowAlpha;
@@ -514,11 +486,9 @@ namespace UI::ColorPicker
 
             BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizePixels(editorWidth)).Gap(Sp(Theme::Spacing::M)));
 
-            // The square and strips paint their own state: a hover wash would tint the colours.
             const ElementOptions surfaceOptions =
                 ElementOptions{}.Width(SizeFill()).Clickable().KeyboardActivatable().SuppressHoverOverlay().SuppressPressedOverlay();
 
-            // Saturation and value.
             Element& area = BeginContainer<AreaResult>(S("__area"),
                 ElementOptions(surfaceOptions)
                     .Height(SizePixels(areaHeight))
@@ -540,7 +510,6 @@ namespace UI::ColorPicker
             }
             *done |= areaResult.Cancelled;
 
-            // Hue, then opacity.
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =
                 ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).BorderRadius(BorderRadius(stripRadius)).RenderBackground(RenderSlider);
@@ -582,7 +551,6 @@ namespace UI::ColorPicker
                 state->HasLast = true;
             }
 
-            // A field like the other pickers, led by a sample of the colour.
             const u16 controlHeight = ControlMinHeight(size).Value;
             const u16 swatchInset = Sp(Theme::Spacing::XS);
             const Size defaultWidth =
@@ -630,7 +598,7 @@ namespace UI::ColorPicker
 
             return PickerField::FinishResult<Result>(trigger, triggerResult, picked, changed, IsOpen(state));
         }
-    } // namespace
+    }
 
     Result Build(const SChar* id, State* state, Color* value, const Options& options)
     {

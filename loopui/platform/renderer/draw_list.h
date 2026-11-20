@@ -1,28 +1,5 @@
 #pragma once
 
-// The recording layer: what a frame of drawing is, before any GPU API sees it.
-//
-// A frame records into four streams and one ordered command list:
-//   Instances       every quad (rects, images, shadows, glyphs, backdrop composites)
-//   Clips           the clip table every instance and path vertex indexes; entry 0 is
-//                   the viewport. The rect part clips on the vertex stage and a rounded
-//                   chain is covered in the pixel shader (see LoopUIClip).
-//   PathVertices,
-//   PathIndices     tessellated path triangles
-//   MaterialPasses  backdrop blurs
-// Commands replay those in paint order. Consecutive compatible work coalesces into one
-// command as it is recorded, and a command is one draw call; a backend uploads the
-// streams as they are and walks the commands. Nothing here knows what a texture is
-// beyond an opaque handle.
-//
-// FrameState is global and portable; each backend keeps its own RendererState with
-// its native handles. They are siblings, not nested — a portable header cannot name
-// a backend type, and an accessor would put every primitive's clip test behind a
-// cross-TU call in Debug.
-//
-// InitializeFrameState + BeginRecording is a complete recording session with no
-// device, window or drawable.
-
 #include <type_traits>
 
 #include "loopui/core/perf.h"
@@ -45,13 +22,11 @@ namespace Renderer
     inline constexpr u8 c_maxOpacityDepth = 16;
     static_assert(c_maxClipDepth == LoopUIMaxClipDepth);
 
-    // Opaque backend texture: ID3D11ShaderResourceView* or a bridged id<MTLTexture>.
     using TextureHandle = void*;
 
     using DrawInstance = LoopUIDrawInstance;
     using ClipData = LoopUIClip;
 
-    // Values live in shader_abi.h so this and the GPU cannot drift.
     enum class ShadingType : u8
     {
         SolidRect = LoopUIShadingTypeSolidRect,
@@ -68,8 +43,6 @@ namespace Renderer
         AsymmetricBorder = LoopUIShadingTypeAsymmetricBorder,
     };
 
-    // A level of the clip stack: the integer rect recording culls against, and the
-    // clip-table entry draws made under it reference.
     struct ClipEntry
     {
         Rect32 ScissorRect;
@@ -78,13 +51,8 @@ namespace Renderer
 
     enum class DrawCommandKind : u8
     {
-        // Instances [Start, Start + Count). Texture is the image the textured quads
-        // sample and GlyphTexture the atlas page the glyphs sample; null when no quad
-        // in the command samples one.
         Quads,
-        // PathIndices [Start, Start + Count).
         Paths,
-        // MaterialPasses[Start]: blur the backdrop, then draw its composite instance.
         Material,
     };
 
@@ -99,14 +67,12 @@ namespace Renderer
 
     struct MaterialPassData
     {
-        // The frame region captured and blurred, in physical pixels.
         u32 SrcX, SrcY, SrcW, SrcH;
         Color TintColor;
         f32 TintOpacity;
         f32 LuminosityOpacity;
         f32 BlurSigma;
         f32 SaturationBoost;
-        // The CompositeBackdrop instance drawn over the blurred region.
         u32 InstanceIndex;
     };
 
@@ -122,14 +88,12 @@ namespace Renderer
 
         ClipEntry ClipStack[c_maxClipDepth];
         u8 ClipDepth = 0;
-        // Pushes past c_maxClipDepth, which clip nothing but still owe a pop.
         u32 ClipOverflow = 0;
     };
 
     struct FrameState
     {
         SArena* PermanentArena = nullptr;
-        // Scratch for one frame's recording and submission, reset as the next frame begins.
         SArena FrameArena = {};
         SArenaRetentionState FrameArenaRetention = {};
         SArena PathScratchArena = {};
@@ -153,11 +117,7 @@ namespace Renderer
         u8 OpacityDepth = 0;
         f32 CurrentOpacity = 1.0f;
 
-        // Shrink hysteresis. The tracker is shared; the per-resource pending flags it
-        // drives are backend-local, because how many there are depends on frames in
-        // flight. Both signals last one frame: Triggered means oversized resources
-        // may shrink now, Reset means the frame grew and a pending shrink is off.
-        static constexpr u32 c_shrinkCooldownFrames = 120; // ~2 seconds at 60fps
+        static constexpr u32 c_shrinkCooldownFrames = 120;
         u32 ShrinkMaxWidth = 0;
         u32 ShrinkMaxHeight = 0;
         u32 ShrinkStableFrames = 0;
@@ -173,8 +133,6 @@ namespace Renderer
 
     inline FrameState* g_frameState = nullptr;
 
-    // Counts the frame's recorded draws for the perf counters; the backends call it once the
-    // recording is done. Each command is one draw call.
     inline void CountFrameDraws()
     {
         if (!Perf::IsEnabled()) return;
@@ -184,9 +142,6 @@ namespace Renderer
         Perf::Count(Perf::Counter::DrawPathTriangles, list.PathIndices.Count / 3);
     }
 
-    // Defined once per backend, resolved at link time. The draw list retains each texture
-    // the first time a command names it; the backend calls ReleaseRetainedTextures once the
-    // frame no longer needs them.
     namespace Backend
     {
         TextureHandle RetainTexture(TextureHandle texture);
@@ -266,9 +221,6 @@ namespace Renderer
         return dl.ClipStack[dl.ClipDepth - 1];
     }
 
-    // Makes the last command a quad command that `count` more instances, starting at
-    // Instances.Count, can join, and returns it. A null texture samples nothing, so it
-    // fits any command; two different textures of one kind cannot share a draw.
     inline DrawCommand* DrawListAddQuads(DrawList* dl, u32 count, TextureHandle texture, TextureHandle glyphTexture)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
@@ -294,7 +246,6 @@ namespace Renderer
         return command;
     }
 
-    // One quad under the current clip. The caller fills everything but ClipIndex.
     inline DrawInstance* DrawListPushQuad(TextureHandle texture = nullptr)
     {
         DrawList* dl = &g_frameState->DrawList;
@@ -304,9 +255,6 @@ namespace Renderer
         return inst;
     }
 
-    // Glyphs are quads that sample an atlas page. Reserve is a capacity hint for a
-    // run; pushes past it still grow. cull skips glyphs outside the current clip;
-    // pass false when the caller has already proven the run inside it.
     inline void DrawListReserveGlyphs(u32 count)
     {
         DrawList& dl = g_frameState->DrawList;
@@ -323,7 +271,6 @@ namespace Renderer
 
         DrawList* dl = &g_frameState->DrawList;
         DrawListAddQuads(dl, 1, nullptr, page);
-        // The atlas dimension is a power of two, so these texture coordinates are exact.
         constexpr f32 c_atlasScale = 1.0f / (f32)LoopUIGlyphAtlasDimension;
         SArray_Push(&dl->Instances, DrawInstance{
                                         .PosX = x,
@@ -385,8 +332,6 @@ namespace Renderer
         }
     }
 
-    // shrinkPending is passed in rather than read from the tracker: a backend with
-    // several frames in flight decides per slot.
     enum class ResizeAction
     {
         None,
@@ -426,18 +371,10 @@ namespace Renderer
 
     u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity);
 
-    // Clips to rect, rounded by radii (TL, TR, BR, BL; null or all zero for none), all in
-    // physical pixels, inside whatever clip is current.
     void DrawListPushClip(Rect32 rect, const f32 radii[4]);
     void DrawListPopClip();
-    // A clip-table entry for a single draw: the current clip narrowed to an
-    // already-intersected physical rect, keeping its rounded mask.
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
-    // Records the path triangles just written, vertices from firstVertex and the last
-    // indexCount indices, as drawn under the current clip.
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
-    // Records a backdrop blur and returns the composite instance drawn over it, for
-    // the caller to fill; InstanceIndex is set here.
     DrawInstance* DrawListPushMaterial(const MaterialPassData& pass);
     void ReleaseRetainedTextures();
 

@@ -7,8 +7,6 @@
 
 namespace UI
 {
-    // .Framed() sets the strip on a panel surface; left alone it is bare and sits in whatever
-    // holds it. The size passes to the buttons inside.
     struct ToolbarOptions : ElementOptions
     {
         S_UI_NO_TEXT_BUILDERS
@@ -42,16 +40,11 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    // A horizontal strip of icon and ghost buttons. Tab enters it and the arrow keys move between
-    // its buttons.
     Element& BeginToolbar(const SChar* id, const ToolbarOptions& options = {});
     ToolbarResult EndToolbar();
-    // A short vertical rule between groups of toolbar buttons.
     DividerResult ToolbarSeparator(const SChar* id);
-    // Takes the free width, pushing whatever follows to the far end.
     ElementResult ToolbarSpacer(const SChar* id);
 
-    // Small by default, so the buttons and items inside come out slim.
     struct StatusBarOptions : ElementOptions
     {
         S_UI_NO_TEXT_BUILDERS
@@ -72,15 +65,11 @@ namespace UI
         static constexpr const SChar* TypeName = S("statusBar");
     };
 
-    // A slim bar along the bottom of a window or panel: a hairline above, muted caption text and
-    // small items. Use ToolbarSpacer to push items to the right.
     Element& BeginStatusBar(const SChar* id, const StatusBarOptions& options = {});
     StatusBarResult EndStatusBar();
 
-    // Muted status text.
     TextResult StatusBarText(const SChar* id, SString text, const TextOptions& options = {});
 
-    // A status bar item lays out its own icon and label, and its text options are its label's.
     struct StatusBarItemOptions : ElementOptions
     {
         S_UI_BOX_BUILDERS(StatusBarItemOptions)
@@ -103,6 +92,5 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    // A clickable status entry: an optional icon and a label, reporting Activated().
     StatusBarItemResult StatusBarItem(const SChar* id, SString label, Icons::Icon icon = {}, const StatusBarItemOptions& options = {});
 }

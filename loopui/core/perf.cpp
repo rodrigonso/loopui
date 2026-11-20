@@ -17,15 +17,10 @@ namespace
     struct State
     {
         bool Initialized = false;
-        // Every element counted, in the order first seen, in an arena of their own so that they
-        // never move: an element keeps its place in this array, and finds its counts there directly.
         SArena EntryArena = {};
         ElementCounts* Entries = nullptr;
         u32 Count = 0;
         bool Truncated = false;
-        // Finds an element's place by key, for one whose kept place is out of date: an open-addressed
-        // table of places plus one, 0 for an empty slot. It lives in one of two arenas; growing
-        // rebuilds it in the other.
         SArena IndexArenas[2] = {};
         u32 IndexArena = 0;
         u32* Index = nullptr;
@@ -46,7 +41,6 @@ namespace
     State g_state;
     std::atomic<i64> g_committed{0};
 
-    // The arenas GetCommitted leaves out: these counters' own, and those of whoever reads them.
     constexpr u32 c_maxExcluded = 32;
     const SArena* g_excluded[c_maxExcluded] = {};
     u32 g_excludedCount = 0;
@@ -59,7 +53,6 @@ namespace
         return key;
     }
 
-    // The index slot holding key's place, or the empty one where it would go.
     u32* Probe(u64 key)
     {
         const u32 mask = g_state.IndexCapacity - 1;
@@ -103,9 +96,6 @@ namespace
         return copy;
     }
 
-    // key's place in the entries, added on first sight with a copy of id. known is the place the
-    // element kept, which is still its own unless the counts were reset or it is new. NoElement for
-    // key 0, and for a new element once the table is full.
     u32 Place(u32 known, u64 key, const SChar* id)
     {
         if (known < g_state.Count && g_state.Entries[known].Key == key) return known;
@@ -123,7 +113,6 @@ namespace
             BuildIndex(g_state.IndexCapacity * 2);
             indexSlot = Probe(key);
         }
-        // Nothing else allocates from the entry arena, so each entry follows the one before.
         ElementCounts* entry = (ElementCounts*)SArena_Alloc(&g_state.EntryArena, sizeof(ElementCounts), alignof(ElementCounts));
         if (g_state.Count == 0) g_state.Entries = entry;
         S_FAIL_IF(entry != g_state.Entries + g_state.Count);
@@ -227,7 +216,6 @@ void Perf::EndFrame(f32 cpuMs, f32 buildMs, f32 gpuMs, u64 frameArenaPeak)
 
 u32 Perf::GetTimings(FrameTiming* out, u32 capacity)
 {
-    // The newest, when out holds fewer than are kept.
     const u32 count = g_state.TimingCount < capacity ? g_state.TimingCount : capacity;
     const u32 first = g_state.TimingNext + c_timingCapacity - count;
     for (u32 i = 0; i < count; i++) out[i] = g_state.Timings[(first + i) % c_timingCapacity];

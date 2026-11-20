@@ -4,14 +4,9 @@
 #include "loopui/core/types/arena.h"
 #include "loopui/core/utils.h"
 
-#include <string.h> // memcpy / memmove
+#include <string.h>
 
-// SArray — a growable, arena-allocated array. It is a handle: copying one copies the pointer
-// and bookkeeping, not the elements, so a copy left behind across a growth is stale.
-//
-// SArray_Make allocates from an arena the caller owns; SArray_MakeOwned gives it a private
-// arena it can reset on growth, which is the only form that reclaims the old block rather than
-// leaking it forward.
+// A handle: a copy kept across a growth is stale. Only SArray_MakeOwned reclaims the old block.
 
 template <typename T> struct SArray
 {
@@ -169,7 +164,6 @@ template <typename T> void SArray_Reserve(SArray<T>* arr, u32 minCapacity)
     }
 }
 
-// In-place heapsort keeps worst-case work O(n log n) without scratch storage.
 template <typename T, typename Less> void SArray_Sort(T* data, u32 count, Less&& less)
 {
     if (count < 2) return;
@@ -199,9 +193,6 @@ template <typename T, typename Less> void SArray_Sort(T* data, u32 count, Less&&
     }
 }
 
-// Shrinks an owned array's sole allocation and decommits the excess pages. The caller chooses
-// when to pay for this operation; doing it on every Clear would make a steady large workload
-// repeatedly shrink and regrow.
 template <typename T> bool SArray_ShrinkOwned(SArray<T>* arr, u32 newCapacity)
 {
     if (!arr || !arr->OwnedArena || newCapacity >= arr->Capacity) return false;

@@ -20,12 +20,9 @@ namespace UI::TableView
 
         u64 AnchorRowID = 0;
 
-        // Drag-to-select state used only when Params::MultiSelect is enabled.
         u64 DragAnchorRowID = 0;
         u8 DragSelecting : 1 = false;
 
-        // A copy of Params::RowIDs/RowSelectable for navigation and range selection. Without RowIDs, the ids
-        // are zero except for the rows BeginRow built since the last sync, in [BuiltFirst, BuiltEnd).
         SArena RowArena = {};
         u64* RowIDs = nullptr;
         u8* RowSelectable = nullptr;
@@ -33,7 +30,6 @@ namespace UI::TableView
         i64 BuiltFirst = 0;
         i64 BuiltEnd = 0;
 
-        // Selection, cursor and anchors as last checked against the rows; unchanged ones skip the check.
         u32 CheckedRevision = 0;
         u64 CheckedSelectedRowID = 0;
         u64 CheckedAnchorRowID = 0;
@@ -42,9 +38,8 @@ namespace UI::TableView
         u8 HasRowIDs : 1 = false;
         u8 HasRowSelectable : 1 = false;
         u8 RowsChecked : 1 = false;
-        u8 FitHeight : 1 = false; // true when outer uses SizeFit height
+        u8 FitHeight : 1 = false;
 
-        // Frame-scoped
         Element* _FrameOuter = nullptr;
         Color _FrameRowBackground = {};
         i32 _FrameCurrentColumn = -1;
@@ -114,7 +109,6 @@ namespace UI::TableView
         state->DragSelecting = false;
     }
 
-    // Clears the selection set, anchors, and cursor so no row remains highlighted.
     static void TableViewClearAll(State* state)
     {
         TableViewClearSelectionState(state);
@@ -212,7 +206,7 @@ namespace UI::TableView
         state->RowIDs = (u64*)SArena_Alloc(&state->RowArena, sizeof(u64) * capacity, alignof(u64));
         state->RowSelectable = (u8*)SArena_Alloc(&state->RowArena, sizeof(u8) * capacity, alignof(u8));
         state->RowCapacity = capacity;
-        state->ItemCount = -1; // the new arrays hold nothing yet
+        state->ItemCount = -1;
     }
 
     static void TableViewSelectSingle(State* state, i64 rowIndex)
@@ -249,8 +243,6 @@ namespace UI::TableView
         }
     }
 
-    // Takes this frame's rows, then drops selected ids, the cursor and anchors that no longer name a selectable
-    // row. Both steps are skipped while the rows and the selection state are unchanged.
     static void TableViewSyncRows(State* state, const u64* rowIDs, const u8* rowSelectable, i64 itemCount, SArena* scratch)
     {
         itemCount = max(itemCount, (i64)0);
@@ -367,11 +359,6 @@ namespace UI::TableView
             90.0f);
     }
 
-    // Overlays for the table body: column dividers, the frozen-column boundary
-    // shadow and the sticky header's shadow. Drawn on the scroll-content
-    // element's own foreground (not on a child), so they render in the element's
-    // own coordinate space — unaffected by the scroll transform and spanning the
-    // full viewport regardless of how many rows are present.
     struct BodyResult : ElementResult
     {
         static constexpr const SChar* TypeName = S("tableViewport");
@@ -389,8 +376,6 @@ namespace UI::TableView
         GridCore::DrawFrozenBoundaryShadow(bounds, state->GridState, 0.0f);
         DrawHeaderShadow(bounds, state);
     }
-
-    // ── Helpers for header and body emission ─────────────────────
 
     static bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
     {
@@ -539,7 +524,6 @@ namespace UI::TableView
 
         ElementOptions outerOpts =
             MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(FlexDirection::Column));
-        // Force structural properties that must not be overridden by the caller.
         outerOpts.Layout.Direction = FlexDirection::Column;
         outerOpts.Layout.Overflow = Overflow::Hidden;
         outerOpts.Behavior.MouseClickable = true;
@@ -559,8 +543,6 @@ namespace UI::TableView
         {
             state->_FrameParams.RowHeight = DefaultRowHeight(EffectiveComponentSize(options._Size));
         }
-        // Copy the Columns array to the frame arena so it survives past the
-        // caller's stack frame (header/body helpers read it during the frame).
         if (params.ColumnCount > 0)
         {
             auto* columnsCopy = (Column*)SArena_Alloc(frameArena, sizeof(Column) * params.ColumnCount, alignof(Column));
@@ -573,7 +555,6 @@ namespace UI::TableView
 
         if (params.CustomHeader)
         {
-            // Caller will use BeginHeader/Cell/End, then rows, then End.
             return outer;
         }
 
@@ -595,7 +576,6 @@ namespace UI::TableView
         state->_FrameCurrentColumn = 0;
         i64 rowIndex = state->_FrameCurrentRow;
 
-        // Rows without Params::RowIDs record their ids here for navigation and range selection this frame.
         if (rowIndex >= 0 && rowIndex < state->ItemCount && state->RowIDs[rowIndex] != rowID)
         {
             state->RowIDs[rowIndex] = rowID;
@@ -634,9 +614,6 @@ namespace UI::TableView
         merged.Behavior.Hoverable = isSelectable;
         merged.Behavior.MouseClickable = true;
 
-        // Pinned cells cover the scrolling ones, so they need a fully opaque
-        // backdrop. Selection/cursor colours are translucent by design, so
-        // compose them over the row's opaque base rather than using them directly.
         if (GridCore::FrozenCount(state->GridState) > 0)
         {
             Color rowBase =
@@ -648,8 +625,6 @@ namespace UI::TableView
         row.DataAs<Collections::RowResult>() = { rowID, rowIndex, isCursor || isSelected };
         BeginParent(&row);
 
-        // Pinned cells are absolutely positioned, so they leave the flow — this
-        // spacer keeps the scrolling cells starting past the frozen region.
         GridCore::EmitFrozenSpacer(state->GridState);
         return row;
     }
@@ -673,14 +648,12 @@ namespace UI::TableView
                 u16 mods = result.Modifiers;
                 if (::Input::HasMultiSelectModifier(mods))
                 {
-                    // The platform selection modifier toggles one row.
                     if (rowID != 0) ListCore::SelectionToggle(state->Selection, rowID);
                     state->AnchorRowID = rowID;
                     state->SelectedRowID = rowID;
                 }
                 else if ((mods & ::Input::Modifier::Shift) != 0)
                 {
-                    // Shift+Click: range select from anchor
                     if (state->AnchorRowID == 0) state->AnchorRowID = rowID;
                     i64 anchorPos = FindRowIndex(state, state->AnchorRowID);
                     if (anchorPos >= 0)
@@ -695,7 +668,6 @@ namespace UI::TableView
                 }
                 else
                 {
-                    // Plain click: select single
                     TableViewSelectSingle(state, rowIndex);
                 }
             }
@@ -705,7 +677,6 @@ namespace UI::TableView
             }
         }
 
-        // Start drag-to-select on mouse down (not click/release)
         if (result.Activating() && isSelectable && state->_FrameParams.MultiSelect
             && !::Input::HasMultiSelectModifier(result.Modifiers)
             && (result.Modifiers & ::Input::Modifier::Shift) == 0)
@@ -736,9 +707,6 @@ namespace UI::TableView
         ElementResult coreResult =
             ListCore::EndBuild(state->Core, S("__tv_scrollbar"), GridCore::FixedColumns(state->GridState) ? S("__tv_hscrollbar") : nullptr);
 
-        // Clear selection on Escape (surfaced as contentResult.Cancelled) or on a plain
-        // left-click on empty space around the rows (contentResult.Activated() fires only when
-        // no row was hit). Acts only when something is selected.
         if (state->SelectedRowID != 0 || ListCore::SelectionCount(state->Selection) > 0)
         {
             bool plainEmptyClick = coreResult.Activated() && !::Input::HasMultiSelectModifier(coreResult.Modifiers)
@@ -751,10 +719,8 @@ namespace UI::TableView
 
         GridCore::SetViewportWidth(state->GridState, ListCore::ViewportExtent(state->Core, FlexDirection::Row));
 
-        // Close body wrapper
         EndParent();
 
-        // Close outer
         EndParent();
         ResultFromElement(state->_FrameOuter);
 
@@ -762,8 +728,6 @@ namespace UI::TableView
             state->SelectedRowID, SelectionCount(state) };
         return MakeResult<Result>(coreResult, state->_FrameOuter);
     }
-
-    // ── Custom header API ───────────────────────────────────────────
 
     Element& BeginHeader(State* state) { return GridCore::BeginHeader(state->GridState); }
 
@@ -776,7 +740,6 @@ namespace UI::TableView
             ListCore::ScrollBy(state->Core, FlexDirection::Row, result.ScrollX, true);
         }
 
-        // Start body after the single canonical header lifecycle completes.
         if (!state->_FrameBodyStarted)
         {
             EmitTableViewBody(state);

@@ -4,8 +4,6 @@
 
 namespace UI
 {
-    // JustifyContent places the content along the bar, at its start, centre or end; the free space
-    // either side stays draggable. AlignItems places what is in the bar across it.
     struct AppBarOptions : ElementOptions
     {
         S_UI_NO_TEXT_BUILDERS
@@ -62,14 +60,9 @@ namespace UI
     AppBarResult EndAppBar();
     void AppBarPlatformControls();
 
-    // Marks an AppBar element as draggable. Set replaceDefault to use a caller-owned fill
-    // spacer instead of EndAppBar's fallback spacer.
     void AppBarDragArea(ElementID id, bool replaceDefault = false);
 
-    // Records a region the platform's window controls occupy, so hit-testing leaves it to them.
     void AddAppBarControlArea(Rect32 area);
 
-    // Records a region that drags the window. The host receives this frame's regions with its
-    // output and applies them to its window.
     void AddAppBarDragArea(Rect32 area);
 }

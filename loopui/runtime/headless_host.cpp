@@ -4,13 +4,10 @@
 #include "loopui/runtime/process.h"
 #include "loopui/platform/filesystem/filesystem.h"
 
-// A headless context on the calling thread, run on the system clock.
 namespace Runtime
 {
     namespace
     {
-        // Without vsync, chained frame requests and chatty worker wakes would spin a core, so
-        // frames are capped near display rate.
         constexpr u64 c_minFrameIntervalUs = 4000;
 
         struct HeadlessHost
@@ -51,7 +48,6 @@ namespace Runtime
         for (;;)
         {
             const bool waited = HostLoop::WaitForFrame(wake, last);
-            // A wake consumed here is not lost: the frame drains everything posted before it.
             for (u64 sinceUs = HostLoop::Now() - lastTimeUs; hasFrame && sinceUs < c_minFrameIntervalUs;
                 sinceUs = HostLoop::Now() - lastTimeUs)
             {
@@ -68,7 +64,6 @@ namespace Runtime
             if (last.ShutdownRequested) break;
         }
 
-        // Background callbacks stop before the app shuts down; process exit abandons the work.
         BeginProcessShutdown();
         DestroyContext(context);
         ShutdownProcess();

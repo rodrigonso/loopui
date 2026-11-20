@@ -9,7 +9,7 @@ namespace UI::ComboBox
     struct State;
 
     State* MakeState(SArena* arena);
-    void ReleaseState(State* state); // frees the combo box's own reservations; optional
+    void ReleaseState(State* state);
 
     i64 GetSelectedIndex(const State* state);
     void SetSelectedIndex(State* state, i64 index);
@@ -64,13 +64,11 @@ namespace UI::ComboBox
             _SelectedLabel = l;
             return *this;
         }
-        // No fill or edge until the pointer reaches it, for a picker set into a toolbar.
         TriggerOptions& Bare(bool v = true)
         {
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
             return *this;
         }
-        // The trailing chevron; drop it where the label alone reads as a picker.
         TriggerOptions& ShowChevron(bool v = true)
         {
             _ShowChevron = v;

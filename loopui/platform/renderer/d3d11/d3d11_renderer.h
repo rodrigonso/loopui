@@ -48,8 +48,6 @@ namespace Renderer
         ID3D11Device* Device = nullptr;
         ID3D11DeviceContext* Context = nullptr;
 
-        // Window presentation, created with the first window target so a process that only
-        // draws offscreen never needs a compositor.
         IPresentationFactory* PresentationFactory = nullptr;
         IDCompositionDevice* DCompDevice = nullptr;
         IPresentationManager* PresentationManager = nullptr;
@@ -67,8 +65,6 @@ namespace Renderer
         u8 FontMetricsCount = 0;
     };
 
-    // A colour buffer a target draws into. A window's are presentation buffers; a texture
-    // target's is a plain render target that ReadTarget copies from.
     struct ColorBuffer
     {
         ID3D11Texture2D* Texture = nullptr;
@@ -95,10 +91,8 @@ namespace Renderer
     struct Target
     {
         bool InUse = false;
-        // The window a window target presents to; null for a texture target.
         HWND NativeWindow = nullptr;
 
-        // Empty until the first frame creates them, and again after a device loss.
         ColorBuffer Buffers[c_presentationBuffersPerWindow] = {};
         ColorBuffer* Current = nullptr;
         IPresentationSurface* PresentationSurface = nullptr;
@@ -107,7 +101,6 @@ namespace Renderer
 
         TextRenderingState TextRendering = {};
 
-        // The last frame submitted to a texture target, which ReadTarget copies from.
         Size32 CompletedSize = {};
         bool HasCompletedFrame = false;
     };
@@ -121,7 +114,6 @@ namespace Renderer
         ID3D11Buffer* IndexBuffer = nullptr;
         ID3D11Buffer* InstanceBuffer = nullptr;
         u32 InstanceBufferCapacity = 0;
-        // The frame's clip table, a structured buffer both pipelines read at t4.
         ID3D11Buffer* ClipBuffer = nullptr;
         ID3D11ShaderResourceView* ClipBufferSRV = nullptr;
         u32 ClipBufferCapacity = 0;
@@ -139,7 +131,6 @@ namespace Renderer
         u8 Initialized : 1 = false;
     };
 
-    // D2D targets are backed by D3D textures; staging owns the CPU readback copy.
     struct ColorGlyphResources
     {
         ID2D1Factory1* Factory = nullptr;
@@ -184,11 +175,11 @@ namespace Renderer
         ID3D11VertexShader* VS = nullptr;
         ID3D11PixelShader* PS = nullptr;
         ID3D11InputLayout* InputLayout = nullptr;
-        ID3D11Buffer* VertexBuffer = nullptr; // dynamic, grows with PathVertices
-        ID3D11Buffer* IndexBuffer = nullptr;  // dynamic, grows with PathIndices
+        ID3D11Buffer* VertexBuffer = nullptr;
+        ID3D11Buffer* IndexBuffer = nullptr;
         u32 VertexBufferCapacity = 0;
         u32 IndexBufferCapacity = 0;
-        ID3D11Buffer* ConstantBuffer = nullptr; // viewW, viewH
+        ID3D11Buffer* ConstantBuffer = nullptr;
         ID3D11BlendState* BlendState = nullptr;
         u8 Initialized : 1 = false;
     };
@@ -198,16 +189,13 @@ namespace Renderer
         ProcessResources ProcessResources = {};
         DeviceResources DeviceResources = {};
         Target Targets[c_maxTargets] = {};
-        // The target of the frame being recorded; null between frames.
         Target* CurrentTarget = nullptr;
 
-        // GPU resources
         QuadPipeline Pipeline = {};
         PathPipeline PathPipeline = {};
         ColorGlyphResources ColorGlyph = {};
         MaterialResources Material = {};
 
-        // GPU timing (D3D11 timestamp queries)
         static constexpr u32 c_gpuTimingFrames = 3;
         struct GpuTimingFrame
         {
@@ -220,7 +208,6 @@ namespace Renderer
         u32 GpuTimingWriteIndex = 0;
         FrameTimings Timings = {};
 
-        // EndFrame clears the target after its first timestamp, so the GPU time includes it.
         f32 ClearColor[4] = {};
     };
     inline RendererState* g_rendererState = nullptr;
@@ -228,19 +215,14 @@ namespace Renderer
     void SubmitFramePasses(u32 viewportW, u32 viewportH);
     void SubmitMaterialPass(const MaterialPassData& pass);
 
-    // Submodule lifecycle hooks
-    // Glyph atlas
     void InitializeGlyphAtlas(SArena* permanentArena);
     void OnGlyphAtlasDeviceLoss();
     void OnGlyphAtlasRenderingParamsChange();
     void ProcessPendingRasterizations();
-    // Safe after partial initialization and repeated calls.
     void ReleaseColorGlyphResources();
 
-    // Material compositing
     void MaterialReleaseResources();
 
-    // Path
     void EnsurePathPipeline();
     void PathReleaseResources();
 }

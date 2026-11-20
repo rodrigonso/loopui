@@ -37,8 +37,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Interaction tests: small apps run in offscreen hosts and driven by the automation engine, with
-// the commands an agent gives the loopui CLI.
 namespace
 {
     namespace Automation = Harness::Automation;
@@ -46,7 +44,6 @@ namespace
 
     int g_failures = 0;
     const char* g_test = "";
-    // RandomInput's seed; --seed N replays a run.
     u64 g_seed = 0x5EED;
 
     void Print(const Json::Value& value)
@@ -71,7 +68,6 @@ namespace
     }
 #define CHECK(expression) Expect((expression), #expression, __LINE__)
 
-    // Runs a command and expects it to succeed.
     const Json::Value& Do(Automation::Engine* engine, const SChar* line, int sourceLine)
     {
         const Json::Value& reply = Automation::Run(engine, line);
@@ -85,7 +81,6 @@ namespace
     }
 #define DO(engine, line) Do(engine, S(line), __LINE__)
 
-    // Runs a command and expects it to fail with code.
     const Json::Value& Fails(Automation::Engine* engine, const SChar* line, const SChar* code, int sourceLine)
     {
         const Json::Value& reply = Automation::Run(engine, line);
@@ -98,7 +93,6 @@ namespace
     }
 #define FAILS(engine, line, code) Fails(engine, S(line), S(code), __LINE__)
 
-    // The text of a text element.
     u64 NumberText(Automation::Engine* engine, const SChar* line)
     {
         const Json::Value* result = Automation::Result(Automation::Run(engine, line));
@@ -111,21 +105,18 @@ namespace
         return value;
     }
 
-    // How many elements a query matches.
     u32 QueryCount(Automation::Engine* engine, const SChar* line)
     {
         const Json::Value* result = Automation::Result(Automation::Run(engine, line));
         return result && Json::IsArray(result) ? result->ArrayValue.Count : 0;
     }
 
-    // The test app's submenu panel: the one dropdownMenu element besides the root `menu`. Closed,
-    // it is a zero-sized placeholder.
     struct Panel
     {
         bool Open = false;
         f64 X = 0;
         f64 Y = 0;
-        f64 Opacity = 1; // snapshots omit the default
+        f64 Opacity = 1;
     };
 
     Panel SubmenuPanel(Automation::Engine* engine)
@@ -158,7 +149,6 @@ namespace
         return panel;
     }
 
-    // A small app. Each instance number is a separate app with its own state, so two can run at once.
     template <int Instance>
     struct TestApp
     {
@@ -183,7 +173,6 @@ namespace
             *g = {};
             g->Increment = UI::Input::RegisterAction(S("test.increment"),
                 UI::Input::ActionOptions{}.Label(S("Increment")).Default(Input::PrimaryChord(Input::Keys::Character(u'i'))));
-            // Reaches the dialog while its backdrop still covers the button.
             g->OpenDialog = UI::Input::RegisterAction(S("test.open_dialog"),
                 UI::Input::ActionOptions{}.Label(S("Open dialog")).Default(Input::PrimaryChord(Input::Keys::Character(u'o'))));
             g->Name = UI::TextInput::MakeState(permanentArena, 64);
@@ -232,7 +221,6 @@ namespace
                 if (openMenu.Activated()) UI::DropdownMenu::Open(g->Menu);
                 if (UI::Button(S("submit_spinning_task"), SString_Literal(frame, S("Submit spinning task"))).Activated())
                     g->SpinningTask = Tasks::IsValid(Tasks::Submit(VerySlowWork, SpinningCompleted, nullptr));
-                // An endless animation while the task runs, as a loading state shows.
                 if (g->SpinningTask) UI::Spinner(S("busy"));
             }
             UI::EndContainer();
@@ -244,7 +232,6 @@ namespace
                 UI::DropdownMenu::EndSubmenu(g->Menu);
             }
             UI::DropdownMenu::EndBuild(g->Menu);
-            // IsOpen stays true through the close animation.
             if (UI::Modal::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
@@ -259,8 +246,6 @@ namespace
         }
     };
 
-    // A virtualized list 200 pixels tall that a test can take away and bring back, as an app
-    // swapping out a view does.
     struct ListApp
     {
         static constexpr i64 c_rows = 100;
@@ -269,9 +254,7 @@ namespace
         struct State
         {
             UI::ListCore::State* List = nullptr;
-            // Off until a test shows it, so the test sees its first frame.
             bool Shown = false;
-            // Scrolls to the end right after the list is built, and records where that landed.
             bool RevealEnd = false;
             f32 Scroll = 0.0f;
             f32 Max = 0.0f;
@@ -331,7 +314,6 @@ namespace
         Automation::Engine* Engine = nullptr;
     };
 
-    // Motion is reduced unless a test is about motion, so every change lands in one frame.
     Session* OpenApp(const Runtime::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
         const SChar* dataDirectory = nullptr)
     {
@@ -360,8 +342,6 @@ namespace
         delete session;
     }
 
-    // ── Tests ────────────────────────────────────────────────────────────
-
     void ClickAndActions()
     {
         Session* app = Open<0>();
@@ -374,7 +354,6 @@ namespace
         Close(app);
     }
 
-    // The engine types as a native backend would, and the host keeps a clipboard of its own.
     void TypingAndClipboard()
     {
         Session* app = Open<0>();
@@ -400,9 +379,6 @@ namespace
         Close(app);
     }
 
-    // Clicking outside a menu dismisses its open submenu with it, in place, rather than leaving it
-    // open until its parent has gone and then in the window's top-left corner, anchored to a
-    // trigger row that is no longer laid out.
     void SubmenuDismissesInPlace()
     {
         Session* app = Open<0>({ 640, 480 }, false);
@@ -424,7 +400,6 @@ namespace
         Close(app);
     }
 
-    // A dialog leaves over Motion::Exit, or in the frame it closes under reduced motion.
     void ReducedMotionSnaps()
     {
         Session* full = Open<0>({ 640, 480 }, false);
@@ -442,8 +417,6 @@ namespace
         Close(full);
     }
 
-    // A dialog opened again while it closes turns back and takes the keyboard again, so Escape
-    // still closes it.
     void ModalReopensMidClose()
     {
         Session* app = Open<0>({ 640, 480 }, false);
@@ -457,7 +430,6 @@ namespace
         Close(app);
     }
 
-    // A fresh context colours the built-in themes with the default accent.
     void DefaultAccent()
     {
         Session* app = Open<0>();
@@ -468,11 +440,8 @@ namespace
         Close(app);
     }
 
-    // Any colour can be the accent: it colours the built-ins, is saved as hex for the next
-    // context, and a preset replaces it.
     void CustomAccent()
     {
-        // Relative to the test's working directory, so the test leaves nothing in the user's app data.
         const SChar* directory = S("ui-test-accent-data");
         SChar config[FileSystem::MaxPathLength] = {};
         FileSystem::MakeDirectory(directory);
@@ -489,7 +458,6 @@ namespace
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground) == Color(0xffffff));
 
-        // A pale accent takes a deep shade of itself for text, as the tuned presets do.
         const Color pale = Color(0xf0e68c);
         UI::Theme::SetCustomAccent(pale);
         DO(app->Engine, "wait --frames 1");
@@ -508,7 +476,6 @@ namespace
         FileSystem::RemoveFile(config);
     }
 
-    // Time moves only when the engine steps the host, by exactly the step.
     void ManualClock()
     {
         Session* app = Open<0>();
@@ -521,7 +488,6 @@ namespace
         Close(app);
     }
 
-    // A query returns what its target matches, and with --depth their descendants that many levels down.
     void QueryDepth()
     {
         Session* app = Open<0>();
@@ -531,7 +497,6 @@ namespace
         Close(app);
     }
 
-    // A task's completion runs in a frame of the context that submitted it.
     void TaskCompletion()
     {
         Session* app = Open<0>();
@@ -540,11 +505,8 @@ namespace
         Close(app);
     }
 
-    // A conditional wait reaches a task's result while a spinner animates: frames wait for real
-    // time while the task runs, rather than using up the frame limit before it is done.
     void TaskCompletionWhileAnimating()
     {
-        // Full motion, so the spinner animates.
         Session* app = Open<0>({ 640, 480 }, false);
         DO(app->Engine, "click submit_spinning_task");
         DO(app->Engine, "assert busy");
@@ -553,7 +515,6 @@ namespace
         Close(app);
     }
 
-    // One context's background work neither holds up another's settling nor outlives it.
     void BackgroundWorkPerContext()
     {
         Session* a = Open<0>();
@@ -562,7 +523,6 @@ namespace
         CHECK(Tasks::InFlight(Runtime::Offscreen::GetEvents(a->Host)) == 1);
         CHECK(Tasks::InFlight(Runtime::Offscreen::GetEvents(b->Host)) == 0);
         DO(b->Engine, "wait --timeout-ms 1000");
-        // Destroyed while its task still runs: the completion must not reach the freed queue.
         Close(a);
         DO(b->Engine, "click submit_task");
         DO(b->Engine, "wait completions.text == 1");
@@ -573,7 +533,6 @@ namespace
     {
         Session* app = Open<0>();
         DO(app->Engine, "assert __debug_overlay missing");
-        // Shown, it redraws every frame, so it never settles.
         DO(app->Engine, "key Primary+`");
         DO(app->Engine, "assert __debug_overlay");
         DO(app->Engine, "key Primary+`");
@@ -583,15 +542,12 @@ namespace
 
     bool IsText(const Json::Value* value, const SChar* text) { return value && Json::IsString(value) && !SStr_Compare(Json::AsString(value), text); }
 
-    // A detail of a failed command's error, or null.
     const Json::Value* ErrorDetail(const Json::Value& reply, const SChar* key)
     {
         const Json::Value* error = Json::Get(&reply, S("error"));
         return error && Json::IsObject(error) ? Json::Get(error, key) : nullptr;
     }
 
-    // A property path is checked against what the element's type reports, and a property the
-    // snapshot leaves out reads as its real default.
     void PropertyPaths()
     {
         Session* app = Open<0>();
@@ -602,12 +558,10 @@ namespace
         DO(app->Engine, "assert count.data.style == []");
         FAILS(app->Engine, "assert increment.variant == primary", "assertion_failed");
 
-        // A typo fails at once, rather than waiting out the timeout for a value that can't appear.
         const Json::Value& typo = FAILS(app->Engine, "wait name.valeu == x", "unknown_property");
         CHECK(IsText(ErrorDetail(typo, S("property")), S("data.valeu")));
         CHECK(IsText(ErrorDetail(typo, S("suggestion")), S("value")));
         CHECK(Automation::IsFatal(S("unknown_property")));
-        // A misspelt element field is read from data, so the suggestion includes the element's own fields.
         const Json::Value& field = FAILS(app->Engine, "assert increment.styel.opacity == 1", "unknown_property");
         CHECK(IsText(ErrorDetail(field, S("property")), S("data.styel.opacity")));
         CHECK(IsText(ErrorDetail(field, S("suggestion")), S("style")));
@@ -616,8 +570,6 @@ namespace
         Close(app);
     }
 
-    // A condition's operators, and its forms: an id with a path, target options with .path, and
-    // missing or exists. A malformed condition fails before it runs.
     void Conditions()
     {
         Session* app = Open<0>();
@@ -644,8 +596,6 @@ namespace
         Close(app);
     }
 
-    // A target that matches nothing names what it may have meant, one that matches several lists
-    // them, and a click that something covers names what covers it.
     void TargetErrors()
     {
         Session* app = Open<0>();
@@ -670,14 +620,11 @@ namespace
         Close(app);
     }
 
-    // An action given --wait says whether the app settled. One that never settles still happened,
-    // so it isn't an error; a plain wait for the app to settle is.
     void WaitReportsSettling()
     {
         Session* app = Open<0>();
         const Json::Value* result = Automation::Result(DO(app->Engine, "key Primary+i --wait"));
         CHECK(result && Json::AsBool(Json::Get(result, S("settled"))));
-        // The debug overlay redraws every frame.
         DO(app->Engine, "key Primary+`");
         result = Automation::Result(DO(app->Engine, "key Primary+i --wait"));
         const Json::Value* reasons = result ? Json::Get(result, S("reasons")) : nullptr;
@@ -700,8 +647,6 @@ namespace
         Close(app);
     }
 
-    // A list away for a few frames comes back with the viewport it had, rather than scrolling for
-    // a frame as if it filled the window, which would pull a list at its end back short of it.
     void ListKeepsViewportWhileAway()
     {
         Session* app = OpenApp(ListApp::Config());
@@ -726,8 +671,6 @@ namespace
         Close(app);
     }
 
-    // Before its first layout a list scrolls as if it filled the window, and reports the maximum
-    // it scrolls to.
     void ListMaxScrollBeforeLayout()
     {
         Session* app = OpenApp(ListApp::Config());
@@ -748,8 +691,6 @@ namespace
         Close(app);
     }
 
-    // Each context owns its UI, focus, actions and clipboard: two apps run side by side, and one
-    // created after another starts afresh.
     void ContextIsolation()
     {
         Session* a = Open<0>();
@@ -779,7 +720,6 @@ namespace
         Close(again);
     }
 
-    // Random input must never break the app: every command either runs or fails as a command.
     void RandomInput()
     {
         u64 state = g_seed;
@@ -824,7 +764,6 @@ namespace
         Close(app);
     }
 
-    // The rules behind an avatar's initials and a tag input's tags, which the Gallery can only show.
     void FeedbackHelpers()
     {
         SArena arena = SArena_MakeSmall();
@@ -891,8 +830,6 @@ namespace
         return false;
     }
 
-    // A password field shows bullets on screen and to the harness, keeps its text out of the
-    // clipboard, and still takes a paste.
     void PasswordMasking()
     {
         auto* app = new Session();
@@ -916,12 +853,10 @@ namespace
             CHECK(!Contains(Json::Serialize(&arena, *tree, false), S("hunter2")));
             SArena_Release(&arena);
         }
-        // The whole text is one word.
         DO(app->Engine, "key Primary+arrow-left --wait");
         DO(app->Engine, "assert secret.caret == 0");
         DO(app->Engine, "key Primary+arrow-right --wait");
         DO(app->Engine, "assert secret.caret == 9");
-        // Copy and cut do nothing.
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "key Primary+c --wait");
         DO(app->Engine, "key Primary+x --wait");
@@ -929,7 +864,6 @@ namespace
         DO(app->Engine, "click plain --wait");
         DO(app->Engine, "key Primary+v --wait");
         DO(app->Engine, "assert plain.value == \"\"");
-        // Paste still works.
         DO(app->Engine, "type plain pasted --wait");
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "key Primary+c --wait");
@@ -963,7 +897,6 @@ namespace
         }
     };
 
-    // An editor's frame doesn't copy its document, and the harness still reads the whole text.
     void TextEditorLargeDocument()
     {
         auto* app = new Session();
@@ -1028,8 +961,6 @@ namespace
         }
     };
 
-    // Read-only output in a scrolling page: while it fits, the wheel over it scrolls the page, and
-    // once it doesn't, the editor scrolls until its final line rests at the bottom.
     void TextEditorStopsAtEnd()
     {
         auto* app = new Session();
@@ -1067,8 +998,6 @@ namespace
         Close(app);
     }
 
-    // The calendar's date maths: proleptic Gregorian leap years, month lengths, weekdays, and
-    // month steps that clamp to the shorter month.
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -1099,7 +1028,6 @@ namespace
         CHECK(!UI::ParseDateIso(S("2023-02-29"), 10, &parsed) && !UI::ParseDateIso(S("2024-5-17"), 9, &parsed));
     }
 
-    // The colour picker's conversions: RGB survives a trip through HSV, and hex parses leniently.
     void ColorConversions()
     {
         bool exact = true;
@@ -1127,7 +1055,6 @@ namespace
         CHECK(SStr_Compare(text, S("#1A2B3C80")) == 0);
     }
 
-    // Overlays: a toast stack that holds two, and a sheet that only its own button closes.
     template <int Instance>
     struct OverlayTestApp
     {
@@ -1156,14 +1083,12 @@ namespace
                 {
                     SChar title[160];
                     u32 length = SStr_Format(title, S("Toast %u"), ++g->Shown);
-                    // The third reuses the first's slot, with more than the title limit of 127 characters.
                     if (g->Shown == 3)
                     {
                         while (length < 150) title[length++] = u'x';
                         title[length] = 0;
                     }
                     UI::Toast::Params params = {};
-                    // A frame string, gone next frame: the stack keeps its own copy.
                     params.Title = SString_FromCStr(frame, title);
                     params.DurationMs = 0;
                     UI::Toast::Show(g->Toasts, params);
@@ -1196,8 +1121,6 @@ namespace
         }
     };
 
-    // A full stack drops its oldest toast for a new one; a sheet that isn't dismissable ignores
-    // Escape and its scrim.
     void ToastStackAndLockedSheet()
     {
         Session* app = OverlayTestApp<50>::Open();
@@ -1227,7 +1150,6 @@ namespace
         Close(app);
     }
 
-    // Accordions given sections to open before their first build, and two sizes of status bar.
     template <int Instance>
     struct LayoutTestApp
     {
@@ -1274,7 +1196,6 @@ namespace
                 UI::StatusBarItem(S("large_item"), SString_Literal(frame, S("Item")));
                 UI::EndStatusBar();
 
-                // A reversed column taller than 65535 pixels, which a u16 extent would wrap.
                 UI::BeginContainer(S("tall_view"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(40)).FlexShrink(0).Overflow(UI::Overflow::Scroll));
                 UI::BeginContainer(S("tall"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()).Column().Reverse());
                 for (const SChar* id : { S("tall_first"), S("tall_second") })
@@ -1289,7 +1210,6 @@ namespace
         }
     };
 
-    // A number field of the one element a query returns, or UINT64_MAX; a field left out is zero.
     u64 QueryNumber(Automation::Engine* engine, const SChar* line, std::initializer_list<const SChar*> path)
     {
         const Json::Value* result = Automation::Result(Automation::Run(engine, line));
@@ -1299,8 +1219,6 @@ namespace
         return value ? Json::AsUInt(value) : 0;
     }
 
-    // perf counts the app's frames and the work in them, for the whole UI or an element's subtree,
-    // but not the engine's own snapshots, and checks a count without ever checking a time.
     void PerfCounts()
     {
         Session* app = Open<0>();
@@ -1346,9 +1264,6 @@ namespace
         Close(app);
     }
 
-    // Several sections opened before the first build stay open where several may be, and only the
-    // last where one may. A status bar's items take its size, and its text keeps an overflow the
-    // caller sets. A reversed column taller than 65535 pixels stacks from its end.
     void AccordionPresetAndStatusBar()
     {
         auto* app = new Session();
@@ -1380,8 +1295,6 @@ namespace
         Close(app);
     }
 
-    // An accordion whose caller draws the headers and owns which sections are open, with a row
-    // that never opens and no dividers or animation between them.
     template <int Instance>
     struct OwnedAccordionTestApp
     {
@@ -1426,8 +1339,6 @@ namespace
         }
     };
 
-    // A section the caller owns opens when the caller says so, all at once, and leaves the
-    // accordion's own record alone. A static row takes no clicks and draws no chevron.
     void AccordionOwnedHeaders()
     {
         using App = OwnedAccordionTestApp<61>;
@@ -1449,7 +1360,6 @@ namespace
         CHECK(QueryCount(app->Engine, S("query static_body")) == 0);
         const u64 headerHeight = QueryNumber(app->Engine, S("query --path root/owned/__item:1/__header --fields geometry.border"), { S("geometry"), S("border"), S("height") });
         CHECK(headerHeight == 24);
-        // Without a divider the second row's header starts at the top of its row.
         const u64 itemTop = QueryNumber(app->Engine, S("query __item:2 --fields geometry.border"), { S("geometry"), S("border"), S("y") });
         const u64 staticTop = QueryNumber(app->Engine, S("query --path root/owned/__item:2/__header --fields geometry.border"), { S("geometry"), S("border"), S("y") });
         CHECK(itemTop != UINT64_MAX && itemTop > 0 && itemTop == staticTop);
@@ -1475,7 +1385,6 @@ namespace
         Close(app);
     }
 
-    // An accordion inside another's open section, built ahead of a field beside them.
     template <int Instance>
     struct NestedAccordionTestApp
     {
@@ -1513,7 +1422,6 @@ namespace
         }
     };
 
-    // Focus that leaves a header nested two accordions deep stays with the field it went to.
     void AccordionNestedFocusLeaves()
     {
         using App = NestedAccordionTestApp<62>;
@@ -1539,7 +1447,6 @@ namespace
         Close(app);
     }
 
-    // A vertical tab rail that collapses to icons, toggled from outside it.
     template <int Instance>
     struct RailTestApp
     {
@@ -1577,7 +1484,6 @@ namespace
         }
     };
 
-    // A collapsing rail swaps its labels for icons halfway through its travel, not at the end.
     void RailSwapsAtMidpoint()
     {
         auto* app = new Session();
@@ -1597,7 +1503,6 @@ namespace
         CHECK(QueryCount(app->Engine, S("query __label")) == 2);
         DO(app->Engine, "click collapse");
 
-        // Record the width and whether labels show on each frame of the collapse.
         u64 widths[120] = {};
         bool labels[120] = {};
         u32 frames = 0;
@@ -1621,8 +1526,6 @@ namespace
         Close(app);
     }
 
-    // A button that counts each kind of click it gets and says whether the pointer rests on it, and
-    // a slider 200 pixels wide with a marker three quarters of the way along it.
     template <int Instance>
     struct GestureTestApp
     {
@@ -1648,9 +1551,6 @@ namespace
         }
     };
 
-    // hover rests the pointer on a target, click takes another button, a count and modifiers, and
-    // drag carries a slider's thumb to an element or by an offset. Each aims at a point the target
-    // holds, and refuses one it does not.
     void PointerGestures()
     {
         using App = GestureTestApp<72>;
@@ -1668,13 +1568,11 @@ namespace
         CHECK(App::Left == 2 && App::Double == 1 && App::Triple == 0);
         DO(app->Engine, "wait --frames 60");
         DO(app->Engine, "click target --count 3");
-        // A triple-click's second and third releases are double-clicks as well.
         CHECK(App::Double == 3 && App::Triple == 1);
         DO(app->Engine, "wait --frames 60");
         DO(app->Engine, "click target --modifiers Shift");
         CHECK(App::Shifted == 1);
 
-        // Two quick clicks on one element, too far apart to be one double-click.
         DO(app->Engine, "wait --frames 60");
         const u32 doubles = App::Double;
         DO(app->Engine, "click target --offset 2,2");
@@ -1697,7 +1595,6 @@ namespace
         Close(app);
     }
 
-    // A button that records, on every frame, how far into its hovered-or-pressed look it is.
     template <int Instance>
     struct EngagedTestApp
     {
@@ -1711,8 +1608,6 @@ namespace
         }
     };
 
-    // Hover handing over to press and back keeps the shared look whole, and it still eases out
-    // once the pointer leaves. The larger of HotT and ActiveT dipped to about a half at each.
     void EngagedHoldsThroughPress()
     {
         using App = EngagedTestApp<71>;
@@ -1759,9 +1654,6 @@ namespace
         Close(app);
     }
 
-    // A container's text style reaches the texts and icons inside it, as CSS inherits color and
-    // font: a text's own option wins, a nearer container wins over a further one, the style ends
-    // with its container, and a component's own text keeps its styling.
     struct InheritApp
     {
         static void Initialize(SArena*, SArena*, const SChar*) {}
@@ -1830,8 +1722,6 @@ namespace
         Close(app);
     }
 
-    // Flexbox as CSS has it: auto sizes on both axes, children stretched across the line, auto
-    // items that shrink to their min-content size, and text that wraps between words.
     struct CssLayoutApp
     {
         static void Initialize(SArena*, SArena*, const SChar*) {}
@@ -1841,13 +1731,11 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             {
-                // A row in a tall column is as tall as its content, not the column.
                 UI::BeginContainer(S("buttons"), UI::ElementOptions{}.Row().Gap(8));
                 UI::Button(S("one"), SString_Literal(frame, S("One")));
                 UI::Button(S("two"), SString_Literal(frame, S("Two")));
                 UI::EndContainer();
 
-                // Two texts side by side too long for their row shrink and wrap.
                 UI::BeginContainer(S("narrow"), UI::ElementOptions{}.Width(UI::SizePixels(300)));
                 UI::BeginContainer(S("texts"), UI::ElementOptions{}.Row().Gap(8));
                 UI::Text(S("left"), SString_Literal(frame, S("The quick brown fox jumps over the lazy dog again and again")));
@@ -1855,7 +1743,6 @@ namespace
                 UI::EndContainer();
                 UI::EndContainer();
 
-                // A column in a row is its content's width.
                 UI::BeginContainer(S("side"), UI::ElementOptions{}.Row());
                 UI::Text(S("caption"), SString_Literal(frame, S("Caption")));
                 UI::BeginContainer(S("info"), UI::ElementOptions{});
@@ -1863,18 +1750,14 @@ namespace
                 UI::EndContainer();
                 UI::EndContainer();
 
-                // Stretched across the column, and a size of its own kept.
                 UI::Text(S("short"), SString_Literal(frame, S("Short")));
                 UI::BeginContainer(S("fixed"), UI::ElementOptions{}.Width(UI::SizePixels(50)).Height(UI::SizePixels(10)));
                 UI::EndContainer();
 
-                // A word longer than its box overflows it whole, on one line.
                 UI::BeginContainer(S("tiny"), UI::ElementOptions{}.Width(UI::SizePixels(60)));
                 UI::Text(S("long_word"), SString_Literal(frame, S("Supercalifragilisticexpialidocious")));
                 UI::EndContainer();
 
-                // Absolute children are placed against the padding box: Inset(0) covers it, and a
-                // negative inset reaches outside it.
                 UI::BeginContainer(S("box"), UI::ElementOptions{}.Margin(UI::Margin(20)).Width(UI::SizePixels(100)).Height(UI::SizePixels(40)).Padding(UI::Padding(10)).Border(UI::Border(2)));
                 UI::BeginContainer(S("cover"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(0)));
                 UI::EndContainer();
@@ -1929,8 +1812,6 @@ namespace
         Close(app);
     }
 
-    // A horizontal strip of Count tabs with a new-tab button, hit-testing the button's trailing
-    // end against the last completed layout.
     template <int Instance, u32 Count, bool Divider, u32 Active>
     struct TabStripTestApp
     {
@@ -1965,11 +1846,6 @@ namespace
         }
     };
 
-    // A horizontal strip's new-tab button follows its last tab rather than sitting at the strip's
-    // end, stays in the strip once the tabs overflow it, hit-tests as the bar, not a tab, and is
-    // square by default. A divider, when shown, sits midway between the last tab's close glyph
-    // and the button's, and is left out while the last tab is active. Returns the gap between
-    // the last tab and the button.
     template <int Instance, u32 Count, bool Divider = false, u32 Active = 0>
     u64 CheckNewTabFollowsTabs(bool overflows)
     {
@@ -1984,7 +1860,6 @@ namespace
         desc.ReducedMotion = true;
         app->Host = Runtime::Offscreen::Create(desc);
         app->Engine = Automation::Create({ app->Host });
-        // Geometry is a frame old, so the hit test needs a build after the first layout.
         DO(app->Engine, "wait --frames 2");
 
         SChar lastTab[64] = {};
@@ -2008,7 +1883,6 @@ namespace
             const u64 dividerLeft = Border(divider, S("x"));
             const u64 dividerRight = dividerLeft + Border(divider, S("width"));
             const u64 glyphLeft = QueryNumber(app->Engine, S("query __tabs_newtab --fields geometry.content"), { S("geometry"), S("content"), S("x") });
-            // Every tab has a close button; the last tab's is the rightmost.
             u64 closeRight = 0;
             const Json::Value* closes = Automation::Result(Automation::Run(app->Engine, S("query --id __tabs_close --fields geometry.content")));
             for (u32 i = 0; closes && Json::IsArray(closes) && i < closes->ArrayValue.Count; ++i)
@@ -2037,13 +1911,10 @@ namespace
         const u64 plainGap = CheckNewTabFollowsTabs<80, 2>(false);
         CheckNewTabFollowsTabs<81, 12>(true);
         CheckNewTabFollowsTabs<82, 12, true>(true);
-        // With the last tab active the divider gives way and the button sits as it would without one.
         const u64 lastActiveGap = CheckNewTabFollowsTabs<83, 2, true, 1>(false);
         CHECK(lastActiveGap == plainGap);
     }
 
-    // A reorderable list over an app-owned order, trees with and without a row height, and a
-    // multi-select table whose rows the app can drop.
     template <int Instance>
     struct CollectionsTestApp
     {
@@ -2096,7 +1967,6 @@ namespace
             g->Table = UI::TableView::MakeState(permanentArena);
             for (i64 i = 0; i < c_listRows; ++i) g->Order[i] = (u64)i + 1;
             for (i64 i = 0; i < c_tableRows; ++i) g->TableIDs[i] = 5001 + (u64)i;
-            // Keys stay unique across collections, so `__row:<key>` names one row.
             UI::TreeView::State* trees[2] = { g->Tree, g->SizedTree };
             for (u64 t = 0; t < 2; ++t)
             {
@@ -2224,7 +2094,6 @@ namespace
         return QueryNumber(engine, line, path);
     }
 
-    // A row's top as drawn: its layout position plus its displacement.
     f64 RowTop(Automation::Engine* engine, u64 key)
     {
         SChar line[64];
@@ -2239,8 +2108,6 @@ namespace
         return (top ? top->NumberValue : 0) + (shift ? shift->NumberValue : 0);
     }
 
-    // Drags a list row by dy with the pointer, checking mid-drag that it follows the pointer and the
-    // row it passes has moved into its place.
     void DragRow(Automation::Engine* engine, u64 key, u64 passedKey, i32 dy)
     {
         const u64 x = RowNumber(engine, key, S("geometry.border"), { S("geometry"), S("border"), S("x") });
@@ -2264,9 +2131,6 @@ namespace
         DO(engine, "wait");
     }
 
-    // A long list reorders by pointer near its top and far down, and by keyboard; a tree without
-    // a row height gets the default one; a table keeps its selection while its rows stay, and
-    // drops what goes.
     void Collections()
     {
         using App = CollectionsTestApp<80>;
@@ -2274,7 +2138,6 @@ namespace
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
 
-        // Key 2 (32 px) passes the middle of key 3 (40 px) but not key 4.
         DragRow(engine, 2, 3, 40);
         CHECK(App::g->Moves == 1);
         CHECK(App::IndexOf(2) == 2 && App::IndexOf(3) == 1);
@@ -2292,7 +2155,6 @@ namespace
         CHECK(App::g->Moves == 2);
         CHECK(App::IndexOf(farKey) == (i64)first + 4 && App::IndexOf(nextKey) == (i64)first + 3);
 
-        // The cursor's row moves one down by keyboard.
         const u64 keyboardKey = App::g->Order[first + 6];
         SChar line[64];
         SStr_Format(line, S("click __row:%llu"), (unsigned long long)keyboardKey);
@@ -2303,14 +2165,12 @@ namespace
         CHECK(App::IndexOf(keyboardKey) == (i64)first + 7);
         for (i64 i = 0; i < App::c_listRows; ++i) CHECK(App::IndexOf((u64)i + 1) >= 0);
 
-        // Both trees show every row at the default height.
         const u64 defaultHeight = RowNumber(engine, 3001, S("geometry.border"), { S("geometry"), S("border"), S("height") });
         const u64 sizedHeight = RowNumber(engine, 4001, S("geometry.border"), { S("geometry"), S("border"), S("height") });
         CHECK(sizedHeight != UINT64_MAX && sizedHeight > 0);
         CHECK(defaultHeight == sizedHeight);
         DO(engine, "assert tree.count == 5");
 
-        // Select All reads the rows of the frame before.
         DO(engine, "click select_tree --wait");
         DO(engine, "assert tree.selectionCount == 5");
         for (u64 key = 3001; key <= 3005; ++key)
@@ -2319,7 +2179,6 @@ namespace
             Do(engine, line, __LINE__);
         }
 
-        // The table keeps its selection while its rows stay, and loses what its rows drop.
         DO(engine, "click __row:5002");
         DO(engine, "assert table.selectionCount == 1");
         DO(engine, "wait --frames 5");

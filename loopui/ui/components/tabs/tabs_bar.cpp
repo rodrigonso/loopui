@@ -8,21 +8,14 @@
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/runtime/runtime.h"
 
-// Bar metrics and the vertical rail's own behaviour. Every number the bar build needs is
-// resolved here, once, into BarMetrics; the orientation is tested here and nowhere else.
-
 namespace UI::Tabs
 {
     namespace
     {
-        // A tab is window chrome sized for a filename, not a control built out of the
-        // spacing scale, so these answer to no shared scale.
         constexpr u16 c_minTabWidthDesign = 140;
         constexpr u16 c_maxLabelWidthDesign = 144;
         constexpr u16 c_railWidthDesign = 180;
 
-        // Vertical rail only: hovering a collapsed bar for this long expands it, and
-        // leaving for the same duration collapses it. Bounces under it reset the ramp.
         constexpr f32 c_hoverHoldMs = 200.0f;
 
         void RailUpdateHoverExpand(State* state, const Options& options, bool isVertical)
@@ -55,8 +48,6 @@ namespace UI::Tabs
             }
         }
 
-        // Animate() self-seeds at the target on its first call, so the first
-        // frame renders at the requested width with no startup animation.
         void RailResolveWidth(State* state, const Options& options, bool isVertical, u16 expandedWidth, u16 collapsedWidth, BarMetrics* out)
         {
             if (!isVertical)
@@ -70,7 +61,6 @@ namespace UI::Tabs
             f32 width = Animate(&state->CollapseAnim, (f32)(wantCollapsed ? collapsedWidth : expandedWidth), Motion::Expand);
             out->RailWidth = (u16)width;
 
-            // Swap label vs. icon presentation at the midpoint of the travel.
             f32 collapseT = 0.0f;
             if (expandedWidth > collapsedWidth)
             {
@@ -79,9 +69,6 @@ namespace UI::Tabs
             out->RenderCollapsed = (collapseT >= 0.5f);
         }
 
-        // The strip's shoulders flare out of the active tab's near corners by the tab's
-        // own radius and only fuse into the content if they land on it, so the first tab
-        // must clear a content radius plus a tab radius past the content's leading edge.
         u16 CoverStripLeadingInset(const Options& options, u16 tabRadius, ComponentSize size)
         {
             Margin contentMargin = options.Content.Margin.Or(Margin{});
@@ -89,7 +76,6 @@ namespace UI::Tabs
             return (u16)(contentMargin.Left + contentRadius + tabRadius);
         }
 
-        // Symmetric without a cover strip; folder-shaped with one.
         BorderRadius ResolveTabCornerRadius(const Options& options, const BarMetrics& m, bool isActive)
         {
             const u16 r = m.BorderRadius;
@@ -162,7 +148,6 @@ namespace UI::Tabs
                 .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::SpaceBetween);
         }
 
-        // The caller's icon, else the label's first non-whitespace character uppercased.
         void BuildCollapsedTabBody(const Item& item, const BarMetrics& m, Color iconColor)
         {
             if (item.Icon)
@@ -186,8 +171,6 @@ namespace UI::Tabs
             Text(S("__glyph"), SString_Make(GetArena(), 2, glyph, 1), TextOptions{}.Width(SizeFit()).Height(SizeFit()).FontSize(m.TabIconSize).FontColor(iconColor).TextWrap(TextWrap::NoWrap));
         }
 
-        // The close button is a sibling of the icon+label cluster, whose MaxWidth bounds both
-        // together so the visible label shrinks when an icon is present.
         void BuildExpandedTabBody(const Options& options, const BarMetrics& m, const Item& item, Color labelColor, Color iconColor, TabBuildResult* out)
         {
             const bool isVertical = m.TabAxis.Vertical;
@@ -221,7 +204,7 @@ namespace UI::Tabs
                 UI::ButtonOptions{}
                     .Ghost()
                     .Padding(m.ClosePad)
-                    .Margin(Margin(0, 0, 0, m.TabPad.Right)) // leading gap tracks the trailing inset
+                    .Margin(Margin(0, 0, 0, m.TabPad.Right))
                     .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Theme::Sp(Theme::Spacing::XXS))))
                     .FlexShrink(0)
                     .AlignSelf(AlignSelf::Center)
@@ -242,26 +225,15 @@ namespace UI::Tabs
         auto fill = [&](Color color)
         { Renderer::FillRect(element->Geometry.BorderRect, color, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft); };
 
-        // Base rect only; the strip's extension, shoulders and border come from the
-        // tabs root's foreground, and the hover/pressed overlays from the default one.
         fill(element->Style.BackgroundColor);
 
-        // A lifted tab keeps a hover overlay so it reads as raised.
         if (rd->IsLifted) fill(Theme::GetColor(Theme::ColorToken::Hover));
     }
 
-    // A pinned height says how tall the *strip* is, not how tall a *tab* is: a tab is a
-    // control, sized by its own padding, so a tab in a pinned bar and a tab in a bar that
-    // sizes to its tabs come out identical. The tabs bottom-align, and whatever is left
-    // over becomes the list's top inset — which makes barPad->Top a request for where the
-    // residue lands rather than space taken out of the tab.
     void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, Padding* barPad, Padding* tabPad)
     {
         u16 room = barHeight > barPad->Bottom ? (u16)(barHeight - barPad->Bottom) : 0;
 
-        // Overflow clamp: a bar too short to seat a tab at all has asked for a shorter
-        // tab by the only means it has left. Halved one way and subtracted the other, so
-        // odd slack keeps its last pixel instead of truncating on both sides.
         if (room < (u16)(contentMinHeight + tabPad->Top + tabPad->Bottom))
         {
             u16 slack = room > contentMinHeight ? (u16)(room - contentMinHeight) : 0;
@@ -273,8 +245,6 @@ namespace UI::Tabs
         barPad->Top = room > tabHeight ? (u16)(room - tabHeight) : 0;
     }
 
-    // A horizontal bar carries its inset on the top edge only — the tab list sits flush
-    // with the content it labels.
     static Padding DefaultBarPadding(const Padding& insets, u16 gap, bool isVertical)
     {
         return isVertical ? Padding((u16)(insets.Top + gap), 0, insets.Top, insets.Left) : Padding(insets.Top, (u16)(insets.Left + gap), 0, (u16)(insets.Left + gap));
@@ -287,8 +257,6 @@ namespace UI::Tabs
         const ComponentMetrics spec = GetComponentMetrics(EffectiveComponentSize(size));
         const Padding barPad = DefaultBarPadding(spec.Insets, spec.Gap, false);
 
-        // What OpenBar lays out: the bar's bottom padding, the list's top inset
-        // (BarPad.Top, forwarded there), and one tab at its own height.
         return (u16)(barPad.Top + barPad.Bottom + TabHeight(size));
     }
 
@@ -313,17 +281,10 @@ namespace UI::Tabs
         m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
         m.CloseIconSize = options.CloseButton.IconSize.Or(Em(Theme::Type::Caption));
         m.NewTabIconSize = options.NewTabButton.IconSize.Or(Sp(Theme::Spacing::L));
-        // With the default tab padding this totals ComputeControlHeight(size), which is what
-        // makes a tab the same height as a button beside it.
         m.TabContentMinHeight = (u16)ComputeControlHeightNoPadding();
 
-        // The close button is an affix inside the tab, so its padding is capped to fit that
-        // content box. Left to its own square padding it would outgrow the tab, the tab would
-        // outgrow the bar, and DefaultBarHeight — which callers reserve toolbars from — would
-        // read short by the difference.
         const Renderer::InlineMetrics closeIcon = Renderer::MeasureIcon(IconId::Close, m.CloseIconSize);
         m.ClosePad = options.CloseButton.Padding.Or(FitAffixPadding(closeIcon.Natural.Width, closeIcon.LineBox.Height, insets.Top, m.TabContentMinHeight));
-        // Uniform padding would leave a glyph taller than it is wide in a tall, narrow button.
         const Renderer::InlineMetrics newTabIcon = Renderer::MeasureIcon(options.NewTabButton.Icon, m.NewTabIconSize);
         m.NewTabPad = options.NewTabButton.Padding.Or(SquareIconPadding(newTabIcon.Natural.Width, newTabIcon.LineBox.Height, insets.Top));
 
@@ -337,7 +298,6 @@ namespace UI::Tabs
                 u16 minLeading = CoverStripLeadingInset(options, m.BorderRadius, size);
                 if (m.BarPad.Left < minLeading) m.BarPad.Left = minLeading;
             }
-            // May rewrite TabPad, so TabHeight is resolved after it.
             if (options.Bar.Height)
             {
                 FitTabsToPinnedHeight(*options.Bar.Height, m.TabContentMinHeight, &m.BarPad, &m.TabPad);
@@ -364,8 +324,6 @@ namespace UI::Tabs
         const bool isVertical = m.TabAxis.Vertical;
         const bool collapsed = m.RenderCollapsed;
 
-        // Collapsed mirrors the left value on both sides: the expanded default may be a
-        // left-only indent, which would push a centred icon off-centre.
         ElementOptions o = ElementOptions{}
                                .Padding(Padding(0, collapsed ? m.BarPad.Left : m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left))
                                .Gap(m.Gap)
@@ -382,11 +340,8 @@ namespace UI::Tabs
         o.Style.Material = options.Bar.Material;
         o.Style.Opacity = 1.0f;
 
-        // Opt-in: a clickable bar claims presses that would otherwise fall
-        // through to whatever hosts the tab set.
         if (options._BarRightClickable) o.Behavior.MouseClickable = true;
 
-        // The transparent keyboard root scopes arrows while Tab can cross it.
         o.Behavior.KeyboardNavRootX = !isVertical;
         o.Behavior.KeyboardNavRootY = isVertical;
         o.Behavior.KeyboardNavRootTransparent = true;
@@ -397,10 +352,6 @@ namespace UI::Tabs
 
     Element& OpenList(const BarMetrics& m)
     {
-        // The bar's top padding is forwarded here so the scroll region doesn't swallow it.
-        // Horizontal: FlexGrow + Width(0) bounds the list to the bar's remaining width,
-        // giving tabs a defined target to shrink against, and AlignSelf::End keeps the
-        // active tab on the content edge under a pinned Bar.Height.
         ElementOptions o =
             m.TabAxis.Vertical
                 ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).Width(SizeFill()).Height(SizePixels(0))
@@ -418,8 +369,6 @@ namespace UI::Tabs
         BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
 
         ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isLifted, tabBg, radius);
-        // Left unset unless actually fading, so a disabled bar keeps the dimmed opacity
-        // MakeElement derives from Behavior.Disabled.
         if (opacity < 1.0f) tabOpts.Style.Opacity = opacity;
 
         Element& tabElement = BeginContainer<TabResult>(KeyedID(S("__tabs_item"), item.StableID), tabOpts);

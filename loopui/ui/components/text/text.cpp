@@ -9,21 +9,16 @@ namespace UI
     namespace
     {
         constexpr f32 c_minWrapWidth = 0.001f;
-        // A label run survives one frame unused, so text that disappears for a single frame is
-        // not reshaped when it returns.
         constexpr u32 c_labelRunMaxAge = 1;
         constexpr size_t c_labelRunGarbageFloor = 1024u * 1024u;
         constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
         constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
 
-        // Frame-lifetime text: wrapped layouts, and the label runs drawn this frame. The arena is
-        // reset each frame rather than released, so its pages stay committed.
         SArena g_frameTextArena = {};
         SArenaRetentionState g_frameTextRetention = {};
         SArray<TextCore::State*> g_frameStates = {};
         SArray<TextCore::Run*> g_frameRuns = {};
 
-        // Shaped runs for unwrapped labels, kept across frames so an unchanged label is shaped once.
         SArena g_labelArena = {};
         TextCore::State* g_labels = nullptr;
 
@@ -75,8 +70,6 @@ namespace UI
                 return data->Metrics;
             }
 
-            // An unchanged label keeps its run, so its metrics and its prepared view are worked
-            // out once rather than every frame.
             if (!run->HasWholeMetrics)
             {
                 run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
@@ -87,16 +80,12 @@ namespace UI
             data->Metrics = run->WholeMetrics;
             data->Prepared = TextCore::Internal::PrepareWhole(run, data->Overflow);
 
-            // The frame holds the run until it is drawn, so a cache clear later in the frame
-            // cannot free what this label draws from.
             TextCore::Internal::AddRef(run);
             EnsureFrameArrays();
             SArray_Push(&g_frameRuns, run);
             return data->Metrics;
         }
 
-        // Each property is the text's own, else what the containers around it pass down, else the
-        // theme's. A component's own text takes nothing passed down: inherited is null.
         void InitData(TextResult::Data* data, SString frameString, const ElementOptions& options, const InheritedStyle* inherited)
         {
             static const InheritedStyle s_none = {};
@@ -120,8 +109,6 @@ namespace UI
             if (!data->Lines)
             {
                 EnsureFrameArrays();
-                // UI measurement rewinds GetArena(). Keep label text, layout and all paragraph
-                // shapes in the independent frame lifetime, including over-budget paragraphs.
                 data->Lines = TextCore::Internal::MakeTransientState(&g_frameTextArena);
                 SArray_Push(&g_frameStates, data->Lines);
                 TextCore::SetText(data->Lines, data->String.Data ? data->String.Data->Base : nullptr,
@@ -228,12 +215,11 @@ namespace UI
             SetContentMaxSize(node, { (u32)ceilf(TextCore::UnwrappedContentWidth(layout)), layout->ParagraphCount * metrics.LineBox.Height });
             SetContentBaseline(node, metrics.Baseline, layout->LineCount * metrics.LineBox.Height, BaselineAnchorOf(data->Align));
 
-            // Its longest line, which offered no room is its longest word: the min-content size.
             const u32 width = (u32)ceilf(layout->ContentWidth);
             const Size32 result = { constraints.MinContent ? width : min(width, constraints.MaxWidth), min(layout->LineCount * metrics.LineBox.Height, constraints.MaxHeight) };
             return result;
         }
-    } // namespace
+    }
 
     bool TextInternal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptions& options)
     {
@@ -382,9 +368,6 @@ namespace UI
         elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizeFit());
 
         const bool wraps = data->Wrapping == TextWrap::Wrap;
-        // Wrapping text shrinks as any flex item does, to its longest word. One that ends in an
-        // ellipsis has to go narrower than that to show it, as CSS's text-overflow needs
-        // overflow: hidden, which lets an item shrink to nothing.
         const bool shrinkWidth = data->Overflow == Renderer::TextOverflow::Ellipsis;
         const bool floorWidth = elementOptions.Layout.Width->Kind == SizeKind::Fill && !elementOptions.Layout.MinWidth && !shrinkWidth && !wraps;
         const bool floorHeight = elementOptions.Layout.Height->Kind == SizeKind::Fill && !elementOptions.Layout.MinHeight && !wraps;

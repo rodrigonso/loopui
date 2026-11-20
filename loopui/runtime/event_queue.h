@@ -4,14 +4,6 @@
 
 struct SArena;
 
-// The inbox of one context: input from its host, and work other threads hand back to it. A change
-// to the host's environment is not an event: the host reads the environment before every frame,
-// so it only asks for a frame, with a Call.
-//
-// The host that drives a context creates its queue, because the host decides what an event's
-// timestamp means and how a post wakes it: a window host stamps with the wall clock and
-// signals its render thread; an offscreen host stamps with its manual clock and wakes nothing,
-// because nothing runs until it steps. The context drains the queue at the top of each frame.
 namespace Runtime::EventQueue
 {
     enum class EventKind : u8
@@ -21,7 +13,6 @@ namespace Runtime::EventQueue
         Scroll,
         Key,
         Text,
-        // Input stopped arriving mid-gesture, as when the window lost focus: nothing is held down.
         InputReset,
         Call,
     };
@@ -36,7 +27,7 @@ namespace Runtime::EventQueue
         Input::KeyPhase KeyPhase = Input::KeyPhase::Press;
         u8 IsText : 1 = false;
         Input::PointerButton PointerButton = Input::PointerButton::None;
-        Point32 PointerPosition = {}; // physical pixels
+        Point32 PointerPosition = {};
         bool PointerDown = false;
         Input::ScrollDelta Scroll = {};
         u32 CodePoint = 0;
@@ -49,14 +40,12 @@ namespace Runtime::EventQueue
     struct QueueDesc
     {
         void* User = nullptr;
-        u64 (*Clock)(void* user) = nullptr; // stamps each posted event
-        void (*Wake)(void* user) = nullptr; // runs after each post, on the posting thread
+        u64 (*Clock)(void* user) = nullptr;
+        void (*Wake)(void* user) = nullptr;
     };
 
     Queue* Create(SArena* arena, const QueueDesc& desc);
 
-    // The queue of the current context. Background work captures it when it is submitted, so
-    // its completion returns to the context that asked for it.
     Queue* Current();
 
     // Any thread. The queue grows while the context's thread is busy; this returns false only
@@ -75,7 +64,6 @@ namespace Runtime::EventQueue
     // Runs fn(data) on the context's thread during its next frame.
     void Call(Queue* queue, void (*fn)(void* data), void* data);
 
-    // The context's thread.
     bool Pop(Queue* queue, Event* outEvent);
     bool IsEmpty(Queue* queue);
 }

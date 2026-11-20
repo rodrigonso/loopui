@@ -7,10 +7,6 @@
 #include <mutex>
 #include <thread>
 
-// The atomics use __atomic builtins rather than std::atomic_ref because SAtomicLoad takes a
-// `const u32*`, which atomic_ref cannot bind to. The lock and event use atomic_ref exclusively;
-// the two styles never touch the same object, which is what atomic_ref's rules require.
-
 #if !defined(__clang__) && !defined(__GNUC__)
 #error "LoopUI requires compiler-provided atomic builtins."
 #endif
@@ -57,17 +53,12 @@ void SLockAcquire(SLock* lock)
 {
     std::atomic_ref<u32> state(lock->Opaque);
 
-    // Uncontended: never publish a waiter, so the matching release can skip the wake. This is
-    // the path essentially every acquire takes.
     u32 expected = c_unlocked;
     if (state.compare_exchange_strong(expected, c_locked, std::memory_order_acquire, std::memory_order_relaxed))
     {
         return;
     }
 
-    // Contended: mark waiters so the holder knows to wake us, then sleep. wait() re-reads the
-    // value before blocking, so a release landing between the exchange and the wait cannot
-    // strand us.
     while (state.exchange(c_lockedContended, std::memory_order_acquire) != c_unlocked)
     {
         state.wait(c_lockedContended, std::memory_order_relaxed);
@@ -84,9 +75,6 @@ void SEventSignal(SEvent* event)
 {
     std::atomic_ref<u32> state(event->Opaque);
     {
-        // Timed waiters use a condition variable because C++20 atomic waiting has no timeout.
-        // Publishing under the same mutex as their wait prevents a signal between their state
-        // check and sleep from being lost.
         std::lock_guard lock(g_timedEventMutex);
         state.store(c_signaled, std::memory_order_release);
     }
@@ -99,12 +87,8 @@ void SEventWait(SEvent* event)
     std::atomic_ref<u32> state(event->Opaque);
     for (;;)
     {
-        // Consuming the signal makes this auto-reset; doing it with a compare-exchange makes
-        // one signal release exactly one waiter.
         if (ConsumeEventSignal(state)) return;
 
-        // A signal that arrived before we got here left the word signaled, so wait() returns
-        // at once and the next iteration consumes it. Spurious wakeups re-enter the same loop.
         state.wait(c_unsignaled, std::memory_order_relaxed);
     }
 }
@@ -127,9 +111,6 @@ bool SEventWaitFor(SEvent* event, u32 timeoutMs)
 
 u64 SCurrentThreadId()
 {
-    // std::thread::id has no numeric accessor, so hashing is the only portable way to get a
-    // comparable scalar. Injective in practice for live threads, since every implementation
-    // derives the id from the native handle. Hot UI checks ask for it, so each thread hashes once.
     thread_local u64 tls_id = 0;
     if (!tls_id) tls_id = (u64)std::hash<std::thread::id>{}(std::this_thread::get_id());
     return tls_id;

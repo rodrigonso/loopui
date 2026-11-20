@@ -11,7 +11,6 @@ namespace UI::ReorderCore
             i64 Last = -1;
         };
 
-        // The index of key, trying hint first: a drag finds the same items frame after frame.
         i64 Locate(const Model& model, u64 key, i64 hint)
         {
             if (key && model.Items && hint >= 0 && hint < model.Count && model.Items[hint].Key == key) return hint;

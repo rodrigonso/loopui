@@ -58,8 +58,6 @@ namespace
         return result != 0 ? result : scalar;
     }
 
-    // Keep binding labels locale-independent and preserve case mappings that expand to
-    // multiple scalars.
     u32 LowercaseScalar(u32 scalar) { return MapScalarCase(scalar, false); }
     u32 UppercaseScalar(u32 scalar) { return MapScalarCase(scalar, true); }
 
@@ -91,7 +89,6 @@ namespace
     {
         if (!Input::IsUnicodeScalar(scalar)) return nullptr;
 
-        // Bindings remain lowercase; only their display labels are capitalized.
         thread_local SChar result[3] = {};
         const u32 length = SChar_EncodeUtf16(UppercaseScalar(scalar), result);
         result[length] = 0;
@@ -488,14 +485,10 @@ u32 Input::Internal::GetPlatformBindings(const PlatformBinding** outBindings)
         { Ids::MoveLineEnd, { Keys::ArrowRight, Modifier::Primary }, Modifier::Shift },
         { Ids::MoveDocumentStart, { Keys::ArrowUp, Modifier::Primary }, Modifier::Shift },
         { Ids::MoveDocumentEnd, { Keys::ArrowDown, Modifier::Primary }, Modifier::Shift },
-        // Home and End are the beginning and end of the document, as in Cocoa, and so the ends of
-        // a slider, a split view or a list.
         { Ids::MoveDocumentStart, { Keys::Home, 0 }, Modifier::Shift },
         { Ids::MoveDocumentEnd, { Keys::End, 0 }, Modifier::Shift },
         { Ids::NewTab, { Keys::Character(u't'), Modifier::Primary } },
         { Ids::CloseTab, { Keys::Character(u'w'), Modifier::Primary } },
-        // Shift is consumed while producing these symbols, so the logical chords model
-        // Command+Shift+] and Command+Shift+[ as Command+} and Command+{.
         { Ids::NextTab, { Keys::Character(u'}'), Modifier::Primary } },
         { Ids::PreviousTab, { Keys::Character(u'{'), Modifier::Primary } },
         { Ids::SelectTab1, { Keys::Character(u'1'), Modifier::Primary } },

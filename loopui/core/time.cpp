@@ -5,11 +5,6 @@
 #include <chrono>
 #include <time.h>
 
-// steady_clock is the monotonic clock on every target: QueryPerformanceCounter on Windows,
-// mach_absolute_time on Darwin. Reporting its native period as the "tick frequency" keeps
-// ticks and frequency consistent, which is all callers need — every one of them divides a
-// tick difference by the frequency rather than assuming a particular unit.
-
 namespace
 {
     using SteadyClock = std::chrono::steady_clock;
@@ -29,10 +24,6 @@ u64 Time::GetTickCountUs()
 
 Time::DateTime Time::GetLocalDateTime()
 {
-    // Wall-clock time needs system_clock, not steady_clock: only the former is tied to the
-    // civil calendar. C++20's zoned_time would express this natively, but it depends on a
-    // time-zone database that is not reliably present across the STLs LoopUI targets, so
-    // this uses the C library conversion instead.
     std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
     time_t seconds = std::chrono::system_clock::to_time_t(now);
 

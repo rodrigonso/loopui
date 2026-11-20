@@ -6,34 +6,6 @@
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/runtime/runtime.h"
 
-// What a component needs to implement itself, as opposed to what ui.h gives anyone using one.
-// Component headers include ui.h and stay lean for the apps that consume them; component
-// implementations include this and get the option merging, sizing and overlay animation that
-// only a component author has any use for.
-//
-// Naming, so a new metric lands somewhere predictable:
-//
-//   Component*  a property of a ComponentSize itself — its padding, its gap, the size that a
-//               caller's Opt<> resolves to. Anything with a size reads these, control or not:
-//               badges, app bars and modals all size against them.
-//   Control*    a property of THE canonical control box — its height, its frame, its corner
-//               radius. These describe the thing a button, a text field and a collection row
-//               all agree to be, which is what lets them line up beside each other.
-//   Collection* a property of a list, tree, table or menu — its row and item insets.
-//
-//   Design*     design pixels: constexpr, resolvable with no live state, and the authored value
-//   c_*Design   a theme cannot change. Suffixed on constants that measure something in that
-//               space (c_minSurfaceInsetDesign); prefixed on the two that define the space
-//               itself (c_designFontSize, c_designLineHeight).
-//   Compute*    physical pixels, measured live: needs the renderer's text metrics, so it is
-//               neither constexpr nor available to a tool without a renderer. DesignControlHeight
-//               and ComputeControlHeight are the same quantity in the two spaces.
-//   Effective*  after a caller's override, the ambient element style and the config default have
-//               all been resolved.
-//
-// Verb-first (Make, Merge, Resolve, Tick, Clamp) does work or mutates its argument; noun-first is
-// a pure query. A Get* prefix is used only where the bare noun would collide with its own type.
-
 namespace UI
 {
     using Theme::c_designFontSize;
@@ -43,8 +15,6 @@ namespace UI
     inline constexpr u16 c_controlBorderWidth = 1;
     inline constexpr u16 c_controlBorderFrame = 2 * c_controlBorderWidth;
 
-    // Insets rather than Padding because a field cannot take the name of the type it holds
-    // without shadowing the Padding constructor inside this struct's own scope.
     struct ComponentMetrics
     {
         Padding Insets;
@@ -56,17 +26,12 @@ namespace UI
         u16 H, V, Gap;
     };
 
-    // The one place the per-size design pixels live. Padding, gaps and corner radii all read
-    // from it, so a size cannot end up scaled on one axis and not the other.
     inline constexpr DesignMetrics c_sizeMetrics[(u32)ComponentSize::Count] = {
-        { Theme::Spacing::S, Theme::Spacing::XXS, Theme::Spacing::XS }, // Small
-        { Theme::Spacing::M, Theme::Spacing::XS, Theme::Spacing::S },   // Medium
-        { Theme::Spacing::ML, Theme::Spacing::S, Theme::Spacing::M },   // Large
+        { Theme::Spacing::S, Theme::Spacing::XXS, Theme::Spacing::XS },
+        { Theme::Spacing::M, Theme::Spacing::XS, Theme::Spacing::S },
+        { Theme::Spacing::ML, Theme::Spacing::S, Theme::Spacing::M },
     };
 
-    // One line of text at the design font size. Only ever a denominator: using the design value
-    // rather than the measured line height keeps a radius identical across font families and
-    // resolvable without a live renderer.
     inline constexpr u16 c_designLineHeight = 18;
 
     inline constexpr u16 DesignControlHeight(ComponentSize size)
@@ -76,8 +41,6 @@ namespace UI
 
     namespace Internal
     {
-        // For an element that holds the caller's content, after it becomes the parent: pushes the
-        // component size and text style its options set, and marks it for its End to pop.
         void ApplyInheritedStyle(Element& element, const ElementOptions& options);
     }
 
@@ -102,32 +65,17 @@ namespace UI
         u16 Box, Glyph;
     };
 
-    // A checkbox box is an inline square set beside a line of text, so it sizes against the font
-    // like the glyphs it sits with. Design pixels made it a control instead: authored against the
-    // control height rather than the text on it, the Medium box came out taller than its own line
-    // — 20 against 18 — so wherever the box shares a frame with a label it fills the content row
-    // edge to edge and reads as a frame drawn around a checkbox rather than a checkbox set beside
-    // a word. Capping it against the measured line box only keeps it from setting the height; a
-    // cap is not a size.
-    //
-    // These are a side and a mark height, not type sizes, which is why they are their own
-    // multipliers rather than Theme::Type tokens — the same reason a spinner carries its own
-    // diameters. The pair is held together so the mark keeps roughly three fifths of the box at
-    // every step, and one table still serves Checkbox and CheckboxButton so the painted box
-    // cannot drift between them.
     struct CheckboxScale
     {
         f32 Box, Glyph;
     };
 
     inline constexpr CheckboxScale c_checkboxScaleEm[(u32)ComponentSize::Count] = {
-        { 0.90f, 0.56f }, // Small
-        { 1.05f, 0.63f }, // Medium
-        { 1.20f, 0.80f }, // Large
+        { 0.90f, 0.56f },
+        { 1.05f, 0.63f },
+        { 1.20f, 0.80f },
     };
 
-    // The font size is the one the component resolved for its own label, so a checkbox set beside
-    // larger text grows with it rather than against the ambient size. Zero takes the ambient one.
     inline CheckboxMetrics GetCheckboxMetrics(ComponentSize size, u16 fontSize = 0)
     {
         const CheckboxScale& m = c_checkboxScaleEm[(u32)size];
@@ -135,16 +83,11 @@ namespace UI
         return { (u16)(font * m.Box), (u16)(font * m.Glyph) };
     }
 
-    // A theme authors one radius and it describes a Medium control. Handing that same number to
-    // every size makes roundness a function of how tall the control happens to be — a pill when
-    // Small, square when Large. Everything below rescales it so the ratio holds.
-
     inline u16 CornerRadiusForHeight(f32 heightPixels)
     {
         u16 base = Theme::ControlRadius();
         if (base == 0) return 0;
 
-        // Both terms are font-scaled, so the font cancels and only the size ratio survives.
         f32 reference = (f32)Theme::Sp(DesignControlHeight(ComponentSize::Medium));
         if (reference <= 0.0f || heightPixels <= 0.0f) return base;
 
@@ -154,8 +97,6 @@ namespace UI
 
     inline u16 ControlCornerRadius(ComponentSize size) { return CornerRadiusForHeight((f32)Theme::Sp(DesignControlHeight(size))); }
 
-    // Past half the shorter side the two arcs meeting on that side overlap and the radius stops
-    // meaning anything. Components that paint into a box they measured themselves clamp here.
     inline u16 ClampCornerRadius(u16 radius, f32 width, f32 height)
     {
         f32 limit = (width < height ? width : height) / 2.0f;
@@ -163,8 +104,6 @@ namespace UI
         return (f32)radius < limit ? radius : (u16)limit;
     }
 
-    // A square swatch that sits inline with text — a checkbox box — rounds against its own side
-    // rather than a control height, so it never reads rounder than the control hosting it.
     inline u16 SquareCornerRadius(f32 side) { return ClampCornerRadius(CornerRadiusForHeight(side), side, side); }
 
     inline Corners InnerClipRadii(const Element* element)
@@ -196,16 +135,8 @@ namespace UI
 
     inline u16 CollectionItemGap() { return Theme::Sp(Theme::Spacing::M); }
 
-    // Every rect edge snaps to the physical pixel grid independently, so at a fractional DPI
-    // scale a one-design-pixel gap lands on one or two physical pixels depending purely on where
-    // the element falls — a 100% swing, seen as one side of a nested surface hugging the edge
-    // while the opposite side clears it. Two design pixels halve that error into something even.
     inline constexpr u16 c_minSurfaceInsetDesign = 2;
 
-    // How far a child surface sits inside the surface containing it: half a control's vertical
-    // padding, so it clears the container edge by the same amount it clears its siblings. Halved
-    // in design pixels and scaled once — halving the already-scaled value truncated the inset
-    // away entirely below roughly a 14px font.
     inline u16 CollectionSurfaceInset(ComponentSize size)
     {
         const u16 design = (u16)(c_sizeMetrics[(u32)size].V / 2);
@@ -214,7 +145,6 @@ namespace UI
 
     inline f32 ComputeControlLineHeight() { return (f32)Renderer::MeasureInlineLineHeight(); }
 
-    // Inline measurements do not depend on layout constraints.
     struct InlineContent
     {
         Renderer::InlineMetrics Metrics;
@@ -235,8 +165,6 @@ namespace UI
         BaselineAnchor anchor = BaselineAnchor::Center)
     {
         SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, anchor);
-        // Clamped to the offer, so a line that has too little room is cut, unless the offer asks
-        // for its min-content size: a line is only narrower than itself by being cut.
         if (constraints.MinContent) return { (u32)metrics.LineBox.Width, (u32)metrics.LineBox.Height };
         return { min((u32)metrics.LineBox.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
     }
@@ -261,62 +189,27 @@ namespace UI
         return BaselineAnchor::Center;
     }
 
-    // THE control height, minus the border. For the few surfaces that do not carry the standard
-    // one-pixel frame on both edges, and for callers that add back the frame they actually draw.
     inline f32 ComputeControlHeightNoBorder(Padding padding) { return ComputeControlLineHeight() + (f32)padding.Top + (f32)padding.Bottom; }
 
-    // The overload taking a padding is for a part whose inset is not the size's own — a segmented
-    // button's tile, whose padding is what the track's inset leaves it — so the formula still
-    // lives in one place rather than being respelled around a local value.
     inline f32 ComputeControlHeightNoBorder(ComponentSize size) { return ComputeControlHeightNoBorder(GetComponentMetrics(size).Insets); }
 
-    // THE control height, minus the padding: what a control must be tall enough for before its
-    // own inset is added. A tab measures its content against this to decide how much padding an
-    // affix may take without setting the tab's height.
     inline f32 ComputeControlHeightNoPadding() { return ComputeControlLineHeight() + (f32)c_controlBorderFrame; }
 
-    // THE control height. Every control that carries a ComponentSize is this tall — a button, a
-    // text field, a combo trigger, a checkbox, a tab, and the collection rows that seat them —
-    // so that anything can sit beside anything else and line up. 24, 28 and 32 design pixels.
-    //
-    // A control does not re-derive this. Assembling `line height + padding + border` by hand
-    // reaches the same number only while the content measures exactly the ambient strut, and
-    // silently drifts the moment a component carries its own font size or family. Components
-    // state `Height(SizeFit())` for growth and pin ControlMinHeight() as the floor instead.
     inline f32 ComputeControlHeight(ComponentSize size)
     {
         Padding padding = GetComponentMetrics(size).Insets;
         return ComputeControlHeightNoPadding() + (f32)padding.Top + (f32)padding.Bottom;
     }
 
-    // The floor a control pins so it can never come out shorter than the canonical height.
-    // A floor rather than an exact height because content that genuinely needs more room — a
-    // multi-line field, a wrapped label, an oversized icon — has to grow rather than clip.
-    //
-    // The border argument is the frame the control actually reserves, which is the standard one
-    // on both edges unless the caller trimmed an edge away: a filter field that drops its top
-    // border to butt against the list below it is a control height minus that pixel, and a floor
-    // that assumed the full frame would push it past the space its owner reserved for it.
-    //
-    // Returns a Size, not a height, because its only destination is .MinHeight().
     inline Size ControlMinHeight(ComponentSize size, Border border = ControlBorder())
     {
         return SizePixels((u16)(ComputeControlHeightNoBorder(size) + (f32)(border.Top + border.Bottom) + 0.5f));
     }
 
-    // Half a control's vertical padding, for a caller that insets a row's content by hand — a
-    // menu row whose height is intrinsic rather than fixed, or a band stacked inside a taller
-    // row. This is not a row height: a collection row is a control height and already carries
-    // that padding, so adding this on top of one counts the same space twice. Halved in design
-    // pixels and scaled once, like CollectionSurfaceInset — halving the already-scaled value
-    // truncates the padding away entirely below roughly a 14px font.
     inline constexpr u16 DesignRowVerticalPadding(ComponentSize size) { return (u16)(c_sizeMetrics[(u32)size].V / 2); }
 
     inline u16 RowVerticalPadding(ComponentSize size) { return Theme::Sp(DesignRowVerticalPadding(size)); }
 
-    // Badges and chips read as small, quiet hints (key-caps, status tags), a step smaller than a
-    // component's normal text at the same ComponentSize, unlike Button and Checkbox, which keep
-    // the full text size and scale only their padding.
     inline u16 BadgeFontSize(ComponentSize size)
     {
         switch (size)
@@ -400,19 +293,13 @@ namespace UI
         return result;
     }
 
-    // One of a component's texts: what the caller asked of it, over what the component draws it
-    // with.
     inline TextOptions MergeTextOptions(const TextOptions& caller, const TextOptions& defaults)
     {
         TextOptions result(MergeElementOptions(caller, defaults));
-        // A text the caller aligns sits at its own width, as `align-self` makes a block do on the
-        // web: one that fills its parent's width has nowhere to be aligned to.
         if (caller.Layout.AlignSelf && !caller.Layout.Width && result.Layout.Width.Or(SizeFit()).Kind == SizeKind::Fill) result.Layout.Width = SizeFit();
         return result;
     }
 
-    // Whether options say nothing of the element's box, surface or reach: all they ask can be met
-    // by drawing text, with no element to hold it.
     inline bool OnlyText(const ElementOptions& o)
     {
         const ElementLayout& l = o.Layout;
@@ -429,7 +316,6 @@ namespace UI
         return !layout && !style && !behavior;
     }
 
-    // Widens the element data a component was built from into its own Result type.
     template <typename T> inline T MakeResult(const ElementResult& base, const Element* root)
     {
         S_FAIL_IF(!root || !root->Is<T>(), S("Component result does not match its root type"));
@@ -446,8 +332,6 @@ namespace UI
         AnimFloat Scale;
     };
 
-    // A floating layer grows in over enterMs and shrinks out over Motion::Exit. The fade scales
-    // the opacity the panel was built with, so a translucent panel fades to its own opacity.
     inline bool TickOverlayAnim(OverlayAnim* a, Element* panel, bool freshOpen, bool wantClose, f32 enterMs)
     {
         if (freshOpen)
@@ -469,7 +353,6 @@ namespace UI
         panel->VisualTransform.ScaleX = scale;
         panel->VisualTransform.ScaleY = scale;
 
-        // The layer is still built this frame; the next one drops it.
         const bool closed = wantClose && a->Opacity.Finished && a->Scale.Finished;
         if (closed) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         return closed;

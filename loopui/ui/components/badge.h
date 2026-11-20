@@ -7,9 +7,9 @@ namespace UI
 {
     enum class BadgeVariant : u8
     {
-        Neutral = 0, // muted fill, secondary text, quiet edge: key caps and hints
-        Accent,      // Chrome::Emphasis::Accent
-        Danger,      // Chrome::Emphasis::Danger
+        Neutral = 0,
+        Accent,
+        Danger,
     };
 
     struct BadgeOptions : ElementOptions
@@ -74,16 +74,9 @@ namespace UI
         static constexpr const SChar* TypeName = S("hotKeyBadge");
     };
 
-    // A small, non-interactive pill used for status tags and hints (e.g.
-    // keyboard-shortcut key-caps). Supports the standard ComponentSize scale
-    // via .Small()/.Large(), and an optional Prefix/Suffix icon glyph.
     BadgeResult Badge(const SChar* id, SString label, const BadgeOptions& options = {});
 
-    // Renders a physical key chord using platform modifier names. The main key is swapped
-    // for an icon when one exists (Enter/Tab/Backspace/arrows).
     HotKeyBadgeResult HotKeyBadge(const SChar* id, ::Input::KeyChord hotkey, const BadgeOptions& options = {});
 
-    // Same as above, but for compound/non-VK key labels that don't map to a
-    // single physical key (e.g. a tab-switch range hotkey shown as "1-9").
     HotKeyBadgeResult HotKeyBadge(const SChar* id, u16 modifiers, const SChar* keyLabel, const BadgeOptions& options = {});
 }

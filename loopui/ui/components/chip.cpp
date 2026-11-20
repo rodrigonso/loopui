@@ -18,9 +18,6 @@ namespace UI
                 Theme::GetColor(Theme::ColorToken::Accent) };
         }
 
-        // A ghost close button inside the label's line. Its glyph is a step down from the label so
-        // the button fits that line and a removable chip is no taller than a plain one. Not a tab
-        // stop: Backspace and Delete on the focused chip do the same.
         bool RemoveButton(ComponentSize size, u16 fontSize, const SChar* fontFamily, Color content, bool disabled)
         {
             const u16 iconSize = (u16)((f32)fontSize * Theme::Type::Caption / Theme::Type::Compact + 0.5f);
@@ -43,8 +40,6 @@ namespace UI
                 .Activated();
         }
 
-        // Backspace or Delete while the chip holds keyboard focus. Read off the queue after the
-        // chip has built, because only then does it know it has focus.
         bool TakeRemoveKey()
         {
             bool taken = false;
@@ -57,7 +52,7 @@ namespace UI
             }
             return taken;
         }
-    } // namespace
+    }
 
     Json::Value ChipResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -81,7 +76,6 @@ namespace UI
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
         const bool disabled = options.Behavior.Disabled.Or(false);
-        // A chip given a selection, by Selectable or by Selected, is a selectable chip.
         const bool selectable = options._Selectable || (bool)options.Behavior.Selected;
         const bool selected = selectable && options.Behavior.Selected.Or(false);
         const Chrome::Paint paint = ChipPaint(selected);
@@ -89,7 +83,6 @@ namespace UI
         const Color content = options.Text.FontColor.Or(paint.Content);
         const u16 padV = RowVerticalPadding(size);
 
-        // The remove button brings its own inset, so the chip's trailing edge gives it less.
         const u16 padRight = options._Removable ? padV : metrics.Insets.Right;
 
         ElementOptions defaults = ElementOptions{}

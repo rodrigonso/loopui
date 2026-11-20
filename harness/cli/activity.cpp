@@ -2,17 +2,13 @@
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
 
-// Every command appends one JSON line to its session's activity log, sessions/NAME.log, which
-// `loopui watch` follows so a person can see what an agent is doing.
 namespace Harness::Cli
 {
     namespace
     {
-        // Past this size the log is started afresh.
         constexpr u64 c_maxActivityBytes = 4 << 20;
         constexpr u32 c_maxSummary = 240;
 
-        // The command as a script line would spell it.
         const SChar* CommandText(const Platform::Arguments& arguments)
         {
             u32 capacity = 1;
@@ -44,10 +40,8 @@ namespace Harness::Cli
             return text;
         }
 
-        // A value as compact JSON, cut short when it is long.
         Json::Value Summary(const Json::Value& value) { return Shorten(Json::Serialize(&g_arena, value, false), c_maxSummary); }
 
-        // The process ID of the last watcher of a session, which may since have exited.
         u64 WatcherPid(const SChar* session)
         {
             SChar path[c_maxPath];
@@ -76,7 +70,6 @@ namespace Harness::Cli
             if (g_colors) Print(escape);
         }
 
-        // Prints one activity entry for a person to read.
         void PrintEntry(const char* bytes, u32 length)
         {
             Json::Value entry;
@@ -125,7 +118,6 @@ namespace Harness::Cli
             }
         }
 
-        // The length of the complete lines at the start of bytes.
         u32 CompleteLines(const char* bytes, u32 length)
         {
             while (length && bytes[length - 1] != '\n') --length;
@@ -133,12 +125,10 @@ namespace Harness::Cli
         }
     }
 
-    // Appends the command that just ran, and how it went, to the session's activity log.
     void Record(const Platform::Arguments& arguments, const SChar* session)
     {
         SChar path[c_maxPath], time[16];
         if (!session || !SessionFile(session, S(".log"), path)) return;
-        // A watcher notices the log shrink and starts again from its beginning.
         if (FileSystem::GetSize(path) > c_maxActivityBytes) FileSystem::RemoveFile(path);
         const auto now = Time::GetLocalDateTime();
         SStr_Format(time, S("%02u:%02u:%02u"), (u32)now.Hour, (u32)now.Minute, (u32)now.Second);
@@ -157,18 +147,15 @@ namespace Harness::Cli
         Platform::AppendFile(path, text, length);
     }
 
-    // Opens a console window that follows the session's activity, unless a watcher already does.
     void OpenConsole(const SChar* session)
     {
         if (!session || ProcessAlive(WatcherPid(session))) return;
         SChar self[c_maxPath];
-        // The window starts with the entry just recorded: the command that opened it.
         const SChar* arguments[] = { self, S("watch"), S("--session"), session, S("--tail"), S("1") };
         if (Platform::ExecutablePath(self, c_maxPath) && Platform::OpenTerminal(arguments, 6)) return;
         if (Json::IsObject(&g_result)) Set(&g_result, S("console"), Json::MakeBool(false));
     }
 
-    // Follows the session's activity log, printing each command as it runs, until the person stops it.
     int Watch(const Platform::Arguments& arguments)
     {
         constexpr u32 c_chunk = 1 << 20;
@@ -183,7 +170,6 @@ namespace Harness::Cli
             FailTransport(S("session_failed"));
             return Emit(0);
         }
-        // Tells start --console that the session already has a watcher.
         u32 pidLength = 0;
         SStr_Format(pid, S("%llu"), (unsigned long long)Platform::CurrentProcessID());
         const char* pidBytes = Utf8(&g_arena, pid, &pidLength);
@@ -202,7 +188,6 @@ namespace Harness::Cli
         Print("'. Each command run in it appears here. Close the window or press Ctrl+C to stop.\n");
         Color("\x1b[0m");
 
-        // Begins with the last entries already logged.
         char* bytes = nullptr;
         u32 length = 0;
         u64 size = 0, offset = 0;
@@ -224,7 +209,6 @@ namespace Harness::Cli
             Platform::Pause(100);
             if (!Platform::ReadAt(log, offset, c_chunk, &g_arena, &bytes, &length, &size) || size < offset)
             {
-                // The log is gone or was started afresh.
                 offset = 0;
                 continue;
             }

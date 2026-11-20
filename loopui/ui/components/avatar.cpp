@@ -12,7 +12,6 @@ namespace UI
     {
         constexpr u16 c_diameterDesign[(u32)ComponentSize::Count] = { 24, 32, 40 };
 
-        // Every accent but Neutral, in a fixed order, so a name's colour holds across runs.
         constexpr Theme::Accent c_palette[] = {
             Theme::Accent::Blue,
             Theme::Accent::Violet,
@@ -23,7 +22,6 @@ namespace UI
             Theme::Accent::Rose,
         };
 
-        // Initials and the glyph take this share of the diameter, and the presence dot this one.
         constexpr f32 c_letterScale = 0.4f;
         constexpr f32 c_dotScale = 0.3f;
 
@@ -69,8 +67,6 @@ namespace UI
             }
         }
 
-        // The dot sits in the bottom-right corner, inside the avatar's box, ringed in the window's
-        // background so it reads as cut out of the picture.
         void RenderAvatarForeground(Element* element)
         {
             DefaultRenderForeground(element);
@@ -91,7 +87,7 @@ namespace UI
             Renderer::FillEllipse(cx, cy, dot + ring, dot + ring, Theme::GetColor(Theme::ColorToken::Background));
             Renderer::FillEllipse(cx, cy, dot, dot, PresenceColor(d->Presence));
         }
-    } // namespace
+    }
 
     u32 AvatarInitials(SString name, SChar (&out)[5])
     {

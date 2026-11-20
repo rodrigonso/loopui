@@ -34,13 +34,10 @@ namespace UI
 
         const SChar* const c_weekdayShortNames[7] = { S("Su"), S("Mo"), S("Tu"), S("We"), S("Th"), S("Fr"), S("Sa") };
 
-        // C++ division truncates toward zero; calendar arithmetic needs it to round down so that
-        // years before 1 land in the right cycle.
         i64 FloorDiv(i64 a, i64 b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
 
         i64 FloorMod(i64 a, i64 b) { return a - FloorDiv(a, b) * b; }
 
-        // Days since 1970-01-01, after Howard Hinnant's days_from_civil.
         i64 DaysFromCivil(i64 year, i64 month, i64 day)
         {
             year -= month <= 2 ? 1 : 0;
@@ -90,7 +87,7 @@ namespace UI
             while (*text && at + 1 < capacity) buffer[at++] = *text++;
             return at;
         }
-    } // namespace
+    }
 
     bool IsLeapYear(i32 year) { return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0; }
 
@@ -104,7 +101,6 @@ namespace UI
 
     Weekday DayOfWeek(Date date)
     {
-        // Sakamoto's method, with floor division so it holds before year 1 as well.
         static constexpr i64 c_monthOffsets[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
         if (!IsValid(date)) return Weekday::Sunday;
         i64 year = date.Year - (date.Month < 3 ? 1 : 0);
@@ -205,7 +201,7 @@ namespace UI::Calendar
 {
     struct State
     {
-        Date Month = {}; // the first of the month on show; no date until the first build
+        Date Month = {};
         Date Cursor = {};
         Date LastSelected = {};
         u8 FocusRequested : 1 = false;
@@ -252,7 +248,7 @@ namespace UI::Calendar
             if (!IsValid(date)) return Json::MakeNull();
             SChar buffer[16];
             const u32 length = FormatDateIso(date, buffer, 16);
-            if (length >= 3) buffer[length - 3] = 0; // drop "-DD"
+            if (length >= 3) buffer[length - 3] = 0;
             return Json::MakeString(arena, buffer);
         }
 
@@ -261,7 +257,6 @@ namespace UI::Calendar
             if (!SameMonth(state->Cursor, state->Month)) state->Month = FirstOfMonth(state->Cursor);
         }
 
-        // Moves the cursor for one navigation key.
         void MoveCursor(State* state, const Input::NavigateInfo& nav, Weekday firstDay, const Range& range)
         {
             if (!nav.Valid) return;
@@ -295,8 +290,6 @@ namespace UI::Calendar
             ShowCursorMonth(state);
         }
 
-        // A day cell measures and draws its number itself, centred where a lone Text child would be
-        // arranged, so the grid builds one element per day.
         constexpr const SChar* c_dayNumbers[] = { S(""), S("1"), S("2"), S("3"), S("4"), S("5"), S("6"), S("7"), S("8"),
             S("9"), S("10"), S("11"), S("12"), S("13"), S("14"), S("15"), S("16"), S("17"), S("18"), S("19"), S("20"),
             S("21"), S("22"), S("23"), S("24"), S("25"), S("26"), S("27"), S("28"), S("29"), S("30"), S("31") };
@@ -317,10 +310,6 @@ namespace UI::Calendar
             TextInternal::DrawLabel(&label, { x, y, x + w, y + h });
         }
 
-        // Rings the cursor's day while the grid holds keyboard focus. The framework's own ring
-        // would circle the whole grid, which says nothing about which day Enter picks. The ring
-        // also shows once the arrow keys move the cursor in a grid focused by a click, which
-        // leaves the window in pointer mode.
         void RenderGridForeground(Element* grid)
         {
             const GridResult::Data& data = grid->DataAs<GridResult>();
@@ -332,14 +321,12 @@ namespace UI::Calendar
                 for (Element* cell = FirstChildOf(week); cell; cell = NextSiblingOf(cell))
                 {
                     if (!cell->Is<DayResult>() || cell->DataAs<DayResult>().Day != cursor) continue;
-                    // One pixel of clearance, so the ring still reads around a selected day's fill.
                     Chrome::DrawFocusRing(cell->Geometry.BorderRect, BorderRadius(cell->Style.BorderRadius.TopLeft), focus, 3);
                     return;
                 }
             }
         }
 
-        // Starts on the selection, or today, and follows a selection made from outside.
         void FollowSelection(State* state, Date selected, Date today, const Range& range)
         {
             if (!IsValid(state->Month))
@@ -350,7 +337,6 @@ namespace UI::Calendar
             }
             else if (selected != state->LastSelected)
             {
-                // Selected from outside: follow it.
                 state->LastSelected = selected;
                 if (IsValid(selected))
                 {
@@ -361,7 +347,6 @@ namespace UI::Calendar
             if (!IsValid(state->Cursor)) state->Cursor = state->Month;
         }
 
-        // Header: "May 2024" and the month steppers.
         void BuildHeader(State* state, const Range& range, ComponentSize size, u16 width, u16 fontSize, bool disabled, f32 childDisabledOpacity)
         {
             BeginContainer(S("__header"),
@@ -380,7 +365,6 @@ namespace UI::Calendar
 
             const Date previousMonth = AddMonths(state->Month, -1);
             const Date nextMonth = AddMonths(state->Month, 1);
-            // AddMonths stops at the ends of the year range, so a step that went nowhere is off too.
             const bool canGoBack = !disabled && Compare(previousMonth, state->Month) < 0 && !BeforeMin(LastOfMonth(previousMonth), range);
             const bool canGoForward = !disabled && !AfterMax(nextMonth, range) && Compare(nextMonth, state->Month) > 0;
 
@@ -402,7 +386,6 @@ namespace UI::Calendar
             EndContainer();
         }
 
-        // Weekday names, starting from the configured first day.
         void BuildWeekdays(Weekday firstDay, u16 cell, u16 cellGap)
         {
             BeginContainer(S("__weekdays"), ElementOptions{}.Row().Height(SizeFit()).Gap(cellGap));
@@ -420,8 +403,6 @@ namespace UI::Calendar
             EndContainer();
         }
 
-        // Moves the cursor for the keys sent to the focused grid. Returns whether one asked to pick
-        // the cursor's day.
         bool HandleGridKeys(State* state, Weekday firstDay, const Range& range)
         {
             bool commit = false;
@@ -472,8 +453,6 @@ namespace UI::Calendar
             rootOptions.Layout.Direction = FlexDirection::Column;
             Element& root = BeginContainer<Result>(id, rootOptions);
 
-            // A disabled calendar is faded once, at its root. Its children are disabled too, but
-            // keep full opacity so the fade does not compound.
             const f32 childDisabledOpacity = disabled ? 1.0f : Theme::DisabledOpacity;
 
             BuildHeader(state, range, size, (u16)(7 * cell + 6 * cellGap), fontSize, disabled, childDisabledOpacity);
@@ -565,7 +544,6 @@ namespace UI::Calendar
                 state->Cursor = clicked;
                 state->Keyed = false;
                 ShowCursorMonth(state);
-                // The days before the click were already built with the old selection.
                 Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             }
 
@@ -585,7 +563,7 @@ namespace UI::Calendar
             result.Cancelled = rootResult.Cancelled || gridResult.Cancelled;
             return result;
         }
-    } // namespace
+    }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {

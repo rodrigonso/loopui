@@ -2,12 +2,6 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 
-// Emoji cluster segmentation: where one user-perceived emoji starts and ends in a UTF-16
-// string, per the Unicode emoji grammar (ZWJ sequences, regional indicator pairs, keycaps,
-// skin-tone modifiers, variation selectors).
-//
-// Not part of the Text contract: there is no OS to ask, so nothing here varies by platform.
-
 namespace Emoji
 {
     inline constexpr u32 c_maxEmojiClusterUnits = 24;
@@ -60,8 +54,6 @@ namespace Emoji
             u32 Lo, Hi;
         };
 
-        // Code points that render as emoji with no variation selector. This list stays the
-        // authoritative, readable form; the lookup below is derived from it at compile time.
         inline constexpr Range c_presentationRanges[] = {
             { 0x231A, 0x231B },
             { 0x23E9, 0x23EC },
@@ -140,9 +132,6 @@ namespace Emoji
             { 0x1FA70, 0x1FAFF },
         };
 
-        // Every range above falls inside one of these two windows, so membership is a bit test
-        // rather than a search. Line breaking asks this question once per character, and a search
-        // there costs more than the 640 bytes these tables occupy.
         inline constexpr u32 c_lowBase = 0x2300;
         inline constexpr u32 c_lowCount = 0x2C00 - 0x2300;
         inline constexpr u32 c_highBase = 0x1F000;
@@ -184,8 +173,6 @@ namespace Emoji
             return true;
         }
 
-        // A range added outside both windows would otherwise be dropped silently, and the emoji
-        // it covers would stop rendering as emoji. Widen a window rather than deleting this.
         static_assert(AllRangesCovered(), "An emoji presentation range falls outside both lookup windows");
     }
 

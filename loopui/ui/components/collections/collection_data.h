@@ -5,7 +5,6 @@ namespace UI::Collections
 {
     inline Json::Value CaptureKey(SArena* arena, u64 key)
     {
-        // JSON numbers are doubles; model keys must retain all 64 identity bits.
         SChar text[21] = {};
         SStr_Format(text, S("%llu"), (unsigned long long)key);
         return Json::MakeString(arena, text);

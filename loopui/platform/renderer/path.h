@@ -56,7 +56,6 @@ namespace Renderer
         PathStrokeJoin Join = PathStrokeJoin::Miter;
         PathStrokeCap Cap = PathStrokeCap::Butt;
 
-        // Applies only when the transform contains translation without rotation or scale.
         u8 AlignToPixelGrid : 1 = false;
     };
 

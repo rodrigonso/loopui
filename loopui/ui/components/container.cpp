@@ -6,8 +6,6 @@
 
 namespace UI
 {
-    // Push inherited style and auto-apply the size's layout defaults.
-    // Marks the element so its End knows to pop.
     void Internal::ApplyInheritedStyle(Element& element, const ElementOptions& options)
     {
         {
@@ -19,7 +17,6 @@ namespace UI
                 ComponentSize specSize = *options._Size;
                 ComponentMetrics metrics = GetComponentMetrics(specSize);
 
-                // The gap along the flow: between columns in a row, between rows in a column.
                 const bool row = element.Layout.Direction == FlexDirection::Row;
                 if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = metrics.Gap;
                 if (!options.Layout.Padding) element.Layout.Padding = metrics.Insets;
@@ -28,7 +25,6 @@ namespace UI
                 pushStyle = true;
             }
 
-            // The text style the container's options set, for the texts and icons inside it.
             const ElementText& text = options.Text;
             if (text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping)
             {
@@ -54,10 +50,6 @@ namespace UI
     {
         Element& element = MakeElement(id, options, type);
 
-        // A scrolling container needs nothing wrapped around it. Its bar is an absolute,
-        // scroll-exempt child emitted in EndContainer: it takes no layout space, so the
-        // element the caller asked for is the element that scrolls and the element the
-        // caller's children land in.
         const bool wantsScroll = (*options.Layout.Overflow == Overflow::Auto || *options.Layout.Overflow == Overflow::Scroll);
         if (wantsScroll)
         {
@@ -75,8 +67,6 @@ namespace UI
         S_FAIL_IF(!el || el == GetRootElement(),
             S("An End call has no matching Begin: no element is open. Look for an End called twice, or a Begin that was skipped."));
 
-        // The style pop comes first: the bar is chrome, not content, and must not inherit
-        // the component size the container pushed for its children.
         if (el->PushedInheritedStyle) PopInheritedStyle();
 
         const bool scrolls = el->Layout.Overflow == Overflow::Auto || el->Layout.Overflow == Overflow::Scroll;

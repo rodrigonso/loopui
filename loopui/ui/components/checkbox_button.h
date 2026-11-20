@@ -35,7 +35,6 @@ namespace UI
             return *this;
         }
 
-        // Re-declare variant builders so they return the derived type.
         CheckboxButtonOptions& Primary()
         {
             _Variant = ButtonVariant::Primary;

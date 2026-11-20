@@ -32,7 +32,7 @@ namespace UI::FlyoutCore
     namespace
     {
         i32 ClampCoordinate(i32 value, i32 minimum, i32 maximum) { return max(minimum, min(value, maximum)); }
-    } // namespace
+    }
 
     Internal::Placement Internal::ResolvePlacement(const Params& params, Size32 measured, Size32 window)
     {
@@ -51,8 +51,6 @@ namespace UI::FlyoutCore
         if (params.MaxWidth && *params.MaxWidth > 0) maxW = min(maxW, (i32)*params.MaxWidth);
         maxW = max(maxW, minW);
 
-        // A content-sized panel places against what it measured last frame, which is
-        // nothing until it has been built once.
         i32 desiredW = params.Width ? (i32)*params.Width : (i32)measured.Width;
         desiredW = ClampCoordinate(desiredW, minW, maxW);
 
@@ -95,9 +93,6 @@ namespace UI::FlyoutCore
             return result;
         }
 
-        // Run from the anchor's leading edge, flip to hang off its trailing edge when that
-        // would overshoot, and clamp when neither side fits. Flipping is what keeps a menu
-        // near the right edge off the cursor rather than merely on-screen.
         bool alignLeading = (anchorL + desiredW <= viewportR) || (anchorR - desiredW < viewportL);
 
         i32 offsetLeft = InsetAuto;
@@ -178,7 +173,6 @@ namespace UI::FlyoutCore
         if (!state || !state->Open) return;
         state->PendingClose = true;
         ExitKeyboardNavRoot(state->FlyoutID);
-        // A light-dismiss lands in EndBuild, after this frame's exit tick, so ask for the next.
         Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
     }
 
@@ -199,10 +193,6 @@ namespace UI::FlyoutCore
 
         if (!state->Open && !state->PendingClose)
         {
-            // Callers build their content unconditionally — that is the point of an
-            // immediate-mode API — so give it somewhere to land. One zero-sized, clipped,
-            // out-of-flow node is the difference between a closed panel being invisible and
-            // its rows appearing inline in the caller's layout.
             Element& sink = MakeElement(id,
                 ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden), type);
             BeginParent(&sink);
@@ -263,15 +253,9 @@ namespace UI::FlyoutCore
                 state->_FrameFreshOpen = true;
             }
 
-            // Re-asserted every frame, because the check at the top of Begin closes the panel the
-            // moment its nav root stops being the active one. Entering the root, rather than
-            // setting a focus target inside it, leaves focus with anything nested inside. Re-entry
-            // is idempotent and preserves the suspended parent focus.
             EnterKeyboardNavRoot(state->FlyoutID);
         }
 
-        // The panel carries the placement spec, so it is the node whose measured width feeds
-        // next frame's layout.
         state->SurfaceID = flyoutSurface.ID;
 
         state->_FrameAcceptsContent = true;
@@ -288,8 +272,7 @@ namespace UI::FlyoutCore
         }
         else
         {
-            EndParent(); // the sink
-            // A closed flyout still emitted the sink, so Result always reports a real element.
+            EndParent();
             static_cast<ElementResult&>(state->_FrameResult) = ResultFromElement(state->_FrameSink);
         }
 

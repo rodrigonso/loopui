@@ -9,7 +9,6 @@ namespace UI::VirtualizationCore
     {
         SArena Arena = {};
 
-        // 1-indexed Fenwick tree over Extents.
         f32* Tree = nullptr;
         f32* Extents = nullptr;
         Quality* Qualities = nullptr;
@@ -209,7 +208,6 @@ namespace UI::VirtualizationCore
 
     namespace
     {
-        // ItemAtPixel includes an item whose start equals the exclusive edge.
         i64 LastItemBefore(const State* state, f32 exclusivePixel)
         {
             i64 index = ItemAtPixel(state, exclusivePixel);

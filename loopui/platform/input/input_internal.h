@@ -5,7 +5,6 @@ struct SArena;
 
 namespace Input::Internal
 {
-    // Shared by platform binding tables and the UI action catalog.
     namespace ActionIds
     {
         inline constexpr const SChar* MoveCharacterPrevious = S("edit.moveCharacterPrevious");
@@ -48,21 +47,16 @@ namespace Input::Internal
         inline constexpr const SChar* SelectTab9 = S("tabs.select9");
     }
 
-    // An action id may repeat when the platform provides alternate chords.
     struct PlatformBinding
     {
         const SChar* ActionId = nullptr;
         KeyChord Chord = {};
-        // Canonical modifiers tolerated in addition to Chord.Modifiers.
         u16 OptionalModifiers = 0;
-        // Raw physical modifiers that prevent this binding from matching.
         u16 ForbiddenModifiers = 0;
     };
 
     u32 GetPlatformBindings(const PlatformBinding** outBindings);
 
-    // The system clipboard, which only a window host touches: it provides it to its context, and
-    // app and UI code use Runtime::Clipboard, which goes through the host.
     namespace Clipboard
     {
         bool SetText(const SChar* text, u32 length);

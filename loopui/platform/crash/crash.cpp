@@ -4,18 +4,6 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include <stdio.h>
 
-// The crash report: one JSON object, built in static storage and written in one piece.
-//
-//   { "version": 1, "kind": "access_violation",
-//     "message": "...", "expression": "index >= count", "file": "ui.cpp", "line": 1898,
-//     "code": "0xc0000005", "address": "0x0", "access": "write", "region": "frame memory, ...",
-//     "thread": "ui", "threadId": "0x...", "frame": 12, "phase": "build",
-//     "element": "increment", "parent": "actions", "command": "click increment",
-//     "modules": [ { "path": "C:\\...\\App.exe", "base": "0x7ff6..." } ],
-//     "frames": [ { "address": "0x7ff6...", "module": 0 } ] }
-//
-// A member is left out when there is nothing to say. Frames are innermost first; a frame in no
-// known module has no "module". harness/cli/crash.cpp reads this.
 namespace Crash
 {
     Internal::Notes Internal::g_notes = {};
@@ -84,7 +72,6 @@ namespace Crash
             }
         }
 
-        // One code point as UTF-8, escaped for a JSON string.
         void CodePoint(Writer& out, u32 c)
         {
             if (c == '"' || c == '\\')
@@ -116,7 +103,6 @@ namespace Crash
             }
         }
 
-        // UTF-8 as it is, escaped; at most limit bytes of it.
         void Escaped(Writer& out, const char* text, u32 limit = 2048)
         {
             for (u32 i = 0; text && text[i] && i < limit; ++i)
@@ -191,7 +177,6 @@ namespace Crash
             }
         }
 
-        // The modules the frames lie in, and each frame's index among them; -1 for none.
         void Frames(Writer& out, const Internal::Fault& fault)
         {
             i32 moduleOf[Internal::MaxFrames];
@@ -238,14 +223,12 @@ namespace Crash
             Put(out, ']');
         }
 
-        // The line the log gets: what happened and where, without the stack.
         void Summarize(Writer& out, const Internal::Fault& fault)
         {
             Raw(out, "Crash (");
             Raw(out, fault.Kind);
             Raw(out, ")");
             if (fault.Message || fault.Text || fault.Expression) Raw(out, ": ");
-            // The log takes text as it is, so nothing here is escaped.
             for (const SChar* c = fault.Message; c && *c && out.Length + 4 < out.Capacity; ++c) Put(out, *c < 0x80 ? (char)*c : '?');
             if (!fault.Message) Raw(out, fault.Text);
             if (fault.Expression)
@@ -280,8 +263,6 @@ namespace Crash
         g_path[0] = 0;
         if (directory && directory[0])
         {
-            // The log's name, so the two sit together and a second process sharing the directory
-            // under another log name keeps its own report.
             SChar name[128];
             SChar file[160];
             SStr_Copy(name, appName ? appName : S("app"));
@@ -313,8 +294,6 @@ namespace Crash
         for (Region& region : g_regions)
         {
             if (region.Size) continue;
-            // Size last: a report reads these without the lock, and takes a region only when it
-            // has a size.
             region.Base = (u64)(uintptr_t)base;
             region.What = what;
             region.Size = size;

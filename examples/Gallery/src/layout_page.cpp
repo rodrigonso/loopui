@@ -10,7 +10,6 @@
 #include "loopui/ui/components/split_view.h"
 #include "loopui/ui/components/toolbar.h"
 
-// Layout: what arranges and frames other content.
 namespace Gallery
 {
     namespace
@@ -143,8 +142,6 @@ namespace Gallery
                 UI::Accordion::EndItem(g->Settings);
                 UI::Accordion::EndBuild(g->Settings);
 
-                // Headers the page lays out itself, and opens itself: a name, a size and the
-                // chevron. An empty file has nothing to show, so its row never opens.
                 UI::Accordion::BeginBuild(S("accordion_custom"), g->Files, UI::Accordion::Options{}.AllowMultiple().Dividers(false));
                 constexpr const SChar* names[] = { S("readme.md"), S("build.log"), S("empty.txt") };
                 constexpr const SChar* sizes[] = { S("2 KB"), S("14 KB"), S("0 KB") };

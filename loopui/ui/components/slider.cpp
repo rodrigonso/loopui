@@ -16,12 +16,10 @@ namespace UI
             u16 Width;
         };
 
-        // The track's thickness, the thumb's diameter and the width a slider takes when the caller
-        // gives none move together, so a Large slider is a heavier one rather than only a longer one.
         constexpr SliderMetrics c_sliderDesignMetrics[(u32)ComponentSize::Count] = {
-            { 4, 12, 160 }, // Small
-            { 4, 16, 200 }, // Medium
-            { 6, 20, 240 }, // Large
+            { 4, 12, 160 },
+            { 4, 16, 200 },
+            { 6, 20, 240 },
         };
 
         SliderMetrics GetSliderMetrics(ComponentSize size)
@@ -35,7 +33,6 @@ namespace UI
             f32 Min, Max, Step;
         };
 
-        // Puts the smaller of the two first.
         void Order(f32* lo, f32* hi)
         {
             if (*hi < *lo)
@@ -86,8 +83,6 @@ namespace UI
             return travel > 0 ? (f32)pixels / (f32)travel * (range.Max - range.Min) : 0.0f;
         }
 
-        // Where a navigation key moves value: a step for an arrow, a page for PageUp, PageDown or a
-        // word jump, and an end for Home or End. Right and Up increase.
         f32 NavigatedValue(const SliderRange& range, const SliderOptions& options, f32 value, const Input::NavigateInfo& nav)
         {
             if (!nav.Valid) return value;
@@ -120,13 +115,10 @@ namespace UI
             return id.IsValid() && drag.SourceID == id && !drag.Cancelled && (drag.DragID.IsValid() || drag.Released);
         }
 
-        // Pointer x in the element's own space, where its geometry and the track's travel live.
         i32 DragX(const Element& element, Point32 windowPoint) { return TransformPoint(windowPoint, element.Geometry.CumulativeScrollTransform).X; }
 
-        // How far the pointer has moved along the track since the press.
         i32 DragDistance(const Element& element, const DragState& drag) { return DragX(element, drag.Position) - DragX(element, drag.PressPosition); }
 
-        // Where a drag that set out from start has taken the value, moved pixels along the track.
         f32 DraggedValue(const SliderRange& range, const SliderTrackData& track, f32 start, i32 moved)
         {
             return SnapToStep(range, start + ValueForPixels(range, track, moved));
@@ -136,7 +128,6 @@ namespace UI
         {
             SChar format[8];
             SStr_Format(format, S("%%.%uf"), min((u32)decimals, 6u));
-            // Adding zero turns a negative zero positive, so the label never reads "-0".
             return SStr_Format(buffer, capacity, format, (f64)(value + 0.0f));
         }
 
@@ -152,7 +143,6 @@ namespace UI
             return SString_Make(GetArena(), length + 1, buffer, length);
         }
 
-        // The widest the value can read, so the track does not shift as the number changes.
         u16 MeasureLabelWidth(const SliderRange& range, bool isRange, u8 decimals, u16 fontSize)
         {
             u16 width = 0;
@@ -168,8 +158,6 @@ namespace UI
             return width;
         }
 
-        // The root and a range slider's thumbs take the pointer themselves. The framework would draw
-        // their overlays and ring round the whole element, so PaintThumb draws them round the thumb.
         void TakePointer(ElementOptions* options)
         {
             options->Clickable().Hoverable().Draggable().SuppressInteractionOverlays().SetCursor(Cursor::Hand);
@@ -181,7 +169,6 @@ namespace UI
             defaults.Layout.Height = ControlMinHeight(size);
 
             ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
-            // The value reads in the padding beside the track, so the content box is the track alone.
             Padding padding = options.Layout.Padding.Or(Padding(0));
             padding.Right = (u16)(padding.Right + labelSpace);
             root.Layout.Padding = padding;
@@ -189,8 +176,6 @@ namespace UI
             return root;
         }
 
-        // A range slider's thumb, placed from the last painted travel. The thumbs paint with the
-        // track, so these are the keyboard stops and what the harness sees rather than anything drawn.
         ElementOptions ThumbOptions(u16 diameter, u16 offset, bool focusable, bool disabled)
         {
             ElementOptions thumb = ElementOptions{}
@@ -205,8 +190,6 @@ namespace UI
             return thumb;
         }
 
-        // Everything the track paints from that the caller decides afresh each frame. It is worked
-        // out before the element exists, because the label's slot is part of the element's width.
         SliderTrackConfig MakeTrackConfig(const SliderOptions& options, const SliderRange& range, const SliderMetrics& metrics, ComponentSize size,
             bool isRange)
         {
@@ -237,14 +220,10 @@ namespace UI
             const u16 cr = rounded ? (u16)(diameter / 2) : (u16)0;
 
             Renderer::FillRect(thumb, Theme::GetColor(Theme::ColorToken::ControlThumb), cr, cr, cr, cr);
-            // A thumb shows its own element's hover and press, and the track's while the pointer is
-            // on the track nearer to it than to the other.
             const Element* owner = track.ThumbIDs[index].IsValid() ? GetElement(track.ThumbIDs[index]) : nullptr;
             if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr);
             if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr);
 
-            // The framework's ring would circle the whole track, so the host suppresses it and the
-            // ring goes round the thumb that has the keys instead.
             if (owner) Chrome::DrawFocusRing(thumb, BorderRadius(cr), owner->State.FocusT);
         }
 
@@ -261,14 +240,12 @@ namespace UI
             const i32 diameter = track->Config.ThumbDiameter;
             const i32 centerY = (area.Top + area.Bottom) / 2;
 
-            // A thumb stays whole inside the track's ends, so its centre runs a thumb short of them.
             const i32 travelLeft = area.Left + diameter / 2;
             const i32 travelRight = max(travelLeft, area.Right - (diameter - diameter / 2));
             if (travelLeft != track->TravelLeft || travelRight != track->TravelRight)
             {
                 track->TravelLeft = travelLeft;
                 track->TravelRight = travelRight;
-                // A range slider's thumbs are focus stops placed from the travel, so they follow it next frame.
                 if (track->Config.Range) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
             }
 
@@ -303,8 +280,6 @@ namespace UI
             PaintSlider(element, &element->DataAs<TResult>().Track);
         }
 
-        // A press on a thumb keeps the thumb under the pointer; a press on the bare track jumps the
-        // thumb there first. Returns the value the drag measures its movement from.
         f32 DragStartValue(const SliderRange& range, const SliderTrackData& track, i32 pressX, f32 value)
         {
             const i32 thumbX = ThumbCenterX(track, FractionOf(range, value));
@@ -312,8 +287,6 @@ namespace UI
             return pressX < thumbX - reach || pressX > thumbX + reach ? ValueAtX(range, track, pressX) : value;
         }
 
-        // Whether a drag on the track starts this frame, and where it was pressed. A press on the
-        // value label beside the track is not a press on the track, so its drag is cancelled.
         bool StartTrackDrag(const Element& root, const ElementResult& base, const SliderTrackData& track, i32* pressX)
         {
             if (!base.DragStarted() || GetDragState(root.ID).Cancelled) return false;
@@ -323,12 +296,10 @@ namespace UI
             return false;
         }
 
-        // Moves one of a range's thumbs to value, as far as the other lets it.
         void MoveThumb(f32 values[2], u32 thumb, f32 value) { values[thumb] = thumb == 0 ? min(value, values[1]) : max(value, values[0]); }
 
-        // The thumb nearer to x: of stacked thumbs, the low one left of them and the high one otherwise.
         u32 NearerThumb(i32 x, i32 lowX, i32 highX) { return abs(x - lowX) < abs(x - highX) || (lowX == highX && x < lowX) ? 0 : 1; }
-    } // namespace
+    }
 
     namespace
     {
@@ -338,7 +309,7 @@ namespace UI
             Json::ObjectSet(arena, value, S("max"), Json::MakeNumber(max));
             Json::ObjectSet(arena, value, S("step"), Json::MakeNumber(step));
         }
-    } // namespace
+    }
 
     Json::Value SliderResult::CaptureData(const Data& data, SArena* arena)
     {
@@ -383,7 +354,6 @@ namespace UI
         Element& root = MakeElement<SliderResult>(id, rootOpts);
         auto& data = root.DataAs<SliderResult>();
         SliderTrackData& track = data.Track;
-        // The animated fractions, the travel and the hot thumb carry over from the frames before.
         track.Config = config;
 
         const ElementResult base = ResultFromElement(&root);
@@ -403,7 +373,6 @@ namespace UI
                 const i32 moved = DragDistance(root, drag);
                 next = DraggedValue(range, track, drag.DragStartValue, moved);
                 dragging = true;
-                // The jump to a pressed point animates; once the pointer moves the thumb stays under it.
                 following = moved != 0;
             }
 
@@ -445,7 +414,6 @@ namespace UI
         Element& root = BeginContainer<RangeSliderResult>(id, rootOpts);
         auto& data = root.DataAs<RangeSliderResult>();
         SliderTrackData& track = data.Track;
-        // The animated fractions, the travel and the hot thumb carry over from the frames before.
         track.Config = config;
         const bool disabled = root.Behavior.Disabled;
         const bool focusable = options.Behavior.KeyboardFocusable.Or(true);
@@ -477,7 +445,6 @@ namespace UI
                 const f32 dragged = DraggedValue(range, track, start, DragDistance(root, drag));
                 if (data.StackedDrag)
                 {
-                    // Stacked thumbs part the way the pointer goes, whichever of them it took.
                     values[0] = min(dragged, start);
                     values[1] = max(dragged, start);
                     dragThumb = dragged < start ? 0 : 1;
@@ -500,8 +467,6 @@ namespace UI
             i32 pressX = 0;
             if (StartTrackDrag(root, base, track, &pressX))
             {
-                // The nearer thumb takes the press. Stacked thumbs part towards the side pressed,
-                // and at an end the one that can still move away from it.
                 const i32 lowX = ThumbCenterX(track, FractionOf(range, values[0]));
                 const i32 highX = ThumbCenterX(track, FractionOf(range, values[1]));
                 u32 thumb = NearerThumb(pressX, lowX, highX);
@@ -517,7 +482,6 @@ namespace UI
                 const DragState drag = GetDragState(root.ID);
                 const i32 moved = DragDistance(root, drag);
                 MoveThumb(values, (u32)data.TrackDragThumb, DraggedValue(range, track, drag.DragStartValue, moved));
-                // The jump to a pressed point animates; once the pointer moves the thumb stays under it.
                 following = moved != 0;
                 if (!base.DragEnded()) dragThumb = data.TrackDragThumb;
             }

@@ -15,28 +15,25 @@ namespace UI::Theme
             Color Foreground;
         };
 
-        // Tuned by hand per appearance rather than derived, so each accent reads as the same hue
-        // in both modes, keeps 4.5:1 text on its fill and 3:1 against the window. Neutral is
-        // near black in light mode and near white in dark mode.
         constexpr AccentColors c_darkAccents[(u8)Accent::Count] = {
-            { Color(0xececee), Color(255, 255, 255, 22), Color(0x18181b) }, // Neutral
-            { Color(0x2563eb), Color(37, 99, 235, 46), Color(0xffffff) },   // Blue
-            { Color(0x7c3aed), Color(124, 58, 237, 46), Color(0xffffff) },  // Violet
-            { Color(0x22c55e), Color(34, 197, 94, 40), Color(0x05210f) },   // Green
-            { Color(0xf59e0b), Color(245, 158, 11, 40), Color(0x1f1300) },  // Amber
-            { Color(0xf97316), Color(249, 115, 22, 40), Color(0x1f0d00) },  // Orange
-            { Color(0xf26b5b), Color(242, 107, 91, 40), Color(0x230805) },  // Coral
-            { Color(0xe11d48), Color(225, 29, 72, 46), Color(0xffffff) },   // Rose
+            { Color(0xececee), Color(255, 255, 255, 22), Color(0x18181b) },
+            { Color(0x2563eb), Color(37, 99, 235, 46), Color(0xffffff) },
+            { Color(0x7c3aed), Color(124, 58, 237, 46), Color(0xffffff) },
+            { Color(0x22c55e), Color(34, 197, 94, 40), Color(0x05210f) },
+            { Color(0xf59e0b), Color(245, 158, 11, 40), Color(0x1f1300) },
+            { Color(0xf97316), Color(249, 115, 22, 40), Color(0x1f0d00) },
+            { Color(0xf26b5b), Color(242, 107, 91, 40), Color(0x230805) },
+            { Color(0xe11d48), Color(225, 29, 72, 46), Color(0xffffff) },
         };
         constexpr AccentColors c_lightAccents[(u8)Accent::Count] = {
-            { Color(0x18181b), Color(0, 0, 0, 14), Color(0xffffff) },      // Neutral
-            { Color(0x2563eb), Color(37, 99, 235, 30), Color(0xffffff) },  // Blue
-            { Color(0x7c3aed), Color(124, 58, 237, 30), Color(0xffffff) }, // Violet
-            { Color(0x15803d), Color(21, 128, 61, 30), Color(0xffffff) },  // Green
-            { Color(0xb45309), Color(180, 83, 9, 30), Color(0xffffff) },   // Amber
-            { Color(0xc2410c), Color(194, 65, 12, 30), Color(0xffffff) },  // Orange
-            { Color(0xd1432f), Color(209, 67, 47, 30), Color(0xffffff) },  // Coral
-            { Color(0xe11d48), Color(225, 29, 72, 30), Color(0xffffff) },  // Rose
+            { Color(0x18181b), Color(0, 0, 0, 14), Color(0xffffff) },
+            { Color(0x2563eb), Color(37, 99, 235, 30), Color(0xffffff) },
+            { Color(0x7c3aed), Color(124, 58, 237, 30), Color(0xffffff) },
+            { Color(0x15803d), Color(21, 128, 61, 30), Color(0xffffff) },
+            { Color(0xb45309), Color(180, 83, 9, 30), Color(0xffffff) },
+            { Color(0xc2410c), Color(194, 65, 12, 30), Color(0xffffff) },
+            { Color(0xd1432f), Color(209, 67, 47, 30), Color(0xffffff) },
+            { Color(0xe11d48), Color(225, 29, 72, 30), Color(0xffffff) },
         };
         constexpr const SChar* c_accentNames[(u8)Accent::Count] = {
             S("Neutral"), S("Blue"), S("Violet"), S("Green"), S("Amber"), S("Orange"), S("Coral"), S("Rose"),
@@ -53,7 +50,6 @@ namespace UI::Theme
             return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
         }
 
-        // WCAG contrast, the measure the presets were tuned against.
         f32 ContrastRatio(Color a, Color b)
         {
             const f32 la = 0.2126f * LinearChannel(a.R) + 0.7152f * LinearChannel(a.G) + 0.0722f * LinearChannel(a.B);
@@ -61,8 +57,6 @@ namespace UI::Theme
             return la > lb ? (la + 0.05f) / (lb + 0.05f) : (lb + 0.05f) / (la + 0.05f);
         }
 
-        // Derived the way the presets were tuned: the subtle fill is the accent at low opacity, and
-        // the foreground is a deep shade of the accent wherever that reads better than white.
         AccentColors CustomAccentColors(Appearance appearance, Color color)
         {
             const Color shade = color.Darken(0.125f);
@@ -79,8 +73,6 @@ namespace UI::Theme
             theme->Colors[(u8)ColorToken::FocusRing] = colors.Accent;
         }
 
-        // Dark mode builds depth from lightness: the window is darkest and each layer above it
-        // one step lighter. Floating layers add a hairline and a close shadow, not a haze.
         Definition MakeDarkTheme()
         {
             Definition t = {};
@@ -114,8 +106,6 @@ namespace UI::Theme
             SStr_Copy(t.MonoFontFamily, Text::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 56), 8.0f, 0.0f, 2.0f, 0.0f };
             t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 64), 16.0f, 0.0f, 4.0f, -2.0f };
-            // WinUI's acrylic recipe, but clearer than its in-app values (luminosity 0.96, blur 30),
-            // which keep too little of the backdrop to show over a dark interface.
             t.FrostMaterial = { .TintColor = Color(0x2c2c30), .TintOpacity = 0.15f, .LuminosityOpacity = 0.5f, .BlurSigma = 20.0f };
             return t;
         }
@@ -153,7 +143,6 @@ namespace UI::Theme
             SStr_Copy(t.MonoFontFamily, Text::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 16), 6.0f, 0.0f, 2.0f, 0.0f };
             t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 24), 16.0f, 0.0f, 4.0f, -4.0f };
-            // As the dark theme's: clearer than WinUI's in-app acrylic (luminosity 0.85, blur 30).
             t.FrostMaterial = { .TintColor = Color(0xffffff), .TintOpacity = 0.0f, .LuminosityOpacity = 0.5f, .BlurSigma = 20.0f };
             return t;
         }
@@ -165,19 +154,16 @@ namespace UI::Theme
         {
             SChar Id[IdCapacity];
             Definition Value;
-            // The built-in Dark or Light, which the accent setting colours.
             bool Accented;
         };
-    } // namespace
+    }
 
     struct Internal::State
     {
         Definition Active = {};
-        // Whether Active is a built-in the accent colours, and the uncoloured definition it is.
         bool ActiveAccented = false;
         Definition ActiveBase = {};
         Accent Accent = DefaultAccent;
-        // Replaces the preset while set.
         Opt<Color> CustomAccent = {};
         RegisteredTheme* Registered = nullptr;
         u32 RegisteredCount = 0;
@@ -303,7 +289,7 @@ namespace UI::Theme
             }
             return overrideTheme;
         }
-    } // namespace
+    }
 
     Internal::State* Internal::Create(SArena* permanentArena, const AppCatalog& appThemes)
     {
@@ -319,7 +305,6 @@ namespace UI::Theme
 
         const Definition* darkTheme = ValidateOverride(appThemes.DarkOverride, Appearance::Dark, S("Dark"));
         const Definition* lightTheme = ValidateOverride(appThemes.LightOverride, Appearance::Light, S("Light"));
-        // An app's override of Dark or Light is taken as authored; the built-ins take the accent.
         if (!darkTheme || !AddRegisteredTheme(S("Dark"), darkTheme)) AddRegisteredTheme(S("Dark"), &c_darkTheme, true);
         if (!lightTheme || !AddRegisteredTheme(S("Light"), lightTheme)) AddRegisteredTheme(S("Light"), &c_lightTheme, true);
 
@@ -514,13 +499,11 @@ namespace UI::Theme
 
     namespace
     {
-        // Authored radii are design pixels like every other metric, so they go through Sp and
-        // grow with a larger font.
         u16 ScaledRadius(u8 design)
         {
             if (!UseRoundedCorners() || design == 0) return 0;
             const u16 scaled = Sp(design);
-            return scaled ? scaled : 1; // a rounded theme never resolves to a square corner
+            return scaled ? scaled : 1;
         }
     }
 
@@ -551,4 +534,4 @@ namespace UI::Theme
         return { colors.Accent, colors.Foreground };
     }
 
-} // namespace UI::Theme
+}

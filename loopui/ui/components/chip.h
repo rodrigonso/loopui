@@ -5,9 +5,6 @@
 
 namespace UI
 {
-    // A compact, interactive pill: a tag, a filter, a choice. A Badge only labels; a chip is a tab
-    // stop that activates, can be selected like a filter, and can carry its own remove button.
-    // It shares the badge's shape, type scale and quiet fill so the two read as one family.
     struct ChipOptions : ElementOptions
     {
         S_UI_BOX_BUILDERS(ChipOptions)
@@ -27,14 +24,11 @@ namespace UI
             _Icon = i;
             return *this;
         }
-        // A trailing remove button (id "__remove"); Backspace or Delete on the focused chip too.
         ChipOptions& Removable(bool v = true)
         {
             _Removable = v;
             return *this;
         }
-        // A filter chip: activating it toggles the selection, which the caller owns and passes
-        // back in. Selected chips take the accent tint. Selected(v) makes a filter chip as well.
         ChipOptions& Selectable(bool selected)
         {
             _Selectable = true;
@@ -56,13 +50,12 @@ namespace UI
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
-        u8 Removed : 1 = false;  // the remove button, or Backspace/Delete while the chip has focus
-        u8 Toggled : 1 = false;  // a selectable chip was activated, so its selection flips
-        u8 Selected : 1 = false; // a selectable chip's selection after this frame's activation
+        u8 Removed : 1 = false;
+        u8 Toggled : 1 = false;
+        u8 Selected : 1 = false;
     };
 
     ChipResult Chip(const SChar* id, SString label, const ChipOptions& options = {});
 
-    // How tall a chip of this size comes out, for a host that seats chips in a row of its own.
     u16 ChipHeight(ComponentSize size);
 }

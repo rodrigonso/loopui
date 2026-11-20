@@ -33,7 +33,6 @@ namespace UI::Settings
             { ThemeMode::Light, S("Light") },
         };
 
-        // Indexed by the enum, so the order has to track it.
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };
 
@@ -78,7 +77,6 @@ namespace UI::Settings
             return -1;
         }
 
-        // A custom accent is saved as "#RRGGBB", which no preset's name can be.
         bool ParseAccentColor(const SChar* text, Color* out)
         {
             if (!text || text[0] != u'#' || SStr_Length(text) != 7) return false;
@@ -278,7 +276,6 @@ namespace UI::Settings
     void SetAccent(Theme::Accent accent)
     {
         if (accent >= Theme::Accent::Count) return;
-        // The theme may be previewing a colour the settings have not taken yet.
         Theme::SetAccent(accent);
         if (g_settings->Accent == accent && !g_settings->CustomAccent) return;
         g_settings->Accent = accent;

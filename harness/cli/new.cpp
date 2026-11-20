@@ -1,31 +1,25 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
 
-// new: an app made from the template in LoopUI's checkout, as a git repository that pins LoopUI.
 namespace Harness::Cli
 {
     namespace
     {
-        // git names files, and takes a local repository's path, with '/' on every platform.
         void ForwardSlashes(SChar* path)
         {
             for (; *path; ++path)
                 if (*path == u'\\') *path = u'/';
         }
 
-        // What the app template has wherever the new app's name goes.
         constexpr char c_placeholder[] = "__APP_NAME__";
         constexpr u32 c_placeholderLength = sizeof(c_placeholder) - 1;
 
-        // Names CMake keeps for its own targets, and names Windows keeps for devices.
         constexpr const SChar* c_reservedNames[] = {
             S("all"), S("clean"), S("help"), S("install"), S("test"), S("package"), S("package_source"), S("edit_cache"),
             S("rebuild_cache"), S("list_install_components"), S("all_build"), S("zero_check"), S("run_tests"),
             S("con"), S("prn"), S("aux"), S("nul"),
         };
 
-        // Why an app cannot have a name, or null when it can. The name becomes a directory, a CMake
-        // project and target, and part of C++ and JSON strings.
         const SChar* AppNameProblem(const SChar* name)
         {
             const u32 length = SStr_Length(name);
@@ -45,7 +39,6 @@ namespace Harness::Cli
             return nullptr;
         }
 
-        // Creates a directory and any missing directories above it.
         bool MakeDirectories(const SChar* path)
         {
             SChar directory[c_maxPath];
@@ -55,7 +48,6 @@ namespace Harness::Cli
                 const SChar c = directory[i];
                 if (c != u'\\' && c != u'/') continue;
                 directory[i] = 0;
-                // A drive or a share above the directory cannot be made, and need not be.
                 FileSystem::MakeDirectory(directory);
                 directory[i] = c;
             }
@@ -65,8 +57,6 @@ namespace Harness::Cli
         constexpr int c_gitNotRun = -1;
         constexpr int c_gitTimedOut = -2;
 
-        // Runs git and waits for it. Returns its exit code, or c_gitNotRun or c_gitTimedOut, and what
-        // it printed, trimmed.
         int Git(const SChar* const* words, u32 count, const SChar** output)
         {
             constexpr u32 c_gitTimeoutMs = 10 * 60 * 1000;
@@ -96,7 +86,6 @@ namespace Harness::Cli
             return code;
         }
 
-        // Runs git, and fails with git_failed unless it succeeds.
         bool RequireGit(const SChar* const* words, u32 count, const SChar** output, const SChar* message)
         {
             const int code = Git(words, count, output);
@@ -125,8 +114,6 @@ namespace Harness::Cli
             return FailTransport(S("copy_failed"));
         }
 
-        // Copies the template's files to destination, with the app's name in place of each
-        // placeholder, and lists the shell scripts among them by their paths in the app.
         bool CopyTemplate(const SChar* const* files, u32 count, u32 templateLength, const SChar* destination, const SChar* name, Json::Value* scripts)
         {
             u32 nameLength = 0;
@@ -137,10 +124,8 @@ namespace Harness::Cli
                 SChar target[c_maxPath], parent[c_maxPath];
                 byte* data = nullptr;
                 u64 size = 0;
-                // ReadEntireFile fails on an empty file, which is copied as it is.
                 if (!FileSystem::ReadEntireFile(files[i], &g_arena, &data, &size, 1 << 20) && FileSystem::GetSize(files[i]))
                     return CopyFailed(files[i], S("Could not read a file of the template."));
-                // The copy, which is never longer than this.
                 auto* copy = (char*)SArena_Alloc(&g_arena, (size_t)size + (size / c_placeholderLength + 1) * nameLength + 1, 1);
                 u64 length = 0;
                 for (u64 at = 0; at < size;)
@@ -168,7 +153,6 @@ namespace Harness::Cli
             return true;
         }
 
-        // The word after a flag in the build tree's build command, as -Configuration Debug gives Debug.
         const SChar* BuildSetting(const Manifest& manifest, const SChar* flag, const SChar* fallback)
         {
             const u32 words = Json::IsArray(&manifest.Build) ? manifest.Build.ArrayValue.Count : 0;
@@ -178,8 +162,6 @@ namespace Harness::Cli
             return fallback;
         }
 
-        // Builds the new app with its own build script, in the configuration the CLI was built in,
-        // and runs its tests.
         bool BuildNewApp(const Manifest& manifest, const SChar* destination)
         {
             SChar output[c_maxPath], script[c_maxPath];
@@ -203,7 +185,6 @@ namespace Harness::Cli
             }
             FileSystem::RemoveFile(output);
             Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
-            // The new app's CLI, where the build put it.
             SChar self[c_maxPath], relative[c_maxPath], joined[c_maxPath], cli[c_maxPath];
             if (Platform::ExecutablePath(self, c_maxPath)
                 && SStr_Format(relative, S("build/cmake/%s/harness/%s/%s"), LastComponent(manifest.BinaryDirectory), configuration, LastComponent(self))
@@ -214,8 +195,6 @@ namespace Harness::Cli
             return true;
         }
 
-        // Makes a new app from the template in LoopUI's checkout, as a git repository with LoopUI
-        // pinned as a submodule at the commit the checkout is on. Then builds it and runs its tests.
         bool CreateApp(const SChar* name, const SChar* path, bool build)
         {
             const Manifest manifest = LoadManifest();
@@ -252,7 +231,6 @@ namespace Harness::Cli
                 }
             }
 
-            // What the app pins, and what a clone of the app will fetch it from.
             const SChar* commit = S("");
             const SChar* url = S("");
             const SChar* output = S("");
@@ -298,7 +276,6 @@ namespace Harness::Cli
             ok = ok && RequireGit(stage, &output, S("Could not stage the app's files."));
             if (ok && scripts.ArrayValue.Count)
             {
-                // A Windows checkout does not track whether a file is executable, so the index is told.
                 const u32 count = 5 + scripts.ArrayValue.Count;
                 auto** words = (const SChar**)SArena_Alloc(&g_arena, (size_t)count * sizeof(SChar*), alignof(SChar*));
                 words[0] = S("-C");
@@ -328,7 +305,6 @@ namespace Harness::Cli
         }
     }
 
-    // Makes a new app. Prints one line, and returns its exit code.
     int New(const Platform::Arguments& arguments)
     {
         Reset();

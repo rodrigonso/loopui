@@ -5,13 +5,10 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/text/text.h"
 
-// A counter. The ids passed to UI calls, such as "count" and "increment", are what the loopui
-// CLI and tests/app.test target.
 namespace App
 {
     namespace
     {
-        // Lives in the permanent arena, so it lasts as long as the app.
         struct State
         {
             i64 Count = 0;
@@ -19,7 +16,6 @@ namespace App
 
         State* g = nullptr;
 
-        // A string that lasts until the end of the frame.
         SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
     }
 

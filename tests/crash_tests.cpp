@@ -15,13 +15,9 @@
 #include <string.h>
 #include <thread>
 
-// Crash reports: this program runs itself once for each way of dying, and reads what the copy
-// left behind the way the loopui CLI does, stack names included.
 namespace
 {
     using namespace Harness;
-
-    // ── The ways of dying, run in the copy ───────────────────────────────
 
     S_NOINLINE void Checked(int value) { S_FAIL_IF(value != 7, S("The value must be seven")); }
 
@@ -53,7 +49,6 @@ namespace
         S_FAIL(S("Failed while building"));
     }
 
-    // A UTF-8 string given to %s, which takes a const SChar*.
     S_NOINLINE void FormatNarrowAsWide()
     {
         SChar buffer[32];
@@ -61,7 +56,6 @@ namespace
         SStr_Format(buffer, S("[%s]"), utf8);
     }
 
-    // A size from a negative count, which wraps to nearly SIZE_MAX.
     S_NOINLINE void AllocateWrapped()
     {
         SArena arena = SArena_MakeSmall();
@@ -69,7 +63,6 @@ namespace
         SArena_Alloc(&arena, (size_t)count * sizeof(u32), alignof(u32));
     }
 
-    // An End too many: the second closes nothing.
     S_NOINLINE void BuildExtraEnd()
     {
         UI::BeginContainer(S("page"));
@@ -77,7 +70,6 @@ namespace
         UI::EndContainer();
     }
 
-    // An End too few: the one End closes actions, and page stays open.
     S_NOINLINE void BuildMissingEnd()
     {
         UI::BeginContainer(S("page"));
@@ -85,7 +77,6 @@ namespace
         UI::EndContainer();
     }
 
-    // A field's state released in the frame that built it, as when deleting a row in Build.
     S_NOINLINE void BuildReleased()
     {
         static SArena s_arena = SArena_MakeSmall();
@@ -94,7 +85,6 @@ namespace
         UI::TextInput::ReleaseState(s_notes);
     }
 
-    // A string from the frame arena, kept into the frames after the one that made it.
     S_NOINLINE void BuildStale()
     {
         static SString kept = {};
@@ -102,13 +92,11 @@ namespace
         UI::Text(S("kept"), kept);
     }
 
-    // Debug builds guard the frame arena themselves; this makes every build do it.
     void GuardFrameMemory(SArena*, SArena* frameArena, const SChar*)
     {
         if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Runtime::c_frameMemory);
     }
 
-    // Runs a few frames of an app whose Build is build.
     int DieBuilding(void (*build)(), const SChar* directory)
     {
         Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
@@ -138,27 +126,19 @@ namespace
         else if (!strcmp(how, "notes")) Noted();
         else if (!strcmp(how, "format")) FormatNarrowAsWide();
         else if (!strcmp(how, "arena")) AllocateWrapped();
-        // Reached only when a case did not end the process.
         return 0;
     }
-
-    // ── What each should leave ───────────────────────────────────────────
 
     struct Expected
     {
         const char* How;
         const SChar* Kind;
-        // Null for a member that must be absent.
         const SChar* Message = nullptr;
-        // Instead of Message: text the message must hold.
         const SChar* MessageHas = nullptr;
         const SChar* Expression = nullptr;
         const SChar* Detail = nullptr;
-        // Instead of Detail: text the report's account of the memory at the address must hold.
         const SChar* MemoryHas = nullptr;
         const SChar* Thread = S("other");
-        // A function of this file the stack must name, which is then where the report points;
-        // null when the failure is found after the function has returned.
         const SChar* Function = nullptr;
     };
 
@@ -170,7 +150,6 @@ namespace
         { .How = "overflow", .Kind = S("stack_overflow"), .Function = S("Recurse") },
         { .How = "notes", .Kind = S("fail"), .Message = S("Failed while building"), .Thread = S("ui"), .Function = S("Noted") },
 #if defined(_DEBUG)
-        // A release build writes a marker instead, which core_tests.cpp checks.
         { .How = "format", .Kind = S("fail"), .MessageHas = S("SStr_Format argument 1 is a const char*, but its conversion %s takes a const SChar*. Use %hs"),
             .Function = S("FormatNarrowAsWide") },
 #endif
@@ -266,11 +245,9 @@ namespace
             for (u32 i = 0; stack && Json::IsArray(stack) && i < stack->ArrayValue.Count; ++i)
             {
                 const SChar* entry = Json::AsString(&stack->ArrayValue.Items[i]);
-                // The name, then the place, as in "Checked  crash_tests.cpp:21".
                 named = named || (expected.Function && Contains(entry, expected.Function, true) && Contains(entry, S("crash_tests.cpp:")));
             }
             if (expected.Function) Expect(named, "the stack does not name the function and its file");
-            // The frames that read the stack are not part of it.
             const SChar* innermost = stack && Json::IsArray(stack) && stack->ArrayValue.Count ? Json::AsString(&stack->ArrayValue.Items[0]) : S("");
             Expect(!Contains(innermost, S("Crash::"), true), "the stack starts in the crash code");
 
@@ -314,7 +291,6 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // This file's directory stands for an app's sources.
     SChar* sourceDirectory = (SChar*)Wide(__FILE__);
     for (u32 i = SStr_Length(sourceDirectory); i > 0; --i)
     {

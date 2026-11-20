@@ -44,8 +44,6 @@ namespace UI::TextInput
 
     namespace
     {
-        // A field's floor width: enough to be recognisable and clickable when a layout gives it
-        // nothing to fill. A measure, not a spacing value, so it keeps its own name.
         constexpr u16 c_minFieldWidthDesign = 120;
 
         constexpr ComponentSize c_affixButtonSize = ComponentSize::Small;
@@ -68,13 +66,13 @@ namespace UI::TextInput
 
     struct State
     {
-        SArena* Arena = nullptr; // the arena the state was made in, which also holds the mask once one is needed
+        SArena* Arena = nullptr;
         TextCore::State* Edit = nullptr;
-        TextCore::State* Mask = nullptr; // a password's bullets, which the field lays out and draws instead
+        TextCore::State* Mask = nullptr;
 
         f32 ScrollX = 0.0f;
         f32 ScrollY = 0.0f;
-        f32 LastContentWidth = 0.0f; // measured in EndBuild, used by the next BeginBuild to wrap
+        f32 LastContentWidth = 0.0f;
         u64 LastActivityTimeUs = 0;
         u8 WasKeyboardActive : 1 = false;
         u8 AutoFocusApplied : 1 = false;
@@ -83,7 +81,6 @@ namespace UI::TextInput
         u8 Revealed : 1 = false;
         u32 LastFrameBuilt = 0;
 
-        // Set by BeginBuild for its EndBuild, which takes it.
         struct BuildFrame
         {
             Element* Container = nullptr;
@@ -182,8 +179,6 @@ namespace UI::TextInput
             TextCore::Paint(frame, element->Geometry.ContentRect, d->Palette);
         }
 
-        // Width of a field that tracks its own text. Falls back to the placeholder so an empty
-        // field is still wide enough to read, and leaves room for the caret past the last glyph.
         Size FitToTextWidth(const TextCore::Layout* layout, u32 textLength, const SChar* placeholder, const SChar* fontFamily,
             u16 fontSize, u16 styleFlags)
         {
@@ -194,8 +189,6 @@ namespace UI::TextInput
                     (f32)Renderer::MeasureString(placeholder, (u32)SStr_Length(placeholder), fontFamily, fontSize, styleFlags).Width;
             }
 
-            // Size::Value is u16; saturate rather than let a long line wrap the cast and collapse
-            // the field. An out-of-range float-to-integer conversion is also undefined.
             f32 width = ceilf(max(contentWidth, 0.0f)) + 2.0f;
             return SizePixels((u16)(width > (f32)UINT16_MAX ? (f32)UINT16_MAX : width));
         }
@@ -240,8 +233,6 @@ namespace UI::TextInput
 
         constexpr SChar c_maskGlyph = (SChar)0x2022;
 
-        // A password lays out, draws and hit-tests a bullet per code unit of its text, so caret and
-        // selection indices mean the same in both.
         const TextCore::Layout* ResolveDisplayLayout(State* state, bool masked, f32 wrapWidth, const SChar* fontFamily,
             u16 fontSize, u16 styleFlags)
         {
@@ -257,15 +248,13 @@ namespace UI::TextInput
             return TextCore::ResolveLayout(state->Mask, GetArena(), 0.0f, fontFamily, fontSize, styleFlags);
         }
 
-    } // namespace
+    }
 
     Element& BeginBuild(const SChar* id, State* state, const Options& options)
     {
         S_FAIL_IF(!id);
         S_FAIL_IF(!state);
 
-        // Detect re-appearance for AutoFocus: reset when the TextInput
-        // wasn't rendered in the previous frame (e.g. parent was hidden).
         u32 currentFrame = GetCurrentFrame();
         if (state->LastFrameBuilt + 1 < currentFrame)
         {
@@ -292,14 +281,8 @@ namespace UI::TextInput
 
         u16 lineHeight = Renderer::MeasureInlineLineHeight(fontFamily, fontSize, styleFlags);
 
-        // A caller asking for SizeFit wants the field to track its text rather than fill its row,
-        // so it opts out of the fill-width default and its minimum.
         bool fitToText = options.Layout.Width.Set && options.Layout.Width.Value.Kind == SizeKind::Fit;
 
-        // The wrap width comes from the previous frame's measured content box: this frame's
-        // geometry is not resolved until after Build returns. A field that fits its text never
-        // wraps — its width is derived from the text, so wrapping to it would be self-referential
-        // and the field could never grow past the width it started at.
         f32 wrapWidth = (multiline && options._WrapText && !fitToText) ? state->LastContentWidth : 0.0f;
 
         state->_Frame.WrapWidth = wrapWidth;
@@ -321,7 +304,6 @@ namespace UI::TextInput
                                       .AlignItems(multiline ? AlignItems::Start : AlignItems::Center)
                                       .KeyboardActivatable();
 
-        // The reveal toggle fills the trailing button slot when the caller leaves it free.
         bool revealButton = password && options._Revealable && !options._TrailingButton;
         Icons::Icon trailingButton = options._TrailingButton;
         if (revealButton) trailingButton = state->Revealed ? IconId::Hide : IconId::View;
@@ -333,7 +315,6 @@ namespace UI::TextInput
             Icons::Icon measured = trailingButton ? trailingButton : options._LeadingButton;
             Padding padding = metrics.Insets;
 
-            // An outlined field sits in a row of controls, so its buttons fit inside the control height.
             if (!multiline && options._Style == FieldStyle::Outlined && !options.Layout.Height.Set)
             {
                 const TextInternal::AffixFit fit = TextInternal::FitAffixButton(measured, fontSize, size, c_affixButtonSize);
@@ -347,9 +328,6 @@ namespace UI::TextInput
             defaults.Layout.Padding = padding;
         }
 
-        // A single-line field whose font is smaller than the ambient strut would otherwise come
-        // out shorter than every control beside it. Skipped when the caller states a Height, and
-        // measured against the border the field actually draws rather than the standard frame.
         if (!options.Layout.Height.Set)
         {
             defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
@@ -364,7 +342,6 @@ namespace UI::TextInput
 
         TextCore::ClampSelection(state->Edit);
 
-        // The text area absorbs a narrow row; a shrinking affix would clip its glyph instead.
         IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
 
         state->_Frame.LeadingButtonClicked = false;
@@ -394,9 +371,6 @@ namespace UI::TextInput
         ElementOptions textAreaOpts = {};
         if (fitToText)
         {
-            // The text area is a leaf, so a SizeFit container has nothing to measure unless the
-            // area reports the text's own width. EndBuild re-does this after applying input, since
-            // the keystroke for this frame has not landed yet.
             textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, options._Placeholder, fontFamily, fontSize, styleFlags);
         }
         else
@@ -437,7 +411,6 @@ namespace UI::TextInput
                 if (!revealButton) state->_Frame.TrailingButtonClicked = clicked;
                 else if (clicked)
                 {
-                    // EndBuild draws the new state this frame; the button's own icon follows next frame.
                     state->Revealed = !state->Revealed;
                     Runtime::RequestNextFrame(Runtime::FrameReason::Input);
                 }
@@ -451,7 +424,6 @@ namespace UI::TextInput
         state->_Frame.FontSize = fontSize;
         state->_Frame.StyleFlags = styleFlags;
 
-        // AutoFocus (edge-triggered: fires once per appearance)
         if (options._AutoFocus && !state->AutoFocusApplied)
         {
             SetKeyboardFocus(container.ID, KeyboardFocusState::Active);
@@ -468,7 +440,6 @@ namespace UI::TextInput
         S_FAIL_IF(!state->_Frame.TextArea);
         const u64 frameTimeUs = Runtime::GetFrameTimeUs();
 
-        // Taken so an unbalanced EndBuild trips the guard above instead of popping a foreign container.
         const State::BuildFrame frame = state->_Frame;
         state->_Frame = {};
         Element& container = *frame.Container;
@@ -479,14 +450,12 @@ namespace UI::TextInput
         bool multiline = frame.Multiline;
         TextCore::State* edit = state->Edit;
 
-        // The container owns the focus flags, so its result drives everything below.
         ElementResult containerResult = EndContainer();
 
         f32 contentWidth = (f32)(textArea.Geometry.ContentRect.Right - textArea.Geometry.ContentRect.Left);
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
         state->LastContentWidth = contentWidth;
 
-        // On-demand programmatic focus (e.g. CTRL+F shortcut, type-to-search).
         if (state->FocusRequested)
         {
             SetKeyboardFocus(container.ID, KeyboardFocusState::Active);
@@ -503,7 +472,6 @@ namespace UI::TextInput
             state->LastActivityTimeUs = frameTimeUs;
         }
 
-        // Read afresh, since the reveal button may have toggled it during the build.
         const bool masked = frame.Password && !state->Revealed;
         const TextCore::Layout* layout =
             ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
@@ -530,16 +498,11 @@ namespace UI::TextInput
 
         bool isActive = TextInternal::IsEditorActive(container.ID);
 
-        // The text may have changed above, so resolve the layout the renderer will use.
         layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
         u32 cursor = TextCore::GetCursor(edit);
         u32 mark = TextCore::GetMark(edit);
 
-        // Re-size to the text that will actually be drawn. BeginBuild ran before this frame's
-        // keystroke was applied, and the layout pass runs after the build returns, so correcting
-        // the width here lands in the same frame — otherwise the field trails the text by a frame
-        // and the caret scroll jitters on every character.
         if (frame.FitToText)
         {
             textArea.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Placeholder, fontFamily, fontSize, styleFlags);
@@ -548,8 +511,6 @@ namespace UI::TextInput
         textArea.Layout.Height = SizePixels(textAreaHeight);
         contentHeight = (f32)textAreaHeight;
 
-        // A fit-to-text field is never narrower than its text, so horizontal caret scrolling has
-        // nothing to do — leaving it on only lets rounding nudge the text sideways as you type.
         bool wraps = (multiline && frame.WrapWidth > 0.0f) || frame.FitToText;
         ScrollOffsets current = { state->ScrollX, state->ScrollY };
         ScrollOffsets committedScroll = ComputeScroll(layout, cursor, current, contentWidth, contentHeight, multiline, wraps);

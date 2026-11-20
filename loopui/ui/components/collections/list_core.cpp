@@ -122,8 +122,6 @@ namespace UI::ListCore
         u8 Indexed : 1 = false;
         u8 RowSnap : 1 = false;
 
-        // Row extent, start and pixel lookup for an indexed list are VirtualizationCore's job;
-        // see Options::Reconcile for how a host can keep this current itself.
         RowMetricsResolver ResolveRowMetricsFn = nullptr;
         void* RowMetricsContext = nullptr;
         f32 RowDividerThickness = 0.0f;
@@ -136,7 +134,6 @@ namespace UI::ListCore
         i64* _FrameBuildRows = nullptr;
         i64 _FrameBuildCount = 0;
         f32 _FrameViewportAssumed = 0.0f;
-        // The frame of the last EndBuild. Only a list built in the frame before has a laid-out viewport.
         u32 _BuiltFrame = 0;
         u8 _HorizontalSettled : 1 = false;
     };
@@ -284,7 +281,6 @@ namespace UI::ListCore
     {
         if (!selection || selection->Count == 0) return;
 
-        // Mark each selected slot whose id appears; marks also make duplicate ids count once.
         u8* marks = (u8*)SArena_Alloc(scratch, selection->Capacity, alignof(u8));
         memset(marks, 0, selection->Capacity);
         u32 found = 0;
@@ -395,7 +391,6 @@ namespace UI::ListCore
 
         f32 ColdViewportExtent() { return (f32)GetWindowSize().Height; }
 
-        // Until its first layout a list scrolls as if it filled the window.
         f32 EffectiveViewportHeight(const State* state)
         {
             return state->ViewportHeight > 0.0f ? state->ViewportHeight : ColdViewportExtent();
@@ -450,8 +445,6 @@ namespace UI::ListCore
             return min(state->ItemCount - 1, (i64)(pixel / state->Stride));
         }
 
-        // The visible rows plus those the projection moves into view: rows within the shift's
-        // reach of the viewport, the dragged span where it now shows, and the pinned row.
         void SelectProjectedRows(State* state, const Projection& projection, const VisibleRange& visible, f32 viewportExtent)
         {
             const i64 count = state->ItemCount;
@@ -837,9 +830,6 @@ namespace UI::ListCore
         EndParent();
         ElementResult contentResult = ResultFromElement(scroll);
 
-        // The scroll element's geometry comes from the last layout. A list missing from it, built
-        // for the first time or again after an absence, has a new element with no size yet: keep the
-        // viewport it last had rather than collapse to zero, and measure it next frame.
         const u32 frame = GetCurrentFrame();
         const bool laidOut = state->_BuiltFrame != 0 && state->_BuiltFrame + 1 == frame;
         state->_BuiltFrame = frame;
@@ -929,7 +919,6 @@ namespace UI::ListCore
         const ScrollCore::Metrics metrics = MakeMetrics(state);
         ScrollCore::Pt pt = ScrollCore::Displayed(metrics, state->Scroll);
         pt.Off += viewportY;
-        // Content positions may extend past the last legal viewport origin.
         return ScrollCore::Normalize(metrics, pt).Idx;
     }
 
@@ -997,8 +986,6 @@ namespace UI::ListCore
     {
         Color base = outerBackground.A == 255 ? outerBackground : CompositeOver(Theme::GetColor(Theme::ColorToken::Background), outerBackground);
 
-        // The stripe is a wash, so the backdrop a frozen cell needs is the row colour with that
-        // wash composited into it — not the wash alone, which is very nearly transparent.
         if (alternatingRows && rowIndex % 2 != 0)
         {
             base = CompositeOver(base, Theme::GetColor(Theme::ColorToken::SurfaceMuted));

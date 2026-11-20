@@ -21,7 +21,6 @@ namespace UI
                     .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
                     .BoxShadow(Theme::Shadow(Theme::Elevation::Raised));
             case CardVariant::Filled:
-                // The edge stays, transparent, so switching variant never moves the content.
                 return Chrome::Surface(Chrome::SurfaceRole::Panel)
                     .BorderColor(Chrome::EdgeColor(Chrome::Edge::None))
                     .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted));

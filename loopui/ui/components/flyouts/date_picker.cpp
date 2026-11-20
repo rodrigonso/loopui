@@ -9,9 +9,8 @@ namespace UI::DatePicker
 {
     namespace
     {
-        // Wide enough for "September 30, 2024" at the body size, with the icon.
         constexpr f32 c_defaultWidthEm = 12.0f;
-    } // namespace
+    }
 
     struct State
     {
@@ -113,7 +112,6 @@ namespace UI::DatePicker
                 }
             }
 
-            // The calendar sets the width, so the panel fits it rather than the field.
             PickerField::BeginFlyout(id, state->Core, PickerField::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::M);
             if (FlyoutCore::AcceptsContent(state->Core))
             {
@@ -134,7 +132,7 @@ namespace UI::DatePicker
 
             return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, IsOpen(state));
         }
-    } // namespace
+    }
 
     Result Build(const SChar* id, State* state, Date* value, const Options& options)
     {

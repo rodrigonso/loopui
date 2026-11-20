@@ -17,9 +17,6 @@
 #include "loopui/ui/components/toggle.h"
 #include "loopui/ui/settings.h"
 
-// Every component in each of its states, under the theme, accent and size picked at the top. A
-// person reviews the design language here; an agent or an image test screenshots it. The page
-// picked at the top shows one group of components at a time.
 namespace App
 {
     namespace
@@ -52,7 +49,6 @@ namespace App
         constexpr const SChar* c_fruits[] = { S("Apple"), S("Banana"), S("Cherry"), S("Damson") };
         constexpr u32 c_fruitCount = sizeof(c_fruits) / sizeof(c_fruits[0]);
 
-        // The first page is this file's own; the rest live in their own files.
         const Gallery::Page* const c_pages[] = { nullptr, &Gallery::InputsPage, &Gallery::OverlaysPage, &Gallery::LayoutPage,
             &Gallery::FeedbackPage, &Gallery::PickersPage };
         constexpr u32 c_pageCount = sizeof(c_pages) / sizeof(c_pages[0]);
@@ -66,7 +62,6 @@ namespace App
             return clicked != active ? clicked : -1;
         }
 
-        // A picker over labels; its trigger is built here and its popup right after it.
         void Picker(const SChar* id, const SChar* popupId, UI::ComboBox::State* combo, const SChar* const* labels, u32 count, i64* selected,
             UI::ComboBox::TriggerOptions options = {})
         {
@@ -84,7 +79,6 @@ namespace App
             if (result.SelectionChanged && result.SelectedIndex >= 0) *selected = result.SelectedIndex;
         }
 
-        // Theme, accent and size: the axes every other section is seen under.
         void Appearance()
         {
             BeginSection(S("appearance"), S("Appearance"));
@@ -203,7 +197,6 @@ namespace App
             EndSection();
         }
 
-        // The logo packaged with the app: as drawn, faded, and cropped to fill a wider frame.
         void Images()
         {
             BeginSection(S("images"), S("Images"));

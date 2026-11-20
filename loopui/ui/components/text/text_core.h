@@ -25,7 +25,6 @@ namespace UI::TextCore
         Mode Interaction = Mode::Display;
         u8 Multiline : 1 = false;
         u8 ReadOnly : 1 = false;
-        // Secret entry: copy and cut are refused, and word motion and selection span the whole text.
         u8 Masked : 1 = false;
         u32 MaxLength = 0;
         u32 InitialCapacity = 64;
@@ -34,18 +33,13 @@ namespace UI::TextCore
     };
 
     State* MakeState(SArena* arena, const Config& config = {});
-    // Fails when the state was handed to the renderer this frame and the frame isn't drawn yet.
     void ReleaseState(State* state);
-    // For a component, as it hands the state's layout to the renderer for this frame.
     void NotePainted(State* state);
     void SetConfig(State* state, const Config& config);
     Config GetConfig(const State* state);
 
-    // Runs own immutable text and shaping. Retain deduplicates content/font/style, not paint.
-    // Borrowed handles last until ClearRuns/ReleaseState or a font metrics generation change.
     Run* Retain(State* state, const Renderer::Text::ShapeRequest& request);
     void ClearRuns(State* state);
-    // Managed shaping/layout arenas and run metadata, excluding editing buffers and undo.
     struct RetentionStats
     {
         u32 RunCount = 0;
@@ -64,8 +58,6 @@ namespace UI::TextCore
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
 
-    // Explicit leases pin native ownership and their own range geometry. They survive other
-    // preparation, font invalidation, cache eviction and even ReleaseState; release each once.
     PreparedRange* PrepareRange(Run* run, u32 start, u32 length,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
     void ReleasePreparedRange(PreparedRange* range);
@@ -84,7 +76,6 @@ namespace UI::TextCore
     };
     static_assert(sizeof(Line) == 24);
 
-    // Read-only layout view. State-owned views last until the next content/layout mutation.
     struct Layout
     {
         Line* Lines = nullptr;
@@ -101,9 +92,7 @@ namespace UI::TextCore
         State* TemporaryOwner = nullptr;
     };
 
-    // Programmatic mutations must use SString operations, which advance the content revision.
     SString GetText(State* state);
-    // The text as it stands, without creating storage; empty before the first edit or GetText.
     SString PeekText(const State* state);
     void SetText(State* state, const SChar* text, u32 length);
     void Clear(State* state);
@@ -111,8 +100,6 @@ namespace UI::TextCore
         u16 fontSize, u16 styleFlags);
     const Layout* GetLayout(const State* state);
 
-    // Temporary layouts use the stateful engine without editing reservations. Release before
-    // resetting dest; prepared leases remain valid after releasing the layout.
     const Layout* Wrap(SArena* dest, SArena* scratch, const SChar* text, u32 length, f32 wrapWidth,
         const SChar* fontFamily, u16 fontSize, u16 styleFlags);
     const Layout* Wrap(SArena* dest, SArena* scratch, SString text, f32 wrapWidth,
@@ -123,8 +110,6 @@ namespace UI::TextCore
     u32 LineStart(const Layout* layout, u32 lineIndex);
     u32 LineEnd(const Layout* layout, u32 lineIndex);
 
-    // Borrowed geometry: a prepared lease pins it; otherwise the run's next preparation
-    // can overwrite its visual indices. Neither view extends its owner's lifetime.
     struct ShapedRange
     {
         Run* Text = nullptr;

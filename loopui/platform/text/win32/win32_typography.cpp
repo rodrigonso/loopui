@@ -6,8 +6,6 @@
 
 namespace
 {
-    // wchar_t -> SChar at the Win32 boundary. Layout-compatible on MSVC (see the static_assert
-    // in win32_utils.h), so the cast is free.
     inline const SChar* ToSChar(const wchar_t* s) { return (const SChar*)s; }
 
     const SChar* SystemUIFamily()

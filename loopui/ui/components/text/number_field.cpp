@@ -24,12 +24,11 @@ namespace UI::NumberField
     struct State
     {
         TextInput::State* Field = nullptr;
-        f64 Shown = 0.0; // the value the text was last formatted from
+        f64 Shown = 0.0;
         u8 ShownDecimals = 0;
         u8 HasShown : 1 = false;
-        u8 Dirty : 1 = false; // typed into since it was last formatted
+        u8 Dirty : 1 = false;
 
-        // Carried from BeginBuild to EndBuild.
         Element* _FrameRoot = nullptr;
         f64 _FrameValue = 0.0;
         f64 _FrameMin = 0.0;
@@ -64,7 +63,6 @@ namespace UI::NumberField
     {
         constexpr f64 c_limit = 1e15;
         constexpr u8 c_maxDecimals = 6;
-        // A measure, not a spacing value: room for a handful of digits beside the two buttons.
         constexpr u16 c_defaultWidthDesign = 140;
         constexpr ComponentSize c_stepperSize = ComponentSize::Small;
 
@@ -75,7 +73,6 @@ namespace UI::NumberField
             return result;
         }
 
-        // The digits a step needs to land exactly, so a 0.25 step still moves a whole-number field.
         u8 StepDecimals(f64 step)
         {
             u8 digits = 0;
@@ -94,13 +91,11 @@ namespace UI::NumberField
             if (value > -c_limit && value < c_limit) value = round(value * scale) / scale;
             if (value < lo) value = lo;
             if (value > hi) value = hi;
-            return value + 0.0; // never -0
+            return value + 0.0;
         }
 
         bool IsSpace(SChar c) { return c == u' ' || c == u'\t' || c == (SChar)0x00A0; }
 
-        // Plain decimal notation: an optional sign, digits and at most one point. No exponent and
-        // no digit grouping, which nobody types into a field like this.
         bool Parse(SString text, f64* out)
         {
             if (SString_IsEmpty(text)) return false;
@@ -164,7 +159,6 @@ namespace UI::NumberField
                                         .KeyboardFocusable(false)
                                         .SuppressKeyboardFocusRing();
             options.Behavior.Disabled = !enabled;
-            // A disabled field already dims as a whole.
             if (fieldDisabled) options.Style.Opacity = 1.0f;
             return options;
         }
@@ -184,14 +178,12 @@ namespace UI::NumberField
         const u8 decimals = (u8)max(min((u32)options._Decimals, (u32)c_maxDecimals), (u32)StepDecimals(step));
         const bool disabled = options.Behavior.Disabled.Or(false);
 
-        // An edit in progress keeps its text; otherwise the field shows the caller's value.
         if (!state->Dirty && (!state->HasShown || value != state->Shown || decimals != state->ShownDecimals))
         {
             ShowValue(state, value, decimals);
             if (TextInput::IsFocused(state->Field)) TextInput::RequestFocus(state->Field, false);
         }
 
-        // The steppers fit inside the field like its own affix buttons; the field keeps its leading inset.
         const TextInternal::AffixFit fit = TextInternal::FitAffixButton(IconId::Add, fontSize, size, c_stepperSize);
         Padding fieldPadding = ComponentPadding(size);
         fieldPadding.Top = fieldPadding.Right = fieldPadding.Bottom = fit.FieldPadV;
@@ -261,7 +253,6 @@ namespace UI::NumberField
         f64 delta = 0.0;
         if (decrement) delta -= step;
         if (increment) delta += step;
-        // A single-line field leaves vertical navigation to its owner.
         if (!disabled && field.Navigate.Valid && field.Navigate.DeltaY != 0)
         {
             delta -= (f64)field.Navigate.DeltaY * (field.Navigate.DeltaUnit == Input::Unit::Page ? state->_FramePageStep : step);
@@ -271,7 +262,6 @@ namespace UI::NumberField
         const bool blurred = state->_FrameWasFocused && !TextInput::IsFocused(state->Field);
         if (state->Dirty && (field.Submitted || blurred || delta != 0.0))
         {
-            // Text that is not a number keeps the previous value, and the next frame shows it again.
             f64 typed = 0.0;
             if (Parse(TextInput::GetText(state->Field), &typed)) next = Normalize(typed, lo, hi, decimals);
             state->Dirty = false;

@@ -245,16 +245,12 @@ namespace UI::TreeView
             return -1;
         }
 
-        // Where the cursor sits once its own row is gone, which happens when the caller
-        // collapses an ancestor of it. Falling back to the nearest visible ancestor keeps
-        // navigation local to where the user was, rather than jumping to the top.
         i64 ResolveCursorIndex(const State* state, const Params& params)
         {
             i64 cursor = FindVisibleIndexForNodeID(state, state->CursorNodeID);
             if (cursor >= 0) return cursor;
 
             i64 nodeIndex = FindNodeIndexForID(params, state->CursorNodeID);
-            // Bounded by the node count, so a malformed parent cycle cannot spin here.
             for (i64 hops = 0; nodeIndex >= 0 && hops < params.NodeCount; ++hops)
             {
                 const u64 parentID = params.Nodes[nodeIndex].ParentID;
@@ -548,7 +544,6 @@ namespace UI::TreeView
         state->_FrameChevronWidth = (f32)Theme::Sp(Theme::Spacing::L);
 
         SArena* frameArena = GetArena();
-        // Reserve room for every node, rounded up to FlattenTree's chunks; only visible rows are committed.
         const size_t rowBytes = (size_t)((max(0LL, params.NodeCount) + 1023) / 1024 * 1024) * sizeof(VisibleRow);
         if (state->RowArena.Reserved < rowBytes)
         {

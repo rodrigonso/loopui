@@ -2,15 +2,12 @@
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
 
-// Sessions: the file that records each one's app, the link to that app, and the commands that start,
-// stop and look at it. Commands that run in the app are forwarded over the link.
 namespace Harness::Cli
 {
     namespace
     {
         constexpr u32 c_replyTimeoutMs = 30000;
 
-        // Reset before each exchange; replies die at the next one.
         SArena g_replyArena = SArena_Make();
         Platform::Connection g_connection = {};
 
@@ -81,7 +78,6 @@ namespace Harness::Cli
                 const auto read = remaining ? Platform::ReadSome(g_connection, s_buffer, sizeof(s_buffer), &count, remaining)
                                             : Result::Timeout;
                 if (read != Result::Success) return Lost(read);
-                // Consecutive byte allocations from one arena are contiguous.
                 auto* chunk = (char*)SArena_Alloc(arena, count, 1);
                 if (!start) start = chunk;
                 memcpy(chunk, s_buffer, count);
@@ -94,7 +90,6 @@ namespace Harness::Cli
             return true;
         }
 
-        // Sends one message and reads its one reply into g_replyArena, which is reset first.
         bool Exchange(const Json::Value& message, Json::Value* reply)
         {
             if (!g_connected) return FailTransport(S("not_running"));
@@ -131,7 +126,6 @@ namespace Harness::Cli
             return true;
         }
 
-        // Attaches to the session's app, reusing the connection an earlier line of a script made.
         bool Attach()
         {
             if (!LoadSession()) return false;
@@ -142,7 +136,6 @@ namespace Harness::Cli
             return ProcessAlive(g_session.Pid) ? FailTransport(S("not_responding")) : Exited();
         }
 
-        // Takes the app's reply to a command as the command's outcome.
         bool Absorb(const Json::Value& reply)
         {
             const auto* frame = Field(&reply, S("frame"));
@@ -187,9 +180,6 @@ namespace Harness::Cli
         return true;
     }
 
-    // A session's file with the given extension. Sessions belong to the loopui executable that
-    // made them: each build tree's CLI keeps its own, in a directory named for where it is, so
-    // the same session name in two checkouts is two sessions.
     bool SessionFile(const SChar* name, const SChar* extension, SChar* path)
     {
         static SChar s_key[20] = {};
@@ -198,7 +188,6 @@ namespace Harness::Cli
             SChar self[c_maxPath], home[c_maxPath];
             if (!Platform::ExecutablePath(self, c_maxPath)) return false;
             ParentDirectory(self, home);
-            // One spelling of the directory, whatever the case and slashes it was reached by.
             for (SChar* c = home; *c; ++c) *c = *c == u'\\' ? u'/' : SChar_ToLowerAscii(*c);
             SStr_Format(s_key, S("%016llx"), (unsigned long long)Hash64Chars(home, SStr_Length(home)));
         }
@@ -246,7 +235,6 @@ namespace Harness::Cli
         return alive;
     }
 
-    // The last lines of a file, oldest first.
     Json::Value Tail(const SChar* path, u32 count)
     {
         auto lines = Json::MakeArray(&g_arena, count < 64 ? count : 64);
@@ -271,7 +259,6 @@ namespace Harness::Cli
         return lines;
     }
 
-    // The crash report the session's app left, if it left one, with its stack named.
     bool CrashReport(Json::Value* crash)
     {
         SChar report[c_maxPath];
@@ -291,8 +278,6 @@ namespace Harness::Cli
         return ReadCrash(&g_arena, report, sources, crash);
     }
 
-    // Adds what says why the app stopped: its crash report, and the ends of its log and captured
-    // output.
     void Diagnose(u32 lines)
     {
         Json::Value crash;
@@ -316,7 +301,6 @@ namespace Harness::Cli
         g_connected = false;
     }
 
-    // Adds an error's fields other than its code to the details.
     void DetailError(const Json::Value* error)
     {
         for (u32 i = 0; Json::IsObject(error) && i < error->ObjectValue.Count; ++i)
@@ -326,7 +310,6 @@ namespace Harness::Cli
         }
     }
 
-    // Quits the session's app, and ends it if it does not exit in time.
     Json::Value StopApp()
     {
         auto result = Object();
@@ -374,7 +357,6 @@ namespace Harness::Cli
         {
             if (!Platform::FullPath(dataDirectory, directory, c_maxPath)) return Invalid(S("The data directory is not a valid path."));
         }
-        // Disposable data, unless told otherwise.
         else if (!TempPath(g_session.Name, S(""), directory)) return FailTransport(S("launch_failed"));
         if (!FileSystem::MakeDirectory(directory) || !FileSystem::JoinPath(directory, S("output.txt"), output, c_maxPath))
         {
@@ -484,8 +466,6 @@ namespace Harness::Cli
         if (CrashReport(&crash)) Set(&g_result, S("crash"), crash);
     }
 
-    // Runs an app command in the session's app. The session option is the CLI's; paths are made
-    // absolute here, because the app does not share the CLI's working directory.
     void Forward(const Platform::Arguments& arguments, bool script)
     {
         auto** words = (const SChar**)SArena_Alloc(&g_arena, (size_t)arguments.Count * sizeof(SChar*), alignof(SChar*));
@@ -535,7 +515,6 @@ namespace Harness::Cli
             }
             words[count++] = value;
         }
-        // Checked here, so a mistake fails without an app.
         Automation::Command command;
         Json::Value error;
         if (!Automation::Parse(&g_arena, words, count, &command, &error))

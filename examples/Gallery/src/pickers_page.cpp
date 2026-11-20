@@ -9,7 +9,6 @@ namespace Gallery
 {
     namespace
     {
-        // Fixed dates and times, so that screenshots of the page don't change from day to day.
         constexpr UI::Date c_day = { 2024, 5, 17 };
         constexpr UI::Date c_firstDay = { 2024, 5, 6 };
         constexpr UI::Date c_lastDay = { 2024, 6, 20 };
@@ -55,7 +54,6 @@ namespace Gallery
 
         Color MutedText() { return UI::Theme::GetColor(UI::Theme::ColorToken::TextMuted); }
 
-        // A component with a caption over it.
         void BeginItem(const SChar* id, const SChar* caption)
         {
             UI::BeginContainer(id, UI::ElementOptions{}.Column().Width(UI::SizeFit()).Gap(UI::Sp(UI::Theme::Spacing::XS)));

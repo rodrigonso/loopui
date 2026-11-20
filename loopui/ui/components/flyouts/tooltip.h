@@ -5,8 +5,6 @@
 
 namespace UI
 {
-    // Which side of its anchor a tooltip prefers. It flips to the opposite side when the
-    // preferred one has no room.
     enum class TooltipPlacement : u8
     {
         Bottom = 0,
@@ -15,11 +13,8 @@ namespace UI
         Left
     };
 
-    // How long the pointer rests on an anchor, or keyboard focus sits on it, before its tooltip
-    // shows.
     inline constexpr u32 c_tooltipDelayMs = 500;
 
-    // Styles the floating bubble.
     struct TooltipOptions : ElementOptions
     {
         S_UI_BOX_BUILDERS(TooltipOptions)
@@ -56,10 +51,9 @@ namespace UI
         struct Data
         {
             SString Text = {};
-            TooltipPlacement Placement = TooltipPlacement::Bottom; // the side it opened on
+            TooltipPlacement Placement = TooltipPlacement::Bottom;
             bool Open = false;
 
-            // Kept across frames by the element itself.
             u64 EngagedAtUs = 0;
             ElementID BubbleID = 0;
             AnimFloat Opacity = {};
@@ -74,8 +68,5 @@ namespace UI
         u8 Open : 1 = false;
     };
 
-    // A short label that floats beside `anchor` once the pointer has rested on it, or keyboard
-    // focus has reached it, for the delay. Call it right after building the anchor, with the
-    // anchor's result. Pressing the anchor or Escape hides it until the pointer leaves.
     TooltipResult Tooltip(const SChar* id, const ElementResult& anchor, SString text, const TooltipOptions& options = {});
 }

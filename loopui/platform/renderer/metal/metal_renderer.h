@@ -41,8 +41,6 @@
 @property(nonatomic, strong) id<MTLLibrary> Library;
 @property(nonatomic, strong) dispatch_semaphore_t FrameSemaphore;
 
-// The current frame's: a window target's layer and drawable, and the texture it renders into,
-// the drawable's or a texture target's own.
 @property(nonatomic, strong) CAMetalLayer* Layer;
 @property(nonatomic, strong) id<CAMetalDrawable> Drawable;
 @property(nonatomic, strong) id<MTLTexture> Target;
@@ -82,13 +80,10 @@ namespace Renderer
     inline constexpr u32 c_maxFramesInFlight = 3;
     static_assert(c_maxFramesInFlight == 3);
 
-    // A window target presents through its window's CAMetalLayer. A texture target draws into a
-    // texture of its own, which keeps its last frame readable.
     struct Target
     {
         bool InUse = false;
         void* NativeWindow = nullptr;
-        // Retained: the window target's CAMetalLayer, or the texture target's MTLTexture.
         void* LayerHandle = nullptr;
         void* TextureHandle = nullptr;
         u32 Width = 0;
@@ -115,7 +110,6 @@ namespace Renderer
         bool FrameActive = false;
         bool RenderPassStarted = false;
         u32 FrameResourceIndex = 0;
-        // FrameTimings::WaitMs; the GPU time is the owner's, since a completion handler writes it.
         f32 WaitMs = 0.0f;
 
         MaterialResources Material = {};

@@ -39,7 +39,7 @@ namespace UI::Input
             bool HasOverride = false;
         };
 
-    } // namespace
+    }
 
     struct Internal::State
     {
@@ -104,9 +104,6 @@ namespace UI::Input
             return nullptr;
         }
 
-        // ActiveElement actions are the focused element's own input, so they reserve nothing
-        // beyond the two that outlive the element: Accept and Cancel reach the caller as
-        // Submitted and Cancelled. NavRoot and Global sit above the element and always reserve.
         KeyboardReservation DefaultReservation(ActionScope scope, Semantic semantic)
         {
             if (scope != ActionScope::ActiveElement) return KeyboardReservation::Always;
@@ -203,8 +200,6 @@ namespace UI::Input
             return a.Chord.Key == b.Chord.Key && ExpandPrimary(a.Chord.Modifiers) == ExpandPrimary(b.Chord.Modifiers);
         }
 
-        // Required bits alone miss overlaps with optional modifiers. Their union is the
-        // tightest candidate state; additional bits only tighten optional and forbidden checks.
         bool BindingsOverlap(const Binding& a, const Binding& b)
         {
             if (a.Chord.Key != b.Chord.Key) return false;
@@ -221,8 +216,6 @@ namespace UI::Input
             return (candidate & ~allowedA) == 0 && (candidate & ~allowedB) == 0;
         }
 
-        // Locked built-ins may overlap because resolution chooses the most specific binding.
-        // Every other pairing conflicts on any overlap.
         bool Collides(const Binding& candidate, bool candidateLocked, const Binding& existing, bool existingLocked)
         {
             return (candidateLocked && existingLocked) ? ChordsCollide(candidate, existing) : BindingsOverlap(candidate, existing);
@@ -509,7 +502,6 @@ namespace UI::Input
             Json::ObjectSet(arena, &root, S("version"), Json::MakeNumber(2));
             Json::Value bindings = Json::MakeObject(arena, max(1u, overrideCount));
 
-            // Retain unknown action overrides (not yet registered or from a different build)
             for (u32 i = 0; i < g_state->PendingOverrides.Count; i++)
             {
                 const PendingOverride& pending = g_state->PendingOverrides.Data[i];
@@ -543,9 +535,6 @@ namespace UI::Input
             PendingOverride* pending = FindPending(action.Id);
             if (!pending) return;
 
-            // A locked action carries a platform or framework convention. A persisted override
-            // for one can only come from a build where it was not yet locked, so drop it and
-            // rewrite the file rather than honouring it.
             if (action.Locked)
             {
                 Log::Error(S("Input: '%s' cannot be rebound; discarding persisted override"), action.Id);
@@ -575,8 +564,6 @@ namespace UI::Input
             {
                 Log::Error(S("Input: override for '%s' conflicts with '%s'; using defaults"), action.Id, result.Conflict.ExistingActionId);
                 RequestRepairSave();
-                // Defaults are already validated at registration; if they also conflict, that
-                // is a programming error.
                 BindingChangeResult defaultResult = ValidateChange(action, action.Defaults, action.DefaultCount);
                 if (!defaultResult.Applied())
                 {
@@ -615,7 +602,7 @@ namespace UI::Input
             Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             return result;
         }
-    } // namespace
+    }
 
     ActionHandle RegisterAction(const SChar* id, const ActionOptions& options)
     {
@@ -904,20 +891,16 @@ namespace UI::Input
         {
             if (binding.Chord.Key != key) return false;
 
-            // Effective physical modifiers: raw minus those the layout consumed to produce the
-            // character.
             const u16 effective = (u16)(modifiers & ~consumedModifiers);
             if (effective & binding.ForbiddenModifiers) return false;
 
             const u16 requiredPhysical = ExpandPrimary(binding.Chord.Modifiers);
             const u16 optionalPhysical = ExpandPrimary(binding.OptionalModifiers);
 
-            // All required bits must be present; any extra bits must be optional.
             const u16 extra = (u16)(effective & ~requiredPhysical);
             return (effective & requiredPhysical) == requiredPhysical && (extra & ~optionalPhysical) == 0;
         }
 
-        // Multiple built-ins may match; the one requiring the most modifiers wins.
         ActionHandle ResolveFiltered(::Input::Key key, u16 modifiers, u16 consumedModifiers, ::Input::KeyPhase phase, bool frameScopes,
             bool globalScope, bool requireEligible)
         {
@@ -994,7 +977,6 @@ namespace UI::Input
                 key,
                 CollapsePrimary((u16)(modifiers & ~consumedModifiers)),
             };
-            // Use the public path so captured and programmatic bindings share validation.
             const BindingChangeResult change = SetBinding(g_state->Capture.Handle, chord);
             g_state->Capture.Chord = chord;
             g_state->Capture.Change = change;

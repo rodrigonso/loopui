@@ -9,8 +9,6 @@
 #include "loopui/ui/components/toast.h"
 #include "loopui/ui/components/toggle.h"
 
-// What floats over the window: tooltips on hover and focus, a popover holding a small form,
-// toasts of every kind, and a sheet from each edge.
 namespace Gallery
 {
     namespace

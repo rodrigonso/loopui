@@ -8,7 +8,6 @@ namespace Renderer::PathInternal
         f32 X;
         f32 Y;
         u32 Color;
-        // Set when the path is recorded (DrawListAppendPath); tessellation leaves it 0.
         u32 ClipIndex;
     };
 

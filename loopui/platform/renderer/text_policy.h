@@ -30,7 +30,7 @@ namespace Renderer::TextPolicy
     {
         OverflowAction Action = OverflowAction::Draw;
         bool Clip = false;
-        f32 TrimBudget = 0.0f; // width left for content once the ellipsis is reserved
+        f32 TrimBudget = 0.0f;
     };
 
     OverflowPlan PlanOverflow(TextOverflow overflow, Rect32 rect, f32 runWidth, f32 lineHeight, f32 ellipsisAdvance);

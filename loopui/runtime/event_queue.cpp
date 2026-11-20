@@ -19,21 +19,13 @@ namespace Runtime::EventQueue
 
     namespace
     {
-        // Events wait here while the context's thread is busy, so a slow frame (a blocking call in
-        // Build, a modal dialog) only makes the queue longer. It starts small and doubles as
-        // needed, and once it is half full, a pointer move replaces the move queued just before
-        // it, since only where the pointer ended up matters by then.
         constexpr u32 c_initialCapacity = 256;
-        // A queue this long means the context's thread has stopped running frames. Input past it
-        // is dropped; work handed back from other threads still fails, since dropping it would
-        // leave whoever waits for it waiting for good.
         constexpr u32 c_maxCapacity = 65536;
 
         u32 Advance(const Queue* queue, u32 index) { return (index + 1) % queue->Capacity; }
 
         u32 Count(const Queue* queue) { return (queue->Tail + queue->Capacity - queue->Head) % queue->Capacity; }
 
-        // Under the lock. Doubles the ring, keeping the queued events in order.
         bool Grow(Queue* queue)
         {
             if (queue->Capacity >= c_maxCapacity) return false;
@@ -62,7 +54,6 @@ namespace Runtime::EventQueue
                 S("65536 events are waiting for the context's thread, which has stopped running frames. Work handed back from "
                   "another thread can't be dropped. Look for a frame that never returns: a wait, a lock or a blocking call in "
                   "Build."));
-            // Said once each time the queue fills, until the context's thread empties it.
             SLockAcquire(&queue->Lock);
             const bool first = !queue->DroppedInput;
             queue->DroppedInput = true;
@@ -71,7 +62,7 @@ namespace Runtime::EventQueue
         }
 
         void PostKind(Queue* queue, EventKind kind) { Produce(queue, MakeEvent(kind)); }
-    } // namespace
+    }
 
     Queue* Create(SArena* arena, const QueueDesc& desc)
     {

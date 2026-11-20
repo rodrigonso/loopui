@@ -61,7 +61,6 @@ namespace Renderer
             dl.ClipOverflow = 0;
         }
 
-        // A rect-only entry inside the current clip, keeping its rounded mask.
         u32 PushRectClip(DrawList& dl, f32 left, f32 top, f32 right, f32 bottom)
         {
             const u32 parentMask = dl.Clips.Data[dl.ClipStack[dl.ClipDepth - 1].ClipIndex].Mask;
@@ -83,7 +82,6 @@ namespace Renderer
 
             if (frameWidth > fs->ShrinkMaxWidth || frameHeight > fs->ShrinkMaxHeight)
             {
-                // Larger request — reset the cooldown
                 fs->ShrinkMaxWidth = max(frameWidth, fs->ShrinkMaxWidth);
                 fs->ShrinkMaxHeight = max(frameHeight, fs->ShrinkMaxHeight);
                 fs->ShrinkStableFrames = 0;
@@ -100,7 +98,7 @@ namespace Renderer
                 fs->ShrinkStableFrames = 0;
             }
         }
-    } // namespace
+    }
 
     void ReleaseRetainedTextures()
     {
@@ -250,9 +248,9 @@ namespace Renderer
 
             DrawListReset(viewportSize);
             g_frameState->TransformDepth = 0;
-            g_frameState->CurrentTransform = Matrix3x2{}; // identity
+            g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->OpacityDepth = 0;
             g_frameState->CurrentOpacity = 1.0f;
         }
-    } // namespace Internal
+    }
 }

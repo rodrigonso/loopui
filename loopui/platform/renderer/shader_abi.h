@@ -3,21 +3,8 @@
 #ifndef LOOPUI_SHADER_ABI_H
 #define LOOPUI_SHADER_ABI_H
 
-// The ABI the CPU and the GPU agree on, read by C++, HLSL and MSL alike.
-//
-// FXC is SM4/5: it rejects `enum`, `constexpr` and `static_assert`, and offers no
-// discriminator of its own, so the build passes /D LOOPUI_HLSL=1 and constants go
-// through LOOPUI_ABI_CONST. The layout structs are excluded from the HLSL branch on
-// purpose — D3D declares its instance layout via D3D11_INPUT_ELEMENT_DESC and its
-// cbuffers inline, so mirroring them here would drag HLSL float4 packing into an ABI
-// that C++ and MSL define by offsetof.
-//
-// The clip table's semantics are part of the contract, so the shader side of it --
-// clip distances for a clip's rect and the coverage of its rounded chain -- lives
-// here once per shading language, next to the struct it reads.
-//
-// Portable by path, which is what lets draw_list.h include it; <metal_stdlib> is
-// reachable only from the __METAL_VERSION__ branch.
+// Read by C++, HLSL and MSL. FXC rejects enum, constexpr and static_assert, so constants go
+// through LOOPUI_ABI_CONST and the layout structs stay out of the HLSL branch.
 
 #if defined(LOOPUI_HLSL)
 #define LOOPUI_ABI_CONST(name, value) static const uint name = value
@@ -35,7 +22,6 @@ using namespace metal;
 #define LOOPUI_ABI_CONSTF(name, value) inline constexpr float name = value
 #endif
 
-// Low 8 bits of DrawInstance::Flags select the shading branch.
 LOOPUI_ABI_CONST(LoopUIShadingTypeMask, 0xFF);
 
 LOOPUI_ABI_CONST(LoopUIShadingTypeSolidRect, 0);
@@ -48,21 +34,18 @@ LOOPUI_ABI_CONST(LoopUIShadingTypeCompositeBackdrop, 6);
 LOOPUI_ABI_CONST(LoopUIShadingTypeShadow, 7);
 LOOPUI_ABI_CONST(LoopUIShadingTypeLinearGradient, 8);
 LOOPUI_ABI_CONST(LoopUIShadingTypeColorGlyph, 10);
-// Subpixel-antialiased glyph. D3D only; CoreText rasterizes grayscale.
 LOOPUI_ABI_CONST(LoopUIShadingTypeGlyphClearType, 11);
 LOOPUI_ABI_CONST(LoopUIShadingTypeAsymmetricBorder, 12);
 
-LOOPUI_ABI_CONST(LoopUIDrawFlagNoSDF, 0x100);        // bit 8: skip SDF evaluation
-LOOPUI_ABI_CONST(LoopUIDrawFlagShadowGlobal, 0x200); // bit 9: shadow SDF uses Tex fields as global center/half
-LOOPUI_ABI_CONST(LoopUIDrawFlagImageLinear, 0x400);  // bit 10: sample textured quads with the linear image sampler
+LOOPUI_ABI_CONST(LoopUIDrawFlagNoSDF, 0x100);
+LOOPUI_ABI_CONST(LoopUIDrawFlagShadowGlobal, 0x200);
+LOOPUI_ABI_CONST(LoopUIDrawFlagImageLinear, 0x400);
 
 LOOPUI_ABI_CONST(LoopUIGlyphAtlasDimension, 1024);
 
 LOOPUI_ABI_CONSTF(LoopUIShadowSigmaWindow, 2.0);
 LOOPUI_ABI_CONSTF(LoopUIShadowEdgeCutoff, 0.1353352832);
 
-// Rounded clips nest at most this deep (the draw list's clip stack depth), which
-// bounds the shaders' walk up a clip's chain of rounded ancestors.
 LOOPUI_ABI_CONST(LoopUIMaxClipDepth, 32);
 
 #if !defined(LOOPUI_HLSL)
@@ -102,9 +85,6 @@ struct LoopUIQuadVertex
     float Y;
 };
 
-// One quad: a rect, glyph, image, shadow or backdrop composite, shaded by the
-// branch Flags selects. Tex is the UV rect for sampled kinds and a free float4 for
-// the rest (border insets, shadow centre and half size, backdrop offset and scale).
 struct LoopUIDrawInstance
 {
     float PosX;
@@ -120,16 +100,9 @@ struct LoopUIDrawInstance
     float CornerRadii[4];
     float BorderThickness;
     unsigned int Flags;
-    // Index into the frame's clip table (LoopUIClip).
     unsigned int ClipIndex;
 };
 
-// A clip in effect for some draws: the axis-aligned rect every draw under it is
-// clipped to, and, for a rounded clip, its rounded rect. Physical pixels.
-// Mask is the innermost rounded clip in effect (this entry when it is rounded) and
-// ParentMask the rounded clip enclosing a rounded entry; 0 is none, since entry 0
-// is always the unrounded viewport. Shaders cover a pixel by walking Mask, then
-// ParentMask, until 0.
 struct LoopUIClip
 {
     float Left;
@@ -212,7 +185,7 @@ struct LoopUIDownscaleParams
     int DestinationH;
 };
 
-#endif // !LOOPUI_HLSL
+#endif
 
 #if defined(__METAL_VERSION__)
 struct LoopUIQuadVertexOutput
@@ -261,9 +234,6 @@ struct LoopUIPathFragmentInput
     uint ClipMask [[user(locn1), flat]];
 };
 
-// Coverage of the pixel at position (framebuffer space, physical pixels) by the
-// rounded clips from mask outwards. The rect of every clip is applied by the vertex
-// stage's clip distances instead.
 static float LoopUIRoundedClipDistance(float2 position, float2 halfSize, float4 radii)
 {
     const float2 pair = position.x > 0.0 ? radii.yz : radii.xw;
@@ -287,13 +257,11 @@ static float LoopUIClipCoverage(float2 position, uint mask, const device LoopUIC
     return coverage;
 }
 
-// (left, top, right, bottom) distances of position inside the clip's rect.
 static float4 LoopUIClipDistances(float2 position, const device LoopUIClip& clip)
 {
     return float4(position.x - clip.Left, position.y - clip.Top, clip.Right - position.x, clip.Bottom - position.y);
 }
 #elif defined(LOOPUI_HLSL)
-// LoopUIClip, as the structured buffer bound at t4 for both stages sees it.
 struct LoopUIClipData
 {
     float4 Rect;
@@ -311,7 +279,6 @@ float LoopUIRoundedClipDistance(float2 position, float2 halfSize, float4 radii)
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
 }
 
-// See the MSL twin above.
 float LoopUIClipCoverage(float2 position, uint mask)
 {
     float coverage = 1.0;
@@ -361,4 +328,4 @@ static_assert(offsetof(LoopUIKawaseParams, Offset) == 16);
 static_assert(offsetof(LoopUIComposeParams, TextureW) == 32);
 #endif
 
-#endif // LOOPUI_SHADER_ABI_H
+#endif

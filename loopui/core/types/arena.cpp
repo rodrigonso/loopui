@@ -5,9 +5,9 @@
 
 namespace
 {
-    inline constexpr size_t c_defaultReserveSize = (1ULL << 32);        // 4GB
-    inline constexpr size_t c_smallReserveSize = (64ULL * 1024 * 1024); // 64MB
-    inline constexpr size_t c_defaultCommitGranularity = (64 * 1024);   // 64KB
+    inline constexpr size_t c_defaultReserveSize = (1ULL << 32);
+    inline constexpr size_t c_smallReserveSize = (64ULL * 1024 * 1024);
+    inline constexpr size_t c_defaultCommitGranularity = (64 * 1024);
 
 #ifdef _DEBUG
     inline bool is_power_of_two(size_t n) { return n != 0 && (n & (n - 1)) == 0; }
@@ -39,9 +39,6 @@ namespace
         return result;
     }
 
-    // An allocation that doesn't fit in what the arena reserved: either far too large, such as
-    // a size computed from a negative or wrapped count, or the arena keeps growing because
-    // nothing resets or releases it.
     [[noreturn]] S_NOINLINE void FailOutOfReserve(const SArena* a, size_t size)
     {
         static SChar s_message[320];
@@ -53,7 +50,7 @@ namespace
         S_FAIL(s_message);
         __builtin_unreachable();
     }
-} // namespace
+}
 
 SArena SArena_Make() { return CreateArenaWithReserve(c_defaultReserveSize); }
 
@@ -76,8 +73,6 @@ void* SArena_Alloc(SArena* a, size_t size, size_t alignment)
 
     size_t aligned_pos = align_forward(a->Used, alignment);
 
-    // Compared before adding, so a size near SIZE_MAX (a negative count cast to size_t, or a
-    // count times a size that wrapped) can't wrap new_used back to something small.
     if (aligned_pos > a->Reserved || size > a->Reserved - aligned_pos) FailOutOfReserve(a, size);
     size_t new_used = aligned_pos + size;
 
@@ -105,9 +100,7 @@ void* SArena_Alloc(SArena* a, size_t size, size_t alignment)
     return result;
 }
 
-// Commit so that the arena's total committed bytes are at least `targetCommitBytes`.
-// Used position is not changed. `alignment` is unused but kept for API parity.
-void SArena_CommitWithoutUsing(SArena* a, size_t targetCommitBytes, size_t /*alignment*/)
+void SArena_CommitWithoutUsing(SArena* a, size_t targetCommitBytes, size_t)
 {
     S_FAIL_IF(!a || targetCommitBytes == 0);
 
@@ -157,7 +150,6 @@ void SArena_Reset(SArena* a)
     a->Used = 0;
     if (a->GuardBase && a->Committed)
     {
-        // What was allocated is unreadable from here on, and the next allocations land beyond it.
         Memory::Decommit(a->Base, a->Committed);
         Perf::AddCommitted(-(i64)a->Committed);
         size_t behind = (size_t)((uint8_t*)a->Base - (uint8_t*)a->GuardBase) + a->Committed;

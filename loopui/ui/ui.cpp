@@ -28,7 +28,6 @@ namespace UI
         };
         void SetInputModality(InputModality modality);
 
-        // Event helpers
         S_FORCEINLINE bool IsPointerButton(::Input::PointerButton button)
         {
             return button == ::Input::PointerButton::Left || button == ::Input::PointerButton::Middle
@@ -46,14 +45,11 @@ namespace UI
                 return MouseButton::Left;
             }
         }
-        // Nav helpers
         S_FORCEINLINE bool IsActionPress(Event* evt, Input::ActionHandle action)
         {
             return evt->Kind == EventKind::Action && evt->Action == action;
         }
 
-        // Bare navigation actions tolerate the primary modifier so that platforms which bind a
-        // coarser unit to it still resolve; focus movement wants only the unmodified press.
         S_FORCEINLINE bool IsUnmodified(Event* evt)
         {
             constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
@@ -84,15 +80,12 @@ namespace UI
             return false;
         }
 
-        // Enter and Space both activate. Enter arrives as the Accept action because a focused
-        // editor submits on the same press; which one it is depends on what has focus.
         S_FORCEINLINE Input::ActionHandle RootNavActivationAction()
         {
             const Input::Builtins::Handles& builtins = Input::Builtins::Get();
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (evt->Kind != EventKind::Action) continue;
-                // Auto-repeat must not re-activate a control that is already held.
                 if (evt->KeyPhase != ::Input::KeyPhase::Press) continue;
                 if (evt->Action == builtins.Accept || evt->Action == builtins.Activate)
                 {
@@ -103,8 +96,6 @@ namespace UI
             return {};
         }
 
-        // Disabled is not a filter here. A disabled control still takes focus and still sits in
-        // the tab ring; it simply refuses to activate once it has focus.
         S_FORCEINLINE bool IsKeyboardNavCandidate(Element* el, Element* scope)
         {
             return el != scope && el->Behavior.KeyboardFocusable && el->State.LastFrameUsed + 1 >= GetCurrentFrame();
@@ -151,7 +142,7 @@ namespace UI
             void* FreeList = nullptr;
             ElementDataPool* Next = nullptr;
         };
-    } // namespace
+    }
 
     struct Internal::Context
     {
@@ -165,18 +156,16 @@ namespace UI
         PhaseTimings Phases = {};
         Cursor FrameCursor = Cursor::Arrow;
         u64 DoubleClickTimeUs = 0;
-        f32 AnimRate = 0.0f;                // per-frame exponential-approach blend rate (see BeginFrame)
-        u8 FrostEnabled : 1 = false; // the setting, read once per frame
+        f32 AnimRate = 0.0f;
+        u8 FrostEnabled : 1 = false;
 
         FrameContext* FrameContext = nullptr;
         DragState DragState = {};
 
-        // Single-tree root and current parent
         Element* RootElement = nullptr;
         Element* CurrentParent = nullptr;
         Element* CurrentLogicalParent = nullptr;
 
-        // Floating overlay save/restore stack
         static constexpr u32 MAX_FLOATING_DEPTH = 16;
         struct FloatingEntry
         {
@@ -191,20 +180,15 @@ namespace UI
         ElementID FloatingRootClaimID = 0;
         Layer CurrentFloatingLayer = Layer::Normal;
 
-        // Inherited style stack
         static constexpr u32 MAX_STYLE_STACK_DEPTH = 16;
         InheritedStyle StyleStack[MAX_STYLE_STACK_DEPTH] = {};
         u8 StyleStackDepth = 0;
         InheritedStyle CurrentStyle = {};
 
-        // Depth 0 is unrestricted, which is what leaves the router's own passes and every
-        // consumer that is not a capture surface reading the queue whole.
         static constexpr u32 MAX_KEYBOARD_CAPTURE_DEPTH = 8;
         Input::KeyboardCapture KeyboardCaptureStack[MAX_KEYBOARD_CAPTURE_DEPTH] = {};
         u8 KeyboardCaptureDepth = 0;
 
-        // Interned element-id text, in one of two arenas: CompactInternedStrings moves what live
-        // elements still use into the other one and resets this one.
         struct InternedString
         {
             InternedString* Next = nullptr;
@@ -218,8 +202,6 @@ namespace UI
         u8 StringArenaIndex = 0;
         size_t StringBytesAfterCompaction = 0;
 
-        // ResolveParentKeyboardNavRoot's last answer. Siblings share a nav root, so most
-        // lookups repeat it. Dropped when the pool grows (moving elements) or is pruned.
         struct
         {
             u64 ID = 0;
@@ -230,11 +212,9 @@ namespace UI
         bool FrameDataActive = false;
         bool FrameComplete = false;
 
-        // Keyboard navigation focus system
         ElementID KeyboardNavRootID = 0;
         ElementID PreviousKeyboardNavRootID = 0;
         u8 KeyboardNavRootExplicitlyChanged : 1 = false;
-        // A Cancel press arrived this frame, before anything took it.
         u8 CancelPressed : 1 = false;
         InputModality CurrentInputModality = InputModality::Pointer;
 
@@ -249,12 +229,10 @@ namespace UI
         Rect32 AppBarControlAreas[MAX_APP_BAR_CONTROL_AREAS] = {};
         u32 AppBarControlAreaCount = 0;
 
-        // Regions of the app bar that drag the window, in logical pixels.
         static constexpr u32 MAX_APP_BAR_DRAG_AREAS = 16;
         Rect32 AppBarDragAreas[MAX_APP_BAR_DRAG_AREAS] = {};
         u32 AppBarDragAreaCount = 0;
 
-        // Per-button active element
         static constexpr u32 MOUSE_BUTTON_COUNT = (u32)MouseButton::COUNT;
         ElementID ActiveID[MOUSE_BUTTON_COUNT] = {};
         ElementID HotID = 0;
@@ -317,7 +295,6 @@ namespace UI
             auto* pool = FindDataPool(*element.Type);
             S_FAIL_IF(!pool, S("Element data pool is missing"));
             element.Type->Release(element.Data);
-            // Only unused slots store a free-list link; initialization replaces it on reuse.
             memcpy(element.Data, &pool->FreeList, sizeof(void*));
             pool->FreeList = element.Data;
             element.Data = nullptr;
@@ -353,7 +330,6 @@ namespace UI
         }
 
         constexpr u32 c_initialStringBuckets = 1024;
-        // Below this the interned text is left alone; compaction only matters once ids churn.
         constexpr size_t c_internCompactionFloor = 256u * 1024u;
 
         SArena* StringArena(Context* ctx) { return &ctx->StringArenas[ctx->StringArenaIndex]; }
@@ -378,7 +354,6 @@ namespace UI
             ctx->StringBucketCount = bucketCount;
         }
 
-        // hash is HashString(text), which the caller has already computed for the element id.
         const SChar* InternString(const SChar* text, u64 hash)
         {
             Context* ctx = g_Context;
@@ -400,11 +375,6 @@ namespace UI
             return copy;
         }
 
-        // Interned text is never freed a string at a time, so ids that come and go, such as keyed
-        // rows scrolling through a list, would grow the table without bound. Once the active arena
-        // holds more than twice what survived the last compaction, the text live elements still
-        // use is re-interned into the other arena and this one is decommitted. Ids kept after
-        // their element is pruned keep their Value; only their Text is reclaimed.
         void CompactInternedStrings()
         {
             Context* ctx = g_Context;
@@ -444,7 +414,6 @@ namespace UI
             return { value ? value : 1, InternString(text, textHash) };
         }
 
-        // Event queue
         S_FORCEINLINE void QueuePush(EventQueue* events, Event* evt)
         {
             evt->Next = nullptr;
@@ -491,7 +460,6 @@ namespace UI
             events->Count = 0;
         }
 
-        // Layer traversal — layers render/hit-test in enum declaration order.
         template <typename Func> S_FORCEINLINE void ForEachElementLayer(Func&& visitor)
         {
             for (u8 layer = 0; layer < (u8)Layer::Count; layer++)
@@ -518,8 +486,6 @@ namespace UI
                 return true;
             }
 
-            // Single-layer fast path mirrors RenderElement: when children all
-            // share one layer, reverse tree order IS reverse hit order.
             const u8 childLayerMask = root->ChildLayerMask;
             if ((childLayerMask & (childLayerMask - 1)) == 0)
             {
@@ -555,19 +521,16 @@ namespace UI
             return visitor(root, depth);
         }
 
-        // Mouse pointer routing
         S_FORCEINLINE bool PointerTargetCandidate(Element* element)
         {
             return element->Behavior.MouseClickable || element->Behavior.Hoverable || element->Behavior.Draggable || element->Behavior.Droppable
                    || element->Internal.Scrollable;
         }
-        // Layout places scrolled content where it would be unscrolled; this is where it is on screen.
         S_FORCEINLINE Rect32 WindowRect(const Element* element, Rect32 rect)
         {
             const Transform32 scroll = element->Geometry.CumulativeScrollTransform;
             return TransformRect(rect, { .TranslateX = -scroll.TranslateX, .TranslateY = -scroll.TranslateY });
         }
-        // The window-space area the router accepts for an element.
         S_FORCEINLINE Rect32 HitRect(const Element* element)
         {
             return WindowRect(element, RectIntersection(element->Geometry.BorderRect, element->Geometry.ClipRect));
@@ -624,8 +587,6 @@ namespace UI
             Element* Scroll = nullptr;
         };
 
-        // Every press or scroll candidate is also a hover candidate, so the hover target is known
-        // before the scroll target's floating scope has to be checked.
         PointerTargets FindPointerTargets(Point32 position)
         {
             PointerTargets targets;
@@ -671,8 +632,6 @@ namespace UI
             g_Context->PressTargetID = targets.Press ? targets.Press->ID : 0;
             g_Context->ScrollTargetID = targets.Scroll ? targets.Scroll->ID : 0;
 
-            // High-resolution wheels and touchpads deliver many events per frame at one position,
-            // so each position is resolved once.
             auto targetsAt = [&](Point32 position) -> const PointerTargets&
             {
                 if (position.X != resolvedAt.X || position.Y != resolvedAt.Y)
@@ -776,7 +735,6 @@ namespace UI
 
                 if (event->Kind == EventKind::InputReset || (event->Kind == EventKind::Action && event->Semantics.Kind == Input::Semantic::Cancel))
                 {
-                    // Keep the action available to focus navigation and focused controls.
                     drag.Cancelled = true;
                     drag.DragID = 0;
                 }
@@ -785,7 +743,6 @@ namespace UI
             if (drag.Cancelled) CancelDrag(drag.SourceID);
         }
 
-        // Keyboard focus
         Element* ResolveParentKeyboardNavRoot(Element* element)
         {
             if (!element || element->State.ParentKeyboardNavRootID == 0) return nullptr;
@@ -968,11 +925,6 @@ namespace UI
             Element* keyboardRoot = SSparseSet_Find(&ctx->ElementPool, navRootID.Value);
             if (!keyboardRoot) return;
 
-            // Auto-focus first eligible child when a nav root has no hot focus.
-            // This handles newly entered roots (modals)
-            // whose children weren't built yet when the root was entered during
-            // the previous frame's Build phase. By the time keyboard navigation
-            // runs, the previous frame's tree is fully built.
             if (!keyboardRoot->State.KeyboardFocusInitialized)
             {
                 keyboardRoot->State.KeyboardFocusInitialized = true;
@@ -989,13 +941,9 @@ namespace UI
             Element* focusBox = SSparseSet_Find(&ctx->ElementPool, keyboardRoot->State.KeyboardFocusTargetID.Value);
             const Input::Builtins::Handles& builtins = Input::Builtins::Get();
 
-            // Active controls own keyboard input. Cancel is peeked rather than consumed so the
-            // control that lost active state still sees ElementResult::Cancelled. Tab demotes and
-            // falls through, letting navigation consume the same press and focus the next control.
             bool restoreActiveFocus = false;
             if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active && focusBox && !focusBox->Behavior.IsKeyboardNavRoot())
             {
-                // Ahead of the mask, or a KeyboardCapture::All element has no keyboard way out.
                 if (TakeRootNavAction(builtins.ReleaseKeyboardCapture, false))
                 {
                     keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Hot;
@@ -1018,7 +966,6 @@ namespace UI
 
             if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
             {
-                // A tab-out must not read a same-frame Space or Enter as an activation.
                 Input::ActionHandle activation = (focusBox && !restoreActiveFocus) ? RootNavActivationAction() : Input::ActionHandle{};
                 if (activation && focusBox->Behavior.IsKeyboardNavRoot())
                 {
@@ -1046,7 +993,6 @@ namespace UI
                 }
                 else
                 {
-                    // Tab navigation within the keyboard root
                     bool navNext = false;
                     bool navPrev = false;
 
@@ -1059,10 +1005,6 @@ namespace UI
                         navNext = true;
                     }
 
-                    // Arrow keys are gated by the root's enabled axes. This only
-                    // runs without an active target, so an active child (e.g. ListView,
-                    // TextInput), arrow events bypass the tree-walk and flow to the
-                    // active component via ResultFromElement.
                     i32 navDirX = 0, navDirY = 0;
                     {
                         if (keyboardRoot->Behavior.KeyboardNavRootX)
@@ -1104,15 +1046,11 @@ namespace UI
                         }
                     }
 
-                    // Tree-walk navigation (Tab: linear, Arrows: directional)
                     if (navNext || navPrev)
                     {
                         bool useDirectional = (navDirX != 0 || navDirY != 0) && focusBox;
                         Element* bestCandidate = nullptr;
 
-                        // For transparent keyboard roots, Tab walks the parent scope
-                        // so focus can cross the transparent root boundary.
-                        // Arrow keys stay scoped to the transparent root.
                         Element* tabScope = keyboardRoot;
                         if (!useDirectional && keyboardRoot->Behavior.KeyboardNavRootTransparent)
                         {
@@ -1132,7 +1070,6 @@ namespace UI
                                 {
                                     if (el == keyboardRoot) return true;
 
-                                    // Arrow navigation never crosses nested nav-root boundaries.
                                     bool isNestedRoot = el->Behavior.IsKeyboardNavRoot();
 
                                     if (el != focusBox && IsKeyboardNavCandidate(el, tabScope))
@@ -1164,7 +1101,7 @@ namespace UI
                                         }
                                     }
 
-                                    return !isNestedRoot; // stop recursion at nested root boundaries
+                                    return !isNestedRoot;
                                 });
                         }
                         else
@@ -1246,8 +1183,6 @@ namespace UI
 
                         if (bestCandidate)
                         {
-                            // A surface that captures Tab lands Hot, not Active: it would
-                            // otherwise swallow the very key that tabs back out of it.
                             const bool capturesFocusNav = bestCandidate->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav);
                             const KeyboardFocusState state = !useDirectional && bestCandidate->Behavior.KeyboardActivatable && !capturesFocusNav && !bestCandidate->Behavior.IsKeyboardNavRoot() ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
                             if (ApplyKeyboardFocus(bestCandidate, state)) restoreActiveFocus = false;
@@ -1256,14 +1191,11 @@ namespace UI
                 }
             }
 
-            // Nothing to tab to: put back what the fall-through demoted, so a lone activatable
-            // is not left focused but inert.
             if (restoreActiveFocus)
             {
                 keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Active;
             }
 
-            // Escape exits a nested root, then clears top-level hot focus.
             if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
             {
                 Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
@@ -1317,7 +1249,6 @@ namespace UI
                 });
         }
 
-        // Render
         bool PushElementVisualTransform(Element* element)
         {
             if (element->VisualTransform.IsIdentity()) return false;
@@ -1329,9 +1260,6 @@ namespace UI
             return true;
         }
 
-        // What the element actually paints, which is wider than its margin rect: a shadow
-        // spreads beyond it and a focus ring is drawn outside the border. Culling on the
-        // margin rect alone would clip either one off at the edge of the scissor.
         Rect32 ElementPaintBounds(const Element* element)
         {
             Rect32 bounds = LayoutMarginRect(element->Geometry);
@@ -1350,7 +1278,6 @@ namespace UI
                 bounds.Bottom += max(0, bottom);
             }
 
-            // RenderKeyboardFocusRing insets by -2 around BorderRect.
             constexpr i32 c_focusRingExtent = 2;
             if (element->State.FocusT > 0.0f)
             {
@@ -1363,8 +1290,6 @@ namespace UI
             return bounds;
         }
 
-        // Asked of the renderer rather than recomputed here, so the answer accounts for
-        // the visual transform matrix already pushed and the scissor actually in effect.
         bool ElementIsClippedOut(const Element* element)
         {
             const Rect32 bounds = ElementPaintBounds(element);
@@ -1390,8 +1315,6 @@ namespace UI
 
             bool hasVisualTransform = PushElementVisualTransform(element);
 
-            // Layout's visibility test is translation-only and runs against the layout
-            // clip rect. Once a transform is in play, the renderer holds the real answer.
             if (!element->Geometry.CumulativeVisualTransform.IsIdentity() && ElementIsClippedOut(element))
             {
                 if (hasVisualTransform) Renderer::PopMatrix();
@@ -1420,15 +1343,8 @@ namespace UI
                 Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
             }
 
-            // A scroll-exempt child belongs to the scrollport, not the content, so it waits
-            // for the scroll matrix to come off. Painting it there also puts it above every
-            // scrolled sibling while leaving it inside the clip, which is what an overlay
-            // scrollbar wants. Only a scrolling parent can have one, so nothing else pays.
             const bool deferExempt = scrollable && element->HasScrollExemptChild;
 
-            // Children render in layer order. Almost all parents have children
-            // on a single layer (mask has at most one bit set) — render those
-            // in one pass; only mixed-layer parents pay the per-layer sweep.
             const u8 childLayerMask = element->ChildLayerMask;
             if ((childLayerMask & (childLayerMask - 1)) == 0)
             {
@@ -1521,7 +1437,6 @@ namespace UI
                 Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
             }
 
-            // Mirrors RenderElement: a scroll-exempt subtree is not under the scroll matrix.
             const bool deferExempt = pushedScrollTransform && element->HasScrollExemptChild;
 
             for (Element* child = found ? nullptr : FirstChildOf(element); child != nullptr; child = NextSiblingOf(child))
@@ -1571,12 +1486,11 @@ namespace UI
             RenderKeyboardFocusOverlay();
         }
 
-        // Cleanup
         void PruneElementPool()
         {
             u32 currentFrame = g_Context->CurrentFrame;
             SSparseSet_Prune(&g_Context->ElementPool,
-                [=](u64 /*id*/, Element& element)
+                [=](u64, Element& element)
                 {
                     bool stale = currentFrame - element.State.LastFrameUsed > 1;
                     if (stale)
@@ -1603,7 +1517,7 @@ namespace UI
             PruneElementPool();
             CompactInternedStrings();
         }
-    } // namespace
+    }
 
     void AddAppBarControlArea(Rect32 area)
     {
@@ -1617,11 +1531,9 @@ namespace UI
         g_Context->AppBarDragAreas[g_Context->AppBarDragAreaCount++] = area;
     }
 
-    // Lifecycle
     Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes)
     {
         Context* context = SArena_PushAndZeroStruct(permanentArena, Context);
-        // Each piece binds as soon as it exists, because the pieces after it read it.
         context->Theme = Theme::Internal::Create(permanentArena, themes);
         Theme::Internal::Bind(context->Theme);
         context->Settings = Settings::Internal::Create(permanentArena);
@@ -1631,7 +1543,6 @@ namespace UI
         context->Actions = Input::Internal::Create(permanentArena, { Runtime::Settings::Save, Runtime::Settings::RequestSaveAfterInitialization });
         Input::Internal::Bind(context->Actions);
         Runtime::Settings::RegisterSection({ S("hotkeys"), Input::Internal::LoadBindings, Input::Internal::SaveBindings, nullptr });
-        // Framework bindings win collisions with application shortcuts.
         Input::Internal::RegisterBuiltins();
         context->Overlay = DebugOverlay::Create(permanentArena);
         DebugOverlay::Bind(context->Overlay);
@@ -1695,8 +1606,6 @@ namespace UI
         Input::Internal::BeginFrame();
         g_Context->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
 
-        // Interaction animation blend rate for this frame. Depends only on dt,
-        // so compute it once here instead of per-element in ResultFromElement.
         f32 dt = Runtime::GetFrameDeltaMs() / 1000.0f;
         g_Context->AnimRate = Settings::IsMotionReduced() ? 1.0f : 1.0f - powf(2.0f, -60.0f * dt);
 
@@ -1711,7 +1620,6 @@ namespace UI
         QueueClear(&g_Context->Events);
         g_Context->HotID = 0;
         g_Context->FrameCursor = Cursor::Arrow;
-        // Reconcile captures with the previous frame's final button state.
         for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
         {
             if (g_Context->ActiveID[k] != 0 && !g_Context->Mouse[k].Down)
@@ -1763,12 +1671,11 @@ namespace UI
     void EndFrame()
     {
         Internal::CheckBalanced(S("The frame's build"));
-        S_FAIL_IF(g_Context->StyleStackDepth != 0);      // unbalanced PushInheritedStyle/PopInheritedStyle
-        S_FAIL_IF(g_Context->KeyboardCaptureDepth != 0); // unbalanced PushKeyboardCapture/PopKeyboardCapture
+        S_FAIL_IF(g_Context->StyleStackDepth != 0);
+        S_FAIL_IF(g_Context->KeyboardCaptureDepth != 0);
 
         Input::Internal::DispatchGlobal();
 
-        // Clear nav focus when a mouse press happened but no element claimed it
         if (g_Context->Mouse[(u8)MouseButton::Left].Pressed && g_Context->ActiveID[(u8)MouseButton::Left] == 0)
         {
             Element* root = SSparseSet_Find(&g_Context->ElementPool, g_Context->KeyboardNavRootID.Value);
@@ -1782,14 +1689,11 @@ namespace UI
         constexpr f32 kSmoothing = 0.1f;
         const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
 
-        // The window settles both axes: the root fills it exactly.
         const Size32 window = g_Context->FrameContext->WindowSize;
         Constraints windowConstraints;
         windowConstraints.MinWidth = windowConstraints.MaxWidth = window.Width;
         windowConstraints.MinHeight = windowConstraints.MaxHeight = window.Height;
 
-        // Work counted from here on belongs to whichever element layout or render is on, not
-        // to the last one built.
         Perf::SetScope(Perf::NoElement);
         u32 (*perfPlace)(LayoutNode*) = nullptr;
         if (Perf::IsEnabled()) perfPlace = [](LayoutNode* node) { return AsElement(node)->PerfPlace; };
@@ -1804,8 +1708,6 @@ namespace UI
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
 
-        // The engine reports an unsettled scroll animation rather than reaching for
-        // the runtime itself, so it stays testable without one.
         if (layout.NeedsAnotherFrame) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
 
         const f32 measureMs = (f32)((arrangeStart - measureStart) * ticksToMs);
@@ -1820,8 +1722,6 @@ namespace UI
         Cleanup();
         g_Context->FrameComplete = true;
     }
-
-    // Elements
 
     static Color ClampToFrostOpacity(Color color)
     {
@@ -1850,7 +1750,6 @@ namespace UI
 
         Color bgColor = element->Style.BackgroundColor;
         if (bgColor.A == 0) return;
-        // A fill on frost stays translucent enough to let the frost through.
         if (onFrost) bgColor = ClampToFrostOpacity(bgColor);
         Renderer::FillRect(element->Geometry.BorderRect, bgColor, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
     }
@@ -1865,7 +1764,6 @@ namespace UI
 
         if (element->Behavior.Hoverable && !element->Behavior.SuppressHoverOverlay && element->State.HotT > 0.0f)
         {
-            // A selected fill is already a state; hover over it is half strength so the two don't compound.
             const f32 hover = element->State.HotT * (element->Behavior.Selected ? 0.5f : 1.0f);
             Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hover), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
         }
@@ -1886,7 +1784,6 @@ namespace UI
         Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, elementId.Value);
         S_FAIL_IF(element == nullptr, S("UI::MakeElement: the element pool has no room for another element."));
 
-        // Read persistent internal bits before overwriting.
         bool wasVisible = element->Internal.Visible;
         bool wasScrollable = element->Internal.Scrollable;
         u32 previousFrameUsed = element->State.LastFrameUsed;
@@ -1899,7 +1796,6 @@ namespace UI
             S_FAIL(message);
         }
 
-        // Both texts are interned, so equal text is the same pointer.
         S_FAIL_IF(element->ID.Text && element->ID.Text != elementId.Text, S("Element ID hash collision"));
         if (element->Type != &type || isFirstFrame)
         {
@@ -1921,23 +1817,18 @@ namespace UI
         element->HasScrollExemptChild = 0;
         element->State.LastFrameUsed = ctx->CurrentFrame;
 
-        // Resolve options into plain values. Opt<> lives only on ElementOptions
-        // (where set/unset matters for merging); Element stores resolved state.
         {
             const ElementLayout& layoutOpts = options.Layout;
             LayoutSpec& layout = element->Layout;
             layout.Direction = layoutOpts.Direction.Or(FlexDirection::Column);
             layout.Position = layoutOpts.Position.Or(Position::Relative);
             layout.JustifyContent = layoutOpts.JustifyContent.Or(JustifyContent::Start);
-            // As CSS flexbox: children stretch across the line unless told otherwise.
             layout.AlignItems = layoutOpts.AlignItems.Or(AlignItems::Stretch);
             layout.AlignSelf = layoutOpts.AlignSelf.Or(AlignSelf::Auto);
             layout.AlignContent = layoutOpts.AlignContent.Or(AlignContent::Stretch);
             layout.Overflow = layoutOpts.Overflow.Or(Overflow::Visible);
             layout.Wrap = layoutOpts.Wrap.Or((u8)0);
             layout.Reverse = layoutOpts.Reverse.Or((u8)0);
-            // Auto on both axes, whichever way the element runs, as in CSS: its content's size, and
-            // across its parent's line it stretches, which is how a column's children take its width.
             layout.Width = layoutOpts.Width.Or(SizeFit());
             layout.Height = layoutOpts.Height.Or(SizeFit());
             layout.MinWidth = layoutOpts.MinWidth.Or(Size{});
@@ -1948,7 +1839,6 @@ namespace UI
             layout.Padding = layoutOpts.Padding.Or(Padding{});
             layout.Border = layoutOpts.Border.Or(Border{});
             layout.Inset = layoutOpts.Inset.Or(Inset{});
-            // The engine spaces along the flow and between wrapped lines; a row flows along its columns.
             const bool row = layout.Direction == FlexDirection::Row;
             layout.Gap = (row ? layoutOpts.ColumnGap : layoutOpts.RowGap).Or((u16)0);
             layout.CrossGap = (row ? layoutOpts.RowGap : layoutOpts.ColumnGap).Or((u16)0);
@@ -1961,7 +1851,6 @@ namespace UI
             ElementStyle& render = element->Style;
             render.RenderBackground = renderOpts.RenderBackground ? renderOpts.RenderBackground : DefaultRenderBackground;
             render.RenderForeground = renderOpts.RenderForeground ? renderOpts.RenderForeground : DefaultRenderForeground;
-            // Elements are pooled, so reset per-content layout inputs each frame.
             element->Measure = renderOpts.MeasureContent;
             element->HasContentBaseline = 0;
             render.BackgroundColor = renderOpts.BackgroundColor.Or(Color{});
@@ -1969,10 +1858,8 @@ namespace UI
             render.BorderRadius = renderOpts.BorderRadius.Or(BorderRadius{});
             render.Material = renderOpts.Material.Or(Material::Solid);
             render.HasShadow = renderOpts.Shadow.Set;
-            // Every reader checks HasShadow first, so an unset shadow is not worth copying.
             if (render.HasShadow) render.Shadow = *renderOpts.Shadow;
 
-            // The surface this element sits on: frost reaches the children of a frosted element only.
             Element* parent = ctx->CurrentParent;
             render.SurfaceMaterial = parent ? parent->Style.Material : Material::Solid;
         }
@@ -1997,7 +1884,6 @@ namespace UI
             flags.SuppressPressedOverlay = flagOpts.SuppressPressedOverlay.Or(false);
             flags.SuppressKeyboardFocusRing = flagOpts.SuppressKeyboardFocusRing.Or(false);
             flags.KeyboardCapture = flagOpts.KeyboardCapture.Or(Input::KeyboardCapture::None);
-            // Capture only bites while Active, and Active needs an entry route.
             if (flags.KeyboardCapture != Input::KeyboardCapture::None)
             {
                 flags.KeyboardActivatable = true;
@@ -2015,40 +1901,27 @@ namespace UI
         element->Style.Layer = options.Style.Layer.Or((ctx->FloatingStackDepth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->CurrentFloatingLayer : Layer::Normal);
         S_FAIL_IF((u8)element->Style.Layer >= (u8)Layer::Count, S("Invalid element layer"));
 
-        // Disabled narrows exactly one thing: the element never emits an activation. It is
-        // still hit tested, still hovers, still takes keyboard focus, and still swallows the
-        // presses routed to it — so a click cannot fall through to whatever sits behind, and
-        // nothing downstream has to special-case it. The interaction flags are therefore left
-        // exactly as the caller asked for them; the refusal happens in ResultFromElement.
-        //
-        // The cursor is the one affordance withheld, because Hand promises a click that will
-        // never land.
         if (element->Behavior.Disabled)
         {
             element->Style.Cursor = Cursor::Arrow;
         }
 
-        // Opacity defaults depend on the finalised Disabled flag, so this resolves last.
         element->Style.Opacity = options.Style.Opacity.Or(element->Behavior.Disabled ? Theme::DisabledOpacity : 1.0f);
         element->Internal = {};
         element->Internal.Visible = isFirstFrame ? false : wasVisible;
         element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
         element->VisualTransform = {};
 
-        // Stamp floating root ID. If sentinel is set, this is the first element
-        // after BeginFloating,  claim it as the floating root.
         if (ctx->FloatingRootClaimID == UINT64_MAX)
         {
             ctx->FloatingRootClaimID = elementId;
         }
         element->State.FloatingRootID = ctx->FloatingRootClaimID;
 
-        // Tree linkage
         element->Hierarchy.Parent = ctx->CurrentParent;
         element->LogicalParent = ctx->CurrentLogicalParent;
         if (ctx->CurrentParent == nullptr)
         {
-            // This is the root element. register nav root before early return
             element->State.ParentKeyboardNavRootID = 0;
             ctx->RootElement = element;
             ctx->CurrentParent = element;
@@ -2073,8 +1946,6 @@ namespace UI
         ctx->CurrentParent->Hierarchy.ChildCount++;
         ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)element->Style.Layer);
 
-        // Cache nearest logical nav root. Floating layers may be visual root
-        // children, but focus ownership follows their logical parent chain.
         Element* logicalParent = element->LogicalParent;
         if (!logicalParent)
         {
@@ -2100,8 +1971,6 @@ namespace UI
             }
         }
 
-        // The deepest root reached through active child-root targets owns input. A root whose
-        // parent no longer holds input keeps its target for when focus returns, but claims none.
         if (element->Behavior.IsKeyboardNavRoot())
         {
             Element* parentNavRoot = ResolveParentKeyboardNavRoot(element);
@@ -2118,9 +1987,6 @@ namespace UI
 
     namespace
     {
-        // Whether the last count presses of a button, on one element, came quickly enough and close
-        // enough together to be one double- or triple-click. Two quick presses far apart on a wide
-        // element are two clicks.
         bool MultiPress(const Context* ctx, u8 button, ElementID id, u32 count)
         {
             constexpr i32 c_multiClickDistanceSq = 10 * 10;
@@ -2135,7 +2001,7 @@ namespace UI
             }
             return true;
         }
-    } // namespace
+    }
 
     ElementResult ResultFromElement(Element* element)
     {
@@ -2156,7 +2022,6 @@ namespace UI
             if (ctx->DragState.Released || ctx->DragState.Cancelled) result.Flags |= DragEnded;
         }
 
-        // fast path for non interactable elements.
         const auto& elFlags = element->Behavior;
         const auto& elInternalFlags = element->Internal;
         const auto& elState = element->State;
@@ -2168,10 +2033,6 @@ namespace UI
         {
             element->State.KeyboardFocus = KeyboardFocusState::None;
 
-            // MouseOver is pure geometry ("may be occluded"), not a hover claim, so it is
-            // reported here too: callers such as table cells are plain layout boxes that
-            // still need to know the pointer is inside them. Hovering/HotID/cursor stay
-            // behind the interactive path below.
             Point32 passiveMouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
             if (PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
             {
@@ -2182,19 +2043,13 @@ namespace UI
 
         const bool isClickable = elFlags.MouseClickable;
 
-        // The whole of what Disabled means. The element is routed to, hovers and focuses like
-        // any other, but presses aimed at it go nowhere: no ActiveID capture, no press or click
-        // flag, no drag, no submit. Because routing already picked it as the target, refusing
-        // here swallows the press rather than passing it to whatever is behind.
         const bool activates = !elFlags.Disabled;
         KeyboardFocusState keyboardFocus = KeyboardFocusState::None;
         bool mouseInputAllowed = IsHoverInputAllowed(element);
 
-        // 1. Hit-test rect: element must be within its BorderRect AND visible (ClipRect)
         Rect32 borderRect = elGeo.BorderRect;
         Rect32 clipRect = elGeo.ClipRect;
 
-        // 2. Exclusive keyboard focus state in the active keyboard root.
         Element* navRoot = ResolveParentKeyboardNavRoot(element);
 
         if (navRoot)
@@ -2206,18 +2061,15 @@ namespace UI
             }
         }
 
-        // Skip event loops for elements that cannot consume any events.
         bool canConsumeEvents = isClickable || elInternalFlags.Scrollable || keyboardFocus != KeyboardFocusState::None;
         if (!canConsumeEvents) goto post_events;
 
-        // 3. Iterate event queue
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             bool taken = false;
             result.Modifiers |= evt->Modifiers;
             if (evt->Kind == EventKind::InputReset)
             {
-                // A later-built sibling must not clear a new post-reset capture.
                 for (ElementID& active : ctx->ActiveID)
                 {
                     if (active == element->ID) active = 0;
@@ -2248,8 +2100,6 @@ namespace UI
                     result.Flags |= (LeftPressed << btnIdx);
                     result.PressPosition = evtMouse;
 
-                    // Shift press history before double/triple detection so checks
-                    // compare history[0]=current, history[1]=previous, history[2]=before-that.
                     for (u32 i = Context::PRESS_HISTORY_DEPTH - 1; i > 0; --i)
                     {
                         ctx->PressIDHistory[btnIdx][i] = ctx->PressIDHistory[btnIdx][i - 1];
@@ -2261,16 +2111,11 @@ namespace UI
                     ctx->PressPositionHistory[btnIdx][0] = evtMouse;
                 }
 
-                // Taken either way. Routing already chose this element, so a disabled one eats
-                // the press instead of leaving it for an ancestor to act on.
                 taken = true;
             }
 
-            // Mouse release in bounds on active element
             if (isClickable && evt->Kind == EventKind::PointerUp && isMouse && ctx->ActiveID[btnIdx] == element->ID && inBounds && pointerTargetsElement)
             {
-                // The capture is always released, even if the element was disabled while held
-                // — only the flags it would have produced are withheld.
                 ctx->ActiveID[btnIdx] = 0;
                 taken = true;
 
@@ -2285,7 +2130,6 @@ namespace UI
                 }
             }
 
-            // Mouse release out of bounds on active element
             if (isClickable && evt->Kind == EventKind::PointerUp && isMouse && ctx->ActiveID[btnIdx] == element->ID && !inBounds && pointerTargetsElement)
             {
                 ctx->HotID = 0;
@@ -2294,8 +2138,6 @@ namespace UI
                 taken = true;
             }
 
-            // Hot-only controls invoke. Activatable controls enter active mode
-            // centrally in ProcessKeyboardNavFocus.
             if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Kind == EventKind::Action && (evt->Action == Input::Builtins::Get().Accept || evt->Action == Input::Builtins::Get().Activate))
             {
                 SetInputModality(InputModality::Keyboard);
@@ -2303,9 +2145,6 @@ namespace UI
                 taken = true;
             }
 
-            // Scroll — when routing is valid, TargetID is the only check needed
-            // (RoutePointerInput already verified geometry and floating scope).
-            // Fall back to inBounds + mouseInputAllowed only on unrouted frames.
             if (elInternalFlags.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement && (ctx->PointerRoutingValid || (inBounds && mouseInputAllowed)))
             {
                 result.ScrollX += ScrollPixelsFromDelta(evt->ScrollDeltaX, evt->ScrollUnit);
@@ -2316,9 +2155,6 @@ namespace UI
             if (taken) ConsumeEvent(evt);
         }
 
-        // 4. Consume semantic keyboard events for focused elements.
-        // Uses the exclusive state resolved in section 2 so elements outside
-        // the active keyboard root cannot steal events.
         if (keyboardFocus != KeyboardFocusState::None)
         {
             const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
@@ -2334,13 +2170,11 @@ namespace UI
 
             if (textCapacity > 0)
             {
-                textRun = SString_MakeEmpty(GetArena(), textCapacity + 1); // + terminator
+                textRun = SString_MakeEmpty(GetArena(), textCapacity + 1);
             }
 
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                // A focused editor owns printable keys independently of the native ordering
-                // between key and committed-text events.
                 if (keyboardActive && evt->Kind == EventKind::Key && evt->IsText)
                 {
                     ConsumeEvent(evt);
@@ -2405,7 +2239,6 @@ namespace UI
 
     post_events:
 
-        // 5. Derive dragging only if active AFTER event processing
         if (isClickable && activates)
         {
             for (u8 k = 0; k < (u8)MouseButton::COUNT; k++)
@@ -2424,7 +2257,6 @@ namespace UI
             }
         }
 
-        // 6. Passive mouse state, use persistent mouse position, transformed to element space
         Point32 mouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
         bool mouseInBounds = PointInRect(mouse, borderRect) && PointInRect(mouse, clipRect);
         bool mouseTargetsElement = !ctx->PointerRoutingValid || ctx->HoverTarget == element;
@@ -2433,7 +2265,6 @@ namespace UI
         {
             result.Flags |= MouseOver;
 
-            // Only interactive elements claim the key chord.
             if (isClickable || elFlags.Hoverable)
             {
                 bool noActiveCapture = true;
@@ -2455,7 +2286,6 @@ namespace UI
             }
         }
 
-        // 7. A press focuses the nearest focusable element at or above the target.
         if (result.Flags & LeftPressed)
         {
             for (Element* candidate = element; candidate; candidate = VisualParentOf(candidate))
@@ -2470,15 +2300,12 @@ namespace UI
             }
         }
 
-        // 8. Write final exclusive focus state.
         element->State.KeyboardFocus = keyboardFocus;
         result.KeyboardFocus = keyboardFocus;
 
-        // 9. Populate per element interaction state for render callbacks
         element->State.IsHot = (ctx->HotID == element->ID);
         element->State.IsActive = (ctx->ActiveID[(u8)MouseButton::Left] == element->ID) && activates;
 
-        // 10. Exponential-approach animation for interaction blend factors
         f32 hotTarget = (elState.IsHot && !elState.IsActive && elState.KeyboardFocus != KeyboardFocusState::Active) ? 1.0f : 0.0f;
         f32 activeTarget = elState.IsActive ? 1.0f : 0.0f;
         f32 focusTarget = (elState.KeyboardFocus != KeyboardFocusState::None && ctx->CurrentInputModality == InputModality::Keyboard) ? 1.0f : 0.0f;
@@ -2526,10 +2353,8 @@ namespace UI
         return child && child->State.LastFrameUsed == g_Context->CurrentFrame && VisualParentOf(child) == parent ? child : nullptr;
     }
 
-    // Tree
     namespace
     {
-        // Fails, naming the elements still open by their ids from the outermost in.
         [[noreturn]] S_NOINLINE void FailUnbalanced(const SChar* builder)
         {
             constexpr u32 c_shown = 8;
@@ -2575,8 +2400,6 @@ namespace UI
     void EndParent()
     {
         auto* ctx = g_Context;
-        // The root is opened by the frame and never closed by a caller, and a floating layer's
-        // elements start from it too.
         S_FAIL_IF(!ctx->CurrentParent || ctx->CurrentParent == ctx->RootElement,
             S("An End call has no matching Begin: no element is open. Look for an End called twice, or a Begin that was skipped."));
         ctx->CurrentParent = VisualParentOf(ctx->CurrentParent);
@@ -2589,7 +2412,6 @@ namespace UI
 
     Element* GetCurrentParent() { return g_Context->CurrentParent; }
 
-    // Floating layers
     void BeginFloatingLayer(Layer layer)
     {
         auto* ctx = g_Context;
@@ -2603,11 +2425,9 @@ namespace UI
         };
         ctx->FloatingStackDepth++;
 
-        // Switch to root as visual parent; the logical parent is preserved so
-        // focus ownership follows the caller's tree rather than the layer root.
         ctx->CurrentParent = ctx->RootElement;
         ctx->CurrentFloatingLayer = layer;
-        ctx->FloatingRootClaimID = UINT64_MAX; // sentinel, next MakeElement will claim it
+        ctx->FloatingRootClaimID = UINT64_MAX;
     }
 
     void EndFloatingLayer()
@@ -2625,7 +2445,6 @@ namespace UI
         ctx->CurrentLogicalParent = saved.LogicalParent;
     }
 
-    // Keyboard navigation focus
     bool SetKeyboardFocus(ElementID key, KeyboardFocusState state) { return ApplyKeyboardFocus(GetElement(key), state); }
 
     void EnterKeyboardNavRoot(ElementID navRootID)
@@ -2698,7 +2517,6 @@ namespace UI
         return navRoot ? navRoot->ID : 0;
     }
 
-    // Inherited style
     void PushInheritedStyle(const InheritedStyle& style)
     {
         auto* ctx = g_Context;
@@ -2725,16 +2543,14 @@ namespace UI
 
     const InheritedStyle& GetInheritedStyle() { return g_Context->CurrentStyle; }
 
-    // Events
     void PushEvent(const Event& evt)
     {
         auto* ctx = g_Context;
         SArena* arena = ctx->FrameContext->Arena;
-        Event* e = SArena_PushStruct(arena, Event); // fully overwritten below, no zeroing needed
+        Event* e = SArena_PushStruct(arena, Event);
         *e = evt;
         e->Next = e->Prev = nullptr;
 
-        // Keep persistent mouse position up-to-date (only MouseMove carries coordinates)
         if (evt.Kind == EventKind::MouseMove)
         {
             f32 scale = ctx->FrameContext->Scale;
@@ -2742,8 +2558,6 @@ namespace UI
             e->Position = ctx->MousePosition;
         }
 
-        // Stamp current mouse position into pointer-button and scroll events so each event is
-        // self-contained for hit-testing.
         bool stampsPointerPosition = evt.Kind == EventKind::Scroll || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None);
         if (stampsPointerPosition)
         {
@@ -2753,7 +2567,6 @@ namespace UI
         if (evt.Kind == EventKind::InputReset)
         {
             for (ElementID& active : ctx->ActiveID) active = 0;
-            // ResolveDragInput retains the owner for cancellation.
             for (Context::MouseEdges& edges : ctx->Mouse) edges = {};
         }
 
@@ -2792,7 +2605,6 @@ namespace UI
     static_assert(MiddleDoubleClicked == (LeftDoubleClicked << 1));
     static_assert(MiddleTripleClicked == (LeftTripleClicked << 1));
 
-    // _MouseFlag shifts off each family's Left member.
     static_assert((u8)MouseButton::Left == 0 && (u8)MouseButton::Middle == 1 && (u8)MouseButton::Right == 2);
 
     Point32 GetMousePosition() { return g_Context->MousePosition; }
@@ -2822,7 +2634,6 @@ namespace UI
             return Input::Internal::IsReservedCaptureAction(evt.Action, capture);
         }
 
-        // No mask claims an application hotkey that has not dispatched yet.
         return evt.Kind == EventKind::Key && evt.IsGlobalChord;
     }
 
@@ -2873,7 +2684,6 @@ namespace UI
         };
     }
 
-    // Input queries
     ElementID GetHotID() { return LiveID(g_Context->HotID); }
 
     ElementID GetActiveID(MouseButton button) { return LiveID(g_Context->ActiveID[(u8)button]); }
@@ -2889,7 +2699,6 @@ namespace UI
         return TransformPoint(g_Context->MousePosition, element->Geometry.CumulativeScrollTransform);
     }
 
-    // Scroll
     void ScrollTo(ElementID scrollableID, Transform32 target)
     {
         Element* element = GetElement(scrollableID);
@@ -2901,7 +2710,6 @@ namespace UI
 
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
     {
-        // How far one wheel notch travels. A scroll distance, not a spacing value.
         constexpr u16 c_wheelLinePixelsDesign = 60;
         return unit == ::Input::ScrollUnit::Line ? delta * (f32)Sp(c_wheelLinePixelsDesign) : delta;
     }
@@ -2955,7 +2763,6 @@ namespace UI
         return resolved;
     }
 
-    // Drag
     void CancelDrag(ElementID id)
     {
         if (!id.IsValid() || !g_Context || g_Context->DragState.SourceID != id) return;
@@ -2985,7 +2792,6 @@ namespace UI
         if (id.IsValid() && g_Context->DragState.SourceID == id) g_Context->DragState.DragStartValue = value;
     }
 
-    // Frame context
     SArena* GetArena() { return g_Context->FrameContext->Arena; }
 
     SArena* GetPermanentArena() { return g_Context->Arena; }
@@ -3030,8 +2836,6 @@ namespace UI
     const SChar* KeyedID(const SChar* prefix, u64 key)
     {
         S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
-        // "prefix:key", written directly: collections key every row this way every frame, and a
-        // printf-family call per row was a measurable share of building them.
         const u32 prefixLength = SStr_Length(prefix);
         SChar* id = (SChar*)SArena_Alloc(GetArena(), (size_t)(prefixLength + 22) * sizeof(SChar), alignof(SChar));
         memcpy(id, prefix, (size_t)prefixLength * sizeof(SChar));
@@ -3090,8 +2894,6 @@ namespace UI
 
     namespace
     {
-        // Set while capturing the element defaults: the helpers below then write every field they
-        // would leave out, with the value that leaving it out stands for.
         bool g_CapturingDefaults = false;
 
         Json::Value CaptureID(SArena* arena, ElementID id)
@@ -3114,7 +2916,6 @@ namespace UI
 
         bool SameRect(Rect32 a, Rect32 b) { return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom; }
 
-        // Enums whose first value is their default, named only when they differ from it.
         template <u32 N> void SetName(SArena* arena, Json::Value* object, const SChar* key, const SChar* const (&names)[N], u32 value)
         {
             if (g_CapturingDefaults) value = 0;
@@ -3134,7 +2935,6 @@ namespace UI
             Json::ObjectSet(arena, object, key, Json::MakeNumber(value));
         }
 
-        // Fully transparent colours are left out.
         void SetColor(SArena* arena, Json::Value* object, const SChar* key, Color color)
         {
             if (g_CapturingDefaults) color = {};
@@ -3184,7 +2984,6 @@ namespace UI
             return value == UINT16_MAX ? Json::MakeString(arena, S("auto")) : Json::MakeNumber(value);
         }
 
-        // One value when every side matches, otherwise [top, right, bottom, left] as in CSS.
         void SetEdges(SArena* arena, Json::Value* object, const SChar* key, Edges edges)
         {
             if (g_CapturingDefaults)
@@ -3210,7 +3009,6 @@ namespace UI
             return value == InsetAuto ? Json::MakeString(arena, S("auto")) : Json::MakeNumber(value);
         }
 
-        // As SetEdges, for insets, whose default is auto on every side.
         void SetInset(SArena* arena, Json::Value* object, const SChar* key, Inset inset)
         {
             if (g_CapturingDefaults)
@@ -3247,14 +3045,11 @@ namespace UI
             SetEdges(arena, &layout, S("padding"), spec.Padding);
             SetEdges(arena, &layout, S("border"), spec.Border);
             SetInset(arena, &layout, S("inset"), spec.Inset);
-            // CSS's gaps, which are between rows and between columns: the engine keeps the gap along the
-            // flow and the one between wrapped lines.
             const bool row = spec.Direction == FlexDirection::Row;
             SetNumber(arena, &layout, S("rowGap"), row ? spec.CrossGap : spec.Gap);
             SetNumber(arena, &layout, S("columnGap"), row ? spec.Gap : spec.CrossGap);
             SetNumber(arena, &layout, S("flexGrow"), spec.FlexGrow);
             SetNumber(arena, &layout, S("flexShrink"), spec.FlexShrink, 1);
-            // flex-direction, with Reverse folded in as CSS does: row-reverse is rowReverse.
             constexpr const SChar* directions[] = { S("column"), S("row"), S("columnReverse"), S("rowReverse") };
             constexpr const SChar* justify[] = { S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
             constexpr const SChar* items[] = { S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
@@ -3338,7 +3133,6 @@ namespace UI
             return result;
         }
 
-        // The targets only while a smooth scroll is heading somewhere other than where it is.
         Json::Value CaptureScroll(SArena* arena, f64 x, f64 y, f64 overflowWidth, f64 overflowHeight, f64 targetX, f64 targetY)
         {
             Json::Value scroll = Json::MakeObject(arena, 6);
@@ -3351,8 +3145,6 @@ namespace UI
             return scroll;
         }
 
-        // Every field an element can have, holding the value its absence stands for. Fields left
-        // out when they equal another field, such as geometry.content, are filled by FindProperty.
         Json::Value CaptureElementDefaults(SArena* arena)
         {
             g_CapturingDefaults = true;
@@ -3380,8 +3172,6 @@ namespace UI
             return result;
         }
 
-        // Leaves out of an element's captured data each field that holds its type's default,
-        // descending into objects, and drops objects left empty.
         void StripDefaults(Json::Value* data, const Json::Value* defaults, const SChar* type)
         {
             if (!Json::IsObject(data)) return;
@@ -3408,8 +3198,6 @@ namespace UI
             data->ObjectValue.Count = kept;
         }
 
-        // In-flow children that extend past the padding box, which a non-scrolling element
-        // either clips or lets draw over its neighbours.
         bool ChildrenOverflow(const Element& element)
         {
             const Rect32 box = element.Geometry.PaddingRect;
@@ -3462,7 +3250,6 @@ namespace UI
             Json::Value diagnostics = Json::MakeArray(arena, 2);
             auto diagnose = [&](const SChar* code) { Json::ArrayPush(arena, &diagnostics, Json::MakeString(arena, code)); };
             const bool empty = border.Right <= border.Left || border.Bottom <= border.Top;
-            // Visibility is reported where it is lost, not again on everything inside.
             bool inherited = false;
             if (visualParent)
             {
@@ -3510,9 +3297,6 @@ namespace UI
             const Json::Value* Defaults = nullptr;
         };
 
-        // What an interactive element is called: its own label, or else the labels and text of
-        // the elements inside it, in order. A labelled descendant speaks for its whole subtree.
-        // Icon-only controls fall back to the first icon's name.
         Json::Value AccessibleName(SArena* arena, const CapturedElement* captured, u32 count, u32 index)
         {
             const Element& element = *captured[index].Source;
@@ -3583,7 +3367,6 @@ namespace UI
 
         const u32 capacity = SSparseSet_Count(&g_Context->ElementPool);
         auto* captured = (CapturedElement*)SArena_Alloc(destination, (size_t)capacity * sizeof(CapturedElement), alignof(CapturedElement));
-        // Each type's data as its Data{} captures it, which is what stripping leaves out.
         auto* types = (const ElementType**)SArena_Alloc(destination, (size_t)capacity * sizeof(ElementType*), alignof(ElementType*));
         auto* typeDefaults = (Json::Value*)SArena_Alloc(destination, (size_t)capacity * sizeof(Json::Value), alignof(Json::Value));
         u32 typeCount = 0;
@@ -3608,7 +3391,6 @@ namespace UI
         const Size32 window = GetWindowSize();
         const Rect32 viewport = { 0, 0, (i32)window.Width, (i32)window.Height };
         Json::Value elements = Json::MakeArray(destination, count);
-        // Names come from the full data of the element and those inside it, before any is stripped.
         for (u32 i = 0; i < count; ++i)
         {
             const Json::Value name = AccessibleName(destination, captured, count, i);
@@ -3624,7 +3406,6 @@ namespace UI
 
     namespace
     {
-        // Fields a snapshot leaves out when they equal another field of the same element.
         struct PropertyAlias
         {
             const SChar* Section;
@@ -3670,10 +3451,9 @@ namespace UI
         return { actual ? actual : known, known, count };
     }
 
-    // Debug
     u32 GetElementPoolCount() { return SSparseSet_Count(&g_Context->ElementPool); }
 
     u32 GetElementPoolCapacity() { return g_Context->ElementPool.DenseCapacity; }
 
     PhaseTimings GetPhaseTimings() { return g_Context->Phases; }
-} // namespace UI
+}

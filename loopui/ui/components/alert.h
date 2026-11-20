@@ -54,20 +54,16 @@ namespace UI
             _Kind = AlertKind::Danger;
             return *this;
         }
-        // A button at the trailing end that reports ActionActivated. Empty means none.
         AlertOptions& ActionLabel(SString label)
         {
             _ActionLabel = label;
             return *this;
         }
-        // A close button that reports Dismissed. The caller stops building the alert.
         AlertOptions& Dismissible(bool v = true)
         {
             _Dismissible = v;
             return *this;
         }
-        // How the title and the message are drawn, over the alert's own bold title and quieter
-        // message.
         AlertOptions& Title(const TextOptions& options)
         {
             _Title = options;
@@ -78,7 +74,6 @@ namespace UI
             _Message = options;
             return *this;
         }
-        // Full width, square and edge to edge, for the top of a page or window.
         AlertOptions& Banner(bool v = true)
         {
             _Banner = v;
@@ -103,9 +98,7 @@ namespace UI
         u8 ActionActivated : 1 = false;
     };
 
-    // A message about the state of something, tinted by its kind. Either text may be empty.
     AlertResult Alert(const SChar* id, SString title, SString message, const AlertOptions& options = {});
 
-    // Alert(...) with .Banner(): full width and square.
     AlertResult Banner(const SChar* id, SString title, SString message, const AlertOptions& options = {});
 }

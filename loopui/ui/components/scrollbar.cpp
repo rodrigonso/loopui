@@ -28,7 +28,6 @@ namespace UI
             return elementID.IsValid() && drag.SourceID == elementID && !drag.Cancelled && (drag.DragID.IsValid() || drag.Released);
         }
 
-        // Extent along the scroll axis; the cross axis is the bar's thickness.
         u32 TrackExtent(Rect32 track, bool isHorizontal)
         {
             return isHorizontal ? (u32)(track.Right - track.Left) : (u32)(track.Bottom - track.Top);
@@ -99,7 +98,6 @@ namespace UI
             };
         }
 
-        // A thumb press preserves its offset; a bare-track press jumps before dragging.
         Opt<f32> TrackClickScroll(Rect32 track, const AxisScrollGeometry& geo, bool isHorizontal, Point32 pointer)
         {
             const u32 extent = TrackExtent(track, isHorizontal);
@@ -118,16 +116,12 @@ namespace UI
             return max(0.0f, min(drag.DragStartValue + scrollDelta, geo.MaxScroll));
         }
 
-        // Only thumb paint shrinks; the track's full-width hit target stays unchanged. An overlay
-        // bar is always visible while there is something to scroll; what the pointer changes is
-        // only its weight, which follows the bar's hover-and-press blend.
         void PaintScrollbarThumb(Element* element, Rect32 thumbRect, bool isHorizontal)
         {
             const f32 full = (f32)Sp(c_scrollbarWidthDesign);
             const f32 rest = (f32)Sp(c_scrollbarOverlayThinDesign);
             const f32 drawn = rest + (full - rest) * element->State.EngagedT();
 
-            // Grow inward from the trailing edge.
             const i32 trim = (i32)(full - drawn);
             if (isHorizontal) thumbRect.Top += trim;
             else thumbRect.Left += trim;
@@ -147,9 +141,6 @@ namespace UI
             }
         }
 
-        // The bar sits inside its parent's padding, which holds it off the edges: an absolute
-        // element is placed against the padding box, so the padding goes into its insets, and
-        // insets on both ends of its long axis stretch it the length of the content box.
         ElementOptions ScrollbarOptions(bool isHorizontal)
         {
             const Element* parent = GetCurrentParent();
@@ -181,7 +172,6 @@ namespace UI
                 .Height(isHorizontal ? SizePixels(thickness) : SizeFit());
         }
 
-        // OverflowSize is the scrollable range, not the total extent.
         ScrollbarParams ContainerParams(u32 viewport, u32 overflow, i32 scrollPos, bool isHorizontal)
         {
             ScrollbarParams params = {};
@@ -273,7 +263,7 @@ namespace UI
             ApplyAxisScroll(contentElement, event, true, delta.X);
             ApplyAxisScroll(contentElement, event, false, delta.Y);
         }
-    } // namespace
+    }
 
     void ResolveScrollInput(Element* contentElement, bool hasScrollbar)
     {
@@ -287,7 +277,6 @@ namespace UI
             Element* source = GetElement(GetDragState().SourceID);
             if (source && source->Is<ScrollbarResult>())
             {
-                // Input precedes this frame's scrollbar emission; only retained drag geometry is read.
                 auto& data = *static_cast<const ScrollbarResult::Data*>(source->Data);
                 if (data.ContentID == contentElement->ID)
                 {
@@ -340,7 +329,6 @@ namespace UI
         bool isHorizontal = (contentElement->Layout.Direction == FlexDirection::Row) && contentElement->Geometry.OverflowSize.Width > 0;
         bool hasOverflow = isHorizontal ? contentElement->Geometry.OverflowSize.Width > 0 : contentElement->Geometry.OverflowSize.Height > 0;
 
-        // Exempt the bar from its parent's scrolling and paint above scrolled content.
         Element& sb = MakeElement<ScrollbarResult>(KeyedID(S("__scrollbar"), contentElement->ID.Value), ScrollbarOptions(isHorizontal).Draggable(hasOverflow).RenderBackground(RenderContainerScrollbar));
         auto* renderData = &sb.DataAs<ScrollbarResult>();
         renderData->ContentID = contentElement->ID;
@@ -370,7 +358,7 @@ namespace UI
             PaintScrollbarThumb(element, AxisThumbRect(track, geo, isHorizontal), isHorizontal);
         }
 
-    } // namespace
+    }
 
     Json::Value ScrollbarResult::CaptureData(const Data& data, SArena* arena)
     {

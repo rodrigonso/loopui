@@ -1,12 +1,10 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
 
-// dev: the edit loop. Builds the app, starts it again with the data it had and runs a script.
 namespace Harness::Cli
 {
     namespace
     {
-        // Returns once a source file has changed since the last build started, and the changes have stopped.
         void AwaitChange(const Sources& sources)
         {
             u64 stamp = sources.Built;
@@ -15,7 +13,6 @@ namespace Harness::Cli
                 Platform::Pause(250);
                 stamp = Scan(sources).Stamp;
             }
-            // An editor or a checkout writes several files in a row.
             for (;;)
             {
                 Platform::Pause(150);
@@ -27,7 +24,6 @@ namespace Harness::Cli
 
         struct DevOptions
         {
-            // Null for the app the session last ran.
             const SChar* App = nullptr;
             const SChar* Script = nullptr;
             const SChar* DataDirectory = nullptr;
@@ -36,7 +32,6 @@ namespace Harness::Cli
             bool ReducedMotion = false;
         };
 
-        // Stops the session's app, builds it, starts it again and runs the script. Returns the exit code.
         int DevCycle(const Platform::Arguments& arguments, const DevOptions& options, Sources* sources)
         {
             Reset();
@@ -56,7 +51,6 @@ namespace Harness::Cli
             {
                 FindSources(manifest, directory, sources);
                 sources->Built = Scan(*sources).Stamp;
-                // The app keeps what its session gave it, unless told otherwise.
                 const bool same = g_session.Exists && Is(g_session.Executable, executable);
                 const SChar* dataDirectory = options.DataDirectory ? options.DataDirectory
                     : same && g_session.DataDirectory[0] ? g_session.DataDirectory : nullptr;
@@ -64,9 +58,7 @@ namespace Harness::Cli
                 const bool console = options.Console || (same && g_session.Console);
                 const bool reducedMotion = options.ReducedMotion || (same && g_session.ReducedMotion);
                 g_openConsole = console;
-                // A running app keeps its executable from being replaced.
                 StopApp();
-                // The frame a result carries is the new app's, not the one stopping the old app saw.
                 g_frame = 0;
                 u32 elapsedMs = 0;
                 if (Build(manifest, name, executable, &elapsedMs) && StartApp(name, executable, dataDirectory, console, size, reducedMotion))
@@ -83,9 +75,6 @@ namespace Harness::Cli
         }
     }
 
-    // Brings the session's app up to date with its source: builds it, starts it again with the
-    // data it had and runs a script, which puts the app back where the work is. With --watch it
-    // does so again whenever a source file changes, until the person stops it.
     int Dev(const Platform::Arguments& arguments)
     {
         Reset();
@@ -107,7 +96,6 @@ namespace Harness::Cli
         for (;;)
         {
             const int code = DevCycle(arguments, options, &s_sources);
-            // The app takes one client at a time, and other commands drive it between builds.
             Disconnect();
             if (!watch || !s_sources.Count) return code;
             Platform::WriteError("Watching the sources: a change builds and restarts the app. Press Ctrl+C to stop.\n");

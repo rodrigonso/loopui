@@ -11,14 +11,11 @@ namespace Renderer::TextPolicy
 {
     namespace
     {
-        // Unreachable in the frame loop, which pushes SetDefaultFont before drawing.
         constexpr u16 c_fallbackFontSize = 14;
     }
 
     const SChar* ResolveFamily(const SChar* fontFamily)
     {
-        // Both the caller's family and the configured default go through
-        // Typography::ResolveFamily so a role token resolves to a real face.
         if (fontFamily && fontFamily[0] != u'\0') return ::Text::Typography::ResolveFamily(fontFamily);
 
         const SChar* configured = g_frameState->DefaultFontFamily;
@@ -54,17 +51,12 @@ namespace Renderer::TextPolicy
 
         if (vertical == 1)
         {
-            // Optical, not metric, centring: a face's box is asymmetric (the space
-            // above the cap height usually exceeds the descent), so centring the box
-            // leaves text sitting visibly low.
             const f32 internalLeading = metrics.Ascent - metrics.CapHeight;
             const f32 baselineCorrection = (internalLeading - metrics.Descent) / 2.0f;
             return top + (rectHeight - metrics.LineHeight) / 2.0f + metrics.Ascent - baselineCorrection;
         }
         if (vertical == 2)
         {
-            // Leading belongs below the last line, so bottom alignment puts the
-            // descender on the edge and pushes the leading out of view.
             return top + rectHeight - metrics.Descent - metrics.Leading;
         }
         return top + metrics.Ascent;
@@ -87,8 +79,6 @@ namespace Renderer::TextPolicy
         OverflowPlan plan = {};
         if (overflow == TextOverflow::Ellipsis)
         {
-            // A trimmed run can still land a fraction of the ellipsis advance past
-            // the edge, so ellipsized text always clips.
             plan.Clip = true;
             if (rectWidth <= 0.0f)
             {
@@ -117,7 +107,6 @@ namespace Renderer::TextPolicy
         i32 top = (i32)floorf(y);
         i32 bottom = (i32)ceilf(y + thickness);
         if (right <= left) return;
-        // A sub-pixel thickness must still produce a visible row.
         if (bottom <= top) bottom = top + 1;
 
         FillRect({ left, top, right, bottom }, color);
