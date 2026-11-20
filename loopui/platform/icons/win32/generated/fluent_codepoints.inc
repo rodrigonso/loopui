@@ -187,3 +187,7 @@
         0xEE77, // Network -> WifiEthernet
         0xE90E, // DockBottom
         0xE845, // Revert -> RevToggleKey
+        0xEDA2, // HardDrive
+        0xE88E, // UsbDrive -> USB
+        0xE958, // OpticalDrive -> StorageOptical
+        0xE8CE, // NetworkDrive -> MapDrive

@@ -222,3 +222,8 @@ Network             fluent=WifiEthernet         sf=network
 DockBottom          fluent=DockBottom           sf=rectangle.bottomhalf.inset.filled
 # ── Source control ───────────────────────────────────────────────────────
 Revert              fluent=RevToggleKey         sf=arrow.uturn.backward
+# ── Storage ──────────────────────────────────────────────────────────────
+HardDrive           fluent=HardDrive            sf=internaldrive
+UsbDrive            fluent=USB                  sf=externaldrive
+OpticalDrive        fluent=StorageOptical       sf=opticaldiscdrive
+NetworkDrive        fluent=MapDrive             sf=externaldrive.connected.to.line.below

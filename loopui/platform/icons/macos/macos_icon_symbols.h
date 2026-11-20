@@ -194,6 +194,10 @@ namespace Icons
         S("network"),                                    // Network
         S("rectangle.bottomhalf.inset.filled"),          // DockBottom
         S("arrow.uturn.backward"),                       // Revert
+        S("internaldrive"),                              // HardDrive
+        S("externaldrive"),                              // UsbDrive
+        S("opticaldiscdrive"),                           // OpticalDrive
+        S("externaldrive.connected.to.line.below"),      // NetworkDrive
     };
     static_assert(sizeof(c_sfSymbolNames) / sizeof(c_sfSymbolNames[0]) == (u32)Id::Count);
 }
