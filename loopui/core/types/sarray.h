@@ -126,6 +126,17 @@ template <typename T> void SArray_RemoveAt(SArray<T>* arr, u32 index)
     S_FAIL_IF(arr->Count == 0 || index >= arr->Count);
     if (index < arr->Count - 1)
     {
+        memmove(&arr->Data[index], &arr->Data[index + 1], sizeof(T) * (arr->Count - 1 - index));
+    }
+    arr->Count--;
+}
+
+// O(1), but moves the last item into the hole, so the order is lost.
+template <typename T> void SArray_SwapRemove(SArray<T>* arr, u32 index)
+{
+    S_FAIL_IF(arr->Count == 0 || index >= arr->Count);
+    if (index < arr->Count - 1)
+    {
         arr->Data[index] = arr->Data[arr->Count - 1];
     }
     arr->Count--;

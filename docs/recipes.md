@@ -8,15 +8,20 @@ UI::Text(S("greeting"), SString_Literal(UI::GetArena(), S("Hello!")));
 
 ## Wrap a paragraph
 
-A `'\n'` always starts a new line. Soft wrapping is opt-in, and breaks the text to the width the
-element is offered, so give it something to wrap against:
+A `'\n'` always starts a new line. A plain `UI::Text` also wraps between words, as CSS's
+`white-space: normal` does, at the width the element is offered, so give it something to wrap
+against:
 
 ```cpp
 UI::Text(S("paragraph"), paragraph, UI::ElementOptions{}
-    .TextWrap(UI::TextWrap::Wrap)
     .Width(UI::SizeFill())
     .TextAlign(Renderer::TextAlign::TopLeft));
 ```
+
+To keep a label on one line, pass `.TextWrap(UI::TextWrap::NoWrap)`, on the text or on a container
+around it, and `.TextOverflow(Renderer::TextOverflow::Ellipsis)` on the text to end it in an
+ellipsis when it doesn't fit. A component's own label, and text in a `TableView` or `TreeView`
+cell, stays on one line already.
 
 Line breaking is the same portable code `TextInput` and `TextEditor` use (`UI::TextCore`), so a
 label breaks where an editor holding the same text would. `TextWrap::Wrap` takes precedence over

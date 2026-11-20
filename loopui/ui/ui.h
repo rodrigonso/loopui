@@ -773,6 +773,7 @@ namespace UI
         Opt<u16> StyleFlags;
         Opt<Renderer::TextAlign> TextAlign;
         Opt<TextWrap> Wrapping;
+        Opt<Renderer::TextOverflow> Overflow;
     };
     inline constexpr u16 InheritedStyleFlags = Renderer::TextStyle_Bold | Renderer::TextStyle_Italic;
     inline bool IsComponentPart(const SChar* id) { return id && id[0] == u'_' && id[1] == u'_'; }

@@ -2532,6 +2532,7 @@ namespace UI
         current.StyleFlags = style.StyleFlags.Or(current.StyleFlags);
         current.TextAlign = style.TextAlign.Or(current.TextAlign);
         current.Wrapping = style.Wrapping.Or(current.Wrapping);
+        current.Overflow = style.Overflow.Or(current.Overflow);
     }
 
     void PopInheritedStyle()

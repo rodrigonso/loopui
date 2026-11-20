@@ -41,7 +41,9 @@ namespace UI
 
     namespace Internal
     {
-        void ApplyInheritedStyle(Element& element, const ElementOptions& options);
+        // inheritOverflow also hands `options.Text.Overflow` down, for grid cells: CSS doesn't inherit
+        // text-overflow, so containers don't.
+        void ApplyInheritedStyle(Element& element, const ElementOptions& options, bool inheritOverflow = false);
     }
 
     inline ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize)

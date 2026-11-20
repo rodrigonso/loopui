@@ -32,8 +32,9 @@ namespace Tasks
     Handle SubmitPeriodic(Fn work, CompletionFn done, void* context, u32 periodMs);
 
     // Disarms future fires, blocks until any in-flight Fn returns, and drops a pending
-    // completion. Returns immediately during shutdown, since process exit abandons background
-    // work anyway. Called from the task's own Fn, it doesn't wait: the task ends when Fn returns.
+    // completion, during shutdown too. Called from the task's own Fn, it doesn't wait: the task
+    // ends when Fn returns. After App::Shutdown, the context's remaining tasks are cancelled the
+    // same way, so a long Fn should check IsCanceled().
     void Cancel(Handle h);
 
     bool IsCanceled();
@@ -53,7 +54,8 @@ namespace Tasks
 // Backend contract — a new platform must uphold all five:
 //
 //   1. Bump the generation on free, so a stale Handle cannot address a recycled slot.
-//   2. Cancel waits for in-flight work, except during shutdown where it must not.
+//   2. Cancel waits for in-flight work, during shutdown too, except from the task's own Fn.
+//      ReleaseQueue does the same for every task of the queue, including one that cancelled itself.
 //   3. Exactly one completion per fire. If cancellation races an already-queued completion,
 //      the slot must survive until Complete() frees it, or it double-frees.
 //   4. Periodic tasks rearm in Complete(), not when the work finishes.

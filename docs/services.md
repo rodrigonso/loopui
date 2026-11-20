@@ -146,6 +146,10 @@ completion never overlap.
   repeating. A stale or invalid handle is ignored.
 - **`IsCanceled()`**, called inside `work`, says whether the running task has been cancelled, so a
   long loop can stop early.
+- **On exit**, `Cancel` still waits, so `App::Shutdown` can cancel a task and then free what it
+  reads. After `App::Shutdown` returns, the app's remaining tasks are cancelled the same way
+  before its arenas are released, so closing the app waits for `work` in progress: check
+  `IsCanceled()` in a long one. A completion that hasn't run by then never runs.
 - Up to 64 tasks are outstanding at once. A full table, or a process that is shutting down,
   returns `Tasks::InvalidHandle`; check it with `Tasks::IsValid(handle)`.
 
@@ -336,7 +340,7 @@ handle, not the characters, so every copy sees every edit.
 |---|---|
 | `SString_MakeEmpty(arena, capacity)` | A fixed-capacity string in `arena`. Growing it past `capacity` stops the process. |
 | `SString_Make(arena, capacity, chars, length)`, `SString_FromCStr(arena, text)`, `SString_Literal(arena, S("..."))` | The same, holding text from the start |
-| `SString_MakeGrowable(parentArena, initialCapacity)` | A string that grows as needed, in a private reservation; its characters never move. Free it with `SString_Release`. |
+| `SString_MakeGrowable(initialCapacity)` | A string that grows as needed, in a private reservation; its characters never move. Free it with `SString_Release`, which leaves nothing behind. |
 | `SString_Cstr(s)`, `SString_Length(s)`, `SString_IsEmpty(s)` | The terminated characters, their count, and whether there are none |
 | `SString_InsertChar`, `SString_InsertRange(s, offset, text, length)`, `SString_RemoveRange(s, start, end)`, `SString_Clear(s)` | Edits in place. Append with `SString_InsertRange(s, SString_Length(s), …)`. |
 
@@ -351,7 +355,8 @@ the one handle instead.
 | `SArray_MakeOwned<T>(parentArena, capacity)` | An array in a private arena, which a growth or `SArray_ShrinkOwned` reclaims |
 | `SArray_Push(&a, item)`, `SArray_PushEmpty(&a)`, `SArray_Pop(&a)` | Add at the end (returns the new item) and remove from it |
 | `SArray_Get(&a, i)`, `SArray_Last(&a)` | A pointer to an item, or null when out of range or empty |
-| `SArray_RemoveAt(&a, i)`, `SArray_Shift(&a, from, to)`, `SArray_Clear(&a)` | Remove keeping order, move one item, empty |
+| `SArray_RemoveAt(&a, i)`, `SArray_SwapRemove(&a, i)` | Remove keeping order by moving the later items down; or in constant time by moving the last item into the hole |
+| `SArray_Shift(&a, from, to)`, `SArray_Clear(&a)` | Move one item, empty |
 | `SArray_Reserve(&a, capacity)` | Grow once, up front |
 | `SArray_Sort(data, count, less)` | Sort in place with `less(a, b)` |
 

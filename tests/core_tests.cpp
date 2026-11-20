@@ -200,6 +200,36 @@ namespace
         Expect(written == 5 && SStr_Compare(small, S("abcde")) == 0, "%hs truncates to the buffer");
     }
 
+    void GrowableStrings()
+    {
+        // The arena's header sits in front of the characters, in the same reservation.
+        const SString str = SString_MakeGrowable(4, 64 * 1024);
+        const SStringData* data = str.Data;
+        const size_t start = (size_t)((const u8*)data - (const u8*)data->OwnedArena->Base) + sizeof(SStringData);
+        const u32 most = (u32)((64 * 1024 - start) / sizeof(SChar));
+        Expect(start > sizeof(SArena) && (void*)data->OwnedArena == data->OwnedArena->Base, "the header leads the reservation");
+
+        Expect(SString_Reserve(str, most) && data->Capacity == most, "a growable string fills its whole reservation");
+        Expect(!SString_Reserve(str, most + 1), "and no further");
+        for (u32 i = 0; i + 1 < most; i++) SString_InsertChar(str, i, (SChar)(u'a' + i % 26));
+        Expect(str.Data == data && SString_Length(str) == most - 1 && SString_Cstr(str)[most - 2] == (SChar)(u'a' + (most - 2) % 26),
+            "its characters never move");
+        SString_Release(str);
+    }
+
+    void Arrays()
+    {
+        SArray<u32> items = SArray_Make<u32>(&g_arena, 4);
+        for (u32 i = 0; i < 5; i++) SArray_Push(&items, i);
+        SArray_RemoveAt(&items, 1);
+        Expect(items.Count == 4 && items.Data[0] == 0 && items.Data[1] == 2 && items.Data[2] == 3 && items.Data[3] == 4,
+            "SArray_RemoveAt keeps the order");
+        SArray_RemoveAt(&items, 3);
+        Expect(items.Count == 3 && items.Data[2] == 3, "SArray_RemoveAt of the last item");
+        SArray_SwapRemove(&items, 0);
+        Expect(items.Count == 2 && items.Data[0] == 3 && items.Data[1] == 2, "SArray_SwapRemove moves the last item into the hole");
+    }
+
 #if !defined(_DEBUG)
     void ReleaseFormatMarkers()
     {
@@ -235,6 +265,8 @@ int main(int, char**)
     JsonAsUInt();
     JsonMissingMembers();
     Strings();
+    GrowableStrings();
+    Arrays();
 #if !defined(_DEBUG)
     ReleaseFormatMarkers();
 #endif

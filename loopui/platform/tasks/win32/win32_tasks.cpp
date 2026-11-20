@@ -315,18 +315,8 @@ namespace Tasks
         if (timer != nullptr)
         {
             ::SetThreadpoolTimer(timer, nullptr, 0, 0);
-            if (::InterlockedCompareExchange(&sys->ShuttingDown, 0, 0) == 0)
-            {
-                // We own the handle's lifetime, so no callback may still be running
-                // when the entry is freed and reused.
-                ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
-            }
-            else
-            {
-                // Teardown abandons workers anyway; don't hold the window open
-                // waiting on callbacks that will never be observed.
-                return;
-            }
+            // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
+            ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
         }
 
         if (priorState == ES_Pending)
@@ -349,10 +339,11 @@ namespace Tasks
         return count;
     }
 
+    // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
     void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* sys = g_taskSystem;
-        if (!sys || ::InterlockedCompareExchange(&sys->ShuttingDown, 0, 0) != 0) return;
+        if (!sys) return;
         for (u32 idx = 0; idx < c_maxEntries; idx++)
         {
             Entry* e = &sys->Entries[idx];

@@ -427,7 +427,8 @@ namespace Tasks
         SLockRelease(&system->Lock);
 
         [native cancel];
-        if (IsShuttingDown(system) || selfCancel)
+        // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
+        if (selfCancel)
         {
             return;
         }
@@ -464,20 +465,25 @@ namespace Tasks
         return count;
     }
 
+    // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
     void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* system = g_taskSystem;
-        if (!system || IsShuttingDown(system)) return;
+        if (!system) return;
         for (u32 index = 0; index < c_maxEntries; index++)
         {
             SLockAcquire(&system->Lock);
             Entry* entry = &system->Entries[index];
             const bool owned = entry->State != ES_Free && entry->Completions == queue;
             const Handle handle = { index, entry->Generation };
+            LoopUITaskNative* native = owned && entry->Native ? (__bridge LoopUITaskNative*)entry->Native : nil;
             SLockRelease(&system->Lock);
             if (!owned) continue;
 
             Cancel(handle);
+            // A task that cancelled itself may still be running, and frees itself when it returns.
+            [native cancel];
+            [native waitForCancellation];
             void* nativeToRelease = nullptr;
             SLockAcquire(&system->Lock);
             if (entry->Generation == handle.Generation && entry->State == ES_Canceled) nativeToRelease = FreeEntryLocked(system, index);

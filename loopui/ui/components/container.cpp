@@ -6,7 +6,7 @@
 
 namespace UI
 {
-    void Internal::ApplyInheritedStyle(Element& element, const ElementOptions& options)
+    void Internal::ApplyInheritedStyle(Element& element, const ElementOptions& options, bool inheritOverflow)
     {
         {
             InheritedStyle style = {};
@@ -26,7 +26,8 @@ namespace UI
             }
 
             const ElementText& text = options.Text;
-            if (text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping)
+            if (text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping
+                || (inheritOverflow && text.Overflow))
             {
                 style.FontColor = text.FontColor;
                 // Copied for the frame: the family the caller named may not outlive this call.
@@ -35,6 +36,7 @@ namespace UI
                 if (text.StyleFlags) style.StyleFlags = (u16)(*text.StyleFlags & InheritedStyleFlags);
                 style.TextAlign = text.Alignment;
                 style.Wrapping = text.Wrapping;
+                if (inheritOverflow) style.Overflow = text.Overflow;
                 pushStyle = true;
             }
 

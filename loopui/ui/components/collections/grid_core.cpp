@@ -794,6 +794,7 @@ namespace UI::GridCore
         cellDefaults.Layout.AlignItems = (align == Renderer::TextAlign::MiddleRight || align == Renderer::TextAlign::TopRight || align == Renderer::TextAlign::BottomRight) ? AlignItems::End : (align == Renderer::TextAlign::Center || align == Renderer::TextAlign::TopCenter || align == Renderer::TextAlign::BottomCenter) ? AlignItems::Center : AlignItems::Start;
         cellDefaults.Text.Alignment = align;
         cellDefaults.Text.Overflow = Renderer::TextOverflow::Ellipsis;
+        cellDefaults.Text.Wrapping = TextWrap::NoWrap;
         cellDefaults.Layout.Overflow = Overflow::Hidden;
 
         ElementOptions merged = MergeElementOptions(options, cellDefaults);
@@ -809,6 +810,8 @@ namespace UI::GridCore
         cell.DataAs<CellResult>() = { col,
             col >= 0 && (u32)col < state->_FrameColumnCount ? state->_FrameParams.Columns[col].ColumnKey : 0, false };
         BeginParent(&cell);
+        // The column's alignment, one line and the ellipsis reach the text built in the cell.
+        Internal::ApplyInheritedStyle(cell, merged, true);
         return cell;
     }
 
@@ -816,6 +819,7 @@ namespace UI::GridCore
     {
         Element* cell = GetCurrentParent();
         TrackCellContentWidth(state, cell, col);
+        if (cell->PushedInheritedStyle) PopInheritedStyle();
         EndParent();
         return ResultFromElement(cell);
     }

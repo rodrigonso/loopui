@@ -40,6 +40,8 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
     if (!data->OwnedArena) return false;
 
     SArena* arena = data->OwnedArena;
+    // The data follows the arena's own header when SString_MakeGrowable made it.
+    const size_t start = (size_t)((u8*)data - (u8*)arena->Base) + sizeof(SStringData);
 
     u32 newCapacity = data->Capacity < 64 ? 64 : data->Capacity;
     while (newCapacity < minCapacity)
@@ -52,17 +54,17 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
         newCapacity *= 2;
     }
 
-    size_t needed = sizeof(SStringData) + (size_t)newCapacity * sizeof(SChar);
+    size_t needed = start + (size_t)newCapacity * sizeof(SChar);
     if (needed > arena->Reserved)
     {
-        needed = sizeof(SStringData) + (size_t)minCapacity * sizeof(SChar);
+        needed = start + (size_t)minCapacity * sizeof(SChar);
         if (needed > arena->Reserved) return false;
         newCapacity = minCapacity;
     }
 
     SArena_CommitWithoutUsing(arena, needed, alignof(SStringData));
 
-    size_t usable = (arena->Committed - sizeof(SStringData)) / sizeof(SChar);
+    size_t usable = (arena->Committed - start) / sizeof(SChar);
     if (usable > 0xFFFFFFFFu) usable = 0xFFFFFFFFu;
     if ((u32)usable > newCapacity) newCapacity = (u32)usable;
 
@@ -98,12 +100,9 @@ namespace SStringInternal
         data->Revision++;
     }
 
-    inline SString MakeGrowableInOwnedArena(SArena* owned, u32 initialCapacity, size_t reserveBytes)
+    inline SString MakeGrowableIn(SArena* owned, u32 initialCapacity)
     {
-        S_FAIL_IF(!owned || owned->Base);
         if (initialCapacity == 0) initialCapacity = 64;
-        *owned = SArena_MakeWithReserve(reserveBytes);
-
         SString result;
         result.Data = (SStringData*)SArena_Alloc(owned, sizeof(SStringData) + sizeof(SChar) * initialCapacity, alignof(SStringData));
         result.Data->OwnedArena = owned;
@@ -112,6 +111,14 @@ namespace SStringInternal
         result.Data->Revision = 0;
         result.Data->Base[0] = u'\0';
         return result;
+    }
+
+    // For a caller that keeps the arena itself, as a text input keeps its content arena.
+    inline SString MakeGrowableInOwnedArena(SArena* owned, u32 initialCapacity, size_t reserveBytes)
+    {
+        S_FAIL_IF(!owned || owned->Base);
+        *owned = SArena_MakeWithReserve(reserveBytes);
+        return MakeGrowableIn(owned, initialCapacity);
     }
 }
 
@@ -127,17 +134,28 @@ inline SString SString_MakeEmpty(SArena* arena, u32 capacity)
     return result;
 }
 
-inline SString SString_MakeGrowable(SArena* parentArena, u32 initialCapacity, size_t reserveBytes = SString_DefaultGrowableReserve)
+// The arena's header is the first thing in its own reservation, so SString_Release leaves nothing
+// behind in any other arena.
+inline SString SString_MakeGrowable(u32 initialCapacity = 64, size_t reserveBytes = SString_DefaultGrowableReserve)
 {
-    S_FAIL_IF(parentArena == nullptr);
-    SArena* owned = SArena_PushAndZeroStruct(parentArena, SArena);
-    return SStringInternal::MakeGrowableInOwnedArena(owned, initialCapacity, reserveBytes);
+    SArena reservation = SArena_MakeWithReserve(reserveBytes);
+    SArena* owned = SArena_PushStruct(&reservation, SArena);
+    *owned = reservation;
+    return SStringInternal::MakeGrowableIn(owned, initialCapacity);
 }
 
 inline void SString_Release(SString str)
 {
     if (!str.Data || !str.Data->OwnedArena) return;
-    SArena_Release(str.Data->OwnedArena);
+    SArena* owned = str.Data->OwnedArena;
+    if ((void*)owned != owned->Base)
+    {
+        SArena_Release(owned);
+        return;
+    }
+    // Released from a copy: the header goes with the reservation it lives in.
+    SArena header = *owned;
+    SArena_Release(&header);
 }
 
 inline bool SString_IsGrowable(SString str) { return str.Data != nullptr && str.Data->OwnedArena != nullptr; }

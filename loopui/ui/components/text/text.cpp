@@ -98,7 +98,7 @@ namespace UI
             data->FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
             data->StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
             data->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);
-            data->Overflow = options.Text.Overflow.Or(Renderer::TextOverflow::Hidden);
+            data->Overflow = options.Text.Overflow.Or(from.Overflow).Or(Renderer::TextOverflow::Hidden);
             data->Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap);
             data->HasHardBreak = ContainsNewline(frameString);
             if (!UsesLineLayout(data)) FaceMetrics(data);

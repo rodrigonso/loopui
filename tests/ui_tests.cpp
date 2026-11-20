@@ -1723,6 +1723,71 @@ namespace
         Close(app);
     }
 
+    struct GridCellApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline const u64 RowID = 7;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Table = UI::TableView::MakeState(permanentArena); }
+        static void Shutdown() { UI::TableView::ReleaseState(Table); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::TableView::Column columns[2] = {};
+            columns[0].Header = S("Description");
+            columns[1].Header = S("Size");
+            columns[1].Alignment = Renderer::TextAlign::MiddleRight;
+            UI::TableView::Params params = {};
+            params.ItemCount = 1;
+            params.RowIDs = &RowID;
+            params.RowHeight = 24;
+            params.Columns = columns;
+            params.ColumnCount = 2;
+            UI::TableView::BeginBuild(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
+            for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
+            {
+                UI::TableView::BeginRow(Table, RowID);
+                UI::TableView::BeginCell(Table);
+                UI::Text(S("description"), SString_Literal(frame, S("Markdown source file, with a description far too long for its column")));
+                UI::TableView::EndCell(Table);
+                UI::TableView::BeginCell(Table);
+                UI::Text(S("size"), SString_Literal(frame, S("42 KB")), UI::TextOptions{}.Width(UI::SizeFill()));
+                UI::TableView::EndCell(Table);
+                UI::TableView::EndRow(Table);
+            }
+            UI::TableView::EndBuild(Table);
+            UI::Text(S("after"), SString_Literal(frame, S("After the table")));
+        }
+    };
+
+    void GridCellTextDefaults()
+    {
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = GridCellApp::Initialize;
+        app->App.Build = GridCellApp::Build;
+        app->App.Shutdown = GridCellApp::Shutdown;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 400 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait");
+
+        DO(app->Engine, "assert description.wrap == false");
+        DO(app->Engine, "assert description.overflow == ellipsis");
+        DO(app->Engine, "assert description.truncated == true");
+        DO(app->Engine, "assert description.alignment == middleLeft");
+        DO(app->Engine, "assert size.alignment == middleRight");
+        DO(app->Engine, "assert size.overflow == ellipsis");
+        // The cell's defaults end with it.
+        DO(app->Engine, "assert after.wrap == true");
+        DO(app->Engine, "assert after.overflow == hidden");
+        Close(app);
+    }
+
     struct CssLayoutApp
     {
         static void Initialize(SArena*, SArena*, const SChar*) {}
@@ -2299,6 +2364,7 @@ namespace
         { "TaskCompletion", TaskCompletion },
         { "CssFlexLayout", CssFlexLayout },
         { "TextStyleInherits", TextStyleInherits },
+        { "GridCellTextDefaults", GridCellTextDefaults },
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
         { "AgentTrialFixes", AgentTrialFixes },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
