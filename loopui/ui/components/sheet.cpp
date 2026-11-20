@@ -60,33 +60,33 @@ namespace UI::Sheet
         {
             const u16 top = options._Side == Sheet::Side::Bottom ? 0 : AppBarBottom();
             const u16 sideHeight = (u16)((i32)window.Height > top ? (i32)window.Height - top : 0);
-            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Dialog).Vertical().Padding(Padding(0)).Gap(0).Size(size);
+            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Dialog).Column().Padding(Padding(0)).Gap(0).Size(size);
             const u16 w = defaults.Layout.Border ? defaults.Layout.Border->Left : 0;
-            const u16 r = defaults.Style.CornerRadius ? defaults.Style.CornerRadius->TopLeft : 0;
+            const u16 r = defaults.Style.BorderRadius ? defaults.Style.BorderRadius->TopLeft : 0;
             switch (options._Side)
             {
             case Sheet::Side::Left:
-                defaults.Border(Border(0, 0, w, 0)).CornerRadius(CornerRadius(0, r, r, 0));
+                defaults.Border(Border(0, w, 0, 0)).BorderRadius(BorderRadius(0, r, r, 0));
                 defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
-                defaults.Offset(Offset(0, top, OffsetAuto, OffsetAuto));
+                defaults.Inset(Inset(top, InsetAuto, InsetAuto, 0));
                 break;
             case Sheet::Side::Bottom:
-                defaults.Border(Border(0, w, 0, 0)).CornerRadius(CornerRadius(r, r, 0, 0));
+                defaults.Border(Border(w, 0, 0, 0)).BorderRadius(BorderRadius(r, r, 0, 0));
                 defaults.Height(SizePixels(Sp(c_defaultHeightDesign))).MaxHeight(SizePercent(90)).Width(SizeFill());
-                defaults.Offset(Offset(0, OffsetAuto, OffsetAuto, 0));
+                defaults.Inset(Inset(InsetAuto, InsetAuto, 0, 0));
                 break;
             default:
-                defaults.Border(Border(w, 0, 0, 0)).CornerRadius(CornerRadius(r, 0, 0, r));
+                defaults.Border(Border(0, 0, 0, w)).BorderRadius(BorderRadius(r, 0, 0, r));
                 defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
-                defaults.Offset(Offset(OffsetAuto, top, 0, OffsetAuto));
+                defaults.Inset(Inset(top, 0, InsetAuto, InsetAuto));
                 break;
             }
 
             ElementOptions resolved = MergeElementOptions(options, defaults);
             // The panel stacks the header, the body and the footer; the caller's flow is the body's.
-            resolved.Layout.Direction = Direction::Vertical;
-            resolved.Layout.Gap = (u16)0;
-            resolved.Layout.CrossGap = {};
+            resolved.Layout.Direction = FlexDirection::Column;
+            resolved.Layout.RowGap = (u16)0;
+            resolved.Layout.ColumnGap = {};
             resolved.Layout.JustifyContent = {};
             resolved.Layout.AlignItems = {};
             resolved.Layout.AlignContent = {};
@@ -95,7 +95,7 @@ namespace UI::Sheet
             resolved.Layout.Reverse = {};
             resolved.Behavior.HideScrollbar = {};
             resolved.Layout.Position = Position::Absolute;
-            resolved.Layout.Offset = defaults.Layout.Offset;
+            resolved.Layout.Inset = defaults.Layout.Inset;
             resolved.Behavior.KeyboardNavRootX = true;
             resolved.Behavior.KeyboardNavRootY = true;
             resolved.Behavior.MouseClickable = true;
@@ -157,13 +157,13 @@ namespace UI::Sheet
             BeginContainer(S("__header"), ElementOptions{}
                                               .Width(SizeFill())
                                               .Height(SizeFit())
-                                              .Horizontal()
+                                              .Row()
                                               .AlignItems(AlignItems::Center)
                                               .JustifyContent(JustifyContent::End)
                                               .Gap(Sp(Theme::Spacing::M))
                                               .FlexShrink(0)
-                                              .Padding(Padding(Sp(Theme::Spacing::XL), Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::L)))
-                                              .Border(Border(0, 0, 0, c_controlBorderWidth))
+                                              .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                              .Border(Border(0, 0, c_controlBorderWidth, 0))
                                               .BorderColor(Chrome::DividerColor()));
             if (hasTitle)
             {
@@ -233,7 +233,7 @@ namespace UI::Sheet
                                                             .Height(SizeFill())
                                                             .Position(Position::Absolute)
                                                             .Clickable()
-                                                            .BgColor(Theme::GetColor(Theme::ColorToken::Scrim)));
+                                                            .BackgroundColor(Theme::GetColor(Theme::ColorToken::Scrim)));
         backdrop.Style.Opacity = presence;
         state->_FrameBackdrop = &backdrop;
 
@@ -253,14 +253,14 @@ namespace UI::Sheet
         ElementOptions body = ElementOptions{}
                                   .Width(SizeFill())
                                   .Height(SizeFill())
-                                  .Vertical()
+                                  .Column()
                                   .Overflow(Overflow::Auto)
                                   .Padding(Padding(Sp(Theme::Spacing::XL)))
                                   .Gap(ComponentGap(size));
         const ElementLayout& flow = options.Layout;
         body.Layout.Direction = flow.Direction.Or(body.Layout.Direction);
-        body.Layout.Gap = flow.Gap.Or(body.Layout.Gap);
-        body.Layout.CrossGap = flow.CrossGap;
+        body.Layout.RowGap = flow.RowGap.Or(body.Layout.RowGap);
+        body.Layout.ColumnGap = flow.ColumnGap.Or(body.Layout.ColumnGap);
         body.Layout.JustifyContent = flow.JustifyContent;
         body.Layout.AlignItems = flow.AlignItems;
         body.Layout.AlignContent = flow.AlignContent;
@@ -282,13 +282,13 @@ namespace UI::Sheet
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(SizeFit())
-                                            .Horizontal()
+                                            .Row()
                                             .JustifyContent(JustifyContent::End)
                                             .AlignItems(AlignItems::Center)
                                             .Gap(ComponentGap(size))
                                             .FlexShrink(0)
-                                            .Padding(Padding(Sp(Theme::Spacing::XL), Sp(Theme::Spacing::L)))
-                                            .Border(Border(0, c_controlBorderWidth, 0, 0))
+                                            .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                            .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
         BeginContainer(S("__footer"), MergeElementOptions(options, defaults));
         state->_FrameFooterOpen = true;

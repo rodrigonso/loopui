@@ -17,6 +17,8 @@ namespace UI
 
     struct AvatarOptions : ElementOptions
     {
+        S_UI_NO_FACE_BUILDERS
+        S_UI_NO_PARAGRAPH_BUILDERS
         S_UI_BOX_BUILDERS(AvatarOptions)
         S_UI_PLACE_BUILDERS(AvatarOptions)
         S_UI_SURFACE_BUILDERS(AvatarOptions)

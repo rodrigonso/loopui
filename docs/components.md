@@ -68,7 +68,7 @@ g->Plan = UI::RadioGroup(S("plan"), plans, 3, g->Plan).Selected;
 
 - **Items** (`RadioGroupItem`): `Label` and `Disabled`. A disabled item is skipped by the keys
   and ignores clicks.
-- **Options** (`RadioGroupOptions`): vertical by default, `.Horizontal()` for a row;
+- **Options** (`RadioGroupOptions`): vertical by default, `.Row()` for a row;
   `SelectedColor` in place of the accent; `Size`, `Disabled`, `Gap`.
 - **Result** (`RadioGroupResult`): `Selected`, the new index when `Changed`, otherwise the one
   passed in. Pass -1 for no selection.
@@ -315,7 +315,7 @@ UI::SplitView::Result r = UI::SplitView::EndBuild(split);
 ```
 
 - **Options** (sizeless):
-  - `.Vertical()` stacks the panes.
+  - `.Column()` stacks the panes.
   - `.MinFirst(px)` and `.MinSecond(px)` set each pane's minimum.
   - `.Step(px)` is how far an arrow key moves the divider. The default comes from the spacing
     scale.

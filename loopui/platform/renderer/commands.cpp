@@ -329,7 +329,7 @@ namespace Renderer
         // A uniform width is the outer SDF offset inward, which StrokedRect gets in
         // one evaluation; only a genuine taper between two widths needs the ellipse.
         // Skipping the corner when neither edge meeting it was asked for is what lets
-        // Border(0,0,0,1) come out as a rule with two rounded ends rather than a box.
+        // Border(0, 0, 1, 0) come out as a rule with two rounded ends rather than a box.
         void EmitBorderCorner(Rect32 borderRect, const CornerClip& clip, Color color, Widths widths, Corners radii, bool present)
         {
             if (!present) return;

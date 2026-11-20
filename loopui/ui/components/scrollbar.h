@@ -31,7 +31,7 @@ namespace UI
         f32 ViewportExtent = 0.0f; // visible extent
         f32 ContentExtent = 0.0f;  // total extent; the scrollable range is the difference
         f32 ScrollPixels = 0.0f;   // current offset, within [0, ContentExtent - ViewportExtent]
-        Direction Orientation = Direction::Vertical;
+        FlexDirection Orientation = FlexDirection::Column;
         u16 MinThumbDesign = c_scrollbarMinThumbDesign;
     };
 

@@ -89,10 +89,10 @@ namespace UI::Chrome
                                    .Padding(metrics.Insets)
                                    .Gap(metrics.Gap)
                                    .Border(ControlBorder())
-                                   .CornerRadius(CornerRadius(ControlCornerRadius(size)));
+                                   .BorderRadius(BorderRadius(ControlCornerRadius(size)));
         if (style == FieldStyle::Outlined)
         {
-            frame.BgColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted)).BorderColor(EdgeColor(Edge::Control));
+            frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted)).BorderColor(EdgeColor(Edge::Control));
         }
         return frame;
     }
@@ -114,13 +114,13 @@ namespace UI::Chrome
         ElementOptions surface = ElementOptions{}.Border(ControlBorder()).BorderColor(EdgeColor(Edge::Quiet));
         if (role == SurfaceRole::Panel)
         {
-            return surface.BgColor(Theme::GetColor(Theme::ColorToken::Surface)).CornerRadius(CornerRadius(Theme::PanelRadius()));
+            return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface)).BorderRadius(BorderRadius(Theme::PanelRadius()));
         }
         const u16 radius = role == SurfaceRole::Dialog ? Theme::SurfaceRadius() : Theme::PanelRadius();
-        return surface.BgColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
-            .CornerRadius(CornerRadius(radius))
+        return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
+            .BorderRadius(BorderRadius(radius))
             .Frost()
-            .Shadow(Theme::Shadow(Theme::Elevation::Floating));
+            .BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
     }
 
     // The hover and press overlays the framework draws over host's box, drawn over a part of it
@@ -142,7 +142,7 @@ namespace UI::Chrome
     // The keyboard focus ring, offset outside rect and t of the way in. Its corners are offset
     // rounder than radius, so the gap round rect stays even. The framework draws it round every
     // focused element; a component draws it round the part the keys act on: a thumb, a day.
-    inline void DrawFocusRing(Rect32 rect, CornerRadius radius, f32 t, i32 offset = 2)
+    inline void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2)
     {
         if (t <= 0.0f) return;
         const Rect32 ring = { rect.Left - offset, rect.Top - offset, rect.Right + offset, rect.Bottom + offset };

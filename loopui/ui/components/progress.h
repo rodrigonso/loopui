@@ -15,6 +15,7 @@ namespace UI
 
     struct ProgressOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(ProgressOptions)
         S_UI_PLACE_BUILDERS(ProgressOptions)
         S_UI_SURFACE_BUILDERS(ProgressOptions)

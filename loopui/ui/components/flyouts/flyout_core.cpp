@@ -72,8 +72,8 @@ namespace UI::FlyoutCore
             bool fitsLeft = leftStart >= viewportL;
             bool placeRight = (params.Anchor == Anchor::Right) ? (fitsRight || !fitsLeft) : (!fitsLeft && fitsRight);
 
-            u16 besideLeft = OffsetAuto;
-            u16 besideRight = OffsetAuto;
+            i32 besideLeft = InsetAuto;
+            i32 besideRight = InsetAuto;
             if (placeRight)
             {
                 besideLeft = (u16)ClampCoordinate(rightStart, viewportL, max(viewportL, viewportR - desiredW));
@@ -91,8 +91,7 @@ namespace UI::FlyoutCore
             if (params.Height) result.Height = (u16)besideH;
 
             result.MaxHeight = (u16)besideMaxH;
-            result.PanelOffset = Offset(besideLeft,
-                (u16)ClampCoordinate(params.AnchorRect.Top, viewportT, max(viewportT, viewportB - besideH)), besideRight, OffsetAuto);
+            result.PanelOffset = Inset((u16)ClampCoordinate(params.AnchorRect.Top, viewportT, max(viewportT, viewportB - besideH)), besideRight, InsetAuto, besideLeft);
             return result;
         }
 
@@ -101,8 +100,8 @@ namespace UI::FlyoutCore
         // near the right edge off the cursor rather than merely on-screen.
         bool alignLeading = (anchorL + desiredW <= viewportR) || (anchorR - desiredW < viewportL);
 
-        u16 offsetLeft = OffsetAuto;
-        u16 offsetRight = OffsetAuto;
+        i32 offsetLeft = InsetAuto;
+        i32 offsetRight = InsetAuto;
         if (alignLeading)
         {
             offsetLeft = (u16)ClampCoordinate(anchorL, viewportL, max(viewportL, viewportR - desiredW));
@@ -138,8 +137,8 @@ namespace UI::FlyoutCore
 
         result.MaxHeight = (u16)maxHeight;
 
-        u16 offsetTop = OffsetAuto;
-        u16 offsetBottom = OffsetAuto;
+        i32 offsetTop = InsetAuto;
+        i32 offsetBottom = InsetAuto;
         if (params.Height)
         {
             i32 flyoutH = min(max(1, (i32)*params.Height), maxHeight);
@@ -155,7 +154,7 @@ namespace UI::FlyoutCore
             offsetBottom = (u16)(windowH - max(viewportT + 1, aboveEdge));
         }
 
-        result.PanelOffset = Offset(offsetLeft, offsetTop, offsetRight, offsetBottom);
+        result.PanelOffset = Inset(offsetTop, offsetRight, offsetBottom, offsetLeft);
         return result;
     }
 
@@ -232,7 +231,7 @@ namespace UI::FlyoutCore
 
         ElementOptions flyoutOptions = options;
         flyoutOptions.Layout.Position = Position::Absolute;
-        flyoutOptions.Layout.Offset = placement.PanelOffset;
+        flyoutOptions.Layout.Inset = placement.PanelOffset;
         flyoutOptions.Layout.Width = placement.Width ? SizePixels(*placement.Width) : SizeFit();
         flyoutOptions.Layout.MinWidth = SizePixels(placement.MinWidth);
         flyoutOptions.Layout.MaxWidth = SizePixels(placement.MaxWidth);

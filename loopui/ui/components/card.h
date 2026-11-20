@@ -15,6 +15,7 @@ namespace UI
     // keyboard focus, and Activated() in the result.
     struct CardOptions : ElementOptions
     {
+        S_UI_INHERITED_TEXT_BUILDERS(CardOptions)
         S_UI_BOX_BUILDERS(CardOptions)
         S_UI_PLACE_BUILDERS(CardOptions)
         S_UI_SURFACE_BUILDERS(CardOptions)
@@ -79,6 +80,7 @@ namespace UI
     // A card header lays out its own two lines, and takes options for each.
     struct CardHeaderOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(CardHeaderOptions)
         S_UI_PLACE_BUILDERS(CardHeaderOptions)
         S_UI_SURFACE_BUILDERS(CardHeaderOptions)

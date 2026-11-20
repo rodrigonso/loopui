@@ -20,9 +20,9 @@ namespace UI
         // horizontal main axis.
         ElementOptions opts = options;
         if (!options.Layout.AlignContent) opts.Layout.AlignContent = AlignContent::Start;
-        if (!options.Layout.CrossGap) opts.Layout.CrossGap = options.Layout.Gap.Or((u16)0);
+        if (!options.Layout.RowGap) opts.Layout.RowGap = options.Layout.ColumnGap.Or((u16)0);
         if (!options.Layout.Overflow) opts.Layout.Overflow = Overflow::Auto;
-        opts.Layout.Direction = Direction::Horizontal;
+        opts.Layout.Direction = FlexDirection::Row;
         opts.Layout.Wrap = true;
 
         Element& element = MakeElement<GridResult>(id, opts);
@@ -34,6 +34,8 @@ namespace UI
         data->Uniform = options._Uniform;
 
         BeginParent(&element);
+        // A grid holds the caller's content, which takes its size and text style as a container's does.
+        Internal::ApplyInheritedStyle(element, opts);
         return element;
     }
 
@@ -137,6 +139,7 @@ namespace UI
             }
         }
 
+        if (grid->PushedInheritedStyle) PopInheritedStyle();
         EndParent();
         return MakeResult<GridResult>(ResultFromElement(grid));
     }

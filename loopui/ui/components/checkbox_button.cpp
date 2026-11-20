@@ -16,8 +16,8 @@ namespace UI
             if (!owner) return;
             auto* d = &owner->DataAs<CheckboxButtonResult>();
 
-            Color bg = Animate(&d->BgColor, d->IsChecked ? d->CheckedColor : d->UncheckedColor, Motion::State);
-            u16 boxCR = d->CornerRadius;
+            Color bg = Animate(&d->BackgroundColor, d->IsChecked ? d->CheckedColor : d->UncheckedColor, Motion::State);
+            u16 boxCR = d->BorderRadius;
             Rect32 borderRect = element->Geometry.BorderRect;
             Border bw = element->Layout.Border;
 
@@ -40,7 +40,7 @@ namespace UI
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("boxSize"), Json::MakeNumber(data.BoxSize));
         Json::ObjectSet(arena, &value, S("iconSize"), Json::MakeNumber(data.IconSize));
-        Json::ObjectSet(arena, &value, S("cornerRadius"), Json::MakeNumber(data.CornerRadius));
+        Json::ObjectSet(arena, &value, S("cornerRadius"), Json::MakeNumber(data.BorderRadius));
         Json::ObjectSet(arena, &value, S("checkedColor"), CaptureColor(arena, data.CheckedColor));
         Json::ObjectSet(arena, &value, S("uncheckedColor"), CaptureColor(arena, data.UncheckedColor));
         return value;
@@ -76,7 +76,7 @@ namespace UI
         {
             Padding insets = ComponentPadding(size);
             u16 lead = (u16)(insets.Top + (lineBox - boxSize) / 2u);
-            boxed.Layout.Padding = Padding(lead, insets.Top, insets.Right, insets.Bottom);
+            boxed.Layout.Padding = Padding(insets.Top, insets.Right, insets.Bottom, lead);
         }
 
         Element& button = BeginButton<CheckboxButtonResult>(id, static_cast<const ButtonOptions&>(boxed));
@@ -86,7 +86,7 @@ namespace UI
             data.UncheckedColor = uncheckedColor;
             data.BoxSize = boxSize;
             data.IconSize = iconSize;
-            data.CornerRadius = boxCR;
+            data.BorderRadius = boxCR;
             data.IsChecked = isChecked;
             data.Label = CopyFrameString(label);
 
@@ -94,7 +94,7 @@ namespace UI
             boxOpts.Layout.Width = SizePixels(boxSize);
             boxOpts.Layout.Height = SizePixels(boxSize);
             boxOpts.Layout.Border = ControlBorder();
-            boxOpts.Style.CornerRadius = CornerRadius(boxCR);
+            boxOpts.Style.BorderRadius = BorderRadius(boxCR);
             boxOpts.Style.RenderBackground = RenderChkBtnBox;
             boxOpts.Behavior.SuppressHoverOverlay = true;
             boxOpts.Behavior.SuppressPressedOverlay = true;

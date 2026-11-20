@@ -596,10 +596,10 @@ namespace UI::ListCore
         return state->ScrollX;
     }
 
-    f32 ScrollPixels(const State* state, Direction axis)
+    f32 ScrollPixels(const State* state, FlexDirection axis)
     {
         if (!state) return 0.0f;
-        return axis == Direction::Horizontal ? state->ScrollX : state->ScrollPixels;
+        return axis == FlexDirection::Row ? state->ScrollX : state->ScrollPixels;
     }
 
     void RefreshExtents(State* state)
@@ -607,18 +607,18 @@ namespace UI::ListCore
         if (state) RefreshMetrics(state);
     }
 
-    f32 MaxScroll(const State* state, Direction axis)
+    f32 MaxScroll(const State* state, FlexDirection axis)
     {
         if (!state) return 0.0f;
-        if (axis == Direction::Horizontal) return MaxScrollX(state);
+        if (axis == FlexDirection::Row) return MaxScrollX(state);
         return max(0.0f, ContentHeight(state) - EffectiveViewportHeight(state));
     }
 
-    void ScrollBy(State* state, Direction axis, f32 deltaPixels, bool animate, bool byRows)
+    void ScrollBy(State* state, FlexDirection axis, f32 deltaPixels, bool animate, bool byRows)
     {
         if (!state || deltaPixels == 0.0f) return;
 
-        if (axis == Direction::Horizontal)
+        if (axis == FlexDirection::Row)
         {
             if (ScrollCore::ApplyDelta(&state->ScrollXState, deltaPixels, 0.0f, MaxScrollX(state), animate) != 0.0f)
             {
@@ -720,9 +720,9 @@ namespace UI::ListCore
         VisibleRange initialRange = ResolveVisibleRange(metrics, ScrollCore::Displayed(metrics, state->Scroll));
         state->VisibleRows = initialRange.VisibleRows;
 
-        ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Vertical().Overflow(Overflow::Scroll).Clickable();
+        ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Column().Overflow(Overflow::Scroll).Clickable();
         ElementOptions scrollOptions = MergeElementOptions(options.ScrollOptions, defaults);
-        scrollOptions.Layout.Direction = Direction::Vertical;
+        scrollOptions.Layout.Direction = FlexDirection::Column;
         scrollOptions.Behavior.MouseClickable = true;
 
         Element& scroll = MakeElement(id, scrollOptions, *options.Type);
@@ -740,14 +740,14 @@ namespace UI::ListCore
             if (event->Kind == EventKind::Scroll && event->TargetID == scroll.ID)
             {
                 ScrollAxes axes = ScrollAxes::Vertical;
-                if (MaxScroll(state, Direction::Horizontal) > 0.0f) axes = axes | ScrollAxes::Horizontal;
+                if (MaxScroll(state, FlexDirection::Row) > 0.0f) axes = axes | ScrollAxes::Horizontal;
 
                 const WheelDelta delta = ResolveWheelDelta(*event, axes);
                 const bool animate = event->ScrollUnit != ::Input::ScrollUnit::Pixel;
                 const bool byRows = event->ScrollUnit == ::Input::ScrollUnit::Line;
 
-                ScrollBy(state, Direction::Horizontal, delta.X, animate);
-                ScrollBy(state, Direction::Vertical, delta.Y, animate, byRows);
+                ScrollBy(state, FlexDirection::Row, delta.X, animate);
+                ScrollBy(state, FlexDirection::Column, delta.Y, animate, byRows);
                 ConsumeEvent(event);
             }
         }
@@ -814,7 +814,7 @@ namespace UI::ListCore
             renderData->DividerColor = params.DividerColor;
             renderData->AlternatingRowColor = params.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceMuted) : Color{};
 
-            ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Vertical().Gap((u16)state->DividerHeight);
+            ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column().Gap((u16)state->DividerHeight);
             if (options.Project)
             {
                 const f32 sliceEnd = resolvedRange.Last == state->ItemCount ? ContentHeight(state) : ScrollCore::ToPixels(metrics, { resolvedRange.Last, 0 });
@@ -857,17 +857,17 @@ namespace UI::ListCore
                                                                              .ViewportExtent = state->ViewportWidth,
                                                                              .ContentExtent = state->ContentWidth,
                                                                              .ScrollPixels = state->ScrollX,
-                                                                             .Orientation = Direction::Horizontal,
+                                                                             .Orientation = FlexDirection::Row,
                                                                          });
 
-            if (scrollbar.Changed) ScrollBy(state, Direction::Horizontal, scrollbar.ScrollPixels - state->ScrollX, false);
+            if (scrollbar.Changed) ScrollBy(state, FlexDirection::Row, scrollbar.ScrollPixels - state->ScrollX, false);
         }
 
         if (scrollbarID)
         {
             ScrollbarResult scrollbar = Scrollbar(scrollbarID, ScrollbarParams{ .ViewportExtent = state->ViewportHeight,
                                                                    .ContentExtent = ContentHeight(state),
-                                                                   .ScrollPixels = ScrollPixels(state, Direction::Vertical) });
+                                                                   .ScrollPixels = ScrollPixels(state, FlexDirection::Column) });
 
             if (scrollbar.Changed)
             {
@@ -892,10 +892,10 @@ namespace UI::ListCore
     }
 
     f32 RowHeight(const State* state) { return state ? state->RowHeight : 0.0f; }
-    f32 ViewportExtent(const State* state, Direction axis)
+    f32 ViewportExtent(const State* state, FlexDirection axis)
     {
         if (!state) return 0.0f;
-        return axis == Direction::Horizontal ? state->ViewportWidth : state->ViewportHeight;
+        return axis == FlexDirection::Row ? state->ViewportWidth : state->ViewportHeight;
     }
     f32 RowHeightAt(const State* state, i64 rowIndex) { return ResolveRowLayout(state, rowIndex).Height; }
     f32 RowSpacingBefore(const State* state, i64 rowIndex) { return ResolveRowLayout(state, rowIndex).SpacingBefore; }
@@ -918,8 +918,8 @@ namespace UI::ListCore
         const f32 top = rowStart - sliceStart;
         row->Layout.Position = Position::Absolute;
         row->Layout.Margin.Top = row->Layout.Margin.Bottom = 0;
-        row->Layout.Offset.Top = (u16)max(0.0f, min(top, (f32)UINT16_MAX - 1));
-        row->VisualTransform.TranslateY = (i32)(top - (f32)row->Layout.Offset.Top);
+        row->Layout.Inset.Top = (u16)max(0.0f, min(top, (f32)UINT16_MAX - 1));
+        row->VisualTransform.TranslateY = (i32)(top - (f32)row->Layout.Inset.Top);
     }
 
     i64 RowIndexAtViewportY(const State* state, f32 viewportY)
@@ -945,7 +945,7 @@ namespace UI::ListCore
 
     Element* ScrollElement(const State* state) { return state ? state->_FrameScroll : nullptr; }
 
-    ElementOptions SurfaceDefaults(Direction direction)
+    ElementOptions SurfaceDefaults(FlexDirection direction)
     {
         ElementOptions options = Chrome::Surface(Chrome::SurfaceRole::Panel).Overflow(Overflow::Hidden).Height(SizeFill());
         options.Layout.Direction = direction;

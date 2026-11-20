@@ -22,7 +22,7 @@ namespace UI::SplitView
         u16 HitThickness() { return max(Sp(Theme::Spacing::M), DividerThickness()); }
 
         // The hit strip straddles the hairline between the panes, kept inside the view.
-        Offset HandleOffset(const State* state, f32 position)
+        Inset HandleOffset(const State* state, f32 position)
         {
             const f32 gap = (f32)DividerThickness();
             const f32 hit = (f32)HitThickness();
@@ -30,7 +30,7 @@ namespace UI::SplitView
             f32 offset = position + (gap - hit) * 0.5f;
             offset = max(0.0f, min(offset, extent - hit));
             const u16 value = (u16)(offset + 0.5f);
-            return state->Vertical ? Offset(0, value, 0, 0) : Offset(value, 0, 0, 0);
+            return state->Vertical ? Inset(value, InsetAuto, InsetAuto, 0) : Inset(0, InsetAuto, InsetAuto, value);
         }
 
         // Drawn from the first pane's laid-out edge rather than the stored position, so the line
@@ -76,7 +76,7 @@ namespace UI::SplitView
         {
             ElementOptions options = ElementOptions{}
                                          .Position(Position::Absolute)
-                                         .Offset(HandleOffset(state, max(0.0f, state->Position)))
+                                         .Inset(HandleOffset(state, max(0.0f, state->Position)))
                                          .Clickable()
                                          .Draggable()
                                          .Hoverable()
@@ -154,12 +154,13 @@ namespace UI::SplitView
 
     Element& BeginBuild(const SChar* id, State* state, const Options& options)
     {
-        const bool vertical = options.Layout.Direction.Or(Direction::Horizontal) == Direction::Vertical;
+        const bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
         const u16 gap = DividerThickness();
 
         ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), ElementOptions{}.Width(SizeFill()).Height(SizeFill()));
-        root.Layout.Direction = vertical ? Direction::Vertical : Direction::Horizontal;
-        root.Layout.Gap = gap;
+        root.Layout.Direction = vertical ? FlexDirection::Column : FlexDirection::Row;
+        if (vertical) root.Layout.RowGap = gap;
+        else root.Layout.ColumnGap = gap;
         root.Layout.Overflow = Overflow::Hidden;
 
         Element& element = BeginContainer<Result>(id, root);
@@ -196,7 +197,7 @@ namespace UI::SplitView
         S_FAIL_IF(pane > 1 || pane != state->PaneIndex, S("SplitView: build pane 0, then pane 1, once each"));
         state->PaneIndex++;
 
-        ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Vertical().Overflow(Overflow::Hidden));
+        ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Column().Overflow(Overflow::Hidden));
         const bool resolved = state->Available > 0.0f;
         Size main = SizeFill();
         if (pane == 0) main = resolved ? SizePixels((u16)state->Position) : SizePercent((u16)(state->Fraction * 100.0f + 0.5f));
@@ -271,7 +272,7 @@ namespace UI::SplitView
                 if (vertical) state->First->Layout.Height = SizePixels((u16)position);
                 else state->First->Layout.Width = SizePixels((u16)position);
             }
-            handle.Layout.Offset = HandleOffset(state, position);
+            handle.Layout.Inset = HandleOffset(state, position);
         }
 
         auto& handleData = handle.DataAs<HandleResult>();

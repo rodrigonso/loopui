@@ -139,7 +139,7 @@ namespace UI::TagInput
         void RenderTagFrame(Element* element)
         {
             DefaultRenderForeground(element);
-            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.CornerRadius, element->DataAs<Result>().FieldFocusT);
+            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, element->DataAs<Result>().FieldFocusT);
         }
 
         // One chip per tag, keyed so a chip keeps its element when an earlier tag goes. Returns the
@@ -169,7 +169,7 @@ namespace UI::TagInput
                                            .Width(SizeFill())
                                            .MinWidth(SizePixels(Theme::Sp(c_minFieldWidthDesign)))
                                            .Height(SizeFit())
-                                           .Padding(Padding(inset, 0, 0, 0))
+                                           .Padding(Padding(0, 0, 0, inset))
                                            .Border(Border(0))
                                            .FontSize(fontSize)
                                            .SuppressKeyboardFocusRing();
@@ -291,12 +291,11 @@ namespace UI::TagInput
                                       .MinWidth(SizePixels(Theme::Sp(c_minWidthDesign)))
                                       .Height(SizeFit())
                                       .MinHeight(ControlMinHeight(size))
-                                      .Horizontal()
-                                      .Wrap()
+                                      .Row()
+                                      .FlexWrap()
                                       .AlignItems(AlignItems::Center)
                                       .Gap(gap)
-                                      .CrossGap(gap)
-                                      .Padding(Padding(padV, padV, metrics.Insets.Right, padV));
+                                      .Padding(Padding(padV, metrics.Insets.Right, padV, padV));
 
         ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);

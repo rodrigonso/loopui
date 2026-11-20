@@ -54,7 +54,7 @@ namespace UI::Tabs
 
         u16 Gap = 0;
         u16 LabelGap = 0;
-        u16 CornerRadius = 0;
+        u16 BorderRadius = 0;
         u16 MinTabWidth = 0;
         u16 MaxLabelWidth = 0;
         u16 TabContentMinHeight = 0;
@@ -108,7 +108,7 @@ namespace UI::Tabs
     // Root foreground draws above the bar/content after clipping. IDs survive pool relocation.
     Result::Data* StripDataOf(ElementID rootID);    void RenderCoverStrip(Element* element);
     // Squares off the two corners meeting the content so shoulders can flare from them.
-    CornerRadius CoverStripCornerRadius(CornerRadius radius, Axis axis);
+    BorderRadius CoverStripCornerRadius(BorderRadius radius, Axis axis);
 
     struct State
     {

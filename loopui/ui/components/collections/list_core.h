@@ -99,15 +99,15 @@ namespace UI::ListCore
     bool Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav, i64* index);
     void EnsureRowVisible(State* state, i64 rowIndex);
     f32 SettleHorizontal(State* state, f32 contentWidth);
-    void ScrollBy(State* state, Direction axis, f32 deltaPixels, bool animate, bool byRows = false);
+    void ScrollBy(State* state, FlexDirection axis, f32 deltaPixels, bool animate, bool byRows = false);
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
     i64 BuildRowCount(const State* state);
     i64 BuildRowIndex(const State* state, i64 buildIndex);
     f32 RowHeight(const State* state);
-    f32 ViewportExtent(const State* state, Direction axis);
-    f32 ScrollPixels(const State* state, Direction axis);
-    f32 MaxScroll(const State* state, Direction axis);
+    f32 ViewportExtent(const State* state, FlexDirection axis);
+    f32 ScrollPixels(const State* state, FlexDirection axis);
+    f32 MaxScroll(const State* state, FlexDirection axis);
     f32 RowHeightAt(const State* state, i64 rowIndex);
     f32 RowSpacingBefore(const State* state, i64 rowIndex);
     f32 ContentHeight(const State* state);
@@ -126,7 +126,7 @@ namespace UI::ListCore
 
     f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 dividerHeight);
     i64 NavigateIndex(i64 currentIndex, i64 itemCount, i64 visibleRows, const Input::NavigateInfo& nav, bool* handled = nullptr);
-    ElementOptions SurfaceDefaults(Direction direction);
+    ElementOptions SurfaceDefaults(FlexDirection direction);
 
     struct VisibleRange
     {

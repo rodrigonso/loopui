@@ -45,17 +45,17 @@ namespace App
         UI::BeginContainer(S("page"), UI::ElementOptions{}
                                           .Width(UI::SizeFill())
                                           .Height(UI::SizeFill())
-                                          .Vertical()
+                                          .Column()
                                           .JustifyContent(UI::JustifyContent::Center)
                                           .AlignItems(UI::AlignItems::Center)
                                           .Gap(UI::Sp(UI::Theme::Spacing::XL))
-                                          .Padding(UI::Padding(0, UI::AppBarHeight(), 0, 0)));
+                                          .Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
         {
             SChar count[24];
             SStr_Format(count, S("%lld"), (long long)g->Count);
             UI::Text(S("count"), Label(count), UI::TextOptions{}.FontSize(UI::Em(3.0f)));
 
-            UI::BeginContainer(S("actions"), UI::ElementOptions{}.Horizontal().Height(UI::SizeFit()).Gap(UI::Sp(UI::Theme::Spacing::M)));
+            UI::BeginContainer(S("actions"), UI::ElementOptions{}.Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 if (UI::Button(S("increment"), Label(S("Increment")), UI::ButtonOptions{}.Primary()).Activated()) ++g->Count;
                 if (UI::Button(S("reset"), Label(S("Reset")), UI::ButtonOptions{}.Disabled(g->Count == 0)).Activated()) g->Count = 0;

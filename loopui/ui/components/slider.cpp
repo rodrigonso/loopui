@@ -197,8 +197,8 @@ namespace UI
                                        .Position(Position::Absolute)
                                        .Width(SizePixels(diameter))
                                        .Height(SizePixels(diameter))
-                                       .Offset(Offset(offset, OffsetAuto, OffsetAuto, OffsetAuto))
-                                       .Margin(Margin(0, MarginAuto, 0, MarginAuto))
+                                       .Inset(Inset(InsetAuto, InsetAuto, InsetAuto, offset))
+                                       .Margin(Margin(MarginAuto, 0, MarginAuto, 0))
                                        .KeyboardActivatable(focusable)
                                        .Disabled(disabled);
             TakePointer(&thumb);
@@ -245,7 +245,7 @@ namespace UI
 
             // The framework's ring would circle the whole track, so the host suppresses it and the
             // ring goes round the thumb that has the keys instead.
-            if (owner) Chrome::DrawFocusRing(thumb, CornerRadius(cr), owner->State.FocusT);
+            if (owner) Chrome::DrawFocusRing(thumb, BorderRadius(cr), owner->State.FocusT);
         }
 
         f32 AdvanceThumb(AnimFloat* anim, f32 target, bool snapping)

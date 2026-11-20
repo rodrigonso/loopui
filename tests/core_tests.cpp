@@ -209,11 +209,22 @@ namespace
         Expect(SStr_Compare(buffer, S("1")) == 0, "an extra argument is left unread");
     }
 #endif
+
+    // Colours in hex take CSS's byte order: alpha last.
+    void Colors()
+    {
+        static_assert(Color(0x336699) == Color(0x33, 0x66, 0x99, 0xFF), "Color(0xRRGGBB) is opaque RGB");
+        static_assert(Color::Rgb(0x336699) == Color(0x33, 0x66, 0x99, 0xFF), "Color::Rgb reads RRGGBB");
+        static_assert(Color::Rgba(0xFF000080) == Color(0xFF, 0x00, 0x00, 0x80), "Color::Rgba reads RRGGBBAA, alpha last");
+        static_assert(Color::Rgba(0x00FF00FF) == Color(0x00, 0xFF, 0x00, 0xFF), "Color::Rgba keeps a leading zero red");
+        Expect(true, "colour hex order (checked at compile time)");
+    }
 }
 
 int main(int, char**)
 {
     g_arena = SArena_Make();
+    Colors();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

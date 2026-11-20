@@ -107,7 +107,7 @@ namespace UI::Modal
 
             Rect32 backdrop = element->Geometry.BorderRect;
             Rect32 panelRect = PanelPaintedRect(panel);
-            CornerRadius cr = panel->Style.CornerRadius;
+            BorderRadius cr = panel->Style.BorderRadius;
             f32 radiusScale = fabsf(panel->VisualTransform.ScaleX);
 
             i32 leftInset = (i32)ceilf((f32)max(cr.TopLeft, cr.BottomLeft) * radiusScale);
@@ -188,7 +188,7 @@ namespace UI::Modal
                                           .Height(SizeFit())
                                           .Padding(Padding(pad))
                                           .Margin(Margin(MarginAuto))
-                                          .Offset(Offset(OffsetAuto, Sp(c_defaultTopOffsetDesign), OffsetAuto, OffsetAuto))
+                                          .Inset(Inset(Sp(c_defaultTopOffsetDesign), InsetAuto, InsetAuto, InsetAuto))
                                           .Position(Position::Absolute)
                                           .Gap(metrics.Gap)
                                           .Size(size);
@@ -302,7 +302,7 @@ namespace UI::Modal
 
     Element& BeginHeader(State* state, const ElementOptions& options)
     {
-        ElementOptions themeDefaults = ElementOptions{}.Width(state->_FramePartWidth).Height(SizeFit()).Horizontal().AlignItems(AlignItems::Center);
+        ElementOptions themeDefaults = ElementOptions{}.Width(state->_FramePartWidth).Height(SizeFit()).Row().AlignItems(AlignItems::Center);
 
         ElementOptions perCallMergedWithDefaults = MergeElementOptions(options, state->_FrameHeaderDefaults);
         return BeginContainer(S("__header"), MergeElementOptions(perCallMergedWithDefaults, themeDefaults));
@@ -328,7 +328,7 @@ namespace UI::Modal
                                            .Width(state->_FramePartWidth)
                                            .Height(SizeFit())
                                            .Gap(ComponentGap(specSize))
-                                           .Horizontal()
+                                           .Row()
                                            .JustifyContent(JustifyContent::End)
                                            .AlignItems(AlignItems::Center);
 
@@ -349,7 +349,7 @@ namespace UI::Modal
             BeginHeader(state);
             {
                 Text(S("__title"), SString_FromCStr(GetArena(), options._Title),
-                    TextOptions{}.FontSize(Em(Theme::Type::Title)).FontColor(Theme::GetColor(Theme::ColorToken::Text)));
+                    TextOptions{}.FontSize(Em(Theme::Type::Title)).FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::NoWrap));
             }
             EndHeader();
         }
@@ -359,7 +359,7 @@ namespace UI::Modal
             BeginBody(state);
             {
                 Text(S("__message"), SString_FromCStr(GetArena(), options._Message),
-                    TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)));
+                    TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)).TextWrap(TextWrap::NoWrap));
             }
             EndBody();
         }

@@ -9,6 +9,8 @@ namespace UI
     // An icon is a glyph: it has a colour and a size, and none of the rest of a run of text.
     struct IconOptions : ElementOptions
     {
+        S_UI_NO_FACE_BUILDERS
+        S_UI_NO_PARAGRAPH_BUILDERS
         S_UI_BOX_BUILDERS(IconOptions)
         S_UI_PLACE_BUILDERS(IconOptions)
         S_UI_SURFACE_BUILDERS(IconOptions)

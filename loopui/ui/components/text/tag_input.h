@@ -11,6 +11,7 @@ namespace UI::TagInput
 {
     struct Options : ElementOptions
     {
+        S_UI_NO_PARAGRAPH_BUILDERS
         S_UI_BOX_BUILDERS(Options)
         S_UI_PLACE_BUILDERS(Options)
         S_UI_SURFACE_BUILDERS(Options)

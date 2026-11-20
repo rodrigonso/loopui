@@ -10,12 +10,12 @@ namespace Gallery
 
     inline UI::ElementOptions RowOptions()
     {
-        return UI::ElementOptions{}.Width(UI::SizeFill()).Horizontal().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::M));
+        return UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::M));
     }
 
     inline void BeginSection(const SChar* id, const SChar* title)
     {
-        UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Vertical().Gap(UI::Sp(UI::Theme::Spacing::M)));
+        UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
         UI::Text(S("title"), Label(title), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
     }
 

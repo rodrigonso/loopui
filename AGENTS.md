@@ -7,6 +7,9 @@ user to click through the app, and don't claim a UI change works until you have 
 The full reference is [docs/harness.md](docs/harness.md). This file covers
 the workflow and the mistakes to avoid.
 
+Building the UI itself: layout is flexbox with CSS's names, defaults and edge orders.
+[docs/css.md](docs/css.md) maps CSS to LoopUI and lists where it differs.
+
 ## The loop
 
 ```powershell
@@ -201,8 +204,8 @@ Every element also has:
 - `name`, on interactive elements: its label, or the text inside it, or its icon name.
 - `parent` (logical) and `visualParent` (only where it differs).
 - `geometry` (logical pixels, window space): `border`, plus `content`, `hit` and `transform` when they differ. `hit` is the area that receives the pointer; aim raw `pointer` commands inside it.
-- `layout`: the sizing and spacing inputs (`width`, `height`, `padding`, `gap`, `direction`, ...).
-- `style`: `backgroundColor`, `borderColor`, `cornerRadius`, `opacity`, `shadow`, ...
+- `layout`: the sizing and spacing inputs (`width`, `height`, `padding`, `rowGap`, `columnGap`, `flexDirection`, ...), named as in CSS.
+- `style`: `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, ...
 - `behavior` (`disabled`, `clickable`, `keyboardFocusable`, ...) and `state` (`hot`, `active`, `keyboardFocus`).
 - `scroll`, on scroll containers.
 - `diagnostics`: layout problems to fix, namely `zeroSize`, `clipped`, `partiallyClipped`, `overflow` and `truncated`.

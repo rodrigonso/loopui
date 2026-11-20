@@ -162,7 +162,7 @@ namespace UI::Toast
                                                 .Gap(Sp(Theme::Spacing::M))
                                                 .Size(size);
             ElementOptions resolved = MergeElementOptions(options, defaults);
-            resolved.Layout.Direction = Direction::Horizontal;
+            resolved.Layout.Direction = FlexDirection::Row;
             resolved.Layout.AlignItems = AlignItems::Start;
             resolved.Layout.FlexShrink = 0;
             resolved.Layout.Margin = margin;
@@ -188,7 +188,7 @@ namespace UI::Toast
             UI::Icon(S("__icon"), Chrome::StatusIcon(status), IconOptions{}.FontColor(Chrome::StatusColor(status)).FontSize(Em(Theme::Type::Large)));
 
             CardControls controls = {};
-            BeginContainer(S("__body"), ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Vertical().Gap(Sp(Theme::Spacing::XS)));
+            BeginContainer(S("__body"), ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Column().Gap(Sp(Theme::Spacing::XS)));
             if (!SString_IsEmpty(entry.Title))
             {
                 Text(S("__title"), entry.Title, TextOptions{}.Bold().FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::Wrap));
@@ -201,7 +201,7 @@ namespace UI::Toast
             if (!SString_IsEmpty(entry.Action))
             {
                 controls.Action = Button(KeyedID(S("toast_action"), entry.ID), entry.Action,
-                    ButtonOptions{}.Secondary().Size(controlSize).AlignSelf(AlignSelf::Start).Margin(Margin(0, Sp(Theme::Spacing::XS), 0, 0)));
+                    ButtonOptions{}.Secondary().Size(controlSize).AlignSelf(AlignSelf::Start).Margin(Margin(Sp(Theme::Spacing::XS), 0, 0, 0)));
             }
             EndContainer();
 
@@ -300,12 +300,12 @@ namespace UI::Toast
                 .Height(SizeFill())
                 .Position(Position::Absolute)
                 .Padding(Padding(inset))
-                .Vertical()
+                .Column()
                 .JustifyContent(bottom ? JustifyContent::End : JustifyContent::Start)
                 .AlignItems(right ? AlignItems::End : AlignItems::Start));
 
         const u16 maxWidth = (u16)max(1, (i32)window.Width - 2 * (i32)inset);
-        const ElementOptions cardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(0, gap, 0, 0) : Margin(0, 0, 0, gap));
+        const ElementOptions cardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
 
         Handle actionToast = 0;
         // Bottom stacks grow upward, so the newest sits nearest the corner either way.
@@ -319,7 +319,7 @@ namespace UI::Toast
             const i32 extent = cardHeight + gap;
 
             // The slot grows and shrinks with the toast so its neighbours glide rather than jump.
-            ElementOptions slotOptions = ElementOptions{}.Width(SizeFit()).Vertical().AlignItems(right ? AlignItems::End : AlignItems::Start).FlexShrink(0);
+            ElementOptions slotOptions = ElementOptions{}.Width(SizeFit()).Column().AlignItems(right ? AlignItems::End : AlignItems::Start).FlexShrink(0);
             slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePixels((u16)max(0, (i32)(presence * extent + 0.5f)));
             BeginContainer(KeyedID(S("__slot"), entry.ID), slotOptions);
 

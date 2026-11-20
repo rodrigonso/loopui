@@ -85,26 +85,26 @@ namespace UI::Tabs
         u16 CoverStripLeadingInset(const Options& options, u16 tabRadius, ComponentSize size)
         {
             Margin contentMargin = options.Content.Margin.Or(Margin{});
-            u16 contentRadius = options.Content.CornerRadius ? (u16)max(options.Content.CornerRadius->TopLeft, options.Content.CornerRadius->BottomLeft) : ControlCornerRadius(size);
+            u16 contentRadius = options.Content.BorderRadius ? (u16)max(options.Content.BorderRadius->TopLeft, options.Content.BorderRadius->BottomLeft) : ControlCornerRadius(size);
             return (u16)(contentMargin.Left + contentRadius + tabRadius);
         }
 
         // Symmetric without a cover strip; folder-shaped with one.
-        CornerRadius ResolveTabCornerRadius(const Options& options, const BarMetrics& m, bool isActive)
+        BorderRadius ResolveTabCornerRadius(const Options& options, const BarMetrics& m, bool isActive)
         {
-            const u16 r = m.CornerRadius;
+            const u16 r = m.BorderRadius;
             const bool isVertical = m.TabAxis.Vertical;
 
-            CornerRadius fallback;
-            if (!m.ShowCoverStrip || (isVertical && !isActive)) fallback = CornerRadius(r);
-            else if (isVertical) fallback = CornerRadius(r, 0, 0, r);
-            else fallback = CornerRadius(r, r, 0, 0);
+            BorderRadius fallback;
+            if (!m.ShowCoverStrip || (isVertical && !isActive)) fallback = BorderRadius(r);
+            else if (isVertical) fallback = BorderRadius(r, 0, 0, r);
+            else fallback = BorderRadius(r, r, 0, 0);
 
-            if (!isActive) return options.Tab.CornerRadius.Or(fallback);
+            if (!isActive) return options.Tab.BorderRadius.Or(fallback);
             if (options.Tab.ActiveCornerRadius) return *options.Tab.ActiveCornerRadius;
-            if (options.Tab.CornerRadius)
+            if (options.Tab.BorderRadius)
             {
-                return m.ShowCoverStrip ? CoverStripCornerRadius(*options.Tab.CornerRadius, m.TabAxis) : *options.Tab.CornerRadius;
+                return m.ShowCoverStrip ? CoverStripCornerRadius(*options.Tab.BorderRadius, m.TabAxis) : *options.Tab.BorderRadius;
             }
             return fallback;
         }
@@ -121,7 +121,7 @@ namespace UI::Tabs
             return bg;
         }
 
-        ElementOptions ResolveTabElementOptions(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isLifted, Color tabBg, CornerRadius radius)
+        ElementOptions ResolveTabElementOptions(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isLifted, Color tabBg, BorderRadius radius)
         {
             const bool isVertical = m.TabAxis.Vertical;
             const bool collapsed = m.RenderCollapsed;
@@ -135,11 +135,11 @@ namespace UI::Tabs
 
             return ElementOptions{}
                 .Margin(options.Tab.Margin.Or(Margin{}))
-                .Direction(Direction::Horizontal)
+                .FlexDirection(FlexDirection::Row)
                 .AlignItems(AlignItems::Center)
                 .RenderBackground(RenderTabBackground)
-                .BgColor(tabBg)
-                .CornerRadius(radius)
+                .BackgroundColor(tabBg)
+                .BorderRadius(radius)
                 .Layer(isLifted   ? Layer::Drag
                        : isActive ? Layer::Raised
                                   : Layer::Normal)
@@ -183,7 +183,7 @@ namespace UI::Tabs
                 }
             }
             SChar glyph[2] = { firstChar, u'\0' };
-            Text(S("__glyph"), SString_Make(GetArena(), 2, glyph, 1), TextOptions{}.Width(SizeFit()).Height(SizeFit()).FontSize(m.TabIconSize).FontColor(iconColor));
+            Text(S("__glyph"), SString_Make(GetArena(), 2, glyph, 1), TextOptions{}.Width(SizeFit()).Height(SizeFit()).FontSize(m.TabIconSize).FontColor(iconColor).TextWrap(TextWrap::NoWrap));
         }
 
         // The close button is a sibling of the icon+label cluster, whose MaxWidth bounds both
@@ -198,7 +198,7 @@ namespace UI::Tabs
                                                 .Height(SizeFit())
                                                 .MaxWidth(SizePixels(m.MaxLabelWidth))
                                                 .FlexGrow(isVertical ? (u8)1 : (u8)0)
-                                                .Direction(Direction::Horizontal)
+                                                .FlexDirection(FlexDirection::Row)
                                                 .AlignItems(AlignItems::Center)
                                                 .Gap(hasIcon ? m.LabelGap : (u16)0)
                                                 .Overflow(Overflow::Hidden));
@@ -211,7 +211,7 @@ namespace UI::Tabs
                                      .Width(SizeFill())
                                      .Height(SizeFit())
                                      .TextOverflow(options.Tab.TextOverflow.Or(Renderer::TextOverflow::Ellipsis))
-                                     .FontColor(labelColor));
+                                     .FontColor(labelColor).TextWrap(TextWrap::NoWrap));
             }
             EndContainer();
 
@@ -221,8 +221,8 @@ namespace UI::Tabs
                 UI::ButtonOptions{}
                     .Ghost()
                     .Padding(m.ClosePad)
-                    .Margin(Margin(m.TabPad.Right, 0, 0, 0)) // leading gap tracks the trailing inset
-                    .CornerRadius(options.CloseButton.CornerRadius.Or(CornerRadius(Theme::Sp(Theme::Spacing::XXS))))
+                    .Margin(Margin(0, 0, 0, m.TabPad.Right)) // leading gap tracks the trailing inset
+                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Theme::Sp(Theme::Spacing::XXS))))
                     .FlexShrink(0)
                     .AlignSelf(AlignSelf::Center)
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
@@ -238,7 +238,7 @@ namespace UI::Tabs
     {
         auto* rd = &element->DataAs<TabResult>();
 
-        const CornerRadius cr = element->Style.CornerRadius;
+        const BorderRadius cr = element->Style.BorderRadius;
         auto fill = [&](Color color)
         { Renderer::FillRect(element->Geometry.BorderRect, color, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft); };
 
@@ -277,7 +277,7 @@ namespace UI::Tabs
     // with the content it labels.
     static Padding DefaultBarPadding(const Padding& insets, u16 gap, bool isVertical)
     {
-        return isVertical ? Padding(insets.Left, (u16)(insets.Top + gap), 0, insets.Top) : Padding((u16)(insets.Left + gap), insets.Top, (u16)(insets.Left + gap), 0);
+        return isVertical ? Padding((u16)(insets.Top + gap), 0, insets.Top, insets.Left) : Padding(insets.Top, (u16)(insets.Left + gap), 0, (u16)(insets.Left + gap));
     }
 
     u16 TabHeight(Opt<ComponentSize> size) { return (u16)ComputeControlHeight(EffectiveComponentSize(size)); }
@@ -307,7 +307,7 @@ namespace UI::Tabs
 
         m.Gap = options.Bar.Gap.Or(spec.Gap);
         m.LabelGap = spec.Gap;
-        m.CornerRadius = ControlCornerRadius(size);
+        m.BorderRadius = ControlCornerRadius(size);
         m.MinTabWidth = options.Tab.HorizontalMinWidth.Or(Sp(c_minTabWidthDesign));
         m.MaxLabelWidth = options.Tab.MaxLabelWidth.Or(Sp(c_maxLabelWidthDesign));
         m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
@@ -334,7 +334,7 @@ namespace UI::Tabs
         {
             if (m.ShowCoverStrip)
             {
-                u16 minLeading = CoverStripLeadingInset(options, m.CornerRadius, size);
+                u16 minLeading = CoverStripLeadingInset(options, m.BorderRadius, size);
                 if (m.BarPad.Left < minLeading) m.BarPad.Left = minLeading;
             }
             // May rewrite TabPad, so TabHeight is resolved after it.
@@ -367,14 +367,14 @@ namespace UI::Tabs
         // Collapsed mirrors the left value on both sides: the expanded default may be a
         // left-only indent, which would push a centred icon off-centre.
         ElementOptions o = ElementOptions{}
-                               .Padding(Padding(m.BarPad.Left, 0, collapsed ? m.BarPad.Left : m.BarPad.Right, m.BarPad.Bottom))
+                               .Padding(Padding(0, collapsed ? m.BarPad.Left : m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left))
                                .Gap(m.Gap)
                                .Layer(Layer::Raised);
 
-        o = isVertical ? o.Width(SizePixels(m.RailWidth)).Height(SizeFill()).Direction(Direction::Vertical).Overflow(Overflow::Visible)
+        o = isVertical ? o.Width(SizePixels(m.RailWidth)).Height(SizeFill()).FlexDirection(FlexDirection::Column).Overflow(Overflow::Visible)
                        : o.Width(SizeFill())
                              .Height(options.Bar.Height ? SizePixels(*options.Bar.Height) : SizeFit())
-                             .Direction(Direction::Horizontal)
+                             .FlexDirection(FlexDirection::Row)
                              .AlignItems(AlignItems::Center)
                              .Overflow(Overflow::Hidden);
 
@@ -403,10 +403,10 @@ namespace UI::Tabs
         // active tab on the content edge under a pinned Bar.Height.
         ElementOptions o =
             m.TabAxis.Vertical
-                ? ElementOptions{}.Direction(Direction::Vertical).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).Width(SizeFill()).Height(SizePixels(0))
-                : ElementOptions{}.Direction(Direction::Horizontal).Height(SizeFit()).AlignSelf(AlignSelf::End).Width(SizePixels(0));
+                ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).Width(SizeFill()).Height(SizePixels(0))
+                : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(AlignSelf::End).Width(SizePixels(0));
 
-        return BeginContainer(S("__tabs_scroll"), o.Padding(Padding(0, m.BarPad.Top, 0, 0)).Gap(m.Gap).FlexGrow(1));
+        return BeginContainer(S("__tabs_scroll"), o.Padding(Padding(m.BarPad.Top, 0, 0, 0)).Gap(m.Gap).FlexGrow(1));
     }
 
     TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isLifted, f32 opacity)
@@ -415,7 +415,7 @@ namespace UI::Tabs
 
         TabBuildResult out;
         Color tabBg = ResolveTabBackground(options, m, isActive, isLifted, &frame);
-        CornerRadius radius = ResolveTabCornerRadius(options, m, isActive);
+        BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
 
         ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isLifted, tabBg, radius);
         // Left unset unless actually fading, so a disabled bar keeps the dimmed opacity
@@ -456,7 +456,7 @@ namespace UI::Tabs
     ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m)
     {
         const Color iconColor = options.NewTabButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text));
-        const CornerRadius radius = options.NewTabButton.CornerRadius.Or(CornerRadius(m.CornerRadius));
+        const BorderRadius radius = options.NewTabButton.BorderRadius.Or(BorderRadius(m.BorderRadius));
 
         if (!m.TabAxis.Vertical)
         {
@@ -464,7 +464,7 @@ namespace UI::Tabs
                 UI::ButtonOptions{}
                     .Ghost()
                     .Padding(m.NewTabPad)
-                    .CornerRadius(radius)
+                    .BorderRadius(radius)
                     .FontColor(iconColor)
                     .FontSize(m.NewTabIconSize)
                     .FlexShrink(0)
@@ -473,18 +473,18 @@ namespace UI::Tabs
         }
 
         const bool collapsed = m.RenderCollapsed;
-        Padding defaultPad = collapsed ? Padding(m.ThemeInsets.Top) : Padding(m.ThemeInsets.Left, m.ThemeInsets.Top, m.ThemeInsets.Top, m.ThemeInsets.Top);
+        Padding defaultPad = collapsed ? Padding(m.ThemeInsets.Top) : Padding(m.ThemeInsets.Top, m.ThemeInsets.Top, m.ThemeInsets.Top, m.ThemeInsets.Left);
 
         BeginContainer(S("__tabs_newtab"), ElementOptions{}
-                                               .Margin(collapsed ? Margin{} : Margin(0, 0, Theme::Sp(Theme::Spacing::XS), 0))
+                                               .Margin(collapsed ? Margin{} : Margin(0, Theme::Sp(Theme::Spacing::XS), 0, 0))
                                                .Padding(options.NewTabButton.Padding.Or(defaultPad))
                                                .Width(collapsed ? SizeFit() : SizeFill())
                                                .Height(SizeFit())
                                                .AlignSelf(collapsed ? AlignSelf::Center : AlignSelf::Auto)
-                                               .Direction(Direction::Horizontal)
+                                               .FlexDirection(FlexDirection::Row)
                                                .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::Start)
                                                .AlignItems(AlignItems::Center)
-                                               .CornerRadius(radius)
+                                               .BorderRadius(radius)
                                                .Clickable()
                                                .Hoverable()
                                                .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))

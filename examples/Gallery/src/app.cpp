@@ -213,7 +213,7 @@ namespace App
                 UI::Image(S("logo"), g->Logo, UI::ImageOptions{}.Width(side).Height(side));
                 UI::Image(S("logo_faded"), g->Logo, UI::ImageOptions{}.Width(side).Height(side).Opacity(0.6f));
                 UI::Image(S("logo_cover"), g->Logo,
-                    UI::ImageOptions{}.Width(UI::SizePixels(UI::Sp(96))).Height(side).Fit(UI::ImageFit::Cover).CornerRadius(UI::CornerRadius(UI::Sp(8))));
+                    UI::ImageOptions{}.Width(UI::SizePixels(UI::Sp(96))).Height(side).Fit(UI::ImageFit::Cover).BorderRadius(UI::BorderRadius(UI::Sp(8))));
             }
             UI::EndContainer();
             EndSection();
@@ -257,9 +257,9 @@ namespace App
         UI::BeginContainer(S("page"), UI::ElementOptions{}
                                           .Width(UI::SizeFill())
                                           .Height(UI::SizeFill())
-                                          .Vertical()
+                                          .Column()
                                           .Gap(gutter)
-                                          .Padding(UI::Padding(gutter, (u16)(UI::AppBarHeight() + gutter), gutter, gutter))
+                                          .Padding(UI::Padding((u16)(UI::AppBarHeight() + gutter), gutter, gutter, gutter))
                                           .Overflow(UI::Overflow::Auto));
         {
             Appearance();

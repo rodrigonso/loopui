@@ -13,7 +13,7 @@ namespace UI
         ElementOptions BarOptions(const ElementOptions& options, const ElementOptions& defaults)
         {
             ElementOptions bar = MergeElementOptions(options, defaults);
-            bar.Layout.Direction = bar.Layout.Direction.Or(Direction::Horizontal);
+            bar.Layout.Direction = bar.Layout.Direction.Or(FlexDirection::Row);
             bar.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
             bar.Behavior.KeyboardNavRootX = true;
             bar.Behavior.KeyboardNavRootTransparent = true;
@@ -47,7 +47,7 @@ namespace UI
                                .Vertical()
                                .Height(SizePixels(Sp(Theme::Spacing::XL)))
                                .AlignSelf(AlignSelf::Center)
-                               .Margin(Margin(Sp(Theme::Spacing::XS), 0)));
+                               .Margin(Margin(0, Sp(Theme::Spacing::XS))));
     }
 
     ElementResult ToolbarSpacer(const SChar* id)
@@ -64,9 +64,9 @@ namespace UI
                                       .Height(SizeFit())
                                       .Padding(ComponentPadding(ComponentSize::Small))
                                       .Gap(ComponentGap(ComponentSize::Small))
-                                      .Border(Border(0, DividerThickness(), 0, 0))
+                                      .Border(Border(DividerThickness(), 0, 0, 0))
                                       .BorderColor(Chrome::DividerColor())
-                                      .BgColor(Theme::GetColor(Theme::ColorToken::Surface));
+                                      .BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         ElementOptions bar = BarOptions(options, defaults);
         bar._Size = options._Size.Or(ComponentSize::Small);
 
@@ -101,9 +101,9 @@ namespace UI
                                       .Height(SizeFit())
                                       .Padding(ComponentPadding(size))
                                       .Gap(ComponentGap(size))
-                                      .CornerRadius(CornerRadius(ControlCornerRadius(size)));
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)));
         ElementOptions item = MergeElementOptions(options, defaults);
-        item.Layout.Direction = Direction::Horizontal;
+        item.Layout.Direction = FlexDirection::Row;
         item.Layout.AlignItems = AlignItems::Center;
         item.Behavior.MouseClickable = item.Behavior.MouseClickable.Or(true);
         item.Behavior.Hoverable = item.Behavior.Hoverable.Or(true);

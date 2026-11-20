@@ -392,7 +392,7 @@ namespace UI::DropdownMenu
                                                 // Fit wrapper would swallow the floor and leave custom content at its own width.
                                                 .Width(SizeFill())
                                                 .Height(SizeFit())
-                                                .Vertical()
+                                                .Column()
                                                 .AlignItems(AlignItems::Stretch)
                                                 .AlignContent(AlignContent::Start);
             if (focusContent) contentOptions.KeyboardActivatable().Clickable();
@@ -579,13 +579,13 @@ namespace UI::DropdownMenu
                                          .Height(SizePixels((u16)ComputeControlHeight(specSize)))
                                          .MinWidth(SizePixels(menu->_FrameRowMinWidth))
                                          .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))
-                                         .Horizontal()
+                                         .Row()
                                          .AlignItems(AlignItems::Center)
                                          .Padding(CollectionItemPadding())
                                          .Gap(CollectionItemGap())
-                                         .BgColor(isCursor ? Theme::GetColor(Theme::ColorToken::Selection) : Color{})
+                                         .BackgroundColor(isCursor ? Theme::GetColor(Theme::ColorToken::Selection) : Color{})
                                          .Selected(isCursor)
-                                         .CornerRadius(CornerRadius(ControlCornerRadius(specSize)))
+                                         .BorderRadius(BorderRadius(ControlCornerRadius(specSize)))
                                          .Hoverable()
                                          .Clickable();
 
@@ -610,7 +610,7 @@ namespace UI::DropdownMenu
             {
                 if (trailingPushed) return Margin{};
                 trailingPushed = true;
-                return Margin(MarginAuto, 0, 0, 0);
+                return Margin(0, 0, 0, MarginAuto);
             };
 
             if (!isTrigger && item.Shortcut)
@@ -745,7 +745,7 @@ namespace UI::DropdownMenu
         // rounds the margin away to nothing at a small font size.
         u16 halfGap = Sp((u16)(c_sizeMetrics[(u32)menu->_FrameSize].Gap / 2));
 
-        Divider(KeyedID(S("__separator"), menu->_FrameLastItemID.Value), DividerOptions{}.Width(SizeFit()).Margin(Margin(0, halfGap)));
+        Divider(KeyedID(S("__separator"), menu->_FrameLastItemID.Value), DividerOptions{}.Width(SizeFit()).Margin(Margin(halfGap, 0)));
     }
 
     void SectionHeader(State* state, SString label)
@@ -761,12 +761,12 @@ namespace UI::DropdownMenu
                                     .Width(SizeFit())
                                     .Height(SizeFit())
                                     .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))
-                                    .Padding(Padding(pad.Left, padV, pad.Right, padV)));
+                                    .Padding(Padding(padV, pad.Right, padV, pad.Left)));
 
         Text(S("__label"), label, TextOptions{}
                         .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
                         .FontSize(Em(Theme::Type::Small))
-                        .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                        .TextOverflow(Renderer::TextOverflow::Ellipsis).TextWrap(TextWrap::NoWrap));
 
         EndContainer();
     }

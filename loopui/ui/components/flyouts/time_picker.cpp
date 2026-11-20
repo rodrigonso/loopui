@@ -232,7 +232,7 @@ namespace UI::TimePicker
         {
             DefaultRenderForeground(column);
             const bool keyed = column->DataAs<ColumnResult>().Keyed && column->State.KeyboardFocus != KeyboardFocusState::None;
-            Chrome::DrawFocusRing(column->Geometry.BorderRect, column->Style.CornerRadius, keyed ? 1.0f : column->State.FocusT);
+            Chrome::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.FocusT);
         }
 
         // Enter commits, up and down step the column's row, and left and right ask for the
@@ -283,7 +283,7 @@ namespace UI::TimePicker
 
             Element& element = BeginContainer<ColumnResult>(ColumnID(column),
                 ElementOptions{}
-                    .Vertical()
+                    .Column()
                     .Width(SizeFill())
                     .FlexGrow(1)
                     .MinWidth(SizePixels(Em(c_columnWidthEm)))
@@ -292,7 +292,7 @@ namespace UI::TimePicker
                     .Gap(rowGap)
                     .Overflow(Overflow::Scroll)
                     .HideScrollbar()
-                    .CornerRadius(CornerRadius(radius))
+                    .BorderRadius(BorderRadius(radius))
                     .SuppressKeyboardFocusRing()
                     .RenderForeground(RenderColumnForeground)
                     .KeyboardActivatable());
@@ -339,18 +339,18 @@ namespace UI::TimePicker
                                                 .Height(SizePixels(rowHeight))
                                                 .AlignItems(AlignItems::Center)
                                                 .JustifyContent(JustifyContent::Center)
-                                                .CornerRadius(CornerRadius(rowRadius))
+                                                .BorderRadius(BorderRadius(rowRadius))
                                                 .Clickable()
                                                 .Hoverable()
                                                 .SetCursor(Cursor::Hand);
                 Color textColor = Theme::GetColor(Theme::ColorToken::Text);
                 if (selected)
                 {
-                    rowOptions.BgColor(accent).Selected();
+                    rowOptions.BackgroundColor(accent).Selected();
                     textColor = Chrome::ContentOn(accent);
                 }
                 BeginContainer(RowID(column, row, clock), rowOptions);
-                Text(S("__label"), label, TextOptions{}.FontSize(fontSize).FontColor(textColor).TextAlign(Renderer::TextAlign::Center));
+                Text(S("__label"), label, TextOptions{}.FontSize(fontSize).FontColor(textColor).TextAlign(Renderer::TextAlign::Center).TextWrap(TextWrap::NoWrap));
                 if (EndContainer().Activated()) clicked = (i32)row;
             }
 
@@ -371,9 +371,9 @@ namespace UI::TimePicker
         Outcome BuildContent(State* state, const Clock& clock, ComponentSize size)
         {
             Outcome outcome = {};
-            BeginContainer(S("__content"), ElementOptions{}.Vertical().Gap(Sp(Theme::Spacing::S)));
+            BeginContainer(S("__content"), ElementOptions{}.Column().Gap(Sp(Theme::Spacing::S)));
             {
-                BeginContainer(S("__columns"), ElementOptions{}.Horizontal().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XS)));
+                BeginContainer(S("__columns"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XS)));
                 const u32 columns = clock.Use12Hour ? 3 : 2;
                 i32 focusTarget = -1;
                 for (u32 column = 0; column < columns; column++)
@@ -391,7 +391,7 @@ namespace UI::TimePicker
                 EndContainer();
 
                 // Dismiss and accept, as icons so that they fit under two narrow columns.
-                BeginContainer(S("__actions"), ElementOptions{}.Horizontal().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
+                BeginContainer(S("__actions"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
                 const ButtonOptions action = ButtonOptions{}.Size(size).Width(SizeFill()).FlexGrow(1);
                 if (IconButton(S("__cancel"), IconId::Close, ButtonOptions(action).Secondary()).Activated()) outcome.Cancel = true;
                 if (IconButton(S("__ok"), IconId::Checkmark, ButtonOptions(action).Primary()).Activated()) outcome.Commit = true;

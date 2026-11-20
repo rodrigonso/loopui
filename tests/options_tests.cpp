@@ -71,24 +71,24 @@ namespace
     X(FlexGrow, o.Width(UI::SizePixels(100)), o.FlexGrow(3), o.FlexGrow(1))                                                                                     \
     X(AlignSelf, o.Height(UI::SizePixels(50)), o.AlignSelf(UI::AlignSelf::End), o.AlignSelf(UI::AlignSelf::Center))                                             \
     X(Position, (void)o, o.Position(UI::Position::Absolute), o.Position(UI::Position::Relative))                                           \
-    X(Offset, o.Position(UI::Position::Absolute), o.Offset(UI::Offset(31, 37)), o.Offset(UI::Offset(5, 11)))                                                          \
+    X(Offset, o.Position(UI::Position::Absolute), o.Inset(UI::Inset(37, 31)), o.Inset(UI::Inset(11, 5)))                                                          \
     X(Opacity, (void)o, o.Opacity(0.37f), o.Opacity(0.71f))                                                                                \
     X(Disabled, (void)o, o.Disabled(true), o.Disabled(false))                                                                              \
     X(Padding, (void)o, o.Padding(UI::Padding(19)), o.Padding(UI::Padding(3)))                                                             \
     X(Border, o.BorderColor(Color(0x00FF00)), o.Border(UI::Border(5)), o.Border(UI::Border(2)))                                            \
     X(BorderColor, o.Border(UI::Border(5)), o.BorderColor(Color(0x00FF00)), o.BorderColor(Color(0x0000FF)))                                \
-    X(BgColor, (void)o, o.BgColor(Color(0xFF00FF)), o.BgColor(Color(0x00FFFF)))                                                            \
-    X(CornerRadius, o.BgColor(Color(0xFF00FF)), o.CornerRadius(UI::CornerRadius(21)), o.CornerRadius(UI::CornerRadius(9)))                 \
-    X(Shadow, (void)o, o.Shadow(Renderer::ShadowStyle{ .ShadowColor = Color(0xFF0000), .BlurRadius = 12.0f, .OffsetY = 6.0f }),                              \
-        o.Shadow(Renderer::ShadowStyle{ .ShadowColor = Color(0x0000FF), .BlurRadius = 4.0f, .OffsetY = 2.0f }))                                              \
+    X(BackgroundColor, (void)o, o.BackgroundColor(Color(0xFF00FF)), o.BackgroundColor(Color(0x00FFFF)))                                                            \
+    X(BorderRadius, o.BackgroundColor(Color(0xFF00FF)), o.BorderRadius(UI::BorderRadius(21)), o.BorderRadius(UI::BorderRadius(9)))                 \
+    X(Shadow, (void)o, o.BoxShadow(Renderer::ShadowStyle{ .ShadowColor = Color(0xFF0000), .BlurRadius = 12.0f, .OffsetY = 6.0f }),                              \
+        o.BoxShadow(Renderer::ShadowStyle{ .ShadowColor = Color(0x0000FF), .BlurRadius = 4.0f, .OffsetY = 2.0f }))                                              \
     X(Gap, (void)o, o.Gap(23), o.Gap(47))                                                                                                  \
-    X(Direction, (void)o, o.Horizontal(), o.Vertical())                                                                                    \
+    X(Direction, (void)o, o.Row(), o.Column())                                                                                    \
     X(JustifyContent, o.Width(UI::SizePixels(400)).Height(UI::SizePixels(300)), o.JustifyContent(UI::JustifyContent::End),                 \
         o.JustifyContent(UI::JustifyContent::Center))                                                                                      \
     X(AlignItems, o.Width(UI::SizePixels(400)).Height(UI::SizePixels(300)), o.AlignItems(UI::AlignItems::End),                             \
         o.AlignItems(UI::AlignItems::Center))                                                                                              \
     X(Overflow, o.Width(UI::SizePixels(30)).Height(UI::SizePixels(12)), o.Overflow(UI::Overflow::Hidden), o.Overflow(UI::Overflow::Scroll)) \
-    X(Wrap, o.Horizontal().Width(UI::SizePixels(40)), o.Wrap(true), o.Wrap(false))                                                                      \
+    X(Wrap, o.Row().Width(UI::SizePixels(40)), o.FlexWrap(true), o.FlexWrap(false))                                                                      \
     X(Reverse, (void)o, o.Reverse(true), o.Reverse(false))                                                                                 \
     X(FontColor, (void)o, o.FontColor(Color(0xFF00FF)), o.FontColor(Color(0x00FFFF)))                                                      \
     X(FontSize, (void)o, o.FontSize(41), o.FontSize(27))                                                                                   \
@@ -508,10 +508,8 @@ namespace
         { "Divider", "Height MaxHeight", "A rule owns its thin axis. Height is a vertical rule's length." },
         { "IconButton", "Gap Direction Wrap Reverse FontFamily TextOverflow TextAlign TextWrap Bold Italic Underline Strikethrough",
             "ButtonOptions is Button's and BeginButton's too. An icon button has one part, and an icon only a colour and a size." },
-        { "BeginButton", "FontColor FontSize FontFamily TextOverflow TextAlign TextWrap Bold Italic Underline Strikethrough",
-            "ButtonOptions is Button's too, whose label these style. Here the caller builds the content." },
-        { "StatusBarText", "AlignSelf", "A status bar is one line tall, and what is in it is centred on that line." },
-        { "StatusBarItem", "AlignSelf", "A status bar is one line tall, and what is in it is centred on that line." },
+        { "BeginButton", "TextOverflow Underline Strikethrough",
+            "ButtonOptions is Button's too, whose label these style. The content the caller builds takes the inherited text style, which these are not part of." },
         { "Sheet", "MinHeight", "A side sheet runs the height of the window." },
         { "AppBar", "MinWidth", "The bar spans the window." },
     };
@@ -535,11 +533,11 @@ namespace
     // and position have something to show against.
     void Build()
     {
-        UI::BeginContainer(S("page"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Horizontal().Padding(UI::Padding(40)).Gap(8));
-        UI::BeginContainer(S("before"), UI::ElementOptions{}.Width(UI::SizePixels(30)).Height(UI::SizePixels(30)).BgColor(Color(0x404040)));
+        UI::BeginContainer(S("page"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Padding(UI::Padding(40)).Gap(8));
+        UI::BeginContainer(S("before"), UI::ElementOptions{}.Width(UI::SizePixels(30)).Height(UI::SizePixels(30)).BackgroundColor(Color(0x404040)));
         UI::EndContainer();
         g_component->Build();
-        UI::BeginContainer(S("after"), UI::ElementOptions{}.Width(UI::SizePixels(30)).Height(UI::SizePixels(30)).BgColor(Color(0x404040)));
+        UI::BeginContainer(S("after"), UI::ElementOptions{}.Width(UI::SizePixels(30)).Height(UI::SizePixels(30)).BackgroundColor(Color(0x404040)));
         UI::EndContainer();
         UI::EndContainer();
     }

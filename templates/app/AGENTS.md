@@ -40,6 +40,8 @@ On macOS, build with `./tools/build.sh` and use `build/cmake/macos-arm64/harness
   finding targets, every command, timing, and what each error code means. Its examples use
   LoopUI's Gallery app; here the app is __APP_NAME__.
 - [extern/loopui/docs/harness.md](extern/loopui/docs/harness.md) is the CLI's reference.
+- [extern/loopui/docs/css.md](extern/loopui/docs/css.md) maps CSS to LoopUI's layout and style
+  options: it is flexbox with CSS's names, defaults and edge orders, and says where it differs.
 - [extern/loopui/docs/writing-an-app.md](extern/loopui/docs/writing-an-app.md) covers the
   `App::` lifecycle, CMake options and how to lay out a larger app, and
   [extern/loopui/docs/components.md](extern/loopui/docs/components.md) the components.

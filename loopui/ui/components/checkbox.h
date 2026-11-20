@@ -61,7 +61,7 @@ namespace UI
             bool IsChecked = false;
             SString Label = {};
             CheckboxLabelSide LabelSide = CheckboxLabelSide::Right;
-            AnimColor BgColor = {};
+            AnimColor BackgroundColor = {};
             AnimFloat CheckOpacity = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

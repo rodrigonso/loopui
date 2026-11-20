@@ -134,8 +134,8 @@ namespace UI::Internal::DebugOverlay
                                                              .Height(SizeFit())
                                                              .Gap(2)
                                                              .Position(Position::Absolute)
-                                                             .Offset(Offset(OffsetAuto, 8, 8, OffsetAuto))
-                                                             .BgColor(overlayBg));
+                                                             .Inset(Inset(8, 8, InsetAuto, InsetAuto))
+                                                             .BackgroundColor(overlayBg));
                 {
                     auto Line = [&](const SChar* id, const SChar* text, u16 fontSize = 11)
                     {

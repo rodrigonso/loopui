@@ -19,7 +19,7 @@ namespace UI
     {
         // A rule arranges no children, so its layout direction is free to mean the only
         // direction a rule has: the one it runs in.
-        bool vertical = options.Layout.Direction.Or(Direction::Horizontal) == Direction::Vertical;
+        bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
 
         u16 thickness = DividerThickness();
 
@@ -30,7 +30,7 @@ namespace UI
         // no width emit nothing, leaving exactly the rect a fill would have covered — but a
         // border travels the foreground path, so it is never mistaken for a surface of its
         // own and capped as one when it lands on frost.
-        elementOptions.Layout.Border = vertical ? Border(thickness, 0, 0, 0) : Border(0, thickness, 0, 0);
+        elementOptions.Layout.Border = vertical ? Border(0, 0, 0, thickness) : Border(thickness, 0, 0, 0);
         elementOptions.Style.BorderColor =
             elementOptions.Style.BorderColor.Or(options._Color.Or(Chrome::DividerColor()));
 

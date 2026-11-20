@@ -41,7 +41,7 @@ namespace UI::Tabs
             ElementID LiftedTabElementID = {};
             Color ActiveBgColor = {};
             Opt<Color> ActiveBorderColor = {};
-            CornerRadius ActiveCornerRadius = {};
+            BorderRadius ActiveCornerRadius = {};
             f32 HideT = 0.0f;
             bool IsVertical = false;
             bool ShowCoverStrip = false;
@@ -131,7 +131,7 @@ namespace UI::Tabs
     struct ContentOptions
     {
         Opt<Margin> Margin = {};
-        Opt<UI::CornerRadius> CornerRadius = {};
+        Opt<UI::BorderRadius> BorderRadius = {};
     };
 
     struct TabOptions
@@ -143,8 +143,8 @@ namespace UI::Tabs
         Opt<Color> ActiveBorderColor = {};
         Opt<Padding> Padding = {};
         Opt<Margin> Margin = {};
-        Opt<UI::CornerRadius> CornerRadius = {};
-        Opt<UI::CornerRadius> ActiveCornerRadius = {};
+        Opt<UI::BorderRadius> BorderRadius = {};
+        Opt<UI::BorderRadius> ActiveCornerRadius = {};
         Opt<u16> HorizontalMinWidth = {};
         Opt<u16> MaxLabelWidth = {};
         Opt<Renderer::TextOverflow> TextOverflow = {};
@@ -158,7 +158,7 @@ namespace UI::Tabs
         Opt<Color> IconColor = {};
         Opt<u16> IconSize = {};
         Opt<Padding> Padding = {};
-        Opt<UI::CornerRadius> CornerRadius = {};
+        Opt<UI::BorderRadius> BorderRadius = {};
     };
 
     struct NewTabButtonOptions : ButtonOptions
@@ -187,6 +187,7 @@ namespace UI::Tabs
 
     struct Options : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(Options)
         S_UI_PLACE_BUILDERS(Options)
         S_UI_SURFACE_BUILDERS(Options)

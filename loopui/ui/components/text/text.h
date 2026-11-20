@@ -27,7 +27,7 @@ namespace UI
             Renderer::TextOverflow Overflow = Renderer::TextOverflow::Hidden;
             TextCore::PreparedRange* Prepared = nullptr;
             TextCore::State* Lines = nullptr;
-            TextWrap Wrapping = TextWrap::NoWrap;
+            TextWrap Wrapping = TextWrap::Wrap;
             bool HasHardBreak = false;
             bool Truncated = false;
         };

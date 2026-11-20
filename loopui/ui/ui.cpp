@@ -1411,7 +1411,7 @@ namespace UI
 
             if (clipChildren)
             {
-                const CornerRadius clip = InnerClipRadii(element);
+                const BorderRadius clip = InnerClipRadii(element);
                 Renderer::PushClipRect(element->Geometry.PaddingRect, clip.TopLeft, clip.TopRight, clip.BottomRight, clip.BottomLeft);
             }
 
@@ -1499,7 +1499,7 @@ namespace UI
                 return;
             }
 
-            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.CornerRadius, opacity * element->State.FocusT);
+            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * element->State.FocusT);
         }
 
         bool RenderKeyboardFocusOverlayElement(Element* element, Element* focusTarget, f32 opacity)
@@ -1831,7 +1831,7 @@ namespace UI
 
     void DefaultRenderBackground(Element* element)
     {
-        CornerRadius cr = element->Style.CornerRadius;
+        BorderRadius cr = element->Style.BorderRadius;
 
         const bool frosted = element->Style.Material == Material::Frost && IsFrostEnabled();
         const bool onFrost = element->Style.SurfaceMaterial == Material::Frost && IsFrostEnabled();
@@ -1857,7 +1857,7 @@ namespace UI
 
     void DefaultRenderForeground(Element* element)
     {
-        CornerRadius cr = element->Style.CornerRadius;
+        BorderRadius cr = element->Style.BorderRadius;
         Border bw = element->Layout.Border;
 
         Color borderColor = element->Style.BorderColor;
@@ -1926,17 +1926,20 @@ namespace UI
         {
             const ElementLayout& layoutOpts = options.Layout;
             LayoutSpec& layout = element->Layout;
-            layout.Direction = layoutOpts.Direction.Or(Direction::Vertical);
+            layout.Direction = layoutOpts.Direction.Or(FlexDirection::Column);
             layout.Position = layoutOpts.Position.Or(Position::Relative);
             layout.JustifyContent = layoutOpts.JustifyContent.Or(JustifyContent::Start);
-            layout.AlignItems = layoutOpts.AlignItems.Or(AlignItems::Start);
+            // As CSS flexbox: children stretch across the line unless told otherwise.
+            layout.AlignItems = layoutOpts.AlignItems.Or(AlignItems::Stretch);
             layout.AlignSelf = layoutOpts.AlignSelf.Or(AlignSelf::Auto);
             layout.AlignContent = layoutOpts.AlignContent.Or(AlignContent::Stretch);
             layout.Overflow = layoutOpts.Overflow.Or(Overflow::Visible);
             layout.Wrap = layoutOpts.Wrap.Or((u8)0);
             layout.Reverse = layoutOpts.Reverse.Or((u8)0);
-            layout.Width = layoutOpts.Width.Or(layout.Direction == Direction::Vertical ? SizeFill() : SizeFit());
-            layout.Height = layoutOpts.Height.Or(layout.Direction == Direction::Horizontal ? SizeFill() : SizeFit());
+            // Auto on both axes, whichever way the element runs, as in CSS: its content's size, and
+            // across its parent's line it stretches, which is how a column's children take its width.
+            layout.Width = layoutOpts.Width.Or(SizeFit());
+            layout.Height = layoutOpts.Height.Or(SizeFit());
             layout.MinWidth = layoutOpts.MinWidth.Or(Size{});
             layout.MinHeight = layoutOpts.MinHeight.Or(Size{});
             layout.MaxWidth = layoutOpts.MaxWidth.Or(Size{});
@@ -1944,9 +1947,11 @@ namespace UI
             layout.Margin = layoutOpts.Margin.Or(Margin{});
             layout.Padding = layoutOpts.Padding.Or(Padding{});
             layout.Border = layoutOpts.Border.Or(Border{});
-            layout.Offset = layoutOpts.Offset.Or(Offset{});
-            layout.Gap = layoutOpts.Gap.Or((u16)0);
-            layout.CrossGap = layoutOpts.CrossGap.Or((u16)0);
+            layout.Inset = layoutOpts.Inset.Or(Inset{});
+            // The engine spaces along the flow and between wrapped lines; a row flows along its columns.
+            const bool row = layout.Direction == FlexDirection::Row;
+            layout.Gap = (row ? layoutOpts.ColumnGap : layoutOpts.RowGap).Or((u16)0);
+            layout.CrossGap = (row ? layoutOpts.RowGap : layoutOpts.ColumnGap).Or((u16)0);
             layout.FlexGrow = layoutOpts.FlexGrow.Or((u16)0);
             layout.FlexShrink = layoutOpts.FlexShrink.Or((u8)1);
             layout.IgnoresParentScroll = 0;
@@ -1961,7 +1966,7 @@ namespace UI
             element->HasContentBaseline = 0;
             render.BackgroundColor = renderOpts.BackgroundColor.Or(Color{});
             render.BorderColor = renderOpts.BorderColor.Or(Color{});
-            render.CornerRadius = renderOpts.CornerRadius.Or(CornerRadius{});
+            render.BorderRadius = renderOpts.BorderRadius.Or(BorderRadius{});
             render.Material = renderOpts.Material.Or(Material::Solid);
             render.HasShadow = renderOpts.Shadow.Set;
             // Every reader checks HasShadow first, so an unset shadow is not worth copying.
@@ -2701,7 +2706,14 @@ namespace UI
 
         ctx->StyleStack[ctx->StyleStackDepth++] = ctx->CurrentStyle;
 
-        ctx->CurrentStyle.Size = style.Size.Or(ctx->CurrentStyle.Size);
+        InheritedStyle& current = ctx->CurrentStyle;
+        current.Size = style.Size.Or(current.Size);
+        current.FontColor = style.FontColor.Or(current.FontColor);
+        if (style.FontFamily) current.FontFamily = style.FontFamily;
+        current.FontSize = style.FontSize.Or(current.FontSize);
+        current.StyleFlags = style.StyleFlags.Or(current.StyleFlags);
+        current.TextAlign = style.TextAlign.Or(current.TextAlign);
+        current.Wrapping = style.Wrapping.Or(current.Wrapping);
     }
 
     void PopInheritedStyle()
@@ -2902,7 +2914,7 @@ namespace UI
         if (element->Geometry.OverflowSize.Width > 0) axes = axes | ScrollAxes::Horizontal;
         if (element->Geometry.OverflowSize.Height > 0) axes = axes | ScrollAxes::Vertical;
 
-        if (element->Layout.Direction == Direction::Horizontal && HasAxis(axes, ScrollAxes::Horizontal))
+        if (element->Layout.Direction == FlexDirection::Row && HasAxis(axes, ScrollAxes::Horizontal))
         {
             return ScrollAxes::Horizontal;
         }
@@ -3193,6 +3205,32 @@ namespace UI
             Json::ObjectSet(arena, object, key, sides);
         }
 
+        Json::Value CaptureInsetSide(SArena* arena, i16 value)
+        {
+            return value == InsetAuto ? Json::MakeString(arena, S("auto")) : Json::MakeNumber(value);
+        }
+
+        // As SetEdges, for insets, whose default is auto on every side.
+        void SetInset(SArena* arena, Json::Value* object, const SChar* key, Inset inset)
+        {
+            if (g_CapturingDefaults)
+            {
+                Json::ObjectSet(arena, object, key, Json::MakeString(arena, S("auto")));
+                return;
+            }
+            const i16 values[] = { inset.Top, inset.Right, inset.Bottom, inset.Left };
+            if (values[0] == InsetAuto && values[1] == InsetAuto && values[2] == InsetAuto && values[3] == InsetAuto) return;
+            if (values[0] == values[1] && values[1] == values[2] && values[2] == values[3])
+            {
+                Json::ObjectSet(arena, object, key, CaptureInsetSide(arena, values[0]));
+                return;
+            }
+            Json::Value sides = Json::MakeArray(arena, 4);
+            for (i16 side : values)
+                Json::ArrayPush(arena, &sides, CaptureInsetSide(arena, side));
+            Json::ObjectSet(arena, object, key, sides);
+        }
+
         constexpr const SChar* c_focusNames[] = { S("none"), S("hot"), S("active") };
         const SChar* FocusName(KeyboardFocusState focus) { return c_focusNames[(u32)focus < 3 ? (u32)focus : 0]; }
 
@@ -3208,27 +3246,31 @@ namespace UI
             SetEdges(arena, &layout, S("margin"), spec.Margin);
             SetEdges(arena, &layout, S("padding"), spec.Padding);
             SetEdges(arena, &layout, S("border"), spec.Border);
-            SetEdges(arena, &layout, S("offset"), spec.Offset);
-            SetNumber(arena, &layout, S("gap"), spec.Gap);
-            SetNumber(arena, &layout, S("crossGap"), spec.CrossGap);
+            SetInset(arena, &layout, S("inset"), spec.Inset);
+            // CSS's gaps, which are between rows and between columns: the engine keeps the gap along the
+            // flow and the one between wrapped lines.
+            const bool row = spec.Direction == FlexDirection::Row;
+            SetNumber(arena, &layout, S("rowGap"), row ? spec.CrossGap : spec.Gap);
+            SetNumber(arena, &layout, S("columnGap"), row ? spec.Gap : spec.CrossGap);
             SetNumber(arena, &layout, S("flexGrow"), spec.FlexGrow);
             SetNumber(arena, &layout, S("flexShrink"), spec.FlexShrink, 1);
-            constexpr const SChar* directions[] = { S("vertical"), S("horizontal") };
+            // flex-direction, with Reverse folded in as CSS does: row-reverse is rowReverse.
+            constexpr const SChar* directions[] = { S("column"), S("row"), S("columnReverse"), S("rowReverse") };
             constexpr const SChar* justify[] = { S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
             constexpr const SChar* items[] = { S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
             constexpr const SChar* self[] = { S("auto"), S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
             constexpr const SChar* content[] = { S("stretch"), S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
             constexpr const SChar* overflow[] = { S("visible"), S("auto"), S("hidden"), S("scroll") };
             constexpr const SChar* position[] = { S("relative"), S("absolute") };
-            SetName(arena, &layout, S("direction"), directions, (u32)spec.Direction);
+            SetName(arena, &layout, S("flexDirection"), directions, (u32)spec.Direction + (spec.Reverse ? 2u : 0u));
             SetName(arena, &layout, S("justifyContent"), justify, (u32)spec.JustifyContent);
             SetName(arena, &layout, S("alignItems"), items, (u32)spec.AlignItems);
             SetName(arena, &layout, S("alignSelf"), self, (u32)spec.AlignSelf);
             SetName(arena, &layout, S("alignContent"), content, (u32)spec.AlignContent);
             SetName(arena, &layout, S("overflow"), overflow, (u32)spec.Overflow);
             SetName(arena, &layout, S("position"), position, (u32)spec.Position);
-            SetFlag(arena, &layout, S("wrap"), spec.Wrap);
-            SetFlag(arena, &layout, S("reverse"), spec.Reverse);
+            constexpr const SChar* wraps[] = { S("nowrap"), S("wrap") };
+            SetName(arena, &layout, S("flexWrap"), wraps, spec.Wrap ? 1u : 0u);
             SetFlag(arena, &layout, S("ignoresParentScroll"), spec.IgnoresParentScroll);
             return layout;
         }
@@ -3238,16 +3280,16 @@ namespace UI
             Json::Value result = Json::MakeObject(arena, 6);
             SetColor(arena, &result, S("backgroundColor"), style.BackgroundColor);
             SetColor(arena, &result, S("borderColor"), style.BorderColor);
-            const CornerRadius& radius = style.CornerRadius;
+            const BorderRadius& radius = style.BorderRadius;
             if (g_CapturingDefaults || (radius.TopLeft == radius.TopRight && radius.TopRight == radius.BottomRight && radius.BottomRight == radius.BottomLeft))
-                SetNumber(arena, &result, S("cornerRadius"), radius.TopLeft);
+                SetNumber(arena, &result, S("borderRadius"), radius.TopLeft);
             else
             {
                 Json::Value corners = Json::MakeArray(arena, 4);
                 const u16 values[] = { radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft };
                 for (u16 corner : values)
                     Json::ArrayPush(arena, &corners, Json::MakeNumber(corner));
-                Json::ObjectSet(arena, &result, S("cornerRadius"), corners);
+                Json::ObjectSet(arena, &result, S("borderRadius"), corners);
             }
             SetNumber(arena, &result, S("opacity"), style.Opacity, 1);
             constexpr const SChar* layers[] = { S("normal"), S("raised"), S("overlay"), S("drag"), S("chrome"), S("popup"), S("modal"), S("debug") };
@@ -3267,7 +3309,7 @@ namespace UI
                 SetNumber(arena, &shadow, S("offsetX"), style.Shadow.OffsetX);
                 SetNumber(arena, &shadow, S("offsetY"), style.Shadow.OffsetY);
                 SetNumber(arena, &shadow, S("spread"), style.Shadow.Spread);
-                Json::ObjectSet(arena, &result, S("shadow"), shadow);
+                Json::ObjectSet(arena, &result, S("boxShadow"), shadow);
             }
             return result;
         }

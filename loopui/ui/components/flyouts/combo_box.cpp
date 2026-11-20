@@ -217,8 +217,8 @@ namespace UI::ComboBox
                 .Height(SizeFill())
                 .FlexGrow(1)
                 .Border(Border(0))
-                .BgColor(Color{})
-                .CornerRadius(CornerRadius(0))
+                .BackgroundColor(Color{})
+                .BorderRadius(BorderRadius(0))
                 .Size(state->_FrameSize));
 
         // Once, on open. Claiming focus every frame would take it back from anything nested.
@@ -291,7 +291,7 @@ namespace UI::ComboBox
     void Item(State* state, i64 index, SString label)
     {
         BeginItem(state, index);
-        Text(S("__label"), label, TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::Text)));
+        Text(S("__label"), label, TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::NoWrap));
         EndItem(state);
     }
 }

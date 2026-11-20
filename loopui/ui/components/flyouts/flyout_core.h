@@ -42,6 +42,7 @@ namespace UI::FlyoutCore
 
     struct Options : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(Options)
         S_UI_NO_PLACE_BUILDERS
         S_UI_SURFACE_BUILDERS(Options)
@@ -58,7 +59,7 @@ namespace UI::FlyoutCore
     {
         struct Placement
         {
-            Offset PanelOffset = {};
+            Inset PanelOffset = {};
             Opt<u16> Width = {}; // Unset: size to content between MinWidth and MaxWidth.
             u16 MinWidth = 1;
             u16 MaxWidth = 1;

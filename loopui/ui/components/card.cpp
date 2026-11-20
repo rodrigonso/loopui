@@ -18,13 +18,13 @@ namespace UI
             {
             case CardVariant::Elevated:
                 return Chrome::Surface(Chrome::SurfaceRole::Panel)
-                    .BgColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
-                    .Shadow(Theme::Shadow(Theme::Elevation::Raised));
+                    .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
+                    .BoxShadow(Theme::Shadow(Theme::Elevation::Raised));
             case CardVariant::Filled:
                 // The edge stays, transparent, so switching variant never moves the content.
                 return Chrome::Surface(Chrome::SurfaceRole::Panel)
                     .BorderColor(Chrome::EdgeColor(Chrome::Edge::None))
-                    .BgColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted));
+                    .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted));
             default: return Chrome::Surface(Chrome::SurfaceRole::Panel);
             }
         }
@@ -51,7 +51,7 @@ namespace UI
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         ElementOptions defaults = CardSurface(options._Variant)
-                                      .Vertical()
+                                      .Column()
                                       .Width(SizeFill())
                                       .Height(SizeFit())
                                       .Padding(Padding(Sp(c_cardPadding[(u32)size])))
@@ -75,7 +75,7 @@ namespace UI
 
     CardHeaderResult CardHeader(const SChar* id, SString title, SString subtitle, const CardHeaderOptions& options)
     {
-        ElementOptions header = MergeElementOptions(options, ElementOptions{}.Vertical().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
+        ElementOptions header = MergeElementOptions(options, ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
         Element& element = BeginContainer<CardHeaderResult>(id, header);
         auto& data = element.DataAs<CardHeaderResult>();
         data.Title = CopyFrameString(title);
@@ -87,7 +87,8 @@ namespace UI
                     .Width(SizeFill())
                     .Bold()
                     .FontColor(Theme::GetColor(Theme::ColorToken::Text))
-                    .TextOverflow(Renderer::TextOverflow::Ellipsis)));
+                    .TextOverflow(Renderer::TextOverflow::Ellipsis)
+                    .TextWrap(TextWrap::NoWrap)));
         if (!SString_IsEmpty(subtitle))
         {
             Text(S("__subtitle"), subtitle,
@@ -96,7 +97,8 @@ namespace UI
                         .Width(SizeFill())
                         .FontSize(Em(Theme::Type::Small))
                         .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
-                        .TextOverflow(Renderer::TextOverflow::Ellipsis)));
+                        .TextOverflow(Renderer::TextOverflow::Ellipsis)
+                        .TextWrap(TextWrap::NoWrap)));
         }
         return MakeResult<CardHeaderResult>(EndContainer());
     }

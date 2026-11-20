@@ -67,6 +67,7 @@ namespace UI::CommandPalette
 
     struct Options : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(Options)
         S_UI_NO_PLACE_BUILDERS
         S_UI_SURFACE_BUILDERS(Options)

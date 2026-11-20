@@ -16,7 +16,7 @@ namespace UI
             Color color = element->Style.BorderColor;
             if (color.A > 0)
             {
-                CornerRadius cr = element->Style.CornerRadius;
+                BorderRadius cr = element->Style.BorderRadius;
                 Border border = ControlBorder();
                 Renderer::DrawBorder(element->Geometry.BorderRect, {}, color, border.Left, border.Top, border.Right, border.Bottom,
                     cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
@@ -77,13 +77,13 @@ namespace UI
         ElementOptions trackDefaults = ElementOptions{}
                                            .Width(SizeFit())
                                            .Height(SizeFit())
-                                           .Horizontal()
+                                           .Row()
                                            .AlignItems(AlignItems::Stretch)
                                            .Padding(Padding(trackInset))
-                                           .BgColor(track.Fill)
+                                           .BackgroundColor(track.Fill)
                                            .Border(ControlBorder())
                                            .BorderColor(track.Outline)
-                                           .CornerRadius(CornerRadius(cr));
+                                           .BorderRadius(BorderRadius(cr));
 
         // The absorbed track inset already makes the track total a plain button's height; the
         // floor holds that true when trackInset exceeds the padding it is taken out of.
@@ -93,7 +93,7 @@ namespace UI
         }
 
         ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), trackDefaults);
-        outerOpts.Layout.Gap = trackInset;
+        outerOpts.Layout.ColumnGap = trackInset;
 
         Element& root = BeginContainer<SegmentedButtonResult>(id, outerOpts);
         auto& data = root.DataAs<SegmentedButtonResult>();
@@ -108,13 +108,13 @@ namespace UI
 
                 ElementOptions segOpts = {};
                 segOpts.Layout.Width = SizeFit();
-                segOpts.Layout.Direction = Direction::Horizontal;
+                segOpts.Layout.Direction = FlexDirection::Row;
                 segOpts.Layout.JustifyContent = JustifyContent::Center;
                 segOpts.Layout.AlignItems = AlignItems::Center;
                 segOpts.Layout.Padding = segPad;
-                segOpts.Layout.Gap = metrics.Gap;
+                segOpts.Layout.ColumnGap = metrics.Gap;
                 segOpts.Layout.FlexGrow = 1;
-                segOpts.Style.CornerRadius = CornerRadius(tileCR);
+                segOpts.Style.BorderRadius = BorderRadius(tileCR);
                 segOpts.Style.RenderForeground = RenderSegmentForeground;
                 segOpts.Behavior.MouseClickable = true;
                 segOpts.Behavior.Hoverable = true;

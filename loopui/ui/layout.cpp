@@ -64,7 +64,7 @@ namespace UI
 
         S_FORCEINLINE bool IsMarginAuto(u16 value) { return value == MarginAuto; }
         S_FORCEINLINE u16 EffectiveMargin(u16 value) { return IsMarginAuto(value) ? 0 : value; }
-        S_FORCEINLINE u8 MainAxisOf(const LayoutNode* element) { return (element->Layout.Direction == Direction::Horizontal) ? 0 : 1; }
+        S_FORCEINLINE u8 MainAxisOf(const LayoutNode* element) { return (element->Layout.Direction == FlexDirection::Row) ? 0 : 1; }
         S_FORCEINLINE u32& SizeAxis(Size32& s, u8 axis) { return axis == 0 ? s.Width : s.Height; }
         S_FORCEINLINE u32 SizeAxis(const Size32& s, u8 axis) { return axis == 0 ? s.Width : s.Height; }
         S_FORCEINLINE i32& PointAxis(Point32& p, u8 axis) { return axis == 0 ? p.X : p.Y; }
@@ -80,7 +80,12 @@ namespace UI
         }
         S_FORCEINLINE Edges EffectiveMargins(const Margin& m)
         {
-            return { EffectiveMargin(m.Left), EffectiveMargin(m.Top), EffectiveMargin(m.Right), EffectiveMargin(m.Bottom) };
+            Edges e;
+            e.Left = EffectiveMargin(m.Left);
+            e.Top = EffectiveMargin(m.Top);
+            e.Right = EffectiveMargin(m.Right);
+            e.Bottom = EffectiveMargin(m.Bottom);
+            return e;
         }
         S_FORCEINLINE Rect32 DeflateRect(const Rect32& r, const Edges& e)
         {
@@ -137,11 +142,15 @@ namespace UI
             if (align == AlignItems::Baseline)
             {
                 const SizeKind crossKind = SizeSpec(child, MainAxisOf(parent) ^ 1).Kind;
-                if (parent->Layout.Direction != Direction::Horizontal || crossKind == SizeKind::Fill || crossKind == SizeKind::Percent)
+                if (parent->Layout.Direction != FlexDirection::Row || crossKind == SizeKind::Fill || crossKind == SizeKind::Percent)
                 {
                     align = AlignItems::Start;
                 }
             }
+            // As in CSS, stretch reaches only a child whose cross size is auto: one with a size
+            // of its own keeps it and sits at the start, and Fill and Percent take theirs from
+            // the line already.
+            if (align == AlignItems::Stretch && SizeSpec(child, MainAxisOf(parent) ^ 1).Kind != SizeKind::Fit) align = AlignItems::Start;
             return align;
         }
 
@@ -293,6 +302,7 @@ namespace UI
         {
             target.PercentBasisWidth = source.PercentBasisWidth;
             target.PercentBasisHeight = source.PercentBasisHeight;
+            target.MinContent = source.MinContent;
         }
         S_FORCEINLINE bool ConstraintDefinite(const Constraints& c, u8 axis)
         {
@@ -310,7 +320,7 @@ namespace UI
         {
             return a.MinWidth == b.MinWidth && a.MaxWidth == b.MaxWidth && a.MinHeight == b.MinHeight && a.MaxHeight == b.MaxHeight
                    && a.PercentBasisWidth == b.PercentBasisWidth && a.PercentBasisHeight == b.PercentBasisHeight
-                   && a.IndefiniteWidth == b.IndefiniteWidth && a.IndefiniteHeight == b.IndefiniteHeight;
+                   && a.IndefiniteWidth == b.IndefiniteWidth && a.IndefiniteHeight == b.IndefiniteHeight && a.MinContent == b.MinContent;
         }
         // False means the axis is loose: it sizes to its content, either because Fit asked
         // to or because Fill/Percent have nothing definite to resolve against yet.
@@ -503,7 +513,7 @@ namespace UI
             if (element->HasContentBaseline) return topFrame + ContentBaselineAt(element, contentCross);
             if (!element->Hierarchy.First) return SubSat(outer.Height, EffectiveMargin(element->Layout.Margin.Bottom));
 
-            const bool horizontal = element->Layout.Direction == Direction::Horizontal;
+            const bool horizontal = element->Layout.Direction == FlexDirection::Row;
             const u8 mainAxis = horizontal ? 0 : 1;
             const u8 crossAxis = mainAxis ^ 1;
             const u32 contentMain = SubSat(SizeAxis(outer, mainAxis), FrameSum(element, mainAxis));
@@ -608,30 +618,47 @@ namespace UI
             }
         }
 
-        // Absolute children resolve against the finished content box, outside normal flow.
-        void MeasureAbsoluteChildren(LayoutNode* element, Size32 contentBox)
+        S_FORCEINLINE i32 InsetLeading(const Inset& e, u8 axis) { return axis == 0 ? e.Left : e.Top; }
+        S_FORCEINLINE i32 InsetTrailing(const Inset& e, u8 axis) { return axis == 0 ? e.Right : e.Bottom; }
+
+        // Absolute children resolve against the finished padding box, outside normal flow, as
+        // CSS's containing block is: inside the border, padding included.
+        void MeasureAbsoluteChildren(LayoutNode* element, Size32 paddingBox)
         {
             for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
             {
                 if (child->Layout.Position != Position::Absolute) continue;
 
                 Constraints c;
-                c.MaxWidth = contentBox.Width;
-                c.MaxHeight = contentBox.Height;
-                c.PercentBasisWidth = contentBox.Width;
-                c.PercentBasisHeight = contentBox.Height;
-                MeasureElement(child, c);
-
-                // An offset child starts partway across the content box, so what is left of it
-                // is all the room the child has before it would spill out of the far edge.
+                c.MaxWidth = paddingBox.Width;
+                c.MaxHeight = paddingBox.Height;
+                c.PercentBasisWidth = paddingBox.Width;
+                c.PercentBasisHeight = paddingBox.Height;
+                // Insets on both sides of an auto-sized axis set its size, as left and right do
+                // a width: Inset(0) covers the parent.
+                bool stretched[2] = { false, false };
                 for (u8 axis = 0; axis < 2; ++axis)
                 {
-                    const u16 offset = EdgeLeading(child->Layout.Offset, axis);
-                    const u32 extent = SizeAxis(contentBox, axis);
-                    if (offset == OffsetAuto || offset >= extent) continue;
+                    const i32 leading = InsetLeading(child->Layout.Inset, axis);
+                    const i32 trailing = InsetTrailing(child->Layout.Inset, axis);
+                    if (leading == InsetAuto || trailing == InsetAuto || SizeSpec(child, axis).Kind != SizeKind::Fit) continue;
+                    const u32 size = (u32)max(0, (i32)SizeAxis(paddingBox, axis) - leading - trailing);
+                    SetConstraintAxis(c, axis, size, size);
+                    stretched[axis] = true;
+                }
+                MeasureElement(child, c);
+
+                // A child inset from the leading edge starts partway across the box, so what is
+                // left of it is all the room the child has before it would spill out of the far
+                // edge.
+                for (u8 axis = 0; axis < 2; ++axis)
+                {
+                    const i32 offset = InsetLeading(child->Layout.Inset, axis);
+                    const i32 extent = (i32)SizeAxis(paddingBox, axis);
+                    if (stretched[axis] || offset == InsetAuto || offset >= extent) continue;
 
                     u32& desired = SizeAxis(child->Geometry.DesiredSize, axis);
-                    desired = min(desired, extent - offset + FrameSum(child, axis));
+                    desired = min(desired, (u32)(extent - offset) + FrameSum(child, axis));
                 }
             }
         }
@@ -643,12 +670,16 @@ namespace UI
         }
 
         // Fill has no size of its own to give back, and a percentage is already a share of the
-        // axis rather than a size competing for it, so neither takes part in shrinking.
+        // axis rather than a size competing for it, so neither takes part in shrinking. As in CSS,
+        // an auto-sized item shrinks, no further than its min-content size (MinContentFloor), and
+        // one whose overflow is not visible shrinks to nothing. One with a size in pixels keeps it
+        // unless its overflow is not visible, as though its min-width were that size.
         S_FORCEINLINE u8 EffectiveFlexShrink(const LayoutNode* child, u8 mainAxis)
         {
             const SizeKind kind = SizeSpec(child, mainAxis).Kind;
             if (kind == SizeKind::Fill || kind == SizeKind::Percent) return 0;
-            return child->Layout.Overflow != Overflow::Visible ? child->Layout.FlexShrink : 0;
+            if (child->Layout.Overflow != Overflow::Visible || kind == SizeKind::Fit) return child->Layout.FlexShrink;
+            return 0;
         }
 
         Size32 MeasureChildren(LayoutNode* element, Constraints cc)
@@ -676,12 +707,41 @@ namespace UI
 
             auto ProbeLoose = [&](LayoutNode* child)
             {
+                // A child that will stretch across a cross axis of known size is measured at that
+                // size, as CSS sizes a stretched item's flex base: a row in a column wraps its text
+                // to the column's width, and is as tall as that makes it.
+                const bool stretches = crossDefinite && !wrap && StretchesCross(child);
                 Constraints probe;
                 SetConstraintAxis(probe, mainAxis, 0, SizeUnbounded);
-                SetConstraintAxis(probe, crossAxis, 0, crossAvail);
+                SetConstraintAxis(probe, crossAxis, stretches ? crossAvail : 0, crossAvail);
                 SetConstraintIndefinite(probe, crossAxis, !crossDefinite);
                 InheritBasis(probe, cc);
                 MeasureElement(child, probe);
+            };
+
+            // How far a shrinking child may go: its min size, and for an auto-sized child whose
+            // overflow is visible, its min-content size, as CSS's automatic minimum is. That is
+            // its size offered no room at all, which a Fit axis does not clamp to the offer: text
+            // breaks at every word, so its longest word, and nowrap text stays whole.
+            auto MinContentFloor = [&](LayoutNode* child) -> u32
+            {
+                u32 floor = MarginSum(child->Layout.Margin, mainAxis);
+                u32 bound;
+                if (ResolveBound(MinSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) floor = max(floor, bound);
+                if (child->Layout.Overflow == Overflow::Visible && SizeSpec(child, mainAxis).Kind == SizeKind::Fit)
+                {
+                    const Size32 kept = child->Geometry.DesiredSize;
+                    Constraints probe;
+                    SetConstraintAxis(probe, mainAxis, 0, 1);
+                    SetConstraintAxis(probe, crossAxis, 0, crossAvail);
+                    SetConstraintIndefinite(probe, crossAxis, !crossDefinite);
+                    InheritBasis(probe, cc);
+                    probe.MinContent = 1;
+                    MeasureElement(child, probe);
+                    floor = max(floor, SizeAxis(child->Geometry.DesiredSize, mainAxis));
+                    child->Geometry.DesiredSize = kept;
+                }
+                return floor;
             };
 
             // Every in-flow child starts at a flex base: the outer, margin-box size it holds
@@ -753,6 +813,56 @@ namespace UI
                 const u32 freeSpace = (mainDefinite && consumed < mainAvail) ? (mainAvail - consumed) : 0;
                 const u32 overflowAmount = (mainDefinite && consumed > mainAvail) ? (consumed - mainAvail) : 0;
 
+                // Shrinking, as CSS resolves it: each item gives up a share of the overflow in
+                // proportion to its shrink factor times its size, no item goes below its floor,
+                // and what an item at its floor could not give is shared again among the rest.
+                if (overflowAmount > 0 && shrinkScaled > 0)
+                {
+                    u32* bases = (u32*)SArena_Alloc(scratch, sizeof(u32) * line.ChildCount, alignof(u32));
+                    u32* floors = (u32*)SArena_Alloc(scratch, sizeof(u32) * line.ChildCount, alignof(u32));
+                    bool* frozen = (bool*)SArena_Alloc(scratch, sizeof(bool) * line.ChildCount, alignof(bool));
+                    ForEachLineChild(line,
+                        [&](LayoutNode* child, u32 ci)
+                        {
+                            bases[ci] = SizeAxis(child->Geometry.DesiredSize, mainAxis);
+                            frozen[ci] = EffectiveFlexShrink(child, mainAxis) == 0;
+                            floors[ci] = frozen[ci] ? 0 : MinContentFloor(child);
+                        });
+                    for (u32 round = 0; round <= line.ChildCount; ++round)
+                    {
+                        // Each round shares out the overflow left once the items at their floor
+                        // are taken at that size, among the rest in proportion to shrink times
+                        // their flex base size.
+                        u64 given = 0;
+                        u64 scaled = 0;
+                        ForEachLineChild(line,
+                            [&](LayoutNode* child, u32 ci)
+                            {
+                                if (frozen[ci]) given += bases[ci] - min(bases[ci], SizeAxis(child->Geometry.DesiredSize, mainAxis));
+                                else scaled += (u64)EffectiveFlexShrink(child, mainAxis) * bases[ci];
+                            });
+                        const u32 remaining = given >= overflowAmount ? 0 : overflowAmount - (u32)given;
+                        if (scaled == 0) break;
+                        bool clamped = false;
+                        ForEachLineChild(line,
+                            [&](LayoutNode* child, u32 ci)
+                            {
+                                if (frozen[ci]) return;
+                                // Ceiling division, so rounding leaves no residual overflow.
+                                const u64 share = (u64)remaining * EffectiveFlexShrink(child, mainAxis) * bases[ci];
+                                u32 next = SubSat(bases[ci], (u32)((share + scaled - 1) / scaled));
+                                if (next <= floors[ci])
+                                {
+                                    next = min(bases[ci], floors[ci]);
+                                    frozen[ci] = true;
+                                    clamped = true;
+                                }
+                                SizeAxis(child->Geometry.DesiredSize, mainAxis) = next;
+                            });
+                        if (!clamped) break;
+                    }
+                }
+
                 // With nothing left to grow into, a Fill child would collapse onto its margin,
                 // so it falls back to the content size it would have taken on a loose axis.
                 if (freeSpace == 0 && !wrap && mainDefinite)
@@ -778,15 +888,6 @@ namespace UI
                             const u32 growAmt = (u32)(growAccum / growWeight);
                             growAccum -= (u64)growAmt * growWeight;
                             finalMain += growAmt;
-                        }
-
-                        // Ceiling division prevents residual overflow from rounding.
-                        const u8 shrink = EffectiveFlexShrink(child, mainAxis);
-                        if (overflowAmount > 0 && shrink > 0 && shrinkScaled > 0)
-                        {
-                            const u64 shrinkRaw = (u64)overflowAmount * shrink * finalMain;
-                            const u32 shrinkAmt = (u32)((shrinkRaw + shrinkScaled - 1) / shrinkScaled);
-                            finalMain = max(SubSat(finalMain, shrinkAmt), (u32)MarginSum(child->Layout.Margin, mainAxis));
                         }
 
                         // Multi-line stretch settles later, once each line's size is known, and so
@@ -909,6 +1010,7 @@ namespace UI
         Constraints CanonicalOffer(const LayoutNode* element, const Constraints& offer)
         {
             Constraints c;
+            c.MinContent = offer.MinContent;
             for (u8 axis = 0; axis < 2; ++axis)
             {
                 const SizeKind kind = SizeSpec(element, axis).Kind;
@@ -946,6 +1048,7 @@ namespace UI
             u32 lo[2] = { 0, 0 };
             u32 hi[2] = { SizeUnbounded, SizeUnbounded };
             Constraints inner;
+            inner.MinContent = c.MinContent;
 
             for (u8 axis = 0; axis < 2; ++axis)
             {
@@ -1032,7 +1135,9 @@ namespace UI
             // something reads it.
             element->Geometry.Baseline = element->NeedsBaseline ? ResolveBaseline(element, result) : 0;
 
-            MeasureAbsoluteChildren(element, { SubSat(result.Width, frame[0]), SubSat(result.Height, frame[1]) });
+            // The padding box: the border box less its border, which is the whole frame less margin.
+            const u32 boxEdge[2] = { (u32)MarginSum(element->Layout.Margin, 0) + EdgeSum(element->Layout.Border, 0), (u32)MarginSum(element->Layout.Margin, 1) + EdgeSum(element->Layout.Border, 1) };
+            MeasureAbsoluteChildren(element, { SubSat(result.Width, boxEdge[0]), SubSat(result.Height, boxEdge[1]) });
             if (g_pass.PerfPlace) Perf::SetScope(previousScope);
             return result;
         }
@@ -1199,21 +1304,23 @@ namespace UI
                     Point32 childOrigin;
                     for (u8 axis = 0; axis < 2; axis++)
                     {
-                        const u16 offsetLeading = EdgeLeading(child->Layout.Offset, axis);
-                        const u16 offsetTrailing = EdgeTrailing(child->Layout.Offset, axis);
-                        const i32 contentMin = RectMin(contentRect, axis);
-                        const i32 contentMax = RectMax(contentRect, axis);
+                        const i32 offsetLeading = InsetLeading(child->Layout.Inset, axis);
+                        const i32 offsetTrailing = InsetTrailing(child->Layout.Inset, axis);
+                        // The padding box, as CSS positions against.
+                        const i32 contentMin = RectMin(paddingRect, axis);
+                        const i32 contentMax = RectMax(paddingRect, axis);
                         const i32 childSize = (i32)SizeAxis(child->Geometry.DesiredSize, axis);
 
                         i32 pos;
-                        if (offsetLeading != OffsetAuto) pos = contentMin + offsetLeading;
-                        else if (offsetTrailing != OffsetAuto) pos = contentMax - offsetTrailing - childSize;
+                        if (offsetLeading != InsetAuto) pos = contentMin + offsetLeading;
+                        else if (offsetTrailing != InsetAuto) pos = contentMax - offsetTrailing - childSize;
                         else if (IsMarginAuto(EdgeLeading(child->Layout.Margin, axis))
                                  && IsMarginAuto(EdgeTrailing(child->Layout.Margin, axis)))
                             pos = (contentMin + contentMax - childSize) / 2;
                         else pos = contentMin;
 
-                        PointAxis(childOrigin, axis) = max(0, pos);
+                        // A negative inset places the child outside its parent, as in CSS.
+                        PointAxis(childOrigin, axis) = pos;
                     }
                     child->Geometry.Origin = childOrigin;
                 }
@@ -1258,8 +1365,13 @@ namespace UI
 
                             if (align == AlignItems::Stretch)
                             {
+                                // Up to the child's max size, which stretch respects as in CSS.
+                                u32 stretched = line.CrossAxisSize;
+                                u32 bound = 0;
+                                if (ResolveBound(MaxSpec(child, crossAxis), (u32)RectExtent(contentRect, crossAxis), child, crossAxis, &bound))
+                                    stretched = min(stretched, bound);
                                 u32& childCrossSize = SizeAxis(child->Geometry.DesiredSize, crossAxis);
-                                childCrossSize = max(childCrossSize, line.CrossAxisSize);
+                                childCrossSize = max(childCrossSize, stretched);
                             }
 
                             const u32 itemCrossOffset = ItemCrossOffset(element, child, crossAxis, line);

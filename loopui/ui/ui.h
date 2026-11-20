@@ -71,7 +71,7 @@ namespace UI
         Active
     };
 
-    using CornerRadius = Corners;
+    using BorderRadius = Corners;
     using Cursor = Windowing::Cursor;
 
     // Frost is a floating layer's fill when UI::Settings asks for frosted layers, and its
@@ -136,7 +136,7 @@ namespace UI
         UI::Layer Layer = UI::Layer::Normal;
         Color BackgroundColor = {};
         Color BorderColor = {};
-        UI::CornerRadius CornerRadius = {};
+        UI::BorderRadius BorderRadius = {};
         f32 Opacity = 1.0f;
         UI::Material Material = UI::Material::Solid;
         UI::Material SurfaceMaterial = UI::Material::Solid;
@@ -426,12 +426,14 @@ namespace UI
         Opt<Size> MaxHeight = {};
         Opt<Size> MinWidth = {};
         Opt<Size> MinHeight = {};
-        Opt<u16> Gap = {};
-        Opt<u16> CrossGap = {};
-        Opt<Offset> Offset = {};
+        // Between rows and between columns, as CSS's row-gap and column-gap: which is the gap
+        // along the flow and which the one between wrapped lines follows the direction.
+        Opt<u16> RowGap = {};
+        Opt<u16> ColumnGap = {};
+        Opt<UI::Inset> Inset = {};
         Opt<u16> FlexGrow = {};
         Opt<u8> FlexShrink = {};
-        Opt<Direction> Direction = {};
+        Opt<FlexDirection> Direction = {};
         Opt<JustifyContent> JustifyContent = {};
         Opt<AlignItems> AlignItems = {};
         Opt<AlignSelf> AlignSelf = {};
@@ -462,7 +464,7 @@ namespace UI
         ElementMeasureFn MeasureContent = nullptr;
         Opt<Color> BackgroundColor = {};
         Opt<Color> BorderColor = {};
-        Opt<CornerRadius> CornerRadius = {};
+        Opt<BorderRadius> BorderRadius = {};
         Opt<f32> Opacity = {};
         Opt<Material> Material = {};
         Opt<Renderer::ShadowStyle> Shadow = {};
@@ -510,7 +512,7 @@ namespace UI
     Type& FlexShrink(u8 v) { Layout.FlexShrink = v; return *this; }                                                                        \
     Type& AlignSelf(UI::AlignSelf a) { Layout.AlignSelf = a; return *this; }                                                               \
     Type& Position(UI::Position p) { Layout.Position = p; return *this; }                                                                  \
-    Type& Offset(UI::Offset o) { Layout.Offset = o; return *this; }                                                                        \
+    Type& Inset(UI::Inset o) { Layout.Inset = o; return *this; }                                                                           \
     Type& Layer(UI::Layer layer) { Style.Layer = layer; return *this; }
 
 #define S_UI_NO_PLACE_BUILDERS                                                                                                             \
@@ -519,35 +521,37 @@ namespace UI
     void FlexShrink(u8 v) = delete;                                                                                                        \
     void AlignSelf(UI::AlignSelf a) = delete;                                                                                              \
     void Position(UI::Position p) = delete;                                                                                                \
-    void Offset(UI::Offset o) = delete;                                                                                                    \
+    void Inset(UI::Inset o) = delete;                                                                                                      \
     void Layer(UI::Layer layer) = delete;
 
 #define S_UI_SURFACE_BUILDERS(Type)                                                                                                        \
     Type& Padding(UI::Padding p) { Layout.Padding = p; return *this; }                                                                     \
     Type& Border(UI::Border b) { Layout.Border = b; return *this; }                                                                        \
-    Type& BgColor(Color c) { Style.BackgroundColor = c; return *this; }                                                                    \
+    Type& BackgroundColor(Color c) { Style.BackgroundColor = c; return *this; }                                                                    \
     Type& BorderColor(Color c) { Style.BorderColor = c; return *this; }                                                                    \
-    Type& CornerRadius(UI::CornerRadius r) { Style.CornerRadius = r; return *this; }                                                       \
-    Type& Shadow(Renderer::ShadowStyle s) { Style.Shadow = s; return *this; }                                                              \
-    Type& Shadow() { Style.Shadow = Renderer::ShadowStyle{}; return *this; }                                                               \
+    Type& BorderRadius(UI::BorderRadius r) { Style.BorderRadius = r; return *this; }                                                       \
+    Type& BoxShadow(Renderer::ShadowStyle s) { Style.Shadow = s; return *this; }                                                           \
+    Type& BoxShadow() { Style.Shadow = Renderer::ShadowStyle{}; return *this; }                                                            \
     Type& Material(UI::Material m) { Style.Material = m; return *this; }                                                                   \
     Type& Frost(bool v = true) { Style.Material = v ? UI::Material::Frost : UI::Material::Solid; return *this; }                           \
     Type& RenderBackground(UI::ElementRenderFn fn) { Style.RenderBackground = fn; return *this; }                                          \
     Type& RenderForeground(UI::ElementRenderFn fn) { Style.RenderForeground = fn; return *this; }
 
 #define S_UI_DIRECTION_BUILDERS(Type)                                                                                                      \
-    Type& Direction(UI::Direction d) { Layout.Direction = d; return *this; }                                                               \
-    Type& Horizontal() { Layout.Direction = UI::Direction::Horizontal; return *this; }                                                     \
-    Type& Vertical() { Layout.Direction = UI::Direction::Vertical; return *this; }
+    Type& FlexDirection(UI::FlexDirection d) { Layout.Direction = d; return *this; }                                                       \
+    Type& Row() { Layout.Direction = UI::FlexDirection::Row; return *this; }                                                               \
+    Type& Column() { Layout.Direction = UI::FlexDirection::Column; return *this; }
 
 #define S_UI_ARRANGE_BUILDERS(Type)                                                                                                        \
-    Type& Gap(u16 g) { Layout.Gap = g; return *this; }                                                                                     \
-    Type& CrossGap(u16 g) { Layout.CrossGap = g; return *this; }                                                                           \
+    Type& Gap(u16 g) { Layout.RowGap = g; Layout.ColumnGap = g; return *this; }                                                            \
+    Type& Gap(u16 row, u16 column) { Layout.RowGap = row; Layout.ColumnGap = column; return *this; }                                       \
+    Type& RowGap(u16 g) { Layout.RowGap = g; return *this; }                                                                               \
+    Type& ColumnGap(u16 g) { Layout.ColumnGap = g; return *this; }                                                                         \
     Type& JustifyContent(UI::JustifyContent j) { Layout.JustifyContent = j; return *this; }                                                \
     Type& AlignItems(UI::AlignItems a) { Layout.AlignItems = a; return *this; }                                                            \
     Type& AlignContent(UI::AlignContent a) { Layout.AlignContent = a; return *this; }                                                      \
     Type& Overflow(UI::Overflow o) { Layout.Overflow = o; return *this; }                                                                  \
-    Type& Wrap(bool w = true) { Layout.Wrap = w; return *this; }                                                                           \
+    Type& FlexWrap(bool w = true) { Layout.Wrap = w; return *this; }                                                                       \
     Type& Reverse(bool r = true) { Layout.Reverse = r; return *this; }                                                                     \
     Type& HideScrollbar(bool v = true) { Behavior.HideScrollbar = v; return *this; }
 
@@ -572,6 +576,36 @@ namespace UI
     Type& TextOverflow(Renderer::TextOverflow o) { Text.Overflow = o; return *this; }                                                      \
     Type& TextAlign(Renderer::TextAlign a) { Text.Alignment = a; return *this; }                                                           \
     Type& TextWrap(UI::TextWrap v) { Text.Wrapping = v; return *this; }
+
+// The text style a container passes down to the texts and icons inside it, as CSS inherits
+// color, font, text-align and white-space. See InheritedStyle.
+#define S_UI_INHERITED_TEXT_BUILDERS(Type)                                                                                                 \
+    Type& FontColor(Color c) { Text.FontColor = c; return *this; }                                                                         \
+    Type& FontSize(u16 s) { Text.FontSize = s; return *this; }                                                                             \
+    Type& FontFamily(const SChar* f) { Text.FontFamily = f; return *this; }                                                                \
+    Type& Bold(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Bold) : (u16)(f & (u16)~Renderer::TextStyle_Bold); return *this; }\
+    Type& Italic(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Italic) : (u16)(f & (u16)~Renderer::TextStyle_Italic); return *this; }\
+    Type& TextAlign(Renderer::TextAlign a) { Text.Alignment = a; return *this; }                                                           \
+    Type& TextWrap(UI::TextWrap v) { Text.Wrapping = v; return *this; }
+
+// For a component with no text of its own and nothing of the caller's inside it to pass a style to.
+#define S_UI_NO_GLYPH_BUILDERS                                                                                                             \
+    void FontColor(Color c) = delete;                                                                                                      \
+    void FontSize(u16 s) = delete;
+
+#define S_UI_NO_FACE_BUILDERS                                                                                                              \
+    void FontFamily(const SChar* f) = delete;                                                                                              \
+    void Bold(bool v = true) = delete;                                                                                                     \
+    void Italic(bool v = true) = delete;
+
+#define S_UI_NO_PARAGRAPH_BUILDERS                                                                                                         \
+    void TextAlign(Renderer::TextAlign a) = delete;                                                                                        \
+    void TextWrap(UI::TextWrap v) = delete;
+
+#define S_UI_NO_TEXT_BUILDERS                                                                                                              \
+    S_UI_NO_GLYPH_BUILDERS                                                                                                                 \
+    S_UI_NO_FACE_BUILDERS                                                                                                                  \
+    S_UI_NO_PARAGRAPH_BUILDERS
 
 #define S_UI_TEXT_BUILDERS(Type)                                                                                                           \
     S_UI_GLYPH_BUILDERS(Type)                                                                                                              \
@@ -605,29 +639,31 @@ namespace UI
 #define S_UI_NO_SURFACE_BUILDERS                                                                                                           \
     void Padding(UI::Padding p) = delete;                                                                                                  \
     void Border(UI::Border b) = delete;                                                                                                    \
-    void BgColor(Color c) = delete;                                                                                                        \
+    void BackgroundColor(Color c) = delete;                                                                                                        \
     void BorderColor(Color c) = delete;                                                                                                    \
-    void CornerRadius(UI::CornerRadius r) = delete;                                                                                        \
-    void Shadow(Renderer::ShadowStyle s) = delete;                                                                                         \
-    void Shadow() = delete;                                                                                                                \
+    void BorderRadius(UI::BorderRadius r) = delete;                                                                                        \
+    void BoxShadow(Renderer::ShadowStyle s) = delete;                                                                                      \
+    void BoxShadow() = delete;                                                                                                             \
     void Material(UI::Material m) = delete;                                                                                                \
     void Frost(bool v = true) = delete;                                                                                                    \
     void RenderBackground(UI::ElementRenderFn fn) = delete;                                                                                \
     void RenderForeground(UI::ElementRenderFn fn) = delete;
 
 #define S_UI_NO_DIRECTION_BUILDERS                                                                                                         \
-    void Direction(UI::Direction d) = delete;                                                                                              \
-    void Horizontal() = delete;                                                                                                            \
-    void Vertical() = delete;
+    void FlexDirection(UI::FlexDirection d) = delete;                                                                                      \
+    void Row() = delete;                                                                                                                   \
+    void Column() = delete;
 
 #define S_UI_NO_ARRANGE_BUILDERS                                                                                                           \
     void Gap(u16 g) = delete;                                                                                                              \
-    void CrossGap(u16 g) = delete;                                                                                                         \
+    void Gap(u16 row, u16 column) = delete;                                                                                                \
+    void RowGap(u16 g) = delete;                                                                                                           \
+    void ColumnGap(u16 g) = delete;                                                                                                        \
     void JustifyContent(UI::JustifyContent j) = delete;                                                                                    \
     void AlignItems(UI::AlignItems a) = delete;                                                                                            \
     void AlignContent(UI::AlignContent a) = delete;                                                                                        \
     void Overflow(UI::Overflow o) = delete;                                                                                                \
-    void Wrap(bool w = true) = delete;                                                                                                     \
+    void FlexWrap(bool w = true) = delete;                                                                                                 \
     void Reverse(bool r = true) = delete;                                                                                                  \
     void HideScrollbar(bool v = true) = delete;
 
@@ -667,6 +703,7 @@ namespace UI
         S_UI_FLOW_BUILDERS(ElementOptions)
         S_UI_INTERACTION_BUILDERS(ElementOptions)
         S_UI_SIZE_BUILDERS(ElementOptions)
+        S_UI_INHERITED_TEXT_BUILDERS(ElementOptions)
 
         ElementLayout Layout = {};
         ElementText Text = {};
@@ -690,11 +727,13 @@ namespace UI
         // Every option another type holds, for a component that builds its text from its own.
         explicit TextOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
         // The text a component was asked to draw its label with: what its own options hold of
-        // the Text group, and nothing of the box they describe.
+        // the Text group, and nothing of the box they describe. A label is one line unless they
+        // say .TextWrap(TextWrap::Wrap), as a button's is with `white-space: nowrap` on the web.
         static TextOptions Of(const ElementOptions& owner)
         {
             TextOptions options;
             options.Text = owner.Text;
+            options.Text.Wrapping = owner.Text.Wrapping.Or(TextWrap::NoWrap);
             return options;
         }
         // The same for a component that also takes its label's options whole, as a button does with
@@ -708,7 +747,7 @@ namespace UI
             options.Text.StyleFlags = label.Text.StyleFlags.Or(owner.Text.StyleFlags);
             if (!label.Text.FontFamily) options.Text.FontFamily = owner.Text.FontFamily;
             options.Text.Alignment = label.Text.Alignment.Or(owner.Text.Alignment);
-            options.Text.Wrapping = label.Text.Wrapping.Or(owner.Text.Wrapping);
+            options.Text.Wrapping = label.Text.Wrapping.Or(owner.Text.Wrapping.Or(TextWrap::NoWrap));
             return options;
         }
     };
@@ -827,11 +866,32 @@ namespace UI
     // active child. Returns false after Escape unwinds it or the element is pruned.
     bool IsKeyboardNavRootActive(ElementID navRootID);
 
-    // Inherited style
+    // Inherited style: what a container passes down to everything built inside it, as CSS's
+    // inherited properties do. A container with any of these set pushes them over what it was
+    // given, and its End pops them.
+    //
+    // The component size reaches into components: .Small() on a container makes the buttons in
+    // it small. The text style reaches UI::Text and UI::Icon, but not a component's own parts
+    // (ids starting "__", such as a button's label): a component styles its own text, as a
+    // browser's form controls do.
     struct InheritedStyle
     {
         Opt<ComponentSize> Size;
+
+        // As CSS's color, font-family, font-size, font-weight and font-style, text-align and
+        // white-space. Of the style flags only Bold and Italic inherit: a line through or under
+        // text is drawn on the text it was set on.
+        Opt<Color> FontColor;
+        const SChar* FontFamily = nullptr;
+        Opt<u16> FontSize;
+        Opt<u16> StyleFlags;
+        Opt<Renderer::TextAlign> TextAlign;
+        Opt<TextWrap> Wrapping;
     };
+    // The style flags that inherit.
+    inline constexpr u16 InheritedStyleFlags = Renderer::TextStyle_Bold | Renderer::TextStyle_Italic;
+    // Whether an id names a component's own part, which takes no inherited text style.
+    inline bool IsComponentPart(const SChar* id) { return id && id[0] == u'_' && id[1] == u'_'; }
     void PushInheritedStyle(const InheritedStyle& style);
     void PopInheritedStyle();
     const InheritedStyle& GetInheritedStyle();

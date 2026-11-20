@@ -7,6 +7,7 @@ namespace UI
 {
     struct EmptyStateOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(EmptyStateOptions)
         S_UI_PLACE_BUILDERS(EmptyStateOptions)
         S_UI_SURFACE_BUILDERS(EmptyStateOptions)

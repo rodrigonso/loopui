@@ -16,7 +16,7 @@ namespace UI
             auto* data = &outer->DataAs<CheckboxResult>();
 
             Color targetBg = data->IsChecked ? data->CheckedColor : data->UncheckedColor;
-            Color bgColor = Animate(&data->BgColor, targetBg, Motion::State);
+            Color bgColor = Animate(&data->BackgroundColor, targetBg, Motion::State);
 
             u16 boxCR = SquareCornerRadius((f32)data->BoxSize);
 
@@ -87,9 +87,9 @@ namespace UI
             if (!options.Layout.Height.Set) checkboxDefaults.Layout.MinHeight = ControlMinHeight(size);
 
             ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), checkboxDefaults);
-            outerOpts.Layout.Direction = Direction::Horizontal;
+            outerOpts.Layout.Direction = FlexDirection::Row;
             outerOpts.Layout.AlignItems = AlignItems::Center;
-            outerOpts.Layout.Gap = ComponentGap(size);
+            outerOpts.Layout.ColumnGap = ComponentGap(size);
             outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
             outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
             outerOpts.Behavior.SuppressHoverOverlay = true;
@@ -108,7 +108,7 @@ namespace UI
             {
                 // BeginContainer applies the size's insets only to a row that set no padding, and this one now always does.
                 Padding padding = layout.Padding.Or(outerOpts._Size ? GetComponentMetrics(*outerOpts._Size).Insets : Padding(0));
-                (labelLeft ? padding.Right : padding.Left) += metrics.Box + (hasLabel ? *layout.Gap : 0);
+                (labelLeft ? padding.Right : padding.Left) += metrics.Box + (hasLabel ? *layout.ColumnGap : 0);
                 outerOpts.Layout.Padding = padding;
                 outerOpts.Style.RenderBackground = RenderCheckboxRow;
                 outerOpts.Style.MeasureContent = MeasureCheckboxRow;

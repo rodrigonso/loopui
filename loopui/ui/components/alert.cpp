@@ -28,12 +28,12 @@ namespace UI
             BeginContainer(S("__body"), ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(tall ? SizeFill() : SizeFit())
-                                            .Vertical()
+                                            .Column()
                                             .Gap(Theme::Sp(Theme::Spacing::XXS))
-                                            .Padding(Padding(0, lineInset, 0, lineInset)));
+                                            .Padding(Padding(lineInset, 0, lineInset, 0)));
             {
-                if (!SString_IsEmpty(title)) Text(S("__title"), title, titleOptions);
-                if (!SString_IsEmpty(message)) Text(S("__message"), message, messageOptions);
+                if (!SString_IsEmpty(title)) Text(S("__title"), title, TextOptions(titleOptions).TextWrap(titleOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
+                if (!SString_IsEmpty(message)) Text(S("__message"), message, TextOptions(messageOptions).TextWrap(messageOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
             }
             EndContainer();
         }
@@ -85,14 +85,14 @@ namespace UI
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
                                       .Height(SizeFit())
-                                      .Horizontal()
+                                      .Row()
                                       .AlignItems(AlignItems::Start)
                                       .Gap(metrics.Insets.Left)
-                                      .Padding(Padding(padH, padV, trailing ? padV : padH, padV))
-                                      .Border(banner ? Border(0, 0, 0, ControlBorder().Bottom) : ControlBorder())
+                                      .Padding(Padding(padV, trailing ? padV : padH, padV, padH))
+                                      .Border(banner ? Border(0, 0, ControlBorder().Bottom, 0) : ControlBorder())
                                       .BorderColor(Color::Lerp(surface, kindColor, c_edgeTint))
-                                      .BgColor(Color::Lerp(surface, kindColor, c_fillTint))
-                                      .CornerRadius(CornerRadius(radius));
+                                      .BackgroundColor(Color::Lerp(surface, kindColor, c_fillTint))
+                                      .BorderRadius(BorderRadius(radius));
 
         ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
 
@@ -107,7 +107,7 @@ namespace UI
                     .FontColor(kindColor)
                     .FontSize((u16)Em(Theme::Type::Large))
                     .Height(SizePixels(lineHeight))
-                    .Margin(Margin(0, lineInset, 0, 0))
+                    .Margin(Margin(lineInset, 0, 0, 0))
                     .FlexShrink(0));
 
             AlertBody(title, message, titleOptions, messageOptions, lineInset, options.Layout.Height || options.Layout.MinHeight);

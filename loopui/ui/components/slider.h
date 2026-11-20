@@ -9,6 +9,7 @@ namespace UI
     // else snaps the value to Min + k * Step. Shared by Slider and RangeSlider.
     struct SliderOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(SliderOptions)
         S_UI_PLACE_BUILDERS(SliderOptions)
         S_UI_SURFACE_BUILDERS(SliderOptions)

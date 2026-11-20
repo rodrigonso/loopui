@@ -333,7 +333,7 @@ namespace UI::Calendar
                 {
                     if (!cell->Is<DayResult>() || cell->DataAs<DayResult>().Day != cursor) continue;
                     // One pixel of clearance, so the ring still reads around a selected day's fill.
-                    Chrome::DrawFocusRing(cell->Geometry.BorderRect, CornerRadius(cell->Style.CornerRadius.TopLeft), focus, 3);
+                    Chrome::DrawFocusRing(cell->Geometry.BorderRect, BorderRadius(cell->Style.BorderRadius.TopLeft), focus, 3);
                     return;
                 }
             }
@@ -365,7 +365,7 @@ namespace UI::Calendar
         void BuildHeader(State* state, const Range& range, ComponentSize size, u16 width, u16 fontSize, bool disabled, f32 childDisabledOpacity)
         {
             BeginContainer(S("__header"),
-                ElementOptions{}.Horizontal().AlignItems(AlignItems::Center).Width(SizePixels(width)).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
+                ElementOptions{}.Row().AlignItems(AlignItems::Center).Width(SizePixels(width)).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
 
             SChar title[32];
             SStr_Format(title, S("%s %d"), MonthName(state->Month.Month), (i32)state->Month.Year);
@@ -373,10 +373,10 @@ namespace UI::Calendar
                 TextOptions{}
                     .Width(SizeFill())
                     .FlexGrow(1)
-                    .Padding(Padding(Sp(Theme::Spacing::XS), 0))
+                    .Padding(Padding(0, Sp(Theme::Spacing::XS)))
                     .FontSize(fontSize)
                     .FontColor(Theme::GetColor(Theme::ColorToken::Text))
-                    .Bold());
+                    .Bold().TextWrap(TextWrap::NoWrap));
 
             const Date previousMonth = AddMonths(state->Month, -1);
             const Date nextMonth = AddMonths(state->Month, 1);
@@ -405,7 +405,7 @@ namespace UI::Calendar
         // Weekday names, starting from the configured first day.
         void BuildWeekdays(Weekday firstDay, u16 cell, u16 cellGap)
         {
-            BeginContainer(S("__weekdays"), ElementOptions{}.Horizontal().Height(SizeFit()).Gap(cellGap));
+            BeginContainer(S("__weekdays"), ElementOptions{}.Row().Height(SizeFit()).Gap(cellGap));
             const u16 captionSize = Em(Theme::Type::Caption);
             for (u32 column = 0; column < 7; column++)
             {
@@ -467,9 +467,9 @@ namespace UI::Calendar
             const u16 fontSize = (u16)Theme::FontSize();
             const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
 
-            ElementOptions rootDefaults = ElementOptions{}.Vertical().Gap(Sp(Theme::Spacing::S)).Width(SizeFit()).Height(SizeFit());
+            ElementOptions rootDefaults = ElementOptions{}.Column().Gap(Sp(Theme::Spacing::S)).Width(SizeFit()).Height(SizeFit());
             ElementOptions rootOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), rootDefaults);
-            rootOptions.Layout.Direction = Direction::Vertical;
+            rootOptions.Layout.Direction = FlexDirection::Column;
             Element& root = BeginContainer<Result>(id, rootOptions);
 
             // A disabled calendar is faded once, at its root. Its children are disabled too, but
@@ -480,7 +480,7 @@ namespace UI::Calendar
             BuildWeekdays(options._FirstDayOfWeek, cell, cellGap);
 
             ElementOptions gridOptions =
-                ElementOptions{}.Vertical().Gap(cellGap).SuppressKeyboardFocusRing().RenderForeground(RenderGridForeground);
+                ElementOptions{}.Column().Gap(cellGap).SuppressKeyboardFocusRing().RenderForeground(RenderGridForeground);
             if (!disabled) gridOptions.KeyboardActivatable();
             Element& grid = BeginContainer<GridResult>(S("__grid"), gridOptions);
 
@@ -503,7 +503,7 @@ namespace UI::Calendar
             Date clicked = {};
             for (u32 week = 0; week < 6; week++)
             {
-                BeginContainer(KeyedID(S("__week"), week), ElementOptions{}.Horizontal().Height(SizeFit()).Gap(cellGap));
+                BeginContainer(KeyedID(S("__week"), week), ElementOptions{}.Row().Height(SizeFit()).Gap(cellGap));
                 for (u32 column = 0; column < 7; column++, day = AddDays(day, 1))
                 {
                     const bool outside = !SameMonth(day, first);
@@ -515,7 +515,7 @@ namespace UI::Calendar
                     ElementOptions cellOptions = ElementOptions{}
                                                      .Width(SizePixels(cell))
                                                      .Height(SizePixels(cell))
-                                                     .CornerRadius(CornerRadius(cellRadius))
+                                                     .BorderRadius(BorderRadius(cellRadius))
                                                      .Border(ControlBorder())
                                                      .AlignItems(AlignItems::Center)
                                                      .JustifyContent(JustifyContent::Center)
@@ -530,7 +530,7 @@ namespace UI::Calendar
                     }
                     if (isSelected)
                     {
-                        cellOptions.BgColor(accent).Selected();
+                        cellOptions.BackgroundColor(accent).Selected();
                         textColor = Chrome::ContentOn(accent);
                     }
                     if (isToday) cellOptions.BorderColor(accent);
@@ -552,7 +552,7 @@ namespace UI::Calendar
                     }
                     else
                     {
-                        Text(S("__label"), label, labelOptions);
+                        Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
                     }
                     if (EndContainer().Activated() && enabled) clicked = day;
                 }

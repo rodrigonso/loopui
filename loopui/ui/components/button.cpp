@@ -103,10 +103,10 @@ namespace UI
                                       .Gap(metrics.Gap)
                                       .Border(ControlBorder())
                                       .BorderColor(paint.Outline)
-                                      .Horizontal()
+                                      .Row()
                                       .JustifyContent(JustifyContent::Center)
                                       .AlignItems(AlignItems::Center)
-                                      .CornerRadius(CornerRadius(ControlCornerRadius(size)))
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)))
                                       .KeyboardFocusable();
 
         // Only a button that sizes itself to its content gets the floor. A caller that states a
@@ -151,7 +151,7 @@ namespace UI
         const LayoutSpec& layout = button.Layout;
         const bool loneLabel = !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && OnlyText(options._Label) &&
                                textOpts.Text.Overflow.Or(Renderer::TextOverflow::Hidden) == Renderer::TextOverflow::Hidden;
-        const bool simpleLayout = layout.Direction == Direction::Horizontal && !layout.Reverse && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center &&
+        const bool simpleLayout = layout.Direction == FlexDirection::Row && !layout.Reverse && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center &&
                                   layout.AlignContent == AlignContent::Stretch && (layout.Overflow == Overflow::Visible || layout.Overflow == Overflow::Hidden);
         if (loneLabel && simpleLayout && !options.Style.RenderBackground && !options.Style.MeasureContent && TextInternal::PrepareLabel(&data.LabelText, data.Label, textOpts))
         {
@@ -167,7 +167,7 @@ namespace UI
                                                       .FontSize(options._Leading.Text.FontSize.Or(fontSize)));
             }
 
-            Text(S("__label"), label, textOpts);
+            Text(S("__label"), label, TextOptions(textOpts).TextWrap(textOpts.Text.Wrapping.Or(TextWrap::NoWrap)));
 
             if (options._Trailing._AffixIcon)
             {
@@ -181,7 +181,7 @@ namespace UI
                 // An auto margin rather than a flexible label: a content-sized button has no
                 // free space for the badge to be pushed into, and auto margins resolve at
                 // arrange time, after a stretched button has been given its width.
-                HotKeyBadge(S("__shortcut"), *shortcut, BadgeOptions{}.Margin(Margin(MarginAuto, 0, 0, 0)).Small());
+                HotKeyBadge(S("__shortcut"), *shortcut, BadgeOptions{}.Margin(Margin(0, 0, 0, MarginAuto)).Small());
             }
         }
         return MakeResult<ButtonResult>(EndButton());
@@ -195,7 +195,7 @@ namespace UI
         if (side <= iconWidth) return Padding(padV, padV, padV, padV);
 
         u16 padLeft = SquareIconInset(side, iconWidth);
-        return Padding(padLeft, padV, (u16)(side - iconWidth - padLeft), padV);
+        return Padding(padV, (u16)(side - iconWidth - padLeft), padV, padLeft);
     }
 
     Padding FitAffixPadding(u16 iconWidth, u16 iconHeight, u16 preferredPadV, u16 contentBox)

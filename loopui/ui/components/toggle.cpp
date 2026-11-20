@@ -103,9 +103,9 @@ namespace UI
             ElementOptions outerOpts = static_cast<const ElementOptions&>(options);
             outerOpts.Layout.Width = outerOpts.Layout.Width.Or(SizeFit());
             outerOpts.Layout.Height = outerOpts.Layout.Height.Or(SizeFit());
-            outerOpts.Layout.Direction = Direction::Horizontal;
+            outerOpts.Layout.Direction = FlexDirection::Row;
             outerOpts.Layout.AlignItems = AlignItems::Center;
-            outerOpts.Layout.Gap = ComponentGap(size);
+            outerOpts.Layout.ColumnGap = ComponentGap(size);
             outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
             outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
             // The row is only an interaction target; the visuals live on the track.

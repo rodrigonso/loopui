@@ -62,7 +62,7 @@ namespace UI::ListView
             Element* scroll = GetElement(state->ScrollElementID);
             // Ancestor transform excludes this scrollport's virtual slice remainder.
             const f32 top = scroll ? (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY : 0.0f;
-            return (f32)pointer.Y - top + ListCore::ScrollPixels(state->Core, Direction::Vertical);
+            return (f32)pointer.Y - top + ListCore::ScrollPixels(state->Core, FlexDirection::Column);
         }
 
         // Every row's key, built only on frames that reorder: a drag, its press, or a keyboard move.
@@ -185,7 +185,7 @@ namespace UI::ListView
             const Model& model = state->_FrameModel;
             if (current < 0) return direction > 0 ? FirstSelectable(model) : LastSelectable(model);
 
-            f32 pagePixels = max(1.0f, ListCore::ViewportExtent(state->Core, Direction::Vertical) - ListCore::RowHeightAt(state->Core, current));
+            f32 pagePixels = max(1.0f, ListCore::ViewportExtent(state->Core, FlexDirection::Column) - ListCore::RowHeightAt(state->Core, current));
 
             i64 target = ListCore::RowIndexOffsetBy(state->Core, current, (f32)direction * pagePixels);
             target = direction > 0 ? max(current + 1, target) : min(current - 1, target);
@@ -300,13 +300,13 @@ namespace UI::ListView
                 {
                     Element* scroll = ListCore::ScrollElement(state->Core);
                     const f32 top = (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY;
-                    const f32 height = ListCore::ViewportExtent(state->Core, Direction::Vertical);
+                    const f32 height = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
                     const f32 edge = min(height * 0.25f, (f32)Sp(Theme::Spacing::L));
                     const f32 y = (f32)state->_FrameDrag.Position.Y - top;
                     const f32 direction = y < edge ? -min(1.0f, (edge - y) / max(1.0f, edge)) : y > height - edge ? min(1.0f, (y - height + edge) / max(1.0f, edge)) : 0.0f;
                     if (height > 0 && direction != 0)
                     {
-                        ListCore::ScrollBy(state->Core, Direction::Vertical, direction * max(1.0f, edge) * 12.0f * min(Runtime::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
+                        ListCore::ScrollBy(state->Core, FlexDirection::Column, direction * max(1.0f, edge) * 12.0f * min(Runtime::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
                         Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
                     }
                 }
@@ -322,7 +322,7 @@ namespace UI::ListView
             {
                 state->RevealCursorPending = false;
             }
-            else if (ListCore::ViewportExtent(state->Core, Direction::Vertical) > 0.0f)
+            else if (ListCore::ViewportExtent(state->Core, FlexDirection::Column) > 0.0f)
             {
                 ListCore::EnsureRowVisible(state->Core, state->CursorIndex);
                 state->RevealCursorPending = false;
@@ -424,7 +424,7 @@ namespace UI::ListView
         S_FAIL_IF(params.Rows.Count < 0);
         S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows);
 
-        ElementOptions outerOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(Direction::Horizontal));
+        ElementOptions outerOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(FlexDirection::Row));
         outerOptions.Behavior.MouseClickable = outerOptions.Behavior.MouseClickable.Or(true);
 
         Element& outer = MakeElement<Result>(id, outerOptions);
@@ -438,7 +438,7 @@ namespace UI::ListView
                                            .Width(SizeFill())
                                            .Height(SizeFill())
                                            .FlexGrow(1)
-                                           .Vertical()
+                                           .Column()
                                            .Overflow(Overflow::Scroll)
                                            .Padding(listPadding)
                                            .KeyboardActivatable(options.Behavior.KeyboardFocusable.Or(true))
@@ -506,9 +506,9 @@ namespace UI::ListView
         ElementOptions defaults = {};
         defaults.Layout.Width = SizeFill();
         defaults.Layout.Padding = CollectionRowPadding();
-        defaults.Layout.Direction = Direction::Horizontal;
+        defaults.Layout.Direction = FlexDirection::Row;
         defaults.Layout.AlignItems = AlignItems::Center;
-        defaults.Style.CornerRadius = CornerRadius(CornerRadiusForHeight(height));
+        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(height));
         if (info.Selectable && rowIndex == state->CursorIndex)
         {
             defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);

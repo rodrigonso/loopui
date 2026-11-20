@@ -9,7 +9,9 @@
 #include "loopui/runtime/runtime.h"
 #include "loopui/ui/components/accordion.h"
 #include "loopui/ui/components/avatar.h"
+#include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/button.h"
+#include "loopui/ui/components/card.h"
 #include "loopui/ui/components/slider.h"
 #include "loopui/ui/components/spinner.h"
 #include "loopui/ui/components/calendar.h"
@@ -290,7 +292,7 @@ namespace
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             if (g->Shown)
             {
-                UI::BeginContainer(S("frame"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Horizontal());
+                UI::BeginContainer(S("frame"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Row());
                 UI::ListCore::BeginBuild(S("list"), g->List, { .ItemCount = c_rows, .RowHeight = c_rowHeight });
                 for (i64 row = UI::ListCore::FirstVisibleRow(g->List); row < UI::ListCore::LastVisibleRow(g->List); ++row)
                 {
@@ -300,10 +302,10 @@ namespace
                 UI::ListCore::EndBuild(g->List, S("list_scrollbar"));
                 if (g->RevealEnd)
                 {
-                    const f32 max = UI::ListCore::MaxScroll(g->List, UI::Direction::Vertical);
-                    UI::ListCore::ScrollBy(g->List, UI::Direction::Vertical, max - UI::ListCore::ScrollPixels(g->List, UI::Direction::Vertical), false);
-                    g->Scroll = UI::ListCore::ScrollPixels(g->List, UI::Direction::Vertical);
-                    g->Max = UI::ListCore::MaxScroll(g->List, UI::Direction::Vertical);
+                    const f32 max = UI::ListCore::MaxScroll(g->List, UI::FlexDirection::Column);
+                    UI::ListCore::ScrollBy(g->List, UI::FlexDirection::Column, max - UI::ListCore::ScrollPixels(g->List, UI::FlexDirection::Column), false);
+                    g->Scroll = UI::ListCore::ScrollPixels(g->List, UI::FlexDirection::Column);
+                    g->Max = UI::ListCore::MaxScroll(g->List, UI::FlexDirection::Column);
                     g->RevealEnd = false;
                 }
                 UI::EndContainer();
@@ -707,20 +709,20 @@ namespace
         ListApp::g->Shown = true;
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "wait");
-        const f32 viewport = UI::ListCore::ViewportExtent(list, UI::Direction::Vertical);
+        const f32 viewport = UI::ListCore::ViewportExtent(list, UI::FlexDirection::Column);
         CHECK(viewport == 200.0f);
         DO(app->Engine, "scroll list --y 5000 --wait");
         const f32 end = ListApp::c_rows * ListApp::c_rowHeight - viewport;
-        CHECK(UI::ListCore::ScrollPixels(list, UI::Direction::Vertical) == end);
+        CHECK(UI::ListCore::ScrollPixels(list, UI::FlexDirection::Column) == end);
 
         ListApp::g->Shown = false;
         DO(app->Engine, "wait --frames 3");
         ListApp::g->Shown = true;
         DO(app->Engine, "wait --frames 1");
-        CHECK(UI::ListCore::ViewportExtent(list, UI::Direction::Vertical) == viewport);
-        CHECK(UI::ListCore::MaxScroll(list, UI::Direction::Vertical) == end);
+        CHECK(UI::ListCore::ViewportExtent(list, UI::FlexDirection::Column) == viewport);
+        CHECK(UI::ListCore::MaxScroll(list, UI::FlexDirection::Column) == end);
         DO(app->Engine, "wait");
-        CHECK(UI::ListCore::ScrollPixels(list, UI::Direction::Vertical) == end);
+        CHECK(UI::ListCore::ScrollPixels(list, UI::FlexDirection::Column) == end);
         Close(app);
     }
 
@@ -1011,7 +1013,7 @@ namespace
             UI::BeginContainer(S("page"), UI::ElementOptions{}
                 .Width(UI::SizeFill())
                 .Height(UI::SizeFill())
-                .Vertical()
+                .Column()
                 .Overflow(UI::Overflow::Auto));
             UI::TextEditor::Build(S("output"), Output, UI::TextEditor::Options{}
                 .ReadOnly()
@@ -1274,7 +1276,7 @@ namespace
 
                 // A reversed column taller than 65535 pixels, which a u16 extent would wrap.
                 UI::BeginContainer(S("tall_view"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(40)).FlexShrink(0).Overflow(UI::Overflow::Scroll));
-                UI::BeginContainer(S("tall"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()).Vertical().Reverse());
+                UI::BeginContainer(S("tall"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()).Column().Reverse());
                 for (const SChar* id : { S("tall_first"), S("tall_second") })
                 {
                     UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizePixels(10)).Height(UI::SizePixels(40000)).FlexShrink(0));
@@ -1367,8 +1369,8 @@ namespace
 
         DO(app->Engine, "assert ellipsized.overflow == ellipsis");
         DO(app->Engine, "assert clipped.overflow == hidden");
-        const u64 smallGap = QueryNumber(app->Engine, S("query small_item --fields layout.gap"), { S("layout"), S("gap") });
-        const u64 largeGap = QueryNumber(app->Engine, S("query large_item --fields layout.gap"), { S("layout"), S("gap") });
+        const u64 smallGap = QueryNumber(app->Engine, S("query small_item --fields layout.columnGap"), { S("layout"), S("columnGap") });
+        const u64 largeGap = QueryNumber(app->Engine, S("query large_item --fields layout.columnGap"), { S("layout"), S("columnGap") });
         CHECK(smallGap != UINT64_MAX && largeGap != UINT64_MAX && largeGap > smallGap);
 
         const u64 tallTop = QueryNumber(app->Engine, S("query tall --fields geometry.border"), { S("geometry"), S("border"), S("y") });
@@ -1553,7 +1555,7 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Horizontal().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
             {
                 if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) Collapsed = !Collapsed;
                 UI::Tabs::Item items[2] = {};
@@ -1640,7 +1642,7 @@ namespace
             Shifted += target.MouseClicked(UI::MouseButton::Left) && (target.Modifiers & ::Input::Modifier::Shift);
             Hovered = target.Hovering();
             Value = UI::Slider(S("slider"), Value, UI::SliderOptions{}.Width(UI::SizePixels(200))).Value;
-            UI::BeginContainer(S("marker"), UI::ElementOptions{}.Width(UI::SizePixels(10)).Height(UI::SizePixels(10)).Margin(UI::Margin(145, 0, 0, 0)));
+            UI::BeginContainer(S("marker"), UI::ElementOptions{}.Width(UI::SizePixels(10)).Height(UI::SizePixels(10)).Margin(UI::Margin(0, 0, 0, 145)));
             UI::EndContainer();
             UI::EndContainer();
         }
@@ -1754,6 +1756,176 @@ namespace
         CHECK(App::Engaged > 0.0f && App::Engaged < 1.0f);
         DO(app->Engine, "wait");
         CHECK(App::Engaged == 0.0f);
+        Close(app);
+    }
+
+    // A container's text style reaches the texts and icons inside it, as CSS inherits color and
+    // font: a text's own option wins, a nearer container wins over a further one, the style ends
+    // with its container, and a component's own text keeps its styling.
+    struct InheritApp
+    {
+        static void Initialize(SArena*, SArena*, const SChar*) {}
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            {
+                UI::BeginContainer(S("styled"), UI::ElementOptions{}.FontColor(Color(0xFF0000)).FontSize(20).Bold().TextWrap(UI::TextWrap::NoWrap));
+                UI::Text(S("plain"), SString_Literal(frame, S("Plain")));
+                UI::Text(S("own"), SString_Literal(frame, S("Own")), UI::TextOptions{}.FontColor(Color(0x0000FF)).FontSize(12));
+                UI::BeginContainer(S("inner"), UI::ElementOptions{}.FontSize(16));
+                UI::Text(S("nested"), SString_Literal(frame, S("Nested")));
+                UI::EndContainer();
+                UI::Icon(S("glyph"), Icons::Icon(Icons::Id::Save));
+                UI::Badge(S("badge"), SString_Literal(frame, S("Badge")));
+                UI::BeginCard(S("card"), UI::CardOptions{}.FontColor(Color(0x00FF00)));
+                UI::Text(S("in_card"), SString_Literal(frame, S("In card")));
+                UI::EndCard();
+                UI::EndContainer();
+
+                UI::Text(S("outside"), SString_Literal(frame, S("Outside")));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TextStyleInherits()
+    {
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = InheritApp::Initialize;
+        app->App.Build = InheritApp::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 600 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 2");
+
+        DO(app->Engine, "assert plain.color == #ff0000ff");
+        DO(app->Engine, "assert plain.fontSize == 20");
+        DO(app->Engine, "assert plain.data.style contains bold");
+        DO(app->Engine, "assert plain.wrap == false");
+
+        DO(app->Engine, "assert own.color == #0000ffff");
+        DO(app->Engine, "assert own.fontSize == 12");
+        DO(app->Engine, "assert own.data.style contains bold");
+
+        DO(app->Engine, "assert nested.fontSize == 16");
+        DO(app->Engine, "assert nested.color == #ff0000ff");
+
+        DO(app->Engine, "assert glyph.color == #ff0000ff");
+        DO(app->Engine, "assert glyph.fontSize == 20");
+
+        DO(app->Engine, "assert in_card.color == #00ff00ff");
+        DO(app->Engine, "assert in_card.fontSize == 20");
+
+        const u64 themeSize = QueryNumber(app->Engine, S("query outside --fields data.fontSize"), { S("data"), S("fontSize") });
+        CHECK(themeSize != UINT64_MAX && themeSize != 20);
+        FAILS(app->Engine, "assert outside.color == #ff0000ff", "assertion_failed");
+        CHECK(QueryNumber(app->Engine, S("query --path root/styled/badge/__label --fields data.fontSize"), { S("data"), S("fontSize") }) != 20);
+        FAILS(app->Engine, "assert --path root/styled/badge/__label .color == #ff0000ff", "assertion_failed");
+        Close(app);
+    }
+
+    // Flexbox as CSS has it: auto sizes on both axes, children stretched across the line, auto
+    // items that shrink to their min-content size, and text that wraps between words.
+    struct CssLayoutApp
+    {
+        static void Initialize(SArena*, SArena*, const SChar*) {}
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            {
+                // A row in a tall column is as tall as its content, not the column.
+                UI::BeginContainer(S("buttons"), UI::ElementOptions{}.Row().Gap(8));
+                UI::Button(S("one"), SString_Literal(frame, S("One")));
+                UI::Button(S("two"), SString_Literal(frame, S("Two")));
+                UI::EndContainer();
+
+                // Two texts side by side too long for their row shrink and wrap.
+                UI::BeginContainer(S("narrow"), UI::ElementOptions{}.Width(UI::SizePixels(300)));
+                UI::BeginContainer(S("texts"), UI::ElementOptions{}.Row().Gap(8));
+                UI::Text(S("left"), SString_Literal(frame, S("The quick brown fox jumps over the lazy dog again and again")));
+                UI::Text(S("right"), SString_Literal(frame, S("Pack my box with five dozen liquor jugs and then some more")));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                // A column in a row is its content's width.
+                UI::BeginContainer(S("side"), UI::ElementOptions{}.Row());
+                UI::Text(S("caption"), SString_Literal(frame, S("Caption")));
+                UI::BeginContainer(S("info"), UI::ElementOptions{});
+                UI::Text(S("info_text"), SString_Literal(frame, S("Info")));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                // Stretched across the column, and a size of its own kept.
+                UI::Text(S("short"), SString_Literal(frame, S("Short")));
+                UI::BeginContainer(S("fixed"), UI::ElementOptions{}.Width(UI::SizePixels(50)).Height(UI::SizePixels(10)));
+                UI::EndContainer();
+
+                // A word longer than its box overflows it whole, on one line.
+                UI::BeginContainer(S("tiny"), UI::ElementOptions{}.Width(UI::SizePixels(60)));
+                UI::Text(S("long_word"), SString_Literal(frame, S("Supercalifragilisticexpialidocious")));
+                UI::EndContainer();
+
+                // Absolute children are placed against the padding box: Inset(0) covers it, and a
+                // negative inset reaches outside it.
+                UI::BeginContainer(S("box"), UI::ElementOptions{}.Margin(UI::Margin(20)).Width(UI::SizePixels(100)).Height(UI::SizePixels(40)).Padding(UI::Padding(10)).Border(UI::Border(2)));
+                UI::BeginContainer(S("cover"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(0)));
+                UI::EndContainer();
+                UI::BeginContainer(S("badge"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(-5, UI::InsetAuto, UI::InsetAuto, -5)).Width(UI::SizePixels(8)).Height(UI::SizePixels(8)));
+                UI::EndContainer();
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void CssFlexLayout()
+    {
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = CssLayoutApp::Initialize;
+        app->App.Build = CssLayoutApp::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 600 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 2");
+
+        auto Border = [&](const SChar* id, const SChar* field)
+        {
+            SChar line[96];
+            SStr_Format(line, S("query %s --fields geometry.border"), id);
+            return QueryNumber(app->Engine, line, { S("geometry"), S("border"), field });
+        };
+
+        const u64 buttonHeight = Border(S("one"), S("height"));
+        CHECK(buttonHeight != UINT64_MAX && Border(S("buttons"), S("height")) == buttonHeight);
+
+        const u64 lineHeight = Border(S("short"), S("height"));
+        CHECK(Border(S("texts"), S("width")) <= 300);
+        CHECK(Border(S("left"), S("width")) < 300 && Border(S("right"), S("width")) < 300);
+        CHECK(Border(S("left"), S("height")) > lineHeight && Border(S("right"), S("height")) > lineHeight);
+
+        CHECK(Border(S("info"), S("width")) == Border(S("info_text"), S("width")));
+        CHECK(Border(S("short"), S("width")) == Border(S("root"), S("width")));
+        CHECK(Border(S("fixed"), S("width")) == 50);
+
+        CHECK(Border(S("long_word"), S("height")) == lineHeight);
+
+        const u64 boxX = Border(S("box"), S("x"));
+        const u64 boxY = Border(S("box"), S("y"));
+        CHECK(Border(S("cover"), S("x")) == boxX + 2 && Border(S("cover"), S("y")) == boxY + 2);
+        CHECK(Border(S("cover"), S("width")) == 96 && Border(S("cover"), S("height")) == 36);
+        CHECK(Border(S("badge"), S("x")) == boxX - 3 && Border(S("badge"), S("y")) == boxY - 3);
         Close(app);
     }
 
@@ -1969,7 +2141,7 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Horizontal().Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(8))).Gap(UI::Sp(8)));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(8))).Gap(UI::Sp(8)));
             {
                 for (i64 i = 0; i < c_listRows; ++i)
                 {
@@ -1991,9 +2163,9 @@ namespace
                 const UI::ListView::Result list = UI::ListView::EndBuild(g->List);
                 if (list.Reorder.Valid) Apply(list.Reorder);
 
-                UI::BeginContainer(S("side"), UI::ElementOptions{}.Vertical().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
+                UI::BeginContainer(S("side"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
                 {
-                    UI::BeginContainer(S("buttons"), UI::ElementOptions{}.Horizontal().Gap(UI::Sp(4)));
+                    UI::BeginContainer(S("buttons"), UI::ElementOptions{}.Row().Gap(UI::Sp(4)));
                     if (UI::Button(S("select_tree"), SString_Literal(frame, S("All"))).Activated()) UI::TreeView::SelectAll(g->Tree);
                     if (UI::Button(S("drop_rows"), SString_Literal(frame, S("Drop"))).Activated()) g->TableCount = 40;
                     if (UI::Button(S("restore_rows"), SString_Literal(frame, S("Restore"))).Activated()) g->TableCount = c_tableRows;
@@ -2182,6 +2354,8 @@ namespace
         { "ManualClock", ManualClock },
         { "QueryDepth", QueryDepth },
         { "TaskCompletion", TaskCompletion },
+        { "CssFlexLayout", CssFlexLayout },
+        { "TextStyleInherits", TextStyleInherits },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },
         { "DebugOverlayToggles", DebugOverlayToggles },

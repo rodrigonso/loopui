@@ -71,19 +71,23 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 | Group | Builders | Taken by |
 |---|---|---|
 | Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
-| Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Offset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
-| Surface | `Padding`, `Border`, `BorderColor`, `BgColor`, `CornerRadius`, `Shadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
-| Flow | Direction (`Direction`, `Horizontal`, `Vertical`) and Arrange (`Gap`, `CrossGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `Wrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `BeginButton`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
+| Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
+| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
+| Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `BeginButton`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `Bold`, `Italic`, `Underline`, `DoubleUnderline`, `Strikethrough`, `TextStyleFlags`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. Single-line fields take Glyph and Face. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
 | Size | `Size`, `Small`, `Large` | Components whose metrics follow the component size, or which pass it to what is built inside. |
 
-`UI::ElementOptions`, which `BeginContainer` takes, has every group but Text: a container has no
-text of its own, and text does not inherit a style from the element it is in. `UI::Text` takes
-`UI::TextOptions` and `UI::Icon` takes `UI::IconOptions`:
+`UI::ElementOptions`, which `BeginContainer` takes, has every group but Text, and the text style a
+container passes down: `FontColor`, `FontSize`, `FontFamily`, `Bold`, `Italic`, `TextAlign` and
+`TextWrap`, the ones CSS inherits. The `UI::Text` and `UI::Icon` inside take them, each over
+what a further container set, unless they set their own. A component's own text, such as a button's
+label, keeps its styling, as a browser's form controls do: ids starting `__` are a component's
+parts, and reserved for them. Cards and grids pass the style on to what is built in them too.
+`UI::Text` takes `UI::TextOptions` and `UI::Icon` takes `UI::IconOptions`:
 
 ```cpp
-UI::BeginContainer(S("row"), UI::ElementOptions{}.Horizontal().Gap(8));
+UI::BeginContainer(S("row"), UI::ElementOptions{}.Row().Gap(8));
 UI::Text(S("name"), name, UI::TextOptions{}.Bold().TextOverflow(Renderer::TextOverflow::Ellipsis));
 UI::Icon(S("state"), UI::IconId::Checkmark, UI::IconOptions{}.FontColor(color));
 UI::EndContainer();
@@ -155,9 +159,10 @@ An element exposes:
 - `State`: current interaction state and framework bookkeeping.
 - The existing layout, geometry, scroll, visual-parent, and logical-parent information.
 
-`InheritedStyle` (with `PushInheritedStyle`, `PopInheritedStyle`, and `GetInheritedStyle`) is the
-separate inherited component-size context. Cursor and layer are element style, not inherited
-component-size defaults.
+`InheritedStyle` (with `PushInheritedStyle`, `PopInheritedStyle`, and `GetInheritedStyle`) is what a
+container passes down: the component size, which reaches into components, and the text style,
+which reaches `UI::Text` and `UI::Icon` but not a component's `__` parts. Cursor and layer are
+element style, not inherited.
 
 Each component result declares a `TypeName`, a `Data` type, and
 `static Json::Value CaptureData(const Data&, SArena*)`. `ElementTypeOf<TResult>` supplies its
@@ -211,8 +216,8 @@ Each element has:
 | `name` | Interactive (clickable or focusable) elements only: the element's own `label`, `title` or `text`, else the names of its descendants in order (a named descendant speaks for its subtree), else the first icon's name. |
 | `parent`, `visualParent` | The logical parent; the visual parent only where it differs (floating layers). |
 | `geometry` | Window-space `border` rect; `content` and `hit` only where they differ from it; the element's own `transform` when not identity. |
-| `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `gap`, `direction`, alignment, `position`, flex values, `wrap`. |
-| `style` | `backgroundColor`, `borderColor`, `cornerRadius`, `opacity`, `shadow`, `layer`, `cursor`, `material`. |
+| `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `rowGap`, `columnGap`, `flexDirection` (`row`, `column`, `rowReverse`, `columnReverse`), alignment, `position`, `inset`, flex values, `flexWrap`. |
+| `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `material`. |
 | `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `hideScrollbar`. |
 | `state` | `hot`, `active`, and `keyboardFocus` (`"hot"` or `"active"`). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
@@ -222,6 +227,8 @@ Each element has:
 The [harness](harness.md) exposes this state through the `loopui` CLI.
 
 ## The box model
+
+Layout is flexbox with CSS's names and defaults: [Coming from CSS](css.md) maps one to the other.
 
 Sizes are **border-box**, matching `box-sizing: border-box` on the web:
 
@@ -338,7 +345,7 @@ void App::Build()
         .Width(UI::SizePixels(320))
         .Height(UI::SizePixels(180))
         .Fit(UI::ImageFit::Cover)
-        .CornerRadius(UI::CornerRadius(8)));
+        .BorderRadius(UI::BorderRadius(8)));
 }
 
 void App::Shutdown() { Image::Release(&logo); }

@@ -283,13 +283,13 @@ namespace UI::ColorPicker
         void RenderSwatch(Element* element)
         {
             const SwatchResult::Data& data = element->DataAs<SwatchResult>();
-            DrawSwatch(element->Geometry.BorderRect, data.Value, element->Style.CornerRadius.TopLeft, data.Selected);
+            DrawSwatch(element->Geometry.BorderRect, data.Value, element->Style.BorderRadius.TopLeft, data.Selected);
         }
 
         void RenderArea(Element* element)
         {
             const Rect32 rect = element->Geometry.BorderRect;
-            const u16 radius = element->Style.CornerRadius.TopLeft;
+            const u16 radius = element->Style.BorderRadius.TopLeft;
             const Hsv hsv = element->DataAs<AreaResult>().Value;
             // White to the pure hue across, then clear to black down: the saturation blend scaled
             // by value, which is what HSV means.
@@ -305,7 +305,7 @@ namespace UI::ColorPicker
         void RenderSlider(Element* element)
         {
             const Rect32 rect = element->Geometry.BorderRect;
-            const u16 radius = element->Style.CornerRadius.TopLeft;
+            const u16 radius = element->Style.BorderRadius.TopLeft;
             const SliderResult::Data& data = element->DataAs<SliderResult>();
             const i32 width = rect.Right - rect.Left;
             Color handle = {};
@@ -415,7 +415,7 @@ namespace UI::ColorPicker
         // A square sample of a colour, which RenderSwatch paints from its SwatchResult data.
         ElementOptions SwatchOptions(u16 extent, u16 radius)
         {
-            return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).CornerRadius(CornerRadius(radius)).RenderBackground(RenderSwatch);
+            return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
         }
 
         // The hue or opacity strip, from 0 at the left to maximum at the right. Sets edited when the
@@ -439,7 +439,7 @@ namespace UI::ColorPicker
         // names, or picked.
         Color BuildHexRow(State* state, Color picked, bool showAlpha, ComponentSize size)
         {
-            BeginContainer(S("__edit"), ElementOptions{}.Horizontal().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::S)));
+            BeginContainer(S("__edit"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::S)));
             const u16 controlHeight = ControlMinHeight(size).Value;
             Element& preview = BeginContainer<SwatchResult>(S("__preview"), SwatchOptions(controlHeight, ControlCornerRadius(size)));
             EndContainer();
@@ -478,10 +478,10 @@ namespace UI::ColorPicker
             const u16 extent = (u16)(Sp(DesignControlHeight(size)) - Sp(Theme::Spacing::M));
             const u32 perRow = max(1u, (u32)((width + gap) / (extent + gap)));
             const u16 radius = SquareCornerRadius((f32)extent);
-            BeginContainer(S("__presets"), ElementOptions{}.Vertical().Width(SizeFill()).Gap(gap));
+            BeginContainer(S("__presets"), ElementOptions{}.Column().Width(SizeFill()).Gap(gap));
             for (u32 index = 0; index < options._PresetCount; index++)
             {
-                if (index % perRow == 0) BeginContainer(KeyedID(S("__presetRow"), index / perRow), ElementOptions{}.Horizontal().Height(SizeFit()).Gap(gap));
+                if (index % perRow == 0) BeginContainer(KeyedID(S("__presetRow"), index / perRow), ElementOptions{}.Row().Height(SizeFit()).Gap(gap));
                 const Color preset = options._ShowAlpha ? options._Presets[index] : Opaque(options._Presets[index]);
                 Element& swatch = BeginContainer<SwatchResult>(KeyedID(S("__preset"), index),
                     SwatchOptions(extent, radius).Clickable().Hoverable().KeyboardFocusable().SetCursor(Cursor::Hand));
@@ -512,7 +512,7 @@ namespace UI::ColorPicker
             f32 alpha = value.A / 255.0f;
             bool edited = false;
 
-            BeginContainer(S("__content"), ElementOptions{}.Vertical().Width(SizePixels(editorWidth)).Gap(Sp(Theme::Spacing::M)));
+            BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizePixels(editorWidth)).Gap(Sp(Theme::Spacing::M)));
 
             // The square and strips paint their own state: a hover wash would tint the colours.
             const ElementOptions surfaceOptions =
@@ -522,7 +522,7 @@ namespace UI::ColorPicker
             Element& area = BeginContainer<AreaResult>(S("__area"),
                 ElementOptions(surfaceOptions)
                     .Height(SizePixels(areaHeight))
-                    .CornerRadius(CornerRadius(ControlCornerRadius(size)))
+                    .BorderRadius(BorderRadius(ControlCornerRadius(size)))
                     .RenderBackground(RenderArea));
             if (state->FocusRequested)
             {
@@ -543,7 +543,7 @@ namespace UI::ColorPicker
             // Hue, then opacity.
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =
-                ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).CornerRadius(CornerRadius(stripRadius)).RenderBackground(RenderSlider);
+                ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).BorderRadius(BorderRadius(stripRadius)).RenderBackground(RenderSlider);
             Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done);
             Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done) : nullptr;
 

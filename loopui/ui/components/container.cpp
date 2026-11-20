@@ -6,11 +6,10 @@
 
 namespace UI
 {
-    namespace
+    // Push inherited style and auto-apply the size's layout defaults.
+    // Marks the element so its End knows to pop.
+    void Internal::ApplyInheritedStyle(Element& element, const ElementOptions& options)
     {
-        // Push inherited style and auto-apply the size's layout defaults.
-        // Marks the element so EndContainer knows to pop.
-        void ApplyInheritedStyle(Element& element, const ElementOptions& options)
         {
             InheritedStyle style = {};
             bool pushStyle = false;
@@ -20,10 +19,26 @@ namespace UI
                 ComponentSize specSize = *options._Size;
                 ComponentMetrics metrics = GetComponentMetrics(specSize);
 
-                if (!options.Layout.Gap) element.Layout.Gap = metrics.Gap;
+                // The gap along the flow: between columns in a row, between rows in a column.
+                const bool row = element.Layout.Direction == FlexDirection::Row;
+                if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = metrics.Gap;
                 if (!options.Layout.Padding) element.Layout.Padding = metrics.Insets;
 
                 style.Size = *options._Size;
+                pushStyle = true;
+            }
+
+            // The text style the container's options set, for the texts and icons inside it.
+            const ElementText& text = options.Text;
+            if (text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping)
+            {
+                style.FontColor = text.FontColor;
+                // Copied for the frame: the family the caller named may not outlive this call.
+                if (text.FontFamily) style.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), text.FontFamily));
+                style.FontSize = text.FontSize;
+                if (text.StyleFlags) style.StyleFlags = (u16)(*text.StyleFlags & InheritedStyleFlags);
+                style.TextAlign = text.Alignment;
+                style.Wrapping = text.Wrapping;
                 pushStyle = true;
             }
 
@@ -33,7 +48,7 @@ namespace UI
             }
             element.PushedInheritedStyle = pushStyle;
         }
-    } // namespace
+    }
 
     Element& BeginContainer(const SChar* id, const ElementOptions& options, const ElementType& type)
     {
@@ -50,7 +65,7 @@ namespace UI
         }
         BeginParent(&element);
 
-        ApplyInheritedStyle(element, options);
+        Internal::ApplyInheritedStyle(element, options);
         return element;
     }
 

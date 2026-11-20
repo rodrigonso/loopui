@@ -351,7 +351,7 @@ namespace UI::TableView
     static f32 HeaderShadowFade(const State* state)
     {
         if (!state->_FrameParams.ShowHeader) return 0.0f;
-        return ListCore::StickyShadowFade(ListCore::ScrollPixels(state->Core, Direction::Vertical));
+        return ListCore::StickyShadowFade(ListCore::ScrollPixels(state->Core, FlexDirection::Column));
     }
 
     static void DrawHeaderShadow(Rect32 bounds, State* state)
@@ -444,7 +444,7 @@ namespace UI::TableView
                                                         .Width(SizeFill())
                                                         .Height(fitHeight ? SizeFit() : SizeFill())
                                                         .FlexGrow(fitHeight ? (u16)0 : (u16)1)
-                                                        .Horizontal()
+                                                        .Row()
                                                         .Overflow(Overflow::Hidden));
         BeginParent(&body);
 
@@ -452,7 +452,7 @@ namespace UI::TableView
                                            .Width(SizeFill())
                                            .Height(fitHeight ? SizeFit() : SizeFill())
                                            .FlexGrow(fitHeight ? (u16)0 : (u16)1)
-                                           .Vertical()
+                                           .Column()
                                            .Overflow((fitHeight && !fixedColumns) ? Overflow::Hidden : Overflow::Scroll)
                                            .KeyboardActivatable(state->_FrameKeyboardFocusable)
                                            .SuppressKeyboardFocusRing(state->_FrameOuter->Behavior.SuppressKeyboardFocusRing)
@@ -490,7 +490,7 @@ namespace UI::TableView
             }
             else
             {
-                f32 viewportHeight = ListCore::ViewportExtent(state->Core, Direction::Vertical);
+                f32 viewportHeight = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
                 Point32 mouseScreen = GetMousePosition();
                 f32 mouseRelY = (f32)(mouseScreen.Y - scroll.Geometry.ContentRect.Top);
                 i64 hoverRow = max(0LL, ListCore::RowIndexAtViewportY(state->Core, mouseRelY));
@@ -516,11 +516,11 @@ namespace UI::TableView
                 f32 edgeZone = ListCore::RowHeight(state->Core);
                 if (mouseRelY < edgeZone)
                 {
-                    ListCore::ScrollBy(state->Core, Direction::Vertical, -(f32)Sp(c_scrollStepDesign), true);
+                    ListCore::ScrollBy(state->Core, FlexDirection::Column, -(f32)Sp(c_scrollStepDesign), true);
                 }
                 else if (mouseRelY > viewportHeight - edgeZone)
                 {
-                    ListCore::ScrollBy(state->Core, Direction::Vertical, (f32)Sp(c_scrollStepDesign), true);
+                    ListCore::ScrollBy(state->Core, FlexDirection::Column, (f32)Sp(c_scrollStepDesign), true);
                 }
             }
         }
@@ -538,9 +538,9 @@ namespace UI::TableView
         state->_FrameKeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
 
         ElementOptions outerOpts =
-            MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(Direction::Vertical));
+            MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(FlexDirection::Column));
         // Force structural properties that must not be overridden by the caller.
-        outerOpts.Layout.Direction = Direction::Vertical;
+        outerOpts.Layout.Direction = FlexDirection::Column;
         outerOpts.Layout.Overflow = Overflow::Hidden;
         outerOpts.Behavior.MouseClickable = true;
 
@@ -618,7 +618,7 @@ namespace UI::TableView
             ListCore::SelectionContains(state->Selection, rowID);
 
         ElementOptions defaults = {};
-        defaults.Style.CornerRadius = state->_FrameOuter->Style.CornerRadius;
+        defaults.Style.BorderRadius = state->_FrameOuter->Style.BorderRadius;
         if (isCursor || isSelected)
         {
             defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
@@ -629,7 +629,7 @@ namespace UI::TableView
         merged.Layout.Width =
             GridCore::FixedColumns(state->GridState) ? SizePixels(GridCore::RowWidthPixels(state->GridState)) : SizeFill();
         merged.Layout.Height = SizePixels((u16)ListCore::RowHeight(state->Core));
-        merged.Layout.Direction = Direction::Horizontal;
+        merged.Layout.Direction = FlexDirection::Row;
         merged.Layout.AlignItems = AlignItems::Stretch;
         merged.Behavior.Hoverable = isSelectable;
         merged.Behavior.MouseClickable = true;
@@ -749,7 +749,7 @@ namespace UI::TableView
             }
         }
 
-        GridCore::SetViewportWidth(state->GridState, ListCore::ViewportExtent(state->Core, Direction::Horizontal));
+        GridCore::SetViewportWidth(state->GridState, ListCore::ViewportExtent(state->Core, FlexDirection::Row));
 
         // Close body wrapper
         EndParent();
@@ -772,8 +772,8 @@ namespace UI::TableView
         ElementResult result = GridCore::EndHeader(state->GridState);
         if (GridCore::FixedColumns(state->GridState))
         {
-            ListCore::ScrollBy(state->Core, Direction::Vertical, result.ScrollY, true);
-            ListCore::ScrollBy(state->Core, Direction::Horizontal, result.ScrollX, true);
+            ListCore::ScrollBy(state->Core, FlexDirection::Column, result.ScrollY, true);
+            ListCore::ScrollBy(state->Core, FlexDirection::Row, result.ScrollX, true);
         }
 
         // Start body after the single canonical header lifecycle completes.

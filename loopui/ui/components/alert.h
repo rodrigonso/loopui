@@ -14,6 +14,7 @@ namespace UI
 
     struct AlertOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(AlertOptions)
         S_UI_PLACE_BUILDERS(AlertOptions)
         S_UI_SURFACE_BUILDERS(AlertOptions)

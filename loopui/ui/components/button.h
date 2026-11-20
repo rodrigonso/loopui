@@ -19,6 +19,8 @@ namespace UI
 
     struct ButtonAffix : ElementOptions
     {
+        S_UI_NO_FACE_BUILDERS
+        S_UI_NO_PARAGRAPH_BUILDERS
         S_UI_BOX_BUILDERS(ButtonAffix)
         S_UI_PLACE_BUILDERS(ButtonAffix)
         S_UI_SURFACE_BUILDERS(ButtonAffix)

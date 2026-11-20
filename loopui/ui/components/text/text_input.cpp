@@ -317,7 +317,7 @@ namespace UI::TextInput
                                       .Width(SizeFill())
                                       .MinWidth(fitToText ? SizePixels(0) : SizePixels(Sp(c_minFieldWidthDesign)))
                                       .Height(SizeFit())
-                                      .Horizontal()
+                                      .Row()
                                       .AlignItems(multiline ? AlignItems::Start : AlignItems::Center)
                                       .KeyboardActivatable();
 
@@ -418,7 +418,7 @@ namespace UI::TextInput
         if (trailingButton)
         {
             BeginContainer(S("__text_input_trailing_cluster"), ElementOptions{}
-                                                                   .Horizontal()
+                                                                   .Row()
                                                                    .Width(SizeFit())
                                                                    .Height(SizeFit())
                                                                    .Gap(AffordanceInset(size))

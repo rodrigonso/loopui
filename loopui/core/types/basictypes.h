@@ -55,14 +55,17 @@ struct Point32
     i32 Y;
 };
 
+// A value for each side of a box, taken in CSS's order: Edges(all), Edges(vertical, horizontal),
+// Edges(top, horizontal, bottom) and Edges(top, right, bottom, left), as `padding: 8px 4px` is.
 struct Edges
 {
     u16 Left = 0, Top = 0, Right = 0, Bottom = 0;
 
     constexpr Edges() = default;
     constexpr Edges(u16 all) : Left(all), Top(all), Right(all), Bottom(all) {}
-    constexpr Edges(u16 x, u16 y) : Left(x), Top(y), Right(x), Bottom(y) {}
-    constexpr Edges(u16 l, u16 t, u16 r, u16 b) : Left(l), Top(t), Right(r), Bottom(b) {}
+    constexpr Edges(u16 vertical, u16 horizontal) : Left(horizontal), Top(vertical), Right(horizontal), Bottom(vertical) {}
+    constexpr Edges(u16 top, u16 horizontal, u16 bottom) : Left(horizontal), Top(top), Right(horizontal), Bottom(bottom) {}
+    constexpr Edges(u16 top, u16 right, u16 bottom, u16 left) : Left(left), Top(top), Right(right), Bottom(bottom) {}
 };
 
 struct Corners
@@ -83,7 +86,22 @@ struct Color
 
     constexpr Color() = default;
     constexpr Color(u8 r, u8 g, u8 b, u8 a = 255) : R(r), G(g), B(b), A(a) {}
-    constexpr Color(u32 hex) : R((hex >> 16) & 0xFF), G((hex >> 8) & 0xFF), B(hex & 0xFF), A(hex > 0xFFFFFF ? (hex >> 24) & 0xFF : 255) {}
+    // A colour as CSS writes it in hex: Color::Rgb(0xRRGGBB), opaque, and Color::Rgba(0xRRGGBBAA),
+    // with alpha last, as #RRGGBBAA has it and as the harness prints colours.
+    static constexpr Color Rgb(u32 rrggbb) { return Color((u8)(rrggbb >> 16), (u8)(rrggbb >> 8), (u8)rrggbb, 255); }
+    static constexpr Color Rgba(u32 rrggbbaa) { return Color((u8)(rrggbbaa >> 24), (u8)(rrggbbaa >> 16), (u8)(rrggbbaa >> 8), (u8)rrggbbaa); }
+    // Color(0xRRGGBB): six hex digits, opaque. More than six don't compile, since an integer can't
+    // say whether 0xFF000080 is red at half alpha or alpha first; that is Color::Rgba.
+    consteval Color(u32 rrggbb) : R((u8)(rrggbb >> 16)), G((u8)(rrggbb >> 8)), B((u8)rrggbb), A(255)
+    {
+        if (rrggbb > 0xFFFFFF) Color_HexTakesSixDigits_UseColorRgbaForAlpha();
+    }
+
+private:
+    // Not constexpr, so reaching it fails the consteval constructor at compile time.
+    static void Color_HexTakesSixDigits_UseColorRgbaForAlpha() {}
+
+public:
 
     constexpr bool operator==(Color other) const { return R == other.R && G == other.G && B == other.B && A == other.A; }
 

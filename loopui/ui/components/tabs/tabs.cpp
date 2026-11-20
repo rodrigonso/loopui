@@ -467,8 +467,8 @@ namespace UI::Tabs
 
         ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(fade);
         wrapperOpts.Layout.Direction = options.Layout.Direction;
-        wrapperOpts.Layout.Gap = options.Layout.Gap;
-        wrapperOpts.Layout.CrossGap = options.Layout.CrossGap;
+        wrapperOpts.Layout.RowGap = options.Layout.RowGap;
+        wrapperOpts.Layout.ColumnGap = options.Layout.ColumnGap;
         wrapperOpts.Layout.JustifyContent = options.Layout.JustifyContent;
         wrapperOpts.Layout.AlignItems = options.Layout.AlignItems;
         wrapperOpts.Layout.AlignContent = options.Layout.AlignContent;
@@ -526,7 +526,7 @@ namespace UI::Tabs
         rootOpts.Layout = options.Layout;
         rootOpts.Layout.Width = options.Layout.Width.Or(SizeFill());
         rootOpts.Layout.Height = options.Layout.Height.Or(SizeFill());
-        rootOpts.Layout.Direction = isVertical ? Direction::Horizontal : Direction::Vertical;
+        rootOpts.Layout.Direction = isVertical ? FlexDirection::Row : FlexDirection::Column;
         rootOpts.Style.RenderForeground = options._ShowCoverStrip ? RenderCoverStrip : nullptr;
         Element& root = BeginContainer<Result>(id, rootOpts);
         auto& data = root.DataAs<Result>();
@@ -613,7 +613,7 @@ namespace UI::Tabs
             {
                 stripRD->ActiveTabElementID = activeTabID;
                 stripRD->ActiveBgColor = activeEl->Style.BackgroundColor;
-                stripRD->ActiveCornerRadius = activeEl->Style.CornerRadius;
+                stripRD->ActiveCornerRadius = activeEl->Style.BorderRadius;
                 if (frame.DragIndex == activeIndex) stripRD->HideT = hideT;
             }
         }
@@ -681,7 +681,7 @@ namespace UI::Tabs
             BeginContainer(S("__tabs_newtab_group"), ElementOptions{}
                                                          .Width(SizeFit())
                                                          .Height(SizeFit())
-                                                         .Direction(Direction::Horizontal)
+                                                         .FlexDirection(FlexDirection::Row)
                                                          .AlignItems(AlignItems::Center)
                                                          .AlignSelf(AlignSelf::Center)
                                                          .Gap(m.Gap)
@@ -698,7 +698,7 @@ namespace UI::Tabs
                 u16 tabInset = (u16)((tabMargin == MarginAuto ? 0 : tabMargin) + m.TabPad.Right);
                 if (options._ShowCloseButtons && tabs[count - 1].Closable) tabInset = (u16)(tabInset + c_controlBorderWidth + m.ClosePad.Right);
                 const u16 glyphInset = (u16)(c_controlBorderWidth + m.NewTabPad.Left);
-                const Margin centring(glyphInset > tabInset ? (u16)(glyphInset - tabInset) : (u16)0, 0, tabInset > glyphInset ? (u16)(tabInset - glyphInset) : (u16)0, 0);
+                const Margin centring(0, tabInset > glyphInset ? (u16)(tabInset - glyphInset) : (u16)0, 0, glyphInset > tabInset ? (u16)(glyphInset - tabInset) : (u16)0);
                 Divider(S("__tabs_newtab_divider"), DividerOptions{}
                                                         .Vertical()
                                                         .Height(SizePixels(m.TabContentMinHeight))
@@ -807,7 +807,7 @@ namespace UI::Tabs
         // the two cannot disagree.
         opts.Layout.Margin = options.Layout.Margin.Or(state->_FrameOptions.Content.Margin.Or(Margin{}));
         opts.Style.BackgroundColor = options.Style.BackgroundColor.Or(DefaultTabContentBackground());
-        opts.Style.CornerRadius = options.Style.CornerRadius.Or(state->_FrameOptions.Content.CornerRadius.Or(CornerRadius(ecr)));
+        opts.Style.BorderRadius = options.Style.BorderRadius.Or(state->_FrameOptions.Content.BorderRadius.Or(BorderRadius(ecr)));
         opts.Style.BorderColor = options.Style.BorderColor.Or(Chrome::EdgeColor(Chrome::Edge::Quiet));
 
         if (state->_FrameOptions._AnimateTransitions)

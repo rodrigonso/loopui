@@ -5,15 +5,29 @@ namespace UI
 {
     struct DividerOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(DividerOptions)
         S_UI_PLACE_BUILDERS(DividerOptions)
-        S_UI_DIRECTION_BUILDERS(DividerOptions)
+        S_UI_NO_DIRECTION_BUILDERS
         S_UI_INTERACTION_BUILDERS(DividerOptions)
         S_UI_NO_SURFACE_BUILDERS
         S_UI_NO_ARRANGE_BUILDERS
         S_UI_NO_SIZE_BUILDERS
 
         Opt<Color> _Color = {}; // rule colour; default Theme::ColorToken::BorderSubtle
+
+        // Which way the rule runs. A rule has no children to lay out, so it takes these rather
+        // than a flex direction.
+        DividerOptions& Horizontal()
+        {
+            Layout.Direction = FlexDirection::Row;
+            return *this;
+        }
+        DividerOptions& Vertical()
+        {
+            Layout.Direction = FlexDirection::Column;
+            return *this;
+        }
 
         DividerOptions& Color(::Color c)
         {
@@ -33,9 +47,8 @@ namespace UI
     // band and the painted stroke cannot disagree.
     u16 DividerThickness();
 
-    // A hairline rule between items. .Horizontal() and .Vertical() say which way the rule runs:
-    // the same main-axis meaning they carry on any other element, since a rule has no children
-    // for a layout direction to arrange. Horizontal is the default.
+    // A hairline rule between items. .Horizontal() and .Vertical() say which way the rule runs.
+    // Horizontal is the default.
     //
     // The rule owns its thin axis; set the long one to say how far it runs, which is how an
     // inset rule between toolbar buttons is written:

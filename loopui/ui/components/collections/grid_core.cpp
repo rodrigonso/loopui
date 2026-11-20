@@ -176,7 +176,7 @@ namespace UI::GridCore
         if (!IsFrozenColumn(state, col)) return;
 
         opts.Layout.Position = Position::Absolute;
-        opts.Layout.Offset = Offset(FrozenCellOffsetX(state, col), 0, OffsetAuto, 0);
+        opts.Layout.Inset = Inset(0, InsetAuto, InsetAuto, FrozenCellOffsetX(state, col));
         opts.Layout.Height = SizeFill();
         opts.Style.Layer = Layer::Raised;
         opts.Style.BackgroundColor = ListCore::CompositeOver(opaqueBase, opts.Style.BackgroundColor.Or(Color{}));
@@ -532,7 +532,7 @@ namespace UI::GridCore
                                                         .Width(SizePixels(handleW))
                                                         .Height(SizeFill())
                                                         .Position(Position::Absolute)
-                                                        .Offset(Offset(handleOffset, 0, OffsetAuto, 0))
+                                                        .Inset(Inset(0, InsetAuto, InsetAuto, handleOffset))
                                                         .Clickable()
                                                         .Draggable()
                                                         .Hoverable()
@@ -629,7 +629,7 @@ namespace UI::GridCore
                                                .Width(SizeFill())
                                                .Height(SizeFill())
                                                .Position(Position::Absolute)
-                                               .Offset(Offset(0, 0, OffsetAuto, 0))
+                                               .Inset(Inset(0, InsetAuto, InsetAuto, 0))
                                                .RenderBackground(RenderHeaderColumnDividers)
                                                .Layer(Layer::Overlay));
         overlay.DataAs<OverlayResult>().Grid = state;
@@ -661,7 +661,7 @@ namespace UI::GridCore
                         textOpts.Text.Alignment = colDef.Alignment;
                         textOpts.Text.Overflow = Renderer::TextOverflow::Ellipsis;
 
-                        Text(S("__label"), headerStr, textOpts);
+                        Text(S("__label"), headerStr, TextOptions(textOpts).TextWrap(textOpts.Text.Wrapping.Or(TextWrap::NoWrap)));
                     }
 
                     if (isSorted)
@@ -685,15 +685,15 @@ namespace UI::GridCore
         ElementOptions headerDefaults = {};
         headerDefaults.Layout.Width = SizeFill();
         headerDefaults.Layout.Height = SizeFit();
-        headerDefaults.Layout.Direction = Direction::Horizontal;
+        headerDefaults.Layout.Direction = FlexDirection::Row;
         headerDefaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Background);
-        headerDefaults.Layout.Border = Border(0, 0, 0, c_controlBorderWidth);
+        headerDefaults.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
         headerDefaults.Style.BorderColor = Chrome::DividerColor();
 
         ElementOptions headerOpts = MergeElementOptions(params.HeaderOptions, headerDefaults);
         headerOpts.Layout.Width = SizeFill();
         headerOpts.Layout.Height = SizeFit();
-        headerOpts.Layout.Direction = Direction::Horizontal;
+        headerOpts.Layout.Direction = FlexDirection::Row;
 
         if (fixedColumns)
         {
@@ -710,7 +710,7 @@ namespace UI::GridCore
             ListCore::ApplyHorizontalScroll(&header, state->ScrollX);
 
             Element& headerRow = MakeElement(S("__col_header_row"),
-                ElementOptions{}.Width(SizePixels(RowWidthPixels(state))).Height(SizeFit()).Horizontal());
+                ElementOptions{}.Width(SizePixels(RowWidthPixels(state))).Height(SizeFit()).Row());
             BeginParent(&headerRow);
 
             EmitFrozenSpacer(state);
@@ -748,11 +748,11 @@ namespace UI::GridCore
         ElementOptions cellDefaults = {};
         cellDefaults.Layout.Height = SizePixels((u16)ComputeControlHeight(specSize));
         cellDefaults.Layout.Padding = CollectionItemPadding();
-        cellDefaults.Layout.Direction = Direction::Horizontal;
+        cellDefaults.Layout.Direction = FlexDirection::Row;
         cellDefaults.Layout.AlignItems = AlignItems::Center;
-        cellDefaults.Layout.Gap = ComponentGap(specSize);
+        cellDefaults.Layout.ColumnGap = ComponentGap(specSize);
         cellDefaults.Layout.Overflow = Overflow::Hidden;
-        cellDefaults.Style.CornerRadius = CornerRadius(0);
+        cellDefaults.Style.BorderRadius = BorderRadius(0);
         cellDefaults.Text.FontColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
         cellDefaults.Text.FontSize = (u16)Theme::FontSize();
         cellDefaults.Behavior.Hoverable = true;
@@ -816,7 +816,7 @@ namespace UI::GridCore
         ElementOptions merged = MergeElementOptions(options, cellDefaults);
         if (horizontalContent)
         {
-            merged.Layout.Direction = Direction::Horizontal;
+            merged.Layout.Direction = FlexDirection::Row;
             merged.Layout.AlignItems = AlignItems::Center;
             merged.Layout.JustifyContent = JustifyContent::Start;
         }

@@ -95,17 +95,17 @@ namespace UI::Accordion
         {
             const ComponentSize size = state->Size;
             const u16 radius = InnerRadius(state);
-            const CornerRadius corners = state->Bare ? CornerRadius(radius) : CornerRadius(first ? radius : 0, first ? radius : 0, 0, 0);
+            const BorderRadius corners = state->Bare ? BorderRadius(radius) : BorderRadius(first ? radius : 0, first ? radius : 0, 0, 0);
 
             ElementOptions defaults = ElementOptions{}
-                                          .Horizontal()
+                                          .Row()
                                           .AlignItems(AlignItems::Center)
                                           .Width(SizeFill())
                                           .Height(SizeFit())
                                           .MinHeight(ControlMinHeight(size, Border(0)))
-                                          .Padding(Padding(Sp(Theme::Spacing::L), (u16)(ComponentPadding(size).Top + Sp(Theme::Spacing::XXS))))
+                                          .Padding(Padding((u16)(ComponentPadding(size).Top + Sp(Theme::Spacing::XXS)), Sp(Theme::Spacing::L)))
                                           .Gap(ComponentGap(size))
-                                          .CornerRadius(corners);
+                                          .BorderRadius(corners);
             ElementOptions header = MergeElementOptions(options, defaults);
             if (isStatic)
             {
@@ -130,14 +130,14 @@ namespace UI::Accordion
             // first frame lays it out at zero and the animation picks the height up from the next.
             const bool settled = expanded && t >= 1.0f;
             const Size clipHeight = settled ? SizeFit() : SizePixels((u16)(t * contentHeight + 0.5f));
-            BeginContainer(S("__clip"), ElementOptions{}.Vertical().Width(SizeFill()).Height(clipHeight).Overflow(Overflow::Hidden));
+            BeginContainer(S("__clip"), ElementOptions{}.Column().Width(SizeFill()).Height(clipHeight).Overflow(Overflow::Hidden));
             const u16 inset = Sp(Theme::Spacing::L);
             ElementOptions defaults = ElementOptions{}
-                                          .Vertical()
+                                          .Column()
                                           .Width(SizeFill())
                                           .Height(SizeFit())
                                           .Gap(Sp(Theme::Spacing::M))
-                                          .Padding(Padding(inset, 0, inset, inset));
+                                          .Padding(Padding(0, inset, inset, inset));
             ElementOptions content = MergeElementOptions(state->Content, defaults);
             // The clip measures the content's natural height, so it never shrinks to fit.
             content.Layout.FlexShrink = 0;
@@ -235,8 +235,8 @@ namespace UI::Accordion
         ElementOptions defaults = options._Bare ? ElementOptions{} : Chrome::Surface(Chrome::SurfaceRole::Panel);
         defaults.Width(SizeFill()).Height(SizeFit());
         ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
-        root.Layout.Direction = Direction::Vertical;
-        root.Layout.Gap = 0;
+        root.Layout.Direction = FlexDirection::Column;
+        root.Layout.RowGap = 0;
         // Up and Down walk the headers; Tab reaches each one and what is open under it.
         root.Behavior.KeyboardNavRootY = true;
         root.Behavior.KeyboardNavRootTransparent = true;
@@ -251,8 +251,8 @@ namespace UI::Accordion
         S_FAIL_IF(state->ItemOpen, S("Accordion: an item was left open; pair BeginItem with EndItem"));
         const bool first = state->ItemIndex == 0;
 
-        ElementOptions itemOptions = ElementOptions{}.Vertical().Width(SizeFill()).Height(SizeFit());
-        if (!first && state->Dividers) itemOptions.Border(Border(0, DividerThickness(), 0, 0)).BorderColor(Chrome::DividerColor());
+        ElementOptions itemOptions = ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit());
+        if (!first && state->Dividers) itemOptions.Border(Border(DividerThickness(), 0, 0, 0)).BorderColor(Chrome::DividerColor());
         Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), key), itemOptions);
         state->Item = &item;
         state->ItemOpen = true;
@@ -378,8 +378,8 @@ namespace UI::Accordion
         if (state->LastHeader && !state->LastHeaderOpen && !state->Bare)
         {
             const u16 radius = InnerRadius(state);
-            state->LastHeader->Style.CornerRadius.BottomLeft = radius;
-            state->LastHeader->Style.CornerRadius.BottomRight = radius;
+            state->LastHeader->Style.BorderRadius.BottomLeft = radius;
+            state->LastHeader->Style.BorderRadius.BottomRight = radius;
         }
 
         Element* root = GetCurrentParent();

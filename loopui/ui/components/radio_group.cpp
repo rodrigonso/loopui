@@ -101,7 +101,7 @@ namespace UI
 
             // The group holds the keyboard focus, so it rings the item the arrow keys are on.
             const Element* group = data.Cursor ? GetElement(data.Group) : nullptr;
-            if (group) Chrome::DrawFocusRing(item->Geometry.BorderRect, item->Style.CornerRadius, group->State.FocusT);
+            if (group) Chrome::DrawFocusRing(item->Geometry.BorderRect, item->Style.BorderRadius, group->State.FocusT);
         }
 
         Size32 MeasureRadioItem(LayoutNode* node, Constraints)
@@ -114,13 +114,13 @@ namespace UI
         ElementOptions ItemOptions(ComponentSize size, u16 circle, u16 gap, bool disabled, bool groupDisabled)
         {
             ElementOptions item = ElementOptions{}
-                                      .Horizontal()
+                                      .Row()
                                       .AlignItems(AlignItems::Center)
                                       .Width(SizeFit())
                                       .Height(SizeFit())
                                       .MinHeight(ControlMinHeight(size))
                                       .Gap(gap)
-                                      .Padding(Padding((u16)(circle + gap), 0, 0, 0))
+                                      .Padding(Padding(0, 0, 0, (u16)(circle + gap)))
                                       .Clickable()
                                       .Hoverable()
                                       .SuppressHoverOverlay()
@@ -161,11 +161,11 @@ namespace UI
         const Color fontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
         const u16 itemGap = ComponentGap(size);
 
-        const bool horizontal = options.Layout.Direction.Or(Direction::Vertical) == Direction::Horizontal;
+        const bool horizontal = options.Layout.Direction.Or(FlexDirection::Column) == FlexDirection::Row;
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFit())
                                       .Height(SizeFit())
-                                      .Vertical()
+                                      .Column()
                                       .AlignItems(horizontal ? AlignItems::Center : AlignItems::Start)
                                       .Gap(horizontal ? Sp(Theme::Spacing::L) : 0);
         ElementOptions rootOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);

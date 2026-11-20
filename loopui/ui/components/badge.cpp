@@ -53,14 +53,14 @@ namespace UI
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFit())
                                       .Height(SizeFit())
-                                      .Padding(Padding(pad.Left, RowVerticalPadding(size), pad.Right, RowVerticalPadding(size)))
-                                      .Horizontal()
+                                      .Padding(Padding(RowVerticalPadding(size), pad.Right, RowVerticalPadding(size), pad.Left))
+                                      .Row()
                                       .Gap(metrics.Gap)
                                       .Border(ControlBorder())
                                       .BorderColor(paint.Outline)
                                       .JustifyContent(JustifyContent::Center)
                                       .AlignItems(AlignItems::Center)
-                                      .CornerRadius(CornerRadius(ControlCornerRadius(size)));
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)));
 
         ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         co.Style.BackgroundColor = paint.Fill;

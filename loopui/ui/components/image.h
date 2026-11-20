@@ -28,6 +28,7 @@ namespace UI
 
     struct ImageOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(ImageOptions)
         S_UI_PLACE_BUILDERS(ImageOptions)
         S_UI_SURFACE_BUILDERS(ImageOptions)

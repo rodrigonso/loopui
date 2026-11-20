@@ -11,6 +11,7 @@ namespace UI
     // holds it. The size passes to the buttons inside.
     struct ToolbarOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(ToolbarOptions)
         S_UI_PLACE_BUILDERS(ToolbarOptions)
         S_UI_SURFACE_BUILDERS(ToolbarOptions)
@@ -53,6 +54,7 @@ namespace UI
     // Small by default, so the buttons and items inside come out slim.
     struct StatusBarOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(StatusBarOptions)
         S_UI_PLACE_BUILDERS(StatusBarOptions)
         S_UI_SURFACE_BUILDERS(StatusBarOptions)

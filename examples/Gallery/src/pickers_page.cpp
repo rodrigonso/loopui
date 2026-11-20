@@ -58,7 +58,7 @@ namespace Gallery
         // A component with a caption over it.
         void BeginItem(const SChar* id, const SChar* caption)
         {
-            UI::BeginContainer(id, UI::ElementOptions{}.Vertical().Width(UI::SizeFit()).Gap(UI::Sp(UI::Theme::Spacing::XS)));
+            UI::BeginContainer(id, UI::ElementOptions{}.Column().Width(UI::SizeFit()).Gap(UI::Sp(UI::Theme::Spacing::XS)));
             UI::Text(S("caption"), Label(caption), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Caption)).FontColor(MutedText()));
         }
 

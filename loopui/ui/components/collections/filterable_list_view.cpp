@@ -100,20 +100,20 @@ namespace UI::FilterableListView
         ElementOptions outerDefaults = Chrome::Surface(Chrome::SurfaceRole::Panel).SuppressKeyboardFocusRing();
 
         ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), outerDefaults);
-        outerOpts.Layout.Direction = Direction::Vertical;
+        outerOpts.Layout.Direction = FlexDirection::Column;
         bool suppressKeyboardFocusRing = outerOpts.Behavior.SuppressKeyboardFocusRing.Or(false);
 
         Element& outer = BeginContainer<Result>(id, outerOpts);
         outer.DataAs<Result>() = {};
         state->_FrameOuter = &outer;
 
-        CornerRadius outerRadius = outerOpts.Style.CornerRadius.Or(CornerRadius(0));
+        BorderRadius outerRadius = outerOpts.Style.BorderRadius.Or(BorderRadius(0));
         TextInput::Options inputOpts = {};
         inputOpts._Size = options._Size;
         inputOpts.Layout.Width = SizeFill();
         inputOpts._Style = FieldStyle::Bare;
-        inputOpts.Style.CornerRadius = CornerRadius(outerRadius.TopLeft, outerRadius.TopRight, 0, 0);
-        inputOpts.Layout.Border = Border(0, 0, 0, c_controlBorderWidth);
+        inputOpts.Style.BorderRadius = BorderRadius(outerRadius.TopLeft, outerRadius.TopRight, 0, 0);
+        inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
         inputOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
         inputOpts.Behavior.SuppressKeyboardFocusRing = suppressKeyboardFocusRing;
         if (options._Placeholder) inputOpts._Placeholder = options._Placeholder;
@@ -162,8 +162,8 @@ namespace UI::FilterableListView
                                          .Height(fitHeight ? SizeFit() : SizeFill())
                                          .FlexGrow(fitHeight ? (u16)0 : (u16)1)
                                          .Border(Border(0))
-                                         .BgColor(Color{})
-                                         .CornerRadius(CornerRadius(0))
+                                         .BackgroundColor(Color{})
+                                         .BorderRadius(BorderRadius(0))
                                          .SuppressKeyboardFocusRing(suppressKeyboardFocusRing)
                                          .Size(listSize);
 

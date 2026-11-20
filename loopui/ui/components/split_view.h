@@ -3,12 +3,13 @@
 
 namespace UI::SplitView
 {
-    // Panes sit side by side by default; .Vertical() stacks them. .MinFirst() and .MinSecond()
+    // Panes sit side by side by default; .Column() stacks them. .MinFirst() and .MinSecond()
     // keep each pane at least that many logical pixels. .Step() is how far an arrow key moves the
     // divider. .Proportional() keeps the split at the same fraction when the view is resized,
     // instead of holding the first pane's size.
     struct Options : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(Options)
         S_UI_PLACE_BUILDERS(Options)
         S_UI_SURFACE_BUILDERS(Options)

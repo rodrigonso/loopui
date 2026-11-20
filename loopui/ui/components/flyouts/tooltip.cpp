@@ -43,7 +43,7 @@ namespace UI
 
         // Centred on the anchor along the cross axis, flipped when the preferred side has no
         // room, and kept inside the window either way.
-        Offset PlaceBubble(Rect32 anchor, Size32 size, TooltipPlacement preferred, TooltipPlacement* resolved)
+        Inset PlaceBubble(Rect32 anchor, Size32 size, TooltipPlacement preferred, TooltipPlacement* resolved)
         {
             const Size32 window = GetWindowSize();
             const i32 gap = Sp(Theme::Spacing::XS);
@@ -82,7 +82,7 @@ namespace UI
 
             x = clamp(x, inset, max(inset, right - w));
             y = clamp(y, inset, max(inset, bottom - h));
-            return Offset((u16)x, (u16)y, OffsetAuto, OffsetAuto);
+            return Inset((u16)y, InsetAuto, InsetAuto, (u16)x);
         }
 
         // Whether the pointer rests on the anchor or keyboard focus sits on it.
@@ -97,13 +97,13 @@ namespace UI
             return pointerOver || keyboardFocus;
         }
 
-        ElementOptions ResolveBubbleOptions(const TooltipOptions& options, Offset offset)
+        ElementOptions ResolveBubbleOptions(const TooltipOptions& options, Inset offset)
         {
             const i32 inset = Sp(Theme::Spacing::S);
             const u16 maxWidth = (u16)max(1, min((i32)Sp(c_maxWidthDesign), (i32)GetWindowSize().Width - 2 * inset));
             ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
-                                                .CornerRadius(CornerRadius(Theme::ControlRadius()))
-                                                .Padding(Padding(Sp(Theme::Spacing::S), Sp(Theme::Spacing::XS)))
+                                                .BorderRadius(BorderRadius(Theme::ControlRadius()))
+                                                .Padding(Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::S)))
                                                 .Width(SizeFit())
                                                 .Height(SizeFit())
                                                 .MaxWidth(SizePixels(maxWidth));
@@ -111,7 +111,7 @@ namespace UI
             defaults.Text.FontColor = Theme::GetColor(Theme::ColorToken::Text);
             ElementOptions resolved = MergeElementOptions(options, defaults);
             resolved.Layout.Position = Position::Absolute;
-            resolved.Layout.Offset = offset;
+            resolved.Layout.Inset = offset;
             // Pointer-transparent: it must never take the hover that keeps it open.
             resolved.Behavior.MouseClickable = false;
             resolved.Behavior.Hoverable = false;

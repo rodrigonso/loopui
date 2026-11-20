@@ -14,15 +14,15 @@ namespace UI
         ElementOptions CrumbOptions(ComponentSize size, bool current)
         {
             ElementOptions crumb = ElementOptions{}
-                                       .Horizontal()
+                                       .Row()
                                        .AlignItems(AlignItems::Center)
                                        .Width(SizeFit())
                                        .Height(SizeFit())
                                        .MinHeight(ControlMinHeight(size))
-                                       .Padding(Padding(Sp(Theme::Spacing::XS), ComponentPadding(size).Top))
+                                       .Padding(Padding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS)))
                                        .Gap(Sp(Theme::Spacing::XS))
                                        .Overflow(Overflow::Hidden)
-                                       .CornerRadius(CornerRadius(ControlCornerRadius(size)));
+                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
             if (!current)
             {
                 crumb.Behavior.MouseClickable = true;
@@ -58,7 +58,7 @@ namespace UI
         // The inset leaves room for an item's focus ring, which the clip would otherwise cut.
         ElementOptions defaults = ElementOptions{}.Width(SizeFit()).Height(SizeFit()).Padding(Padding(Sp(Theme::Spacing::XXS))).Gap(Sp(Theme::Spacing::XXS));
         ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
-        root.Layout.Direction = Direction::Horizontal;
+        root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
         // Hidden lets the row shrink in a narrow parent, and the labels ellipsize instead.
         root.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);

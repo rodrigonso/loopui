@@ -428,7 +428,7 @@ namespace UI::TreeView
         if (hasColumns)
         {
             Element& body = MakeElement(S("__tree_body"),
-                ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Horizontal().Overflow(Overflow::Hidden));
+                ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Row().Overflow(Overflow::Hidden));
             BeginParent(&body);
             state->_FrameBodyWrapped = true;
         }
@@ -448,7 +448,7 @@ namespace UI::TreeView
                 .Width(SizeFill())
                 .Height(SizeFill())
                 .FlexGrow(1)
-                .Vertical()
+                .Column()
                 .Overflow(Overflow::Scroll)
                 .KeyboardActivatable(state->_FrameKeyboardFocusable)
                 .SuppressKeyboardFocusRing(state->_FrameOuter && state->_FrameOuter->Behavior.SuppressKeyboardFocusRing)
@@ -480,7 +480,7 @@ namespace UI::TreeView
             }
             else if (state->_FrameVisibleRowCount > 0)
             {
-                const f32 viewportHeight = ListCore::ViewportExtent(state->Core, Direction::Vertical);
+                const f32 viewportHeight = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
                 const Point32 mouse = GetMousePosition();
                 const f32 mouseY = (f32)(mouse.Y - scroll.Geometry.ContentRect.Top);
                 i64 hoverRow = max(0LL, ListCore::RowIndexAtViewportY(state->Core, mouseY));
@@ -501,11 +501,11 @@ namespace UI::TreeView
                 const f32 edgeZone = ListCore::RowHeight(state->Core);
                 if (mouseY < edgeZone)
                 {
-                    ListCore::ScrollBy(state->Core, Direction::Vertical, -(f32)Sp(c_scrollStepDesign), true);
+                    ListCore::ScrollBy(state->Core, FlexDirection::Column, -(f32)Sp(c_scrollStepDesign), true);
                 }
                 else if (mouseY > viewportHeight - edgeZone)
                 {
-                    ListCore::ScrollBy(state->Core, Direction::Vertical, (f32)Sp(c_scrollStepDesign), true);
+                    ListCore::ScrollBy(state->Core, FlexDirection::Column, (f32)Sp(c_scrollStepDesign), true);
                 }
             }
         }
@@ -524,10 +524,10 @@ namespace UI::TreeView
         Padding treePadding = static_cast<const ElementOptions&>(options).Layout.Padding.Or(Padding(CollectionSurfaceInset(treeSize)));
 
         ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options),
-            ListCore::SurfaceDefaults(hasColumns ? Direction::Vertical : Direction::Horizontal));
+            ListCore::SurfaceDefaults(hasColumns ? FlexDirection::Column : FlexDirection::Row));
         if (hasColumns)
         {
-            outerOpts.Layout.Direction = Direction::Vertical;
+            outerOpts.Layout.Direction = FlexDirection::Column;
             outerOpts.Layout.Overflow = Overflow::Hidden;
             outerOpts.Layout.Padding = treePadding;
         }
@@ -618,7 +618,7 @@ namespace UI::TreeView
                     .Height(SizeFill())
                     .Padding(Padding(0))
                     .Border(Border(0))
-                    .CornerRadius(CornerRadius(ClampCornerRadius(rowCR, chevronWidth, rowHeight)))
+                    .BorderRadius(BorderRadius(ClampCornerRadius(rowCR, chevronWidth, rowHeight)))
                     .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
                     .FontSize(Em(Theme::Type::Caption)));
 
@@ -653,9 +653,9 @@ namespace UI::TreeView
         ElementOptions defaults = {};
         defaults.Layout.Width = SizeFill();
         defaults.Layout.Padding = CollectionRowPadding();
-        defaults.Layout.Direction = Direction::Horizontal;
+        defaults.Layout.Direction = FlexDirection::Row;
         defaults.Layout.AlignItems = AlignItems::Center;
-        defaults.Style.CornerRadius = state->_FrameOuter ? state->_FrameOuter->Style.CornerRadius : CornerRadius(rowCR);
+        defaults.Style.BorderRadius = state->_FrameOuter ? state->_FrameOuter->Style.BorderRadius : BorderRadius(rowCR);
 
         if (isCursor || isSelected)
         {
@@ -671,7 +671,7 @@ namespace UI::TreeView
             merged.Layout.Width =
                 GridCore::FixedColumns(state->GridState) ? SizePixels(GridCore::RowWidthPixels(state->GridState)) : SizeFill();
             merged.Layout.Padding = Padding{};
-            merged.Layout.Direction = Direction::Horizontal;
+            merged.Layout.Direction = FlexDirection::Row;
             merged.Layout.AlignItems = AlignItems::Stretch;
         }
 
@@ -799,8 +799,8 @@ namespace UI::TreeView
         ElementResult result = GridCore::EndHeader(state->GridState);
         if (GridCore::FixedColumns(state->GridState))
         {
-            ListCore::ScrollBy(state->Core, Direction::Vertical, result.ScrollY, true);
-            ListCore::ScrollBy(state->Core, Direction::Horizontal, result.ScrollX, true);
+            ListCore::ScrollBy(state->Core, FlexDirection::Column, result.ScrollY, true);
+            ListCore::ScrollBy(state->Core, FlexDirection::Row, result.ScrollX, true);
         }
         EmitTreeBody(state);
         return result;
@@ -818,7 +818,7 @@ namespace UI::TreeView
         GridCore::EndFrame(state->GridState);
         ElementResult coreResult = ListCore::EndBuild(state->Core, S("__tv_scrollbar"),
             (state->_FrameBodyWrapped && GridCore::FixedColumns(state->GridState)) ? S("__tree_hscrollbar") : nullptr);
-        GridCore::SetViewportWidth(state->GridState, ListCore::ViewportExtent(state->Core, Direction::Horizontal));
+        GridCore::SetViewportWidth(state->GridState, ListCore::ViewportExtent(state->Core, FlexDirection::Row));
 
         if (state->_FrameBodyWrapped)
         {

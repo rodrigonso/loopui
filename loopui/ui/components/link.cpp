@@ -23,10 +23,10 @@ namespace UI
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFit())
                                       .Height(SizeFit())
-                                      .Padding(Padding(Sp(Theme::Spacing::XXS), 0))
-                                      .CornerRadius(CornerRadius(ControlCornerRadius(ComponentSize::Small)));
+                                      .Padding(Padding(0, Sp(Theme::Spacing::XXS)))
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(ComponentSize::Small)));
         ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
-        root.Layout.Direction = Direction::Horizontal;
+        root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
         root.Behavior.MouseClickable = root.Behavior.MouseClickable.Or(true);
         root.Behavior.Hoverable = root.Behavior.Hoverable.Or(true);
@@ -49,7 +49,7 @@ namespace UI
         labelOptions.Text = options.Text;
         labelOptions.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
         labelOptions.Text.StyleFlags = (u16)(underlined ? (styleFlags | Renderer::TextStyle_Underline) : styleFlags);
-        Text(S("__label"), label, labelOptions);
+        Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
         LinkResult result = MakeResult<LinkResult>(EndContainer());
         // Hover only becomes known at the end of the build, so a change shows on the next frame.

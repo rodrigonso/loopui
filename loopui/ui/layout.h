@@ -49,13 +49,28 @@ namespace UI
     using Margin = Edges;
     constexpr u16 MarginAuto = UINT16_MAX;
     using Padding = Edges;
-    using Offset = Edges;
-    constexpr u16 OffsetAuto = UINT16_MAX;
-
-    enum class Direction : u8
+    // Where an absolutely positioned element sits, as CSS's inset, top, right, bottom and left do:
+    // the distance of each of its edges in from its parent's padding box. Negative places it
+    // outside. InsetAuto leaves a side to the element's size; set on neither of a pair, the element
+    // sits at the start, or centred with auto margins. Set on both of a pair, an auto-sized
+    // element is stretched between them, so Inset(0) covers the parent.
+    constexpr i16 InsetAuto = INT16_MIN;
+    struct Inset
     {
-        Vertical = 0,
-        Horizontal
+        i16 Left = InsetAuto, Top = InsetAuto, Right = InsetAuto, Bottom = InsetAuto;
+
+        constexpr Inset() = default;
+        constexpr Inset(i32 all) : Left((i16)all), Top((i16)all), Right((i16)all), Bottom((i16)all) {}
+        constexpr Inset(i32 vertical, i32 horizontal) : Left((i16)horizontal), Top((i16)vertical), Right((i16)horizontal), Bottom((i16)vertical) {}
+        constexpr Inset(i32 top, i32 horizontal, i32 bottom) : Left((i16)horizontal), Top((i16)top), Right((i16)horizontal), Bottom((i16)bottom) {}
+        constexpr Inset(i32 top, i32 right, i32 bottom, i32 left) : Left((i16)left), Top((i16)top), Right((i16)right), Bottom((i16)bottom) {}
+    };
+
+    // As CSS's flex-direction: a column stacks its children, a row sets them side by side.
+    enum class FlexDirection : u8
+    {
+        Column = 0,
+        Row
     };
     enum class JustifyContent : u8
     {
@@ -131,6 +146,10 @@ namespace UI
         u32 PercentBasisHeight = SizeUnbounded;
         u8 IndefiniteWidth : 1 = 0;
         u8 IndefiniteHeight : 1 = 0;
+        // The offer that asks for a node's min-content size, and holds for its whole subtree:
+        // content it would otherwise clamp to the offer, as a single line of text or an icon,
+        // reports its whole size, as it cannot be made narrower by anything but clipping.
+        u8 MinContent : 1 = 0;
     };
 
     // Measures content the engine cannot see, in content-box units. May run several
@@ -160,10 +179,10 @@ namespace UI
         UI::Size MinHeight = {};
         u16 Gap = 0;
         u16 CrossGap = 0;
-        UI::Offset Offset = {};
+        UI::Inset Inset = {};
         u16 FlexGrow = 0;
         u8 FlexShrink = 1;
-        UI::Direction Direction = UI::Direction::Vertical;
+        UI::FlexDirection Direction = UI::FlexDirection::Column;
         UI::JustifyContent JustifyContent = UI::JustifyContent::Start;
         UI::AlignItems AlignItems = UI::AlignItems::Start;
         UI::AlignSelf AlignSelf = UI::AlignSelf::Auto;

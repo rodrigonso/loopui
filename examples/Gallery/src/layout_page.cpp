@@ -88,7 +88,7 @@ namespace Gallery
 
                 UI::SplitView::BeginItem(g->Split, 1);
                 {
-                    UI::SplitView::BeginBuild(S("split_stack"), g->Stack, UI::SplitView::Options{}.Vertical().MinFirst(48).MinSecond(48));
+                    UI::SplitView::BeginBuild(S("split_stack"), g->Stack, UI::SplitView::Options{}.Column().MinFirst(48).MinSecond(48));
                     UI::SplitView::BeginItem(g->Stack, 0, PaneOptions());
                     PaneTitle(S("editor_title"), S("Editor"));
                     Paragraph(S("editor_text"), S("Panes sit side by side or stacked. Drag a divider, or focus it and use the arrow keys, "
@@ -216,7 +216,7 @@ namespace Gallery
         void Bars()
         {
             BeginSection(S("bars_section"), S("Toolbar and status bar"));
-            UI::BeginContainer(S("bars_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Vertical());
+            UI::BeginContainer(S("bars_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Column());
             {
                 UI::BeginToolbar(S("layout_toolbar"), UI::ToolbarOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
                 {
@@ -242,7 +242,7 @@ namespace Gallery
 
                 const u16 panel = UI::Theme::PanelRadius();
                 const u16 inner = panel > 1 ? (u16)(panel - 1) : 0;
-                UI::BeginStatusBar(S("status_bar"), UI::StatusBarOptions{}.CornerRadius(UI::CornerRadius(0, 0, inner, inner)));
+                UI::BeginStatusBar(S("status_bar"), UI::StatusBarOptions{}.BorderRadius(UI::BorderRadius(0, 0, inner, inner)));
                 {
                     if (UI::StatusBarItem(S("status_branch"), Label(S("main")), UI::IconId::Sync).Activated()) g->ToolClicks++;
                     UI::StatusBarText(S("status_text"), Count(S("Actions: %u"), g->ToolClicks));

@@ -7,6 +7,7 @@ namespace UI
     // and AlignItems places cells shorter than the tallest in their row.
     struct GridOptions : ElementOptions
     {
+        S_UI_INHERITED_TEXT_BUILDERS(GridOptions)
         S_UI_BOX_BUILDERS(GridOptions)
         S_UI_PLACE_BUILDERS(GridOptions)
         S_UI_SURFACE_BUILDERS(GridOptions)

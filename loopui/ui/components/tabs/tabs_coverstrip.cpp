@@ -56,7 +56,7 @@ namespace UI::Tabs
             const Rect32 tr = DraggedRect(tab, axis);
             const Rect32 barRect = bar->Geometry.BorderRect;
 
-            const CornerRadius cr = rd->ActiveCornerRadius;
+            const BorderRadius cr = rd->ActiveCornerRadius;
             const i32 r = max(cr.TopLeft, max(cr.TopRight, max(cr.BottomRight, cr.BottomLeft)));
 
             out->TabAxis = axis;
@@ -220,9 +220,9 @@ namespace UI::Tabs
         return root && root->Is<Result>() ? &root->DataAs<Result>() : nullptr;
     }
 
-    CornerRadius CoverStripCornerRadius(CornerRadius radius, Axis axis)
+    BorderRadius CoverStripCornerRadius(BorderRadius radius, Axis axis)
     {
-        return axis.Vertical ? CornerRadius(radius.TopLeft, 0, 0, radius.BottomLeft) : CornerRadius(radius.TopLeft, radius.TopRight, 0, 0);
+        return axis.Vertical ? BorderRadius(radius.TopLeft, 0, 0, radius.BottomLeft) : BorderRadius(radius.TopLeft, radius.TopRight, 0, 0);
     }
 
     // A foreground runs after the element's children and after its own clip is popped, so

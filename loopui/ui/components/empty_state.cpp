@@ -25,13 +25,13 @@ namespace UI
             BeginContainer(S("__art"), ElementOptions{}
                                            .Width(SizePixels(art))
                                            .Height(SizePixels(art))
-                                           .Horizontal()
+                                           .Row()
                                            .JustifyContent(JustifyContent::Center)
                                            .AlignItems(AlignItems::Center)
                                            .FlexShrink(0)
-                                           .Margin(Margin(0, 0, 0, gap))
-                                           .BgColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted))
-                                           .CornerRadius(CornerRadius((u16)(art / 2))));
+                                           .Margin(Margin(0, 0, gap, 0))
+                                           .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted))
+                                           .BorderRadius(BorderRadius((u16)(art / 2))));
             Icon(S("__icon"), icon,
                 IconOptions{}.FontSize((u16)((f32)art * c_glyphScale + 0.5f)).FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)));
             EndContainer();
@@ -57,11 +57,11 @@ namespace UI
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
                                       .Height(SizeFit())
-                                      .Vertical()
+                                      .Column()
                                       .AlignItems(AlignItems::Center)
                                       .JustifyContent(JustifyContent::Center)
                                       .Gap(metrics.Gap)
-                                      .Padding(Padding(Theme::Sp(Theme::Spacing::XL), Theme::Sp(Theme::Spacing::XXL)));
+                                      .Padding(Padding(Theme::Sp(Theme::Spacing::XXL), Theme::Sp(Theme::Spacing::XL)));
 
         ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
 
@@ -93,7 +93,7 @@ namespace UI
 
             if (!SString_IsEmpty(options._ActionLabel))
                 action = Button(S("__action"), options._ActionLabel,
-                    ButtonOptions{}.Primary().Size(size).Margin(Margin(0, metrics.Gap, 0, 0)).Disabled(disabled))
+                    ButtonOptions{}.Primary().Size(size).Margin(Margin(metrics.Gap, 0, 0, 0)).Disabled(disabled))
                              .Activated();
         }
 

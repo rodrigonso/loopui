@@ -132,7 +132,7 @@ namespace UI
                 destination = AlignedRect(bounds, sourceWidth, sourceHeight, alignmentX, alignmentY);
             }
 
-            CornerRadius radius = element->Style.CornerRadius;
+            BorderRadius radius = element->Style.BorderRadius;
             Renderer::PushClipRect(content, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
             Renderer::DrawImage(data->Image, destination, source, data->Sampling, data->Tint);
             Renderer::PopClipRect();

@@ -24,7 +24,7 @@ namespace UI::PickerField
 
     void Label(SString text, u16 fontSize, Color color)
     {
-        Text(S("__label"), text, TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color));
+        Text(S("__label"), text, TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color).TextWrap(TextWrap::NoWrap));
     }
 
     void TrailingIcon(IconId icon, u16 fontSize)

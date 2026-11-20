@@ -81,7 +81,7 @@ namespace Gallery
             UI::BeginContainer(S("horizontal_row"), RowOptions());
             {
                 const UI::RadioGroupItem aligns[] = { { Label(S("Left")) }, { Label(S("Center")) }, { Label(S("Right")) } };
-                g->Align = UI::RadioGroup(S("align_radio"), aligns, 3, g->Align, UI::RadioGroupOptions{}.Horizontal()).Selected;
+                g->Align = UI::RadioGroup(S("align_radio"), aligns, 3, g->Align, UI::RadioGroupOptions{}.Row()).Selected;
             }
             UI::EndContainer();
             EndSection();

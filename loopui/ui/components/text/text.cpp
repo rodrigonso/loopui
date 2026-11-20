@@ -95,18 +95,22 @@ namespace UI
             return data->Metrics;
         }
 
-        void InitData(TextResult::Data* data, SString frameString, const ElementOptions& options)
+        // Each property is the text's own, else what the containers around it pass down, else the
+        // theme's. A component's own text takes nothing passed down: inherited is null.
+        void InitData(TextResult::Data* data, SString frameString, const ElementOptions& options, const InheritedStyle* inherited)
         {
-            const SChar* fontFamily = options.Text.FontFamily;
+            static const InheritedStyle s_none = {};
+            const InheritedStyle& from = inherited ? *inherited : s_none;
+            const SChar* fontFamily = options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily;
             *data = {};
             data->String = frameString;
-            data->TextColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
+            data->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
             data->FontFamily = fontFamily ? CopyFrameString(SString_FromCStr(GetArena(), fontFamily)).Data->Base : nullptr;
-            data->FontSize = options.Text.FontSize.Or(Theme::FontSize());
-            data->StyleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
-            data->Align = options.Text.Alignment.Or(Renderer::TextAlign::MiddleLeft);
+            data->FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
+            data->StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
+            data->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);
             data->Overflow = options.Text.Overflow.Or(Renderer::TextOverflow::Hidden);
-            data->Wrapping = options.Text.Wrapping.Or(TextWrap::NoWrap);
+            data->Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap);
             data->HasHardBreak = ContainsNewline(frameString);
             if (!UsesLineLayout(data)) FaceMetrics(data);
         }
@@ -224,14 +228,16 @@ namespace UI
             SetContentMaxSize(node, { (u32)ceilf(TextCore::UnwrappedContentWidth(layout)), layout->ParagraphCount * metrics.LineBox.Height });
             SetContentBaseline(node, metrics.Baseline, layout->LineCount * metrics.LineBox.Height, BaselineAnchorOf(data->Align));
 
-            const Size32 result = { min((u32)ceilf(layout->ContentWidth), constraints.MaxWidth), min(layout->LineCount * metrics.LineBox.Height, constraints.MaxHeight) };
+            // Its longest line, which offered no room is its longest word: the min-content size.
+            const u32 width = (u32)ceilf(layout->ContentWidth);
+            const Size32 result = { constraints.MinContent ? width : min(width, constraints.MaxWidth), min(layout->LineCount * metrics.LineBox.Height, constraints.MaxHeight) };
             return result;
         }
     } // namespace
 
     bool TextInternal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptions& options)
     {
-        InitData(data, string, options);
+        InitData(data, string, options, nullptr);
         return !UsesLineLayout(data);
     }
 
@@ -366,7 +372,7 @@ namespace UI
     {
         TextResult::Data frameData;
         auto* data = &frameData;
-        InitData(data, CopyFrameString(string), options);
+        InitData(data, CopyFrameString(string), options, IsComponentPart(id) ? nullptr : &GetInheritedStyle());
 
         ElementOptions elementOptions = options;
         elementOptions.Style.RenderBackground = RenderText;
@@ -376,8 +382,11 @@ namespace UI
         elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizeFit());
 
         const bool wraps = data->Wrapping == TextWrap::Wrap;
-        const bool shrinkWidth = wraps || data->Overflow == Renderer::TextOverflow::Ellipsis;
-        const bool floorWidth = elementOptions.Layout.Width->Kind == SizeKind::Fill && !elementOptions.Layout.MinWidth && !shrinkWidth;
+        // Wrapping text shrinks as any flex item does, to its longest word. One that ends in an
+        // ellipsis has to go narrower than that to show it, as CSS's text-overflow needs
+        // overflow: hidden, which lets an item shrink to nothing.
+        const bool shrinkWidth = data->Overflow == Renderer::TextOverflow::Ellipsis;
+        const bool floorWidth = elementOptions.Layout.Width->Kind == SizeKind::Fill && !elementOptions.Layout.MinWidth && !shrinkWidth && !wraps;
         const bool floorHeight = elementOptions.Layout.Height->Kind == SizeKind::Fill && !elementOptions.Layout.MinHeight && !wraps;
         if (floorWidth || floorHeight)
         {

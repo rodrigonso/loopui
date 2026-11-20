@@ -42,8 +42,12 @@ namespace UI
 
     IconResult Icon(const SChar* id, Icons::Icon icon, const IconOptions& options)
     {
-        u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        Color iconColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
+        // A glyph takes the colour and size of the text around it, as an icon font does, unless it
+        // is a component's own.
+        static const InheritedStyle s_none = {};
+        const InheritedStyle& from = IsComponentPart(id) ? s_none : GetInheritedStyle();
+        u16 fontSize = options.Text.FontSize.Or(from.FontSize).Or((u16)Theme::FontSize());
+        Color iconColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
 
         ElementOptions elementOptions = options;
         elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());

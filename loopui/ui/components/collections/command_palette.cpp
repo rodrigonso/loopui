@@ -261,9 +261,9 @@ namespace UI::CommandPalette
             Modal::Options{}
                 .Padding(Padding(0))
                 .Border(Border(0))
-                .BgColor(Color{})
+                .BackgroundColor(Color{})
                 .Frost(false)
-                .CornerRadius(CornerRadius(Theme::PanelRadius()))
+                .BorderRadius(BorderRadius(Theme::PanelRadius()))
                 .Width(SizeFit())
                 .MaxHeight(SizePixels((u16)modalMaxHeight))
                 .Scrim(false)
@@ -273,7 +273,7 @@ namespace UI::CommandPalette
 
         // The modal around the content casts the shadow; the content is the floating surface.
         ElementOptions contentDefaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
-                                             .Vertical()
+                                             .Column()
                                              .Gap(0)
                                              .Width(SizePixels(Sp(widthSp)))
                                              .Height(SizeFit())
@@ -290,9 +290,9 @@ namespace UI::CommandPalette
         inputOpts._Size = options._Size;
         inputOpts.Layout.Width = SizeFill();
         inputOpts._Style = FieldStyle::Bare;
-        inputOpts.Layout.Border = Border(0, 0, 0, c_controlBorderWidth);
+        inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
         inputOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
-        inputOpts.Style.CornerRadius = CornerRadius(0);
+        inputOpts.Style.BorderRadius = BorderRadius(0);
         inputOpts.Behavior.SuppressKeyboardFocusRing = true;
         if (options._CaptureTab) inputOpts.Behavior.KeyboardCapture = Input::KeyboardCapture::FocusNav;
         inputOpts._Placeholder = params.Placeholder;
@@ -343,8 +343,8 @@ namespace UI::CommandPalette
                 .Width(SizeFill())
                 .Height(SizeFit())
                 .Border(Border(0))
-                .BgColor(Color{})
-                .CornerRadius(CornerRadius(0))
+                .BackgroundColor(Color{})
+                .BorderRadius(BorderRadius(0))
                 .SuppressKeyboardFocusRing()
                 .Size(size));
 

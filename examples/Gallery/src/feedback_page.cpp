@@ -43,7 +43,7 @@ namespace Gallery
 
         UI::ElementOptions ColumnOptions(u16 gap)
         {
-            return UI::ElementOptions{}.Width(UI::SizeFill()).Vertical().Gap(UI::Sp(gap));
+            return UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(gap));
         }
 
         // No picture ships with the Gallery, so the photo avatar shows a gradient painted between
@@ -193,7 +193,7 @@ namespace Gallery
         void EmptyStates()
         {
             BeginSection(S("empty_states"), S("Empty state"));
-            UI::BeginContainer(S("empty_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Vertical());
+            UI::BeginContainer(S("empty_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Column());
             {
                 UI::EmptyState(S("empty_state"), Label(S("No projects yet")),
                     Label(S("Projects keep related notes and files together. Create one to get started.")),
@@ -206,7 +206,7 @@ namespace Gallery
         void Chips()
         {
             BeginSection(S("chips"), S("Chips"));
-            UI::BeginContainer(S("row"), Row().Wrap().CrossGap(UI::Sp(UI::Theme::Spacing::S)));
+            UI::BeginContainer(S("row"), Row().FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::S)));
             {
                 UI::Chip(S("chip_plain"), Label(S("Design")));
                 UI::Chip(S("chip_icon"), Label(S("Team")), UI::ChipOptions{}.Icon(UI::IconId::People));

@@ -34,7 +34,7 @@ namespace UI
                     .Padding(pad)
                     .FontSize(iconSize)
                     .FontColor(content)
-                    .CornerRadius(CornerRadius(radius))
+                    .BorderRadius(BorderRadius(radius))
                     .FlexShrink(0)
                     .AlignSelf(AlignSelf::Center)
                     .KeyboardFocusable(false)
@@ -95,15 +95,15 @@ namespace UI
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFit())
                                       .Height(SizeFit())
-                                      .Padding(Padding(metrics.Insets.Left, padV, padRight, padV))
-                                      .Horizontal()
+                                      .Padding(Padding(padV, padRight, padV, metrics.Insets.Left))
+                                      .Row()
                                       .Gap(metrics.Gap)
                                       .Border(ControlBorder())
                                       .BorderColor(paint.Outline)
-                                      .BgColor(paint.Fill)
+                                      .BackgroundColor(paint.Fill)
                                       .JustifyContent(JustifyContent::Center)
                                       .AlignItems(AlignItems::Center)
-                                      .CornerRadius(CornerRadius(ControlCornerRadius(size)));
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)));
 
         ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);

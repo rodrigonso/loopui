@@ -7,6 +7,7 @@ namespace UI::Modal
 {
     struct BackdropOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(BackdropOptions)
         S_UI_NO_PLACE_BUILDERS
         S_UI_SURFACE_BUILDERS(BackdropOptions)
@@ -45,6 +46,7 @@ namespace UI::Modal
     // `align-items` does on the web. The panel fades in to the Opacity it is given.
     struct Options : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(Options)
         S_UI_NO_PLACE_BUILDERS
         S_UI_SURFACE_BUILDERS(Options)

@@ -85,7 +85,7 @@ remain application responsibilities.
 
 ```cpp
 UI::BeginContainer(S("row"), UI::ElementOptions{}
-    .Horizontal()
+    .Row()
     .AlignItems(UI::AlignItems::Center)
     .Gap(UI::Sp(8)));
 {
@@ -167,7 +167,7 @@ UI::BeginAppBar(S("app_bar"));
 UI::EndAppBar();
 
 UI::BeginContainer(S("content"), UI::ElementOptions{}
-    .Padding(UI::Padding(0, UI::AppBarHeight(), 0, 0)));
+    .Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
 ```
 
 ## Build a settings dialog

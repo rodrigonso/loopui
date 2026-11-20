@@ -236,6 +236,9 @@ namespace UI::TextCore
             return true;
         }
 
+        // An editor breaks a word too long for its line, as a textarea does; display text never does.
+        bool BreaksWords(const State* cache) { return cache && cache->Configuration.Interaction == Mode::Editable; }
+
         void PushLine(SArray<Line>* lines, u32 start, u32 visibleEnd, f32 startX, f32 visibleEndX, bool hardBreak)
         {
             Line line = {};
@@ -247,8 +250,10 @@ namespace UI::TextCore
             SArray_Push(lines, line);
         }
 
+        // breakWords is overflow-wrap: break-word, which an editor takes as a textarea does: a word longer
+        // than the line is cut where it reaches the edge. Otherwise it overflows the line whole.
         void LayoutParagraph(SArray<Line>* lines, u32 length, f32 wrapWidth, f32 initialCaret, const WrapUnit* units, const u8* packedFlags,
-            u32 unitCount)
+            u32 unitCount, bool breakWords)
         {
             if (length == 0)
             {
@@ -341,23 +346,27 @@ namespace UI::TextCore
                         }
                     }
 
-                    if (reachedWidth > wrapWidth)
+                    // As CSS's overflow-wrap: normal, a line breaks only where a break is allowed: a
+                    // word longer than the line takes a line of its own and overflows it, rather than
+                    // being cut. So the narrowest a text can be laid out is its longest word, which
+                    // is the min-content size a flex item shrinks to.
+                    if (reachedWidth > wrapWidth && (hasFitting || hasCandidate))
                     {
-                        if (hasFitting)
-                        {
-                            PushLine(lines, lineStart, fitting.VisibleEnd, lineStartX, fitting.VisibleX, fitting.Next >= length);
-                            lineStart = fitting.Next;
-                            firstUnit = fitting.NextUnit;
-                        }
-                        else
-                        {
-                            const bool usedFittingEnd = overlongEnd > lineStart;
-                            const u32 end = usedFittingEnd ? overlongEnd : unit.End;
-                            const f32 endX = usedFittingEnd ? overlongEndX : unit.BoundaryX;
-                            PushLine(lines, lineStart, end, lineStartX, endX, end >= length);
-                            firstUnit = usedFittingEnd ? overlongNextUnit : i;
-                            lineStart = end;
-                        }
+                        const Candidate& end = hasFitting ? fitting : candidate;
+                        PushLine(lines, lineStart, end.VisibleEnd, lineStartX, end.VisibleX, end.Next >= length);
+                        lineStart = end.Next;
+                        firstUnit = end.NextUnit;
+                        committed = true;
+                        break;
+                    }
+                    if (reachedWidth > wrapWidth && breakWords)
+                    {
+                        const bool usedFittingEnd = overlongEnd > lineStart;
+                        const u32 end = usedFittingEnd ? overlongEnd : unit.End;
+                        const f32 endX = usedFittingEnd ? overlongEndX : unit.BoundaryX;
+                        PushLine(lines, lineStart, end, lineStartX, endX, end >= length);
+                        firstUnit = usedFittingEnd ? overlongNextUnit : i;
+                        lineStart = end;
                         committed = true;
                         break;
                     }
@@ -377,13 +386,13 @@ namespace UI::TextCore
             }
         }
 
-        void WrapParagraph(Paragraph* paragraph, SArena* wrapArena, SArena* scratch, f32 wrapWidth, const ParagraphShape& shape)
+        void WrapParagraph(Paragraph* paragraph, SArena* wrapArena, SArena* scratch, f32 wrapWidth, const ParagraphShape& shape, bool breakWords)
         {
             const size_t scratchMark = scratch->Used;
             Line inlineLines[8] = {};
             SArray<Line> lines = { inlineLines, 0, (u32)(sizeof(inlineLines) / sizeof(inlineLines[0])), scratch, nullptr };
             LayoutParagraph(&lines, paragraph->Length, wrapWidth, shape.InitialCaret, shape.WrapUnits, shape.WrapFlags,
-                shape.WrapUnitCount);
+                shape.WrapUnitCount, breakWords);
 
             paragraph->LineCount = lines.Count;
             paragraph->Lines = (Line*)SArena_Alloc(wrapArena, sizeof(Line) * max(lines.Count, 1u), alignof(Line));
@@ -524,7 +533,7 @@ namespace UI::TextCore
                 paragraphs[i].Length = previous[i].Length;
                 paragraphs[i].Hash = previous[i].Hash;
                 paragraphs[i].Shape = previous[i].Shape;
-                WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *paragraphs[i].Shape);
+                WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *paragraphs[i].Shape, BreaksWords(cache));
             }
 
             Layout* layout = CreateLayout(layoutArena, paragraphs, count, cache->Current->LineHeight, text, cache->FontFamily,
@@ -661,7 +670,7 @@ namespace UI::TextCore
                 if (paragraphs[i].Lines) continue;
                 const ParagraphShape* metrics = analyzed[i].HasMetrics ? &analyzed[i] : (sources[i] ? sources[i]->Shape : nullptr);
                 if (!metrics || !metrics->HasMetrics) continue;
-                WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *metrics);
+                WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *metrics, BreaksWords(cache));
             }
 
             for (u32 orderIndex = 0; orderIndex < ordered; orderIndex++)

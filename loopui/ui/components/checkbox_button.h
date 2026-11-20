@@ -67,10 +67,10 @@ namespace UI
             Color UncheckedColor = {};
             u16 BoxSize = 0;
             u16 IconSize = 0;
-            u16 CornerRadius = 0;
+            u16 BorderRadius = 0;
             bool IsChecked = false;
             SString Label = {};
-            AnimColor BgColor = {};
+            AnimColor BackgroundColor = {};
             AnimFloat CheckOpacity = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

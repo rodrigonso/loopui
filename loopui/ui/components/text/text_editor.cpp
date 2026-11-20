@@ -325,7 +325,7 @@ namespace UI::TextEditor
         ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined)
                                       .Width(SizeFill())
                                       .Height(SizeFill())
-                                      .Horizontal()
+                                      .Row()
                                       .Overflow(Overflow::Hidden)
                                       .Padding(metrics.Insets);
         ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);

@@ -74,6 +74,13 @@ namespace UI
         return (u16)(c_designLineHeight + c_controlBorderFrame + 2 * c_sizeMetrics[(u32)size].V);
     }
 
+    namespace Internal
+    {
+        // For an element that holds the caller's content, after it becomes the parent: pushes the
+        // component size and text style its options set, and marks it for its End to pop.
+        void ApplyInheritedStyle(Element& element, const ElementOptions& options);
+    }
+
     inline ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize)
     {
         ComponentSize configDefault = Settings::GetDefaultComponentSize();
@@ -83,7 +90,7 @@ namespace UI
     inline ComponentMetrics GetComponentMetrics(ComponentSize size)
     {
         const DesignMetrics& m = c_sizeMetrics[(u32)size];
-        return { Padding(Theme::Sp(m.H), Theme::Sp(m.V)), Theme::Sp(m.Gap) };
+        return { Padding(Theme::Sp(m.V), Theme::Sp(m.H)), Theme::Sp(m.Gap) };
     }
 
     inline Padding ComponentPadding(ComponentSize size) { return GetComponentMetrics(size).Insets; }
@@ -164,7 +171,7 @@ namespace UI
     {
         if (!element) return {};
 
-        const Corners radii = element->Style.CornerRadius;
+        const Corners radii = element->Style.BorderRadius;
         const Edges border = element->Layout.Border;
 
         auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
@@ -183,9 +190,9 @@ namespace UI
 
     inline Border ControlBorder() { return Border(c_controlBorderWidth); }
 
-    inline Padding CollectionItemPadding() { return Padding(Theme::Sp(Theme::Spacing::S), Theme::Sp(Theme::Spacing::XXS)); }
+    inline Padding CollectionItemPadding() { return Padding(Theme::Sp(Theme::Spacing::XXS), Theme::Sp(Theme::Spacing::S)); }
 
-    inline Padding CollectionRowPadding() { return Padding(CollectionItemPadding().Left, 0); }
+    inline Padding CollectionRowPadding() { return Padding(0, CollectionItemPadding().Left); }
 
     inline u16 CollectionItemGap() { return Theme::Sp(Theme::Spacing::M); }
 
@@ -228,6 +235,9 @@ namespace UI
         BaselineAnchor anchor = BaselineAnchor::Center)
     {
         SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, anchor);
+        // Clamped to the offer, so a line that has too little room is cut, unless the offer asks
+        // for its min-content size: a line is only narrower than itself by being cut.
+        if (constraints.MinContent) return { (u32)metrics.LineBox.Width, (u32)metrics.LineBox.Height };
         return { min((u32)metrics.LineBox.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
     }
 
@@ -330,9 +340,9 @@ namespace UI
         result.Layout.MaxHeight = caller.Layout.MaxHeight.Or(defaults.Layout.MaxHeight);
         result.Layout.MinWidth = caller.Layout.MinWidth.Or(defaults.Layout.MinWidth);
         result.Layout.MinHeight = caller.Layout.MinHeight.Or(defaults.Layout.MinHeight);
-        result.Layout.Gap = caller.Layout.Gap.Or(defaults.Layout.Gap);
-        result.Layout.CrossGap = caller.Layout.CrossGap.Or(defaults.Layout.CrossGap);
-        result.Layout.Offset = caller.Layout.Offset.Or(defaults.Layout.Offset);
+        result.Layout.RowGap = caller.Layout.RowGap.Or(defaults.Layout.RowGap);
+        result.Layout.ColumnGap = caller.Layout.ColumnGap.Or(defaults.Layout.ColumnGap);
+        result.Layout.Inset = caller.Layout.Inset.Or(defaults.Layout.Inset);
         result.Layout.FlexGrow = caller.Layout.FlexGrow.Or(defaults.Layout.FlexGrow);
         result.Layout.FlexShrink = caller.Layout.FlexShrink.Or(defaults.Layout.FlexShrink);
         result.Layout.Direction = caller.Layout.Direction.Or(defaults.Layout.Direction);
@@ -347,7 +357,7 @@ namespace UI
 
         result.Style.BackgroundColor = caller.Style.BackgroundColor.Or(defaults.Style.BackgroundColor);
         result.Style.BorderColor = caller.Style.BorderColor.Or(defaults.Style.BorderColor);
-        result.Style.CornerRadius = caller.Style.CornerRadius.Or(defaults.Style.CornerRadius);
+        result.Style.BorderRadius = caller.Style.BorderRadius.Or(defaults.Style.BorderRadius);
         result.Style.Opacity = caller.Style.Opacity.Or(defaults.Style.Opacity);
         result.Style.Material = caller.Style.Material.Or(defaults.Style.Material);
         result.Style.Shadow = caller.Style.Shadow.Or(defaults.Style.Shadow);
@@ -409,10 +419,10 @@ namespace UI
         const ElementStyleOptions& s = o.Style;
         const ElementBehaviorOptions& b = o.Behavior;
         const bool layout = l.Margin || l.Padding || l.Border || l.Width || l.Height || l.MaxWidth || l.MaxHeight || l.MinWidth || l.MinHeight ||
-                            l.Gap || l.CrossGap || l.Offset || l.FlexGrow || l.FlexShrink || l.Direction || l.JustifyContent || l.AlignItems ||
+                            l.RowGap || l.ColumnGap || l.Inset || l.FlexGrow || l.FlexShrink || l.Direction || l.JustifyContent || l.AlignItems ||
                             l.AlignSelf || l.AlignContent || l.Overflow || l.Position || l.Wrap || l.Reverse;
         const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
-                           s.CornerRadius || s.Opacity || s.Material || s.Shadow;
+                           s.BorderRadius || s.Opacity || s.Material || s.Shadow;
         const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.Droppable || b.KeyboardFocusable ||
                               b.KeyboardActivatable || b.KeyboardNavRootX || b.KeyboardNavRootY || b.KeyboardNavRootTransparent || b.Disabled ||
                               b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.KeyboardCapture;

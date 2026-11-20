@@ -239,7 +239,7 @@ namespace UI::NumberField
         bool decrement = false;
         bool increment = false;
         BeginContainer(S("__steppers"), ElementOptions{}
-                                            .Horizontal()
+                                            .Row()
                                             .Width(SizeFit())
                                             .Height(SizeFit())
                                             .Gap(Sp(Theme::Spacing::XXS))

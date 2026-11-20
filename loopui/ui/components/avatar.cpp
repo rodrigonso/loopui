@@ -144,12 +144,12 @@ namespace UI
                                       .Width(SizePixels(diameter))
                                       .Height(SizePixels(diameter))
                                       .Padding(Padding(0))
-                                      .Horizontal()
+                                      .Row()
                                       .JustifyContent(JustifyContent::Center)
                                       .AlignItems(AlignItems::Center)
                                       .FlexShrink(0)
-                                      .CornerRadius(CornerRadius(radius));
-        if (!hasImage) defaults.BgColor(swatch.Fill);
+                                      .BorderRadius(BorderRadius(radius));
+        if (!hasImage) defaults.BackgroundColor(swatch.Fill);
 
         ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         co.Style.RenderForeground = RenderAvatarForeground;
@@ -164,12 +164,12 @@ namespace UI
             if (hasImage)
             {
                 Image(S("__image"), options._Image,
-                    ImageOptions{}.Fit(ImageFit::Cover).Width(SizeFill()).Height(SizeFill()).CornerRadius(CornerRadius(radius)));
+                    ImageOptions{}.Fit(ImageFit::Cover).Width(SizeFill()).Height(SizeFill()).BorderRadius(BorderRadius(radius)));
             }
             else if (initials > 0)
             {
                 Text(S("__initials"), SString_FromCStr(GetArena(), d->Initials),
-                    TextOptions{}.FontSize(letterSize).Bold().FontColor(content));
+                    TextOptions{}.FontSize(letterSize).Bold().FontColor(content).TextWrap(TextWrap::NoWrap));
             }
             else
             {

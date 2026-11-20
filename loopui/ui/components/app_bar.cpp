@@ -98,7 +98,7 @@ namespace UI
         void RenderPlatformControls()
         {
             Element& controls =
-                BeginContainer(S("__platform_controls"), ElementOptions{}.Width(SizeFit()).Height(SizeFill()).Horizontal().AlignItems(AlignItems::Stretch));
+                BeginContainer(S("__platform_controls"), ElementOptions{}.Width(SizeFit()).Height(SizeFill()).Row().AlignItems(AlignItems::Stretch));
             {
                 ElementResult minimize = CaptionButton(S("__minimize"), IconId::WindowMinimize, false);
                 if (minimize.MouseReleased(MouseButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Minimize);
@@ -145,12 +145,12 @@ namespace UI
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
                                       .Height(SizePixels(height))
-                                      .BgColor(Theme::GetColor(Theme::ColorToken::Surface));
+                                      .BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         ElementOptions outer = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
         // Where the content sits along the bar: the free space either side of it is drag area, so
         // the bar justifies its content by where it puts that space, and keeps it draggable.
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);
-        outer.Layout.Direction = Direction::Horizontal;
+        outer.Layout.Direction = FlexDirection::Row;
         outer.Layout.JustifyContent = JustifyContent::Start;
         outer.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
         outer.Layout.Position = Position::Absolute;
@@ -171,9 +171,9 @@ namespace UI
         }
 
         ElementOptions contentDefaults =
-            ElementOptions{}.Padding(Padding(ComponentPadding(EffectiveComponentSize({})).Left, 0)).Width(SizeFit()).Height(SizeFit());
+            ElementOptions{}.Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left)).Width(SizeFit()).Height(SizeFit());
         ElementOptions content = MergeElementOptions(options.Content, contentDefaults);
-        content.Layout.Direction = Direction::Horizontal;
+        content.Layout.Direction = FlexDirection::Row;
         content.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
 
         BeginContainer(S("__content"), content);
@@ -200,7 +200,7 @@ namespace UI
                 AddAppBarDragArea(lead->Geometry.BorderRect);
             }
             // Content at the end leaves no space after it; centred content shares it evenly.
-            ElementOptions trailing = ElementOptions{}.Height(SizeFill());
+            ElementOptions trailing = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
             if (data.Justify == JustifyContent::End) trailing.Width(SizePixels(0));
             if (data.Justify == JustifyContent::Center) trailing.Width(SizePixels(0)).FlexGrow(1);
             Element& dragArea = BeginContainer(S("__drag_area"), trailing);
@@ -223,7 +223,7 @@ namespace UI
         root.DataAs<AppBarResult>().Title = CopyFrameString(title);
         if (!SString_IsEmpty(title))
         {
-            Text(S("__title"), title, options.Title);
+            Text(S("__title"), title, TextOptions(options.Title).TextWrap(options.Title.Text.Wrapping.Or(TextWrap::NoWrap)));
         }
         AppBarPlatformControls();
         return EndAppBar();

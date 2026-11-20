@@ -8,6 +8,7 @@ namespace UI
     // (vsync-throttled) and stops as soon as it leaves the UI tree.
     struct SpinnerOptions : ElementOptions
     {
+        S_UI_NO_TEXT_BUILDERS
         S_UI_BOX_BUILDERS(SpinnerOptions)
         S_UI_PLACE_BUILDERS(SpinnerOptions)
         S_UI_SURFACE_BUILDERS(SpinnerOptions)

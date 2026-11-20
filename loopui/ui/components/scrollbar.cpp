@@ -20,7 +20,7 @@ namespace UI
             f32 MaxScroll = 0.0f;
         };
 
-        bool IsHorizontal(const ScrollbarParams& params) { return params.Orientation == Direction::Horizontal; }
+        bool IsHorizontal(const ScrollbarParams& params) { return params.Orientation == FlexDirection::Row; }
 
         bool IsLeftPointerDragActive(ElementID elementID)
         {
@@ -147,34 +147,38 @@ namespace UI
             }
         }
 
-        // Leading offsets take precedence; OffsetAuto pins an absolute bar to the trailing edge.
+        // The bar sits inside its parent's padding, which holds it off the edges: an absolute
+        // element is placed against the padding box, so the padding goes into its insets, and
+        // insets on both ends of its long axis stretch it the length of the content box.
         ElementOptions ScrollbarOptions(bool isHorizontal)
         {
+            const Element* parent = GetCurrentParent();
+            const Edges pad = parent ? parent->Layout.Padding : Edges{};
             ElementOptions options = ElementOptions{}.Hoverable().Clickable().SuppressInteractionOverlays();
 
             const u16 thickness = Sp(c_scrollbarWidthDesign);
             const u16 inset = Sp(c_scrollbarOverlayInsetDesign);
 
-            Offset offset = {};
+            Inset offset = {};
             if (isHorizontal)
             {
-                offset.Left = 0;
-                offset.Right = OffsetAuto;
-                offset.Top = OffsetAuto;
-                offset.Bottom = inset;
+                offset.Left = (i16)pad.Left;
+                offset.Right = (i16)pad.Right;
+                offset.Top = InsetAuto;
+                offset.Bottom = (i16)(inset + pad.Bottom);
             }
             else
             {
-                offset.Left = OffsetAuto;
-                offset.Right = inset;
-                offset.Top = 0;
-                offset.Bottom = OffsetAuto;
+                offset.Left = InsetAuto;
+                offset.Right = (i16)(inset + pad.Right);
+                offset.Top = (i16)pad.Top;
+                offset.Bottom = (i16)pad.Bottom;
             }
 
             return options.Position(Position::Absolute)
-                .Offset(offset)
-                .Width(isHorizontal ? SizeFill() : SizePixels(thickness))
-                .Height(isHorizontal ? SizePixels(thickness) : SizeFill());
+                .Inset(offset)
+                .Width(isHorizontal ? SizeFit() : SizePixels(thickness))
+                .Height(isHorizontal ? SizePixels(thickness) : SizeFit());
         }
 
         // OverflowSize is the scrollable range, not the total extent.
@@ -184,7 +188,7 @@ namespace UI
             params.ViewportExtent = (f32)viewport;
             params.ContentExtent = (f32)(viewport + overflow);
             params.ScrollPixels = (f32)scrollPos;
-            params.Orientation = isHorizontal ? Direction::Horizontal : Direction::Vertical;
+            params.Orientation = isHorizontal ? FlexDirection::Row : FlexDirection::Column;
             return params;
         }
 
@@ -219,7 +223,7 @@ namespace UI
             Element* content = GetElement(data->ContentID);
             if (!content) return;
 
-            bool isHorizontal = (content->Layout.Direction == Direction::Horizontal) && content->Geometry.OverflowSize.Width > 0;
+            bool isHorizontal = (content->Layout.Direction == FlexDirection::Row) && content->Geometry.OverflowSize.Width > 0;
             bool hasOverflow = isHorizontal ? content->Geometry.OverflowSize.Width > 0 : content->Geometry.OverflowSize.Height > 0;
 
             auto* state = data;
@@ -333,7 +337,7 @@ namespace UI
 
     ElementResult Scrollbar(Element* contentElement)
     {
-        bool isHorizontal = (contentElement->Layout.Direction == Direction::Horizontal) && contentElement->Geometry.OverflowSize.Width > 0;
+        bool isHorizontal = (contentElement->Layout.Direction == FlexDirection::Row) && contentElement->Geometry.OverflowSize.Width > 0;
         bool hasOverflow = isHorizontal ? contentElement->Geometry.OverflowSize.Width > 0 : contentElement->Geometry.OverflowSize.Height > 0;
 
         // Exempt the bar from its parent's scrolling and paint above scrolled content.
@@ -374,7 +378,7 @@ namespace UI
         Json::ObjectSet(arena, &value, S("viewportExtent"), Json::MakeNumber(data.Params.ViewportExtent));
         Json::ObjectSet(arena, &value, S("contentExtent"), Json::MakeNumber(data.Params.ContentExtent));
         Json::ObjectSet(arena, &value, S("scrollPixels"), Json::MakeNumber(data.Params.ScrollPixels));
-        Json::ObjectSet(arena, &value, S("horizontal"), Json::MakeBool(data.Params.Orientation == Direction::Horizontal));
+        Json::ObjectSet(arena, &value, S("horizontal"), Json::MakeBool(data.Params.Orientation == FlexDirection::Row));
         return value;
     }
 
