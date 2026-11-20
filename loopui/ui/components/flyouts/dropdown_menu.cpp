@@ -92,6 +92,7 @@ namespace UI::DropdownMenu
         u8 _FrameSeedCursor : 1 = false;
         u8 _FrameEmitted : 1 = false;
         u8 _FrameCloseSelf : 1 = false;
+        u8 _FrameSkipped : 1 = false;
     };
 
     namespace
@@ -534,6 +535,8 @@ namespace UI::DropdownMenu
     Element& BeginItem(const SChar* id, State* state, const ItemOptions& options)
     {
         State* menu = ActiveTarget(state);
+        S_FAIL_IF(!menu->_FrameContentEmitted,
+            S("DropdownMenu::BeginItem while the menu is closed: guard it with DropdownMenu::AcceptsContent, or use Item"));
 
         i32 itemIndex = menu->_FrameItemCount++;
         S_FAIL_IF(itemIndex >= kMaxItems);
@@ -660,6 +663,7 @@ namespace UI::DropdownMenu
 
     ItemResult Item(const SChar* id, State* state, SString label, const ItemOptions& options)
     {
+        if (!ActiveTarget(state)->_FrameContentEmitted) return {};
         BeginItem(id, state, options).DataAs<ItemResult>().Label = CopyFrameString(label);
         Text(S("__label"), label, TextOptions::Of(options).FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role))).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
         return EndItem(state);
@@ -670,6 +674,14 @@ namespace UI::DropdownMenu
         S_FAIL_IF(id == nullptr);
 
         State* menu = ActiveTarget(state);
+        if (!menu->_FrameContentEmitted)
+        {
+            State* child = ResolveChild(menu, id);
+            BeginMenuFrame(child, menu->_FrameOptions);
+            child->_FrameSkipped = true;
+            menu->_FrameBuildingChild = child;
+            return {};
+        }
 
         BeginItem(id, menu, options).DataAs<ItemResult>().Label = CopyFrameString(label);
         Text(S("__label"), label, TextOptions::Of(options).FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role))).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
@@ -707,13 +719,15 @@ namespace UI::DropdownMenu
         S_FAIL_IF(child->Parent == nullptr, S("DropdownMenu::EndSubmenu without a matching BeginSubmenu"));
 
         State* menu = child->Parent;
-        EndMenuPanel(child);
+        if (!child->_FrameSkipped) EndMenuPanel(child);
+        child->_FrameSkipped = false;
         menu->_FrameBuildingChild = nullptr;
     }
 
     void Separator(State* state)
     {
         State* menu = ActiveTarget(state);
+        if (!menu->_FrameContentEmitted) return;
 
         u16 halfGap = Sp((u16)(c_sizeMetrics[(u32)menu->_FrameSize].Gap / 2));
 
@@ -723,6 +737,7 @@ namespace UI::DropdownMenu
     void SectionHeader(State* state, SString label)
     {
         State* menu = ActiveTarget(state);
+        if (!menu->_FrameContentEmitted) return;
         Padding pad = CollectionItemPadding();
 
         u16 padV = Sp(Theme::Spacing::XXS / 2);

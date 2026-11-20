@@ -521,14 +521,13 @@ namespace Harness::Automation
         const SChar* Routed(const SChar* purpose, const Json::Value& identity)
         {
             const auto* hit = ByIdentity(Field(Pointer(), purpose));
-            if (Is(purpose, S("hover")))
-            {
-                const auto* target = ByIdentity(&identity);
-                if (!hit || Within(hit, identity) || (target && Within(target, *Field(hit, S("elementId"))))) return nullptr;
-            }
+            const auto* target = ByIdentity(&identity);
+            const bool holdsTarget = !Is(purpose, S("scroll")) && target && hit && Within(target, *Field(hit, S("elementId")));
+            const bool reaches = hit && (Within(hit, identity) || holdsTarget);
+            if (Is(purpose, S("hover")) && (!hit || reaches)) return nullptr;
             if (!hit) return S("unsupported_target");
             if (Flag(Field(hit, S("behavior")), S("disabled"))) return S("disabled_target");
-            if (Within(hit, identity)) return nullptr;
+            if (reaches) return nullptr;
             Detail(S("blockedBy"), Describe(hit));
             return S("blocked_target");
         }

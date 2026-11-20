@@ -154,7 +154,7 @@ namespace UI
         outer.Style.Layer = Layer::Chrome;
 
         Element& outerElement = BeginContainer<AppBarResult>(id, outer);
-        outerElement.DataAs<AppBarResult>() = { {}, metrics, false, false, justify, 0 };
+        outerElement.DataAs<AppBarResult>() = { {}, metrics, false, false, justify, 0, (bool)options.Content.Layout.Width };
 
         if (justify == JustifyContent::Center || justify == JustifyContent::End)
         {
@@ -183,8 +183,10 @@ namespace UI
 
     AppBarResult EndAppBar()
     {
-        EndContainer();
+        ElementResult content = EndContainer();
         auto& data = GetCurrentParent()->DataAs<AppBarResult>();
+        if (data.DefaultDragAreaReplaced && data.Justify == JustifyContent::Start && !data.ContentWidthSet)
+            content.Box->Layout.Width = SizeFill();
 
         if (!data.DefaultDragAreaReplaced)
         {

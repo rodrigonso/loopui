@@ -2859,6 +2859,15 @@ namespace UI
         return SString_Make(GetArena(), length + 1, length ? SString_Cstr(value) : S(""), length);
     }
 
+    const SChar* CopyFrameText(const SChar* text)
+    {
+        if (!text) return nullptr;
+        const u32 length = SStr_Length(text);
+        SChar* copy = (SChar*)SArena_Alloc(GetArena(), ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        memcpy(copy, text, ((size_t)length + 1) * sizeof(SChar));
+        return copy;
+    }
+
     Json::Value CaptureString(SArena* arena, SString value)
     {
         const u32 length = value.Data ? SString_Length(value) : 0;

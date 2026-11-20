@@ -49,6 +49,7 @@ namespace UI
             bool DefaultDragAreaReplaced = false;
             UI::JustifyContent Justify = UI::JustifyContent::Start;
             ElementID LeadingDragArea = 0;
+            bool ContentWidthSet = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

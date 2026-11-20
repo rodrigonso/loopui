@@ -719,6 +719,7 @@ namespace UI
     }
     const SChar* KeyedID(const SChar* prefix, u64 key);
     SString CopyFrameString(SString value);
+    const SChar* CopyFrameText(const SChar* text);
 
     Json::Value CaptureString(SArena* arena, SString value);
     Json::Value CaptureColor(SArena* arena, Color color);

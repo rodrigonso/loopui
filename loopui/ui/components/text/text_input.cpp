@@ -289,7 +289,8 @@ namespace UI::TextInput
         state->_Frame.Multiline = multiline;
         state->_Frame.FitToText = fitToText;
         state->_Frame.Password = password;
-        state->_Frame.Placeholder = options._Placeholder;
+        const SChar* placeholder = CopyFrameText(options._Placeholder);
+        state->_Frame.Placeholder = placeholder;
         state->_Frame.LineHeight = lineHeight;
         state->_Frame.MinLines = options._MinLines;
         state->_Frame.MaxLines = options._MaxLines;
@@ -364,7 +365,7 @@ namespace UI::TextInput
         renderData->Frame.Layout = layout;
         TextCore::NotePainted(state->Edit);
         TextCore::NotePainted(state->Mask);
-        renderData->Frame.Placeholder = options._Placeholder;
+        renderData->Frame.Placeholder = placeholder;
         renderData->Frame.Multiline = multiline;
         renderData->Palette = TextInternal::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
 

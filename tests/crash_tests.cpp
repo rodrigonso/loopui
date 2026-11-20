@@ -92,6 +92,13 @@ namespace
         UI::Text(S("kept"), kept);
     }
 
+    S_NOINLINE void RegisterConflicting(SArena*, SArena*, const SChar*)
+    {
+        const Input::KeyChord chord = Input::PrimaryChord(Input::Keys::Character(u'k'));
+        UI::Input::RegisterAction(S("crash.first"), UI::Input::ActionOptions{}.Label(S("First")).Default(chord));
+        UI::Input::RegisterAction(S("crash.second"), UI::Input::ActionOptions{}.Label(S("Second")).Default(chord));
+    }
+
     void GuardFrameMemory(SArena*, SArena* frameArena, const SChar*)
     {
         if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Runtime::c_frameMemory);
@@ -111,8 +118,22 @@ namespace
         return 0;
     }
 
+    int DieInitializing(void (*initialize)(SArena*, SArena*, const SChar*), const SChar* directory)
+    {
+        Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
+        static Runtime::Config config = {};
+        config.AppName = S("LoopUICrashTests");
+        config.Initialize = initialize;
+        config.Build = [] {};
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &config;
+        Runtime::Offscreen::Create(desc);
+        return 0;
+    }
+
     int Die(const char* how, const SChar* directory)
     {
+        if (!strcmp(how, "shortcut")) return DieInitializing(RegisterConflicting, directory);
         if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
         if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
@@ -160,6 +181,9 @@ namespace
         { .How = "released", .Kind = S("fail"), .MessageHas = S("A text field's state was released in the frame that built it"), .Thread = S("ui"),
             .Function = S("BuildReleased") },
         { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
+        { .How = "shortcut", .Kind = S("fail"),
+            .MessageHas = S("RegisterAction 'crash.second': its default shortcut conflicts: primary+k is already bound to 'crash.first'"),
+            .Thread = S("ui"), .Function = S("RegisterConflicting") },
     };
 
     SArena g_arena = {};

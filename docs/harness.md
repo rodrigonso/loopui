@@ -489,8 +489,10 @@ does: wait on a condition there, or start the app with `--reduced-motion`.
   (`outside_target` when the offset is not inside), and steps until the target holds still under
   it, since hover can open an overlay or move a control (`moving_target`). The pointer then rests
   one more frame, because the router reads the previous frame's layout.
-- The routed `press` (or `scroll`) target must be the element or one of its logical descendants
-  (`blocked_target`, `unsupported_target`). A `blocked_target` names the element that would get
+- The routed `press` target must be the element, one of its logical descendants, or an element
+  that holds it, as a row holds its text: a person clicking the text clicks the row. The routed
+  `scroll` target must be the element or one of its descendants (`blocked_target`,
+  `unsupported_target`). A `blocked_target` names the element that would get
   the input as `blockedBy`, with its `path`. A `hover` lands as long as nothing else takes it: the
   routed hover may be the element, inside it, what holds it, or nothing, since a tooltip's anchor
   reads the pointer from its geometry.

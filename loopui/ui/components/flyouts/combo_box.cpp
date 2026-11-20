@@ -282,6 +282,7 @@ namespace UI::ComboBox
 
     void Item(State* state, i64 index, SString label)
     {
+        if (!AcceptsContent(state)) return;
         BeginItem(state, index);
         Text(S("__label"), label, TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::NoWrap));
         EndItem(state);

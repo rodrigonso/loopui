@@ -8,6 +8,7 @@
 #include "loopui/runtime/process.h"
 #include "loopui/runtime/runtime.h"
 #include "loopui/ui/components/accordion.h"
+#include "loopui/ui/components/app_bar.h"
 #include "loopui/ui/components/avatar.h"
 #include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/button.h"
@@ -2196,6 +2197,89 @@ namespace
         Close(app);
     }
 
+    void ClosedMenuBuildsNothing()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "assert menu_item missing");
+        DO(app->Engine, "assert menu_more missing");
+        DO(app->Engine, "assert menu_more_item missing");
+        DO(app->Engine, "click open_menu --wait");
+        DO(app->Engine, "assert menu_item");
+        DO(app->Engine, "assert menu_more");
+        DO(app->Engine, "assert menu_more_item missing");
+        DO(app->Engine, "key escape --wait");
+        DO(app->Engine, "assert menu_item missing");
+        Close(app);
+    }
+
+    struct TrialFixesApp
+    {
+        static inline UI::TextInput::State* FromBuffer = nullptr;
+        static inline UI::TextInput::State* FromLiteral = nullptr;
+        static inline u32 RowClicks = 0;
+        static inline SChar Placeholder[64] = {};
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            FromBuffer = UI::TextInput::MakeState(permanentArena, 64);
+            FromLiteral = UI::TextInput::MakeState(permanentArena, 64);
+            RowClicks = 0;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginAppBar(S("bar"));
+            {
+                UI::Text(S("title"), SString_Literal(frame, S("Title")));
+                UI::Element& drag = UI::MakeElement(S("drag"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                UI::AppBarDragArea(drag.ID, true);
+            }
+            UI::EndAppBar();
+
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+            {
+                SStr_Copy(Placeholder, S("A placeholder in a buffer"));
+                UI::TextInput::Build(S("from_buffer"), FromBuffer, UI::TextInput::Options{}.Placeholder(Placeholder).Width(UI::SizeFit()));
+                SStr_Copy(Placeholder, S("x"));
+                UI::TextInput::Build(S("from_literal"), FromLiteral,
+                    UI::TextInput::Options{}.Placeholder(S("A placeholder in a buffer")).Width(UI::SizeFit()));
+
+                UI::BeginContainer(S("row"), UI::ElementOptions{}.Row().Clickable().Hoverable().Padding(UI::Padding(UI::Sp(8))));
+                UI::Text(S("row_label"), SString_Literal(frame, S("Row label")));
+                if (UI::EndContainer().Activated()) ++RowClicks;
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void AgentTrialFixes()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = TrialFixesApp::Initialize;
+        config.Build = TrialFixesApp::Build;
+        Session* app = OpenApp(config);
+        DO(app->Engine, "wait --frames 3");
+
+        const u64 drag = QueryNumber(app->Engine, S("query drag --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        CHECK(drag != UINT64_MAX && drag > 400);
+
+        auto inkWidth = [&](const SChar* line)
+        {
+            const Json::Value* result = Automation::Result(Automation::Run(app->Engine, line));
+            return Json::AsUInt(Json::Get(Json::Get(result, S("bounds")), S("width")), 0);
+        };
+        const u32 fromBuffer = inkWidth(S("ink from_buffer"));
+        const u32 fromLiteral = inkWidth(S("ink from_literal"));
+        CHECK(fromLiteral > 40 && fromBuffer == fromLiteral);
+
+        DO(app->Engine, "click row_label --wait");
+        CHECK(TrialFixesApp::RowClicks == 1);
+        Close(app);
+    }
+
     struct Test
     {
         const char* Name;
@@ -2215,6 +2299,8 @@ namespace
         { "TaskCompletion", TaskCompletion },
         { "CssFlexLayout", CssFlexLayout },
         { "TextStyleInherits", TextStyleInherits },
+        { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
+        { "AgentTrialFixes", AgentTrialFixes },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },
         { "DebugOverlayToggles", DebugOverlayToggles },

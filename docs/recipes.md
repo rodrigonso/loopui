@@ -260,6 +260,11 @@ UI::DropdownMenu::BeginBuild(S("file_menu"), state->Menu,
 UI::DropdownMenu::EndBuild(state->Menu);
 ```
 
+While the menu is closed, `Item`, `Separator`, `SectionHeader` and submenus build nothing, so the
+block above can run every frame. A row built by hand with `BeginItem`/`EndItem` goes inside
+`if (UI::DropdownMenu::AcceptsContent(state->Menu))`; `BeginItem` on a closed menu stops the app
+with a message saying so.
+
 A row can open a nested menu with `BeginSubmenu`/`EndSubmenu`; its rows use the same state:
 
 ```cpp

@@ -484,7 +484,7 @@ namespace UI::TextEditor
         renderData->Content = state->Edit;
         renderData->Frame.Cursor = cursor;
         renderData->Frame.Mark = mark;
-        renderData->Frame.Placeholder = options._Placeholder;
+        renderData->Frame.Placeholder = CopyFrameText(options._Placeholder);
         renderData->Frame.ScrollX = state->ScrollX;
         {
             const ScrollCore::Pt pt = ScrollPt(state);

@@ -271,7 +271,7 @@ namespace UI::Input
             return { BindingChangeStatus::Applied };
         }
 
-        bool DefaultsConflict(const Binding* bindings, u32 bindingCount, bool locked)
+        const Action* DefaultsConflict(const Binding* bindings, u32 bindingCount, bool locked, u32* outBinding)
         {
             for (u32 actionIndex = 0; actionIndex < g_state->Actions.Count; actionIndex++)
             {
@@ -282,12 +282,13 @@ namespace UI::Input
                     {
                         if (Collides(bindings[i], locked, existing.Defaults[j], existing.Locked))
                         {
-                            return true;
+                            *outBinding = i;
+                            return &existing;
                         }
                     }
                 }
             }
-            return false;
+            return nullptr;
         }
 
         const SChar* ModifierStableName(u16 modifier)
@@ -307,6 +308,56 @@ namespace UI::Input
             default:
                 return nullptr;
             }
+        }
+
+        constexpr u16 c_chordModifiers[] = {
+            ::Input::Modifier::Primary,
+            ::Input::Modifier::Control,
+            ::Input::Modifier::Alt,
+            ::Input::Modifier::Shift,
+            ::Input::Modifier::Super,
+        };
+
+        void DescribeChord(::Input::KeyChord chord, SChar* out, u32 capacity)
+        {
+            out[0] = 0;
+            for (u16 modifier : c_chordModifiers)
+            {
+                if (!(chord.Modifiers & modifier)) continue;
+                SStr_Append(out, capacity, ModifierStableName(modifier));
+                SStr_Append(out, capacity, S("+"));
+            }
+            if (chord.Key.IsCharacter())
+            {
+                SChar text[3] = {};
+                SChar_EncodeUtf16(chord.Key.AsCharacter(), text);
+                SStr_Append(out, capacity, text);
+            }
+            else
+            {
+                SStr_Append(out, capacity, ::Input::GetKeyCodeStableName(chord.Key.AsKeyCode()));
+            }
+        }
+
+        [[noreturn]] void FailRegistration(const SChar* id, const SChar* problem, const ::Input::KeyChord* chord = nullptr,
+            const SChar* otherAction = nullptr)
+        {
+            static SChar s_message[384];
+            SStr_Format(s_message, S("RegisterAction '%s': %s"), id && id[0] ? id : S("(no id)"), problem);
+            if (chord)
+            {
+                SChar described[64];
+                DescribeChord(*chord, described, 64);
+                SStr_Append(s_message, S(": "));
+                SStr_Append(s_message, described);
+            }
+            if (otherAction)
+            {
+                SStr_Append(s_message, S(" is already bound to '"));
+                SStr_Append(s_message, otherAction);
+                SStr_Append(s_message, S("'"));
+            }
+            S_FAIL(s_message);
         }
 
         bool ParseModifier(const SChar* name, u16* outModifier)
@@ -567,7 +618,8 @@ namespace UI::Input
                 BindingChangeResult defaultResult = ValidateChange(action, action.Defaults, action.DefaultCount);
                 if (!defaultResult.Applied())
                 {
-                    S_FAIL();
+                    FailRegistration(action.Id, S("its default shortcut conflicts"), &defaultResult.Conflict.Chord,
+                        defaultResult.Conflict.ExistingActionId);
                 }
             }
         }
@@ -606,18 +658,10 @@ namespace UI::Input
 
     ActionHandle RegisterAction(const SChar* id, const ActionOptions& options)
     {
-        if (!g_state || g_state->CatalogClosed)
-        {
-            S_FAIL();
-        }
-        if (!id || id[0] == 0 || !options._Label || options._Label[0] == 0)
-        {
-            S_FAIL();
-        }
-        if (FindActionById(id))
-        {
-            S_FAIL();
-        }
+        if (!g_state) FailRegistration(id, S("called before the UI exists; register actions in App::Initialize"));
+        if (g_state->CatalogClosed) FailRegistration(id, S("called after App::Initialize; register every action there"));
+        if (!id || id[0] == 0 || !options._Label || options._Label[0] == 0) FailRegistration(id, S("an action needs an id and a label"));
+        if (FindActionById(id)) FailRegistration(id, S("an action with this id is already registered"));
 
         constexpr u32 c_maxDefaults = 8;
         Binding platformDefaults[c_maxDefaults] = {};
@@ -631,20 +675,14 @@ namespace UI::Input
             for (u32 i = 0; i < platformCount; i++)
             {
                 if (SStr_Compare(platform[i].ActionId, id) != 0) continue;
-                if (defaultCount >= c_maxDefaults)
-                {
-                    S_FAIL();
-                }
+                if (defaultCount >= c_maxDefaults) FailRegistration(id, S("the platform defines more than 8 bindings for it"));
                 platformDefaults[defaultCount++] = {
                     platform[i].Chord,
                     platform[i].OptionalModifiers,
                     platform[i].ForbiddenModifiers,
                 };
             }
-            if (defaultCount == 0)
-            {
-                S_FAIL();
-            }
+            if (defaultCount == 0) FailRegistration(id, S("it asks for platform defaults, but the platform defines none for it"));
             defaultItems = platformDefaults;
         }
         else if (options._HasInlineDefault)
@@ -658,24 +696,16 @@ namespace UI::Input
             defaultCount = options._DefaultCount;
         }
 
-        if (defaultCount > 0 && !defaultItems)
-        {
-            S_FAIL();
-        }
+        if (defaultCount > 0 && !defaultItems) FailRegistration(id, S("it has a default count but no default bindings"));
         for (u32 i = 0; i < defaultCount; i++)
         {
-            if (!IsValidBinding(defaultItems[i]))
-            {
-                S_FAIL();
-            }
+            if (!IsValidBinding(defaultItems[i])) FailRegistration(id, S("a default binding isn't a valid chord"), &defaultItems[i].Chord);
         }
-        if (HasDuplicateBindings(defaultItems, defaultCount))
+        if (HasDuplicateBindings(defaultItems, defaultCount)) FailRegistration(id, S("it lists the same default binding twice"));
+        u32 conflicting = 0;
+        if (const Action* other = DefaultsConflict(defaultItems, defaultCount, options._Locked, &conflicting))
         {
-            S_FAIL();
-        }
-        if (DefaultsConflict(defaultItems, defaultCount, options._Locked))
-        {
-            S_FAIL();
+            FailRegistration(id, S("its default shortcut conflicts"), &defaultItems[conflicting].Chord, other->Id);
         }
 
         Action action = {};
@@ -702,7 +732,7 @@ namespace UI::Input
         BindingChangeResult defaultValidation = ValidateChange(action, action.Bindings.Data, action.Bindings.Count);
         if (!defaultValidation.Applied())
         {
-            S_FAIL();
+            FailRegistration(id, S("its default shortcut conflicts"), &defaultValidation.Conflict.Chord, defaultValidation.Conflict.ExistingActionId);
         }
 
         ApplyPendingOverride(action);
