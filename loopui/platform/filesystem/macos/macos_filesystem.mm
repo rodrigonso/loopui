@@ -338,7 +338,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     if (fd < 0) return false;
 
     struct stat info = {};
-    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 || (u64)info.st_size > maxBytes
+    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0 || (u64)info.st_size > maxBytes
         || (u64)info.st_size > SIZE_MAX - 2)
     {
         ::close(fd);

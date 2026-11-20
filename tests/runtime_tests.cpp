@@ -201,6 +201,22 @@ namespace
         SArena_Release(&arena);
     }
 
+    void FilesReadEmpty()
+    {
+        Reset();
+        WriteFile(S("empty.txt"), "");
+        SArena arena = SArena_MakeSmall();
+        byte* data = nullptr;
+        u64 size = 1;
+        const bool read = FileSystem::ReadEntireFile(PathOf(S("empty.txt")), &arena, &data, &size, 1024);
+        Expect(read && size == 0 && data && data[0] == 0 && data[1] == 0, "an empty file reads as no bytes, terminated");
+        Expect(!FileSystem::ReadEntireFile(PathOf(S("missing.txt")), &arena, &data, &size, 1024) && !data && size == 0,
+            "a missing file doesn't read");
+        WriteFile(S("big.txt"), "12345");
+        Expect(!FileSystem::ReadEntireFile(PathOf(S("big.txt")), &arena, &data, &size, 4), "a file over maxBytes doesn't read");
+        SArena_Release(&arena);
+    }
+
     u64 g_clock = 0;
     u64 Clock(void*) { return ++g_clock; }
 
@@ -276,6 +292,7 @@ int main(int, char**)
     SettingsUnreadable();
     SettingsTooLarge();
     SettingsEmpty();
+    FilesReadEmpty();
     QueueStall();
     QueueShort();
 

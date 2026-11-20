@@ -160,6 +160,20 @@ namespace
         Expect(AsUInt(4294967295.0) == 4294967295u, "AsUInt of the largest u32");
     }
 
+    void JsonMissingMembers()
+    {
+        Json::Value object;
+        Expect(Parse("{\"on\":true,\"count\":3,\"name\":\"a\",\"child\":{\"x\":1}}", &object), "an object parses");
+        Expect(Json::AsBool(Json::Get(&object, S("on"))), "AsBool reads a member");
+        Expect(Json::AsBool(Json::Get(&object, S("missing")), true), "AsBool of a missing member gives the fallback");
+        Expect(Json::AsUInt(Json::Get(&object, S("missing")), 9) == 9, "AsUInt of a missing member gives the fallback");
+        Expect(SStr_Compare(Json::AsString(Json::Get(&object, S("missing")), S("none")), S("none")) == 0,
+            "AsString of a missing member gives the fallback");
+        Expect(Json::Get(Json::Get(&object, S("missing")), S("x")) == nullptr, "Get on a missing member gives null");
+        Expect(Json::AsUInt(Json::Get(Json::Get(&object, S("child")), S("x"))) == 1, "a nested member reads in one expression");
+        Expect(!Json::IsNull(nullptr) && !Json::IsObject(nullptr) && !Json::IsString(nullptr), "a missing value has no type");
+    }
+
     template <typename T> constexpr bool c_literalTakes = requires(SArena* arena, T text) { SString_Literal(arena, text); };
     static_assert(c_literalTakes<const SChar (&)[4]>, "SString_Literal takes an array");
     static_assert(!c_literalTakes<const SChar*>, "SString_Literal must not take a pointer");
@@ -219,6 +233,7 @@ int main(int, char**)
     FloatingPointKeepsNaN();
     JsonDepth();
     JsonAsUInt();
+    JsonMissingMembers();
     Strings();
 #if !defined(_DEBUG)
     ReleaseFormatMarkers();

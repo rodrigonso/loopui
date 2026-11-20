@@ -124,7 +124,7 @@ namespace Harness::Cli
                 SChar target[c_maxPath], parent[c_maxPath];
                 byte* data = nullptr;
                 u64 size = 0;
-                if (!FileSystem::ReadEntireFile(files[i], &g_arena, &data, &size, 1 << 20) && FileSystem::GetSize(files[i]))
+                if (!FileSystem::ReadEntireFile(files[i], &g_arena, &data, &size, 1 << 20))
                     return CopyFailed(files[i], S("Could not read a file of the template."));
                 auto* copy = (char*)SArena_Alloc(&g_arena, (size_t)size + (size / c_placeholderLength + 1) * nameLength + 1, 1);
                 u64 length = 0;

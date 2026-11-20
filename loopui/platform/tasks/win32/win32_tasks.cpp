@@ -41,6 +41,7 @@ namespace Tasks
         TaskSystem* g_taskSystem = nullptr;
 
         thread_local u32 tls_currentEntryIndex = UINT32_MAX;
+        thread_local bool tls_canceledItself = false;
 
         u32 AllocateEntry(TaskSystem* sys)
         {
@@ -107,16 +108,25 @@ namespace Tasks
             Runtime::EventQueue::Queue* completions = e->Completions;
             u32 gen = e->Generation;
 
+            bool canceledItself = false;
             if (workFn)
             {
                 tls_currentEntryIndex = idx;
+                tls_canceledItself = false;
                 workFn(ctx);
+                canceledItself = tls_canceledItself;
                 tls_currentEntryIndex = UINT32_MAX;
+                tls_canceledItself = false;
             }
 
             if (::InterlockedCompareExchange(&sys->ShuttingDown, 0, 0) != 0) return;
 
             LONG postWork = ::InterlockedCompareExchange(&e->State, ES_Pending, ES_Running);
+            if (postWork == ES_Canceled && canceledItself)
+            {
+                FreeEntry(sys, idx);
+                return;
+            }
             if (postWork != ES_Running) return;
 
             Runtime::EventQueue::Call(completions, Complete, PackCompletion(idx, gen));
@@ -294,6 +304,14 @@ namespace Tasks
         }
 
         PTP_TIMER timer = e->Timer;
+        if (tls_currentEntryIndex == h.Index)
+        {
+            // Called from the task's own work, which can't wait for itself: the timer callback frees
+            // the entry once the work returns.
+            if (timer != nullptr) ::SetThreadpoolTimer(timer, nullptr, 0, 0);
+            tls_canceledItself = true;
+            return;
+        }
         if (timer != nullptr)
         {
             ::SetThreadpoolTimer(timer, nullptr, 0, 0);
@@ -341,6 +359,8 @@ namespace Tasks
             if (e->Completions != queue) continue;
             const Handle handle = { idx, e->Generation };
             Cancel(handle);
+            // A task that cancelled itself may still be running, and frees itself when it returns.
+            if (e->Generation == handle.Generation && e->Timer) ::WaitForThreadpoolTimerCallbacks(e->Timer, TRUE);
             if (e->Generation == handle.Generation && ::InterlockedCompareExchange(&e->State, 0, 0) == ES_Canceled) FreeEntry(sys, idx);
         }
     }

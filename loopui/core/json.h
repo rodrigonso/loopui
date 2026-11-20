@@ -71,35 +71,35 @@ namespace Json
         return (bits & 0x7FF0000000000000ull) != 0x7FF0000000000000ull;
     }
 
-    inline bool IsNull(const Value* v) { return v->Type == Type::Null; }
-    inline bool IsObject(const Value* v) { return v->Type == Type::Object; }
-    inline bool IsArray(const Value* v) { return v->Type == Type::Array; }
-    inline bool IsString(const Value* v) { return v->Type == Type::String; }
-    inline bool IsNumber(const Value* v) { return v->Type == Type::Number; }
-    inline bool IsBool(const Value* v) { return v->Type == Type::Bool; }
+    inline bool IsNull(const Value* v) { return v && v->Type == Type::Null; }
+    inline bool IsObject(const Value* v) { return v && v->Type == Type::Object; }
+    inline bool IsArray(const Value* v) { return v && v->Type == Type::Array; }
+    inline bool IsString(const Value* v) { return v && v->Type == Type::String; }
+    inline bool IsNumber(const Value* v) { return v && v->Type == Type::Number; }
+    inline bool IsBool(const Value* v) { return v && v->Type == Type::Bool; }
 
     inline bool AsBool(const Value* v, bool fallback = false)
     {
-        if (v->Type == Type::Bool) return v->BoolValue;
+        if (v && v->Type == Type::Bool) return v->BoolValue;
         return fallback;
     }
 
     inline u32 AsUInt(const Value* v, u32 fallback = 0)
     {
-        if (v->Type == Type::Number && IsFinite(&v->NumberValue) && v->NumberValue >= 0.0 && v->NumberValue < 4294967296.0)
+        if (v && v->Type == Type::Number && IsFinite(&v->NumberValue) && v->NumberValue >= 0.0 && v->NumberValue < 4294967296.0)
             return (u32)v->NumberValue;
         return fallback;
     }
 
     inline const SChar* AsString(const Value* v, const SChar* fallback = S(""))
     {
-        if (v->Type == Type::String) return v->StringValue.Chars;
+        if (v && v->Type == Type::String) return v->StringValue.Chars;
         return fallback;
     }
 
     inline const Value* Get(const Value* v, const SChar* key)
     {
-        if (v->Type != Type::Object || !key) return nullptr;
+        if (!v || v->Type != Type::Object || !key) return nullptr;
         for (u32 i = 0; i < v->ObjectValue.Count; i++)
         {
             if (SStr_Compare(v->ObjectValue.Members[i].Key, key) == 0)

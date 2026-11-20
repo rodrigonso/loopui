@@ -33,9 +33,7 @@ namespace Tasks
 
     // Disarms future fires, blocks until any in-flight Fn returns, and drops a pending
     // completion. Returns immediately during shutdown, since process exit abandons background
-    // work anyway.
-    //
-    // Must NOT be called from inside its own Fn or CompletionFn — self-deadlock.
+    // work anyway. Called from the task's own Fn, it doesn't wait: the task ends when Fn returns.
     void Cancel(Handle h);
 
     bool IsCanceled();

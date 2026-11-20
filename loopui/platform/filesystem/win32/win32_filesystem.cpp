@@ -119,7 +119,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     if (file == INVALID_HANDLE_VALUE) return false;
 
     LARGE_INTEGER fileSize;
-    if (!::GetFileSizeEx(file, &fileSize) || fileSize.QuadPart == 0 || (u64)fileSize.QuadPart > maxBytes)
+    if (!::GetFileSizeEx(file, &fileSize) || (u64)fileSize.QuadPart > maxBytes || (u64)fileSize.QuadPart > UINT32_MAX)
     {
         ::CloseHandle(file);
         return false;

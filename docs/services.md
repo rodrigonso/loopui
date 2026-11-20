@@ -101,8 +101,7 @@ namespace
             return;
         }
         const auto* root = (const Json::Value*)response->Parsed.Data;
-        const Json::Value* text = Json::Get(root, S("text"));
-        const SChar* quote = text ? Json::AsString(text) : S("");
+        const SChar* quote = Json::AsString(Json::Get(root, S("text")));
         SString_Clear(g_quote);
         SString_InsertRange(g_quote, 0, quote, SStr_Length(quote));
     }
@@ -142,8 +141,9 @@ completion never overlap.
 - **`context` must outlive the completion** for a one-shot task, and the `Cancel` call for a
   periodic one. Pass permanent or heap-like storage, never a frame-arena pointer or a local.
 - **`Cancel`** stops future runs, waits for a run in progress to return, and drops a completion
-  that hasn't run. **Never call it from the task's own `work` or `done`:** it waits for itself and
-  deadlocks. A stale or invalid handle is ignored.
+  that hasn't run. A task may cancel itself: from its own `work`, `Cancel` returns at once and the
+  task ends, with no completion, when `work` returns; from its own `done`, a periodic task stops
+  repeating. A stale or invalid handle is ignored.
 - **`IsCanceled()`**, called inside `work`, says whether the running task has been cancelled, so a
   long loop can stop early.
 - Up to 64 tasks are outstanding at once. A full table, or a process that is shutting down,
@@ -190,18 +190,19 @@ parses to the same value.
 
 | Call | Gives |
 |---|---|
-| `IsNull`, `IsBool`, `IsNumber`, `IsString`, `IsArray`, `IsObject` | Whether the value has that type |
-| `Get(object, key)` | The member's value, or **null** when the key is absent or `object` isn't an object |
+| `IsNull`, `IsBool`, `IsNumber`, `IsString`, `IsArray`, `IsObject` | Whether the value has that type; false for a null pointer, a missing member |
+| `Get(object, key)` | The member's value, or null when the key is absent, `object` isn't an object or `object` is null |
 | `AsBool(v, fallback)` | The bool, or `fallback` for any other type |
 | `AsUInt(v, fallback)` | The number truncated to a `u32`, or `fallback` for a non-number, NaN, a negative or too large a value |
 | `AsString(v, fallback)` | The string's characters, terminated, or `fallback` (`""` by default) |
 | `Equal(a, b)` | Deep equality; object members compare regardless of order |
 
-Every `As*` and `Is*` dereferences its argument, so check what `Get` returns before passing it on:
+Every reader takes a null pointer, as `Get` returns for a missing member, and gives its fallback,
+so a lookup reads in one expression, nested or not:
 
 ```cpp
-const Json::Value* zoom = Json::Get(section, S("zoom"));
-const u32 percent = zoom ? Json::AsUInt(zoom, 100) : 100;
+const u32 percent = Json::AsUInt(Json::Get(section, S("zoom")), 100);
+const SChar* city = Json::AsString(Json::Get(Json::Get(root, S("address")), S("city")), S("Unknown"));
 ```
 
 **Building**: `MakeNull()`, `MakeBool(b)`, `MakeNumber(n)`, `MakeString(arena, text)` (copies
@@ -232,7 +233,7 @@ never stops the process.
 | `Exists(path)` | Whether a file or directory is there |
 | `GetSize(path)` | Its size in bytes, or 0 if it is missing |
 | `ReadInto(path, buffer, capacity)` | Reads up to `capacity` bytes; returns how many |
-| `ReadEntireFile(path, arena, &data, &size, maxBytes)` | The whole file, in the arena, followed by two zero bytes so it can be read as a UTF-8 or UTF-16 string. **False for an empty file** and for one larger than `maxBytes`. |
+| `ReadEntireFile(path, arena, &data, &size, maxBytes)` | The whole file, in the arena, followed by two zero bytes so it can be read as a UTF-8 or UTF-16 string. An empty file reads as 0 bytes. False for a missing file and for one larger than `maxBytes`. |
 | `WriteEntireFileAtomic(path, data, size)` | Writes `<path>.tmp` and renames it over `path`, so a crash leaves the old file or the new one, never half of one |
 | `CreateForWrite(path)`, `Write(file, data, size)`, `Flush(file)`, `Close(&file)` | A file written in pieces, created or truncated. Check `file.IsValid()`. |
 
@@ -260,7 +261,7 @@ void Runtime::Settings::RequestSaveAfterInitialization();
 ```
 
 - **`RegisterSection`** calls `Load` straight away with the section as it was saved, or with
-  **null** when the file or the section doesn't exist, so `Load` sets defaults for null. Register
+  null when the file or the section doesn't exist; the JSON readers' fallbacks give the defaults. Register
   in `App::Initialize`. A name registered again replaces the earlier callbacks; at most 16
   sections are registered. `config` is the UI's own (theme, accent, motion).
 - **`Save`** asks every section's `Save` for its value and writes the file now, on the calling
@@ -281,12 +282,8 @@ Prefs g_prefs;
 
 void LoadPrefs(const Json::Value* section, void*)
 {
-    g_prefs = {};
-    if (!section) return;
-    const Json::Value* compact = Json::Get(section, S("compact"));
-    const Json::Value* zoom = Json::Get(section, S("zoom"));
-    if (compact) g_prefs.Compact = Json::AsBool(compact, false);
-    if (zoom) g_prefs.Zoom = Json::AsUInt(zoom, 100);
+    g_prefs.Compact = Json::AsBool(Json::Get(section, S("compact")), false);
+    g_prefs.Zoom = Json::AsUInt(Json::Get(section, S("zoom")), 100);
 }
 
 Json::Value SavePrefs(SArena* arena, void*)
