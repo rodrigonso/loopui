@@ -339,8 +339,12 @@ namespace UI::Modal
         {
             BeginBody(state);
             {
-                Text(S("__message"), SString_FromCStr(GetArena(), options._Message),
-                    TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)).TextWrap(TextWrap::NoWrap));
+                const TextOptions defaults = TextOptions{}
+                                                 .Width(SizeFill())
+                                                 .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
+                                                 .TextWrap(TextWrap::Wrap)
+                                                 .TextAlign(Renderer::TextAlign::TopLeft);
+                Text(S("__message"), SString_FromCStr(GetArena(), options._Message), MergeTextOptions(options._MessageText, defaults));
             }
             EndBody();
         }

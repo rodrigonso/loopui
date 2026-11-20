@@ -20,6 +20,8 @@ namespace UI
         u8* States = nullptr;
         u32 Capacity = 0;
         u32 Count = 0;
+        // Changes whenever a node opens or closes.
+        u32 Revision = 0;
         SArena OwnedArena = {};
     };
 
@@ -81,6 +83,7 @@ namespace UI
         }
 
         SArena_Release(&map->OwnedArena);
+        grown.Revision = map->Revision;
         *map = grown;
     }
 
@@ -108,8 +111,10 @@ namespace UI
             map->States[slot] = ExpandStateOccupied;
             map->Count++;
         }
+        const bool was = (map->States[slot] & ExpandStateExpanded) != 0;
         if (expanded) map->States[slot] |= ExpandStateExpanded;
         else map->States[slot] &= (u8)~ExpandStateExpanded;
+        if (was != expanded) map->Revision++;
     }
 
     inline void ExpandMapSetAll(ExpandMap* map, bool expanded)
@@ -118,8 +123,10 @@ namespace UI
         {
             if (map->States[i] & ExpandStateOccupied)
             {
+                const bool was = (map->States[i] & ExpandStateExpanded) != 0;
                 if (expanded) map->States[i] |= ExpandStateExpanded;
                 else map->States[i] &= (u8)~ExpandStateExpanded;
+                if (was != expanded) map->Revision++;
             }
         }
     }
@@ -128,6 +135,7 @@ namespace UI
     {
         memset(map->States, ExpandStateEmpty, sizeof(u8) * map->Capacity);
         map->Count = 0;
+        map->Revision++;
     }
 
     inline void ExpandMapRelease(ExpandMap* map)

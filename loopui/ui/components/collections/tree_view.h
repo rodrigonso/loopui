@@ -31,12 +31,18 @@ namespace UI::TreeView
 
     void RequestFocus(State* state);
     void Navigate(State* state, const Input::NavigateInfo& nav);
+    // Opens the node's ancestors, puts the cursor on it (selecting only it, with `select`), and scrolls
+    // its row into view once it is built, within the next few builds. Ancestors come from the nodes
+    // the last build was given.
+    void RevealNode(State* state, u64 nodeID, bool select = true);
 
     bool IsExpanded(const State* state, u64 nodeID);
     void SetExpanded(State* state, u64 nodeID, bool expanded);
     void SetSubtreesExpanded(State* state, const Node* nodes, i64 nodeCount, const u64* rootIDs, i64 rootCount, bool expanded);
     void ExpandAll(State* state);
     void CollapseAll(State* state);
+    // Changes whenever any node opens or closes, by the user or the app: rebuild nodes given lazily when it does.
+    u32 ExpansionRevision(const State* state);
 
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
@@ -54,6 +60,9 @@ namespace UI::TreeView
     {
         Node* Nodes = nullptr;
         i64 NodeCount = 0;
+        // Non-zero: change it whenever the nodes change, and the view reuses its rows while it, the
+        // nodes and the expansion stay the same, instead of walking every node each build.
+        u64 NodesRevision = 0;
         f32 RowHeight = 0.0f;
         f32 IndentWidth = 0.0f;
         GridCore::Column* Columns = nullptr;
@@ -95,6 +104,12 @@ namespace UI::TreeView
         static constexpr const SChar* TypeName = S("treeView");
         using Data = Collections::ViewData;
         static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
+
+        // The user opened or closed ToggledNodeID (the last one, when several changed) since the
+        // previous EndBuild; Alt+click toggles its subtree too. ExpansionRevision counts every change.
+        u64 ToggledNodeID = 0;
+        u8 Toggled : 1 = false;
+        u8 Expanded : 1 = false;
     };
 
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options = {});

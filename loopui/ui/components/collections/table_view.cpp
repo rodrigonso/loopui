@@ -23,6 +23,10 @@ namespace UI::TableView
         u64 DragAnchorRowID = 0;
         u8 DragSelecting : 1 = false;
 
+        // A row RevealRow asked to scroll into view, for this many more builds until it is built.
+        u64 RevealRowID = 0;
+        u8 RevealBuilds = 0;
+
         SArena RowArena = {};
         u64* RowIDs = nullptr;
         u8* RowSelectable = nullptr;
@@ -140,6 +144,31 @@ namespace UI::TableView
     {
         if (!state || rowID == 0) return false;
         return ListCore::SelectionContains(state->Selection, rowID);
+    }
+
+    void RevealRow(State* state, u64 rowID, bool select)
+    {
+        if (!state || rowID == 0) return;
+        if (select) SelectOnlyRow(state, rowID);
+        else SetCursorRowID(state, rowID);
+        state->RevealRowID = rowID;
+        state->RevealBuilds = 3;
+        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+    }
+
+    static void RevealPending(ListCore::State* core, void* context)
+    {
+        State* state = (State*)context;
+        if (state->RevealRowID == 0) return;
+        const i64 row = FindRowIndex(state, state->RevealRowID);
+        if (row >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
+        {
+            ListCore::EnsureRowVisible(core, row);
+            state->RevealRowID = 0;
+            return;
+        }
+        if (--state->RevealBuilds == 0) state->RevealRowID = 0;
+        else Runtime::RequestNextFrame(Runtime::FrameReason::Input);
     }
 
     i64 SelectionCount(const State* state) { return state ? (i64)ListCore::SelectionCount(state->Selection) : 0; }
@@ -460,6 +489,8 @@ namespace UI::TableView
         if (fixedColumns) coreOptions.RowWidth = SizePixels(GridCore::RowWidthPixels(state->GridState));
         coreOptions.HandleEvent = HandleCoreEvent;
         coreOptions.EventContext = state;
+        coreOptions.BeforeResolve = RevealPending;
+        coreOptions.BeforeResolveContext = state;
 
         Element& scroll = ListCore::BeginBuild(S("__tv_scroll_content"), state->Core, coreParams, coreOptions);
         scroll.DataAs<BodyResult>().Table = state;

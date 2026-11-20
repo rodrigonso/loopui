@@ -21,6 +21,12 @@ namespace UI::TreeView
         u64 AnchorNodeID = 0;
         u64 DragAnchorNodeID = 0;
         u8 DragSelecting : 1 = false;
+        // The last node the user opened or closed since EndBuild last reported one.
+        u64 ToggledNodeID = 0;
+        u8 ToggledExpanded : 1 = false;
+        // A node RevealNode asked to scroll into view, for this many more builds until it is built.
+        u64 RevealNodeID = 0;
+        u8 RevealBuilds = 0;
 
         Element* _FrameOuter = nullptr;
         Params _FrameParams = {};
@@ -39,6 +45,12 @@ namespace UI::TreeView
         SArena RowArena = {};
         VisibleRow* _FrameVisibleRows = nullptr;
         i64 _FrameVisibleRowCount = 0;
+        // What the rows were flattened from, when the caller gave a NodesRevision.
+        const Node* FlattenedNodes = nullptr;
+        i64 FlattenedNodeCount = 0;
+        u64 FlattenedNodesRevision = 0;
+        u32 FlattenedExpansion = 0;
+        u8 FlattenedForceExpanded : 1 = false;
         f32 _FrameIndentWidth = 0.0f;
         f32 _FrameChevronWidth = 0.0f;
     };
@@ -47,6 +59,14 @@ namespace UI::TreeView
     {
         if (!state || index < 0 || index >= state->_FrameVisibleRowCount) return nullptr;
         return &state->_FrameVisibleRows[index];
+    }
+
+    // A toggle by the user, which EndBuild reports; SetExpanded and the like are the app's own.
+    static void Toggle(State* state, u64 nodeID, bool expanded)
+    {
+        ExpandMapSet(&state->ExpandState, nodeID, expanded);
+        state->ToggledNodeID = nodeID;
+        state->ToggledExpanded = expanded;
     }
 
     State* MakeState(SArena* arena)
@@ -70,6 +90,7 @@ namespace UI::TreeView
         if (state->RowArena.Base) SArena_Release(&state->RowArena);
         state->_FrameVisibleRows = nullptr;
         state->_FrameVisibleRowCount = 0;
+        state->FlattenedNodesRevision = 0;
     }
 
     u64 GetCursorNodeID(const State* state) { return state ? state->CursorNodeID : 0; }
@@ -158,6 +179,8 @@ namespace UI::TreeView
     {
         if (state) ExpandMapSetAll(&state->ExpandState, false);
     }
+
+    u32 ExpansionRevision(const State* state) { return state ? state->ExpandState.Revision : 0; }
 
     i64 FirstVisibleRow(const State* state) { return state ? ListCore::FirstVisibleRow(state->Core) : 0; }
 
@@ -282,7 +305,7 @@ namespace UI::TreeView
                     {
                         if (row.HasChildren && !row.IsExpanded)
                         {
-                            ExpandMapSet(&state->ExpandState, row.NodeID, true);
+                            Toggle(state, row.NodeID, true);
                         }
                         else if (row.HasChildren && row.IsExpanded)
                         {
@@ -297,7 +320,7 @@ namespace UI::TreeView
                     {
                         if (row.HasChildren && row.IsExpanded)
                         {
-                            ExpandMapSet(&state->ExpandState, row.NodeID, false);
+                            Toggle(state, row.NodeID, false);
                         }
                         else
                         {
@@ -412,6 +435,40 @@ namespace UI::TreeView
 
     void Navigate(State* state, const Input::NavigateInfo& nav) { TreeViewNavigate(state, nav); }
 
+    void RevealNode(State* state, u64 nodeID, bool select)
+    {
+        if (!state || nodeID == 0) return;
+        const Params& params = state->_FrameParams;
+        const i64 index = FindNodeIndexForID(params, nodeID);
+        for (u64 parentID = index >= 0 ? params.Nodes[index].ParentID : 0; parentID != 0;)
+        {
+            ExpandMapSet(&state->ExpandState, parentID, true);
+            const i64 parent = FindNodeIndexForID(params, parentID);
+            parentID = parent >= 0 ? params.Nodes[parent].ParentID : 0;
+        }
+        if (select) SelectOnlyNode(state, nodeID);
+        else state->CursorNodeID = nodeID;
+        // A few builds: nodes the app gives lazily arrive once it sees the parents open.
+        state->RevealNodeID = nodeID;
+        state->RevealBuilds = 3;
+        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+    }
+
+    static void RevealPending(ListCore::State* core, void* context)
+    {
+        State* state = (State*)context;
+        if (state->RevealNodeID == 0) return;
+        const i64 row = FindVisibleIndexForNodeID(state, state->RevealNodeID);
+        if (row >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
+        {
+            ListCore::EnsureRowVisible(core, row);
+            state->RevealNodeID = 0;
+            return;
+        }
+        if (--state->RevealBuilds == 0) state->RevealNodeID = 0;
+        else Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+    }
+
     static constexpr u16 c_scrollStepDesign = 15;
 
     static void EmitTreeBody(State* state)
@@ -462,6 +519,8 @@ namespace UI::TreeView
         }
         coreOptions.HandleEvent = HandleCoreEvent;
         coreOptions.EventContext = state;
+        coreOptions.BeforeResolve = RevealPending;
+        coreOptions.BeforeResolveContext = state;
 
         Element& scroll = ListCore::BeginBuild(S("__tv_scroll_content"), state->Core, coreParams, coreOptions);
         if (hasColumns) scroll.DataAs<GridCore::OverlayResult>().Grid = state->GridState;
@@ -544,19 +603,30 @@ namespace UI::TreeView
         state->_FrameChevronWidth = (f32)Theme::Sp(Theme::Spacing::L);
 
         SArena* frameArena = GetArena();
-        const size_t rowBytes = (size_t)((max(0LL, params.NodeCount) + 1023) / 1024 * 1024) * sizeof(VisibleRow);
-        if (state->RowArena.Reserved < rowBytes)
+        const bool unchanged = params.NodesRevision != 0 && params.NodesRevision == state->FlattenedNodesRevision
+            && params.Nodes == state->FlattenedNodes && params.NodeCount == state->FlattenedNodeCount
+            && state->ExpandState.Revision == state->FlattenedExpansion && params.ForceExpanded == state->FlattenedForceExpanded;
+        if (!unchanged)
         {
-            SArena_Release(&state->RowArena);
-            const size_t reserve = rowBytes + ((size_t)64 << 10);
-            state->RowArena = SArena_MakeWithReserve(reserve > ((size_t)1 << 20) ? reserve : ((size_t)1 << 20));
+            const size_t rowBytes = (size_t)((max(0LL, params.NodeCount) + 1023) / 1024 * 1024) * sizeof(VisibleRow);
+            if (state->RowArena.Reserved < rowBytes)
+            {
+                SArena_Release(&state->RowArena);
+                const size_t reserve = rowBytes + ((size_t)64 << 10);
+                state->RowArena = SArena_MakeWithReserve(reserve > ((size_t)1 << 20) ? reserve : ((size_t)1 << 20));
+            }
+            else
+            {
+                SArena_Reset(&state->RowArena);
+            }
+            state->_FrameVisibleRowCount = FlattenTree(
+                &state->RowArena, frameArena, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
+            state->FlattenedNodes = params.Nodes;
+            state->FlattenedNodeCount = params.NodeCount;
+            state->FlattenedNodesRevision = params.NodesRevision;
+            state->FlattenedExpansion = state->ExpandState.Revision;
+            state->FlattenedForceExpanded = params.ForceExpanded;
         }
-        else
-        {
-            SArena_Reset(&state->RowArena);
-        }
-        state->_FrameVisibleRowCount =
-            FlattenTree(&state->RowArena, frameArena, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
 
         if (!hasColumns) outer.Layout.Padding = Padding{};
 
@@ -709,10 +779,12 @@ namespace UI::TreeView
             {
                 ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &visibleRow->NodeID, 1,
                     expanded);
+                state->ToggledNodeID = visibleRow->NodeID;
+                state->ToggledExpanded = expanded;
             }
             else
             {
-                ExpandMapSet(&state->ExpandState, visibleRow->NodeID, expanded);
+                Toggle(state, visibleRow->NodeID, expanded);
             }
             return result;
         }
@@ -751,7 +823,7 @@ namespace UI::TreeView
 
         if (result.MouseDoubleClicked(MouseButton::Left) && visibleRow->HasChildren)
         {
-            ExpandMapSet(&state->ExpandState, visibleRow->NodeID, !visibleRow->IsExpanded);
+            Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
         }
 
         if (result.Activating() && state->_FrameParams.MultiSelect && !::Input::HasMultiSelectModifier(result.Modifiers)
@@ -835,6 +907,14 @@ namespace UI::TreeView
 
         state->_FrameOuter->DataAs<Result>() = { state->_FrameVisibleRowCount, FirstVisibleRow(state), LastVisibleRow(state),
             state->CursorNodeID, SelectionCount(state) };
-        return MakeResult<Result>(coreResult, state->_FrameOuter);
+        Result result = MakeResult<Result>(coreResult, state->_FrameOuter);
+        if (state->ToggledNodeID != 0)
+        {
+            result.Toggled = true;
+            result.ToggledNodeID = state->ToggledNodeID;
+            result.Expanded = state->ToggledExpanded;
+            state->ToggledNodeID = 0;
+        }
+        return result;
     }
 }

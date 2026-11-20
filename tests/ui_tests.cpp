@@ -1788,6 +1788,154 @@ namespace
         Close(app);
     }
 
+    struct EnhancementsApp
+    {
+        static constexpr u32 c_nodes = 53;
+        struct State
+        {
+            UI::TextInput::State* Field = nullptr;
+            UI::TreeView::State* Tree = nullptr;
+            UI::Modal::State* Dialog = nullptr;
+            UI::TreeView::Node Nodes[c_nodes] = {};
+            u32 Submits = 0;
+            u16 SubmitModifiers = 0;
+            u64 Toggled = 0;
+            bool Expanded = false;
+            bool Automated = false;
+            bool Armed = false;
+            bool Shifted = false;
+            u32 Jumps = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_PushAndZeroStruct(permanentArena, State);
+            *g = {};
+            g->Automated = Runtime::IsAutomated();
+            g->Field = UI::TextInput::MakeState(permanentArena, 64);
+            g->Tree = UI::TreeView::MakeState(permanentArena);
+            g->Dialog = UI::Modal::MakeState(permanentArena);
+            for (u64 i = 0; i < 50; ++i) g->Nodes[i] = { i + 1, 0, false };
+            // A chain at the end, closed: 100 holds 101, which holds 102.
+            g->Nodes[50] = { 100, 0, true };
+            g->Nodes[51] = { 101, 100, true };
+            g->Nodes[52] = { 102, 101, false };
+        }
+        static void Shutdown()
+        {
+            UI::TreeView::ReleaseState(g->Tree);
+            UI::Modal::ReleaseState(g->Dialog);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(8)).Gap(4));
+            {
+                const UI::TextInput::Result field = UI::TextInput::Build(S("field"), g->Field, UI::TextInput::Options{}.Width(UI::SizePixels(200)));
+                if (field.Submitted)
+                {
+                    ++g->Submits;
+                    g->SubmitModifiers = field.SubmitModifiers;
+                }
+                if (UI::Button(S("arm"), SString_Literal(frame, S("Arm"))).Activated()) g->Armed = true;
+                // Content that arrives as the next press lands, as a completion's would.
+                if (g->Armed && !g->Shifted && UI::IsMouseButtonDown()) g->Shifted = true;
+                if (g->Shifted)
+                {
+                    UI::BeginContainer(S("late"), UI::ElementOptions{}.Height(UI::SizePixels(60)));
+                    UI::EndContainer();
+                }
+                if (UI::Button(S("jump"), SString_Literal(frame, S("Jump"))).Activated()) ++g->Jumps;
+                if (UI::Button(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(g->Tree, 102);
+
+                UI::TreeView::Params params = {};
+                params.Nodes = g->Nodes;
+                params.NodeCount = c_nodes;
+                params.NodesRevision = 1;
+                UI::TreeView::BeginBuild(S("tree"), g->Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
+                for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); ++row)
+                {
+                    UI::TreeView::BeginRow(g->Tree);
+                    SChar text[32];
+                    SStr_Format(text, S("Row %llu"), (unsigned long long)UI::TreeView::RowNodeID(g->Tree, row));
+                    UI::Text(S("label"), SString_FromCStr(frame, text));
+                    UI::TreeView::EndRow(g->Tree);
+                }
+                const UI::TreeView::Result tree = UI::TreeView::EndBuild(g->Tree);
+                if (tree.Toggled)
+                {
+                    g->Toggled = tree.ToggledNodeID;
+                    g->Expanded = tree.Expanded;
+                }
+            }
+            UI::EndContainer();
+            if (UI::Modal::IsOpen(g->Dialog))
+                UI::Modal::Build(S("dialog"), g->Dialog,
+                    UI::Modal::Options{}.Title(S("Delete")).Message(
+                        S("C:\\Users\\someone\\Documents\\Projects\\a folder with a long name\\another folder\\report-final-final.docx will be moved to the Recycle Bin.")));
+        }
+    };
+
+    void Enhancements()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = EnhancementsApp::Initialize;
+        config.Build = EnhancementsApp::Build;
+        config.Shutdown = EnhancementsApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 520 });
+        Automation::Engine* engine = app->Engine;
+        auto* g = EnhancementsApp::g;
+        DO(engine, "wait");
+        CHECK(g->Automated);
+
+        // TextInput reports the keys held when Enter submitted it.
+        DO(engine, "click field");
+        DO(engine, "key Primary+enter");
+        CHECK(g->Submits == 1 && Input::HasPrimaryModifier(g->SubmitModifiers));
+        DO(engine, "key enter");
+        CHECK(g->Submits == 2 && g->SubmitModifiers == 0);
+
+        // A click whose target moves away as it lands fails instead of reporting ok.
+        DO(engine, "click arm");
+        FAILS(engine, "click jump", "moved_target");
+        CHECK(g->Shifted && g->Jumps == 0);
+        DO(engine, "click jump");
+        CHECK(g->Jumps == 1);
+
+        // The modal's message wraps to the dialog's width.
+        DO(engine, "click confirm --wait");
+        DO(engine, "assert --id __message .wrap == true");
+        DO(engine, "assert --id __message .truncated == false");
+        DO(engine, "key escape --wait");
+
+        // Text selectors, and --in to scope them.
+        DO(engine, "click --type collectionRow --text \"Row 2\" --in tree");
+        CHECK(UI::TreeView::IsSelected(g->Tree, 2));
+        DO(engine, "assert --text \"Row 2\"");
+        FAILS(engine, "click --in tree", "invalid_arguments");
+
+        // RevealNode opens the ancestors and scrolls the node into view; the cached rows follow.
+        const u32 revision = UI::TreeView::ExpansionRevision(g->Tree);
+        DO(engine, "assert __row:102 missing");
+        DO(engine, "click reveal --wait");
+        DO(engine, "assert __row:102");
+        DO(engine, "assert __row:102.selected == true");
+        CHECK(UI::TreeView::IsExpanded(g->Tree, 100) && UI::TreeView::IsExpanded(g->Tree, 101));
+        CHECK(UI::TreeView::ExpansionRevision(g->Tree) != revision);
+        CHECK(g->Toggled == 0);
+
+        // A toggle by the user is reported.
+        DO(engine, "click __row:101");
+        DO(engine, "key arrow-left --wait");
+        CHECK(g->Toggled == 101 && !g->Expanded);
+        DO(engine, "assert __row:102 missing");
+        Close(app);
+    }
+
     struct CssLayoutApp
     {
         static void Initialize(SArena*, SArena*, const SChar*) {}
@@ -2365,6 +2513,7 @@ namespace
         { "CssFlexLayout", CssFlexLayout },
         { "TextStyleInherits", TextStyleInherits },
         { "GridCellTextDefaults", GridCellTextDefaults },
+        { "Enhancements", Enhancements },
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
         { "AgentTrialFixes", AgentTrialFixes },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },

@@ -17,6 +17,9 @@ namespace UI::TableView
     u64 GetCursorRowID(const State* state);
     void SetCursorRowID(State* state, u64 rowID);
     void SelectOnlyRow(State* state, u64 rowID);
+    // Puts the cursor on the row (selecting only it, with `select`) and scrolls it into view once it
+    // is built, within the next few builds.
+    void RevealRow(State* state, u64 rowID, bool select = true);
     bool IsRowSelected(const State* state, u64 rowID);
     i64 SelectionCount(const State* state);
     void RequestFocus(State* state);

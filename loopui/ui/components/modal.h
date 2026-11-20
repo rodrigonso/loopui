@@ -60,6 +60,7 @@ namespace UI::Modal
 
         const SChar* _Title = nullptr;
         const SChar* _Message = nullptr;
+        TextOptions _MessageText = {};
         Button* _Buttons = nullptr;
         i32 _ButtonCount = 0;
         u8 _Scrim : 1 = true;
@@ -80,9 +81,12 @@ namespace UI::Modal
             _Title = t;
             return *this;
         }
-        Options& Message(const SChar* m)
+        // The message wraps to the panel's width; `text` overrides its style, as `.TextWrap(UI::TextWrap::NoWrap)
+        // .TextOverflow(Renderer::TextOverflow::Ellipsis)` does to keep a path on one line.
+        Options& Message(const SChar* m, const TextOptions& text = {})
         {
             _Message = m;
+            _MessageText = text;
             return *this;
         }
         Options& Buttons(Button* buttons, i32 count)

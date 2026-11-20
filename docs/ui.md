@@ -105,7 +105,10 @@ UI::CardHeader(S("head"), name, path, UI::CardHeaderOptions{}.Subtitle(UI::TextO
 ```
 
 An alert takes `.Title` and `.Message`, an empty state `.Title` and `.Description`, and a card
-header `.Title` and `.Subtitle`. A style flag replaces the component's own, so `.Italic()` on an
+header `.Title` and `.Subtitle`. `Modal::Build`'s message wraps to the dialog's width, and takes
+its `TextOptions` with the text: `.Message(path, UI::TextOptions{}.TextWrap(UI::TextWrap::NoWrap)
+.TextOverflow(Renderer::TextOverflow::Ellipsis))` keeps a path on one line. A style flag replaces
+the component's own, so `.Italic()` on an
 alert's title leaves it italic and no longer bold; `.Bold().Italic()` keeps both. A text given an
 `AlignSelf` and no `Width` takes its own width rather than the component's, so that it has room
 to move in, and still wraps within the component. In a component given a `Height`, a text's

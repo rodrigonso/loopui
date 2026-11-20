@@ -143,10 +143,15 @@ source for the id rather than guessing. There is no separate test-id concept.
 & $loopui query open_dialog                      # by id (must be unique)
 & $loopui query --type textInput                 # by component type
 & $loopui click --name "Open dialog"             # by a control's visible name
-& $loopui click --id primary --type button       # --id, --type, --name and --element combine
+& $loopui click --id primary --type button       # --id, --type, --name, --text and --element combine
+& $loopui click --type collectionRow --text media --in files   # the row showing "media", inside files
 & $loopui query --path page/fields/row/field     # exact chain of ids from the root
 & $loopui click --element 0xd18f50194c57f7d9     # exact identity taken from a query result
 ```
+
+`--text` matches the element whose own `text` or `label` is exactly the text; with `--type` it
+also matches one of that type that holds such an element, which is how to reach a collection row
+by its title. `--in ID` keeps any target to the elements inside an element with that id.
 
 An action or assertion target must match **exactly one** element. Otherwise it fails with
 `missing_target`, listing the closest elements as `suggestions`, or `ambiguous_target`, with the
@@ -250,6 +255,7 @@ about the UI, not as a harness bug to work around.
 | `clipped_target` | The element is off screen or clipped. Scroll it into view first; virtualized rows only exist once scrolled into range. |
 | `blocked_target` | Something else (an overlay or modal) would receive the click. `blockedBy` names it. |
 | `moving_target` / `transformed_target` | The element is still animating. Settle with `wait` and retry. |
+| `moved_target` | Something that arrived as the click landed, such as a task's completion, moved the element away, so the click missed it. Reserve the space for late content, or `wait` for it before clicking. |
 | `not_text_target` / `read_only_target` / `focus_failed` / `focus_changed` | Typing couldn't reach an editable, focused input. |
 | `pointer_busy` | A raw `pointer` button is still held down. Release it first. |
 | `assertion_failed` / `condition_timeout` | The UI isn't in the expected state. Query it and look at the actual values. A `condition_timeout`'s `reasons` say what was still busy: `tasks` or `requests` means the result hadn't arrived in time. |

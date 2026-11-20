@@ -140,6 +140,7 @@ namespace UI::FilterableListView
         state->_FrameInputNavigate = inputResult.Navigate.DeltaY != 0 ? inputResult.Navigate : Input::NavigateInfo{};
         state->_FrameResult.FilterChanged = inputResult.Changed;
         state->_FrameResult.Submitted = inputResult.Submitted;
+        state->_FrameResult.SubmitModifiers = inputResult.SubmitModifiers;
         state->_FrameResult.Cancelled = inputResult.Cancelled;
         return outer;
     }
@@ -207,6 +208,7 @@ namespace UI::FilterableListView
         ElementResult base = EndContainer();
         base.Box->DataAs<Result>().Filter = CopyFrameString(GetFilterText(state));
         base.Submitted = result.Submitted;
+        base.SubmitModifiers = result.SubmitModifiers;
         base.Cancelled = result.Cancelled;
         static_cast<ElementResult&>(result) = base;
         return result;

@@ -35,9 +35,13 @@ namespace Runtime
         bool SystemDark = true;
         bool ReducedMotion = false;
         bool Maximized = false;
+        // The harness drives the app, offscreen: leave the desktop alone (don't open links, read the
+        // system clipboard or register hotkeys).
+        bool Automated = false;
     };
 
     const Environment& GetEnvironment();
+    inline bool IsAutomated() { return GetEnvironment().Automated; }
 
     enum class WindowCommand : u8
     {

@@ -454,7 +454,7 @@ namespace UI::TextEditor
             TextCore::LineContext lines = {};
             lines.Layout = layout;
             lines.ViewportHeight = state->ViewportHeight;
-            const bool insertLineBreak = contentResult.Submitted && !TextInternal::SubmitSurfaces(config, contentResult.Modifiers);
+            const bool insertLineBreak = contentResult.Submitted && !TextInternal::SubmitSurfaces(config, contentResult.SubmitModifiers);
             changed = TextCore::ProcessKeyboard(state->Edit, contentResult, lines, GetArena(), insertLineBreak);
         }
 

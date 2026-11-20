@@ -389,6 +389,14 @@ namespace UI::ListView
         state->CursorIndex = IsSelectable(state->_FrameModel, index) ? index : -1;
     }
 
+    void RevealKey(State* state, u64 key)
+    {
+        if (!state) return;
+        SetCursorKey(state, key);
+        state->RevealCursorPending = true;
+        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+    }
+
     void SelectFirstRow(State* state, const Model& model)
     {
         i64 index = FirstSelectable(model);

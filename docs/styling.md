@@ -345,7 +345,10 @@ rather than re-deriving typing rules from modifiers.
 Shift/Control/Alt/Super state; consumed-modifier masks mark which of those were already used to
 produce the key. Stored `Input::KeyChord` bindings use the same flags and replace the platform
 accelerator with `Primary`. `Input::GetPrimaryModifier` and `Input::GetMultiSelectModifier` name
-the two conventions that vary by platform.
+the two conventions that vary by platform. An event's or a result's `Modifiers` never holds
+`Primary`, so `Modifiers & Input::Modifier::Primary` is always false: test Ctrl/Cmd with
+`Input::HasPrimaryModifier(modifiers)`, as `Input::HasMultiSelectModifier` tests for a multi-select
+click.
 
 The backend also states the platform's text-editing key conventions as a flat table keyed by
 action id, which `UI::Input` registers as ordinary locked catalog actions. The backend says what

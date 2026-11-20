@@ -493,7 +493,7 @@ namespace UI::TextInput
             lines.Layout = layout;
             lines.ViewportHeight = contentHeight;
             const bool insertLineBreak = containerResult.Submitted
-                && !TextInternal::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.Modifiers);
+                && !TextInternal::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
             changed = TextCore::ProcessKeyboard(edit, containerResult, lines, GetArena(), insertLineBreak);
         }
 
@@ -547,7 +547,8 @@ namespace UI::TextInput
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
         result.Submitted = containerResult.Submitted
-            && TextInternal::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.Modifiers);
+            && TextInternal::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
+        result.SubmitModifiers = result.Submitted ? containerResult.SubmitModifiers : (u16)0;
         return result;
     }
 

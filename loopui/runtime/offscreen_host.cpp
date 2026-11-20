@@ -75,6 +75,7 @@ namespace Runtime::Offscreen
         host->Environment.Scale = desc.Scale;
         host->Environment.SystemDark = desc.SystemDark;
         host->Environment.ReducedMotion = desc.ReducedMotion;
+        host->Environment.Automated = true;
 
         ContextDesc context = {};
         context.App = desc.App;

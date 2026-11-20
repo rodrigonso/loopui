@@ -279,10 +279,18 @@ additional metadata:
 & $loopui query field                           # by id; must be unique
 & $loopui query --type textInput                # by component type
 & $loopui click --name "Open dialog"            # by a control's visible name
-& $loopui click --id primary --type button      # --id, --type, --name and --element combine
+& $loopui click --id primary --type button      # --id, --type, --name, --text and --element combine
+& $loopui assert --text "Saved"                 # the element showing exactly this text or label
+& $loopui click --type collectionRow --text media --in dir_tree   # the row holding that text, in dir_tree
 & $loopui query --path page/fields/row/field
 & $loopui click --element 0x0123456789abcdef --frame 42
 ```
+
+`--text` matches an element whose own `text` or `label` is exactly the text. With `--type`, it
+matches an element of that type that shows the text or holds an element that does, so
+`--type collectionRow --text media` finds the row whose title is `media`, where `--name` would
+need the row's whole name, every cell joined. `--in ID` narrows any other target option to the
+elements inside an element with that id, as when several tables have rows with the same ids.
 
 A `--path` is an exact chain of local IDs from the logical root, excluding `__root`, and cannot
 be combined with other filters. Actions and assertions need exactly one match; otherwise they
@@ -497,6 +505,11 @@ does: wait on a condition there, or start the app with `--reduced-motion`.
   routed hover may be the element, inside it, what holds it, or nothing, since a tooltip's anchor
   reads the pointer from its geometry.
 - `drag` checks its end point is in the window (`outside_frame`, with the `to` it computed).
+- A click checks again once its press has landed: if something that arrived in the same frame,
+  such as a task's completion, moved the target out from under the pointer so the release would
+  miss it, the click is released and fails with `moved_target`, giving the target's `from` and
+  `to` hit areas. A person would have missed it too: reserve the space for content that arrives
+  late.
 
 Typing checks for an editable, focused input (`not_text_target`, `read_only_target`,
 `focus_failed`) and stops with `focus_changed` if focus moves mid-text. Text is limited to 8192
@@ -512,3 +525,8 @@ file system still run for real: this is controlled frame execution, **not determ
 of external I/O**. It needs native fonts and the native GPU renderer (a software device will do),
 but no desktop window. It counts the app's work (see [Perf](#perf)), but is not a profiler: it
 reports frame times without sampling where they go.
+
+An app that reaches outside its window (opening links or files, reading the system clipboard,
+registering global hotkeys) can check `Runtime::IsAutomated()`, true under the harness from
+`App::Initialize` on, and leave the desktop alone, so tests don't open browsers or read the
+user's clipboard.

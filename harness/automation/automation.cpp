@@ -189,6 +189,33 @@ namespace Harness::Automation
             return Named(type, UI::TextInput::Result::TypeName) || Named(type, UI::TextEditor::Result::TypeName);
         }
 
+        bool Shows(const Json::Value* element, const Json::Value* text)
+        {
+            const auto* data = Field(element, S("data"));
+            return Equal(Field(data, S("text")), text) || Equal(Field(data, S("label")), text);
+        }
+        // With a type, an element also shows the text when it holds an element that does, as a row holds its title.
+        bool ShowsText(const Json::Value* element, const Json::Value* text, bool holds)
+        {
+            if (Shows(element, text)) return true;
+            if (!holds) return false;
+            const auto* identity = Field(element, S("elementId"));
+            if (!String(identity)) return false;
+            const auto* elements = Elements();
+            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+            {
+                const auto* candidate = &elements->ArrayValue.Items[i];
+                if (candidate != element && Shows(candidate, text) && Within(candidate, *identity)) return true;
+            }
+            return false;
+        }
+        bool Inside(const Json::Value* element, const Json::Value* containerId)
+        {
+            for (const auto* parent = ByIdentity(Field(element, S("parent"))); parent; parent = ByIdentity(Field(parent, S("parent"))))
+                if (Equal(Field(parent, S("id")), containerId)) return true;
+            return false;
+        }
+
         bool Matches(const Json::Value* element, const Json::Value* selector)
         {
             if (String(selector)) return Equal(Field(element, S("id")), selector);
@@ -209,10 +236,14 @@ namespace Harness::Automation
             const auto* type = Field(selector, S("type"));
             const auto* identity = Field(selector, S("elementId"));
             const auto* name = Field(selector, S("name"));
-            return (id || type || identity || name) && (!id || Equal(Field(element, S("id")), id))
+            const auto* text = Field(selector, S("text"));
+            const auto* in = Field(selector, S("in"));
+            return (id || type || identity || name || text) && (!id || Equal(Field(element, S("id")), id))
                 && (!type || Equal(Field(element, S("type")), type))
                 && (!identity || Equal(Field(element, S("elementId")), identity))
-                && (!name || Equal(Field(element, S("name")), name));
+                && (!name || Equal(Field(element, S("name")), name))
+                && (!in || Inside(element, in))
+                && (!text || ShowsText(element, text, type != nullptr));
         }
         Json::Value Copy(const Json::Value* value)
         {
@@ -561,12 +592,39 @@ namespace Harness::Automation
             return Fail(S("moving_target"));
         }
 
+        const Json::Value* HitBox(const Json::Value* element)
+        {
+            const auto* geometry = Field(element, S("geometry"));
+            const auto* hit = Field(geometry, S("hit"));
+            return hit ? hit : Field(geometry, S("border"));
+        }
+        bool PointIn(Point32 point, const Json::Value* box)
+        {
+            const f64 x = Number(box, S("x")), y = Number(box, S("y"));
+            return point.X >= x && point.Y >= y && point.X < x + Number(box, S("width")) && point.Y < y + Number(box, S("height"));
+        }
         bool Press(const Json::Value& identity, Input::PointerButton button = Input::PointerButton::Left, u32 count = 1, u16 modifiers = 0,
             const Point32* offset = nullptr)
         {
-            if (!Aim(identity, S("press"), nullptr, offset)) return false;
+            Point32 at = {};
+            if (!Aim(identity, S("press"), &at, offset)) return false;
+            const Json::Value from = Copy(HitBox(ByIdentity(&identity)));
             for (u32 i = 0; i < count; ++i)
-                if (!Button(button, true, modifiers) || !Step() || !Button(button, false, modifiers) || !Step()) return false;
+            {
+                if (!Button(button, true, modifiers) || !Step()) return false;
+                // Something that landed in the press's frame, such as a completion, can move the target
+                // from under the pointer, and the release then misses it.
+                const auto* moved = ByIdentity(&identity);
+                const auto* to = moved ? HitBox(moved) : nullptr;
+                if (i == 0 && !Equal(to, &from) && (!to || !PointIn(at, to)))
+                {
+                    Detail(S("from"), from);
+                    if (to) Detail(S("to"), Copy(to));
+                    if (!Button(button, false, modifiers) || !Step()) return false;
+                    return Fail(S("moved_target"));
+                }
+                if (!Button(button, false, modifiers) || !Step()) return false;
+            }
             return Step() && Follow();
         }
         bool Click(const Json::Value* selector, Input::PointerButton button, u32 count, u16 modifiers, const Point32* offset)

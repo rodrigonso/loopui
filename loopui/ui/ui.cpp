@@ -2223,6 +2223,7 @@ namespace UI
                 if (keyboardActive && activates && semantics.Kind == Input::Semantic::Accept && !result.Submitted)
                 {
                     result.Submitted = true;
+                    result.SubmitModifiers = evt->Modifiers;
                     ConsumeEvent(evt);
                     continue;
                 }

@@ -9,7 +9,8 @@ namespace Harness::Automation
         enum Option : u32
         {
             OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
-            OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OptionCount
+            OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
+            OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
             { S("--frame"), true }, { S("--wait"), false }, { S("--id"), true }, { S("--type"), true }, { S("--name"), true },
@@ -18,12 +19,12 @@ namespace Harness::Automation
             { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
             { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
             { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
-            { S("--offset"), true },
+            { S("--offset"), true }, { S("--text"), true }, { S("--in"), true },
         };
         static_assert(OptionCount <= 32, "Options are bits of a u32.");
         constexpr u32 Bit(Option option) { return 1u << option; }
         constexpr u32 c_frame = Bit(OFrame);
-        constexpr u32 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement);
+        constexpr u32 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText) | Bit(OIn);
         constexpr const SChar* c_operators[] = { S("=="), S("!="), S("<"), S("<="), S(">"), S(">="), S("contains") };
         bool IsOperator(const SChar* word)
         {
@@ -111,7 +112,7 @@ namespace Harness::Automation
                 if (!options) return true;
                 if (Has(OPath))
                 {
-                    if (Has(OId) || Has(OType) || Has(OName) || Has(OElement))
+                    if (Has(OId) || Has(OType) || Has(OName) || Has(OElement) || Has(OText) || Has(OIn))
                         return Invalid(S("--path cannot be combined with other target options."));
                     Json::Value path;
                     if (!SplitText(Value(OPath), u'/', &path)) return Invalid(S("--path takes ids separated by '/'."));
@@ -119,7 +120,9 @@ namespace Harness::Automation
                     Set(selector, S("path"), path);
                     return true;
                 }
-                if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement))
+                if (Has(OIn) && !Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText))
+                    return Invalid(S("--in narrows another target option, such as --text or --type."), S("--in"));
+                if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText) && !Has(OIn))
                 {
                     *selector = Text(Value(OId));
                     return true;
@@ -129,6 +132,8 @@ namespace Harness::Automation
                 if (Has(OType)) Set(selector, S("type"), Text(Value(OType)));
                 if (Has(OName)) Set(selector, S("name"), Text(Value(OName)));
                 if (Has(OElement)) Set(selector, S("elementId"), Text(Value(OElement)));
+                if (Has(OText)) Set(selector, S("text"), Text(Value(OText)));
+                if (Has(OIn)) Set(selector, S("in"), Text(Value(OIn)));
                 return true;
             }
             bool OptionalTarget() { return Target(PositionalCount ? Positionals[0] : nullptr); }

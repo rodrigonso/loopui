@@ -42,7 +42,6 @@ namespace UI::CommandPalette
         u8 _FrameCloseClicked : 1 = false;
         u8 _FrameEscaped : 1 = false;
         u8 _FrameReseedCursor : 1 = false;
-        u16 _FrameSubmitModifiers = 0;
         u32 LastFrameBuilt = 0;
 
         Input::NavigateInfo _FrameNavigate = {};
@@ -198,12 +197,6 @@ namespace UI::CommandPalette
         {
             if (evt->Kind != EventKind::Action) continue;
 
-            if (evt->Semantics.Kind == Input::Semantic::Accept)
-            {
-                state->_FrameSubmitModifiers = evt->Modifiers;
-                continue;
-            }
-
             if (filterFocused && filterEmpty && evt->Semantics.Kind == Input::Semantic::Edit && evt->Semantics.Op == Input::EditOp::Delete
                 && evt->Semantics.DeltaX < 0)
             {
@@ -221,7 +214,6 @@ namespace UI::CommandPalette
         state->_FrameCloseClicked = false;
         state->_FrameEscaped = false;
         state->_FrameNavigate = {};
-        state->_FrameSubmitModifiers = 0;
         state->_FrameResult = {};
 
         u32 currentFrame = GetCurrentFrame();
@@ -306,7 +298,7 @@ namespace UI::CommandPalette
         state->_FrameResult.FilterChanged = inputResult.Changed;
         state->_FrameResult.Submitted = inputResult.Submitted;
         state->_FrameEscaped = inputResult.Cancelled;
-        state->_FrameResult.SubmitModifiers = inputResult.Submitted ? state->_FrameSubmitModifiers : (u16)0;
+        state->_FrameResult.SubmitModifiers = inputResult.SubmitModifiers;
 
         state->_FrameNavigate = inputResult.Navigate.DeltaY != 0 ? inputResult.Navigate : Input::NavigateInfo{};
 

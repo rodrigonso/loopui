@@ -330,6 +330,8 @@ namespace UI
         Element* Box = nullptr;
         u32 Flags = 0;
         u16 Modifiers = 0;
+        // The modifiers held on the key that set Submitted: physical, so test Ctrl/Cmd with Input::HasPrimaryModifier.
+        u16 SubmitModifiers = 0;
         Point32 PressPosition = {};
         f32 ScrollX = 0;
         f32 ScrollY = 0;
