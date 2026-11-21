@@ -460,60 +460,49 @@ namespace UI
             events->Count = 0;
         }
 
-        template <typename Func> S_FORCEINLINE void ForEachElementLayer(Func&& visitor)
+        enum class ScrollChildren : u8
         {
-            for (u8 layer = 0; layer < (u8)Layer::Count; layer++)
-            {
-                visitor((Layer)layer);
-            }
-        }
-        template <typename Func> S_FORCEINLINE bool ForEachElementLayerReverse(Func&& visitor)
-        {
-            for (i32 layer = (i32)Layer::Count - 1; layer >= 0; layer--)
-            {
-                if (!visitor((Layer)layer))
-                {
-                    return false;
-                }
-            }
+            All,
+            Scrolled,
+            Exempt,
+        };
 
+        S_FORCEINLINE bool DefersScrollExemptChildren(const Element* element) { return element->Internal.Scrollable && element->HasScrollExemptChild; }
+
+        template <bool Reverse, typename Func> S_FORCEINLINE bool ForEachChildInPaintOrder(Element* element, ScrollChildren which, Func&& visit)
+        {
+            auto walk = [&](i32 layer) -> bool
+            {
+                for (Element* child = Reverse ? LastChildOf(element) : FirstChildOf(element); child; child = Reverse ? PrevSiblingOf(child) : NextSiblingOf(child))
+                {
+                    if (layer >= 0 && (i32)child->Style.Layer != layer) continue;
+                    if (which != ScrollChildren::All && (child->Layout.IgnoresParentScroll != 0) != (which == ScrollChildren::Exempt)) continue;
+                    if (!visit(child)) return false;
+                }
+                return true;
+            };
+
+            const u8 layerMask = element->ChildLayerMask;
+            if ((layerMask & (layerMask - 1)) == 0) return walk(-1);
+            for (i32 i = 0; i < (i32)Layer::Count; i++)
+            {
+                const i32 layer = Reverse ? (i32)Layer::Count - 1 - i : i;
+                if ((layerMask & (1u << layer)) && !walk(layer)) return false;
+            }
             return true;
         }
-        template <typename Func> S_FORCEINLINE bool TraverseHitOrder(Element* root, Func&& visitor, u16 depth = 0)
+
+        template <typename Func> bool TraverseHitOrder(Element* root, Func&& visitor, u16 depth = 0)
         {
-            if (root == nullptr)
-            {
-                return true;
-            }
+            if (root == nullptr) return true;
 
-            const u8 childLayerMask = root->ChildLayerMask;
-            if ((childLayerMask & (childLayerMask - 1)) == 0)
+            auto descend = [&](Element* child) { return TraverseHitOrder(child, visitor, (u16)(depth + 1)); };
+            if (DefersScrollExemptChildren(root))
             {
-                for (Element* child = LastChildOf(root); child != nullptr; child = PrevSiblingOf(child))
-                {
-                    if (!TraverseHitOrder(child, visitor, depth + 1))
-                    {
-                        return false;
-                    }
-                }
+                if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Exempt, descend)) return false;
+                if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Scrolled, descend)) return false;
             }
-            else if (!ForEachElementLayerReverse(
-                         [&](Layer layer) -> bool
-                         {
-                             if (!(childLayerMask & (1u << (u8)layer))) return true;
-
-                             for (Element* child = LastChildOf(root); child != nullptr; child = PrevSiblingOf(child))
-                             {
-                                 if (child->Style.Layer == layer)
-                                 {
-                                     if (!TraverseHitOrder(child, visitor, depth + 1))
-                                     {
-                                         return false;
-                                     }
-                                 }
-                             }
-                             return true;
-                         }))
+            else if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::All, descend))
             {
                 return false;
             }
@@ -915,6 +904,203 @@ namespace UI
             return true;
         }
 
+        struct NavRequest
+        {
+            bool Next = false;
+            bool Previous = false;
+            i32 DirX = 0;
+            i32 DirY = 0;
+        };
+
+        NavRequest TakeNavRequest(const Element* keyboardRoot)
+        {
+            const Input::Builtins::Handles& builtins = Input::Builtins::Get();
+            NavRequest nav;
+            if (TakeRootNavAction(builtins.FocusPrevious)) nav.Previous = true;
+            else if (TakeRootNavAction(builtins.FocusNext)) nav.Next = true;
+
+            if (keyboardRoot->Behavior.KeyboardNavRootX)
+            {
+                if (TakeRootNavAction(builtins.MoveCharacterNext))
+                {
+                    nav.DirX = 1;
+                    nav.Next = true;
+                }
+                else if (TakeRootNavAction(builtins.MoveCharacterPrevious))
+                {
+                    nav.DirX = -1;
+                    nav.Previous = true;
+                }
+            }
+
+            if (keyboardRoot->Behavior.KeyboardNavRootY)
+            {
+                if (TakeRootNavAction(builtins.MoveDown))
+                {
+                    nav.DirY = 1;
+                    nav.Next = true;
+                }
+                else if (TakeRootNavAction(builtins.MoveUp))
+                {
+                    nav.DirY = -1;
+                    nav.Previous = true;
+                }
+            }
+            return nav;
+        }
+
+        Element* FindDirectionalCandidate(Element* keyboardRoot, Element* focusBox, i32 dirX, i32 dirY)
+        {
+            const Rect32 curRect = focusBox->Geometry.BorderRect;
+            const i32 curCX = (curRect.Left + curRect.Right) / 2;
+            const i32 curCY = (curRect.Top + curRect.Bottom) / 2;
+            Element* best = nullptr;
+            f32 bestScore = 1e18f;
+
+            TraversePreOrder(keyboardRoot,
+                [&](Element* el, u16) -> bool
+                {
+                    if (el == keyboardRoot) return true;
+                    if (el == focusBox || !IsKeyboardNavCandidate(el, keyboardRoot)) return !el->Behavior.IsKeyboardNavRoot();
+
+                    const Rect32 rect = el->Geometry.BorderRect;
+                    const i32 dx = (rect.Left + rect.Right) / 2 - curCX;
+                    const i32 dy = (rect.Top + rect.Bottom) / 2 - curCY;
+                    const bool ahead = !((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0));
+                    if (ahead)
+                    {
+                        const f32 primaryDist = dirX ? (f32)abs(dx) : (f32)abs(dy);
+                        const f32 crossDist = dirX ? (f32)abs(dy) : (f32)abs(dx);
+                        const bool crossOverlap = dirX ? !(rect.Bottom <= curRect.Top || rect.Top >= curRect.Bottom)
+                                                       : !(rect.Right <= curRect.Left || rect.Left >= curRect.Right);
+                        const f32 score = primaryDist + (crossOverlap ? 0.0f : crossDist * 4.0f);
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            best = el;
+                        }
+                    }
+                    return !el->Behavior.IsKeyboardNavRoot();
+                });
+            return best;
+        }
+
+        Element* FindNextInTabOrder(Element* tabScope, Element* searchStart)
+        {
+            for (Element* box = searchStart;;)
+            {
+                Element* prev = box;
+                if (FirstChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope))
+                {
+                    box = FirstChildOf(box);
+                }
+                else
+                {
+                    for (Element* p = box; p && p != tabScope; p = VisualParentOf(p))
+                    {
+                        if (NextSiblingOf(p))
+                        {
+                            box = NextSiblingOf(p);
+                            break;
+                        }
+                        Element* visualParent = VisualParentOf(p);
+                        if (visualParent == tabScope || !visualParent)
+                        {
+                            box = FirstChildOf(tabScope);
+                            break;
+                        }
+                    }
+                }
+                if (box == prev) return nullptr;
+                if (box != searchStart && box != tabScope && IsKeyboardNavCandidate(box, tabScope)) return box;
+                if (box == searchStart) return nullptr;
+            }
+        }
+
+        Element* FindPreviousInTabOrder(Element* tabScope, Element* searchStart)
+        {
+            for (Element* box = searchStart;;)
+            {
+                Element* prev = box;
+                if (PrevSiblingOf(box))
+                {
+                    box = PrevSiblingOf(box);
+                    while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = LastChildOf(box);
+                }
+                else
+                {
+                    Element* visualParent = VisualParentOf(box);
+                    if (visualParent && visualParent != tabScope)
+                    {
+                        box = visualParent;
+                    }
+                    else
+                    {
+                        box = tabScope;
+                        while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = LastChildOf(box);
+                    }
+                }
+                if (box == prev) return nullptr;
+                if (box != searchStart && box != tabScope && IsKeyboardNavCandidate(box, tabScope)) return box;
+                if (box == searchStart) return nullptr;
+            }
+        }
+
+        bool MoveKeyboardFocus(Element* keyboardRoot, Element* focusBox)
+        {
+            const NavRequest nav = TakeNavRequest(keyboardRoot);
+            if (!nav.Next && !nav.Previous) return false;
+
+            const bool useDirectional = (nav.DirX != 0 || nav.DirY != 0) && focusBox;
+            Element* best;
+            if (useDirectional)
+            {
+                best = FindDirectionalCandidate(keyboardRoot, focusBox, nav.DirX, nav.DirY);
+            }
+            else
+            {
+                Element* tabScope = keyboardRoot;
+                if (keyboardRoot->Behavior.KeyboardNavRootTransparent)
+                {
+                    if (Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot)) tabScope = parentRoot;
+                }
+                Element* searchStart = focusBox ? focusBox : tabScope;
+                best = nav.Next ? FindNextInTabOrder(tabScope, searchStart) : FindPreviousInTabOrder(tabScope, searchStart);
+            }
+            if (!best) return false;
+
+            const bool capturesFocusNav = best->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav);
+            const KeyboardFocusState state = !useDirectional && best->Behavior.KeyboardActivatable && !capturesFocusNav && !best->Behavior.IsKeyboardNavRoot() ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
+            return ApplyKeyboardFocus(best, state);
+        }
+
+        void ActivateFocusedNavRoot(Element* focusBox, Input::ActionHandle activation)
+        {
+            TakeRootNavAction(activation, false);
+            ActivateKeyboardNavRootChain(focusBox);
+            if (focusBox->State.KeyboardFocusTargetState != KeyboardFocusState::None) return;
+
+            focusBox->State.KeyboardFocusInitialized = false;
+            if (Element* firstCandidate = FindFirstKeyboardFocusCandidate(focusBox)) ApplyKeyboardFocus(firstCandidate, KeyboardFocusState::Hot);
+        }
+
+        void HandleKeyboardNavCancel(Element* keyboardRoot)
+        {
+            const Input::Builtins::Handles& builtins = Input::Builtins::Get();
+            Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
+            if (parentRoot && parentRoot->State.KeyboardFocusTargetID == keyboardRoot->ID && parentRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)
+            {
+                if (!TakeRootNavAction(builtins.Cancel)) return;
+                if (!keyboardRoot->Behavior.KeyboardNavRootTransparent) ExitKeyboardNavRoot(keyboardRoot->ID);
+                else if (keyboardRoot->Behavior.KeyboardFocusable) SetKeyboardFocusTarget(parentRoot, keyboardRoot->ID, KeyboardFocusState::Hot);
+                else ClearKeyboardFocusTarget(parentRoot);
+            }
+            else if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Hot && TakeRootNavAction(builtins.Cancel))
+            {
+                ClearKeyboardFocusTarget(keyboardRoot);
+            }
+        }
+
         void ProcessKeyboardNavFocus()
         {
             auto* ctx = g_Context;
@@ -930,11 +1116,7 @@ namespace UI
                 keyboardRoot->State.KeyboardFocusInitialized = true;
                 if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::None)
                 {
-                    Element* firstCandidate = FindFirstKeyboardFocusCandidate(keyboardRoot);
-                    if (firstCandidate)
-                    {
-                        ApplyKeyboardFocus(firstCandidate, KeyboardFocusState::Hot);
-                    }
+                    if (Element* firstCandidate = FindFirstKeyboardFocusCandidate(keyboardRoot)) ApplyKeyboardFocus(firstCandidate, KeyboardFocusState::Hot);
                 }
             }
 
@@ -966,228 +1148,19 @@ namespace UI
 
             if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
             {
-                Input::ActionHandle activation = (focusBox && !restoreActiveFocus) ? RootNavActivationAction() : Input::ActionHandle{};
+                const Input::ActionHandle activation = (focusBox && !restoreActiveFocus) ? RootNavActivationAction() : Input::ActionHandle{};
                 if (activation && focusBox->Behavior.IsKeyboardNavRoot())
                 {
-                    TakeRootNavAction(activation, false);
-                    bool wasActive = keyboardRoot->State.KeyboardFocusTargetID == focusBox->ID && keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
-                    ActivateKeyboardNavRootChain(focusBox);
-                    if (!wasActive && focusBox->State.KeyboardFocusTargetState == KeyboardFocusState::None)
-                    {
-                        focusBox->State.KeyboardFocusInitialized = false;
-                    }
-
-                    if (focusBox->State.KeyboardFocusTargetState == KeyboardFocusState::None)
-                    {
-                        Element* firstCandidate = FindFirstKeyboardFocusCandidate(focusBox);
-                        if (firstCandidate)
-                        {
-                            ApplyKeyboardFocus(firstCandidate, KeyboardFocusState::Hot);
-                        }
-                    }
+                    ActivateFocusedNavRoot(focusBox, activation);
                 }
                 else if (activation && focusBox->Behavior.KeyboardActivatable)
                 {
                     TakeRootNavAction(activation, false);
                     keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Active;
                 }
-                else
+                else if (MoveKeyboardFocus(keyboardRoot, focusBox))
                 {
-                    bool navNext = false;
-                    bool navPrev = false;
-
-                    if (TakeRootNavAction(builtins.FocusPrevious))
-                    {
-                        navPrev = true;
-                    }
-                    else if (TakeRootNavAction(builtins.FocusNext))
-                    {
-                        navNext = true;
-                    }
-
-                    i32 navDirX = 0, navDirY = 0;
-                    {
-                        if (keyboardRoot->Behavior.KeyboardNavRootX)
-                        {
-                            bool rightPressed = TakeRootNavAction(builtins.MoveCharacterNext);
-                            if (rightPressed)
-                            {
-                                navDirX = 1;
-                                navNext = true;
-                            }
-                            else
-                            {
-                                bool leftPressed = TakeRootNavAction(builtins.MoveCharacterPrevious);
-                                if (leftPressed)
-                                {
-                                    navDirX = -1;
-                                    navPrev = true;
-                                }
-                            }
-                        }
-
-                        if (keyboardRoot->Behavior.KeyboardNavRootY)
-                        {
-                            bool downPressed = TakeRootNavAction(builtins.MoveDown);
-                            if (downPressed)
-                            {
-                                navDirY = 1;
-                                navNext = true;
-                            }
-                            else
-                            {
-                                bool upPressed = TakeRootNavAction(builtins.MoveUp);
-                                if (upPressed)
-                                {
-                                    navDirY = -1;
-                                    navPrev = true;
-                                }
-                            }
-                        }
-                    }
-
-                    if (navNext || navPrev)
-                    {
-                        bool useDirectional = (navDirX != 0 || navDirY != 0) && focusBox;
-                        Element* bestCandidate = nullptr;
-
-                        Element* tabScope = keyboardRoot;
-                        if (!useDirectional && keyboardRoot->Behavior.KeyboardNavRootTransparent)
-                        {
-                            Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
-                            if (parentRoot) tabScope = parentRoot;
-                        }
-
-                        if (useDirectional)
-                        {
-                            Rect32 curRect = focusBox->Geometry.BorderRect;
-                            i32 curCX = (curRect.Left + curRect.Right) / 2;
-                            i32 curCY = (curRect.Top + curRect.Bottom) / 2;
-                            f32 bestScore = 1e18f;
-
-                            TraversePreOrder(keyboardRoot,
-                                [&](Element* el, u16) -> bool
-                                {
-                                    if (el == keyboardRoot) return true;
-
-                                    bool isNestedRoot = el->Behavior.IsKeyboardNavRoot();
-
-                                    if (el != focusBox && IsKeyboardNavCandidate(el, tabScope))
-                                    {
-                                        Rect32 canRect = el->Geometry.BorderRect;
-                                        i32 dx = (canRect.Left + canRect.Right) / 2 - curCX;
-                                        i32 dy = (canRect.Top + canRect.Bottom) / 2 - curCY;
-
-                                        bool valid = true;
-                                        if (navDirX > 0 && dx <= 0) valid = false;
-                                        if (navDirX < 0 && dx >= 0) valid = false;
-                                        if (navDirY > 0 && dy <= 0) valid = false;
-                                        if (navDirY < 0 && dy >= 0) valid = false;
-
-                                        if (valid)
-                                        {
-                                            f32 primaryDist = navDirX ? (f32)abs(dx) : (f32)abs(dy);
-                                            f32 crossDist = navDirX ? (f32)abs(dy) : (f32)abs(dx);
-
-                                            bool crossOverlap = navDirX ? !(canRect.Bottom <= curRect.Top || canRect.Top >= curRect.Bottom)
-                                                                        : !(canRect.Right <= curRect.Left || canRect.Left >= curRect.Right);
-
-                                            f32 score = primaryDist + (crossOverlap ? 0.0f : crossDist * 4.0f);
-                                            if (score < bestScore)
-                                            {
-                                                bestScore = score;
-                                                bestCandidate = el;
-                                            }
-                                        }
-                                    }
-
-                                    return !isNestedRoot;
-                                });
-                        }
-                        else
-                        {
-                            Element* searchStart = focusBox ? focusBox : tabScope;
-
-                            if (navNext)
-                            {
-                                for (Element* box = searchStart;;)
-                                {
-                                    Element* prev = box;
-                                    if (FirstChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope))
-                                    {
-                                        box = FirstChildOf(box);
-                                    }
-                                    else
-                                    {
-                                        for (Element* p = box; p && p != tabScope; p = VisualParentOf(p))
-                                        {
-                                            if (NextSiblingOf(p))
-                                            {
-                                                box = NextSiblingOf(p);
-                                                break;
-                                            }
-                                            Element* visualParent = VisualParentOf(p);
-                                            if (visualParent == tabScope || !visualParent)
-                                            {
-                                                box = FirstChildOf(tabScope);
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    if (box == prev) break;
-
-                                    if (box != searchStart && box != tabScope && IsKeyboardNavCandidate(box, tabScope))
-                                    {
-                                        bestCandidate = box;
-                                        break;
-                                    }
-                                    if (box == searchStart) break;
-                                }
-                            }
-                            else if (navPrev)
-                            {
-                                for (Element* box = searchStart;;)
-                                {
-                                    Element* prev = box;
-                                    if (PrevSiblingOf(box))
-                                    {
-                                        box = PrevSiblingOf(box);
-                                        while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope))
-                                        {
-                                            box = LastChildOf(box);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        Element* visualParent = VisualParentOf(box);
-                                        if (visualParent && visualParent != tabScope)
-                                        {
-                                            box = visualParent;
-                                        }
-                                        else
-                                        {
-                                            box = tabScope;
-                                            while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = LastChildOf(box);
-                                        }
-                                    }
-                                    if (box == prev) break;
-                                    if (box != searchStart && box != tabScope && IsKeyboardNavCandidate(box, tabScope))
-                                    {
-                                        bestCandidate = box;
-                                        break;
-                                    }
-                                    if (box == searchStart) break;
-                                }
-                            }
-                        }
-
-                        if (bestCandidate)
-                        {
-                            const bool capturesFocusNav = bestCandidate->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav);
-                            const KeyboardFocusState state = !useDirectional && bestCandidate->Behavior.KeyboardActivatable && !capturesFocusNav && !bestCandidate->Behavior.IsKeyboardNavRoot() ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
-                            if (ApplyKeyboardFocus(bestCandidate, state)) restoreActiveFocus = false;
-                        }
-                    }
+                    restoreActiveFocus = false;
                 }
             }
 
@@ -1196,38 +1169,7 @@ namespace UI
                 keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Active;
             }
 
-            if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
-            {
-                Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
-                if (parentRoot && parentRoot->State.KeyboardFocusTargetID == keyboardRoot->ID && parentRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)
-                {
-                    if (TakeRootNavAction(builtins.Cancel))
-                    {
-                        if (keyboardRoot->Behavior.KeyboardNavRootTransparent)
-                        {
-                            if (keyboardRoot->Behavior.KeyboardFocusable)
-                            {
-                                SetKeyboardFocusTarget(parentRoot, keyboardRoot->ID, KeyboardFocusState::Hot);
-                            }
-                            else
-                            {
-                                ClearKeyboardFocusTarget(parentRoot);
-                            }
-                        }
-                        else
-                        {
-                            ExitKeyboardNavRoot(keyboardRoot->ID);
-                        }
-                    }
-                }
-                else if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Hot)
-                {
-                    if (TakeRootNavAction(builtins.Cancel))
-                    {
-                        ClearKeyboardFocusTarget(keyboardRoot);
-                    }
-                }
-            }
+            if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active) HandleKeyboardNavCancel(keyboardRoot);
         }
 
         void PruneKeyboardNavFocus()
@@ -1344,48 +1286,20 @@ namespace UI
                 Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
             }
 
-            const bool deferExempt = scrollable && element->HasScrollExemptChild;
-
-            const u8 childLayerMask = element->ChildLayerMask;
-            if ((childLayerMask & (childLayerMask - 1)) == 0)
+            const bool deferExempt = DefersScrollExemptChildren(element);
+            auto render = [](Element* child)
             {
-                for (Element* child = FirstChildOf(element); child != nullptr; child = NextSiblingOf(child))
-                {
-                    if (deferExempt && child->Layout.IgnoresParentScroll) continue;
-                    RenderElement(child);
-                }
-            }
-            else
-            {
-                ForEachElementLayer(
-                    [&](Layer layer)
-                    {
-                        if (!(childLayerMask & (1u << (u8)layer))) return;
-
-                        for (Element* child = FirstChildOf(element); child != nullptr; child = NextSiblingOf(child))
-                        {
-                            if (deferExempt && child->Layout.IgnoresParentScroll) continue;
-
-                            if (child->Style.Layer == layer)
-                            {
-                                RenderElement(child);
-                            }
-                        }
-                    });
-            }
+                RenderElement(child);
+                return true;
+            };
+            ForEachChildInPaintOrder<false>(element, deferExempt ? ScrollChildren::Scrolled : ScrollChildren::All, render);
 
             if (scrollable)
             {
                 Renderer::PopMatrix();
             }
 
-            if (deferExempt)
-            {
-                for (Element* child = FirstChildOf(element); child != nullptr; child = NextSiblingOf(child))
-                {
-                    if (child->Layout.IgnoresParentScroll) RenderElement(child);
-                }
-            }
+            if (deferExempt) ForEachChildInPaintOrder<false>(element, ScrollChildren::Exempt, render);
 
             if (clipChildren)
             {
@@ -1432,39 +1346,19 @@ namespace UI
                 RenderKeyboardFocusRing(element, opacity);
             }
 
-            bool pushedScrollTransform = !found && element->Internal.Scrollable;
-            if (pushedScrollTransform)
+            if (!found)
             {
-                Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
-            }
-
-            const bool deferExempt = pushedScrollTransform && element->HasScrollExemptChild;
-
-            for (Element* child = found ? nullptr : FirstChildOf(element); child != nullptr; child = NextSiblingOf(child))
-            {
-                if (deferExempt && child->Layout.IgnoresParentScroll) continue;
-
-                if (RenderKeyboardFocusOverlayElement(child, focusTarget, opacity))
+                const bool scrollable = element->Internal.Scrollable;
+                const bool deferExempt = DefersScrollExemptChildren(element);
+                auto search = [&](Element* child)
                 {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (pushedScrollTransform) Renderer::PopMatrix();
-
-            if (deferExempt && !found)
-            {
-                for (Element* child = FirstChildOf(element); child != nullptr; child = NextSiblingOf(child))
-                {
-                    if (!child->Layout.IgnoresParentScroll) continue;
-
-                    if (RenderKeyboardFocusOverlayElement(child, focusTarget, opacity))
-                    {
-                        found = true;
-                        break;
-                    }
-                }
+                    found = RenderKeyboardFocusOverlayElement(child, focusTarget, opacity);
+                    return !found;
+                };
+                if (scrollable) Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
+                ForEachChildInPaintOrder<false>(element, deferExempt ? ScrollChildren::Scrolled : ScrollChildren::All, search);
+                if (scrollable) Renderer::PopMatrix();
+                if (deferExempt && !found) ForEachChildInPaintOrder<false>(element, ScrollChildren::Exempt, search);
             }
 
             if (hasVisualTransform) Renderer::PopMatrix();
@@ -2508,15 +2402,6 @@ namespace UI
             distance++;
         }
         return -1;
-    }
-
-    ElementID GetCurrentKeyboardNavRootID()
-    {
-        Element* parent = g_Context->CurrentParent;
-        if (!parent) return 0;
-        if (parent->Behavior.IsKeyboardNavRoot()) return parent->ID;
-        Element* navRoot = ResolveParentKeyboardNavRoot(parent);
-        return navRoot ? navRoot->ID : 0;
     }
 
     void PushInheritedStyle(const InheritedStyle& style)

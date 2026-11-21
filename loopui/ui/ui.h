@@ -756,7 +756,6 @@ namespace UI
 
     bool IsInActiveKeyboardNavRoot(const Element* element);
     i32 GetActiveKeyboardNavRootDistance(const Element* element);
-    ElementID GetCurrentKeyboardNavRootID();
     bool SetKeyboardFocus(ElementID ID, KeyboardFocusState state);
     KeyboardFocusInfo GetKeyboardFocus();
 
