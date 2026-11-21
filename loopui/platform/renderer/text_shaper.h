@@ -85,6 +85,8 @@ namespace Renderer::Text
     void Release(ShapedText* text);
     void ClearCache();
     void BindGlyphRecords(ShapedText* text);
+    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, const Color* overrideColor = nullptr,
+        u32 rangeStart = 0, u32 rangeLength = UINT32_MAX, const u32* visualClusters = nullptr, u32 visualClusterCount = 0);
 
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x);
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight);
@@ -96,6 +98,7 @@ namespace Renderer::Text::Backend
     void RetainOwner(void* owner);
     void ReleaseOwner(void* owner);
     u16 PhysicalSize64(const ShapedRun& run);
+    u32 MonochromeShading(bool translationOnly);
 }
 
 namespace Renderer

@@ -135,6 +135,7 @@ set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/material.cpp
     loopui/platform/renderer/path.cpp
     loopui/platform/renderer/text_shaper.cpp
+    loopui/platform/renderer/text_draw.cpp
     loopui/platform/renderer/text_policy.cpp)
 
 set(LOOPUI_UI_SOURCES

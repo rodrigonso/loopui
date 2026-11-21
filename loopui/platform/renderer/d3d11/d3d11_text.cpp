@@ -12,8 +12,6 @@ namespace Renderer
 {
     namespace
     {
-        constexpr u32 c_maxShapedTextLength = 4096;
-
         struct DWriteFontHandle
         {
             IDWriteFontFace* Face;
@@ -386,7 +384,7 @@ namespace Renderer
             {
             }
 
-            HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*, FLOAT baselineOriginX, FLOAT baselineOriginY, DWRITE_MEASURING_MODE measuringMode,
+            HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*, FLOAT baselineOriginX, FLOAT, DWRITE_MEASURING_MODE measuringMode,
                 const DWRITE_GLYPH_RUN* glyphRun, const DWRITE_GLYPH_RUN_DESCRIPTION* description,
                 IUnknown* drawingEffect) noexcept override
             {
@@ -427,7 +425,7 @@ namespace Renderer
                     const DWRITE_GLYPH_OFFSET offset = glyphRun->glyphOffsets ? glyphRun->glyphOffsets[i] : DWRITE_GLYPH_OFFSET{};
                     Text::ShapedGlyph& glyph = Shaped->Glyphs[Shaped->GlyphCount++];
                     glyph.X = penX + direction * offset.advanceOffset;
-                    glyph.Y = baselineOriginY - offset.ascenderOffset;
+                    glyph.Y = -offset.ascenderOffset;
                     glyph.RecordId = GlyphAtlas::InvalidGlyphRecord;
                     glyph.GlyphIndex = glyphRun->glyphIndices[i];
                     glyph.RunIndex = runIndex;
@@ -517,13 +515,6 @@ namespace Renderer
 
         static_assert(GlyphAtlas::c_pageDimension == LoopUIGlyphAtlasDimension);
 
-        void RecordGlyphQuad(const GlyphAtlas::Entry* entry, i32 physicalBaselineX, i32 physicalBaselineY, u32 packedColor,
-            ShadingType shading, bool cpuCull)
-        {
-            DrawListPushGlyph(entry->PageHandle, (f32)(physicalBaselineX + entry->OffsetX), (f32)(physicalBaselineY + entry->OffsetY), entry->X,
-                entry->Y, entry->Width, entry->Height, packedColor, (u32)shading, cpuCull);
-        }
-
         u16 FontFaceStyleFlags(u16 styleFlags) { return styleFlags & (TextStyle_Bold | TextStyle_Italic); }
 
         // The atlas key and DirectWrite face must use the same ceiled physical em size.
@@ -533,49 +524,6 @@ namespace Renderer
             if (physical < 1.0f) physical = 1.0f;
             if (physical > 1023.0f) physical = 1023.0f;
             return (u16)((u32)physical * 64u);
-        }
-
-        struct GlyphPlacementResolver
-        {
-            bool TranslationOnly = false;
-            bool CachedYValid = false;
-            f32 Dpi = 1.0f;
-            f32 TranslateX = 0.0f;
-            f32 TranslateY = 0.0f;
-            f32 CachedLogicalY = 0.0f;
-            GlyphAtlas::Placement CachedY = {};
-
-            GlyphAtlas::Placement Resolve(f32 logicalX, f32 logicalY)
-            {
-                if (!TranslationOnly)
-                {
-                    f32 transformedX = 0.0f;
-                    f32 transformedY = 0.0f;
-                    TransformPoint(logicalX, logicalY, g_frameState->CurrentTransform, transformedX, transformedY);
-                    return GlyphAtlas::ResolvePlacement(transformedX * Dpi, transformedY * Dpi);
-                }
-
-                if (!CachedYValid || CachedLogicalY != logicalY)
-                {
-                    CachedY = {};
-                    GlyphAtlas::ResolvePlacementY((logicalY + TranslateY) * Dpi, &CachedY);
-                    CachedLogicalY = logicalY;
-                    CachedYValid = true;
-                }
-
-                GlyphAtlas::Placement placement = CachedY;
-                GlyphAtlas::ResolvePlacementX((logicalX + TranslateX) * Dpi, &placement);
-                return placement;
-            }
-        };
-
-        void DrawColorClusterAtLogicalBaseline(u64 fontId, const void* fontHandle, const SChar* text, u32 units, f32 logicalX, f32 logicalY, u16 physicalSize64, u32 packedColor, bool cpuCull, GlyphPlacementResolver* placementResolver)
-        {
-            GlyphAtlas::Placement placement = placementResolver->Resolve(logicalX, logicalY);
-            const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireCluster(fontId, fontHandle, text, units, physicalSize64, placement);
-
-            if (!entry || !entry->IsColor) return;
-            RecordGlyphQuad(entry, placement.BaselineX, placement.BaselineY, packedColor, ShadingType::ColorGlyph, cpuCull);
         }
 
         u32 CurrentFrameStamp() { return g_frameState ? g_frameState->FrameCounter : 0; }
@@ -953,312 +901,6 @@ namespace Renderer
             *outText = shaped;
             return true;
         }
-
-        void DrawShapedText(Text::ShapedText* shaped, const SChar* text, u32 textLength, f32 originX, f32 originTop, u32 rangeStart = 0,
-            u32 rangeLength = UINT32_MAX, const Color* overrideColor = nullptr, const u32* visualClusters = nullptr,
-            u32 visualClusterCount = 0)
-        {
-            if (!shaped || !g_frameState) return;
-            Text::BindGlyphRecords(shaped);
-            rangeStart = min(rangeStart, shaped->TextLength);
-            const u32 rangeEnd = min(shaped->TextLength, rangeStart + min(rangeLength, shaped->TextLength - rangeStart));
-            const bool prepared = visualClusters != nullptr;
-            const u32 drawClusterCount = prepared ? visualClusterCount : shaped->ClusterCount;
-
-            const bool translationOnly = IsTranslationOnly(g_frameState->CurrentTransform);
-            const ShadingType shading = ResolveMonochromeGlyphShading(translationOnly);
-            DrawListReserveGlyphs(shaped->GlyphCount);
-            const ClipEntry clip = DrawListCurrentClip();
-            const u32 overridePackedColor = overrideColor ? PackGlyphColor(*overrideColor, g_frameState->CurrentOpacity) : 0;
-            const f32 primaryBaselineY = originTop + shaped->PrimaryMetrics.Ascent;
-            GlyphPlacementResolver placementResolver = {
-                translationOnly,
-                false,
-                g_frameState->DpiScale,
-                g_frameState->CurrentTransform.M31,
-                g_frameState->CurrentTransform.M32,
-            };
-            u32 cachedRunIndex = UINT32_MAX;
-            const Text::ShapedRun* cachedRun = nullptr;
-            u32 cachedRunColor = 0;
-            u16 cachedPhysicalSize64 = 0;
-
-            for (u32 drawIndex = 0; drawIndex < drawClusterCount; drawIndex++)
-            {
-                const u32 clusterIndex = prepared ? visualClusters[drawIndex] : drawIndex;
-                if (clusterIndex >= shaped->ClusterCount) continue;
-                const Text::ShapedCluster& cluster = shaped->Clusters[clusterIndex];
-                const u32 clusterEnd = min(shaped->TextLength, cluster.TextStart + cluster.TextLength);
-                if (!prepared && (clusterEnd <= rangeStart || cluster.TextStart >= rangeEnd))
-                {
-                    continue;
-                }
-                if (cluster.RunIndex >= shaped->RunCount) continue;
-                if (cachedRunIndex != cluster.RunIndex)
-                {
-                    cachedRunIndex = cluster.RunIndex;
-                    cachedRun = &shaped->Runs[cluster.RunIndex];
-                    cachedPhysicalSize64 = PhysicalSize64ForDraw(cachedRun->FontSize);
-                    if (!overrideColor)
-                    {
-                        cachedRunColor = PackGlyphColor(cachedRun->TextColor, g_frameState->CurrentOpacity);
-                    }
-                }
-                const Text::ShapedRun& run = *cachedRun;
-                const u32 packedColor = overrideColor ? overridePackedColor : cachedRunColor;
-                const bool cpuCull = !LogicalHorizontalRangeInsideClip(clip, originX + cluster.X, originX + cluster.X + cluster.Advance);
-
-                f32 baselineY = primaryBaselineY;
-                if (cluster.GlyphCount > 0 && cluster.GlyphStart < shaped->GlyphCount)
-                {
-                    baselineY = originTop + shaped->Glyphs[cluster.GlyphStart].Y;
-                }
-
-                const bool colorCluster = cluster.IsColor;
-                if (colorCluster && text && cluster.TextStart < textLength && cluster.TextLength <= textLength - cluster.TextStart)
-                {
-                    DrawColorClusterAtLogicalBaseline(run.FontId, run.FontHandle, text + cluster.TextStart, cluster.TextLength,
-                        originX + cluster.X, baselineY, cachedPhysicalSize64, packedColor, cpuCull, &placementResolver);
-                    continue;
-                }
-
-                for (u32 glyphOffset = 0; glyphOffset < cluster.GlyphCount; glyphOffset++)
-                {
-                    const u32 glyphIndex = cluster.GlyphStart + glyphOffset;
-                    if (glyphIndex >= shaped->GlyphCount) break;
-                    Text::ShapedGlyph& glyph = shaped->Glyphs[glyphIndex];
-
-                    GlyphAtlas::Placement placement = placementResolver.Resolve(originX + glyph.X, originTop + glyph.Y);
-                    const GlyphAtlas::Entry* entry = glyph.RecordId != GlyphAtlas::InvalidGlyphRecord ? GlyphAtlas::AcquireGlyph(glyph.RecordId, run.FontHandle, placement) : nullptr;
-                    if (!entry && glyph.RecordId == GlyphAtlas::InvalidGlyphRecord)
-                    {
-                        entry = GlyphAtlas::AcquireGlyph(run.FontId, run.FontHandle, glyph.GlyphIndex, cachedPhysicalSize64, placement);
-                    }
-                    if (entry)
-                    {
-                        RecordGlyphQuad(entry, placement.BaselineX, placement.BaselineY, packedColor, shading, cpuCull);
-                    }
-                }
-            }
-
-            bool hasDecoratedRun = false;
-            for (u32 runIndex = 0; runIndex < shaped->RunCount; runIndex++)
-            {
-                if (TextPolicy::HasDecoration(shaped->Runs[runIndex].StyleFlags))
-                {
-                    hasDecoratedRun = true;
-                    break;
-                }
-            }
-            if (!hasDecoratedRun) return;
-
-            for (u32 drawIndex = 0; drawIndex < drawClusterCount;)
-            {
-                const u32 clusterIndex = prepared ? visualClusters[drawIndex] : drawIndex;
-                if (clusterIndex >= shaped->ClusterCount)
-                {
-                    drawIndex++;
-                    continue;
-                }
-                const Text::ShapedCluster& first = shaped->Clusters[clusterIndex];
-                const u32 firstEnd = min(shaped->TextLength, first.TextStart + first.TextLength);
-                if (!prepared && (firstEnd <= rangeStart || first.TextStart >= rangeEnd))
-                {
-                    drawIndex++;
-                    continue;
-                }
-                if (first.RunIndex >= shaped->RunCount)
-                {
-                    drawIndex++;
-                    continue;
-                }
-
-                const Text::ShapedRun& run = shaped->Runs[first.RunIndex];
-                if (!TextPolicy::HasDecoration(run.StyleFlags))
-                {
-                    drawIndex++;
-                    continue;
-                }
-
-                f32 start = first.X;
-                f32 end = first.X + first.Advance;
-                u32 next = drawIndex + 1;
-                while (next < drawClusterCount)
-                {
-                    const u32 nextClusterIndex = prepared ? visualClusters[next] : next;
-                    if (nextClusterIndex >= shaped->ClusterCount)
-                    {
-                        next++;
-                        continue;
-                    }
-                    const Text::ShapedCluster& cluster = shaped->Clusters[nextClusterIndex];
-                    const u32 clusterTextEnd = min(shaped->TextLength, cluster.TextStart + cluster.TextLength);
-                    if (!prepared && (clusterTextEnd <= rangeStart || cluster.TextStart >= rangeEnd))
-                    {
-                        next++;
-                        continue;
-                    }
-                    const f32 clusterEnd = cluster.X + cluster.Advance;
-                    if (cluster.RunIndex != first.RunIndex || cluster.X > end + 0.5f || clusterEnd < start - 0.5f)
-                    {
-                        break;
-                    }
-                    start = min(start, cluster.X);
-                    end = max(end, cluster.X + cluster.Advance);
-                    next++;
-                }
-
-                f32 baselineY = originTop + shaped->PrimaryMetrics.Ascent;
-                if (first.GlyphCount > 0 && first.GlyphStart < shaped->GlyphCount)
-                {
-                    baselineY = originTop + shaped->Glyphs[first.GlyphStart].Y;
-                }
-                TextPolicy::DrawDecorations(originX + start, baselineY, end - start, overrideColor ? *overrideColor : run.TextColor,
-                    run.Metrics, run.StyleFlags);
-                drawIndex = next;
-            }
-        }
-
-        u32 FitShapedPrefix(const Text::ShapedText& shaped, f32 budget)
-        {
-            u32 textPosition = 0;
-            f32 width = 0.0f;
-            for (u32 logicalIndex = 0; logicalIndex < shaped.ClusterCount && textPosition < shaped.TextLength; logicalIndex++)
-            {
-                const u32 clusterIndex = shaped.LogicalClusters ? shaped.LogicalClusters[logicalIndex] : logicalIndex;
-                if (clusterIndex >= shaped.ClusterCount) continue;
-                const Text::ShapedCluster& cluster = shaped.Clusters[clusterIndex];
-                if (cluster.TextStart < textPosition) continue;
-                if (cluster.TextStart != textPosition || width + cluster.Advance > budget) break;
-                width += cluster.Advance;
-                textPosition += cluster.TextLength;
-            }
-            return textPosition;
-        }
-
-        void DrawStringImpl(const SChar* chars, u32 length, Rect32 rect, Color color, const SChar* fontFamily, u16 fontSize,
-            TextAlign align, TextOverflow overflow, u16 styleFlags)
-        {
-            if (!chars || length == 0 || !g_frameState) return;
-            const u32 len = min(length, c_maxShapedTextLength);
-            SArena* arena = &g_frameState->FrameArena;
-            const size_t arenaPosition = arena->Used;
-
-            Text::ShapeRequest request = {
-                chars,
-                len,
-                TextPolicy::ResolveFamily(fontFamily),
-                TextPolicy::ResolveSize(fontSize),
-                styleFlags,
-                {},
-                nullptr,
-                0,
-            };
-            Text::ShapedText shaped = {};
-            if (!Text::Shape(request, arena, &shaped))
-            {
-                SArena_Restore(arena, arenaPosition);
-                return;
-            }
-
-            Text::ShapedText ellipsis = {};
-            f32 ellipsisWidth = 0.0f;
-            const SChar ellipsisCharacter = u'\u2026';
-            if (overflow == TextOverflow::Ellipsis)
-            {
-                Text::ShapeRequest ellipsisRequest = request;
-                ellipsisRequest.Text = &ellipsisCharacter;
-                ellipsisRequest.Length = 1;
-                if (!Text::Shape(ellipsisRequest, arena, &ellipsis))
-                {
-                    Text::Release(&shaped);
-                    SArena_Restore(arena, arenaPosition);
-                    return;
-                }
-                ellipsisWidth = ellipsis.Width;
-            }
-
-            const TextPolicy::OverflowPlan plan =
-                TextPolicy::PlanOverflow(overflow, rect, shaped.Width, shaped.PrimaryMetrics.LineHeight, ellipsisWidth);
-            if (plan.Action == TextPolicy::OverflowAction::Skip)
-            {
-                Text::Release(&ellipsis);
-                Text::Release(&shaped);
-                SArena_Restore(arena, arenaPosition);
-                return;
-            }
-
-            Text::ShapedText trimmed = {};
-            Text::ShapedText* drawText = &shaped;
-            const SChar* drawCharacters = chars;
-            u32 drawLength = len;
-            if (plan.Action == TextPolicy::OverflowAction::Trim)
-            {
-                const u32 prefixLength = FitShapedPrefix(shaped, plan.TrimBudget);
-                SChar* trimmedCharacters = (SChar*)SArena_Alloc(arena, (size_t)(prefixLength + 1) * sizeof(SChar), alignof(SChar));
-                if (prefixLength > 0)
-                {
-                    memcpy(trimmedCharacters, chars, (size_t)prefixLength * sizeof(SChar));
-                }
-                trimmedCharacters[prefixLength] = ellipsisCharacter;
-
-                Text::ShapeRequest trimmedRequest = request;
-                trimmedRequest.Text = trimmedCharacters;
-                trimmedRequest.Length = prefixLength + 1;
-                if (!Text::Shape(trimmedRequest, arena, &trimmed))
-                {
-                    Text::Release(&ellipsis);
-                    Text::Release(&shaped);
-                    SArena_Restore(arena, arenaPosition);
-                    return;
-                }
-                drawText = &trimmed;
-                drawCharacters = trimmedCharacters;
-                drawLength = prefixLength + 1;
-            }
-
-            u8 horizontal = 0;
-            u8 vertical = 0;
-            DecomposeTextAlign(align, horizontal, vertical);
-            const f32 originX = TextPolicy::ResolveOriginX(rect, drawText->Width, horizontal);
-            const f32 baselineY = TextPolicy::ResolveBaselineY(rect, drawText->PrimaryMetrics, vertical);
-            const f32 originTop = baselineY - drawText->PrimaryMetrics.Ascent;
-
-            if (plan.Clip) PushClipRect(rect);
-            DrawShapedText(drawText, drawCharacters, drawLength, originX, originTop, 0, UINT32_MAX, &color);
-            if (plan.Clip) PopClipRect();
-
-            Text::Release(&trimmed);
-            Text::Release(&ellipsis);
-            Text::Release(&shaped);
-            SArena_Restore(arena, arenaPosition);
-        }
-
-        void DrawStyledString(const SChar* chars, u32 length, Rect32 position, Color defaultColor, const Text::StyleSpan* spans,
-            u32 spanCount, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-        {
-            if (!chars || length == 0 || !g_frameState) return;
-            const u32 len = min(length, c_maxShapedTextLength);
-            SArena* arena = &g_frameState->FrameArena;
-            const size_t arenaPosition = arena->Used;
-            Text::ShapeRequest request = {
-                chars,
-                len,
-                TextPolicy::ResolveFamily(fontFamily),
-                TextPolicy::ResolveSize(fontSize),
-                styleFlags,
-                defaultColor,
-                spans,
-                spanCount,
-            };
-            Text::ShapedText shaped = {};
-            if (Text::Shape(request, arena, &shaped))
-            {
-                DrawShapedText(&shaped, chars, len, (f32)position.Left, (f32)position.Top);
-                Text::Release(&shaped);
-            }
-            SArena_Restore(arena, arenaPosition);
-        }
     }
 
     namespace Text::Backend
@@ -1267,117 +909,7 @@ namespace Renderer
         void RetainOwner(void* owner) { RetainShapedTextOwner((ShapedTextOwner*)owner); }
         void ReleaseOwner(void* owner) { ReleaseShapedTextOwner((ShapedTextOwner*)owner); }
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForDraw(run.FontSize); }
-    }
-
-    template <typename Range, typename StyleOf>
-    static Text::StyleSpan* CreateStyleSpans(SArena* arena, const Range* ranges, u32 rangeCount, u32 textLength, StyleOf styleOf,
-        u32* outSpanCount)
-    {
-        *outSpanCount = 0;
-        if (!ranges || rangeCount == 0) return nullptr;
-
-        Text::StyleSpan* spans =
-            (Text::StyleSpan*)SArena_Alloc(arena, (size_t)rangeCount * sizeof(Text::StyleSpan), alignof(Text::StyleSpan));
-        u32 cursor = 0;
-        for (u32 i = 0; i < rangeCount; i++)
-        {
-            const u32 start = max(cursor, ranges[i].StartPosition);
-            if (start >= textLength) break;
-            const u64 rawEnd = (u64)ranges[i].StartPosition + ranges[i].Length;
-            const u32 end = rawEnd > textLength ? textLength : (u32)rawEnd;
-            if (start >= end) continue;
-            spans[(*outSpanCount)++] = {
-                start,
-                end - start,
-                ranges[i].TextColor,
-                styleOf(ranges[i]),
-            };
-            cursor = end;
-        }
-        return spans;
-    }
-
-    void DrawString(SString text, Rect32 rect, Color color, const SChar* fontFamily, u16 fontSize, TextAlign align, TextOverflow overflow,
-        u16 styleFlags)
-    {
-        if (!text.Data || text.Data->Length == 0) return;
-        DrawStringImpl(text.Data->Base, text.Data->Length, rect, color, fontFamily, fontSize, align, overflow, styleFlags);
-    }
-
-    void DrawShapedRange(Text::ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color, TextAlign align, TextOverflow overflow, const u32* visualClusters, u32 visualClusterCount)
-    {
-        if (!shaped || !characters || length == 0 || color.A == 0 || !g_frameState) return;
-
-        f32 left = 0.0f;
-        f32 right = shaped->Width;
-        if (start != 0 || length != shaped->TextLength)
-        {
-            Text::RangeBounds(*shaped, start, length, &left, &right);
-        }
-        const f32 width = right - left;
-        u8 horizontal = 0;
-        u8 vertical = 0;
-        DecomposeTextAlign(align, horizontal, vertical);
-
-        f32 originX = (f32)rect.Left - left;
-        const f32 availableWidth = (f32)(rect.Right - rect.Left);
-        if (horizontal == 1)
-        {
-            originX = (f32)rect.Left + (availableWidth - width) * 0.5f - left;
-        }
-        else if (horizontal == 2)
-        {
-            originX = (f32)rect.Right - width - left;
-        }
-
-        const f32 baselineY = TextPolicy::ResolveBaselineY(rect, shaped->PrimaryMetrics, vertical);
-        const bool clip = overflow != TextOverflow::Visible && (width > availableWidth || shaped->PrimaryMetrics.LineHeight > (f32)(rect.Bottom - rect.Top));
-        if (clip) PushClipRect(rect);
-        DrawShapedText(shaped, characters, shaped->TextLength, originX, baselineY - shaped->PrimaryMetrics.Ascent, start, length, &color, visualClusters, visualClusterCount);
-        if (clip) PopClipRect();
-    }
-
-    void DrawString(SString text, Rect32 position, Color defaultColor, const TextColorRange* colorRanges, u32 rangeCount,
-        const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        if (!text.Data || text.Data->Length == 0) return;
-        const u32 length = min(text.Data->Length, c_maxShapedTextLength);
-
-        SArena* arena = &g_frameState->FrameArena;
-        const size_t arenaPosition = arena->Used;
-        u32 spanCount = 0;
-        Text::StyleSpan* spans = CreateStyleSpans(arena, colorRanges, rangeCount, length, [styleFlags](const TextColorRange&) { return styleFlags; }, &spanCount);
-        DrawStyledString(text.Data->Base, length, position, defaultColor, spans, spanCount, fontFamily, fontSize, styleFlags);
-        SArena_Restore(arena, arenaPosition);
-    }
-
-    void DrawString(SString text, Rect32 position, Color defaultColor, const TextStyleRange* styleRanges, u32 rangeCount,
-        const SChar* fontFamily, u16 fontSize)
-    {
-        if (!text.Data || text.Data->Length == 0) return;
-        const u32 length = min(text.Data->Length, c_maxShapedTextLength);
-
-        SArena* arena = &g_frameState->FrameArena;
-        const size_t arenaPosition = arena->Used;
-        u32 spanCount = 0;
-        Text::StyleSpan* spans = CreateStyleSpans(arena, styleRanges, rangeCount, length, [](const TextStyleRange& range) { return range.StyleFlags; }, &spanCount);
-        DrawStyledString(text.Data->Base, length, position, defaultColor, spans, spanCount, fontFamily, fontSize, TextStyle_None);
-        SArena_Restore(arena, arenaPosition);
-    }
-
-    static bool ShapePlainText(const SChar* characters, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags, Color color, SArena* arena, Text::ShapedText* shaped)
-    {
-        const Text::ShapeRequest request = {
-            characters,
-            min(length, c_maxShapedTextLength),
-            TextPolicy::ResolveFamily(fontFamily),
-            TextPolicy::ResolveSize(fontSize),
-            styleFlags,
-            color,
-            nullptr,
-            0,
-        };
-        return Text::Shape(request, arena, shaped);
+        u32 MonochromeShading(bool translationOnly) { return (u32)ResolveMonochromeGlyphShading(translationOnly); }
     }
 
     static bool EncodeIconGlyph(Icons::Icon icon, Icons::FontGlyph* outGlyph, SChar characters[2], u32* outLength)
@@ -1412,7 +944,8 @@ namespace Renderer
         {
             return false;
         }
-        return ShapePlainText(characters, *characterCount, glyph.Family, fontSize, TextStyle_None, color, arena, shaped);
+        const Text::ShapeRequest request = { characters, *characterCount, glyph.Family, fontSize, TextStyle_None, color, nullptr, 0 };
+        return Text::Shape(request, arena, shaped);
     }
 
     static bool ShapeInkBounds(const Text::ShapedText& shaped, f32* outLeft, f32* outRight)
@@ -1489,7 +1022,7 @@ namespace Renderer
             }
         }
 
-        DrawShapedText(&shaped, characters, characterCount, originX, baselineY - shaped.PrimaryMetrics.Ascent, 0, UINT32_MAX, &color);
+        Text::Draw(&shaped, characters, originX, baselineY, &color);
         Text::Release(&shaped);
         SArena_Restore(arena, arenaPosition);
     }
@@ -1518,31 +1051,6 @@ namespace Renderer
         Text::Release(&shaped);
         SArena_Restore(arena, arenaPosition);
         return result;
-    }
-
-    Size16 MeasureString(const SChar* chars, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        if (!chars || length == 0) return { 0, 0 };
-        SArena* arena = &g_frameState->FrameArena;
-        const size_t arenaPosition = arena->Used;
-        Text::ShapedText shaped = {};
-        Size16 result = {};
-        if (ShapePlainText(chars, length, fontFamily, fontSize, styleFlags, {}, arena, &shaped))
-        {
-            result = {
-                TextPolicy::SaturateDimension(shaped.Width),
-                TextPolicy::SaturateDimension(shaped.PrimaryMetrics.LineHeight),
-            };
-            Text::Release(&shaped);
-        }
-        SArena_Restore(arena, arenaPosition);
-        return result;
-    }
-
-    Size16 MeasureString(SString text, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        if (!text.Data || text.Data->Length == 0) return { 0, 0 };
-        return MeasureString(text.Data->Base, text.Data->Length, fontFamily, fontSize, styleFlags);
     }
 
     FontMetrics MeasureFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
