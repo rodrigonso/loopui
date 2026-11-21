@@ -1022,12 +1022,6 @@ namespace Renderer
             return metrics;
         }
 
-        void DrawDecorations(f32 x, f32 baselineY, f32 width, Color color, const FontCacheEntry* font, u16 styleFlags)
-        {
-            if (!font) return;
-            TextPolicy::DrawDecorations(x, baselineY, width, color, FaceMetricsOf(font), styleFlags);
-        }
-
         void DrawShapedText(const SChar* characters, Text::ShapedText& shaped, f32 originX, f32 baselineY, u32 rangeStart = 0,
             u32 rangeLength = UINT32_MAX, const Color* overrideColor = nullptr, const u32* visualClusters = nullptr,
             u32 visualClusterCount = 0)
@@ -1424,8 +1418,7 @@ namespace Renderer
     }
 
     void DrawShapedRange(Text::ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color,
-        TextAlign alignment, TextOverflow overflow, const SChar* fontFamily, u16 fontSize, u16 styleFlags, const u32* visualClusters,
-        u32 visualClusterCount)
+        TextAlign alignment, TextOverflow overflow, const u32* visualClusters, u32 visualClusterCount)
     {
         @autoreleasepool
         {
@@ -1438,11 +1431,6 @@ namespace Renderer
                 Text::RangeBounds(*shaped, start, length, &left, &right);
             }
             const f32 width = right - left;
-            if (overflow == TextOverflow::Ellipsis && width > (f32)(rect.Right - rect.Left))
-            {
-                DrawStringUniform(characters + start, length, rect, color, fontFamily, fontSize, alignment, overflow, styleFlags);
-                return;
-            }
             u8 horizontal = 0;
             u8 vertical = 0;
             DecomposeTextAlign(alignment, horizontal, vertical);
@@ -1501,15 +1489,6 @@ namespace Renderer
         }
     }
 
-    void DrawTextDecorations(Rect32 rect, Color color, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        if (!TextPolicy::HasDecoration(styleFlags) || color.A == 0 || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
-        FontCacheEntry* font = GetFont(fontFamily, fontSize, styleFlags);
-        PushClipRect(rect);
-        DrawDecorations((f32)rect.Left, rect.Top + font->Ascent, (f32)(rect.Right - rect.Left), color, font, styleFlags);
-        PopClipRect();
-    }
-
     namespace
     {
         bool EncodeIconGlyph(Icons::Icon icon, Icons::Symbol* outSymbol, SChar characters[2], u32* outLength)
@@ -1558,73 +1537,6 @@ namespace Renderer
     {
         if (!string.Data || string.Data->Length == 0) return {};
         return MeasureString(string.Data->Base, string.Data->Length, fontFamily, fontSize, styleFlags);
-    }
-
-    u32 HitTestString(const SChar* characters, u32 length, f32 relativeX, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        @autoreleasepool
-        {
-            if (!characters || length == 0) return 0;
-            SArena* frameArena = &g_frameState->FrameArena;
-            const size_t arenaPosition = frameArena->Used;
-            const Text::ShapeRequest request = { characters, length, fontFamily, fontSize, styleFlags, {}, nullptr, 0 };
-            Text::ShapedText shaped = {};
-            if (!Text::Shape(request, frameArena, &shaped))
-            {
-                SArena_Restore(frameArena, arenaPosition);
-                return 0;
-            }
-            const u32 result = Text::HitTest(shaped, relativeX);
-            Text::Release(&shaped);
-            SArena_Restore(frameArena, arenaPosition);
-            return result;
-        }
-    }
-
-    u32 HitTestString(SString string, f32 relativeX, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        if (!string.Data) return 0;
-        return HitTestString(string.Data->Base, string.Data->Length, relativeX, fontFamily, fontSize, styleFlags);
-    }
-
-    void MeasureCaretOffsets(const SChar* characters, u32 length, const u32* positions, u32 positionCount, f32* outWidths,
-        const SChar* fontFamily, u16 fontSize, u16 styleFlags)
-    {
-        @autoreleasepool
-        {
-            if (!outWidths || positionCount == 0) return;
-            if (!characters || length == 0 || !positions)
-            {
-                for (u32 index = 0; index < positionCount; ++index) outWidths[index] = 0.0f;
-                return;
-            }
-
-            SArena* frameArena = &g_frameState->FrameArena;
-            const size_t arenaPosition = frameArena->Used;
-            const Text::ShapeRequest request = { characters, length, fontFamily, fontSize, styleFlags, {}, nullptr, 0 };
-            Text::ShapedText shaped = {};
-            if (!Text::Shape(request, frameArena, &shaped))
-            {
-                for (u32 index = 0; index < positionCount; ++index) outWidths[index] = 0.0f;
-                SArena_Restore(frameArena, arenaPosition);
-                return;
-            }
-            Text::MeasureCaretOffsets(shaped, positions, positionCount, outWidths);
-            Text::Release(&shaped);
-            SArena_Restore(frameArena, arenaPosition);
-        }
-    }
-
-    void MeasureCaretOffsets(SString string, const u32* positions, u32 positionCount, f32* outWidths, const SChar* fontFamily, u16 fontSize,
-        u16 styleFlags)
-    {
-        if (!string.Data)
-        {
-            if (!outWidths) return;
-            for (u32 index = 0; index < positionCount; ++index) outWidths[index] = 0.0f;
-            return;
-        }
-        MeasureCaretOffsets(string.Data->Base, string.Data->Length, positions, positionCount, outWidths, fontFamily, fontSize, styleFlags);
     }
 
     FontMetrics MeasureFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)

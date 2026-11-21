@@ -429,7 +429,7 @@ namespace UI::TextCore
         {
             Run* run = range.Text;
             Renderer::DrawShapedRange(&run->Shaped, run->Request.Text, range.Start, range.Length, rect, color, align, overflow,
-                run->Request.FontFamily, run->Request.FontSize, run->Request.StyleFlags, range.VisualClusters, range.VisualClusterCount);
+                range.VisualClusters, range.VisualClusterCount);
         }
 
     }

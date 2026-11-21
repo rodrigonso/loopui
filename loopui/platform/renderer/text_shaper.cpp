@@ -97,8 +97,6 @@ namespace Renderer::Text
 
     void ClearCache() { Backend::ClearCache(); }
 
-    u32 HitTest(const ShapedText& text, f32 x) { return HitTestPosition(text, 0, text.TextLength, x); }
-
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x)
     {
         start = min(start, text.TextLength);
@@ -109,16 +107,6 @@ namespace Renderer::Text
         f32 right = 0.0f;
         RangeBounds(text, start, end - start, &left, &right);
         return HitTestPosition(text, start, end, left + max(x, 0.0f));
-    }
-
-    void MeasureCaretOffsets(const ShapedText& text, const u32* positions, u32 positionCount, f32* outOffsets)
-    {
-        if (!positions || !outOffsets) return;
-        for (u32 i = 0; i < positionCount; i++)
-        {
-            u32 position = min(positions[i], text.TextLength);
-            outOffsets[i] = text.CaretOffsets ? text.CaretOffsets[position] : 0.0f;
-        }
     }
 
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight)

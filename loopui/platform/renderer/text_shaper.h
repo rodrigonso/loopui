@@ -85,9 +85,7 @@ namespace Renderer::Text
     void Release(ShapedText* text);
     void ClearCache();
 
-    u32 HitTest(const ShapedText& text, f32 x);
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x);
-    void MeasureCaretOffsets(const ShapedText& text, const u32* positions, u32 positionCount, f32* outOffsets);
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight);
 }
 
@@ -106,8 +104,6 @@ namespace Renderer
         u32 start, u32 length,
         Rect32 rect, Color color,
         TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible,
-        const SChar* fontFamily = nullptr,
-        u16 fontSize = 0, u16 styleFlags = TextStyle_None,
         const u32* visualClusters = nullptr, u32 visualClusterCount = 0
     );
 }
