@@ -1038,6 +1038,56 @@ namespace
         Close(app);
     }
 
+    struct LongClusterApp
+    {
+        static constexpr u32 c_selectors = 254;
+        static inline SString Long = {};
+        static inline bool ShowFresh = false;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            SChar units[2 + c_selectors];
+            units[0] = 0xD83D;
+            units[1] = 0xDE00;
+            for (u32 i = 0; i < c_selectors; ++i) units[2 + i] = 0xFE0F;
+            Long = SString_Make(permanentArena, 2 + c_selectors + 1, units, 2 + c_selectors);
+            ShowFresh = false;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column());
+            UI::Text(S("long"), Long, UI::TextOptions{}.FontSize(24));
+            if (ShowFresh) UI::Text(S("fresh"), SString_Literal(frame, S("\U0001F389")), UI::TextOptions{}.FontSize(24));
+            UI::EndContainer();
+        }
+    };
+
+    void ColorClusterStaysCached()
+    {
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = LongClusterApp::Initialize;
+        app->App.Build = LongClusterApp::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 320, 200 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 130");
+        DO(app->Engine, "perf glyphs.rasterized == 0");
+
+        LongClusterApp::ShowFresh = true;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink fresh")), S("bounds"))));
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2603,6 +2653,7 @@ namespace
         { "PasswordMasking", PasswordMasking },
         { "TextEditorLargeDocument", TextEditorLargeDocument },
         { "TextEditorStopsAtEnd", TextEditorStopsAtEnd },
+        { "ColorClusterStaysCached", ColorClusterStaysCached },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },

@@ -21,8 +21,6 @@ namespace Renderer::GlyphAtlas
         constexpr u32 c_initialGlyphRecordMapCapacity = 1024;
         constexpr u32 c_maxGlyphRecordMapCapacity = 131072;
 
-        constexpr u32 c_clusterTextCapacity = 32768;
-
         constexpr u32 c_maxPages = c_maxPagesPerFormat * 2;
         constexpr u32 c_maxPlots = c_maxPages * c_plotsPerPage;
 
@@ -73,10 +71,8 @@ namespace Renderer::GlyphAtlas
             SlotKey Key;
             Entry Placed;
             u32 LastUsedFrame;
-            u32 ClusterTextOffset;
             u16 PlotIndex;
             u16 PlotGeneration;
-            u8 ClusterTextLength;
             SlotState State;
         };
 
@@ -161,9 +157,6 @@ namespace Renderer::GlyphAtlas
             u32 MetricsCapacity;
             u32 MetricsCount;
 
-            SChar* ClusterText;
-            u32 ClusterTextUsed;
-
             Page Pages[c_maxPages];
             u32 PageCount;
             u32 PageCountByFormat[2];
@@ -237,17 +230,6 @@ namespace Renderer::GlyphAtlas
             return table;
         }
 
-        bool ClusterTextMatches(const Slot& slot, const SChar* units, u32 unitCount)
-        {
-            if (slot.ClusterTextLength != unitCount) return false;
-            const SChar* stored = g_atlas->ClusterText + slot.ClusterTextOffset;
-            for (u32 i = 0; i < unitCount; i++)
-            {
-                if (stored[i] != units[i]) return false;
-            }
-            return true;
-        }
-
         bool SlotIsStale(const Slot& slot)
         {
             if (slot.State != SlotState::Resident) return false;
@@ -262,7 +244,7 @@ namespace Renderer::GlyphAtlas
             g_atlas->TombstoneCount++;
         }
 
-        Slot* LookupSlot(const SlotKey& key, const SChar* units, u32 unitCount, u64 hash)
+        Slot* LookupSlot(const SlotKey& key, u64 hash)
         {
             u32 mask = g_atlas->SlotCapacity - 1;
             u32 index = (u32)hash & mask;
@@ -274,16 +256,12 @@ namespace Renderer::GlyphAtlas
 
                 if (slot->State != SlotState::Tombstone && KeysEqual(slot->Key, key))
                 {
-                    bool matches = key.Kind != (u8)EntryKind::ColorCluster || ClusterTextMatches(*slot, units, unitCount);
-                    if (matches)
+                    if (SlotIsStale(*slot))
                     {
-                        if (SlotIsStale(*slot))
-                        {
-                            RetireSlot(slot);
-                            return nullptr;
-                        }
-                        return slot;
+                        RetireSlot(slot);
+                        return nullptr;
                     }
+                    return slot;
                 }
 
                 index = (index + 1) & mask;
@@ -449,15 +427,6 @@ namespace Renderer::GlyphAtlas
                 if (KeysEqual(slot->Key, key)) return;
                 index = (index + 1) & mask;
             }
-        }
-
-        bool AppendClusterText(const SChar* units, u32 unitCount, u32* outOffset)
-        {
-            if (g_atlas->ClusterTextUsed + unitCount > c_clusterTextCapacity) return false;
-            *outOffset = g_atlas->ClusterTextUsed;
-            memcpy(g_atlas->ClusterText + g_atlas->ClusterTextUsed, units, unitCount * sizeof(SChar));
-            g_atlas->ClusterTextUsed += unitCount;
-            return true;
         }
 
         bool PlotFits(const Plot& plot, u16 width, u16 height)
@@ -805,8 +774,6 @@ namespace Renderer::GlyphAtlas
         g_atlas->MetricsSlots = AllocateTable<MetricsSlot>(
             g_atlas->MetricsArenas, g_atlas->MetricsArenaIndex, g_atlas->MetricsCapacity, c_maxMetricsCapacity);
 
-        g_atlas->ClusterText = (SChar*)SArena_Alloc(permanentArena, c_clusterTextCapacity * sizeof(SChar), alignof(SChar));
-
         g_atlas->MonochromeFormat = Backend::MonochromePageFormat();
         g_atlas->FrameIndex = 1;
         g_atlas->DpiScale = 1.0f;
@@ -960,7 +927,7 @@ namespace Renderer::GlyphAtlas
         key.Kind = (u8)EntryKind::Monochrome;
 
         u64 hash = HashKey(key);
-        Slot* slot = LookupSlot(key, nullptr, 0, hash);
+        Slot* slot = LookupSlot(key, hash);
         if (slot)
         {
             if (slot->State == SlotState::Missing) return nullptr;
@@ -1113,23 +1080,20 @@ namespace Renderer::GlyphAtlas
 
         SlotKey key = {};
         key.FontId = fontId;
-        key.ContentId = Hash64Chars(units, unitCount);
+        key.ContentId = Hash64Value(unitCount, Hash64Chars(units, unitCount));
         key.PhysicalSize64 = physicalSize64;
         key.PhaseX = placement.PhaseX;
         key.PhaseY = placement.PhaseY;
         key.Kind = (u8)EntryKind::ColorCluster;
 
         u64 hash = HashKey(key);
-        Slot* slot = LookupSlot(key, units, unitCount, hash);
+        Slot* slot = LookupSlot(key, hash);
         if (slot)
         {
             if (slot->State == SlotState::Missing) return nullptr;
             TouchSlot(slot);
             return slot->Placed.Width != 0 ? &slot->Placed : nullptr;
         }
-
-        u32 textOffset = 0;
-        if (!AppendClusterText(units, unitCount, &textOffset)) return nullptr;
 
         SArena* arena = RasterScratchArena();
         size_t mark = arena->Used;
@@ -1155,9 +1119,6 @@ namespace Renderer::GlyphAtlas
             return nullptr;
         }
 
-        slot->ClusterTextOffset = textOffset;
-        slot->ClusterTextLength = (u8)unitCount;
-
         if (!rasterized)
         {
             slot->State = SlotState::Missing;
@@ -1182,7 +1143,7 @@ namespace Renderer::GlyphAtlas
         key.Kind = (u8)EntryKind::Symbol;
 
         u64 hash = HashKey(key);
-        Slot* slot = LookupSlot(key, nullptr, 0, hash);
+        Slot* slot = LookupSlot(key, hash);
         if (slot)
         {
             if (slot->State == SlotState::Missing) return nullptr;
