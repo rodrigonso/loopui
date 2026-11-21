@@ -1337,6 +1337,27 @@ namespace
         Close(app);
     }
 
+    struct ManyElementsApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("many"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Overflow(UI::Overflow::Hidden));
+            for (u32 i = 0; i < 70000; i++) UI::MakeElement(UI::KeyedID(S("box"), i), UI::ElementOptions{}.Height(UI::SizePixels(1)));
+            UI::EndContainer();
+        }
+    };
+
+    void ElementPoolHoldsManyElements()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = ManyElementsApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf elements.live > 70000");
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2908,6 +2929,7 @@ namespace
         { "EllipseEdgesAndGradientAngles", EllipseEdgesAndGradientAngles },
         { "OutOfViewElements", OutOfViewElements },
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
+        { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },

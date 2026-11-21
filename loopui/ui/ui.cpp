@@ -1446,7 +1446,10 @@ namespace UI
         context->OwnerThread = SCurrentThreadId();
         context->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
         context->FrameContext->Arena = frameArena;
-        context->ElementPool = SSparseSet_Make<Element>(permanentArena, 512);
+        SArena* poolArena = SArena_PushStruct(permanentArena, SArena);
+        *poolArena = SArena_Make();
+        context->ElementPool = SSparseSet_MakeInArena<Element>(poolArena, 512);
+        context->ElementPool.OwnedArena = poolArena;
         context->DataArena = SArena_MakeSmall();
         context->StringArenas[0] = SArena_MakeSmall();
         context->StringArenas[1] = SArena_MakeSmall();
