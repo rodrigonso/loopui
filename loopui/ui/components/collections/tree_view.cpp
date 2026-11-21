@@ -3,6 +3,7 @@
 #include "loopui/ui/components/collections/tree_internals.h"
 #include "loopui/ui/components/collections/list_core.h"
 #include "loopui/ui/components/collections/grid_core.h"
+#include "loopui/ui/components/collections/selection_core.h"
 #include "loopui/ui/components/icon.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/component.h"
@@ -13,20 +14,13 @@ namespace UI::TreeView
     struct State
     {
         ListCore::State* Core = nullptr;
-        ListCore::Selection* Selection = nullptr;
+        SelectionCore::State Sel = {};
         GridCore::State* GridState = nullptr;
         ExpandMap ExpandState;
 
-        u64 CursorNodeID = 0;
-        u64 AnchorNodeID = 0;
-        u64 DragAnchorNodeID = 0;
-        u8 DragSelecting : 1 = false;
         // The last node the user opened or closed since EndBuild last reported one.
         u64 ToggledNodeID = 0;
         u8 ToggledExpanded : 1 = false;
-        // A node RevealNode asked to scroll into view, for this many more builds until it is built.
-        u64 RevealNodeID = 0;
-        u8 RevealBuilds = 0;
 
         Element* _FrameOuter = nullptr;
         Params _FrameParams = {};
@@ -61,6 +55,25 @@ namespace UI::TreeView
         return &state->_FrameVisibleRows[index];
     }
 
+    static i64 FindVisibleIndexForNodeID(const State* state, u64 nodeID)
+    {
+        for (i64 i = 0; i < state->_FrameVisibleRowCount; ++i)
+        {
+            if (state->_FrameVisibleRows[i].NodeID == nodeID) return i;
+        }
+        return -1;
+    }
+
+    static SelectionCore::Rows RowsOf(const State* state)
+    {
+        SelectionCore::Rows rows = {};
+        rows.Count = state->_FrameVisibleRowCount;
+        rows.IDAt = [](const void* context, i64 index) { return ((const State*)context)->_FrameVisibleRows[index].NodeID; };
+        rows.IndexOf = [](const void* context, u64 id) { return FindVisibleIndexForNodeID((const State*)context, id); };
+        rows.Context = state;
+        return rows;
+    }
+
     // A toggle by the user, which EndBuild reports; SetExpanded and the like are the app's own.
     static void Toggle(State* state, u64 nodeID, bool expanded)
     {
@@ -74,7 +87,7 @@ namespace UI::TreeView
         State* state = SArena_PushStruct(arena, State);
         *state = {};
         state->Core = ListCore::MakeState(arena);
-        state->Selection = ListCore::MakeSelection(arena);
+        SelectionCore::Init(&state->Sel, arena);
         state->GridState = GridCore::MakeState(arena);
         ExpandMapInit(&state->ExpandState, arena);
         return state;
@@ -84,7 +97,7 @@ namespace UI::TreeView
     {
         if (!state) return;
         ListCore::ReleaseState(state->Core);
-        ListCore::ReleaseSelection(state->Selection);
+        SelectionCore::Release(&state->Sel);
         GridCore::ReleaseState(state->GridState);
         ExpandMapRelease(&state->ExpandState);
         if (state->RowArena.Base) SArena_Release(&state->RowArena);
@@ -93,28 +106,18 @@ namespace UI::TreeView
         state->FlattenedNodesRevision = 0;
     }
 
-    u64 GetCursorNodeID(const State* state) { return state ? state->CursorNodeID : 0; }
+    u64 GetCursorNodeID(const State* state) { return state ? state->Sel.Cursor : 0; }
 
     void SetCursorNodeID(State* state, u64 nodeID)
     {
-        if (state) state->CursorNodeID = nodeID;
+        if (state) state->Sel.Cursor = nodeID;
     }
 
-    bool IsSelected(const State* state, u64 nodeID)
-    {
-        if (!state || nodeID == 0) return false;
-        return ListCore::SelectionContains(state->Selection, nodeID);
-    }
+    bool IsSelected(const State* state, u64 nodeID) { return state && SelectionCore::Contains(&state->Sel, nodeID); }
 
     void SelectOnlyNode(State* state, u64 nodeID)
     {
-        if (!state) return;
-        ListCore::SelectionClear(state->Selection);
-        state->DragAnchorNodeID = 0;
-        state->DragSelecting = false;
-        state->CursorNodeID = nodeID;
-        state->AnchorNodeID = nodeID;
-        if (nodeID != 0) ListCore::SelectionAdd(state->Selection, nodeID);
+        if (state) SelectionCore::SelectOnly(&state->Sel, nodeID);
     }
 
     void RequestFocus(State* state)
@@ -122,35 +125,16 @@ namespace UI::TreeView
         if (state) state->_FocusRequested = true;
     }
 
-    i64 SelectionCount(const State* state) { return state ? (i64)ListCore::SelectionCount(state->Selection) : 0; }
+    i64 SelectionCount(const State* state) { return state ? SelectionCore::Count(&state->Sel) : 0; }
 
     void ClearSelection(State* state)
     {
-        if (!state) return;
-        ListCore::SelectionClear(state->Selection);
-        state->CursorNodeID = 0;
-        state->AnchorNodeID = 0;
-        state->DragAnchorNodeID = 0;
-        state->DragSelecting = false;
+        if (state) SelectionCore::Clear(&state->Sel);
     }
 
     void SelectAll(State* state)
     {
-        if (!state) return;
-        ListCore::SelectionClear(state->Selection);
-        state->DragAnchorNodeID = 0;
-        state->DragSelecting = false;
-        bool cursorVisible = false;
-        for (i64 i = 0; i < state->_FrameVisibleRowCount; ++i)
-        {
-            cursorVisible = cursorVisible || state->_FrameVisibleRows[i].NodeID == state->CursorNodeID;
-            ListCore::SelectionAdd(state->Selection, state->_FrameVisibleRows[i].NodeID);
-        }
-        if (state->_FrameVisibleRowCount > 0 && !cursorVisible)
-        {
-            state->CursorNodeID = state->_FrameVisibleRows[0].NodeID;
-        }
-        state->AnchorNodeID = state->CursorNodeID;
+        if (state) SelectionCore::SelectAll(&state->Sel, RowsOf(state));
     }
 
     bool IsExpanded(const State* state, u64 nodeID)
@@ -250,14 +234,6 @@ namespace UI::TreeView
             return gridParams;
         }
 
-        i64 FindVisibleIndexForNodeID(const State* state, u64 nodeID)
-        {
-            for (i64 i = 0; i < state->_FrameVisibleRowCount; ++i)
-            {
-                if (state->_FrameVisibleRows[i].NodeID == nodeID) return i;
-            }
-            return -1;
-        }
 
         i64 FindNodeIndexForID(const Params& params, u64 nodeID)
         {
@@ -270,10 +246,10 @@ namespace UI::TreeView
 
         i64 ResolveCursorIndex(const State* state, const Params& params)
         {
-            i64 cursor = FindVisibleIndexForNodeID(state, state->CursorNodeID);
+            i64 cursor = FindVisibleIndexForNodeID(state, state->Sel.Cursor);
             if (cursor >= 0) return cursor;
 
-            i64 nodeIndex = FindNodeIndexForID(params, state->CursorNodeID);
+            i64 nodeIndex = FindNodeIndexForID(params, state->Sel.Cursor);
             for (i64 hops = 0; nodeIndex >= 0 && hops < params.NodeCount; ++hops)
             {
                 const u64 parentID = params.Nodes[nodeIndex].ParentID;
@@ -345,31 +321,10 @@ namespace UI::TreeView
             }
 
             if (!moved) return;
-            state->CursorNodeID = state->_FrameVisibleRows[cursor].NodeID;
+            state->Sel.Cursor = state->_FrameVisibleRows[cursor].NodeID;
             ListCore::EnsureRowVisible(state->Core, cursor);
         }
 
-        void SelectSingle(State* state, i64 visibleIndex)
-        {
-            const u64 nodeID = RowNodeID(state, visibleIndex);
-            ListCore::SelectionClear(state->Selection);
-            state->CursorNodeID = nodeID;
-            state->AnchorNodeID = nodeID;
-            if (nodeID != 0) ListCore::SelectionAdd(state->Selection, nodeID);
-        }
-
-        void SelectRange(State* state, i64 from, i64 to)
-        {
-            i64 lo = min(from, to);
-            i64 hi = max(from, to);
-            lo = max(0LL, lo);
-            hi = min(hi, state->_FrameVisibleRowCount - 1);
-            ListCore::SelectionClear(state->Selection);
-            for (i64 i = lo; i <= hi; ++i)
-            {
-                ListCore::SelectionAdd(state->Selection, state->_FrameVisibleRows[i].NodeID);
-            }
-        }
 
         bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
         {
@@ -400,22 +355,12 @@ namespace UI::TreeView
 
             if (event->Semantics.Kind == Input::Semantic::Navigate)
             {
-                u64 previousCursor = state->CursorNodeID;
-                i64 previousIndex = FindVisibleIndexForNodeID(state, previousCursor);
+                const u64 previous = state->Sel.Cursor;
                 TreeViewNavigate(state, NavigateFromEvent(*event));
 
-                if (state->CursorNodeID != previousCursor)
+                if (state->Sel.Cursor != previous)
                 {
-                    if (state->_FrameParams.MultiSelect && (event->Modifiers & ::Input::Modifier::Shift) != 0)
-                    {
-                        i64 anchorIndex = FindVisibleIndexForNodeID(state, state->AnchorNodeID);
-                        if (anchorIndex < 0) anchorIndex = previousIndex;
-                        SelectRange(state, anchorIndex, FindVisibleIndexForNodeID(state, state->CursorNodeID));
-                    }
-                    else if (!state->_FrameParams.MultiSelect || !::Input::HasMultiSelectModifier(event->Modifiers))
-                    {
-                        SelectSingle(state, FindVisibleIndexForNodeID(state, state->CursorNodeID));
-                    }
+                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, event->Modifiers, state->_FrameParams.MultiSelect);
                     return true;
                 }
 
@@ -447,29 +392,16 @@ namespace UI::TreeView
             parentID = parent >= 0 ? params.Nodes[parent].ParentID : 0;
         }
         if (select) SelectOnlyNode(state, nodeID);
-        else state->CursorNodeID = nodeID;
+        else state->Sel.Cursor = nodeID;
         // A few builds: nodes the app gives lazily arrive once it sees the parents open.
-        state->RevealNodeID = nodeID;
-        state->RevealBuilds = 3;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        SelectionCore::RequestReveal(&state->Sel, nodeID);
     }
 
     static void RevealPending(ListCore::State* core, void* context)
     {
         State* state = (State*)context;
-        if (state->RevealNodeID == 0) return;
-        const i64 row = FindVisibleIndexForNodeID(state, state->RevealNodeID);
-        if (row >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
-        {
-            ListCore::EnsureRowVisible(core, row);
-            state->RevealNodeID = 0;
-            return;
-        }
-        if (--state->RevealBuilds == 0) state->RevealNodeID = 0;
-        else Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        SelectionCore::RevealPending(&state->Sel, RowsOf(state), core);
     }
-
-    static constexpr u16 c_scrollStepDesign = 15;
 
     static void EmitTreeBody(State* state)
     {
@@ -527,43 +459,7 @@ namespace UI::TreeView
         state->_FrameCurrentRow = ListCore::FirstVisibleRow(state->Core);
         state->_FrameBodyStarted = true;
 
-        if (state->DragSelecting && params.MultiSelect)
-        {
-            if (!scroll.State.IsKeyboardActive() || !IsMouseButtonDown(MouseButton::Left))
-            {
-                state->DragSelecting = false;
-            }
-            else if (state->_FrameVisibleRowCount > 0)
-            {
-                const f32 viewportHeight = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
-                const Point32 mouse = GetMousePosition();
-                const f32 mouseY = (f32)(mouse.Y - scroll.Geometry.ContentRect.Top);
-                i64 hoverRow = max(0LL, ListCore::RowIndexAtViewportY(state->Core, mouseY));
-                hoverRow = min(hoverRow, state->_FrameVisibleRowCount - 1);
-
-                const i64 anchorRow = FindVisibleIndexForNodeID(state, state->DragAnchorNodeID);
-                const u64 hoverNodeID = RowNodeID(state, hoverRow);
-                if (hoverNodeID != state->DragAnchorNodeID)
-                {
-                    if (anchorRow >= 0) SelectRange(state, anchorRow, hoverRow);
-                    state->CursorNodeID = hoverNodeID;
-                }
-                else if (anchorRow >= 0)
-                {
-                    SelectSingle(state, anchorRow);
-                }
-
-                const f32 edgeZone = ListCore::RowHeight(state->Core);
-                if (mouseY < edgeZone)
-                {
-                    ListCore::ScrollBy(state->Core, FlexDirection::Column, -(f32)Sp(c_scrollStepDesign), true);
-                }
-                else if (mouseY > viewportHeight - edgeZone)
-                {
-                    ListCore::ScrollBy(state->Core, FlexDirection::Column, (f32)Sp(c_scrollStepDesign), true);
-                }
-            }
-        }
+        SelectionCore::UpdateDrag(&state->Sel, RowsOf(state), state->Core, scroll, params.MultiSelect);
 
         if (state->_FocusRequested)
         {
@@ -706,8 +602,8 @@ namespace UI::TreeView
     {
         i64 visibleIndex = state->_FrameCurrentRow;
         const VisibleRow* visibleRow = VisibleRowAt(state, visibleIndex);
-        bool isCursor = visibleRow && visibleRow->NodeID == state->CursorNodeID;
-        bool isSelected = visibleRow && ListCore::SelectionContains(state->Selection, visibleRow->NodeID);
+        const bool isCursor = visibleRow && visibleRow->NodeID == state->Sel.Cursor;
+        const bool isSelected = visibleRow && SelectionCore::Contains(&state->Sel, visibleRow->NodeID);
 
         state->_FrameChevronClicked = false;
         state->_FrameChevronModifiers = 0;
@@ -789,51 +685,11 @@ namespace UI::TreeView
             return result;
         }
 
-        if (result.Activated())
-        {
-            if (state->_FrameParams.MultiSelect)
-            {
-                u16 mods = result.Modifiers;
-                if (::Input::HasMultiSelectModifier(mods))
-                {
-                    ListCore::SelectionToggle(state->Selection, visibleRow->NodeID);
-                    state->CursorNodeID = visibleRow->NodeID;
-                }
-                else if ((mods & ::Input::Modifier::Shift) != 0)
-                {
-                    i64 anchorIndex = FindVisibleIndexForNodeID(state, state->AnchorNodeID);
-                    if (anchorIndex < 0)
-                    {
-                        anchorIndex = visibleIndex;
-                        state->AnchorNodeID = visibleRow->NodeID;
-                    }
-                    SelectRange(state, anchorIndex, visibleIndex);
-                    state->CursorNodeID = visibleRow->NodeID;
-                }
-                else
-                {
-                    SelectSingle(state, visibleIndex);
-                }
-            }
-            else
-            {
-                SelectSingle(state, visibleIndex);
-            }
-        }
-
-        if (result.MouseDoubleClicked(MouseButton::Left) && visibleRow->HasChildren)
-        {
-            Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
-        }
-
-        if (result.Activating() && state->_FrameParams.MultiSelect && !::Input::HasMultiSelectModifier(result.Modifiers)
-            && (result.Modifiers & ::Input::Modifier::Shift) == 0)
-        {
-            state->DragSelecting = true;
-            state->DragAnchorNodeID = visibleRow->NodeID;
-            state->AnchorNodeID = visibleRow->NodeID;
-        }
-
+        const SelectionCore::Rows rows = RowsOf(state);
+        const bool multiSelect = state->_FrameParams.MultiSelect;
+        if (result.Activated()) SelectionCore::Click(&state->Sel, rows, visibleIndex, result.Modifiers, multiSelect);
+        if (result.MouseDoubleClicked(MouseButton::Left) && visibleRow->HasChildren) Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
+        if (result.Activating()) SelectionCore::PressRow(&state->Sel, rows, visibleIndex, result.Modifiers, multiSelect);
         return result;
     }
 
@@ -892,21 +748,13 @@ namespace UI::TreeView
             EndParent();
         }
 
-        if (ListCore::SelectionCount(state->Selection) > 0 || state->CursorNodeID != 0)
-        {
-            bool plainEmptyClick = coreResult.Activated() && !::Input::HasMultiSelectModifier(coreResult.Modifiers)
-                                   && (coreResult.Modifiers & ::Input::Modifier::Shift) == 0;
-            if (coreResult.Cancelled || plainEmptyClick)
-            {
-                SelectOnlyNode(state, 0);
-            }
-        }
+        SelectionCore::ClearOnEmptyClick(&state->Sel, coreResult);
 
         EndParent();
         ResultFromElement(state->_FrameOuter);
 
         state->_FrameOuter->DataAs<Result>() = { state->_FrameVisibleRowCount, FirstVisibleRow(state), LastVisibleRow(state),
-            state->CursorNodeID, SelectionCount(state) };
+            state->Sel.Cursor, SelectionCount(state) };
         Result result = MakeResult<Result>(coreResult, state->_FrameOuter);
         if (state->ToggledNodeID != 0)
         {

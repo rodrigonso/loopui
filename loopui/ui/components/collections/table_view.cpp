@@ -2,6 +2,7 @@
 #include "loopui/ui/components/collections/table_view.h"
 #include "loopui/ui/components/collections/list_core.h"
 #include "loopui/ui/components/collections/grid_core.h"
+#include "loopui/ui/components/collections/selection_core.h"
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/icon.h"
 #include "loopui/ui/components/scrollbar.h"
@@ -13,20 +14,9 @@ namespace UI::TableView
     struct State
     {
         ListCore::State* Core = nullptr;
-        ListCore::Selection* Selection = nullptr;
+        SelectionCore::State Sel = {};
         GridCore::State* GridState = nullptr;
-        u64 SelectedRowID = 0;
         i64 ItemCount = 0;
-
-        u64 AnchorRowID = 0;
-
-        u64 DragAnchorRowID = 0;
-        u8 DragSelecting : 1 = false;
-
-        // A row RevealRow asked to scroll into view, for this many more builds until it is built.
-        u64 RevealRowID = 0;
-        u8 RevealBuilds = 0;
-
         SArena RowArena = {};
         u64* RowIDs = nullptr;
         u8* RowSelectable = nullptr;
@@ -60,7 +50,7 @@ namespace UI::TableView
         State* state = SArena_PushStruct(arena, State);
         *state = {};
         state->Core = ListCore::MakeState(arena);
-        state->Selection = ListCore::MakeSelection(arena);
+        SelectionCore::Init(&state->Sel, arena);
         state->GridState = GridCore::MakeState(arena);
         return state;
     }
@@ -69,7 +59,7 @@ namespace UI::TableView
     {
         if (!state) return;
         ListCore::ReleaseState(state->Core);
-        ListCore::ReleaseSelection(state->Selection);
+        SelectionCore::Release(&state->Sel);
         GridCore::ReleaseState(state->GridState);
         SArena_Release(&state->RowArena);
         state->RowIDs = nullptr;
@@ -105,28 +95,28 @@ namespace UI::TableView
         return -1;
     }
 
-    static void TableViewClearSelectionState(State* state)
+    static SelectionCore::Rows RowsOf(const State* state)
     {
-        ListCore::SelectionClear(state->Selection);
-        state->AnchorRowID = 0;
-        state->DragAnchorRowID = 0;
-        state->DragSelecting = false;
+        SelectionCore::Rows rows = {};
+        rows.Count = state->ItemCount;
+        rows.IDAt = [](const void* context, i64 index)
+        {
+            const State* table = (const State*)context;
+            return IsSelectableRow(table, index) ? table->RowIDs[index] : 0;
+        };
+        rows.IndexOf = [](const void* context, u64 id) { return FindRowIndex((const State*)context, id); };
+        rows.Context = state;
+        return rows;
     }
 
-    static void TableViewClearAll(State* state)
-    {
-        TableViewClearSelectionState(state);
-        state->SelectedRowID = 0;
-    }
-
-    u64 GetCursorRowID(const State* state) { return state ? state->SelectedRowID : 0; }
+    u64 GetCursorRowID(const State* state) { return state ? state->Sel.Cursor : 0; }
 
     void SetCursorRowID(State* state, u64 rowID)
     {
         if (!state) return;
         i64 rowIndex = FindRowIndex(state, rowID);
         if (rowIndex >= 0 && !IsSelectableRow(state, rowIndex)) rowID = 0;
-        state->SelectedRowID = rowID;
+        state->Sel.Cursor = rowID;
     }
 
     void SelectOnlyRow(State* state, u64 rowID)
@@ -134,44 +124,26 @@ namespace UI::TableView
         if (!state) return;
         i64 rowIndex = FindRowIndex(state, rowID);
         if (rowIndex >= 0 && !IsSelectableRow(state, rowIndex)) rowID = 0;
-        TableViewClearSelectionState(state);
-        state->SelectedRowID = rowID;
-        state->AnchorRowID = rowID;
-        if (rowID != 0) ListCore::SelectionAdd(state->Selection, rowID);
+        SelectionCore::SelectOnly(&state->Sel, rowID);
     }
 
-    bool IsRowSelected(const State* state, u64 rowID)
-    {
-        if (!state || rowID == 0) return false;
-        return ListCore::SelectionContains(state->Selection, rowID);
-    }
+    bool IsRowSelected(const State* state, u64 rowID) { return state && SelectionCore::Contains(&state->Sel, rowID); }
 
     void RevealRow(State* state, u64 rowID, bool select)
     {
         if (!state || rowID == 0) return;
         if (select) SelectOnlyRow(state, rowID);
         else SetCursorRowID(state, rowID);
-        state->RevealRowID = rowID;
-        state->RevealBuilds = 3;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        SelectionCore::RequestReveal(&state->Sel, rowID);
     }
 
     static void RevealPending(ListCore::State* core, void* context)
     {
         State* state = (State*)context;
-        if (state->RevealRowID == 0) return;
-        const i64 row = FindRowIndex(state, state->RevealRowID);
-        if (row >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
-        {
-            ListCore::EnsureRowVisible(core, row);
-            state->RevealRowID = 0;
-            return;
-        }
-        if (--state->RevealBuilds == 0) state->RevealRowID = 0;
-        else Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        SelectionCore::RevealPending(&state->Sel, RowsOf(state), core);
     }
 
-    i64 SelectionCount(const State* state) { return state ? (i64)ListCore::SelectionCount(state->Selection) : 0; }
+    i64 SelectionCount(const State* state) { return state ? SelectionCore::Count(&state->Sel) : 0; }
 
     void RequestFocus(State* state)
     {
@@ -197,14 +169,13 @@ namespace UI::TableView
 
     bool HeaderRightClicked(const State* state) { return state ? GridCore::HeaderRightClicked(state->GridState) : false; }
 
-    static constexpr u16 c_scrollStepDesign = 15;
 
     void Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav)
     {
         if (!state || itemCount <= 0) return;
         if (!nav.Valid) return;
 
-        i64 previousPos = FindRowIndex(state, state->SelectedRowID);
+        i64 previousPos = FindRowIndex(state, state->Sel.Cursor);
         i64 newPos = previousPos;
         if (newPos < 0) newPos = 0;
         if (!ListCore::Navigate(state->Core, itemCount, nav, &newPos)) return;
@@ -221,7 +192,7 @@ namespace UI::TableView
             newPos = selectable;
         }
 
-        state->SelectedRowID = state->RowIDs[newPos];
+        state->Sel.Cursor = state->RowIDs[newPos];
         ListCore::EnsureRowVisible(state->Core, newPos);
         state->ItemCount = itemCount;
     }
@@ -238,39 +209,6 @@ namespace UI::TableView
         state->ItemCount = -1;
     }
 
-    static void TableViewSelectSingle(State* state, i64 rowIndex)
-    {
-        ListCore::SelectionClear(state->Selection);
-        u64 rowID = IsSelectableRow(state, rowIndex) ? state->RowIDs[rowIndex] : 0;
-        if (rowID != 0) ListCore::SelectionAdd(state->Selection, rowID);
-        state->AnchorRowID = rowID;
-        state->SelectedRowID = rowID;
-    }
-
-    static void TableViewSelectRange(State* state, i64 from, i64 to)
-    {
-        ListCore::SelectionClear(state->Selection);
-        i64 lo = min(from, to);
-        i64 hi = max(from, to);
-        lo = max(0LL, lo);
-        hi = min(hi, state->ItemCount - 1);
-        for (i64 i = lo; i <= hi; ++i)
-        {
-            if (IsSelectableRow(state, i)) ListCore::SelectionAdd(state->Selection, state->RowIDs[i]);
-        }
-    }
-
-    static void TableViewSelectAll(State* state)
-    {
-        TableViewClearSelectionState(state);
-        for (i64 row = 0; row < state->ItemCount; row++)
-        {
-            if (IsSelectableRow(state, row))
-            {
-                ListCore::SelectionAdd(state->Selection, state->RowIDs[row]);
-            }
-        }
-    }
 
     static void TableViewSyncRows(State* state, const u64* rowIDs, const u8* rowSelectable, i64 itemCount, SArena* scratch)
     {
@@ -316,39 +254,28 @@ namespace UI::TableView
         state->BuiltFirst = 0;
         state->BuiltEnd = 0;
 
-        if (!changed && state->RowsChecked && state->CheckedRevision == ListCore::SelectionRevision(state->Selection) &&
-            state->CheckedSelectedRowID == state->SelectedRowID && state->CheckedAnchorRowID == state->AnchorRowID &&
-            state->CheckedDragAnchorRowID == state->DragAnchorRowID)
+        SelectionCore::State& sel = state->Sel;
+        if (!changed && state->RowsChecked && state->CheckedRevision == ListCore::SelectionRevision(sel.Set) &&
+            state->CheckedSelectedRowID == sel.Cursor && state->CheckedAnchorRowID == sel.Anchor && state->CheckedDragAnchorRowID == sel.DragAnchor)
         {
             return;
         }
 
-        ListCore::SelectionRetain(state->Selection, state->RowIDs, state->RowSelectable, itemCount, scratch);
+        ListCore::SelectionRetain(sel.Set, state->RowIDs, state->RowSelectable, itemCount, scratch);
 
-        i64 selectedRow = FindRowIndex(state, state->SelectedRowID);
-        if (selectedRow < 0 || !IsSelectableRow(state, selectedRow))
+        if (!IsSelectableRow(state, FindRowIndex(state, sel.Cursor))) sel.Cursor = 0;
+        if (!IsSelectableRow(state, FindRowIndex(state, sel.Anchor))) sel.Anchor = 0;
+        if (!IsSelectableRow(state, FindRowIndex(state, sel.DragAnchor)))
         {
-            state->SelectedRowID = 0;
-        }
-
-        i64 anchorRow = FindRowIndex(state, state->AnchorRowID);
-        if (anchorRow < 0 || !IsSelectableRow(state, anchorRow))
-        {
-            state->AnchorRowID = 0;
-        }
-
-        i64 dragAnchorRow = FindRowIndex(state, state->DragAnchorRowID);
-        if (dragAnchorRow < 0 || !IsSelectableRow(state, dragAnchorRow))
-        {
-            state->DragAnchorRowID = 0;
-            state->DragSelecting = false;
+            sel.DragAnchor = 0;
+            sel.DragSelecting = false;
         }
 
         state->RowsChecked = true;
-        state->CheckedRevision = ListCore::SelectionRevision(state->Selection);
-        state->CheckedSelectedRowID = state->SelectedRowID;
-        state->CheckedAnchorRowID = state->AnchorRowID;
-        state->CheckedDragAnchorRowID = state->DragAnchorRowID;
+        state->CheckedRevision = ListCore::SelectionRevision(sel.Set);
+        state->CheckedSelectedRowID = sel.Cursor;
+        state->CheckedAnchorRowID = sel.Anchor;
+        state->CheckedDragAnchorRowID = sel.DragAnchor;
     }
 
 
@@ -417,31 +344,16 @@ namespace UI::TableView
 
         if (event->Semantics.Kind == Input::Semantic::Navigate)
         {
-            u64 previousSelectedID = state->SelectedRowID;
+            const u64 previous = state->Sel.Cursor;
             Navigate(state, params.ItemCount, NavigateFromEvent(*event));
-            if (state->SelectedRowID == previousSelectedID) return false;
-
-            if (params.MultiSelect && (event->Modifiers & ::Input::Modifier::Shift) != 0)
-            {
-                if (state->AnchorRowID == 0) state->AnchorRowID = previousSelectedID;
-                i64 anchor = FindRowIndex(state, state->AnchorRowID);
-                i64 cursor = FindRowIndex(state, state->SelectedRowID);
-                if (anchor >= 0 && cursor >= 0)
-                {
-                    TableViewSelectRange(state, anchor, cursor);
-                }
-            }
-            else if (!params.MultiSelect || !::Input::HasMultiSelectModifier(event->Modifiers))
-            {
-                i64 cursor = FindRowIndex(state, state->SelectedRowID);
-                if (cursor >= 0) TableViewSelectSingle(state, cursor);
-            }
+            if (state->Sel.Cursor == previous) return false;
+            SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, event->Modifiers, params.MultiSelect);
             return true;
         }
 
         if (event->Semantics.Kind == Input::Semantic::Edit && event->Semantics.Op == Input::EditOp::SelectAll && params.MultiSelect)
         {
-            TableViewSelectAll(state);
+            SelectionCore::SelectAll(&state->Sel, RowsOf(state));
             return true;
         }
 
@@ -498,48 +410,7 @@ namespace UI::TableView
         state->_FrameCurrentRow = ListCore::FirstVisibleRow(state->Core);
         state->_FrameBodyStarted = true;
 
-        if (state->DragSelecting && params.MultiSelect)
-        {
-            if (!scroll.State.IsKeyboardActive() || !IsMouseButtonDown(MouseButton::Left))
-            {
-                state->DragSelecting = false;
-            }
-            else
-            {
-                f32 viewportHeight = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
-                Point32 mouseScreen = GetMousePosition();
-                f32 mouseRelY = (f32)(mouseScreen.Y - scroll.Geometry.ContentRect.Top);
-                i64 hoverRow = max(0LL, ListCore::RowIndexAtViewportY(state->Core, mouseRelY));
-                hoverRow = max(0LL, min(hoverRow, params.ItemCount - 1));
-
-                i64 dragAnchor = FindRowIndex(state, state->DragAnchorRowID);
-                u64 hoverRowID = IsSelectableRow(state, hoverRow)
-                    ? state->RowIDs[hoverRow]
-                    : 0;
-                if (hoverRowID != state->DragAnchorRowID)
-                {
-                    if (dragAnchor >= 0)
-                    {
-                        TableViewSelectRange(state, dragAnchor, hoverRow);
-                    }
-                    if (hoverRowID != 0) state->SelectedRowID = hoverRowID;
-                }
-                else if (dragAnchor >= 0)
-                {
-                    TableViewSelectSingle(state, dragAnchor);
-                }
-
-                f32 edgeZone = ListCore::RowHeight(state->Core);
-                if (mouseRelY < edgeZone)
-                {
-                    ListCore::ScrollBy(state->Core, FlexDirection::Column, -(f32)Sp(c_scrollStepDesign), true);
-                }
-                else if (mouseRelY > viewportHeight - edgeZone)
-                {
-                    ListCore::ScrollBy(state->Core, FlexDirection::Column, (f32)Sp(c_scrollStepDesign), true);
-                }
-            }
-        }
+        SelectionCore::UpdateDrag(&state->Sel, RowsOf(state), state->Core, scroll, params.MultiSelect);
 
         if (state->_FocusRequested)
         {
@@ -622,11 +493,9 @@ namespace UI::TableView
             }
         }
 
-        bool isSelectable = IsSelectableRow(state, rowIndex);
-        bool isCursor = isSelectable && rowID == state->SelectedRowID;
-
-        bool isSelected = state->_FrameParams.MultiSelect && isSelectable &&
-            ListCore::SelectionContains(state->Selection, rowID);
+        const bool isSelectable = IsSelectableRow(state, rowIndex);
+        const bool isCursor = isSelectable && rowID == state->Sel.Cursor;
+        const bool isSelected = isSelectable && SelectionCore::Contains(&state->Sel, rowID);
 
         ElementOptions defaults = {};
         defaults.Style.BorderRadius = state->_FrameOuter->Style.BorderRadius;
@@ -669,55 +538,10 @@ namespace UI::TableView
         EndParent();
         ElementResult result = ResultFromElement(row);
 
-        bool isSelectable = IsSelectableRow(state, rowIndex);
-        if (result.Activated() && isSelectable)
-        {
-            u64 rowID = (rowIndex >= 0 && rowIndex < state->ItemCount) ? state->RowIDs[rowIndex] : 0;
-
-            if (state->_FrameParams.MultiSelect)
-            {
-                u16 mods = result.Modifiers;
-                if (::Input::HasMultiSelectModifier(mods))
-                {
-                    if (rowID != 0) ListCore::SelectionToggle(state->Selection, rowID);
-                    state->AnchorRowID = rowID;
-                    state->SelectedRowID = rowID;
-                }
-                else if ((mods & ::Input::Modifier::Shift) != 0)
-                {
-                    if (state->AnchorRowID == 0) state->AnchorRowID = rowID;
-                    i64 anchorPos = FindRowIndex(state, state->AnchorRowID);
-                    if (anchorPos >= 0)
-                    {
-                        TableViewSelectRange(state, anchorPos, rowIndex);
-                    }
-                    else
-                    {
-                        TableViewSelectSingle(state, rowIndex);
-                    }
-                    state->SelectedRowID = rowID;
-                }
-                else
-                {
-                    TableViewSelectSingle(state, rowIndex);
-                }
-            }
-            else
-            {
-                state->SelectedRowID = rowID;
-            }
-        }
-
-        if (result.Activating() && isSelectable && state->_FrameParams.MultiSelect
-            && !::Input::HasMultiSelectModifier(result.Modifiers)
-            && (result.Modifiers & ::Input::Modifier::Shift) == 0)
-        {
-            u64 rowID = (rowIndex >= 0 && rowIndex < state->ItemCount) ? state->RowIDs[rowIndex] : 0;
-            state->DragSelecting = true;
-            state->DragAnchorRowID = rowID;
-            state->AnchorRowID = rowID;
-        }
-
+        const SelectionCore::Rows rows = RowsOf(state);
+        const bool multiSelect = state->_FrameParams.MultiSelect;
+        if (result.Activated()) SelectionCore::Click(&state->Sel, rows, rowIndex, result.Modifiers, multiSelect);
+        if (result.Activating()) SelectionCore::PressRow(&state->Sel, rows, rowIndex, result.Modifiers, multiSelect);
         return result;
     }
 
@@ -738,15 +562,7 @@ namespace UI::TableView
         ElementResult coreResult =
             ListCore::EndBuild(state->Core, S("__tv_scrollbar"), GridCore::FixedColumns(state->GridState) ? S("__tv_hscrollbar") : nullptr);
 
-        if (state->SelectedRowID != 0 || ListCore::SelectionCount(state->Selection) > 0)
-        {
-            bool plainEmptyClick = coreResult.Activated() && !::Input::HasMultiSelectModifier(coreResult.Modifiers)
-                                   && (coreResult.Modifiers & ::Input::Modifier::Shift) == 0;
-            if (coreResult.Cancelled || plainEmptyClick)
-            {
-                TableViewClearAll(state);
-            }
-        }
+        SelectionCore::ClearOnEmptyClick(&state->Sel, coreResult);
 
         GridCore::SetViewportWidth(state->GridState, ListCore::ViewportExtent(state->Core, FlexDirection::Row));
 
@@ -756,7 +572,7 @@ namespace UI::TableView
         ResultFromElement(state->_FrameOuter);
 
         state->_FrameOuter->DataAs<Result>() = { state->_FrameParams.ItemCount, FirstVisibleRow(state), LastVisibleRow(state),
-            state->SelectedRowID, SelectionCount(state) };
+            state->Sel.Cursor, SelectionCount(state) };
         return MakeResult<Result>(coreResult, state->_FrameOuter);
     }
 

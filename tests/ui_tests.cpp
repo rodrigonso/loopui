@@ -2841,6 +2841,12 @@ namespace
             Do(engine, line, __LINE__);
         }
 
+        DO(engine, "click __row:3001 --wait");
+        DO(engine, "click __row:3002 --modifiers Control --wait");
+        DO(engine, "click __row:3003 --modifiers Shift --wait");
+        DO(engine, "assert tree.selectionCount == 2");
+        DO(engine, "assert __row:3001.selected == false");
+
         DO(engine, "click __row:5002");
         DO(engine, "assert table.selectionCount == 1");
         DO(engine, "wait --frames 5");

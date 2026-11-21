@@ -184,8 +184,9 @@ bar and letting the clamp find a number.
 The list family lives under `loopui/ui/components/collections`. `ListView`, `TreeView` and `TableView`
 compose the same internal `ListCore`. The core owns vertical virtualization, scrolling on both axes,
 visible-range overscan, row dividers and alternating backgrounds, while the public wrappers retain
-their distinct row content and selection behavior. Tree expansion stays in `TreeView`; columns,
-resizing, sorting and frozen columns stay in `TableView`. `FilterableListView` remains a wrapper over `ListView`, so callers never depend on the
+their distinct row content. `TableView` and `TreeView` share `GridCore` for columns, resizing,
+sorting and frozen columns, and `SelectionCore` for selection: click, Ctrl/Cmd+click, Shift+click,
+Shift+arrows, drag and select-all behave the same in both. Tree expansion stays in `TreeView`. `FilterableListView` remains a wrapper over `ListView`, so callers never depend on the
 internal core.
 
 List reordering is opt-in through `ListView::Params::AllowReorder`. Rows have stable, nonzero,
