@@ -253,7 +253,9 @@ the hover and press overlays over every interactive element.
 
 `FieldStyle` is the piece callers see. `TextInput::Options::Bare()` and
 `ComboBox::TriggerOptions::Bare()` drop a field's fill and edge, for a search box set into a list's
-header or a picker in a toolbar, and keep its border width so the content does not move.
+header or a picker in a toolbar, and keep its border width so the content does not move. A bare
+`TextInput` also draws no hover or press overlay, since what holds it shows its state; turn them
+back on with `.SuppressHoverOverlay(false).SuppressPressedOverlay(false)`.
 `ComboBox::TriggerOptions::ShowChevron(false)` drops the trigger's trailing chevron too. Modals
 dim the window behind them with `ColorToken::Scrim`; `Modal::Options::Scrim(false)` opts out, as
 the command palette does.

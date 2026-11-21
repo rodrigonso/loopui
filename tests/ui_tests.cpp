@@ -1794,6 +1794,7 @@ namespace
         struct State
         {
             UI::TextInput::State* Field = nullptr;
+            UI::TextInput::State* Bare = nullptr;
             UI::TreeView::State* Tree = nullptr;
             UI::Modal::State* Dialog = nullptr;
             UI::TreeView::Node Nodes[c_nodes] = {};
@@ -1814,6 +1815,7 @@ namespace
             *g = {};
             g->Automated = Runtime::IsAutomated();
             g->Field = UI::TextInput::MakeState(permanentArena, 64);
+            g->Bare = UI::TextInput::MakeState(permanentArena, 64);
             g->Tree = UI::TreeView::MakeState(permanentArena);
             g->Dialog = UI::Modal::MakeState(permanentArena);
             for (u64 i = 0; i < 50; ++i) g->Nodes[i] = { i + 1, 0, false };
@@ -1839,6 +1841,7 @@ namespace
                     ++g->Submits;
                     g->SubmitModifiers = field.SubmitModifiers;
                 }
+                UI::TextInput::Build(S("bare"), g->Bare, UI::TextInput::Options{}.Bare().Width(UI::SizePixels(200)));
                 if (UI::Button(S("arm"), SString_Literal(frame, S("Arm"))).Activated()) g->Armed = true;
                 // Content that arrives as the next press lands, as a completion's would.
                 if (g->Armed && !g->Shifted && UI::IsMouseButtonDown()) g->Shifted = true;
@@ -1886,11 +1889,38 @@ namespace
         config.Initialize = EnhancementsApp::Initialize;
         config.Build = EnhancementsApp::Build;
         config.Shutdown = EnhancementsApp::Shutdown;
-        Session* app = OpenApp(config, { 640, 520 });
+        Session* app = OpenApp(config, { 640, 600 });
         Automation::Engine* engine = app->Engine;
         auto* g = EnhancementsApp::g;
         DO(engine, "wait");
         CHECK(g->Automated);
+
+        // A bare field draws no hover or press overlay of its own.
+        {
+            const u64 x = QueryNumber(engine, S("query bare --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+            const u64 y = QueryNumber(engine, S("query bare --fields geometry.border"), { S("geometry"), S("border"), S("y") });
+            const u64 h = QueryNumber(engine, S("query bare --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+            SChar ink[48];
+            SStr_Format(ink, S("ink --at %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            auto colorAt = [&](SChar* out)
+            {
+                const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, ink)), S("color"));
+                SStr_Copy(out, 16, color && Json::IsString(color) ? Json::AsString(color) : S("none"));
+            };
+            SChar rest[16], hovered[16], pressed[16];
+            colorAt(rest);
+            DO(engine, "hover bare");
+            DO(engine, "wait --frames 30");
+            colorAt(hovered);
+            SChar down[48];
+            SStr_Format(down, S("pointer down %llu %llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            Do(engine, down, __LINE__);
+            DO(engine, "wait --frames 30");
+            colorAt(pressed);
+            SStr_Format(down, S("pointer up %llu %llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            Do(engine, down, __LINE__);
+            CHECK(!SStr_Compare(rest, hovered) && !SStr_Compare(rest, pressed));
+        }
 
         // TextInput reports the keys held when Enter submitted it.
         DO(engine, "click field");
