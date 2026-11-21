@@ -8,7 +8,6 @@ namespace UI::TextCore
     namespace
     {
         constexpr size_t c_wrapArenaFloor = 256u * 1024u;
-        constexpr Color c_shapeColor = Color(255, 255, 255);
 
         SArena* WorkingArena(State* state, SArena* owned, bool reset = false)
         {
@@ -202,7 +201,7 @@ namespace UI::TextCore
 
         Renderer::Text::ShapeRequest ShapeRequestFor(const SChar* text, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
         {
-            return { text, length, fontFamily, fontSize, styleFlags, c_shapeColor, nullptr, 0 };
+            return { text, length, fontFamily, fontSize, styleFlags, nullptr, 0 };
         }
 
         void InitializeParagraphs(const SChar* text, u32 length, Paragraph* paragraphs, ParagraphShape* shapes, u32 count)

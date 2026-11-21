@@ -23,7 +23,6 @@ namespace Renderer::Text
         const SChar* FontFamily;
         u16 FontSize;
         u16 StyleFlags;
-        Color TextColor;
         const StyleSpan* Spans;
         u32 SpanCount;
     };
@@ -55,7 +54,6 @@ namespace Renderer::Text
         const void* FontHandle;
         u64 FontId;
         FontMetrics Metrics;
-        Color TextColor;
         u32 GlyphStart;
         u32 GlyphCount;
         f32 FontSize;
@@ -82,11 +80,13 @@ namespace Renderer::Text
     };
 
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
+    bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText);
     void Release(ShapedText* text);
     void ClearCache();
     void BindGlyphRecords(ShapedText* text);
-    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, const Color* overrideColor = nullptr,
-        u32 rangeStart = 0, u32 rangeLength = UINT32_MAX, const u32* visualClusters = nullptr, u32 visualClusterCount = 0);
+    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, Color color, const StyleSpan* colorSpans = nullptr,
+        u32 colorSpanCount = 0, u32 rangeStart = 0, u32 rangeLength = UINT32_MAX, const u32* visualClusters = nullptr,
+        u32 visualClusterCount = 0);
 
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x);
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight);

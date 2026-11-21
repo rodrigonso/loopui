@@ -300,13 +300,12 @@ namespace Renderer
 
         struct ResolvedTextStyle
         {
-            Color TextColor = {};
             u16 StyleFlags = TextStyle_None;
         };
 
         ResolvedTextStyle ResolveTextStyle(const Text::ShapeRequest& request, u32 position)
         {
-            ResolvedTextStyle result = { request.TextColor, request.StyleFlags };
+            ResolvedTextStyle result = { request.StyleFlags };
             if (!request.Spans) return result;
 
             u32 cursor = 0;
@@ -321,7 +320,6 @@ namespace Renderer
                 if (position < start) break;
                 if (position < end)
                 {
-                    result.TextColor = request.Spans[index].TextColor;
                     result.StyleFlags = request.Spans[index].StyleFlags;
                     return result;
                 }
@@ -612,8 +610,7 @@ namespace Renderer
                     }
 
                     const ResolvedTextStyle style = ResolveTextStyle(request, textStart < request.Length ? textStart : nativeStart);
-                    const bool startsOutputRun = currentOutputRun == UINT16_MAX || style.TextColor != currentStyle.TextColor
-                                                 || style.StyleFlags != currentStyle.StyleFlags;
+                    const bool startsOutputRun = currentOutputRun == UINT16_MAX || style.StyleFlags != currentStyle.StyleFlags;
                     if (startsOutputRun)
                     {
                         if (runCount >= UINT16_MAX)
@@ -628,7 +625,6 @@ namespace Renderer
                         outputRun.FontHandle = font;
                         outputRun.FontId = fontId;
                         outputRun.Metrics = metrics;
-                        outputRun.TextColor = style.TextColor;
                         outputRun.GlyphStart = glyphCount;
                         outputRun.FontSize = (f32)CTFontGetSize(font);
                         outputRun.StyleFlags = style.StyleFlags;
@@ -1031,7 +1027,6 @@ namespace Renderer
                 symbol.Glyph.Family,
                 size,
                 TextStyle_None,
-                color,
                 nullptr,
                 0,
             };
@@ -1061,7 +1056,7 @@ namespace Renderer
             }
             const f32 baselineY =
                 TextPolicy::ResolveIconBaselineY(rect, FaceMetricsOf(GetFont(symbol.Glyph.Family, size, TextStyle_None)), vertical);
-            Text::Draw(&shaped, characters, originX, baselineY);
+            Text::Draw(&shaped, characters, originX, baselineY, color);
             Text::Release(&shaped);
             SArena_Restore(frameArena, arenaPosition);
         }

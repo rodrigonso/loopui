@@ -59,7 +59,7 @@ namespace Renderer
           public:
             static constexpr u32 c_magic = 0x53545845;
 
-            TextDrawingEffect(Color color, u16 styleFlags) : RefCount(1), Magic(c_magic), TextColor(color), StyleFlags(styleFlags) {}
+            explicit TextDrawingEffect(u16 styleFlags) : RefCount(1), Magic(c_magic), StyleFlags(styleFlags) {}
 
             HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) noexcept override
             {
@@ -85,7 +85,6 @@ namespace Renderer
 
             volatile LONG RefCount;
             u32 Magic;
-            Color TextColor;
             u16 StyleFlags;
         };
 
@@ -378,9 +377,9 @@ namespace Renderer
         {
           public:
             CollectingTextRenderer(Text::ShapedText* shaped, ShapedTextOwner* owner, u32 glyphCapacity, u32 clusterCapacity,
-                u32 runCapacity, Color defaultColor, u16 defaultStyle)
+                u32 runCapacity, u16 defaultStyle)
                 : Shaped(shaped), Owner(owner), GlyphCapacity(glyphCapacity), ClusterCapacity(clusterCapacity), RunCapacity(runCapacity),
-                  DefaultColor(defaultColor), DefaultStyle(defaultStyle)
+                  DefaultStyle(defaultStyle)
             {
             }
 
@@ -411,7 +410,6 @@ namespace Renderer
                 run.FontHandle = &font->Backend;
                 run.FontId = font->FontId;
                 run.Metrics = FaceMetricsOf(glyphRun->fontFace, glyphRun->fontEmSize);
-                run.TextColor = effect ? effect->TextColor : DefaultColor;
                 run.GlyphStart = Shaped->GlyphCount;
                 run.GlyphCount = glyphRun->glyphCount;
                 run.FontSize = glyphRun->fontEmSize;
@@ -495,7 +493,6 @@ namespace Renderer
             u32 GlyphCapacity;
             u32 ClusterCapacity;
             u32 RunCapacity;
-            Color DefaultColor;
             u16 DefaultStyle;
         };
 
@@ -649,7 +646,7 @@ namespace Renderer
             return resources->SystemFontCollection;
         }
 
-        bool ApplyLayoutStyle(IDWriteTextLayout* layout, DWRITE_TEXT_RANGE range, Color color, u16 styleFlags)
+        bool ApplyLayoutStyle(IDWriteTextLayout* layout, DWRITE_TEXT_RANGE range, u16 styleFlags)
         {
             if (range.length == 0) return true;
             const DWRITE_FONT_WEIGHT weight = (styleFlags & TextStyle_Bold) ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
@@ -659,7 +656,7 @@ namespace Renderer
                 return false;
             }
 
-            TextDrawingEffect* effect = new (std::nothrow) TextDrawingEffect(color, styleFlags);
+            TextDrawingEffect* effect = new (std::nothrow) TextDrawingEffect(styleFlags);
             if (!effect) return false;
             HRESULT hr = layout->SetDrawingEffect(effect, range);
             effect->Release();
@@ -744,7 +741,7 @@ namespace Renderer
                 typography->Release();
             }
 
-            if (!ApplyLayoutStyle(layout, { 0, request.Length }, request.TextColor, request.StyleFlags))
+            if (!ApplyLayoutStyle(layout, { 0, request.Length }, request.StyleFlags))
             {
                 layout->Release();
                 return nullptr;
@@ -756,7 +753,7 @@ namespace Renderer
                 if (span.Start >= request.Length || span.Length == 0) continue;
                 const u64 rawEnd = (u64)span.Start + span.Length;
                 const u32 end = rawEnd > request.Length ? request.Length : (u32)rawEnd;
-                if (!ApplyLayoutStyle(layout, { span.Start, end - span.Start }, span.TextColor, span.StyleFlags))
+                if (!ApplyLayoutStyle(layout, { span.Start, end - span.Start }, span.StyleFlags))
                 {
                     layout->Release();
                     return nullptr;
@@ -835,7 +832,7 @@ namespace Renderer
             }
             owner->RefCount = 1;
 
-            CollectingTextRenderer collector(&shaped, owner, counter.GlyphCount, counter.ClusterCount, counter.RunCount, request.TextColor,
+            CollectingTextRenderer collector(&shaped, owner, counter.GlyphCount, counter.ClusterCount, counter.RunCount,
                 request.StyleFlags);
             if (FAILED(layout->Draw(nullptr, &collector, 0.0f, 0.0f)))
             {
@@ -937,14 +934,14 @@ namespace Renderer
         return true;
     }
 
-    static bool ShapeIcon(Icons::Icon icon, u16 fontSize, Color color, SArena* arena, SChar characters[2], u32* characterCount, Text::ShapedText* shaped)
+    static bool ShapeIcon(Icons::Icon icon, u16 fontSize, SArena* arena, SChar characters[2], u32* characterCount, Text::ShapedText* shaped)
     {
         Icons::FontGlyph glyph = {};
         if (!EncodeIconGlyph(icon, &glyph, characters, characterCount))
         {
             return false;
         }
-        const Text::ShapeRequest request = { characters, *characterCount, glyph.Family, fontSize, TextStyle_None, color, nullptr, 0 };
+        const Text::ShapeRequest request = { characters, *characterCount, glyph.Family, fontSize, TextStyle_None, nullptr, 0 };
         return Text::Shape(request, arena, shaped);
     }
 
@@ -995,7 +992,7 @@ namespace Renderer
         SChar characters[2] = {};
         u32 characterCount = 0;
         Text::ShapedText shaped = {};
-        if (!ShapeIcon(icon, fontSize, color, arena, characters, &characterCount, &shaped))
+        if (!ShapeIcon(icon, fontSize, arena, characters, &characterCount, &shaped))
         {
             SArena_Restore(arena, arenaPosition);
             return;
@@ -1022,7 +1019,7 @@ namespace Renderer
             }
         }
 
-        Text::Draw(&shaped, characters, originX, baselineY, &color);
+        Text::Draw(&shaped, characters, originX, baselineY, color);
         Text::Release(&shaped);
         SArena_Restore(arena, arenaPosition);
     }
@@ -1037,7 +1034,7 @@ namespace Renderer
         SChar characters[2] = {};
         u32 characterCount = 0;
         Text::ShapedText shaped = {};
-        if (!ShapeIcon(icon, fontSize, {}, arena, characters, &characterCount, &shaped))
+        if (!ShapeIcon(icon, fontSize, arena, characters, &characterCount, &shaped))
         {
             SArena_Restore(arena, arenaPosition);
             return {};

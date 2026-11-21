@@ -1088,6 +1088,103 @@ namespace
         Close(app);
     }
 
+    struct ShapeCacheApp
+    {
+        static constexpr u32 c_stressCount = 1100;
+        static constexpr i32 c_left = 10;
+        static inline const SChar* Blocks = S("\u2588\u2588\u2588\u2588");
+        static inline f32 CellWidth = 0.0f;
+        static inline f32 LineHeight = 0.0f;
+
+        static void DrawBlocks(i32 top, Color first, Color second)
+        {
+            const Renderer::TextColorRange ranges[] = { { 0, 2, first }, { 2, 2, second } };
+            Renderer::DrawString(SString_FromCStr(UI::GetArena(), Blocks), { c_left, top, c_left + 400, top + 60 }, first, ranges, 2, nullptr, 40);
+        }
+
+        static inline bool KeptShapeIntact = false;
+
+        static u64 Checksum(const Renderer::Text::ShapedText& shaped)
+        {
+            u64 hash = Hash64Bytes(shaped.Glyphs, shaped.GlyphCount * (u32)sizeof(Renderer::Text::ShapedGlyph));
+            hash = Hash64Bytes(shaped.Clusters, shaped.ClusterCount * (u32)sizeof(Renderer::Text::ShapedCluster), hash);
+            return Hash64Bytes(shaped.CaretOffsets, (shaped.TextLength + 1) * (u32)sizeof(f32), hash);
+        }
+
+        static void Render(UI::Element*)
+        {
+            const Size16 size = Renderer::MeasureString(Blocks, 4, nullptr, 40);
+            CellWidth = size.Width / 4.0f;
+            LineHeight = size.Height;
+            DrawBlocks(10, Color(255, 0, 0), Color(0, 0, 255));
+            DrawBlocks(80, Color(0, 0, 255), Color(255, 0, 0));
+
+            const SChar* keptText = S("Borrowed until the frame ends");
+            Renderer::Text::ShapedText kept = {};
+            Renderer::Text::Shape({ keptText, SStr_Length(keptText), nullptr, 14, 0, nullptr, 0 }, UI::GetArena(), &kept);
+            const u64 before = Checksum(kept);
+
+            SChar line[64];
+            for (u32 i = 0; i < c_stressCount; i++)
+            {
+                SStr_Format(line, S("Row %u of a list long enough to be cut"), i);
+                Renderer::DrawString(SString_FromCStr(UI::GetArena(), line), { c_left, 300, c_left + 60, 320 }, Color(200, 200, 200), nullptr, 14,
+                    Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+            }
+
+            KeptShapeIntact = kept.GlyphCount > 0 && Checksum(kept) == before;
+            Renderer::Text::Release(&kept);
+        }
+
+        static void Build()
+        {
+            UI::MakeElement(S("canvas"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderForeground(Render));
+        }
+    };
+
+    void ShapeCacheFillsMidFrame()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = ShapeCacheApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 3");
+        DO(engine, "perf text.cacheResets >= 2");
+        CHECK(ShapeCacheApp::KeptShapeIntact);
+
+        auto channels = [&](f32 x, f32 y, u32* red, u32* blue)
+        {
+            SChar command[48];
+            SStr_Format(command, S("ink --at %u,%u"), (u32)x, (u32)y);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, command)), S("color"));
+            const SChar* hex = color && Json::IsString(color) ? Json::AsString(color) : S("#00000000");
+            auto channel = [hex](u32 at)
+            {
+                u32 value = 0;
+                for (u32 i = at; i < at + 2; i++) value = value * 16 + (u32)(hex[i] <= u'9' ? hex[i] - u'0' : (hex[i] | 0x20) - u'a' + 10);
+                return value;
+            };
+            *red = channel(1);
+            *blue = channel(5);
+        };
+        const f32 firstX = ShapeCacheApp::c_left + ShapeCacheApp::CellWidth * 0.5f;
+        const f32 lastX = ShapeCacheApp::c_left + ShapeCacheApp::CellWidth * 3.5f;
+        u32 red = 0, blue = 0;
+        channels(firstX, 10 + ShapeCacheApp::LineHeight * 0.5f, &red, &blue);
+        CHECK(red > 200 && blue < 60);
+        channels(lastX, 10 + ShapeCacheApp::LineHeight * 0.5f, &red, &blue);
+        CHECK(blue > 200 && red < 60);
+        channels(firstX, 80 + ShapeCacheApp::LineHeight * 0.5f, &red, &blue);
+        CHECK(blue > 200 && red < 60);
+        channels(lastX, 80 + ShapeCacheApp::LineHeight * 0.5f, &red, &blue);
+        CHECK(red > 200 && blue < 60);
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2654,6 +2751,7 @@ namespace
         { "TextEditorLargeDocument", TextEditorLargeDocument },
         { "TextEditorStopsAtEnd", TextEditorStopsAtEnd },
         { "ColorClusterStaysCached", ColorClusterStaysCached },
+        { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },

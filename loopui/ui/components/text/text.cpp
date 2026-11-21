@@ -62,7 +62,7 @@ namespace UI
             if (!UsesLineLayout(data) && data->String.Data && data->String.Data->Length)
             {
                 run = TextCore::Retain(Labels(), { data->String.Data->Base, data->String.Data->Length,
-                    data->FontFamily, data->FontSize, data->StyleFlags, data->TextColor, nullptr, 0 });
+                    data->FontFamily, data->FontSize, data->StyleFlags, nullptr, 0 });
             }
             if (!run)
             {

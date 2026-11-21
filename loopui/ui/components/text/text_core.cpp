@@ -23,7 +23,6 @@ namespace UI::TextCore
 
     namespace
     {
-        constexpr Color c_shapeColor = Color(255, 255, 255);
         constexpr Bounds c_emptyBounds = { FLT_MAX, -FLT_MAX };
         constexpr size_t c_leasePageBytes = 64u * 1024u;
         constexpr size_t c_inlineLeaseBytes = 4u * 1024u;
@@ -273,7 +272,6 @@ namespace UI::TextCore
         run.Request = request;
         run.Request.Text = CopyText(arena, request.Text, request.Length);
         run.Request.FontFamily = request.FontFamily ? CopyText(arena, request.FontFamily, SStr_Length(request.FontFamily)) : nullptr;
-        run.Request.TextColor = c_shapeColor;
         if (request.SpanCount)
         {
             auto* spans = (Renderer::Text::StyleSpan*)SArena_Alloc(arena,
@@ -283,12 +281,11 @@ namespace UI::TextCore
                 spans[i] = request.Spans[i];
                 spans[i].Start = min(spans[i].Start, request.Length);
                 spans[i].Length = min(spans[i].Length, request.Length - spans[i].Start);
-                spans[i].TextColor = c_shapeColor;
             }
             run.Request.Spans = spans;
         }
         else run.Request.Spans = nullptr;
-        if (!Renderer::Text::Shape(run.Request, arena, &run.Shaped))
+        if (!Renderer::Text::ShapeOwned(run.Request, arena, &run.Shaped))
         {
             Log::Error("TextCore: shaping failed (%u UTF16 units)", request.Length);
             Renderer::Text::Release(&run.Shaped);

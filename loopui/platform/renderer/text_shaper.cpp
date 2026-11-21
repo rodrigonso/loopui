@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/platform/renderer/text_shaper.h"
 #include "loopui/core/perf.h"
+#include "loopui/platform/renderer/draw_list.h"
 #include "loopui/platform/renderer/text_cache_internal.h"
 #include "loopui/platform/renderer/text_policy.h"
 
@@ -96,6 +97,8 @@ namespace Renderer::Text
             CachedShape Entries[c_shapeCacheCapacity];
             Internal::FixedHashIndex<c_shapeCacheIndexCapacity> Index;
             u32 Count;
+            u32 FilledFrame;
+            bool ResetPending;
         };
 
         ShapeCache g_shapeCache = {};
@@ -108,25 +111,7 @@ namespace Renderer::Text
             return copy;
         }
 
-        Color ColorAt(const ShapeRequest& request, u32 position)
-        {
-            u32 cursor = 0;
-            for (u32 i = 0; request.Spans && i < request.SpanCount; i++)
-            {
-                u32 start = request.Spans[i].Start;
-                if (start >= request.Length) break;
-                const u64 rawEnd = (u64)start + request.Spans[i].Length;
-                const u32 end = rawEnd > request.Length ? request.Length : (u32)rawEnd;
-                start = max(start, cursor);
-                if (start >= end) continue;
-                if (position < start) break;
-                if (position < end) return request.Spans[i].TextColor;
-                cursor = end;
-            }
-            return request.TextColor;
-        }
-
-        void Clone(const ShapedText& source, const ShapeRequest& request, SArena* arena, ShapedText* outText)
+        void Copy(const ShapedText& source, SArena* arena, ShapedText* outText)
         {
             *outText = source;
             outText->Glyphs = CopyArray(arena, source.Glyphs, source.GlyphCount);
@@ -134,28 +119,18 @@ namespace Renderer::Text
             outText->LogicalClusters = CopyArray(arena, source.LogicalClusters, source.ClusterCount);
             outText->Runs = CopyArray(arena, source.Runs, source.RunCount);
             outText->CaretOffsets = CopyArray(arena, source.CaretOffsets, (size_t)source.TextLength + 1);
-            for (u32 runIndex = 0; runIndex < outText->RunCount; runIndex++)
-            {
-                u32 textPosition = 0;
-                for (u32 clusterIndex = 0; clusterIndex < outText->ClusterCount; clusterIndex++)
-                {
-                    if (outText->Clusters[clusterIndex].RunIndex == runIndex)
-                    {
-                        textPosition = outText->Clusters[clusterIndex].TextStart;
-                        break;
-                    }
-                }
-                outText->Runs[runIndex].TextColor = ColorAt(request, textPosition);
-            }
             Backend::RetainOwner(source.BackendOwner);
             outText->OwnsBackendOwner = true;
         }
+
+        u32 CurrentFrame() { return g_frameState ? g_frameState->FrameCounter : 0; }
 
         void ResetCache()
         {
             for (u32 i = 0; i < g_shapeCache.Count; i++) Backend::ReleaseOwner(g_shapeCache.Entries[i].Shaped.BackendOwner);
             g_shapeCache.Index.Clear();
             g_shapeCache.Count = 0;
+            g_shapeCache.ResetPending = false;
             if (g_shapeCache.Arena.Base) SArena_ResetAndDecommit(&g_shapeCache.Arena);
         }
 
@@ -163,6 +138,13 @@ namespace Renderer::Text
         {
             Perf::CountText(Perf::Counter::TextShaped);
             return Backend::Shape(request, arena, outText);
+        }
+
+        void Borrow(CachedShape& cached, ShapedText* outText)
+        {
+            BindGlyphRecords(&cached.Shaped);
+            *outText = cached.Shaped;
+            outText->OwnsBackendOwner = false;
         }
     }
 
@@ -172,6 +154,12 @@ namespace Renderer::Text
         *outText = {};
         if (!arena || !request.Text || request.Length == 0) return true;
         Perf::CountText(Perf::Counter::TextRequests);
+
+        if (g_shapeCache.ResetPending && g_shapeCache.FilledFrame != CurrentFrame())
+        {
+            Perf::Count(Perf::Counter::TextCacheResets);
+            ResetCache();
+        }
 
         ShapeRequest normalized = request;
         normalized.FontFamily = TextPolicy::ResolveFamily(request.FontFamily);
@@ -185,8 +173,7 @@ namespace Renderer::Text
         });
         if (cachedIndex != UINT32_MAX)
         {
-            BindGlyphRecords(&g_shapeCache.Entries[cachedIndex].Shaped);
-            Clone(g_shapeCache.Entries[cachedIndex].Shaped, normalized, arena, outText);
+            Borrow(g_shapeCache.Entries[cachedIndex], outText);
             return true;
         }
 
@@ -197,8 +184,12 @@ namespace Renderer::Text
         if (!g_shapeCache.Arena.Base) g_shapeCache.Arena = SArena_MakeSmall();
         if (g_shapeCache.Count == c_shapeCacheCapacity || g_shapeCache.Arena.Used + estimatedBytes > c_shapeCacheBudget)
         {
-            Perf::Count(Perf::Counter::TextCacheResets);
-            ResetCache();
+            if (!g_shapeCache.ResetPending)
+            {
+                g_shapeCache.ResetPending = true;
+                g_shapeCache.FilledFrame = CurrentFrame();
+            }
+            return ShapeUncached(normalized, arena, outText);
         }
 
         const size_t cacheMark = g_shapeCache.Arena.Used;
@@ -213,7 +204,7 @@ namespace Renderer::Text
         CachedShape& cached = g_shapeCache.Entries[entryIndex];
         if (!Internal::StoreShapeCacheKey(&g_shapeCache.Arena, c_shapeCacheBudget, normalized, normalized.FontFamily, hash, &cached.Key))
         {
-            Clone(shaped, normalized, arena, outText);
+            Copy(shaped, arena, outText);
             Backend::ReleaseOwner(shaped.BackendOwner);
             SArena_Restore(&g_shapeCache.Arena, cacheMark);
             return true;
@@ -222,8 +213,20 @@ namespace Renderer::Text
         g_shapeCache.Count++;
         cached.Shaped = shaped;
         S_FAIL_IF(!g_shapeCache.Index.Insert(hash, entryIndex));
-        BindGlyphRecords(&cached.Shaped);
-        Clone(cached.Shaped, normalized, arena, outText);
+        Borrow(cached, outText);
+        return true;
+    }
+
+    bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText)
+    {
+        ShapedText view = {};
+        if (!Shape(request, arena, &view))
+        {
+            if (outText) *outText = {};
+            return false;
+        }
+        if (view.OwnsBackendOwner) *outText = view;
+        else Copy(view, arena, outText);
         return true;
     }
 
@@ -240,7 +243,6 @@ namespace Renderer::Text
         if (g_shapeCache.Arena.Base) SArena_Release(&g_shapeCache.Arena);
         g_shapeCache.Arena = {};
     }
-
     void BindGlyphRecords(ShapedText* text)
     {
         if (!text) return;
