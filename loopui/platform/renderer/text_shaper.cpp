@@ -1,6 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/platform/renderer/text_shaper.h"
 #include "loopui/core/perf.h"
+#include "loopui/platform/renderer/text_cache_internal.h"
+#include "loopui/platform/renderer/text_policy.h"
 
 namespace Renderer::Text
 {
@@ -77,6 +79,91 @@ namespace Renderer::Text
             }
             return (rightmost->BidiLevel & 1) ? start : end;
         }
+
+        constexpr size_t c_shapeCacheBudget = 4u * 1024u * 1024u;
+        constexpr u32 c_shapeCacheCapacity = 1024;
+        constexpr u32 c_shapeCacheIndexCapacity = c_shapeCacheCapacity * 2;
+
+        struct CachedShape
+        {
+            Internal::ShapeCacheKey Key;
+            ShapedText Shaped;
+        };
+
+        struct ShapeCache
+        {
+            SArena Arena;
+            CachedShape Entries[c_shapeCacheCapacity];
+            Internal::FixedHashIndex<c_shapeCacheIndexCapacity> Index;
+            u32 Count;
+        };
+
+        ShapeCache g_shapeCache = {};
+
+        template <typename T> T* CopyArray(SArena* arena, const T* source, size_t count)
+        {
+            if (!source || count == 0) return nullptr;
+            T* copy = (T*)SArena_Alloc(arena, count * sizeof(T), alignof(T));
+            memcpy(copy, source, count * sizeof(T));
+            return copy;
+        }
+
+        Color ColorAt(const ShapeRequest& request, u32 position)
+        {
+            u32 cursor = 0;
+            for (u32 i = 0; request.Spans && i < request.SpanCount; i++)
+            {
+                u32 start = request.Spans[i].Start;
+                if (start >= request.Length) break;
+                const u64 rawEnd = (u64)start + request.Spans[i].Length;
+                const u32 end = rawEnd > request.Length ? request.Length : (u32)rawEnd;
+                start = max(start, cursor);
+                if (start >= end) continue;
+                if (position < start) break;
+                if (position < end) return request.Spans[i].TextColor;
+                cursor = end;
+            }
+            return request.TextColor;
+        }
+
+        void Clone(const ShapedText& source, const ShapeRequest& request, SArena* arena, ShapedText* outText)
+        {
+            *outText = source;
+            outText->Glyphs = CopyArray(arena, source.Glyphs, source.GlyphCount);
+            outText->Clusters = CopyArray(arena, source.Clusters, source.ClusterCount);
+            outText->LogicalClusters = CopyArray(arena, source.LogicalClusters, source.ClusterCount);
+            outText->Runs = CopyArray(arena, source.Runs, source.RunCount);
+            outText->CaretOffsets = CopyArray(arena, source.CaretOffsets, (size_t)source.TextLength + 1);
+            for (u32 runIndex = 0; runIndex < outText->RunCount; runIndex++)
+            {
+                u32 textPosition = 0;
+                for (u32 clusterIndex = 0; clusterIndex < outText->ClusterCount; clusterIndex++)
+                {
+                    if (outText->Clusters[clusterIndex].RunIndex == runIndex)
+                    {
+                        textPosition = outText->Clusters[clusterIndex].TextStart;
+                        break;
+                    }
+                }
+                outText->Runs[runIndex].TextColor = ColorAt(request, textPosition);
+            }
+            Backend::RetainOwner(source.BackendOwner);
+            outText->OwnsBackendOwner = true;
+        }
+
+        void ResetCache()
+        {
+            for (u32 i = 0; i < g_shapeCache.Count; i++) Backend::ReleaseOwner(g_shapeCache.Entries[i].Shaped.BackendOwner);
+            g_shapeCache.Index.Clear();
+            g_shapeCache.Count = 0;
+            if (g_shapeCache.Arena.Base) SArena_ResetAndDecommit(&g_shapeCache.Arena);
+        }
+
+        bool ShapeUncached(const ShapeRequest& request, SArena* arena, ShapedText* outText)
+        {
+            Perf::CountText(Perf::Counter::TextShaped);
+            return Backend::Shape(request, arena, outText);
+        }
     }
 
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText)
@@ -85,17 +172,100 @@ namespace Renderer::Text
         *outText = {};
         if (!arena || !request.Text || request.Length == 0) return true;
         Perf::CountText(Perf::Counter::TextRequests);
-        return Backend::Shape(request, arena, outText);
+
+        ShapeRequest normalized = request;
+        normalized.FontFamily = TextPolicy::ResolveFamily(request.FontFamily);
+        normalized.FontSize = TextPolicy::ResolveSize(request.FontSize);
+        if (!normalized.Spans) normalized.SpanCount = 0;
+
+        const u64 hash = Internal::ShapeRequestHash(normalized, normalized.FontFamily);
+        const u32 cachedIndex = g_shapeCache.Index.Find(hash, [&](u32 entryIndex)
+        {
+            return Internal::ShapeRequestMatches(g_shapeCache.Entries[entryIndex].Key, normalized, normalized.FontFamily, hash);
+        });
+        if (cachedIndex != UINT32_MAX)
+        {
+            BindGlyphRecords(&g_shapeCache.Entries[cachedIndex].Shaped);
+            Clone(g_shapeCache.Entries[cachedIndex].Shaped, normalized, arena, outText);
+            return true;
+        }
+
+        constexpr size_t perUnit = sizeof(ShapedGlyph) + sizeof(ShapedCluster) + sizeof(u32) + sizeof(ShapedRun) + sizeof(f32) + sizeof(SChar);
+        if (normalized.Length > (c_shapeCacheBudget - 4096) / perUnit) return ShapeUncached(normalized, arena, outText);
+        const size_t estimatedBytes = (size_t)normalized.Length * perUnit + (size_t)normalized.SpanCount * sizeof(StyleSpan) + 4096;
+
+        if (!g_shapeCache.Arena.Base) g_shapeCache.Arena = SArena_MakeSmall();
+        if (g_shapeCache.Count == c_shapeCacheCapacity || g_shapeCache.Arena.Used + estimatedBytes > c_shapeCacheBudget)
+        {
+            Perf::Count(Perf::Counter::TextCacheResets);
+            ResetCache();
+        }
+
+        const size_t cacheMark = g_shapeCache.Arena.Used;
+        ShapedText shaped = {};
+        if (!ShapeUncached(normalized, &g_shapeCache.Arena, &shaped))
+        {
+            SArena_Restore(&g_shapeCache.Arena, cacheMark);
+            return false;
+        }
+
+        const u32 entryIndex = g_shapeCache.Count;
+        CachedShape& cached = g_shapeCache.Entries[entryIndex];
+        if (!Internal::StoreShapeCacheKey(&g_shapeCache.Arena, c_shapeCacheBudget, normalized, normalized.FontFamily, hash, &cached.Key))
+        {
+            Clone(shaped, normalized, arena, outText);
+            Backend::ReleaseOwner(shaped.BackendOwner);
+            SArena_Restore(&g_shapeCache.Arena, cacheMark);
+            return true;
+        }
+
+        g_shapeCache.Count++;
+        cached.Shaped = shaped;
+        S_FAIL_IF(!g_shapeCache.Index.Insert(hash, entryIndex));
+        BindGlyphRecords(&cached.Shaped);
+        Clone(cached.Shaped, normalized, arena, outText);
+        return true;
     }
 
     void Release(ShapedText* text)
     {
         if (!text) return;
-        Backend::Release(text);
+        if (text->OwnsBackendOwner) Backend::ReleaseOwner(text->BackendOwner);
         *text = {};
     }
 
-    void ClearCache() { Backend::ClearCache(); }
+    void ClearCache()
+    {
+        ResetCache();
+        if (g_shapeCache.Arena.Base) SArena_Release(&g_shapeCache.Arena);
+        g_shapeCache.Arena = {};
+    }
+
+    void BindGlyphRecords(ShapedText* text)
+    {
+        if (!text) return;
+        const u32 generation = GlyphAtlas::GetGlyphRecordGeneration();
+        if (text->RasterGeneration == generation) return;
+
+        u32 sizeRun = UINT32_MAX;
+        u16 physicalSize64 = 0;
+        for (u32 i = 0; i < text->GlyphCount; i++)
+        {
+            ShapedGlyph& glyph = text->Glyphs[i];
+            if (glyph.RunIndex >= text->RunCount)
+            {
+                glyph.RecordId = GlyphAtlas::InvalidGlyphRecord;
+                continue;
+            }
+            if (glyph.RunIndex != sizeRun)
+            {
+                sizeRun = glyph.RunIndex;
+                physicalSize64 = Backend::PhysicalSize64(text->Runs[sizeRun]);
+            }
+            glyph.RecordId = GlyphAtlas::ResolveGlyphRecord(text->Runs[sizeRun].FontId, glyph.GlyphIndex, physicalSize64);
+        }
+        text->RasterGeneration = generation;
+    }
 
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x)
     {

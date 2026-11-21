@@ -84,6 +84,7 @@ namespace Renderer::Text
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
     void Release(ShapedText* text);
     void ClearCache();
+    void BindGlyphRecords(ShapedText* text);
 
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x);
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight);
@@ -92,8 +93,9 @@ namespace Renderer::Text
 namespace Renderer::Text::Backend
 {
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
-    void Release(ShapedText* text);
-    void ClearCache();
+    void RetainOwner(void* owner);
+    void ReleaseOwner(void* owner);
+    u16 PhysicalSize64(const ShapedRun& run);
 }
 
 namespace Renderer

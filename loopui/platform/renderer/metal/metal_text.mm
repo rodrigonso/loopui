@@ -1,9 +1,7 @@
 #include "loopui/pch_platform.h"
 #include "loopui/core/emoji.h"
-#include "loopui/core/perf.h"
 #include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/text_cache_internal.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
 #include "loopui/platform/renderer/metal/metal_renderer.h"
 #include "loopui/platform/renderer/text_policy.h"
@@ -18,9 +16,6 @@ namespace Renderer
 
         constexpr u32 c_maxCachedFonts = 64;
         constexpr u32 c_maxRegisteredFonts = 32;
-        constexpr size_t c_shapeCacheBudget = 4u * 1024u * 1024u;
-        constexpr u32 c_shapeCacheCapacity = 1024;
-        constexpr u32 c_shapeCacheIndexCapacity = c_shapeCacheCapacity * 2;
 
         constexpr u32 c_stagingBufferBytes = 1u << 20;
         constexpr u32 c_blitRowAlignment = 256;
@@ -42,25 +37,10 @@ namespace Renderer
             f32 StrikethroughThickness = 0.0f;
         };
 
-        struct CachedShape
-        {
-            Text::Internal::ShapeCacheKey Key = {};
-            Text::ShapedText Shaped = {};
-        };
-
-        struct ShapeCache
-        {
-            SArena Arena = {};
-            CachedShape Entries[c_shapeCacheCapacity] = {};
-            Text::Internal::FixedHashIndex<c_shapeCacheIndexCapacity> Index = {};
-            u32 Count = 0;
-        };
-
         struct TextState
         {
             FontCacheEntry Fonts[c_maxCachedFonts] = {};
             u32 FontCount = 0;
-            ShapeCache Shapes = {};
             void* StagingBuffers[c_maxFramesInFlight] = {};
             u32 StagingSlot = 0;
             u32 StagingUsed = 0;
@@ -815,7 +795,6 @@ namespace Renderer
 
         bool ShapeCoreText(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
         {
-            Perf::CountText(Perf::Counter::TextShaped);
             const size_t arenaMark = arena->Used;
             CoreTextShapedOwner* owner = CreateCoreTextOwner(request);
             if (!owner) return false;
@@ -829,159 +808,6 @@ namespace Renderer
             outText->BackendOwner = owner;
             outText->OwnsBackendOwner = true;
             return true;
-        }
-
-        void BindShapeGlyphRecords(Text::ShapedText* shaped)
-        {
-            if (!shaped) return;
-            const u32 generation = GlyphAtlas::GetGlyphRecordGeneration();
-            if (shaped->RasterGeneration == generation) return;
-
-            for (u32 index = 0; index < shaped->GlyphCount; ++index)
-            {
-                Text::ShapedGlyph& glyph = shaped->Glyphs[index];
-                if (glyph.RunIndex >= shaped->RunCount)
-                {
-                    glyph.RecordId = GlyphAtlas::InvalidGlyphRecord;
-                    continue;
-                }
-                const Text::ShapedRun& run = shaped->Runs[glyph.RunIndex];
-                glyph.RecordId =
-                    GlyphAtlas::ResolveGlyphRecord(run.FontId, glyph.GlyphIndex, PhysicalSize64ForFont((CTFontRef)run.FontHandle));
-            }
-            shaped->RasterGeneration = generation;
-        }
-
-        bool CloneShape(const Text::ShapedText& source, const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
-        {
-            *outText = source;
-            outText->Glyphs = source.GlyphCount ? (Text::ShapedGlyph*)SArena_Alloc(arena,
-                                                      (size_t)source.GlyphCount * sizeof(Text::ShapedGlyph), alignof(Text::ShapedGlyph))
-                                                : nullptr;
-            outText->Clusters = source.ClusterCount
-                                    ? (Text::ShapedCluster*)SArena_Alloc(arena, (size_t)source.ClusterCount * sizeof(Text::ShapedCluster),
-                                          alignof(Text::ShapedCluster))
-                                    : nullptr;
-            outText->LogicalClusters =
-                source.ClusterCount ? (u32*)SArena_Alloc(arena, (size_t)source.ClusterCount * sizeof(u32), alignof(u32)) : nullptr;
-            outText->Runs = source.RunCount ? (Text::ShapedRun*)SArena_Alloc(arena, (size_t)source.RunCount * sizeof(Text::ShapedRun),
-                                                  alignof(Text::ShapedRun))
-                                            : nullptr;
-            outText->CaretOffsets =
-                source.CaretOffsets ? (f32*)SArena_Alloc(arena, ((size_t)source.TextLength + 1) * sizeof(f32), alignof(f32)) : nullptr;
-
-            if (source.GlyphCount)
-            {
-                memcpy(outText->Glyphs, source.Glyphs, (size_t)source.GlyphCount * sizeof(Text::ShapedGlyph));
-            }
-            if (source.ClusterCount)
-            {
-                memcpy(outText->Clusters, source.Clusters, (size_t)source.ClusterCount * sizeof(Text::ShapedCluster));
-                memcpy(outText->LogicalClusters, source.LogicalClusters, (size_t)source.ClusterCount * sizeof(u32));
-            }
-            if (source.RunCount)
-            {
-                memcpy(outText->Runs, source.Runs, (size_t)source.RunCount * sizeof(Text::ShapedRun));
-            }
-            if (source.CaretOffsets)
-            {
-                memcpy(outText->CaretOffsets, source.CaretOffsets, ((size_t)source.TextLength + 1) * sizeof(f32));
-            }
-
-            for (u32 runIndex = 0; runIndex < outText->RunCount; ++runIndex)
-            {
-                u32 textPosition = 0;
-                for (u32 clusterIndex = 0; clusterIndex < outText->ClusterCount; ++clusterIndex)
-                {
-                    if (outText->Clusters[clusterIndex].RunIndex == runIndex)
-                    {
-                        textPosition = outText->Clusters[clusterIndex].TextStart;
-                        break;
-                    }
-                }
-                outText->Runs[runIndex].TextColor = ResolveTextStyle(request, textPosition).TextColor;
-            }
-
-            RetainCoreTextOwner((CoreTextShapedOwner*)source.BackendOwner);
-            outText->OwnsBackendOwner = true;
-            return true;
-        }
-
-        void ClearShapeCache()
-        {
-            if (!g_textState) return;
-            ShapeCache& cache = g_textState->Shapes;
-            for (u32 index = 0; index < cache.Count; ++index)
-            {
-                ReleaseCoreTextOwner((CoreTextShapedOwner*)cache.Entries[index].Shaped.BackendOwner);
-            }
-            cache.Index.Clear();
-            cache.Count = 0;
-            if (cache.Arena.Base) SArena_ResetAndDecommit(&cache.Arena);
-        }
-
-        bool ShapeCached(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
-        {
-            Text::ShapeRequest normalized = request;
-            normalized.FontFamily = TextPolicy::ResolveFamily(request.FontFamily);
-            normalized.FontSize = TextPolicy::ResolveSize(request.FontSize);
-            if (!normalized.Spans) normalized.SpanCount = 0;
-
-            if (!g_textState) return ShapeCoreText(normalized, arena, outText);
-
-            ShapeCache& cache = g_textState->Shapes;
-            const u64 hash = Text::Internal::ShapeRequestHash(normalized, normalized.FontFamily);
-            const u32 cachedIndex = cache.Index.Find(hash, [&](u32 entryIndex)
-            {
-                return Text::Internal::ShapeRequestMatches(
-                    cache.Entries[entryIndex].Key, normalized, normalized.FontFamily, hash);
-            });
-            if (cachedIndex != UINT32_MAX)
-            {
-                BindShapeGlyphRecords(&cache.Entries[cachedIndex].Shaped);
-                return CloneShape(cache.Entries[cachedIndex].Shaped, normalized, arena, outText);
-            }
-
-            constexpr size_t perUnit = sizeof(Text::ShapedGlyph) + sizeof(Text::ShapedCluster) + sizeof(u32) + sizeof(Text::ShapedRun)
-                                       + sizeof(f32) + sizeof(SChar);
-            if (normalized.Length > (c_shapeCacheBudget - 4096) / perUnit)
-            {
-                return ShapeCoreText(normalized, arena, outText);
-            }
-            const size_t estimatedBytes =
-                (size_t)normalized.Length * perUnit + (size_t)normalized.SpanCount * sizeof(Text::StyleSpan) + 4096;
-
-            if (!cache.Arena.Base) cache.Arena = SArena_MakeSmall();
-            if (cache.Count == c_shapeCacheCapacity || cache.Arena.Used + estimatedBytes > c_shapeCacheBudget)
-            {
-                Perf::Count(Perf::Counter::TextCacheResets);
-                ClearShapeCache();
-            }
-
-            const size_t cacheMark = cache.Arena.Used;
-            Text::ShapedText shaped = {};
-            if (!ShapeCoreText(normalized, &cache.Arena, &shaped))
-            {
-                SArena_Restore(&cache.Arena, cacheMark);
-                return false;
-            }
-
-            const u32 entryIndex = cache.Count;
-            CachedShape& cached = cache.Entries[entryIndex];
-            if (!Text::Internal::StoreShapeCacheKey(
-                    &cache.Arena, c_shapeCacheBudget, normalized, normalized.FontFamily, hash, &cached.Key))
-            {
-                const bool cloned = CloneShape(shaped, normalized, arena, outText);
-                ReleaseCoreTextOwner((CoreTextShapedOwner*)shaped.BackendOwner);
-                SArena_Restore(&cache.Arena, cacheMark);
-                return cloned;
-            }
-
-            cache.Count++;
-            cached.Shaped = shaped;
-            S_FAIL_IF(!cache.Index.Insert(hash, entryIndex));
-            BindShapeGlyphRecords(&cached.Shaped);
-            return CloneShape(cached.Shaped, normalized, arena, outText);
         }
 
         CTLineRef CreateTruncatedLine(const Text::ShapedText& shaped, f32 width)
@@ -1026,7 +852,7 @@ namespace Renderer
             u32 rangeLength = UINT32_MAX, const Color* overrideColor = nullptr, const u32* visualClusters = nullptr,
             u32 visualClusterCount = 0)
         {
-            BindShapeGlyphRecords(&shaped);
+            Text::BindGlyphRecords(&shaped);
             rangeStart = min(rangeStart, shaped.TextLength);
             const u32 rangeEnd = min(shaped.TextLength, rangeStart + min(rangeLength, shaped.TextLength - rangeStart));
             const bool prepared = visualClusters != nullptr;
@@ -1235,19 +1061,13 @@ namespace Renderer
         {
             @autoreleasepool
             {
-                return ShapeCached(request, arena, outText);
+                return ShapeCoreText(request, arena, outText);
             }
         }
 
-        void Release(ShapedText* text)
-        {
-            if (!text) return;
-            if (text->OwnsBackendOwner) ReleaseCoreTextOwner((CoreTextShapedOwner*)text->BackendOwner);
-            text->BackendOwner = nullptr;
-            text->OwnsBackendOwner = false;
-        }
-
-        void ClearCache() { ClearShapeCache(); }
+        void RetainOwner(void* owner) { RetainCoreTextOwner((CoreTextShapedOwner*)owner); }
+        void ReleaseOwner(void* owner) { ReleaseCoreTextOwner((CoreTextShapedOwner*)owner); }
+        u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForFont((CTFontRef)run.FontHandle); }
     }
 
     void InitializeTextResources(SArena* permanentArena)
@@ -1266,8 +1086,7 @@ namespace Renderer
         {
             if (!g_textState) return;
             LoopUIMetalOwner* owner = MetalOwner();
-            ClearShapeCache();
-            SArena_Release(&g_textState->Shapes.Arena);
+            Text::ClearCache();
             for (u32 index = 0; index < g_textState->FontCount; ++index)
             {
                 ReleaseFontEntry(&g_textState->Fonts[index]);
@@ -1397,7 +1216,7 @@ namespace Renderer
             }
             [owner.RegisteredFontData addObject:data];
 
-            ClearShapeCache();
+            Text::ClearCache();
             for (u32 index = 0; index < g_textState->FontCount; ++index)
             {
                 ReleaseFontEntry(&g_textState->Fonts[index]);
