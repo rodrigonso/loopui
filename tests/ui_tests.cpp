@@ -1213,6 +1213,51 @@ namespace
         Close(app);
     }
 
+    struct ShapeShadingApp
+    {
+        static void Render(UI::Element*)
+        {
+            Renderer::FillRect({ 0, 0, 640, 480 }, Color(0, 0, 0));
+            Renderer::FillEllipse(320.0f, 100.0f, 100.0f, 10.0f, Color(255, 255, 255));
+            Renderer::FillGradient({ 20, 200, 620, 260 }, { Color(0, 0, 0), Color(255, 255, 255), 45.0f }, 0, 0, 0, 0);
+        }
+
+        static void Build() { UI::MakeElement(S("canvas"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderForeground(Render)); }
+    };
+
+    void EllipseEdgesAndGradientAngles()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = ShapeShadingApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait --frames 2");
+        auto grey = [&](u32 x, u32 y)
+        {
+            SChar command[48];
+            SStr_Format(command, S("ink --at %u,%u"), x, y);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(app->Engine, command)), S("color"));
+            const SChar* hex = color && Json::IsString(color) ? Json::AsString(color) : S("#00000000");
+            u32 value = 0;
+            for (u32 i = 1; i < 3; i++) value = value * 16 + (u32)(hex[i] <= u'9' ? hex[i] - u'0' : (hex[i] | 0x20) - u'a' + 10);
+            return value;
+        };
+
+        u32 partialRows = 0;
+        for (u32 y = 86; y <= 94; y++)
+        {
+            const u32 value = grey(320, y);
+            partialRows += value > 0x10 && value < 0xF0;
+        }
+        CHECK(partialRows >= 1);
+
+        CHECK(grey(618, 201) > 0xD0);
+        CHECK(grey(21, 258) < 0x30);
+        CHECK(grey(21, 201) < 0x10);
+        CHECK(grey(618, 258) > 0xF0);
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2781,6 +2826,7 @@ namespace
         { "ColorClusterStaysCached", ColorClusterStaysCached },
         { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
         { "WrappedTextReusesShapes", WrappedTextReusesShapes },
+        { "EllipseEdgesAndGradientAngles", EllipseEdgesAndGradientAngles },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },

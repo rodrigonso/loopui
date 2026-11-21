@@ -69,6 +69,7 @@ These follow CSS flexbox:
 | `top: 4px; right: 4px` | `.Inset(UI::Inset(4, 4, UI::InsetAuto, UI::InsetAuto))` |
 | `overflow: hidden / auto / scroll` | `.Overflow(UI::Overflow::Hidden)`, `Auto`, `Scroll` |
 | `background-color`, `opacity`, `box-shadow` | `.BackgroundColor(c)`, `.Opacity(0.5f)`, `.BoxShadow()` |
+| `linear-gradient(90deg, a, b)` | `Renderer::FillGradient(rect, { a, b, 0.0f })` from a `.RenderBackground(...)` callback |
 | `#336699`, `#33669980` | `Color(0x336699)` or `Color::Rgb(0x336699)`, `Color::Rgba(0x33669980)`: alpha last |
 | `rgba(51, 102, 153, 0.5)` | `Color(51, 102, 153, 128)` |
 | `color`, `font-size`, `font-family` | `.FontColor(c)`, `.FontSize(n)`, `.FontFamily(f)` on a text, a component, or a container, whose texts and icons inherit them |
@@ -106,3 +107,7 @@ The harness reports the same names: `query --fields layout` shows `flexDirection
   (`UI::Theme::GetColor`).
 - **Scrollbars overlay the content** and take no space, as `scrollbar-gutter` never needs to
   reserve any.
+- **Gradient angles start from the left.** `GradientStyle::AngleDegrees` of 0 runs left to right
+  and 90 top to bottom, where CSS's `90deg` runs left to right and `180deg` top to bottom. As in
+  CSS, the angle is in pixels and the gradient line is long enough for the far corners to take
+  the end colours, so 45 on a wide box is a true 45 degrees, not its diagonal.

@@ -184,19 +184,14 @@ O main(P p)
     }
     else if (shadingType == LoopUIShadingTypeEllipse)
     {
-        float2 center = p.localPos - p.halfSize;
-        float d = length(center / p.halfSize) - 1.0;
-        float aa = 1.0 - smoothstep(-1.0 / max(p.halfSize.x, p.halfSize.y), 1.0 / max(p.halfSize.x, p.halfSize.y), d);
-        result = p.color * aa;
+        float d = sdEllipse(p.localPos - p.halfSize, p.halfSize);
+        result = p.color * (1.0 - smoothstep(-1.0, 1.0, d));
     }
     else if (shadingType == LoopUIShadingTypeStrokedEllipse)
     {
-        float2 center = p.localPos - p.halfSize;
-        float d = length(center / p.halfSize) - 1.0;
-        float pxScale = 1.0 / max(p.halfSize.x, p.halfSize.y);
-        float outer = 1.0 - smoothstep(-pxScale, pxScale, d);
-        float borderNorm = p.border / max(p.halfSize.x, p.halfSize.y);
-        float inner = 1.0 - smoothstep(-pxScale, pxScale, d + borderNorm);
+        float d = sdEllipse(p.localPos - p.halfSize, p.halfSize);
+        float outer = 1.0 - smoothstep(-1.0, 1.0, d);
+        float inner = 1.0 - smoothstep(-1.0, 1.0, d + p.border);
         result = p.color * (outer - inner);
     }
     else if (shadingType == LoopUIShadingTypeCompositeBackdrop)
@@ -247,9 +242,9 @@ O main(P p)
         float2 center = p.localPos - p.halfSize;
         float d = sdRoundedBox(center, p.halfSize, p.radii);
         float aa = 1.0 - smoothstep(-0.5, 0.5, d);
-        float2 uv = p.localPos / (2.0 * p.halfSize);
         float2 dir = float2(cos(p.border), sin(p.border));
-        float t = saturate(dot(uv - 0.5, dir) + 0.5);
+        float halfLength = max(abs(p.halfSize.x * dir.x) + abs(p.halfSize.y * dir.y), 1e-6);
+        float t = saturate(dot(center, dir) / (2.0 * halfLength) + 0.5);
         result = lerp(p.color, p.color2, t) * aa;
     }
     else if (shadingType == LoopUIShadingTypeColorGlyph)

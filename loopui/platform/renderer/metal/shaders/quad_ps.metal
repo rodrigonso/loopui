@@ -129,21 +129,15 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
 
     if (shadingType == LoopUIShadingTypeEllipse)
     {
-        const float2 center = input.LocalPosition - input.HalfSize;
-        const float distance = length(center / input.HalfSize) - 1.0;
-        const float pixelScale = 1.0 / max(input.HalfSize.x, input.HalfSize.y);
-        const float antialias = 1.0 - smoothstep(-pixelScale, pixelScale, distance);
-        return input.Color * antialias;
+        const float distance = LoopUIEllipseDistance(input.LocalPosition - input.HalfSize, input.HalfSize);
+        return input.Color * (1.0 - smoothstep(-1.0, 1.0, distance));
     }
 
     if (shadingType == LoopUIShadingTypeStrokedEllipse)
     {
-        const float2 center = input.LocalPosition - input.HalfSize;
-        const float distance = length(center / input.HalfSize) - 1.0;
-        const float pixelScale = 1.0 / max(input.HalfSize.x, input.HalfSize.y);
-        const float outer = 1.0 - smoothstep(-pixelScale, pixelScale, distance);
-        const float normalizedBorder = input.BorderThickness / max(input.HalfSize.x, input.HalfSize.y);
-        const float inner = 1.0 - smoothstep(-pixelScale, pixelScale, distance + normalizedBorder);
+        const float distance = LoopUIEllipseDistance(input.LocalPosition - input.HalfSize, input.HalfSize);
+        const float outer = 1.0 - smoothstep(-1.0, 1.0, distance);
+        const float inner = 1.0 - smoothstep(-1.0, 1.0, distance + input.BorderThickness);
         return input.Color * (outer - inner);
     }
 
@@ -189,9 +183,9 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
         const float2 center = input.LocalPosition - input.HalfSize;
         const float distance = LoopUIRoundedBoxDistance(center, input.HalfSize, input.CornerRadii);
         const float antialias = 1.0 - smoothstep(-0.5, 0.5, distance);
-        const float2 uv = input.LocalPosition / (2.0 * input.HalfSize);
         const float2 direction = float2(cos(input.BorderThickness), sin(input.BorderThickness));
-        const float amount = saturate(dot(uv - 0.5, direction) + 0.5);
+        const float halfLength = max(abs(input.HalfSize.x * direction.x) + abs(input.HalfSize.y * direction.y), 1e-6);
+        const float amount = saturate(dot(center, direction) / (2.0 * halfLength) + 0.5);
         return mix(input.Color, input.Color2, amount) * antialias;
     }
 
