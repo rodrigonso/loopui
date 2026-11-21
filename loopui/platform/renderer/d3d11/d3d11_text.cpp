@@ -706,40 +706,13 @@ namespace Renderer
                 (f32)size, ToWide(S("en-us")), &format);
             if (FAILED(hr) || !format) return nullptr;
             format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            if (IsRtlParagraph(request.Text, request.Length))
-            {
-                format->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
-            }
+            const bool rightToLeft = IsRtlParagraph(request.Text, request.Length);
+            if (rightToLeft) format->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
 
             IDWriteTextLayout* layout = nullptr;
             hr = resources->DWriteFactory->CreateTextLayout(ToWide(request.Text), request.Length, format, 1048576.0f, 65536.0f, &layout);
             format->Release();
             if (FAILED(hr) || !layout) return nullptr;
-
-            IDWriteTextLayout2* layout2 = nullptr;
-            IDWriteFontFallback* fallback = nullptr;
-            if (SUCCEEDED(layout->QueryInterface(IID_PPV_ARGS(&layout2))) && layout2)
-            {
-                if (SUCCEEDED(resources->DWriteFactory->GetSystemFontFallback(&fallback)) && fallback)
-                {
-                    layout2->SetFontFallback(fallback);
-                    fallback->Release();
-                }
-                layout2->Release();
-            }
-
-            IDWriteTypography* typography = nullptr;
-            if (SUCCEEDED(resources->DWriteFactory->CreateTypography(&typography)) && typography)
-            {
-                const DWRITE_FONT_FEATURE features[] = {
-                    { DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, 1 },
-                    { DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES, 1 },
-                    { DWRITE_FONT_FEATURE_TAG_KERNING, 1 },
-                };
-                for (u32 i = 0; i < ARRAYSIZE(features); i++) typography->AddFontFeature(features[i]);
-                layout->SetTypography(typography, { 0, request.Length });
-                typography->Release();
-            }
 
             if (!ApplyLayoutStyle(layout, { 0, request.Length }, request.StyleFlags))
             {
@@ -761,7 +734,7 @@ namespace Renderer
             }
 
             DWRITE_TEXT_METRICS metrics = {};
-            if (SUCCEEDED(layout->GetMetrics(&metrics)))
+            if (rightToLeft && SUCCEEDED(layout->GetMetrics(&metrics)))
             {
                 const f32 width = max(1.0f, metrics.widthIncludingTrailingWhitespace);
                 layout->SetMaxWidth(width);
@@ -784,6 +757,47 @@ namespace Renderer
                                : nullptr;
             shaped->CaretOffsets =
                 allocateCaretOffsets ? (f32*)SArena_Alloc(arena, ((size_t)textLength + 1) * sizeof(f32), alignof(f32)) : nullptr;
+        }
+
+        void MeasureCaretsByHitTest(IDWriteTextLayout* layout, u32 length, f32* carets)
+        {
+            for (u32 position = 0; position <= length; position++)
+            {
+                FLOAT x = 0.0f;
+                FLOAT y = 0.0f;
+                DWRITE_HIT_TEST_METRICS hit = {};
+                HRESULT hr = position < length ? layout->HitTestTextPosition(position, FALSE, &x, &y, &hit)
+                                               : layout->HitTestTextPosition(length - 1, TRUE, &x, &y, &hit);
+                carets[position] = SUCCEEDED(hr) ? x : (position > 0 ? carets[position - 1] : 0.0f);
+            }
+        }
+
+        bool MeasureLeftToRightCarets(IDWriteTextLayout* layout, u32 length, SArena* scratch, f32* carets)
+        {
+            UINT32 count = 0;
+            if (layout->GetClusterMetrics(nullptr, 0, &count) != E_NOT_SUFFICIENT_BUFFER || count == 0) return false;
+            const size_t mark = scratch->Used;
+            auto* clusters = (DWRITE_CLUSTER_METRICS*)SArena_Alloc(scratch, (size_t)count * sizeof(DWRITE_CLUSTER_METRICS),
+                alignof(DWRITE_CLUSTER_METRICS));
+            bool measured = SUCCEEDED(layout->GetClusterMetrics(clusters, count, &count));
+            f32 x = 0.0f;
+            u32 position = 0;
+            for (u32 i = 0; measured && i < count; i++)
+            {
+                const u32 units = clusters[i].length;
+                if (units == 0 || units > length - position)
+                {
+                    measured = false;
+                    break;
+                }
+                for (u32 unit = 0; unit < units; unit++) carets[position + unit] = x;
+                position += units;
+                x += clusters[i].width;
+            }
+            SArena_Restore(scratch, mark);
+            if (!measured || position != length) return false;
+            carets[length] = x;
+            return true;
         }
 
         bool ShapeDirectWrite(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
@@ -842,14 +856,11 @@ namespace Renderer
                 return false;
             }
 
-            for (u32 position = 0; position <= request.Length; position++)
+            bool leftToRight = true;
+            for (u32 i = 0; i < shaped.RunCount && leftToRight; i++) leftToRight = (shaped.Runs[i].BidiLevel & 1) == 0;
+            if (!leftToRight || !MeasureLeftToRightCarets(layout, request.Length, arena, shaped.CaretOffsets))
             {
-                FLOAT x = 0.0f;
-                FLOAT y = 0.0f;
-                DWRITE_HIT_TEST_METRICS hit = {};
-                HRESULT hr = position < request.Length ? layout->HitTestTextPosition(position, FALSE, &x, &y, &hit)
-                                                       : layout->HitTestTextPosition(request.Length - 1, TRUE, &x, &y, &hit);
-                shaped.CaretOffsets[position] = SUCCEEDED(hr) ? x : (position > 0 ? shaped.CaretOffsets[position - 1] : 0.0f);
+                MeasureCaretsByHitTest(layout, request.Length, shaped.CaretOffsets);
             }
 
             for (u32 i = 0; i < shaped.ClusterCount; i++)
