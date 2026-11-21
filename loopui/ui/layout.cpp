@@ -23,6 +23,7 @@ namespace UI
             u8 Next;
             u8 Live;
             u8 Last;
+            u8 SizeSensitive;
             MeasureEntry Entries[kMeasureEntries];
         };
 
@@ -1014,21 +1015,53 @@ namespace UI
             return result;
         }
 
+        S_FORCEINLINE bool ConstraintIndefinite(const Constraints& c, u8 axis) { return axis == 0 ? c.IndefiniteWidth : c.IndefiniteHeight; }
+
+        bool ReusableAt(const MeasureEntry& entry, const Constraints& c)
+        {
+            if (entry.Key.MinContent != c.MinContent) return false;
+            for (u8 axis = 0; axis < 2; ++axis)
+            {
+                if (ConstraintBasis(entry.Key, axis) != ConstraintBasis(c, axis)) return false;
+                if (ConstraintMin(entry.Key, axis) == ConstraintMin(c, axis) && ConstraintMax(entry.Key, axis) == ConstraintMax(c, axis)
+                    && ConstraintIndefinite(entry.Key, axis) == ConstraintIndefinite(c, axis))
+                {
+                    continue;
+                }
+                const u32 size = SizeAxis(entry.Size, axis);
+                if (!ConstraintTight(c, axis) || ConstraintMax(c, axis) != size || ConstraintMax(entry.Key, axis) < size) return false;
+            }
+            return true;
+        }
+
+        S_FORCEINLINE void UseEntry(LayoutNode* element, MeasureCache& cache, u8 index)
+        {
+            const MeasureEntry& entry = cache.Entries[index];
+            element->Geometry.DesiredSize = entry.Size;
+            element->Geometry.MaxContentSize = entry.MaxContentSize;
+            element->Geometry.Baseline = entry.Baseline;
+            cache.Last = index;
+            Perf::Count(Perf::Counter::LayoutCached);
+        }
+
         Size32 MeasureElement(LayoutNode* element, Constraints offer)
         {
             const Constraints c = CanonicalOffer(element, offer);
             MeasureCache& cache = g_pass.Caches[element->MeasureIndex];
             for (u8 i = 0; i < cache.Count; ++i)
             {
-                const MeasureEntry& entry = cache.Entries[i];
-                if (!ConstraintsEqual(entry.Key, c)) continue;
-
-                element->Geometry.DesiredSize = entry.Size;
-                element->Geometry.MaxContentSize = entry.MaxContentSize;
-                element->Geometry.Baseline = entry.Baseline;
-                cache.Last = i;
-                Perf::Count(Perf::Counter::LayoutCached);
-                return entry.Size;
+                if (!ConstraintsEqual(cache.Entries[i].Key, c)) continue;
+                UseEntry(element, cache, i);
+                return cache.Entries[i].Size;
+            }
+            if (!cache.SizeSensitive)
+            {
+                for (u8 i = 0; i < cache.Count; ++i)
+                {
+                    if (!ReusableAt(cache.Entries[i], c)) continue;
+                    UseEntry(element, cache, i);
+                    return cache.Entries[i].Size;
+                }
             }
 
             const Size32 result = ComputeElement(element, c);
@@ -1038,6 +1071,28 @@ namespace UI
             if (cache.Count < kMeasureEntries) cache.Count++;
             cache.Live = cache.Last = slot;
             return result;
+        }
+
+        bool DependsOnDefiniteSize(const LayoutNode* node)
+        {
+            for (u8 axis = 0; axis < 2; ++axis)
+            {
+                const SizeKind kind = SizeSpec(node, axis).Kind;
+                if (kind == SizeKind::Fill || kind == SizeKind::Percent) return true;
+                if (MinSpec(node, axis).Kind == SizeKind::Percent || MaxSpec(node, axis).Kind == SizeKind::Percent) return true;
+            }
+            return false;
+        }
+
+        bool MarkSizeSensitive(LayoutNode* node)
+        {
+            bool sensitive = node->Layout.Wrap != 0;
+            for (LayoutNode* child = node->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
+            {
+                if (MarkSizeSensitive(child) && child->Layout.Position != Position::Absolute) sensitive = true;
+            }
+            g_pass.Caches[node->MeasureIndex].SizeSensitive = sensitive;
+            return sensitive || DependsOnDefiniteSize(node);
         }
 
         void SettleSubtree(LayoutNode* element)
@@ -1082,6 +1137,7 @@ namespace UI
         g_pass.Scratch = scratch;
         g_pass.Caches = caches;
         g_pass.PerfPlace = perfPlace;
+        MarkSizeSensitive(root);
 
         if (constraints.PercentBasisWidth == SizeUnbounded) constraints.PercentBasisWidth = constraints.MaxWidth;
         if (constraints.PercentBasisHeight == SizeUnbounded) constraints.PercentBasisHeight = constraints.MaxHeight;

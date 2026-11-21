@@ -1,0 +1,15 @@
+# Budgets for layout work. A count depends only on what the app did, so it is the same on every
+# machine and every run.
+wait
+
+test "nested fit-sized groups are laid out a bounded number of times" --reduced-motion
+click depth:6 --wait
+perf --reset
+wait --frames 1
+perf layout.computed <= 36000
+
+test "layout work grows with the number of cards, not faster" --reduced-motion
+click cards:50 --wait
+perf --reset
+wait --frames 1
+perf layout.computed <= 12000

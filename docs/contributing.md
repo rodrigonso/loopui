@@ -11,6 +11,7 @@
 | `LoopUICrashTests` (`tests/crash_tests.cpp`) | Crash reports: the program runs itself once for each way of dying, and reads what the copy left as the `loopui` CLI does. |
 | `LoopUIHeadlessTests` (`tests/headless_tests.cpp`) | The headless host: frames that run as task completions come back, and shutdown. |
 | `LoopUIGalleryTests` (`examples/Gallery/tests`) | `loopui test Gallery`: the CLI building the Gallery and driving it through every component in both themes, its popups and dialogs opened and closed, at full and reduced motion, each test in a fresh app that must quit cleanly. See [Tests](harness.md#tests). |
+| `LoopUIStressTests` (`examples/Stress/tests`) | `loopui test Stress`: budgets for the layout work of thousands of cards with deeply nested groups, so a change that lays elements out again and again fails here. Its toolbar picks the number of cards and the depth, for measuring by hand with `loopui perf`. |
 | `LoopUITemplateTests` (`templates/app/tests`) | The app template [`loopui new`](harness.md#making-an-app) copies, built as `LoopUITemplateApp` and run through its own tests, so a framework change that breaks new apps fails here. |
 
 An interaction test reads like an agent's session:

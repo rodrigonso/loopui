@@ -613,6 +613,7 @@ add_subdirectory(harness)
 option(LOOPUI_BUILD_EXAMPLES "Build the LoopUI example applications" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_EXAMPLES)
     add_subdirectory(examples/Gallery)
+    add_subdirectory(examples/Stress)
 endif()
 # After the examples: LoopUIGalleryTests runs the Gallery's tests, and LoopUITemplateTests the
 # app template's.

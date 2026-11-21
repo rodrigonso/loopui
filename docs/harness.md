@@ -371,7 +371,7 @@ background tasks is not.
 | `elements.live` | Elements in the last frame. |
 | `elements.built` | Elements built, summed over frames: an element built in 10 frames counts 10. |
 | `elements.created`, `elements.retired` | Elements built for the first time, and elements dropped after a frame that didn't build them. |
-| `layout.computed`, `layout.cached` | Elements whose size was worked out, and measurements taken from the frame's cache instead. |
+| `layout.computed`, `layout.cached` | Elements whose size was worked out, and measurements taken from the frame's cache instead, including a size reused when an element is offered exactly the size it already measured to. |
 | `text.requests`, `text.shaped` | Strings laid out, and those that missed the shaping cache and were shaped. |
 | `text.cacheResets` | Times the shaping cache filled up and was emptied. |
 | `glyphs.rasterized` | Glyphs drawn into the glyph atlas. |
