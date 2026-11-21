@@ -41,7 +41,8 @@ These follow CSS flexbox:
   a `<textarea>` does.
 - **Absolute elements are placed against the padding box** of their parent. Insets on both sides
   of an `auto` axis stretch the element between them, so `.Inset(UI::Inset(0))` covers the parent.
-  Negative insets place it outside.
+  With one inset, an `auto` axis fits its content into the room the inset leaves, wrapping text
+  there. A size in pixels is kept, even past the parent's edge. Negative insets place it outside.
 
 ## Mapping
 

@@ -1308,14 +1308,15 @@ namespace UI
             const f32 opacity = (element->Style.Opacity);
             const bool hasOpacity = opacity < 1.0f;
 
-            if (!visible || opacity <= 0.0f)
+            if (opacity <= 0.0f || (!visible && (clipChildren || !element->Hierarchy.First)))
             {
                 return;
             }
 
             bool hasVisualTransform = PushElementVisualTransform(element);
 
-            if (!element->Geometry.CumulativeVisualTransform.IsIdentity() && ElementIsClippedOut(element))
+            const bool paintsSelf = visible && (element->Geometry.CumulativeVisualTransform.IsIdentity() || !ElementIsClippedOut(element));
+            if (!paintsSelf && (clipChildren || !element->Hierarchy.First))
             {
                 if (hasVisualTransform) Renderer::PopMatrix();
                 return;
@@ -1326,7 +1327,7 @@ namespace UI
                 Renderer::PushOpacity(opacity);
             }
 
-            if (element->Style.RenderBackground)
+            if (paintsSelf && element->Style.RenderBackground)
             {
                 Perf::SetScope(element->PerfPlace);
                 element->Style.RenderBackground(element);
@@ -1391,7 +1392,7 @@ namespace UI
                 Renderer::PopClipRect();
             }
 
-            if (element->Style.RenderForeground)
+            if (paintsSelf && element->Style.RenderForeground)
             {
                 Perf::SetScope(element->PerfPlace);
                 element->Style.RenderForeground(element);
@@ -1420,13 +1421,13 @@ namespace UI
 
         bool RenderKeyboardFocusOverlayElement(Element* element, Element* focusTarget, f32 opacity)
         {
-            if (!element || !element->Internal.Visible || element->Style.Opacity <= 0.0f) return false;
+            if (!element || element->Style.Opacity <= 0.0f || (!element->Internal.Visible && element->Internal.ClipChildren)) return false;
 
             bool hasVisualTransform = PushElementVisualTransform(element);
 
             opacity *= element->Style.Opacity;
             bool found = element == focusTarget;
-            if (found)
+            if (found && element->Internal.Visible)
             {
                 RenderKeyboardFocusRing(element, opacity);
             }

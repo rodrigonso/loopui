@@ -604,27 +604,17 @@ namespace UI
                 c.MaxHeight = paddingBox.Height;
                 c.PercentBasisWidth = paddingBox.Width;
                 c.PercentBasisHeight = paddingBox.Height;
-                bool stretched[2] = { false, false };
                 for (u8 axis = 0; axis < 2; ++axis)
                 {
+                    if (SizeSpec(child, axis).Kind != SizeKind::Fit) continue;
                     const i32 leading = InsetLeading(child->Layout.Inset, axis);
                     const i32 trailing = InsetTrailing(child->Layout.Inset, axis);
-                    if (leading == InsetAuto || trailing == InsetAuto || SizeSpec(child, axis).Kind != SizeKind::Fit) continue;
-                    const u32 size = (u32)max(0, (i32)SizeAxis(paddingBox, axis) - leading - trailing);
-                    SetConstraintAxis(c, axis, size, size);
-                    stretched[axis] = true;
+                    const i32 room = (i32)SizeAxis(paddingBox, axis) - (leading == InsetAuto ? 0 : leading) - (trailing == InsetAuto ? 0 : trailing);
+                    const u32 size = (u32)max(0, room);
+                    const bool stretched = leading != InsetAuto && trailing != InsetAuto;
+                    SetConstraintAxis(c, axis, stretched ? size : 0, size);
                 }
                 MeasureElement(child, c);
-
-                for (u8 axis = 0; axis < 2; ++axis)
-                {
-                    const i32 offset = InsetLeading(child->Layout.Inset, axis);
-                    const i32 extent = (i32)SizeAxis(paddingBox, axis);
-                    if (stretched[axis] || offset == InsetAuto || offset >= extent) continue;
-
-                    u32& desired = SizeAxis(child->Geometry.DesiredSize, axis);
-                    desired = min(desired, (u32)(extent - offset) + FrameSum(child, axis));
-                }
             }
         }
 
@@ -1151,9 +1141,9 @@ namespace UI
                 element->Geometry.CumulativeVisualTransform = inheritedVisual * element->VisualTransform;
 
                 const Transform32 effectiveVisual = element->Geometry.CumulativeVisualTransform;
-                element->Internal.Visible =
-                    effectiveVisual.HasScale() || RectIntersects(TransformRect(marginRect, effectiveVisual), element->Geometry.ClipRect);
-                if (!element->Internal.Visible && element->Internal.ClipChildren) return false;
+                const Rect32 clip = element->Geometry.ClipRect;
+                element->Internal.Visible = clip.Right > clip.Left && clip.Bottom > clip.Top
+                                            && (effectiveVisual.HasScale() || RectIntersects(TransformRect(marginRect, effectiveVisual), clip));
                 if (!element->Hierarchy.First) return true;
 
                 u32 contentSize[2];

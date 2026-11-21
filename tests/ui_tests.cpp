@@ -1258,6 +1258,85 @@ namespace
         Close(app);
     }
 
+    struct OutOfViewApp
+    {
+        static inline bool Pushed = false;
+        static inline u32 Clicks = 0;
+
+        static void Build()
+        {
+            UI::Element& box = UI::MakeElement(S("box"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Overflow(UI::Overflow::Hidden).BackgroundColor(Color(0, 0, 0)));
+            UI::BeginParent(&box);
+            UI::MakeElement(S("spacer"), UI::ElementOptions{}.Height(UI::SizePixels(Pushed ? 150 : 0)));
+            UI::Element& row = UI::MakeElement(S("row"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(40)).Overflow(UI::Overflow::Hidden));
+            UI::BeginParent(&row);
+            UI::Element& target = UI::MakeElement(S("target"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(40)).Clickable());
+            if (UI::ResultFromElement(&target).Activated()) Clicks++;
+            UI::EndParent();
+            UI::Element& anchor = UI::MakeElement(S("anchor"), UI::ElementOptions{}.Width(UI::SizePixels(20)).Height(UI::SizePixels(20)));
+            UI::BeginParent(&anchor);
+            UI::Inset inset;
+            inset.Top = Pushed ? -140 : 10;
+            inset.Left = 0;
+            UI::MakeElement(S("badge"), UI::ElementOptions{}.Width(UI::SizePixels(40)).Height(UI::SizePixels(40)).Position(UI::Position::Absolute).Inset(inset).BackgroundColor(Color(255, 0, 0)));
+            UI::EndParent();
+            UI::EndParent();
+        }
+    };
+
+    void OutOfViewElements()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = OutOfViewApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "pointer down 100 20");
+        DO(engine, "pointer up 100 20");
+        CHECK(OutOfViewApp::Clicks == 1);
+
+        OutOfViewApp::Pushed = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert badge.geometry.border.width == 40");
+        const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 30,30"))), S("color"));
+        CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#ff0000ff")) == 0);
+        DO(engine, "pointer down 100 20");
+        DO(engine, "pointer up 100 20");
+        CHECK(OutOfViewApp::Clicks == 1);
+        Close(app);
+    }
+
+    struct AbsoluteTextApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("parent"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)));
+            UI::Inset inset;
+            inset.Top = 0;
+            inset.Left = 120;
+            UI::BeginContainer(S("note"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(inset));
+            UI::Text(S("words"), SString_Literal(frame, S("alpha beta gamma delta epsilon")));
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void AbsoluteTextWrapsToRoom()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = AbsoluteTextApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert note.geometry.border.width <= 80");
+        DO(engine, "assert words.truncated == false");
+        DO(engine, "assert words.geometry.border.height > 30");
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2827,6 +2906,8 @@ namespace
         { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
         { "WrappedTextReusesShapes", WrappedTextReusesShapes },
         { "EllipseEdgesAndGradientAngles", EllipseEdgesAndGradientAngles },
+        { "OutOfViewElements", OutOfViewElements },
+        { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
