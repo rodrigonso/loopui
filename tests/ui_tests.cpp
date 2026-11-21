@@ -489,6 +489,45 @@ namespace
         Close(app);
     }
 
+    struct AnimationApp
+    {
+        static inline UI::AnimFloat Moving = {};
+        static inline UI::AnimFloat Skipped = {};
+        static inline f32 MovingTarget = 0.0f;
+        static inline bool AnimateSkipped = true;
+
+        static void Build()
+        {
+            UI::Animate(&Moving, MovingTarget, 120.0f);
+            if (AnimateSkipped) UI::Animate(&Skipped, MovingTarget > 0.0f ? 1.0f : 0.0f, 120.0f);
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::EndContainer();
+        }
+    };
+
+    void AnimationFollowsFrameTime()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = AnimationApp::Build;
+        Session* app = OpenApp(config, { 320, 240 }, false);
+        Runtime::Offscreen::Step(app->Host, 16667);
+
+        for (int frame = 1; frame <= 8; ++frame)
+        {
+            AnimationApp::MovingTarget = 1.0f + (f32)frame * 0.001f;
+            AnimationApp::AnimateSkipped = frame == 1;
+            Runtime::Offscreen::Step(app->Host, 16667);
+        }
+        CHECK(AnimationApp::Moving.Value > 0.5f);
+        CHECK(AnimationApp::Skipped.Value == 0.0f);
+
+        AnimationApp::AnimateSkipped = true;
+        Runtime::Offscreen::Step(app->Host, 16667);
+        CHECK(AnimationApp::Skipped.Finished && AnimationApp::Skipped.Value == 1.0f);
+        Close(app);
+    }
+
     void QueryDepth()
     {
         Session* app = Open<0>();
@@ -2538,6 +2577,7 @@ namespace
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },
         { "ManualClock", ManualClock },
+        { "AnimationFollowsFrameTime", AnimationFollowsFrameTime },
         { "QueryDepth", QueryDepth },
         { "TaskCompletion", TaskCompletion },
         { "CssFlexLayout", CssFlexLayout },

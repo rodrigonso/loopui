@@ -5,8 +5,6 @@
 
 namespace UI
 {
-    u32 GetCurrentFrame();
-
     namespace
     {
         f32 ApplyEasing(f32 t, Easing easing)
@@ -26,210 +24,78 @@ namespace UI
             }
         }
 
-        u8 LerpChannel(u8 from, u8 to, f32 t) { return (u8)((f32)from + ((f32)to - (f32)from) * t + 0.5f); }
+        f32 Mix(f32 from, f32 to, f32 t) { return from + (to - from) * t; }
 
-        Color LerpColor(Color from, Color to, f32 t)
+        Color Mix(Color from, Color to, f32 t) { return Color::Lerp(from, to, t); }
+
+        template <typename T> void Place(Anim<T>* a, T value)
         {
-            return { LerpChannel(from.R, to.R, t), LerpChannel(from.G, to.G, t), LerpChannel(from.B, to.B, t),
-                LerpChannel(from.A, to.A, t) };
+            a->Initialized = true;
+            a->Value = value;
+            a->From = value;
+            a->Target = value;
+            a->Duration = 0.0f;
+            a->Finished = true;
+        }
+
+        template <typename T> T Step(Anim<T>* a)
+        {
+            if (a->Finished) return a->Value;
+
+            const u64 now = Runtime::GetFrameTimeUs();
+            const f32 elapsedMs = now > a->StartUs ? (f32)(now - a->StartUs) / 1000.0f : 0.0f;
+            if (elapsedMs >= a->Duration)
+            {
+                a->Value = a->Target;
+                a->Finished = true;
+                return a->Value;
+            }
+
+            a->Value = Mix(a->From, a->Target, ApplyEasing(elapsedMs / a->Duration, a->Easing));
+            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            return a->Value;
+        }
+
+        template <typename T> void Start(Anim<T>* a, T from, T target, f32 durationMs, Easing easing)
+        {
+            const f32 ms = Motion::Duration(durationMs);
+            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            if (ms <= 0.0f)
+            {
+                Place(a, target);
+                return;
+            }
+
+            a->Initialized = true;
+            a->Value = from;
+            a->From = from;
+            a->Target = target;
+            a->StartUs = Runtime::GetFrameTimeUs();
+            a->Duration = ms;
+            a->Easing = easing;
+            a->Finished = false;
+        }
+
+        template <typename T> T AnimateTo(Anim<T>* a, T target, f32 durationMs, Easing easing)
+        {
+            if (!a->Initialized)
+            {
+                Place(a, target);
+                return target;
+            }
+
+            if (target != a->Target) Start(a, Step(a), target, durationMs, easing);
+            return Step(a);
         }
     }
 
     f32 Motion::Duration(f32 durationMs) { return Settings::IsMotionReduced() ? 0.0f : durationMs; }
 
-    f32 Animate(AnimFloat* a, f32 target, f32 durationMs, Easing easing)
-    {
-        f32 ms = Motion::Duration(durationMs);
-        if (!a->Initialized)
-        {
-            a->Easing = easing;
-            a->Initialized = true;
-            a->From = target;
-            a->Value = target;
-            a->Target = target;
-            a->Duration = 0.0f;
-            a->Elapsed = 0.0f;
-            a->Finished = true;
-            a->LastUpdatedFrame = GetCurrentFrame();
-            return target;
-        }
+    f32 Animate(AnimFloat* a, f32 target, f32 durationMs, Easing easing) { return AnimateTo(a, target, durationMs, easing); }
 
-        u32 frame = GetCurrentFrame();
-        if (target != a->Target)
-        {
-            if (ms <= 0.0f)
-            {
-                a->From = target;
-                a->Value = target;
-                a->Target = target;
-                a->Elapsed = 0.0f;
-                a->Duration = 0.0f;
-                a->Finished = true;
-            }
-            else
-            {
-                a->From = a->Value;
-                a->Target = target;
-                a->Duration = ms;
-                a->Elapsed = 0.0f;
-                a->Easing = easing;
-                a->Finished = false;
-            }
-            a->LastUpdatedFrame = frame;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-        }
+    Color Animate(AnimColor* a, Color target, f32 durationMs, Easing easing) { return AnimateTo(a, target, durationMs, easing); }
 
-        if (!a->Finished && a->LastUpdatedFrame != frame)
-        {
-            a->LastUpdatedFrame = frame;
-            f32 deltaMs = Runtime::GetFrameDeltaMs();
-            a->Elapsed += deltaMs;
-            if (a->Elapsed >= a->Duration)
-            {
-                a->Elapsed = a->Duration;
-                a->Value = a->Target;
-                a->Finished = true;
-            }
-            else
-            {
-                f32 t = a->Elapsed / a->Duration;
-                f32 easedT = ApplyEasing(t, a->Easing);
-                a->Value = a->From + (a->Target - a->From) * easedT;
-                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-            }
-        }
+    void AnimateFrom(AnimFloat* a, f32 from, f32 target, f32 durationMs, Easing easing) { Start(a, from, target, durationMs, easing); }
 
-        return a->Value;
-    }
-
-    void AnimateFrom(AnimFloat* a, f32 from, f32 target, f32 durationMs, Easing easing)
-    {
-        f32 ms = Motion::Duration(durationMs);
-
-        a->Initialized = true;
-        a->From = from;
-        a->Value = from;
-        a->Target = target;
-        a->Elapsed = 0.0f;
-        a->Easing = easing;
-        a->LastUpdatedFrame = GetCurrentFrame();
-
-        if (ms <= 0.0f)
-        {
-            a->Value = target;
-            a->Duration = 0.0f;
-            a->Finished = true;
-        }
-        else
-        {
-            a->Duration = ms;
-            a->Finished = false;
-        }
-
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-    }
-
-    Color Animate(AnimColor* a, Color target, f32 durationMs, Easing easing)
-    {
-        f32 ms = Motion::Duration(durationMs);
-        if (!a->Initialized)
-        {
-            a->Easing = easing;
-            a->Initialized = true;
-            a->From = target;
-            a->Value = target;
-            a->Target = target;
-            a->Duration = 0.0f;
-            a->Elapsed = 0.0f;
-            a->Finished = true;
-            a->LastUpdatedFrame = GetCurrentFrame();
-            return target;
-        }
-
-        u32 frame = GetCurrentFrame();
-        if (target.R != a->Target.R || target.G != a->Target.G || target.B != a->Target.B || target.A != a->Target.A)
-        {
-            if (ms <= 0.0f)
-            {
-                a->From = target;
-                a->Value = target;
-                a->Target = target;
-                a->Elapsed = 0.0f;
-                a->Duration = 0.0f;
-                a->Finished = true;
-            }
-            else
-            {
-                a->From = a->Value;
-                a->Target = target;
-                a->Duration = ms;
-                a->Elapsed = 0.0f;
-                a->Easing = easing;
-                a->Finished = false;
-            }
-            a->LastUpdatedFrame = frame;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-        }
-
-        if (!a->Finished && a->LastUpdatedFrame != frame)
-        {
-            a->LastUpdatedFrame = frame;
-            f32 deltaMs = Runtime::GetFrameDeltaMs();
-            a->Elapsed += deltaMs;
-            if (a->Elapsed >= a->Duration)
-            {
-                a->Elapsed = a->Duration;
-                a->Value = a->Target;
-                a->Finished = true;
-            }
-            else
-            {
-                f32 t = a->Elapsed / a->Duration;
-                f32 easedT = ApplyEasing(t, a->Easing);
-                a->Value = LerpColor(a->From, a->Target, easedT);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-            }
-        }
-
-        return a->Value;
-    }
-
-    f32 Advance(AnimFloat* a)
-    {
-        if (a->Finished) return a->Value;
-
-        u32 frame = GetCurrentFrame();
-        if (a->LastUpdatedFrame == frame) return a->Value;
-        a->LastUpdatedFrame = frame;
-
-        f32 deltaMs = Runtime::GetFrameDeltaMs();
-        if (deltaMs <= 0.0f) return a->Value;
-
-        a->Elapsed += deltaMs;
-        if (a->Elapsed >= a->Duration)
-        {
-            a->Elapsed = a->Duration;
-            a->Value = a->Target;
-            a->Finished = true;
-        }
-        else
-        {
-            f32 t = a->Elapsed / a->Duration;
-            f32 easedT = ApplyEasing(t, a->Easing);
-            a->Value = a->From + (a->Target - a->From) * easedT;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-        }
-        return a->Value;
-    }
-
-    void Snap(AnimFloat* a, f32 value)
-    {
-        a->Initialized = true;
-        a->Value = value;
-        a->From = value;
-        a->Target = value;
-        a->Elapsed = 0.0f;
-        a->Duration = 0.0f;
-        a->Finished = true;
-    }
+    void Snap(AnimFloat* a, f32 value) { Place(a, value); }
 }

@@ -435,7 +435,9 @@ lifetime model.
 Every animation names its duration from `UI::Motion` rather than spelling one, so the toolkit moves
 at a few shared speeds: `Hover` (100 ms), `State` (120), `Enter` (120), `Dialog` (140), `Exit`
 (100) and `Expand` (120, theme crossfades included). Floating layers grow in from
-`Motion::EnterScale`.
+`Motion::EnterScale`. `Animate` measures each transition from the frame time, so a value whose
+component goes unbuilt or undrawn for a while lands where it would have been, and a target that
+changes every frame is chased rather than restarted.
 
 `UI::Settings::SetMotionPreference` picks `System` (the default), `Full` or `Reduced`; `System`
 follows the platform's reduce-motion setting, which the window host reports as

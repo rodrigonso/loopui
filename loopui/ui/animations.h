@@ -11,30 +11,25 @@ namespace UI
         EaseInOut,
     };
 
-    struct AnimFloat
+    template <typename T> struct Anim
     {
-        f32 Value = 0.0f;
-        f32 From = 0.0f;
-        f32 Target = 0.0f;
+        T Value = {};
+        T From = {};
+        T Target = {};
+        u64 StartUs = 0;
         f32 Duration = 0.0f;
-        f32 Elapsed = 0.0f;
-        u32 LastUpdatedFrame = 0;
-        Easing Easing = Easing::EaseOut;
+        UI::Easing Easing = UI::Easing::EaseOut;
         u8 Finished : 1 = true;
         u8 Initialized : 1 = false;
     };
 
-    struct AnimColor
+    using AnimFloat = Anim<f32>;
+    using AnimColor = Anim<Color>;
+
+    struct OverlayAnim
     {
-        Color Value = {};
-        Color From = {};
-        Color Target = {};
-        f32 Duration = 0.0f;
-        f32 Elapsed = 0.0f;
-        u32 LastUpdatedFrame = 0;
-        Easing Easing = Easing::EaseOut;
-        u8 Finished : 1 = true;
-        u8 Initialized : 1 = false;
+        AnimFloat Opacity;
+        AnimFloat Scale;
     };
 
     namespace Motion
@@ -54,8 +49,6 @@ namespace UI
     f32 Animate(AnimFloat* a, f32 target, f32 durationMs, Easing easing = Easing::EaseOut);
     void AnimateFrom(AnimFloat* a, f32 from, f32 target, f32 durationMs, Easing easing = Easing::EaseOut);
     Color Animate(AnimColor* a, Color target, f32 durationMs, Easing easing = Easing::EaseOut);
-
-    f32 Advance(AnimFloat* a);
 
     void Snap(AnimFloat* a, f32 value);
 }

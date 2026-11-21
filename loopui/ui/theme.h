@@ -160,7 +160,7 @@ namespace UI::Theme
     const Definition* FindRegistered(const SChar* id);
     bool IsActiveDark();
 
-    void UpdateTransitions(f32 deltaMs);
+    void UpdateTransitions();
     Color GetColor(ColorToken token);
     u32 FontSize();
     const SChar* FontFamily();

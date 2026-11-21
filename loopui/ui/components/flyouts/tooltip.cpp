@@ -186,10 +186,7 @@ namespace UI
             else
             {
                 data.Placement = placement;
-                OverlayAnim anim = { data.Opacity, data.Scale };
-                const bool closed = TickOverlayAnim(&anim, &bubble, data.FreshOpen, !visible, Motion::Hover);
-                data.Opacity = anim.Opacity;
-                data.Scale = anim.Scale;
+                const bool closed = TickOverlayAnim(&data.Anim, &bubble, data.FreshOpen, !visible, Motion::Hover);
                 data.FreshOpen = false;
                 if (closed) data.Phase = c_phaseHidden;
             }

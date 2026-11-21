@@ -328,23 +328,12 @@ namespace UI
 
     template <typename T> inline T MakeResult(const ElementResult& base) { return MakeResult<T>(base, base.Box); }
 
-    struct OverlayAnim
-    {
-        AnimFloat Opacity;
-        AnimFloat Scale;
-    };
-
     inline bool TickOverlayAnim(OverlayAnim* a, Element* panel, bool freshOpen, bool wantClose, f32 enterMs)
     {
         if (freshOpen)
         {
-            *a = {};
-            a->Opacity.Initialized = true;
-            a->Opacity.Value = 0.0f;
-            a->Opacity.Target = 0.0f;
-            a->Scale.Initialized = true;
-            a->Scale.Value = Motion::EnterScale;
-            a->Scale.Target = Motion::EnterScale;
+            Snap(&a->Opacity, 0.0f);
+            Snap(&a->Scale, Motion::EnterScale);
         }
 
         f32 opacityTarget = wantClose ? 0.0f : 1.0f;

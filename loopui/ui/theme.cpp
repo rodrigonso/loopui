@@ -170,9 +170,7 @@ namespace UI::Theme
         u32 RegisteredCapacity = 0;
         Color Presented[(u8)ColorToken::Count] = {};
         Color TransitionStart[(u8)ColorToken::Count] = {};
-        f32 TransitionElapsedMs = 0.0f;
-        f32 TransitionDurationMs = 0.0f;
-        bool ColorTransitionActive = false;
+        AnimFloat Transition = {};
         bool HasResolvedInitialTheme = false;
         SChar FontFamilyOverride[MAX_FONT_FAMILY_NAME] = {};
         u32 FontSizeOverride = 0;
@@ -181,15 +179,6 @@ namespace UI::Theme
     namespace
     {
         Internal::State* g_theme = nullptr;
-
-        f32 ApplyEaseOut(f32 t)
-        {
-            if (t <= 0.0f) return 0.0f;
-            if (t >= 1.0f) return 1.0f;
-            return t * (2.0f - t);
-        }
-
-        bool SameColor(Color a, Color b) { return a.R == b.R && a.G == b.G && a.B == b.B && a.A == b.A; }
 
         void CopyPresentedColorsFrom(const Definition& theme)
         {
@@ -339,9 +328,7 @@ namespace UI::Theme
             if (!shouldAnimate)
             {
                 CopyPresentedColorsFrom(g_theme->Active);
-                g_theme->TransitionElapsedMs = 0.0f;
-                g_theme->TransitionDurationMs = 0.0f;
-                g_theme->ColorTransitionActive = false;
+                Snap(&g_theme->Transition, 1.0f);
                 g_theme->HasResolvedInitialTheme = true;
             }
             else
@@ -350,18 +337,14 @@ namespace UI::Theme
                 for (u8 i = 0; i < (u8)ColorToken::Count; i++)
                 {
                     g_theme->TransitionStart[i] = g_theme->Presented[i];
-                    if (!SameColor(g_theme->Presented[i], theme.Colors[i]))
-                    {
-                        hasColorChange = true;
-                    }
+                    if (g_theme->Presented[i] != theme.Colors[i]) hasColorChange = true;
                 }
 
-                g_theme->TransitionElapsedMs = 0.0f;
-                g_theme->TransitionDurationMs = Motion::Duration(Motion::Expand);
-                g_theme->ColorTransitionActive = hasColorChange && g_theme->TransitionDurationMs > 0.0f;
+                if (hasColorChange) AnimateFrom(&g_theme->Transition, 0.0f, 1.0f, Motion::Expand);
+                else Snap(&g_theme->Transition, 1.0f);
                 Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
 
-                if (!g_theme->ColorTransitionActive)
+                if (g_theme->Transition.Finished)
                 {
                     CopyPresentedColorsFrom(g_theme->Active);
                 }
@@ -466,25 +449,15 @@ namespace UI::Theme
         Runtime::RequestNextFrame(Runtime::FrameReason::Window);
     }
 
-    void UpdateTransitions(f32 deltaMs)
+    void UpdateTransitions()
     {
-        if (!g_theme->ColorTransitionActive) return;
+        if (g_theme->Transition.Finished) return;
 
-        g_theme->TransitionElapsedMs += deltaMs;
-        if (g_theme->TransitionElapsedMs >= g_theme->TransitionDurationMs)
-        {
-            CopyPresentedColorsFrom(g_theme->Active);
-            g_theme->TransitionElapsedMs = g_theme->TransitionDurationMs;
-            g_theme->ColorTransitionActive = false;
-            return;
-        }
-
-        f32 t = ApplyEaseOut(g_theme->TransitionElapsedMs / g_theme->TransitionDurationMs);
+        const f32 t = Animate(&g_theme->Transition, 1.0f, Motion::Expand);
         for (u8 i = 0; i < (u8)ColorToken::Count; i++)
         {
             g_theme->Presented[i] = Color::Lerp(g_theme->TransitionStart[i], g_theme->Active.Colors[i], t);
         }
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
     }
 
     Color GetColor(ColorToken token) { return g_theme->Presented[(u8)token]; }
