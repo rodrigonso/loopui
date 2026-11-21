@@ -110,6 +110,7 @@ namespace UI
             {
                 EnsureFrameArrays();
                 data->Lines = TextCore::Internal::MakeTransientState(&g_frameTextArena);
+                data->Lines->RunSource = Labels();
                 SArray_Push(&g_frameStates, data->Lines);
                 TextCore::SetText(data->Lines, data->String.Data ? data->String.Data->Base : nullptr,
                     data->String.Data ? data->String.Data->Length : 0);

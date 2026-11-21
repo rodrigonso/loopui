@@ -225,7 +225,8 @@ namespace UI::TextCore
         {
             *outShape = {};
             const Renderer::Text::ShapeRequest request = ShapeRequestFor(text, length, fontFamily, fontSize, styleFlags);
-            outShape->Retained = cache->TransientArena ? Retain(cache, request) : Internal::MakeRun(request);
+            State* runs = cache->RunSource ? cache->RunSource : cache;
+            outShape->Retained = cache->TransientArena ? Retain(runs, request) : Internal::MakeRun(request);
             if (!outShape->Retained) return false;
             if (cache->TransientArena) Internal::AddRef(outShape->Retained);
             outShape->WrapUnitCount =

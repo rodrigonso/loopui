@@ -1185,6 +1185,34 @@ namespace
         Close(app);
     }
 
+    struct WrappedTextApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizeFill()).Column());
+            UI::Text(S("wrapped"), SString_Literal(frame, S("A paragraph long enough to wrap across several lines at this width, twice over.")));
+            UI::Text(S("broken"), SString_Literal(frame, S("First line\nSecond line")));
+            UI::EndContainer();
+        }
+    };
+
+    void WrappedTextReusesShapes()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = WrappedTextApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert wrapped");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 10");
+        DO(engine, "perf text.requests == 0");
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2752,6 +2780,7 @@ namespace
         { "TextEditorStopsAtEnd", TextEditorStopsAtEnd },
         { "ColorClusterStaysCached", ColorClusterStaysCached },
         { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
+        { "WrappedTextReusesShapes", WrappedTextReusesShapes },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },

@@ -88,6 +88,7 @@ namespace UI::TextCore
     {
         Config Configuration = {};
         SArena* TransientArena = nullptr;
+        State* RunSource = nullptr;
         SSparseSet<Run*> Runs = {};
         RunStorage* RetainedStorage = nullptr;
         u32 RunGeneration = 0;
