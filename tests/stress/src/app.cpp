@@ -3,6 +3,9 @@
 #include "loopui/ui/components/app_bar.h"
 #include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/button.h"
+#include "loopui/ui/components/collections/list_view.h"
+#include "loopui/ui/components/collections/table_view.h"
+#include "loopui/ui/components/collections/tree_view.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/icon.h"
 #include "loopui/ui/components/text/text.h"
@@ -13,11 +16,22 @@ namespace App
     {
         constexpr u32 c_cardCounts[] = { 10, 50, 200, 500 };
         constexpr u32 c_depths[] = { 0, 2, 4, 6 };
+        constexpr u32 c_rowCounts[] = { 1000, 100000, 1000000 };
+        constexpr u32 c_maxRows = 1000000;
 
         struct State
         {
             u32 Cards = 10;
             u32 Depth = 2;
+            u32 Lists = 0;
+            u32 Rows = 1000;
+            UI::ListView::State* List = nullptr;
+            UI::TableView::State* Table = nullptr;
+            UI::TreeView::State* Tree = nullptr;
+            UI::ListView::RowInfo* ListRows = nullptr;
+            u64* TableIDs = nullptr;
+            UI::TreeView::Node* Nodes = nullptr;
+            UI::TableView::Column Columns[3] = {};
         };
 
         State* g = nullptr;
@@ -46,6 +60,10 @@ namespace App
                 for (u32 count : c_cardCounts) Choice(S("cards"), count, &g->Cards);
                 UI::Text(S("depth_label"), Label(S("Depth")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
                 for (u32 depth : c_depths) Choice(S("depth"), depth, &g->Depth);
+                UI::Text(S("lists_label"), Label(S("Lists")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
+                Choice(S("lists"), 0, &g->Lists);
+                Choice(S("lists"), 1, &g->Lists);
+                for (u32 rows : c_rowCounts) Choice(S("rows"), rows, &g->Rows);
                 UI::Text(S("elements"), Format(S("%u elements"), UI::GetElementPoolCount()),
                     UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
             }
@@ -119,6 +137,58 @@ namespace App
             }
             UI::EndContainer();
         }
+
+        void Lists()
+        {
+            UI::BeginContainer(S("lists"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
+            {
+                UI::ListView::Params list = {};
+                list.Rows = { g->ListRows, (i64)g->Rows };
+                UI::ListView::BeginBuild(S("list"), g->List, list, UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                for (i64 i = 0; i < UI::ListView::BuildRowCount(g->List); i++)
+                {
+                    const i64 row = UI::ListView::BuildRowIndex(g->List, i);
+                    UI::ListView::BeginRow(g->List, row);
+                    UI::Text(S("label"), Format(S("Item %u"), (u32)row));
+                    UI::ListView::EndRow(g->List);
+                }
+                UI::ListView::EndBuild(g->List);
+
+                UI::TableView::Params table = {};
+                table.ItemCount = g->Rows;
+                table.RowIDs = g->TableIDs;
+                table.Columns = g->Columns;
+                table.ColumnCount = 3;
+                table.MultiSelect = true;
+                UI::TableView::BeginBuild(S("table"), g->Table, table, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                for (i64 row = UI::TableView::FirstVisibleRow(g->Table); row < UI::TableView::LastVisibleRow(g->Table); row++)
+                {
+                    UI::TableView::BeginRow(g->Table, g->TableIDs[row]);
+                    for (u32 c = 0; c < 3; c++)
+                    {
+                        UI::TableView::BeginCell(g->Table);
+                        UI::Text(S("cell"), Format(c == 0 ? S("Row %u") : c == 1 ? S("%u KB") : S("Kind %u"), (u32)(row * (c + 1))));
+                        UI::TableView::EndCell(g->Table);
+                    }
+                    UI::TableView::EndRow(g->Table);
+                }
+                UI::TableView::EndBuild(g->Table);
+
+                UI::TreeView::Params tree = {};
+                tree.Nodes = g->Nodes;
+                tree.NodeCount = g->Rows;
+                tree.MultiSelect = true;
+                UI::TreeView::BeginBuild(S("tree"), g->Tree, tree, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); row++)
+                {
+                    UI::TreeView::BeginRow(g->Tree);
+                    UI::Text(S("label"), Format(S("Node %u"), (u32)UI::TreeView::RowNodeID(g->Tree, row)));
+                    UI::TreeView::EndRow(g->Tree);
+                }
+                UI::TreeView::EndBuild(g->Tree);
+            }
+            UI::EndContainer();
+        }
     }
 
     void Configure(Runtime::Config& config) { config.AppName = S("Stress"); }
@@ -127,6 +197,21 @@ namespace App
     {
         g = SArena_PushAndZeroStruct(permanentArena, State);
         *g = {};
+        g->List = UI::ListView::MakeState(permanentArena);
+        g->Table = UI::TableView::MakeState(permanentArena);
+        g->Tree = UI::TreeView::MakeState(permanentArena);
+        g->ListRows = (UI::ListView::RowInfo*)SArena_Alloc(permanentArena, sizeof(UI::ListView::RowInfo) * c_maxRows, alignof(UI::ListView::RowInfo));
+        g->TableIDs = (u64*)SArena_Alloc(permanentArena, sizeof(u64) * c_maxRows, alignof(u64));
+        g->Nodes = (UI::TreeView::Node*)SArena_Alloc(permanentArena, sizeof(UI::TreeView::Node) * c_maxRows, alignof(UI::TreeView::Node));
+        for (u32 i = 0; i < c_maxRows; i++)
+        {
+            g->ListRows[i] = { .Key = (u64)i + 1, .Height = i % 5 == 0 ? 48.0f : 32.0f };
+            g->TableIDs[i] = (u64)i + 1;
+            g->Nodes[i] = { (u64)i + 1, i % 10 == 0 ? 0 : (u64)(i / 10 * 10) + 1, i % 10 == 0 };
+        }
+        const SChar* headers[] = { S("Name"), S("Size"), S("Kind") };
+        for (u32 c = 0; c < 3; c++) g->Columns[c].Header = headers[c];
+        UI::TreeView::ExpandAll(g->Tree);
     }
 
     void Begin() {}
@@ -150,14 +235,23 @@ namespace App
                                           .Overflow(UI::Overflow::Auto));
         {
             Toolbar();
-            UI::BeginContainer(S("cards"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
-            for (u32 i = 0; i < g->Cards; i++) Card(i);
-            UI::EndContainer();
+            if (g->Lists) Lists();
+            else
+            {
+                UI::BeginContainer(S("cards"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
+                for (u32 i = 0; i < g->Cards; i++) Card(i);
+                UI::EndContainer();
+            }
         }
         UI::EndContainer();
     }
 
     void End() {}
 
-    void Shutdown() {}
+    void Shutdown()
+    {
+        UI::ListView::ReleaseState(g->List);
+        UI::TableView::ReleaseState(g->Table);
+        UI::TreeView::ReleaseState(g->Tree);
+    }
 }

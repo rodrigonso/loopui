@@ -13,3 +13,12 @@ click cards:50 --wait
 perf --reset
 wait --frames 1
 perf layout.computed <= 12000
+
+test "collections build only the rows in view" --reduced-motion
+click lists:1 --wait
+assert tree.count == 1000
+click rows:1000000 --wait
+assert tree.count == 1000000
+assert list.count == 1000000
+wait --frames 2
+perf elements.live <= 500

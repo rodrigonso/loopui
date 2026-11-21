@@ -22,6 +22,7 @@ namespace UI
         u32 Count = 0;
         // Changes whenever a node opens or closes.
         u32 Revision = 0;
+        u8 DefaultExpanded = 0;
         SArena OwnedArena = {};
     };
 
@@ -84,16 +85,16 @@ namespace UI
 
         SArena_Release(&map->OwnedArena);
         grown.Revision = map->Revision;
+        grown.DefaultExpanded = map->DefaultExpanded;
         *map = grown;
     }
 
     inline bool ExpandMapGet(const ExpandMap* map, u64 id)
     {
-        if (!map->States || map->Capacity == 0) return false;
+        if (!map->States || map->Capacity == 0) return map->DefaultExpanded;
         u32 slot = ExpandMapProbe(map, id);
-        if (slot == UINT32_MAX) return false;
-        return (map->States[slot] & (ExpandStateOccupied | ExpandStateExpanded))
-            == (ExpandStateOccupied | ExpandStateExpanded);
+        if (slot == UINT32_MAX || !(map->States[slot] & ExpandStateOccupied)) return map->DefaultExpanded;
+        return (map->States[slot] & ExpandStateExpanded) != 0;
     }
 
     inline void ExpandMapSet(ExpandMap* map, u64 id, bool expanded)
@@ -105,13 +106,13 @@ namespace UI
 
         u32 slot = ExpandMapProbe(map, id);
         if (slot == UINT32_MAX) return;
+        const bool was = ExpandMapGet(map, id);
         if (!(map->States[slot] & ExpandStateOccupied))
         {
             map->IDs[slot] = id;
             map->States[slot] = ExpandStateOccupied;
             map->Count++;
         }
-        const bool was = (map->States[slot] & ExpandStateExpanded) != 0;
         if (expanded) map->States[slot] |= ExpandStateExpanded;
         else map->States[slot] &= (u8)~ExpandStateExpanded;
         if (was != expanded) map->Revision++;
@@ -119,22 +120,10 @@ namespace UI
 
     inline void ExpandMapSetAll(ExpandMap* map, bool expanded)
     {
-        for (u32 i = 0; i < map->Capacity; ++i)
-        {
-            if (map->States[i] & ExpandStateOccupied)
-            {
-                const bool was = (map->States[i] & ExpandStateExpanded) != 0;
-                if (expanded) map->States[i] |= ExpandStateExpanded;
-                else map->States[i] &= (u8)~ExpandStateExpanded;
-                if (was != expanded) map->Revision++;
-            }
-        }
-    }
-
-    inline void ExpandMapClear(ExpandMap* map)
-    {
+        if (map->Count == 0 && map->DefaultExpanded == (u8)expanded) return;
         memset(map->States, ExpandStateEmpty, sizeof(u8) * map->Capacity);
         map->Count = 0;
+        map->DefaultExpanded = expanded;
         map->Revision++;
     }
 

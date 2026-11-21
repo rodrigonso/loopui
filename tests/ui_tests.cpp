@@ -1358,6 +1358,65 @@ namespace
         Close(app);
     }
 
+    struct ExpandAllApp
+    {
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::TreeView::Node Nodes[5] = {};
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Tree = UI::TreeView::MakeState(permanentArena);
+            Nodes[0] = { 1, 0, true };
+            Nodes[1] = { 2, 1, true };
+            Nodes[2] = { 3, 2, false };
+            Nodes[3] = { 4, 0, true };
+            Nodes[4] = { 5, 4, false };
+        }
+
+        static void Shutdown() { UI::TreeView::ReleaseState(Tree); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            if (UI::Button(S("expand"), SString_Literal(frame, S("Expand"))).Activated()) UI::TreeView::ExpandAll(Tree);
+            if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) UI::TreeView::CollapseAll(Tree);
+            if (UI::Button(S("close_two"), SString_Literal(frame, S("Close 2"))).Activated()) UI::TreeView::SetExpanded(Tree, 2, false);
+            UI::TreeView::Params params = {};
+            params.Nodes = Nodes;
+            params.NodeCount = 5;
+            params.NodesRevision = 1;
+            UI::TreeView::BeginBuild(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
+            {
+                UI::TreeView::BeginRow(Tree);
+                UI::TreeView::EndRow(Tree);
+            }
+            UI::TreeView::EndBuild(Tree);
+        }
+    };
+
+    void TreeExpandAllReachesUnseenNodes()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ExpandAllApp::Initialize;
+        config.Build = ExpandAllApp::Build;
+        config.Shutdown = ExpandAllApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "assert tree.count == 2");
+        DO(engine, "click expand --wait");
+        DO(engine, "assert tree.count == 5");
+        DO(engine, "click close_two --wait");
+        DO(engine, "assert tree.count == 4");
+        DO(engine, "click collapse --wait");
+        DO(engine, "assert tree.count == 2");
+        DO(engine, "click expand --wait");
+        DO(engine, "assert tree.count == 5");
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -2930,6 +2989,7 @@ namespace
         { "OutOfViewElements", OutOfViewElements },
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
+        { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
