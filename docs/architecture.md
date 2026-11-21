@@ -26,7 +26,6 @@
 │   └── macos.h                         #   macOS helpers, for backends only
 ├── harness/                            # Opt-in CLI harness for agents — see "Harness"
 ├── examples/Gallery/                   # Runnable consumer: every component in each state, for review and screenshots
-├── examples/Stress/                    # Thousands of cards nested to a chosen depth, for measuring how the UI scales
 ├── cmake/                              # Toolchain and app-target helper
 ├── tools/                              # Build wrappers, layering check, icon generator
 ├── CMakeLists.txt                      # Framework and backend targets
