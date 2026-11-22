@@ -2297,6 +2297,49 @@ namespace
         Close(app);
     }
 
+    struct MultilineFieldApp
+    {
+        static inline UI::TextInput::State* Notes = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Notes = UI::TextInput::MakeState(permanentArena);
+            const SChar* text = S("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten");
+            UI::TextInput::SetText(Notes, text, (u32)SStr_Length(text));
+        }
+        static void Shutdown() { UI::TextInput::ReleaseState(Notes); }
+        static void Build() { UI::TextInput::Build(S("notes"), Notes, UI::TextInput::Options{}.Multiline().MaxLines(3).Width(UI::SizePixels(200))); }
+    };
+
+    void MultilineFieldScrolls()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MultilineFieldApp::Initialize;
+        config.Build = MultilineFieldApp::Build;
+        config.Shutdown = MultilineFieldApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 400 }, true);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        const SChar* scroll = S("query __text_input_scrollbar --fields data.scrollPixels,data.contentExtent,data.viewportExtent");
+        CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
+
+        DO(engine, "scroll notes --y 40 --wait");
+        DO(engine, "wait --frames 5");
+        const u64 wheeled = QueryNumber(engine, scroll, { S("data"), S("scrollPixels") });
+        CHECK(wheeled > 0 && wheeled != UINT64_MAX);
+
+        DO(engine, "click notes");
+        DO(engine, "key Primary+end --wait");
+        const u64 content = QueryNumber(engine, scroll, { S("data"), S("contentExtent") });
+        const u64 viewport = QueryNumber(engine, scroll, { S("data"), S("viewportExtent") });
+        CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == content - viewport);
+
+        DO(engine, "key Primary+home --wait");
+        CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
+        Close(app);
+    }
+
     void GridCellTextDefaults()
     {
         auto* app = new Session();
@@ -3132,6 +3175,7 @@ namespace
         { "FlyoutReopensMidClose", FlyoutReopensMidClose },
         { "CaretStepsOverCharacters", CaretStepsOverCharacters },
         { "GridColumnResizeSticks", GridColumnResizeSticks },
+        { "MultilineFieldScrolls", MultilineFieldScrolls },
         { "FlyoutAnchorFlipsWhenCramped", FlyoutAnchorFlipsWhenCramped },
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },

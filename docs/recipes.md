@@ -120,7 +120,8 @@ if (UI::Button(S("save"), SString_Literal(UI::GetArena(), S("Save")),
 
 ## Edit multi-line text
 
-`TextInput` grows to fit a few lines; `TextEditor` owns a viewport, scrolls, and paints only the
+`TextInput` grows to fit a few lines, up to `MaxLines`, then scrolls with the wheel and an overlay
+scrollbar; `TextEditor` owns a viewport, scrolls, and paints only the
 lines on screen. Both share one editing core, so keys, selection, undo and clipboard behave
 identically. Neither currently supports IME or preedit composition. Line breaking happens in
 portable code (`UI::TextCore`) rather than in either renderer backend, so wrapping is the same
@@ -140,8 +141,8 @@ UI::TextEditor::Build(S("log"), logState,
     UI::TextEditor::Options{}.ReadOnly().ScrollPastEnd(false));
 ```
 
-An editor with nothing to scroll does not take the wheel, so one nested in a scrolling page lets
-the page scroll on past it.
+An editor or field with nothing to scroll does not take the wheel, so one nested in a scrolling
+page lets the page scroll on past it.
 
 ## Use the AppBar
 

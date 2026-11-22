@@ -4,6 +4,8 @@
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/divider.h"
+#include "loopui/ui/components/scroll_core.h"
+#include "loopui/ui/components/scrollbar.h"
 #include "loopui/ui/components/text/text_core.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
@@ -71,7 +73,7 @@ namespace UI::TextInput
         TextCore::State* Mask = nullptr;
 
         f32 ScrollX = 0.0f;
-        f32 ScrollY = 0.0f;
+        ScrollCore::LinearState ScrollY = {};
         f32 LastContentWidth = 0.0f;
         u64 LastActivityTimeUs = 0;
         u8 WasKeyboardActive : 1 = false;
@@ -85,6 +87,7 @@ namespace UI::TextInput
         {
             Element* Container = nullptr;
             Element* TextArea = nullptr;
+            Element* Scrollbar = nullptr;
             const SChar* FontFamily = nullptr;
             const SChar* Placeholder = nullptr;
             f32 WrapWidth = 0.0f;
@@ -200,35 +203,28 @@ namespace UI::TextInput
             return (u16)min((u32)lineHeight * visibleLines, (u32)UINT16_MAX);
         }
 
-        struct ScrollOffsets
+        f32 ComputeScrollX(const TextCore::Layout* layout, u32 cursor, f32 current, f32 viewportWidth, bool wraps)
         {
-            f32 X;
-            f32 Y;
-        };
+            if (!layout || viewportWidth <= 0.0f || wraps) return 0.0f;
+            const TextCore::Caret caret = TextCore::CaretFromIndex(layout, cursor);
+            return TextInternal::ScrollCaretX(caret.X, current, layout->ContentWidth, viewportWidth);
+        }
 
-        ScrollOffsets ComputeScroll(const TextCore::Layout* layout, u32 cursor, ScrollOffsets current, f32 viewportWidth,
-            f32 viewportHeight, bool multiline, bool wraps)
+        f32 MaxScrollY(const TextCore::Layout* layout, f32 viewportHeight, bool multiline)
         {
-            ScrollOffsets result = { 0.0f, 0.0f };
-            if (!layout || viewportWidth <= 0.0f) return result;
+            if (!multiline || !layout || viewportHeight <= 0.0f) return 0.0f;
+            return max(0.0f, (f32)layout->LineCount * layout->LineHeight - viewportHeight);
+        }
 
-            TextCore::Caret caret = TextCore::CaretFromIndex(layout, cursor);
-            if (!wraps) result.X = TextInternal::ScrollCaretX(caret.X, current.X, layout->ContentWidth, viewportWidth);
-
-            f32 contentHeight = (f32)layout->LineCount * layout->LineHeight;
-            if (multiline && viewportHeight > 0.0f && contentHeight > viewportHeight)
-            {
-                f32 offset = current.Y;
-                f32 caretTop = (f32)caret.LineIndex * layout->LineHeight;
-                f32 caretBottom = caretTop + layout->LineHeight;
-                if (caretTop < offset) offset = caretTop;
-                if (caretBottom > offset + viewportHeight) offset = caretBottom - viewportHeight;
-                offset = max(offset, 0.0f);
-                offset = min(offset, contentHeight - viewportHeight);
-                result.Y = max(offset, 0.0f);
-            }
-
-            return result;
+        f32 RevealCaretY(const TextCore::Layout* layout, u32 cursor, f32 offset, f32 viewportHeight, f32 maxScroll)
+        {
+            if (maxScroll <= 0.0f) return 0.0f;
+            const TextCore::Caret caret = TextCore::CaretFromIndex(layout, cursor);
+            const f32 caretTop = (f32)caret.LineIndex * layout->LineHeight;
+            const f32 caretBottom = caretTop + layout->LineHeight;
+            if (caretTop < offset) offset = caretTop;
+            if (caretBottom > offset + viewportHeight) offset = caretBottom - viewportHeight;
+            return min(max(offset, 0.0f), maxScroll);
         }
 
         constexpr SChar c_maskGlyph = (SChar)0x2022;
@@ -385,10 +381,37 @@ namespace UI::TextInput
             textAreaOpts.Layout.Width = SizeFill();
             textAreaOpts.Layout.FlexGrow = 1;
         }
-        textAreaOpts.Layout.Height = SizePixels(TextAreaHeight(layout, lineHeight, options._MinLines, options._MaxLines));
+        const u16 textAreaHeight = TextAreaHeight(layout, lineHeight, options._MinLines, options._MaxLines);
+        const f32 maxScrollY = MaxScrollY(layout, (f32)textAreaHeight, multiline);
+        textAreaOpts.Layout.Height = SizePixels(textAreaHeight);
         textAreaOpts.Style.RenderBackground = RenderTextArea;
+        if (maxScrollY > 0.0f) textAreaOpts.Layout.Overflow = Overflow::Scroll;
         Element& textArea = MakeElement<TextAreaResult>(S("__text_input_text_area"), textAreaOpts);
         textArea.DataAs<TextAreaResult>().Owner = container.ID;
+
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            if (evt->Kind != EventKind::Scroll || evt->TargetID != textArea.ID) continue;
+            const WheelDelta delta = ResolveWheelDelta(*evt, ScrollAxes::Vertical);
+            if (delta.Y != 0.0f) ScrollCore::ApplyDelta(&state->ScrollY, delta.Y, 0.0f, maxScrollY, evt->ScrollUnit != ::Input::ScrollUnit::Pixel);
+            ConsumeEvent(evt);
+        }
+        ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
+        if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+
+        state->_Frame.Scrollbar = nullptr;
+        if (maxScrollY > 0.0f)
+        {
+            BeginParent(&textArea);
+            const ScrollbarResult bar = Scrollbar(S("__text_input_scrollbar"), ScrollbarParams{
+                                                                                    .ViewportExtent = (f32)textAreaHeight,
+                                                                                    .ContentExtent = (f32)textAreaHeight + maxScrollY,
+                                                                                    .ScrollPixels = ScrollCore::Displayed(state->ScrollY),
+                                                                                });
+            EndParent();
+            if (bar.Changed) ScrollCore::SnapTo(&state->ScrollY, min(max(bar.ScrollPixels, 0.0f), maxScrollY));
+            state->_Frame.Scrollbar = bar.Box;
+        }
 
         if (options._TrailingIcon)
         {
@@ -463,6 +486,11 @@ namespace UI::TextInput
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
         state->LastContentWidth = contentWidth;
 
+        bool changed = false;
+        u32 previousCursor = TextCore::GetCursor(edit);
+        u32 previousMark = TextCore::GetMark(edit);
+        const bool focusRequested = state->FocusRequested;
+
         if (state->FocusRequested)
         {
             SetKeyboardFocus(container.ID, KeyboardFocusState::Active);
@@ -483,14 +511,10 @@ namespace UI::TextInput
         const TextCore::Layout* layout =
             ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
-        bool changed = false;
-        u32 previousCursor = TextCore::GetCursor(edit);
-        u32 previousMark = TextCore::GetMark(edit);
-
         if (containerResult.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
         {
             TextInternal::ProcessMouseInput(edit, containerResult, &textArea, layout, textArea.Geometry.ContentRect, state->ScrollX, 0,
-                state->ScrollY, multiline);
+                ScrollCore::Displayed(state->ScrollY), multiline);
         }
 
         if (containerResult.IsKeyboardActive())
@@ -519,13 +543,26 @@ namespace UI::TextInput
         contentHeight = (f32)textAreaHeight;
 
         bool wraps = (multiline && frame.WrapWidth > 0.0f) || frame.FitToText;
-        ScrollOffsets current = { state->ScrollX, state->ScrollY };
-        ScrollOffsets committedScroll = ComputeScroll(layout, cursor, current, contentWidth, contentHeight, multiline, wraps);
-        state->ScrollX = committedScroll.X;
-        state->ScrollY = committedScroll.Y;
+        state->ScrollX = ComputeScrollX(layout, cursor, state->ScrollX, contentWidth, wraps);
+
+        const bool caretMoved = cursor != previousCursor || mark != previousMark || changed || focusRequested;
+        const f32 maxScrollY = MaxScrollY(layout, contentHeight, multiline);
+        if (caretMoved)
+        {
+            ScrollCore::SnapTo(&state->ScrollY, RevealCaretY(layout, cursor, ScrollCore::Displayed(state->ScrollY), contentHeight, maxScrollY));
+        }
+        ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
+        const f32 scrollY = ScrollCore::Displayed(state->ScrollY);
+        if (frame.Scrollbar)
+        {
+            ScrollbarParams& bar = frame.Scrollbar->DataAs<ScrollbarResult>().Params;
+            bar.ViewportExtent = contentHeight;
+            bar.ContentExtent = contentHeight + maxScrollY;
+            bar.ScrollPixels = scrollY;
+        }
 
         bool textActivity = !SString_IsEmpty(containerResult.Text);
-        if (cursor != previousCursor || mark != previousMark || changed || textActivity)
+        if (caretMoved || textActivity)
         {
             state->LastActivityTimeUs = frameTimeUs;
         }
@@ -543,9 +580,9 @@ namespace UI::TextInput
         renderData->Content = masked ? state->Mask : state->Edit;
         renderData->Frame.Cursor = cursor;
         renderData->Frame.Mark = mark;
-        renderData->Frame.ScrollX = committedScroll.X;
+        renderData->Frame.ScrollX = state->ScrollX;
         renderData->Frame.ScrollLine = 0;
-        renderData->Frame.ScrollOffsetY = committedScroll.Y;
+        renderData->Frame.ScrollOffsetY = scrollY;
         renderData->Frame.LastActivityTimeUs = state->LastActivityTimeUs;
 
         Result result = MakeResult<Result>(containerResult);
