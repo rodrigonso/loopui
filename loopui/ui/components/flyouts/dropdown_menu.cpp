@@ -67,6 +67,10 @@ namespace UI::DropdownMenu
 
         u8 OpenedAtMouse : 1 = false;
         u8 SeedFirst : 1 = false;
+        u8 DragArmed : 1 = false;
+        u8 DragMoved : 1 = false;
+        MouseButton DragButton = MouseButton::Left;
+        Point32 DragStart = {};
         Point32 MouseAnchor = {};
         Point32 LastMousePosition = {};
 
@@ -92,6 +96,11 @@ namespace UI::DropdownMenu
         u16 _FrameSurfaceInsetX = 0;
         u16 _FrameSurfaceInsetY = 0;
         ComponentSize _FrameSize = ComponentSize::Medium;
+        Rect32 _FrameAnchorRect = {};
+        i8 _FrameNavigateOut = 0;
+        u8 _FrameRightPressed : 1 = false;
+        u8 _FrameDragReleased : 1 = false;
+        u8 _FrameDragHit : 1 = false;
         u8 _FrameContentEmitted : 1 = false;
         u8 _FrameMouseMoved : 1 = false;
         u8 _FrameHasRows : 1 = false;
@@ -116,6 +125,28 @@ namespace UI::DropdownMenu
         }
 
         void CloseCascade(State* state);
+
+        void ArmDrag(State* state)
+        {
+            const MouseButton buttons[] = { MouseButton::Left, MouseButton::Right };
+            for (MouseButton button : buttons)
+            {
+                if (!IsMouseButtonDown(button)) continue;
+                state->DragArmed = true;
+                state->DragMoved = false;
+                state->DragButton = button;
+                state->DragStart = GetMousePosition();
+                return;
+            }
+        }
+
+        bool PointerOver(const Element* element)
+        {
+            if (!element) return false;
+            const Point32 point = GetMousePositionInScrollSpace(element);
+            const Rect32& rect = element->Geometry.BorderRect;
+            return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
+        }
 
         void CloseOpenChild(State* state)
         {
@@ -145,6 +176,7 @@ namespace UI::DropdownMenu
             CloseOpenChild(state);
             state->OpenedAtMouse = false;
             state->SeedFirst = false;
+            state->DragArmed = false;
             TypeAhead::Reset(&state->TypeAhead);
             state->CursorIndex = -1;
             state->PendingSteps = 0;
@@ -242,6 +274,7 @@ namespace UI::DropdownMenu
         FlyoutCore::Open(state->Core);
         ResetInteractionState(state);
         state->SeedFirst = IsKeyboardModality();
+        ArmDrag(state);
     }
 
     void Close(State* state)
@@ -273,6 +306,7 @@ namespace UI::DropdownMenu
 
         state->OpenedAtMouse = true;
         state->MouseAnchor = GetMousePosition();
+        ArmDrag(state);
     }
 
     bool AcceptsContent(const State* state)
@@ -325,6 +359,18 @@ namespace UI::DropdownMenu
             menu->_FrameHasRows = false;
             menu->_FramePendingSeparator = false;
             menu->_FrameCloseSelf = false;
+            menu->_FrameNavigateOut = 0;
+            menu->_FrameRightPressed = false;
+            menu->_FrameDragReleased = false;
+            menu->_FrameDragHit = false;
+            if (menu->DragArmed)
+            {
+                const Point32 mouse = GetMousePosition();
+                const i32 dx = mouse.X - menu->DragStart.X;
+                const i32 dy = mouse.Y - menu->DragStart.Y;
+                if (dx * dx + dy * dy > 16) menu->DragMoved = true;
+                menu->_FrameDragReleased = !IsMouseButtonDown(menu->DragButton);
+            }
 
             for (State* child = menu->FirstChild; child; child = child->NextSibling) child->_FrameEmitted = false;
 
@@ -371,6 +417,7 @@ namespace UI::DropdownMenu
             Element& flyout = FlyoutCore::BeginBuild(id, menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };
             menu->_FrameFlyout = &flyout;
+            menu->_FrameAnchorRect = anchorRect;
 
             if (menu->OpenChild && FlyoutCore::IsClosing(menu->Core)) CloseOpenChild(menu);
 
@@ -413,8 +460,13 @@ namespace UI::DropdownMenu
                         }
                         else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
                         {
-                            if (nav.DeltaX > 0) menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
+                            if (nav.DeltaX > 0)
+                            {
+                                menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
+                                menu->_FrameRightPressed = true;
+                            }
                             else if (menu->Parent) menu->_FrameCloseSelf = true;
+                            else menu->_FrameNavigateOut = -1;
                         }
                         else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
                         {
@@ -584,13 +636,25 @@ namespace UI::DropdownMenu
 
                 if (menu->OpenChild && !menu->OpenChild->_FrameEmitted) CloseOpenChild(menu);
 
+                if (menu->_FrameRightPressed && !FindEmittedChild(menu, menu->CursorIndex)) RootOf(menu)->_FrameNavigateOut = 1;
+
                 ResolveSubmenuHover(menu);
+            }
+
+            if (menu->DragArmed && menu->_FrameDragReleased)
+            {
+                const Rect32& anchor = menu->_FrameAnchorRect;
+                const Point32 mouse = GetMousePosition();
+                const bool overAnchor = mouse.X >= anchor.Left && mouse.X < anchor.Right && mouse.Y >= anchor.Top && mouse.Y < anchor.Bottom;
+                if (menu->DragMoved && !menu->_FrameDragHit && !overAnchor && !ContainsPoint(menu, mouse)) Close(menu);
+                menu->DragArmed = false;
             }
 
             FlyoutCore::Result coreResult = FlyoutCore::EndBuild(menu->Core);
             static_cast<ElementResult&>(menu->_FrameResult) = coreResult;
             menu->_FrameResult.IsOpen = coreResult.IsOpen;
             menu->_FrameResult.Closed = coreResult.Closed;
+            menu->_FrameResult.NavigateOut = menu->_FrameNavigateOut;
             coreResult.Box->DataAs<Result>() = { IsOpen(menu), menu->_FrameItemCount, menu->CursorIndex };
             menu->_FrameResult.CursorIndex = menu->CursorIndex;
 
@@ -706,9 +770,16 @@ namespace UI::DropdownMenu
 
             ElementResult elementResult = EndContainer();
             elementResult.Box->DataAs<ItemResult>().Submenu = isTrigger;
+            State* root = RootOf(menu);
+            const bool dragOver = root->DragArmed && !item.Disabled && PointerOver(elementResult.Box);
+            if (dragOver)
+            {
+                root->_FrameDragHit = true;
+                if (root->_FrameDragReleased && root->DragMoved) elementResult.Flags |= ElementResultFlag::LeftClicked;
+            }
             bool mouseClicked = elementResult.Activated();
 
-            if (elementResult.Hovering() && !item.Disabled)
+            if ((elementResult.Hovering() || dragOver) && !item.Disabled)
             {
                 if (menu->_FrameMouseMoved) menu->CursorIndex = item.Index;
                 menu->_FrameHoveredIndex = item.Index;

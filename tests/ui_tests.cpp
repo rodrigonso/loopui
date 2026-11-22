@@ -24,6 +24,7 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
+#include "loopui/ui/components/flyouts/menu_bar.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
 #include "loopui/ui/components/modal.h"
 #include "loopui/ui/components/sheet.h"
@@ -3489,6 +3490,193 @@ namespace
         Close(app);
     }
 
+    struct MenuBarApp
+    {
+        static inline UI::MenuBar::State* Bar = nullptr;
+        static inline UI::DropdownMenu::State* Context = nullptr;
+        static inline SChar Picked[32] = {};
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Bar = UI::MenuBar::MakeState(permanentArena);
+            Context = UI::DropdownMenu::MakeState(permanentArena);
+            Picked[0] = 0;
+        }
+
+        static void Pick(UI::DropdownMenu::ItemResult item, const SChar* id)
+        {
+            if (item.Activated()) SStr_Copy(Picked, id);
+        }
+
+        static void Build()
+        {
+            using namespace UI::DropdownMenu;
+            SArena* frame = UI::GetArena();
+            const auto label = [frame](const SChar* text) { return SString_FromCStr(frame, text); };
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
+            UI::MenuBar::BeginBuild(S("bar"), Bar);
+            {
+                State* file = UI::MenuBar::BeginMenu(S("file"), Bar, label(S("File")));
+                Pick(Item(S("f_new"), file, label(S("New"))), S("f_new"));
+                Pick(Item(S("f_open"), file, label(S("Open"))), S("f_open"));
+                BeginSubmenu(S("f_recent"), file, label(S("Recent")));
+                Pick(Item(S("f_r1"), file, label(S("One"))), S("f_r1"));
+                Pick(Item(S("f_r2"), file, label(S("Two"))), S("f_r2"));
+                EndSubmenu(file);
+                UI::MenuBar::EndMenu(Bar);
+                State* edit = UI::MenuBar::BeginMenu(S("edit"), Bar, label(S("Edit")));
+                Pick(Item(S("e_cut"), edit, label(S("Cut"))), S("e_cut"));
+                UI::MenuBar::EndMenu(Bar);
+                State* view = UI::MenuBar::BeginMenu(S("view"), Bar, label(S("View")));
+                Pick(Item(S("v_zoom"), view, label(S("Zoom"))), S("v_zoom"));
+                UI::MenuBar::EndMenu(Bar);
+            }
+            UI::MenuBar::EndBuild(Bar);
+            UI::Button(S("before"), label(S("Before")));
+            UI::BeginContainer(S("area"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(60)).Clickable());
+            const UI::ElementResult area = UI::EndContainer();
+            if (area.MousePressed(UI::MouseButton::Right)) OpenAtMouse(Context);
+            UI::EndContainer();
+
+            BeginBuild(S("context"), Context, Params{});
+            Pick(Item(S("c_one"), Context, label(S("One"))), S("c_one"));
+            Pick(Item(S("c_two"), Context, label(S("Two"))), S("c_two"));
+            EndBuild(Context);
+        }
+    };
+
+    Point32 CenterOf(Automation::Engine* engine, const SChar* id)
+    {
+        SChar line[96];
+        SStr_Format(line, S("query %s --fields geometry.border"), id);
+        const u64 x = QueryNumber(engine, line, { S("geometry"), S("border"), S("x") });
+        const u64 y = QueryNumber(engine, line, { S("geometry"), S("border"), S("y") });
+        const u64 w = QueryNumber(engine, line, { S("geometry"), S("border"), S("width") });
+        const u64 h = QueryNumber(engine, line, { S("geometry"), S("border"), S("height") });
+        return { (i32)(x + w / 2), (i32)(y + h / 2) };
+    }
+
+    void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"))
+    {
+        SChar line[96];
+        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d %d"), at.X, at.Y);
+        else SStr_Format(line, S("pointer %s %d %d --button %s"), action, at.X, at.Y, button);
+        Do(engine, line, __LINE__);
+    }
+
+    Session* OpenMenuBarApp()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MenuBarApp::Initialize;
+        config.Build = MenuBarApp::Build;
+        Session* app = OpenApp(config);
+        DO(app->Engine, "wait --frames 2");
+        return app;
+    }
+
+    void MenuBarKeyboard()
+    {
+        Session* app = OpenMenuBarApp();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click before --wait");
+        if (S_PLATFORM_WINDOWS) DO(engine, "key f10 --wait");
+        else DO(engine, "key Control+f2 --wait");
+        DO(engine, "assert file.state.keyboardFocus == hot");
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert edit.state.keyboardFocus == hot");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert edit_menu.open == true");
+        DO(engine, "assert edit_menu.cursorIndex == 0");
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert view_menu.open == true");
+        DO(engine, "assert edit_menu.open == false");
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert bar.openIndex == 0");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert f_r1");
+        DO(engine, "assert bar.openIndex == 0");
+        DO(engine, "key arrow-left --wait");
+        DO(engine, "key arrow-left --wait");
+        DO(engine, "assert bar.openIndex == 2");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert view_menu.open == false");
+        DO(engine, "assert view.state.keyboardFocus == hot");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert before.state.keyboardFocus != none");
+        if (S_PLATFORM_WINDOWS)
+        {
+            DO(engine, "key alt-left --wait");
+            DO(engine, "assert file.state.keyboardFocus == hot");
+            DO(engine, "key alt-left --wait");
+            DO(engine, "assert before.state.keyboardFocus != none");
+        }
+        Close(app);
+    }
+
+    void MenuPressDragRelease()
+    {
+        Session* app = OpenMenuBarApp();
+        Automation::Engine* engine = app->Engine;
+        const Point32 file = CenterOf(engine, S("file"));
+        Pointer(engine, S("move"), file);
+        Pointer(engine, S("down"), file);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert file_menu.open == true");
+        const Point32 open = CenterOf(engine, S("f_open"));
+        Pointer(engine, S("move"), open);
+        Pointer(engine, S("up"), open);
+        DO(engine, "wait --frames 2");
+        CHECK(!SStr_Compare(MenuBarApp::Picked, S("f_open")));
+        DO(engine, "assert file_menu.open == false");
+
+        Pointer(engine, S("move"), file);
+        Pointer(engine, S("down"), file);
+        Pointer(engine, S("up"), file);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert file_menu.open == true");
+        Pointer(engine, S("move"), CenterOf(engine, S("edit")));
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert bar.openIndex == 1");
+        DO(engine, "key escape --wait");
+
+        Pointer(engine, S("move"), file);
+        Pointer(engine, S("down"), file);
+        Pointer(engine, S("move"), CenterOf(engine, S("f_recent")));
+        DO(engine, "wait --frames 20");
+        const Point32 two = CenterOf(engine, S("f_r2"));
+        Pointer(engine, S("move"), two);
+        Pointer(engine, S("up"), two);
+        DO(engine, "wait --frames 2");
+        CHECK(!SStr_Compare(MenuBarApp::Picked, S("f_r2")));
+
+        Pointer(engine, S("move"), file);
+        Pointer(engine, S("down"), file);
+        Pointer(engine, S("move"), { 600, 450 });
+        Pointer(engine, S("up"), { 600, 450 });
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert file_menu.open == false");
+
+        const Point32 area = CenterOf(engine, S("area"));
+        Pointer(engine, S("move"), area);
+        Pointer(engine, S("down"), area, S("right"));
+        Pointer(engine, S("up"), area, S("right"));
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert context.open == true");
+        DO(engine, "key escape --wait");
+        Pointer(engine, S("down"), area, S("right"));
+        DO(engine, "wait --frames 2");
+        const Point32 second = CenterOf(engine, S("c_two"));
+        Pointer(engine, S("move"), second);
+        Pointer(engine, S("up"), second, S("right"));
+        DO(engine, "wait --frames 2");
+        CHECK(!SStr_Compare(MenuBarApp::Picked, S("c_two")));
+        DO(engine, "assert context.open == false");
+        Close(app);
+    }
+
     void MenuTypeAhead()
     {
         Session* app = Open<0>();
@@ -3712,6 +3900,8 @@ namespace
         { "ScrollingBehaviour", ScrollingBehaviour },
         { "MenuTypeAhead", MenuTypeAhead },
         { "MenuStructure", MenuStructure },
+        { "MenuBarKeyboard", MenuBarKeyboard },
+        { "MenuPressDragRelease", MenuPressDragRelease },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

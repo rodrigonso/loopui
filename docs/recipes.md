@@ -295,5 +295,45 @@ letter again goes on to the next row starting with it.
 Opening a menu from the keyboard puts the cursor on its first row. The arrows skip disabled rows
 and wrap around, Home and End go to the first and last rows, and a long menu scrolls to keep the
 cursor in view. Enter or Space activates the cursored row; Space is typed instead while a label is
-being typed. Tab closes the menu and returns focus to its trigger. `Separator` draws nothing at the top or bottom of a menu or next to another one, so
-rows built conditionally need no extra checks around it.
+being typed. Tab closes the menu and returns focus to its trigger. `Separator` draws nothing at the
+top or bottom of a menu or next to another one, so rows built conditionally need no extra checks
+around it.
+
+A menu opened while a mouse button is held (from the press on its trigger, or a context menu
+opened on `MousePressed(MouseButton::Right)`) also takes press-drag-release: drag onto a row and
+let go to pick it, or hover a submenu row on the way to open it. Letting go without moving leaves
+the menu open; letting go away from the menu and its trigger after a drag closes it.
+
+### Menu bar
+
+`UI::MenuBar` (`flyouts/menu_bar.h`) is a row of menu titles, each opening a `DropdownMenu`.
+`BeginMenu` returns the menu's state for the usual `Item`, `Separator` and submenu calls:
+
+```cpp
+UI::MenuBar::BeginBuild(S("menu_bar"), state->Bar);
+{
+    UI::DropdownMenu::State* file = UI::MenuBar::BeginMenu(S("file"), state->Bar, S("File"));
+    if (UI::DropdownMenu::Item(S("open"), file, S("Open")).Activated()) Open();
+    UI::MenuBar::EndMenu(state->Bar);
+
+    UI::DropdownMenu::State* edit = UI::MenuBar::BeginMenu(S("edit"), state->Bar, S("Edit"));
+    if (UI::DropdownMenu::Item(S("copy"), edit, S("Copy"), UI::DropdownMenu::ItemOptions{}.Action(copy)).Activated()) Copy();
+    UI::MenuBar::EndMenu(state->Bar);
+}
+UI::MenuBar::EndBuild(state->Bar);
+```
+
+- **Pointer:** pressing a title opens its menu, so press-drag-release works from the bar. While a
+  menu is open, moving onto another title switches to its menu, and clicking the open title closes
+  it.
+- **Keyboard:** the titles are out of the Tab order. The `nav.focusMenuBar` action (F10 on Windows,
+  Control+F2 on macOS), or tapping Alt on Windows, focuses the first title; the same again, or
+  Escape, returns focus to where it was. Left and Right move between titles, and Enter, Space or
+  Down opens one with its first row under the cursor. In an open menu, Left on the top level and
+  Right on a row without a submenu open the neighbouring menu, wrapping around the ends.
+- **Result:** `OpenIndex`, the open menu's position, or -1.
+- **Harness:** the bar is `menuBar` with `data.count` and `data.openIndex`; each title is a button
+  with the id given to `BeginMenu`, and its menu is `<id>_menu`.
+
+`DropdownMenu::Result::NavigateOut` is the Left (-1) or Right (+1) a menu didn't use itself, which
+is how the bar moves between its menus.

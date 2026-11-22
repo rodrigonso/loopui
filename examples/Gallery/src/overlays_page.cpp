@@ -3,6 +3,8 @@
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/checkbox.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
+#include "loopui/ui/components/flyouts/menu_bar.h"
+#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/flyouts/tooltip.h"
 #include "loopui/ui/components/sheet.h"
@@ -17,10 +19,11 @@ namespace Gallery
         struct State
         {
             UI::Popover::State* Filters = nullptr;
-            UI::DropdownMenu::State* FileMenu = nullptr;
+            UI::MenuBar::State* Bar = nullptr;
             UI::DropdownMenu::State* LongMenu = nullptr;
             UI::DropdownMenu::State* Context = nullptr;
             bool WordWrap = true;
+            bool StatusBar = true;
             SChar MenuEvent[64] = {};
             UI::Toast::State* Toasts = nullptr;
             UI::Sheet::State* Sheet = nullptr;
@@ -39,7 +42,7 @@ namespace Gallery
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
             g->Filters = UI::Popover::MakeState(permanentArena);
-            g->FileMenu = UI::DropdownMenu::MakeState(permanentArena);
+            g->Bar = UI::MenuBar::MakeState(permanentArena);
             g->LongMenu = UI::DropdownMenu::MakeState(permanentArena);
             g->Context = UI::DropdownMenu::MakeState(permanentArena);
             g->Toasts = UI::Toast::MakeState(permanentArena);
@@ -158,32 +161,58 @@ namespace Gallery
         {
             using namespace UI::DropdownMenu;
             BeginSection(S("menus"), S("Menus"));
+            UI::MenuBar::BeginBuild(S("menu_bar"), g->Bar);
+            {
+                UI::DropdownMenu::State* file = UI::MenuBar::BeginMenu(S("file"), g->Bar, Label(S("File")));
+                {
+                    if (Item(S("m_new"), file, Label(S("New")), ItemOptions{}.Icon(UI::IconId::Add).Shortcut(Input::PrimaryChord(Input::Keys::Character(u'n')))).Activated()) Picked(S("New"));
+                    if (Item(S("m_open"), file, Label(S("Open")), ItemOptions{}.Shortcut(Input::PrimaryChord(Input::Keys::Character(u'o')))).Activated()) Picked(S("Open"));
+                    BeginSubmenu(S("m_recent"), file, Label(S("Open recent")));
+                    {
+                        if (Item(S("m_r1"), file, Label(S("notes.md"))).Activated()) Picked(S("notes.md"));
+                        if (Item(S("m_r2"), file, Label(S("todo.txt"))).Activated()) Picked(S("todo.txt"));
+                        BeginSubmenu(S("m_more"), file, Label(S("More")));
+                        if (Item(S("m_r3"), file, Label(S("old.md"))).Activated()) Picked(S("old.md"));
+                        EndSubmenu(file);
+                    }
+                    EndSubmenu(file);
+                    Separator(file);
+                    if (Item(S("m_save"), file, Label(S("Save")), ItemOptions{}.Disabled()).Activated()) Picked(S("Save"));
+                    if (Item(S("m_wrap"), file, Label(S("Word wrap")), ItemOptions{}.Checked(g->WordWrap)).Activated()) g->WordWrap = !g->WordWrap;
+                    Separator(file);
+                    SectionHeader(file, Label(S("Danger zone")));
+                    if (Item(S("m_delete"), file, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) Picked(S("Delete"));
+                }
+                UI::MenuBar::EndMenu(g->Bar);
+
+                UI::DropdownMenu::State* edit = UI::MenuBar::BeginMenu(S("edit"), g->Bar, Label(S("Edit")));
+                {
+                    const UI::Input::Builtins::Handles& builtins = UI::Input::Builtins::Get();
+                    if (Item(S("e_undo"), edit, Label(S("Undo")), ItemOptions{}.Action(builtins.Undo)).Activated()) Picked(S("Undo"));
+                    if (Item(S("e_redo"), edit, Label(S("Redo")), ItemOptions{}.Action(builtins.Redo)).Activated()) Picked(S("Redo"));
+                    Separator(edit);
+                    if (Item(S("e_cut"), edit, Label(S("Cut")), ItemOptions{}.Action(builtins.Cut)).Activated()) Picked(S("Cut"));
+                    if (Item(S("e_copy"), edit, Label(S("Copy")), ItemOptions{}.Action(builtins.Copy)).Activated()) Picked(S("Copy"));
+                    if (Item(S("e_paste"), edit, Label(S("Paste")), ItemOptions{}.Action(builtins.Paste)).Activated()) Picked(S("Paste"));
+                }
+                UI::MenuBar::EndMenu(g->Bar);
+
+                UI::DropdownMenu::State* view = UI::MenuBar::BeginMenu(S("view"), g->Bar, Label(S("View")));
+                {
+                    if (Item(S("v_status"), view, Label(S("Status bar")), ItemOptions{}.Checked(g->StatusBar)).Activated()) g->StatusBar = !g->StatusBar;
+                    BeginSubmenu(S("v_zoom"), view, Label(S("Zoom")));
+                    {
+                        if (Item(S("v_zoom_in"), view, Label(S("Zoom in"))).Activated()) Picked(S("Zoom in"));
+                        if (Item(S("v_zoom_out"), view, Label(S("Zoom out"))).Activated()) Picked(S("Zoom out"));
+                    }
+                    EndSubmenu(view);
+                }
+                UI::MenuBar::EndMenu(g->Bar);
+            }
+            UI::MenuBar::EndBuild(g->Bar);
+
             UI::BeginContainer(S("row"), RowOptions());
             {
-                UI::ButtonResult file = UI::Button(S("file_trigger"), Label(S("File")));
-                if (file.Activated()) Open(g->FileMenu);
-                BeginBuild(S("file_menu"), g->FileMenu, Params::FromResult(file));
-                {
-                    if (Item(S("m_new"), g->FileMenu, Label(S("New")), ItemOptions{}.Icon(UI::IconId::Add).Shortcut(Input::PrimaryChord(Input::Keys::Character(u'n')))).Activated()) Picked(S("New"));
-                    if (Item(S("m_open"), g->FileMenu, Label(S("Open")), ItemOptions{}.Shortcut(Input::PrimaryChord(Input::Keys::Character(u'o')))).Activated()) Picked(S("Open"));
-                    BeginSubmenu(S("m_recent"), g->FileMenu, Label(S("Open recent")));
-                    {
-                        if (Item(S("m_r1"), g->FileMenu, Label(S("notes.md"))).Activated()) Picked(S("notes.md"));
-                        if (Item(S("m_r2"), g->FileMenu, Label(S("todo.txt"))).Activated()) Picked(S("todo.txt"));
-                        BeginSubmenu(S("m_more"), g->FileMenu, Label(S("More")));
-                        if (Item(S("m_r3"), g->FileMenu, Label(S("old.md"))).Activated()) Picked(S("old.md"));
-                        EndSubmenu(g->FileMenu);
-                    }
-                    EndSubmenu(g->FileMenu);
-                    Separator(g->FileMenu);
-                    if (Item(S("m_save"), g->FileMenu, Label(S("Save")), ItemOptions{}.Disabled()).Activated()) Picked(S("Save"));
-                    if (Item(S("m_wrap"), g->FileMenu, Label(S("Word wrap")), ItemOptions{}.Checked(g->WordWrap)).Activated()) g->WordWrap = !g->WordWrap;
-                    Separator(g->FileMenu);
-                    SectionHeader(g->FileMenu, Label(S("Danger zone")));
-                    if (Item(S("m_delete"), g->FileMenu, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) Picked(S("Delete"));
-                }
-                EndBuild(g->FileMenu);
-
                 UI::ButtonResult longTrigger = UI::Button(S("long_trigger"), Label(S("Long menu")));
                 if (longTrigger.Activated()) Open(g->LongMenu);
                 BeginBuild(S("long_menu"), g->LongMenu, Params::FromResult(longTrigger), Options{}.PanelMaxHeight(UI::Sp(200)));
@@ -198,7 +227,7 @@ namespace Gallery
                 UI::BeginContainer(S("context_area"), UI::ElementOptions{}.Width(UI::SizePixels(160)).Height(UI::SizePixels(40)).AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center).BorderRadius(UI::BorderRadius(UI::Sp(6))).BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface)).Clickable());
                 UI::Text(S("hint"), Label(S("Right-click here")));
                 const UI::ElementResult area = UI::EndContainer();
-                if (area.MouseClicked(UI::MouseButton::Right)) OpenAtMouse(g->Context);
+                if (area.MousePressed(UI::MouseButton::Right)) OpenAtMouse(g->Context);
                 BeginBuild(S("context_menu"), g->Context, Params{});
                 {
                     if (Item(S("c_cut"), g->Context, Label(S("Cut"))).Activated()) Picked(S("Cut"));

@@ -159,6 +159,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/collections/filterable_list_view.cpp
     loopui/ui/components/flyouts/combo_box.cpp
     loopui/ui/components/flyouts/dropdown_menu.cpp
+    loopui/ui/components/flyouts/menu_bar.cpp
     loopui/ui/components/flyouts/flyout_core.cpp
     loopui/ui/components/grid.cpp
     loopui/ui/components/icon.cpp
@@ -376,6 +377,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/collections/tree_view.h
     loopui/ui/components/flyouts/combo_box.h
     loopui/ui/components/flyouts/dropdown_menu.h
+    loopui/ui/components/flyouts/menu_bar.h
     loopui/ui/components/flyouts/tooltip.h
     loopui/ui/components/flyouts/popover.h
     loopui/ui/components/toast.h

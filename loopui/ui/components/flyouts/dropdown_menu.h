@@ -80,6 +80,7 @@ namespace UI::DropdownMenu
 
         u8 IsOpen : 1 = false;
         u8 Closed : 1 = false;
+        i8 NavigateOut = 0;
         i32 CursorIndex = -1;
         i32 ActivatedIndex = -1;
     };

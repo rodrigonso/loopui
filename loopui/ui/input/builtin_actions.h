@@ -38,6 +38,7 @@ namespace UI::Input::Builtins
         ActionHandle ReleaseKeyboardCapture;
         ActionHandle ReorderPrevious;
         ActionHandle ReorderNext;
+        ActionHandle FocusMenuBar;
 
         ActionHandle NewTab;
         ActionHandle CloseTab;

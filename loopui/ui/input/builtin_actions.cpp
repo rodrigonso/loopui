@@ -93,6 +93,9 @@ namespace UI::Input::Builtins
 
         h.ReorderPrevious = RegisterAction(S("item.reorderPrevious"), Builtin(S("Move item up"), ActionScope::ActiveElement, {}).Locked(false).Default(::Input::KeyChord{ ::Input::Keys::ArrowUp, ::Input::Modifier::Alt }));
         h.ReorderNext = RegisterAction(S("item.reorderNext"), Builtin(S("Move item down"), ActionScope::ActiveElement, {}).Locked(false).Default(::Input::KeyChord{ ::Input::Keys::ArrowDown, ::Input::Modifier::Alt }));
+        h.FocusMenuBar = RegisterAction(S("nav.focusMenuBar"), Builtin(S("Focus the menu bar"), ActionScope::Global, {}).Locked(false)
+            .Default(S_PLATFORM_WINDOWS ? ::Input::KeyChord{ ::Input::Key::FromCode(::Input::KeyCode::F10), 0 }
+                                        : ::Input::KeyChord{ ::Input::Key::FromCode(::Input::KeyCode::F2), ::Input::Modifier::Control }));
 
         h.NewTab = PlatformNavRoot(Ids::NewTab, S("New tab"));
         h.CloseTab = PlatformNavRoot(Ids::CloseTab, S("Close tab"));

@@ -701,6 +701,11 @@ namespace
             Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
             return 0;
         }
+        case WM_SYSCOMMAND:
+        {
+            if ((wParam & 0xFFF0) == SC_KEYMENU && lParam == 0) return 0;
+            break;
+        }
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
         {
