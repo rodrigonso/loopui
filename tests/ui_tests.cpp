@@ -371,6 +371,30 @@ namespace
         Close(app);
     }
 
+    void CaretStepsOverCharacters()
+    {
+        Session* app = Open<0>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "type name \"a\U0001F600b\"");
+        DO(engine, "key arrow-left");
+        DO(engine, "key arrow-left");
+        DO(engine, "assert name.caret == 1");
+        DO(engine, "key arrow-right");
+        DO(engine, "assert name.caret == 3");
+        DO(engine, "key backspace");
+        DO(engine, "assert name.value == ab");
+        DO(engine, "key Primary+a");
+        DO(engine, "type \"x\U0001F44D\U0001F3FDe\u0301\"");
+        DO(engine, "key home");
+        DO(engine, "key arrow-right");
+        DO(engine, "key delete");
+        DO(engine, "assert name.value == \"xe\u0301\"");
+        DO(engine, "key end");
+        DO(engine, "key backspace");
+        DO(engine, "assert name.value == x");
+        Close(app);
+    }
+
     void ModalClosesOnEscape()
     {
         Session* app = Open<0>();
@@ -3106,6 +3130,7 @@ namespace
         { "ReducedMotionSnaps", ReducedMotionSnaps },
         { "ModalReopensMidClose", ModalReopensMidClose },
         { "FlyoutReopensMidClose", FlyoutReopensMidClose },
+        { "CaretStepsOverCharacters", CaretStepsOverCharacters },
         { "GridColumnResizeSticks", GridColumnResizeSticks },
         { "FlyoutAnchorFlipsWhenCramped", FlyoutAnchorFlipsWhenCramped },
         { "DefaultAccent", DefaultAccent },

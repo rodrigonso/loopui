@@ -147,6 +147,20 @@ namespace UI::TextCore
             state->RecordPosition = state->RecordCount;
         }
 
+        u32 StepCharacter(const State* state, const Layout* layout, u32 index, bool forward)
+        {
+            const SChar* text = state->Buffer.Data->Base;
+            const u32 length = state->Buffer.Data->Length;
+            if (forward ? index >= length : index == 0) return index;
+            u32 next = forward ? index + 1 : index - 1;
+            if (next > 0 && next < length && SChar_IsHighSurrogate(text[next - 1]) && SChar_IsLowSurrogate(text[next]))
+            {
+                next = forward ? next + 1 : next - 1;
+            }
+            if (!layout || layout->Text != text || layout->TextLength != length) return next;
+            return Internal::CaretStop(layout, index, forward, next);
+        }
+
         u32 SelectionLow(const State* state) { return min(state->Cursor, state->Mark); }
         u32 SelectionHigh(const State* state) { return max(state->Cursor, state->Mark); }
 
@@ -470,8 +484,7 @@ namespace UI::TextCore
                     }
                     else
                     {
-                        if (dx > 0 && state->Cursor < length) state->Cursor++;
-                        else if (dx < 0 && state->Cursor > 0) state->Cursor--;
+                        state->Cursor = StepCharacter(state, lines.Layout, state->Cursor, dx > 0);
                     }
                     break;
                 }
@@ -530,14 +543,14 @@ namespace UI::TextCore
                     {
                         u32 end = edit.DeltaUnit == Input::Unit::Word
                                       ? (masked ? length : FindWordBoundaryRight(buffer.Data->Base, length, state->Cursor, multiline))
-                                      : state->Cursor + 1;
+                                      : StepCharacter(state, lines.Layout, state->Cursor, true);
                         changed = ReplaceRange(state, state->Cursor, end, nullptr, 0, false, scratch) || changed;
                     }
                     else if (dx < 0 && state->Cursor > 0)
                     {
                         u32 start = edit.DeltaUnit == Input::Unit::Word
                                         ? (masked ? 0 : FindWordBoundaryLeft(buffer.Data->Base, state->Cursor, multiline))
-                                        : state->Cursor - 1;
+                                        : StepCharacter(state, lines.Layout, state->Cursor, false);
                         changed = ReplaceRange(state, start, state->Cursor, nullptr, 0, false, scratch) || changed;
                     }
                 }

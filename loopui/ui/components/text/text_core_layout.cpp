@@ -965,6 +965,30 @@ namespace UI::TextCore
         return caret;
     }
 
+    u32 Internal::CaretStop(const Layout* layout, u32 index, bool forward, u32 fallback)
+    {
+        if (!layout || layout->LineCount == 0) return fallback;
+        u32 lineIndex = LineIndexFromIndex(layout, index);
+        if (!forward && lineIndex > 0 && layout->Lines[lineIndex].Start == index) lineIndex--;
+        const Line& line = layout->Lines[lineIndex];
+        const u32 lineEnd = line.Start + line.Length;
+        if (forward ? (index < line.Start || index >= lineEnd) : (index <= line.Start || index > lineEnd)) return fallback;
+
+        const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
+        const u32 position = index - paragraphStart;
+        const u32 low = line.Start - paragraphStart;
+        const u32 high = lineEnd - paragraphStart;
+        u32 result = fallback;
+        ShapedRangeLease lease = {};
+        if (AcquireShapedRange(layout, lineIndex, nullptr, &lease) && lease.Range.Text)
+        {
+            const u32 stop = forward ? min(NextBoundary(*lease.Range.Text, position), high) : max(BoundaryBefore(*lease.Range.Text, position - 1), low);
+            if (forward ? stop > position : stop < position) result = paragraphStart + stop;
+        }
+        ReleaseShapedRange(&lease);
+        return result;
+    }
+
     u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared)
     {
         if (!layout || layout->LineCount == 0) return 0;

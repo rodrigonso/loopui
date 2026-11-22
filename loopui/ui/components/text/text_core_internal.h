@@ -146,5 +146,6 @@ namespace UI::TextCore
         void TrimRuns(State* state, u32 maxAge, size_t garbageFloor);
         void ReleaseStoragePool();
         PreparedRange* PrepareWhole(Run* run, Renderer::TextOverflow overflow);
+        u32 CaretStop(const Layout* layout, u32 index, bool forward, u32 fallback);
     }
 }
