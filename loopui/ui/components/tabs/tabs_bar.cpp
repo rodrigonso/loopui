@@ -436,25 +436,4 @@ namespace UI::Tabs
         }
         return IconButton(S("__tabs_newtab"), options.NewTabButton.Icon, o);
     }
-
-    bool ScrollTabIntoView(ElementID listID, ElementID tabID, Axis axis)
-    {
-        Element* list = GetElement(listID);
-        Element* tab = GetElement(tabID);
-        if (!list || !tab) return false;
-
-        const Rect32 view = list->Geometry.ContentRect;
-        const i32 viewSize = axis.MainEnd(view) - axis.MainStart(view);
-        if (viewSize <= 0) return false;
-        if (!list->Internal.Scrollable) return true;
-
-        const i32 scrolled = (i32)(axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX);
-        const i32 start = axis.MainStart(tab->Geometry.BorderRect) - axis.MainStart(view);
-        const i32 end = axis.MainEnd(tab->Geometry.BorderRect) - axis.MainStart(view);
-        i32 target = scrolled;
-        if (start < scrolled) target = start;
-        else if (end > scrolled + viewSize) target = end - viewSize;
-        if (target != scrolled) ScrollTo(listID, axis.Vertical ? Transform32{ 0, target } : Transform32{ target, 0 });
-        return true;
-    }
 }

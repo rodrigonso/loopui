@@ -323,6 +323,20 @@ UI::Scrollbar(&log);   // placed by the caller, decorated however the caller lik
 Wheel events are unaffected: scroll routing only considers scrollable elements, and a scrollbar is
 not one, so the wheel passes through it to the viewport underneath.
 
+## Scrolling from code
+
+`UI::ScrollTo(id, { x, y })` scrolls a container to an offset, clamped to its overflow, easing
+there unless motion is reduced. `UI::ScrollIntoView(id)` scrolls every container that holds the
+element, innermost first, by the least that brings it inside each one's content box; an element
+larger than a container is aligned to its start. Pass `outermost` to stop at that container,
+as a tab strip does to reveal its active tab without moving the page. It returns false when
+a container has not been laid out yet, so call it again on a later frame.
+
+Moving keyboard focus with Tab, Shift+Tab or the arrow keys calls `ScrollIntoView` on the newly
+focused element, so focus never lands out of sight. Clicking does not scroll. Containers built
+with `BeginContainer` follow it; `ListView`, `TreeView`, `TableView`, `TextInput` and `TextEditor`
+own their scroll position and reveal their own rows and caret, so it leaves them alone.
+
 ## Images
 
 LoopUI decodes PNG, JPEG, BMP, TIFF, ICO and GIF through Windows Imaging Component or ImageIO.

@@ -2966,6 +2966,86 @@ namespace
     }
 
     template <int Instance>
+    struct FocusRevealApp
+    {
+        static constexpr const SChar* c_outer[6] = { S("o0"), S("o1"), S("o2"), S("o3"), S("o4"), S("o5") };
+        static constexpr const SChar* c_inner[6] = { S("i0"), S("i1"), S("i2"), S("i3"), S("i4"), S("i5") };
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("outer"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Column().Gap(UI::Sp(40)).Overflow(UI::Overflow::Auto));
+            for (u32 i = 0; i < 6; ++i) UI::Button(c_outer[i], SString_Literal(frame, S("Outer")));
+            UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).FlexShrink(0).Column().Gap(UI::Sp(30)).Overflow(UI::Overflow::Auto));
+            for (u32 i = 0; i < 6; ++i) UI::Button(c_inner[i], SString_Literal(frame, S("Inner")));
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void FocusScrollsIntoView()
+    {
+        using App = FocusRevealApp<86>;
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Build = App::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 480 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 2");
+
+        auto Box = [&](const SChar* line, i64* top, i64* bottom)
+        {
+            const Json::Value* found = Automation::Result(Automation::Run(app->Engine, line));
+            const Json::Value* border = found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::Get(Json::Get(&found->ArrayValue.Items[0], S("geometry")), S("border")) : nullptr;
+            const Json::Value* y = Json::Get(border, S("y"));
+            const Json::Value* h = Json::Get(border, S("height"));
+            *top = Json::IsNumber(y) ? (i64)y->NumberValue : -1;
+            *bottom = *top + (Json::IsNumber(h) ? (i64)h->NumberValue : 0);
+        };
+        i64 outerTop = 0, outerBottom = 0, innerTop = 0, innerBottom = 0;
+        Box(S("query outer --fields geometry.border"), &outerTop, &outerBottom);
+
+        u32 hidden = 0, inside = 0;
+        bool reachedLast = false;
+        for (u32 step = 0; step < 14 && !reachedLast; ++step)
+        {
+            DO(app->Engine, "key tab --wait");
+            const Json::Value* root = Automation::Result(Automation::Run(app->Engine, S("query --depth 0 --fields focus")));
+            const Json::Value* focus = Json::Get(root, S("focus"));
+            SChar line[96];
+            SStr_Format(line, S("query --element %s --fields id,geometry.border"), Json::IsString(focus) ? Json::AsString(focus) : S("0x0"));
+            const Json::Value* found = Automation::Result(Automation::Run(app->Engine, line));
+            SChar id[32] = {};
+            SStr_Copy(id, found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::AsString(Json::Get(&found->ArrayValue.Items[0], S("id"))) : S(""));
+            i64 top = 0, bottom = 0;
+            Box(line, &top, &bottom);
+            if (top < outerTop || bottom > outerBottom) hidden++;
+            if (id[0] == u'i')
+            {
+                inside++;
+                Box(S("query inner --fields geometry.border"), &innerTop, &innerBottom);
+                if (top < innerTop || bottom > innerBottom) hidden++;
+            }
+            reachedLast = !SStr_Compare(id, S("i5"));
+        }
+        CHECK(reachedLast && inside == 6 && hidden == 0);
+        CHECK(QueryNumber(app->Engine, S("query outer --fields scroll"), { S("scroll"), S("y") }) > 0);
+        CHECK(QueryNumber(app->Engine, S("query inner --fields scroll"), { S("scroll"), S("y") }) > 0);
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        CHECK(QueryNumber(app->Engine, S("query inner --fields scroll"), { S("scroll"), S("y") }) == 0);
+        Close(app);
+    }
+
+    template <int Instance>
     struct CollectionsTestApp
     {
         static constexpr i64 c_listRows = 2000;
@@ -3455,6 +3535,7 @@ namespace
         { "NewTabFollowsTabs", NewTabFollowsTabs },
         { "TabTearOutReportsOutside", TabTearOutReportsOutside },
         { "DraggedTabKeepsContentWhileScrolling", DraggedTabKeepsContentWhileScrolling },
+        { "FocusScrollsIntoView", FocusScrollsIntoView },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

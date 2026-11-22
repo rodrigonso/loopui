@@ -446,12 +446,10 @@ namespace UI::Tabs
             ElementID* TabElements = nullptr;
             DragFrame Drag = {};
             f32 HideT = 0.0f;
-            i32 FocusIndex = -1;
             i32 ClickedIndex = -1;
             u8 Snap : 1 = false;
             u8 ClickEndedDrag : 1 = false;
             u8 ActiveFresh : 1 = false;
-            u8 FocusFresh : 1 = false;
 
             bool HasActive() const { return ActiveIndex >= 0 && (u32)ActiveIndex < Count; }
             ElementID ActiveTab() const { return HasActive() ? TabElements[ActiveIndex] : ElementID{}; }
@@ -469,7 +467,6 @@ namespace UI::Tabs
         void BuildTabs(State* state, const BarMetrics& m, BarBuild* b, Result::Data* strip, bool dragAllowed, BarResult* result)
         {
             const Options& options = state->_FrameOptions;
-            const KeyboardFocusInfo focus = GetKeyboardFocus();
             const i32 tabStop = b->HasActive() ? b->ActiveIndex : 0;
             for (u32 index = 0; index < b->Count; index++)
             {
@@ -481,11 +478,6 @@ namespace UI::Tabs
                 const TabBuildResult tab = BuildTab(options, m, item, isActive, (i32)index == tabStop, isLifted, isLifted ? 1.0f - b->HideT : 1.0f);
                 b->TabElements[index] = tab.ID;
                 if (isActive) b->ActiveFresh = tab.Fresh;
-                if (focus.State != KeyboardFocusState::None && focus.TargetID == tab.ID && GetElement(tab.ID)->State.FocusT > 0.0f)
-                {
-                    b->FocusIndex = (i32)index;
-                    b->FocusFresh = tab.Fresh;
-                }
                 if (strip && isLifted && !isActive && b->HideT < 1.0f) strip->LiftedTabElementID = tab.ID;
 
                 if (item.Closable && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
@@ -531,19 +523,11 @@ namespace UI::Tabs
             DragAnimateTabs(state, b->Drag, b->TabElements, b->Count, m.Gap);
         }
 
-        void RevealTabs(State* state, const BarBuild& b, ElementID listID, Axis axis)
+        void RevealActiveTab(State* state, const BarBuild& b, ElementID listID)
         {
-            if (b.HasActive())
-            {
-                const u32 key = b.Tabs[b.ActiveIndex].StableID;
-                if (key == state->RevealedActiveStableID || (!b.ActiveFresh && ScrollTabIntoView(listID, b.ActiveTab(), axis))) state->RevealedActiveStableID = key;
-            }
-
-            if (b.FocusIndex < 0) state->RevealedFocusID = 0;
-            else if (b.TabElements[b.FocusIndex] != state->RevealedFocusID && !b.FocusFresh && ScrollTabIntoView(listID, b.TabElements[b.FocusIndex], axis))
-            {
-                state->RevealedFocusID = b.TabElements[b.FocusIndex];
-            }
+            if (!b.HasActive()) return;
+            const u32 key = b.Tabs[b.ActiveIndex].StableID;
+            if (key == state->RevealedActiveStableID || (!b.ActiveFresh && ScrollIntoView(b.ActiveTab(), listID))) state->RevealedActiveStableID = key;
         }
 
         ElementResult BuildNewTabArea(State* state, const BarMetrics& m, const BarBuild& b)
@@ -707,7 +691,7 @@ namespace UI::Tabs
         BuildTabs(state, m, &b, strip, dragAllowed, &result);
         PublishActiveTab(strip, b);
         FinishDrag(state, m, &b, listID, dragAllowed, reorderAllowed, &result);
-        RevealTabs(state, b, listID, m.TabAxis);
+        RevealActiveTab(state, b, listID);
         EndContainer();
 
         if (BuildNewTabArea(state, m, b).Activated()) result.NewTabClicked = true;

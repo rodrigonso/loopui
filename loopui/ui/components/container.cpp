@@ -55,6 +55,7 @@ namespace UI
         const bool wantsScroll = (*options.Layout.Overflow == Overflow::Auto || *options.Layout.Overflow == Overflow::Scroll);
         if (wantsScroll)
         {
+            element.OwnsScroll = 1;
             ResolveScrollInput(&element, !element.Behavior.HideScrollbar);
         }
         BeginParent(&element);

@@ -87,7 +87,6 @@ namespace UI::Tabs
     Element& OpenList(const BarMetrics& m);
     TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity);
     ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m);
-    bool ScrollTabIntoView(ElementID listID, ElementID tabID, Axis axis);
 
     struct DragMachine
     {
@@ -106,7 +105,6 @@ namespace UI::Tabs
         DragMachine Drag;
 
         u32 RevealedActiveStableID;
-        ElementID RevealedFocusID;
 
         AnimFloat CollapseAnim;
         AnimFloat NewTabOffsetAnim;

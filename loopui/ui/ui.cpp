@@ -1102,7 +1102,9 @@ namespace UI
 
             const bool capturesFocusNav = best->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav);
             const KeyboardFocusState state = !useDirectional && best->Behavior.KeyboardActivatable && !capturesFocusNav && !best->Behavior.IsKeyboardNavRoot() ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
-            return ApplyKeyboardFocus(best, state);
+            if (!ApplyKeyboardFocus(best, state)) return false;
+            ScrollIntoView(best->ID);
+            return true;
         }
 
         void ActivateFocusedNavRoot(Element* focusBox, Input::ActionHandle activation)
@@ -1744,6 +1746,7 @@ namespace UI
         element->Hierarchy.ChildCount = 0;
         element->ChildLayerMask = 0;
         element->HasScrollExemptChild = 0;
+        element->OwnsScroll = 0;
         element->State.LastFrameUsed = ctx->CurrentFrame;
 
         {
@@ -2629,6 +2632,47 @@ namespace UI
 
         element->Scroll.TargetX = (f32)max(0, min(target.TranslateX, (i32)element->Geometry.OverflowSize.Width));
         element->Scroll.TargetY = (f32)max(0, min(target.TranslateY, (i32)element->Geometry.OverflowSize.Height));
+    }
+
+    bool ScrollIntoView(ElementID id, ElementID outermost)
+    {
+        Element* element = GetElement(id);
+        if (!element) return false;
+
+        Rect32 rect = element->Geometry.BorderRect;
+        for (Element* scroller = VisualParentOf(element); scroller; scroller = VisualParentOf(scroller))
+        {
+            if (scroller->Internal.Scrollable)
+            {
+                const Rect32 view = scroller->Geometry.ContentRect;
+                const i32 viewSize[2] = { view.Right - view.Left, view.Bottom - view.Top };
+                if (viewSize[0] <= 0 || viewSize[1] <= 0) return false;
+
+                i32 scrolled[2] = { scroller->Scroll.Transform.TranslateX, scroller->Scroll.Transform.TranslateY };
+                if (scroller->OwnsScroll)
+                {
+                    const i32 start[2] = { rect.Left - view.Left, rect.Top - view.Top };
+                    const i32 end[2] = { rect.Right - view.Left, rect.Bottom - view.Top };
+                    for (u8 axis = 0; axis < 2; ++axis)
+                    {
+                        i32 to = (i32)(axis == 0 ? scroller->Scroll.TargetX : scroller->Scroll.TargetY);
+                        if (start[axis] < to || end[axis] - start[axis] > viewSize[axis]) to = start[axis];
+                        else if (end[axis] > to + viewSize[axis]) to = end[axis] - viewSize[axis];
+                        scrolled[axis] = to;
+                    }
+                    ScrollTo(scroller->ID, { scrolled[0], scrolled[1] });
+                    scrolled[0] = (i32)scroller->Scroll.TargetX;
+                    scrolled[1] = (i32)scroller->Scroll.TargetY;
+                }
+
+                rect = { rect.Left - scrolled[0], rect.Top - scrolled[1], rect.Right - scrolled[0], rect.Bottom - scrolled[1] };
+                const Rect32 port = scroller->Geometry.PaddingRect;
+                rect = { max(port.Left, min(rect.Left, port.Right)), max(port.Top, min(rect.Top, port.Bottom)),
+                    max(port.Left, min(rect.Right, port.Right)), max(port.Top, min(rect.Bottom, port.Bottom)) };
+            }
+            if (scroller->ID == outermost) break;
+        }
+        return true;
     }
 
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
