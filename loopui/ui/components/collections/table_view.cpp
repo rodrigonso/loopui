@@ -85,16 +85,6 @@ namespace UI::TableView
             state->RowIDs[rowIndex] != 0 && state->RowSelectable[rowIndex] != 0;
     }
 
-    static i64 FindSelectableRow(const State* state, i64 start, i8 direction)
-    {
-        if (!state || direction == 0) return -1;
-        for (i64 row = start; row >= 0 && row < state->ItemCount; row += direction)
-        {
-            if (IsSelectableRow(state, row)) return row;
-        }
-        return -1;
-    }
-
     static SelectionCore::Rows RowsOf(const State* state)
     {
         SelectionCore::Rows rows = {};
@@ -175,26 +165,9 @@ namespace UI::TableView
         if (!state || itemCount <= 0) return;
         if (!nav.Valid) return;
 
-        i64 previousPos = FindRowIndex(state, state->Sel.Cursor);
-        i64 newPos = previousPos;
-        if (newPos < 0) newPos = 0;
-        if (!ListCore::Navigate(state->Core, itemCount, nav, &newPos)) return;
-
-        if (!IsSelectableRow(state, newPos))
-        {
-            i8 direction = newPos < previousPos ? -1 : 1;
-            i64 selectable = FindSelectableRow(state, newPos, direction);
-            if (selectable < 0)
-            {
-                selectable = FindSelectableRow(state, newPos, (i8)-direction);
-            }
-            if (selectable < 0) return;
-            newPos = selectable;
-        }
-
-        state->Sel.Cursor = state->RowIDs[newPos];
-        ListCore::EnsureRowVisible(state->Core, newPos);
-        state->ItemCount = itemCount;
+        i64 row = FindRowIndex(state, state->Sel.Cursor);
+        const auto selectable = [](const void* context, i64 index) { return IsSelectableRow((const State*)context, index); };
+        if (ListCore::Navigate(state->Core, nav, &row, selectable, state) && row >= 0) state->Sel.Cursor = state->RowIDs[row];
     }
 
     static void EnsureRowCapacity(State* state, i64 itemCount)

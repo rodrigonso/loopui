@@ -19,7 +19,6 @@ namespace UI::ListCore
         {
             i64 First = 0;
             i64 Last = 0;
-            i64 VisibleRows = 0;
             f32 OffsetPixels = 0.0f;
         };
 
@@ -128,7 +127,6 @@ namespace UI::ListCore
         f32 DividerHeight = 0.0f;
         f32 Stride = 0.0f;
         i64 ItemCount = 0;
-        i64 VisibleRows = 0;
         u8 Indexed : 1 = false;
         u8 RowSnap : 1 = false;
 
@@ -522,7 +520,6 @@ namespace UI::ListCore
             if (metrics.ViewportExtent <= 0.0f || (metrics.Stride <= 0.0f && !metrics.RowExtent))
             {
                 result.Last = min(rowCount, c_unmeasuredViewportRowCap);
-                result.VisibleRows = result.Last;
                 return result;
             }
 
@@ -532,8 +529,7 @@ namespace UI::ListCore
 
             if (metrics.Stride > 0.0f)
             {
-                result.VisibleRows = (i64)(metrics.ViewportExtent / metrics.Stride);
-                result.Last = min(rowCount, result.First + result.VisibleRows + kOverscanRows);
+                result.Last = min(rowCount, result.First + (i64)(metrics.ViewportExtent / metrics.Stride) + kOverscanRows);
                 return result;
             }
 
@@ -544,7 +540,6 @@ namespace UI::ListCore
                 lastTouched = row;
                 covered += ScrollCore::RowExtentAt(metrics, row);
             }
-            result.VisibleRows = max(0LL, lastTouched - result.First + 1);
             result.Last = min(rowCount, lastTouched + 1 + kOverscanRows);
             return result;
         }
@@ -554,42 +549,6 @@ namespace UI::ListCore
     {
         RowMetrics normalized = NormalizeRowMetrics(metrics, dividerThickness);
         return normalized.SpacingBefore + normalized.Height;
-    }
-
-    namespace
-    {
-        i64 NavigateIndex(i64 currentIndex, i64 itemCount, i64 visibleRows, const Input::NavigateInfo& nav, bool* handled)
-        {
-            if (handled) *handled = false;
-            if (itemCount <= 0 || !nav.Valid) return currentIndex;
-
-            i64 next = currentIndex < 0 ? 0 : currentIndex;
-            bool moved = false;
-            if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
-            {
-                next += nav.DeltaY;
-                moved = true;
-            }
-            else if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Page)
-            {
-                next += nav.DeltaY * max(1LL, visibleRows - 1);
-                moved = true;
-            }
-            else if (nav.DeltaUnit == Input::Unit::Document)
-            {
-                i8 direction = nav.DeltaY != 0 ? nav.DeltaY : nav.DeltaX;
-                next = direction < 0 ? 0 : itemCount - 1;
-                moved = true;
-            }
-            else if (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0)
-            {
-                next = nav.DeltaX < 0 ? 0 : itemCount - 1;
-                moved = true;
-            }
-
-            if (handled) *handled = moved;
-            return moved ? max(0LL, min(next, itemCount - 1)) : currentIndex;
-        }
     }
 
     f32 SettleHorizontal(State* state, f32 contentWidth)
@@ -666,16 +625,83 @@ namespace UI::ListCore
         SyncScrollPixels(state, metrics);
     }
 
-    bool Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav, i64* index)
+    namespace
     {
-        if (!state || !index || itemCount <= 0 || !nav.Valid) return false;
+        struct NavRows
+        {
+            i64 Count = 0;
+            RowFilter Selectable = nullptr;
+            const void* Context = nullptr;
+        };
 
-        bool moved = false;
-        i64 next = NavigateIndex(*index, itemCount, state->VisibleRows, nav, &moved);
-        if (!moved) return false;
-        state->ItemCount = itemCount;
-        *index = next;
-        EnsureRowVisible(state, next);
+        bool IsNavigable(const NavRows& rows, i64 index)
+        {
+            return index >= 0 && index < rows.Count && (!rows.Selectable || rows.Selectable(rows.Context, index));
+        }
+
+        i64 FindNavigable(const NavRows& rows, i64 start, i64 direction)
+        {
+            for (i64 index = start; index >= 0 && index < rows.Count; index += direction)
+            {
+                if (IsNavigable(rows, index)) return index;
+            }
+            return -1;
+        }
+
+        i64 NearestNavigable(const NavRows& rows, i64 start, i64 direction)
+        {
+            const i64 found = FindNavigable(rows, start, direction);
+            return found >= 0 ? found : FindNavigable(rows, start - direction, -direction);
+        }
+
+        i64 EdgeRow(const NavRows& rows, i64 direction) { return direction < 0 ? FindNavigable(rows, 0, 1) : FindNavigable(rows, rows.Count - 1, -1); }
+
+        i64 PageTarget(const State* state, const NavRows& rows, i64 current, i64 direction)
+        {
+            if (current < 0) return EdgeRow(rows, -direction);
+            const f32 pagePixels = max(1.0f, ViewportExtent(state, FlexDirection::Column) - RowHeightAt(state, current));
+            i64 target = RowIndexOffsetBy(state, current, (f32)direction * pagePixels);
+            target = direction > 0 ? max(current + 1, target) : min(current - 1, target);
+            const i64 result = NearestNavigable(rows, target, direction);
+            const bool moved = result >= 0 && (direction > 0 ? result > current : result < current);
+            return moved ? result : current;
+        }
+    }
+
+    bool Navigate(State* state, const Input::NavigateInfo& nav, i64* index, RowFilter selectable, const void* context)
+    {
+        if (!state || !index || !nav.Valid || state->ItemCount <= 0) return false;
+
+        const NavRows rows = { state->ItemCount, selectable, context };
+        const i64 current = *index;
+        const i64 step = nav.DeltaY < 0 ? -1 : 1;
+        i64 next = current;
+        switch (nav.DeltaUnit)
+        {
+        case Input::Unit::Char:
+            if (nav.DeltaY == 0) return false;
+            next = current >= 0 ? FindNavigable(rows, current + step, step) : EdgeRow(rows, -step);
+            break;
+        case Input::Unit::Page:
+            if (nav.DeltaY == 0) return false;
+            next = PageTarget(state, rows, current, step);
+            break;
+        case Input::Unit::Document:
+            next = EdgeRow(rows, (nav.DeltaY != 0 ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
+            break;
+        case Input::Unit::Line:
+            if (nav.DeltaX == 0) return false;
+            next = EdgeRow(rows, nav.DeltaX < 0 ? -1 : 1);
+            break;
+        default:
+            return false;
+        }
+
+        if (next >= 0 && next != current)
+        {
+            *index = next;
+            EnsureRowVisible(state, next);
+        }
         return true;
     }
 
@@ -719,8 +745,6 @@ namespace UI::ListCore
 
         ScrollCore::Metrics metrics = RefreshMetrics(state);
         state->_FrameViewportAssumed = metrics.ViewportExtent;
-        VisibleRange initialRange = ResolveVisibleRange(metrics, ScrollCore::Displayed(metrics, state->Scroll));
-        state->VisibleRows = initialRange.VisibleRows;
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Column().Overflow(Overflow::Scroll).Clickable();
         ElementOptions scrollOptions = MergeElementOptions(options.ScrollOptions, defaults);
@@ -765,7 +789,6 @@ namespace UI::ListCore
         const Projection projection = options.Project ? options.Project(state, options.ProjectContext) : Projection{};
 
         VisibleRange resolvedRange = ResolveVisibleRange(metrics, ScrollCore::Displayed(metrics, state->Scroll));
-        state->VisibleRows = resolvedRange.VisibleRows;
         state->_FrameFirstVisible = resolvedRange.First;
         state->_FrameLastVisible = resolvedRange.Last;
         state->_FrameBuildRows = nullptr;

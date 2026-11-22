@@ -122,7 +122,6 @@ namespace UI::ListView
         }
 
         i64 FirstSelectable(const Model& model) { return FindSelectable(model, 0, 1); }
-        i64 LastSelectable(const Model& model) { return FindSelectable(model, model.Count - 1, -1); }
 
         i64 NearestSelectable(const Model& model, i64 start, i8 direction)
         {
@@ -178,66 +177,15 @@ namespace UI::ListView
             state->_FrameRevealCursor = resolved >= 0;
         }
 
-        i64 PageTarget(State* state, i64 current, i8 direction)
-        {
-            const Model& model = state->_FrameModel;
-            if (current < 0) return direction > 0 ? FirstSelectable(model) : LastSelectable(model);
-
-            f32 pagePixels = max(1.0f, ListCore::ViewportExtent(state->Core, FlexDirection::Column) - ListCore::RowHeightAt(state->Core, current));
-
-            i64 target = ListCore::RowIndexOffsetBy(state->Core, current, (f32)direction * pagePixels);
-            target = direction > 0 ? max(current + 1, target) : min(current - 1, target);
-
-            i64 result = NearestSelectable(model, target, direction);
-            bool moved = result >= 0 && (direction > 0 ? result > current : result < current);
-            return moved ? result : current;
-        }
-
         bool Navigate(State* state, const Input::NavigateInfo& nav)
         {
-            if (!state || !state->_FrameActive || !nav.Valid || !IsValid(state->_FrameModel))
-            {
-                return false;
-            }
-
-            const Model& model = state->_FrameModel;
-            const i64 current = state->CursorIndex;
-            const i8 step = nav.DeltaY < 0 ? (i8)-1 : (i8)1;
-            i64 next = current;
-
-            switch (nav.DeltaUnit)
-            {
-            case Input::Unit::Char:
-                if (nav.DeltaY == 0) return false;
-                next = current >= 0 ? FindSelectable(model, current + step, step) : (step > 0 ? FirstSelectable(model) : LastSelectable(model));
-                break;
-
-            case Input::Unit::Page:
-                if (nav.DeltaY == 0) return false;
-                next = PageTarget(state, current, step);
-                break;
-
-            case Input::Unit::Document:
-                next = (nav.DeltaY != 0 ? nav.DeltaY : nav.DeltaX) < 0 ? FirstSelectable(model) : LastSelectable(model);
-                break;
-
-            case Input::Unit::Line:
-                if (nav.DeltaX == 0) return false;
-                next = nav.DeltaX < 0 ? FirstSelectable(model) : LastSelectable(model);
-                break;
-
-            default:
-                return false;
-            }
-
-            if (next >= 0 && next != current)
-            {
-                SetCursorIndex(state, next);
-                ListCore::EnsureRowVisible(state->Core, next);
-            }
-            return true;
+            if (!state || !state->_FrameActive || !IsValid(state->_FrameModel)) return false;
+            i64 index = state->CursorIndex;
+            const bool handled = ListCore::Navigate(state->Core, nav, &index,
+                [](const void* context, i64 row) { return ((const Model*)context)->Rows[row].Selectable != 0; }, &state->_FrameModel);
+            if (index != state->CursorIndex) SetCursorIndex(state, index);
+            return handled;
         }
-
         bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
         {
             State* state = (State*)context;

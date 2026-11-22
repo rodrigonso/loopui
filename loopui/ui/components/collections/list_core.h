@@ -79,7 +79,8 @@ namespace UI::ListCore
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options = {});
     ElementResult EndBuild(State* state, const SChar* scrollbarID, const SChar* horizontalScrollbarID = nullptr);
 
-    bool Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav, i64* index);
+    using RowFilter = bool (*)(const void* context, i64 index);
+    bool Navigate(State* state, const Input::NavigateInfo& nav, i64* index, RowFilter selectable = nullptr, const void* context = nullptr);
     void EnsureRowVisible(State* state, i64 rowIndex);
     f32 SettleHorizontal(State* state, f32 contentWidth);
     void ScrollBy(State* state, FlexDirection axis, f32 deltaPixels, bool animate, bool byRows = false);

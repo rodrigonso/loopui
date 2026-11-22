@@ -259,7 +259,7 @@ namespace UI::TreeView
                 if (cursor >= 0) return cursor;
                 nodeIndex = FindNodeIndexForID(params, parentID);
             }
-            return 0;
+            return -1;
         }
 
         void TreeViewNavigate(State* state, const Input::NavigateInfo& nav)
@@ -317,7 +317,7 @@ namespace UI::TreeView
             }
             else
             {
-                moved = ListCore::Navigate(state->Core, visibleCount, nav, &cursor);
+                moved = ListCore::Navigate(state->Core, nav, &cursor) && cursor >= 0;
             }
 
             if (!moved) return;
