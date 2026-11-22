@@ -1,0 +1,60 @@
+# The Overlays page's menus: a File menu with submenus, a long scrolling menu and a context menu.
+click --name Overlays --wait
+
+test "opening from the keyboard puts the cursor on the first row" --reduced-motion
+click file_trigger --wait
+assert file_menu.cursorIndex == -1
+key escape --wait
+key enter --wait
+assert file_menu.cursorIndex == 0
+
+test "the arrows skip disabled rows and wrap" --reduced-motion
+click file_trigger --wait
+key escape --wait
+key enter --wait
+key arrow-down
+key arrow-down
+key arrow-down --wait
+# Row 3, Save, is disabled.
+assert file_menu.cursorIndex == 4
+key arrow-down
+key arrow-down --wait
+assert file_menu.cursorIndex == 0
+key arrow-up --wait
+assert file_menu.cursorIndex == 5
+
+test "Space activates the cursored row, but not partway through typing a label" --reduced-motion
+click file_trigger --wait
+key escape --wait
+key enter --wait
+key o
+key p
+key e
+key n
+key space
+key r --wait
+assert file_menu.open == true
+assert file_menu.cursorIndex == 2
+# Once typing pauses, Space activates again.
+wait --frames 70
+key space --wait
+key arrow-down --wait
+key space --wait
+assert menu_event.text == "Picked todo.txt"
+assert file_menu.open == false
+
+test "the cursor keeps a long menu scrolled to it" --reduced-motion
+click long_trigger --wait
+key escape --wait
+key enter --wait
+key end --wait
+assert long_menu.cursorIndex == 29
+assert long_menu.scroll.y >= 600
+key home --wait
+assert long_menu.scroll.y == 0
+
+test "a context menu opens at the pointer" --reduced-motion
+click context_area --button right --wait
+assert context_menu.open == true
+click c_copy --wait
+assert menu_event.text == "Picked Copy"

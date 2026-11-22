@@ -2862,6 +2862,8 @@ namespace UI
 
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
 
+    bool IsKeyboardModality() { return g_Context && g_Context->CurrentInputModality == InputModality::Keyboard; }
+
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
 
     f32 GetAnimationRate() { return g_Context->AnimRate; }

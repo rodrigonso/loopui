@@ -15,4 +15,5 @@ namespace UI::TypeAhead
     bool Feed(State* state, SString typed);
     i64 Find(const State& state, i64 count, i64 current, LabelFn labelAt, void* context);
     void Reset(State* state);
+    bool IsActive(const State& state);
 }

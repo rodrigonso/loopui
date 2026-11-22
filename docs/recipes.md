@@ -291,3 +291,9 @@ Submenu ids must be unique. Hover or click opens them; Right and Enter open the 
 Left and Escape close one level, and a command or a click outside closes the whole menu. Typing
 moves the cursor to the next enabled row whose label starts with the typed letters; typing one
 letter again goes on to the next row starting with it.
+
+Opening a menu from the keyboard puts the cursor on its first row. The arrows skip disabled rows
+and wrap around, Home and End go to the first and last rows, and a long menu scrolls to keep the
+cursor in view. Enter or Space activates the cursored row; Space is typed instead while a label is
+being typed. `Separator` draws nothing at the top or bottom of a menu or next to another one, so
+rows built conditionally need no extra checks around it.

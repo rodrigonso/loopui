@@ -3505,6 +3505,74 @@ namespace
         Close(app);
     }
 
+    struct MenuStructureApp
+    {
+        static inline UI::DropdownMenu::State* Menu = nullptr;
+        static inline u32 Offset = 0;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Menu = UI::DropdownMenu::MakeState(permanentArena);
+            Offset = 0;
+        }
+
+        static void Build()
+        {
+            using namespace UI::DropdownMenu;
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            const UI::ButtonResult open = UI::Button(S("open"), SString_Literal(frame, S("Open")));
+            if (open.Activated()) UI::DropdownMenu::Open(Menu);
+            if (UI::Button(S("next"), SString_Literal(frame, S("Next"))).Activated()) Offset += 4;
+            UI::EndContainer();
+
+            BeginBuild(S("menu"), Menu, Params::FromResult(open));
+            Separator(Menu);
+            SectionHeader(Menu, SString_Literal(frame, S("Group")));
+            Item(S("a"), Menu, SString_Literal(frame, S("A")));
+            Separator(Menu);
+            Separator(Menu);
+            Item(S("b"), Menu, SString_Literal(frame, S("B")));
+            SectionHeader(Menu, SString_Literal(frame, S("Group")));
+            Item(S("c"), Menu, SString_Literal(frame, S("C")));
+            for (u32 i = 0; i < 4; i++)
+            {
+                BeginSubmenu(UI::KeyedID(S("sub"), Offset + i), Menu, SString_Literal(frame, S("Sub")));
+                Item(UI::KeyedID(S("sub_item"), Offset + i), Menu, SString_Literal(frame, S("Inner")));
+                EndSubmenu(Menu);
+            }
+            for (u32 i = 0; i < 300; i++) Item(UI::KeyedID(S("extra"), i), Menu, SString_Literal(frame, S("Extra")));
+            Separator(Menu);
+            EndBuild(Menu);
+        }
+    };
+
+    void MenuStructure()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MenuStructureApp::Initialize;
+        config.Build = MenuStructureApp::Build;
+        Session* app = OpenApp(config);
+        DO(app->Engine, "click open --wait");
+        CHECK(QueryCount(app->Engine, S("query --type divider")) == 1);
+        DO(app->Engine, "key escape --wait");
+        for (u32 round = 0; round < 6; round++)
+        {
+            SChar line[64];
+            DO(app->Engine, "click next --wait");
+            DO(app->Engine, "click open --wait");
+            SStr_Format(line, S("click sub:%u --wait"), MenuStructureApp::Offset);
+            Do(app->Engine, line, __LINE__);
+            SStr_Format(line, S("assert sub_item:%u"), MenuStructureApp::Offset);
+            Do(app->Engine, line, __LINE__);
+            DO(app->Engine, "key escape --wait");
+            DO(app->Engine, "key escape --wait");
+        }
+        CHECK(MenuStructureApp::Offset == 24);
+        Close(app);
+    }
+
     struct TrialFixesApp
     {
         static inline UI::TextInput::State* FromBuffer = nullptr;
@@ -3643,6 +3711,7 @@ namespace
         { "FocusScrollsIntoView", FocusScrollsIntoView },
         { "ScrollingBehaviour", ScrollingBehaviour },
         { "MenuTypeAhead", MenuTypeAhead },
+        { "MenuStructure", MenuStructure },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

@@ -2,6 +2,7 @@
 #include "gallery.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/checkbox.h"
+#include "loopui/ui/components/flyouts/dropdown_menu.h"
 #include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/flyouts/tooltip.h"
 #include "loopui/ui/components/sheet.h"
@@ -16,6 +17,11 @@ namespace Gallery
         struct State
         {
             UI::Popover::State* Filters = nullptr;
+            UI::DropdownMenu::State* FileMenu = nullptr;
+            UI::DropdownMenu::State* LongMenu = nullptr;
+            UI::DropdownMenu::State* Context = nullptr;
+            bool WordWrap = true;
+            SChar MenuEvent[64] = {};
             UI::Toast::State* Toasts = nullptr;
             UI::Sheet::State* Sheet = nullptr;
             UI::TextInput::State* Name = nullptr;
@@ -33,6 +39,9 @@ namespace Gallery
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
             g->Filters = UI::Popover::MakeState(permanentArena);
+            g->FileMenu = UI::DropdownMenu::MakeState(permanentArena);
+            g->LongMenu = UI::DropdownMenu::MakeState(permanentArena);
+            g->Context = UI::DropdownMenu::MakeState(permanentArena);
             g->Toasts = UI::Toast::MakeState(permanentArena);
             g->Sheet = UI::Sheet::MakeState(permanentArena);
             g->Name = UI::TextInput::MakeState(permanentArena, 64);
@@ -143,8 +152,69 @@ namespace Gallery
             EndSection();
         }
 
+        void Picked(const SChar* what) { SStr_Format(g->MenuEvent, S("Picked %s"), what); }
+
+        void Menus()
+        {
+            using namespace UI::DropdownMenu;
+            BeginSection(S("menus"), S("Menus"));
+            UI::BeginContainer(S("row"), RowOptions());
+            {
+                UI::ButtonResult file = UI::Button(S("file_trigger"), Label(S("File")));
+                if (file.Activated()) Open(g->FileMenu);
+                BeginBuild(S("file_menu"), g->FileMenu, Params::FromResult(file));
+                {
+                    if (Item(S("m_new"), g->FileMenu, Label(S("New")), ItemOptions{}.Icon(UI::IconId::Add).Shortcut(Input::PrimaryChord(Input::Keys::Character(u'n')))).Activated()) Picked(S("New"));
+                    if (Item(S("m_open"), g->FileMenu, Label(S("Open")), ItemOptions{}.Shortcut(Input::PrimaryChord(Input::Keys::Character(u'o')))).Activated()) Picked(S("Open"));
+                    BeginSubmenu(S("m_recent"), g->FileMenu, Label(S("Open recent")));
+                    {
+                        if (Item(S("m_r1"), g->FileMenu, Label(S("notes.md"))).Activated()) Picked(S("notes.md"));
+                        if (Item(S("m_r2"), g->FileMenu, Label(S("todo.txt"))).Activated()) Picked(S("todo.txt"));
+                        BeginSubmenu(S("m_more"), g->FileMenu, Label(S("More")));
+                        if (Item(S("m_r3"), g->FileMenu, Label(S("old.md"))).Activated()) Picked(S("old.md"));
+                        EndSubmenu(g->FileMenu);
+                    }
+                    EndSubmenu(g->FileMenu);
+                    Separator(g->FileMenu);
+                    if (Item(S("m_save"), g->FileMenu, Label(S("Save")), ItemOptions{}.Disabled()).Activated()) Picked(S("Save"));
+                    if (Item(S("m_wrap"), g->FileMenu, Label(S("Word wrap")), ItemOptions{}.Checked(g->WordWrap)).Activated()) g->WordWrap = !g->WordWrap;
+                    Separator(g->FileMenu);
+                    SectionHeader(g->FileMenu, Label(S("Danger zone")));
+                    if (Item(S("m_delete"), g->FileMenu, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) Picked(S("Delete"));
+                }
+                EndBuild(g->FileMenu);
+
+                UI::ButtonResult longTrigger = UI::Button(S("long_trigger"), Label(S("Long menu")));
+                if (longTrigger.Activated()) Open(g->LongMenu);
+                BeginBuild(S("long_menu"), g->LongMenu, Params::FromResult(longTrigger), Options{}.PanelMaxHeight(UI::Sp(200)));
+                for (u32 i = 0; i < 30; i++)
+                {
+                    SChar label[16];
+                    SStr_Format(label, S("Row %u"), i);
+                    if (Item(UI::KeyedID(S("long_item"), i), g->LongMenu, Label(label), ItemOptions{}.Disabled(i % 7 == 3)).Activated()) Picked(label);
+                }
+                EndBuild(g->LongMenu);
+
+                UI::BeginContainer(S("context_area"), UI::ElementOptions{}.Width(UI::SizePixels(160)).Height(UI::SizePixels(40)).AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center).BorderRadius(UI::BorderRadius(UI::Sp(6))).BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface)).Clickable());
+                UI::Text(S("hint"), Label(S("Right-click here")));
+                const UI::ElementResult area = UI::EndContainer();
+                if (area.MouseClicked(UI::MouseButton::Right)) OpenAtMouse(g->Context);
+                BeginBuild(S("context_menu"), g->Context, Params{});
+                {
+                    if (Item(S("c_cut"), g->Context, Label(S("Cut"))).Activated()) Picked(S("Cut"));
+                    if (Item(S("c_copy"), g->Context, Label(S("Copy"))).Activated()) Picked(S("Copy"));
+                    if (Item(S("c_paste"), g->Context, Label(S("Paste"))).Activated()) Picked(S("Paste"));
+                }
+                EndBuild(g->Context);
+                UI::Text(S("menu_event"), Label(g->MenuEvent));
+            }
+            UI::EndContainer();
+            EndSection();
+        }
+
         void Build()
         {
+            Menus();
             Tooltips();
             Popovers();
             Toasts();

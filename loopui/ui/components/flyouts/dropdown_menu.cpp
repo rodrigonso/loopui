@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/divider.h"
@@ -32,8 +33,6 @@ namespace UI::DropdownMenu
 
     namespace
     {
-        constexpr i32 kMaxItems = 256;
-        constexpr i32 kMaxSubmenus = 16;
         constexpr f32 c_submenuHoverDelayMs = 200.0f;
         constexpr i32 kHoverIdle = -2;
         constexpr i32 kHoverClose = -1;
@@ -55,9 +54,10 @@ namespace UI::DropdownMenu
         SArena* Arena = nullptr;
         State* Parent = nullptr;
 
-        u64 ChildKeys[kMaxSubmenus] = {};
-        State* Children[kMaxSubmenus] = {};
-        i32 ChildCount = 0;
+        State* FirstChild = nullptr;
+        State* NextSibling = nullptr;
+        u64 Key = 0;
+        u32 BuiltFrame = 0;
 
         State* OpenChild = nullptr;
         i32 TriggerIndex = -1;
@@ -66,19 +66,22 @@ namespace UI::DropdownMenu
         i32 HoverIntent = kHoverIdle;
 
         u8 OpenedAtMouse : 1 = false;
+        u8 SeedFirst : 1 = false;
         Point32 MouseAnchor = {};
         Point32 LastMousePosition = {};
 
         i32 CursorIndex = -1;
-        i32 ItemCount = 0;
+        i32 PendingSteps = 0;
+        i8 PendingJump = 0;
         TypeAhead::State TypeAhead = {};
 
         Options _FrameOptions = {};
         Result _FrameResult = {};
+        Element* _FrameFlyout = nullptr;
         Element* _FrameContent = nullptr;
         State* _FrameBuildingChild = nullptr;
         i32 _FrameItemCount = 0;
-        ElementID _FrameLastItemID = {};
+        u32 _FrameDecorCount = 0;
         OpenItem _FrameOpenItem = {};
         i32 _FrameKeyboardActivatedIndex = -1;
         i32 _FrameKeyboardOpenIndex = -1;
@@ -91,7 +94,8 @@ namespace UI::DropdownMenu
         ComponentSize _FrameSize = ComponentSize::Medium;
         u8 _FrameContentEmitted : 1 = false;
         u8 _FrameMouseMoved : 1 = false;
-        u8 _FrameSeedCursor : 1 = false;
+        u8 _FrameHasRows : 1 = false;
+        u8 _FramePendingSeparator : 1 = false;
         u8 _FrameEmitted : 1 = false;
         u8 _FrameCloseSelf : 1 = false;
         u8 _FrameSkipped : 1 = false;
@@ -137,31 +141,15 @@ namespace UI::DropdownMenu
             else CloseCascade(state);
         }
 
-        void NavigateCursor(State* state, i8 direction)
-        {
-            i32 count = state->ItemCount;
-            if (count <= 0) return;
-
-            i32 from = (state->CursorIndex < 0) ? (direction > 0 ? 0 : count - 1) : state->CursorIndex + direction;
-
-            if (from >= 0 && from < count) state->CursorIndex = from;
-        }
-
-        void JumpCursor(State* state, i8 direction)
-        {
-            i32 count = state->ItemCount;
-            if (count <= 0) return;
-
-            state->CursorIndex = (direction < 0) ? 0 : count - 1;
-        }
-
         void ResetInteractionState(State* state)
         {
             CloseOpenChild(state);
             state->OpenedAtMouse = false;
+            state->SeedFirst = false;
             TypeAhead::Reset(&state->TypeAhead);
             state->CursorIndex = -1;
-            state->ItemCount = 0;
+            state->PendingSteps = 0;
+            state->PendingJump = 0;
         }
 
         void OpenSubmenu(State* menu, State* child, bool fromKeyboard)
@@ -179,16 +167,15 @@ namespace UI::DropdownMenu
             menu->HoverIntent = kHoverIdle;
             menu->HoverTimerMs = 0.0f;
 
-            if (fromKeyboard) child->CursorIndex = 0;
+            if (fromKeyboard) child->SeedFirst = true;
             if (child->TriggerIndex >= 0) menu->CursorIndex = child->TriggerIndex;
         }
 
         State* FindEmittedChild(State* menu, i32 triggerIndex)
         {
             if (triggerIndex < 0) return nullptr;
-            for (i32 i = 0; i < menu->ChildCount; i++)
+            for (State* child = menu->FirstChild; child; child = child->NextSibling)
             {
-                State* child = menu->Children[i];
                 if (child->_FrameEmitted && child->TriggerIndex == triggerIndex) return child;
             }
             return nullptr;
@@ -216,6 +203,17 @@ namespace UI::DropdownMenu
             if (::Input::IsValidKey(options._Shortcut.Key)) return options._Shortcut;
             return {};
         }
+
+        void FlushSeparator(State* menu)
+        {
+            if (menu->_FramePendingSeparator)
+            {
+                const u16 halfGap = Sp((u16)(c_sizeMetrics[(u32)menu->_FrameSize].Gap / 2));
+                Divider(KeyedID(S("__separator"), menu->_FrameDecorCount++), DividerOptions{}.Width(SizeFit()).Margin(Margin(halfGap, 0)));
+            }
+            menu->_FramePendingSeparator = false;
+            menu->_FrameHasRows = true;
+        }
     }
 
     State* MakeState(SArena* arena)
@@ -234,7 +232,7 @@ namespace UI::DropdownMenu
     void ReleaseState(State* state)
     {
         if (!state) return;
-        for (i32 i = 0; i < state->ChildCount; i++) ReleaseState(state->Children[i]);
+        for (State* child = state->FirstChild; child; child = child->NextSibling) ReleaseState(child);
         FlyoutCore::ReleaseState(state->Core);
     }
 
@@ -245,6 +243,7 @@ namespace UI::DropdownMenu
         if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         ResetInteractionState(state);
+        state->SeedFirst = IsKeyboardModality();
     }
 
     void Close(State* state)
@@ -294,7 +293,7 @@ namespace UI::DropdownMenu
     {
         State* menu = ActiveTarget(state);
         if (!menu) return;
-        menu->CursorIndex = (index >= 0 && index < kMaxItems) ? index : -1;
+        menu->CursorIndex = index >= 0 ? index : -1;
     }
 
     Params Params::FromElement(const Element* element, FlyoutCore::Anchor direction)
@@ -315,19 +314,21 @@ namespace UI::DropdownMenu
             menu->_FrameResult = {};
             menu->_FrameResult.IsOpen = FlyoutCore::IsOpen(menu->Core);
             menu->_FrameContent = nullptr;
+            menu->_FrameFlyout = nullptr;
             menu->_FrameBuildingChild = nullptr;
             menu->_FrameItemCount = 0;
-            menu->_FrameLastItemID = {};
+            menu->_FrameDecorCount = 0;
             menu->_FrameOpenItem = {};
             menu->_FrameKeyboardActivatedIndex = -1;
             menu->_FrameKeyboardOpenIndex = -1;
             menu->_FrameHoveredIndex = -1;
             menu->_FrameHoveredTrigger = -1;
             menu->_FrameContentEmitted = false;
-            menu->_FrameSeedCursor = false;
+            menu->_FrameHasRows = false;
+            menu->_FramePendingSeparator = false;
             menu->_FrameCloseSelf = false;
 
-            for (i32 i = 0; i < menu->ChildCount; i++) menu->Children[i]->_FrameEmitted = false;
+            for (State* child = menu->FirstChild; child; child = child->NextSibling) child->_FrameEmitted = false;
 
             Point32 mouse = GetMousePosition();
             menu->_FrameMouseMoved = (mouse.X != menu->LastMousePosition.X) || (mouse.Y != menu->LastMousePosition.Y);
@@ -371,6 +372,7 @@ namespace UI::DropdownMenu
 
             Element& flyout = FlyoutCore::BeginBuild(id, menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };
+            menu->_FrameFlyout = &flyout;
 
             if (menu->OpenChild && FlyoutCore::IsClosing(menu->Core)) CloseOpenChild(menu);
 
@@ -399,6 +401,7 @@ namespace UI::DropdownMenu
 
             if (focusContent && content.State.IsKeyboardActive())
             {
+                const Input::ActionHandle activate = Input::Builtins::Get().Activate;
                 for (Event* evt = nullptr; NextEvent(&evt);)
                 {
                     if (evt->Kind != EventKind::Action) continue;
@@ -408,8 +411,7 @@ namespace UI::DropdownMenu
                         const Input::ActionSemantics& nav = evt->Semantics;
                         if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
                         {
-                            NavigateCursor(menu, nav.DeltaY > 0 ? (i8)1 : (i8)-1);
-                            menu->_FrameSeedCursor = true;
+                            menu->PendingSteps += nav.DeltaY > 0 ? 1 : -1;
                         }
                         else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
                         {
@@ -418,13 +420,14 @@ namespace UI::DropdownMenu
                         }
                         else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
                         {
-                            JumpCursor(menu, (nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX);
-                            menu->_FrameSeedCursor = true;
+                            menu->PendingJump = (i8)(((nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
+                            menu->PendingSteps = 0;
                         }
 
                         ConsumeEvent(evt);
                     }
-                    else if (evt->Semantics.Kind == Input::Semantic::Accept && menu->CursorIndex >= 0)
+                    else if (menu->CursorIndex >= 0
+                             && (evt->Semantics.Kind == Input::Semantic::Accept || (evt->Action == activate && !TypeAhead::IsActive(menu->TypeAhead))))
                     {
                         menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
                         ConsumeEvent(evt);
@@ -476,33 +479,89 @@ namespace UI::DropdownMenu
             else OpenSubmenu(menu, FindEmittedChild(menu, intent), false);
         }
 
-        struct MenuLabels
+        struct MenuRows
         {
-            SString Labels[kMaxItems];
-            i32 Indices[kMaxItems];
-            i32 Count;
+            SString* Labels = nullptr;
+            i32* Indices = nullptr;
+            ElementID* IDs = nullptr;
+            i32 Count = 0;
         };
 
-        SString MenuLabelAt(i64 index, void* context) { return static_cast<MenuLabels*>(context)->Labels[index]; }
+        SString MenuLabelAt(i64 index, void* context) { return static_cast<MenuRows*>(context)->Labels[index]; }
 
-        void ApplyTypeAhead(State* menu, SString typed)
+        MenuRows CollectEnabledRows(State* menu)
         {
-            if (!TypeAhead::Feed(&menu->TypeAhead, typed)) return;
-
-            auto* labels = SArena_PushAndZeroStruct(GetArena(), MenuLabels);
-            i64 current = -1;
-            for (Element* row = FirstChildOf(menu->_FrameContent); row; row = NextSiblingOf(row))
+            MenuRows rows = {};
+            const i32 capacity = max(menu->_FrameItemCount, 1);
+            rows.Labels = (SString*)SArena_Alloc(GetArena(), sizeof(SString) * capacity, alignof(SString));
+            rows.Indices = (i32*)SArena_Alloc(GetArena(), sizeof(i32) * capacity, alignof(i32));
+            rows.IDs = (ElementID*)SArena_Alloc(GetArena(), sizeof(ElementID) * capacity, alignof(ElementID));
+            for (Element* row = FirstChildOf(menu->_FrameContent); row && rows.Count < capacity; row = NextSiblingOf(row))
             {
                 if (!row->Is<ItemResult>() || row->Behavior.Disabled) continue;
                 const ItemResult::Data& data = row->DataAs<ItemResult>();
-                if (data.Index == menu->CursorIndex) current = labels->Count;
-                labels->Labels[labels->Count] = data.Label;
-                labels->Indices[labels->Count++] = data.Index;
+                rows.Labels[rows.Count] = data.Label;
+                rows.Indices[rows.Count] = data.Index;
+                rows.IDs[rows.Count++] = row->ID;
             }
+            return rows;
+        }
 
-            const i64 found = TypeAhead::Find(menu->TypeAhead, labels->Count, current, MenuLabelAt, labels);
-            if (found < 0) return;
-            menu->CursorIndex = labels->Indices[found];
+        i32 PositionOf(const MenuRows& rows, i32 index)
+        {
+            for (i32 i = 0; i < rows.Count; i++)
+            {
+                if (rows.Indices[i] == index) return i;
+            }
+            return -1;
+        }
+
+        i32 StepCursor(const MenuRows& rows, i32 cursor, i32 direction)
+        {
+            if (cursor < 0) return direction > 0 ? rows.Indices[0] : rows.Indices[rows.Count - 1];
+            if (direction > 0)
+            {
+                for (i32 i = 0; i < rows.Count; i++)
+                {
+                    if (rows.Indices[i] > cursor) return rows.Indices[i];
+                }
+                return rows.Indices[0];
+            }
+            for (i32 i = rows.Count - 1; i >= 0; i--)
+            {
+                if (rows.Indices[i] < cursor) return rows.Indices[i];
+            }
+            return rows.Indices[rows.Count - 1];
+        }
+
+        void ResolveCursor(State* menu, SString typed)
+        {
+            const bool typedText = TypeAhead::Feed(&menu->TypeAhead, typed);
+            const bool seed = menu->SeedFirst && menu->CursorIndex < 0;
+            if (!typedText && !seed && menu->PendingSteps == 0 && menu->PendingJump == 0) return;
+
+            MenuRows rows = CollectEnabledRows(menu);
+            const i32 before = menu->CursorIndex;
+            i32 cursor = before;
+            if (rows.Count > 0)
+            {
+                if (seed) cursor = rows.Indices[0];
+                if (menu->PendingJump != 0) cursor = menu->PendingJump < 0 ? rows.Indices[0] : rows.Indices[rows.Count - 1];
+                for (i32 step = menu->PendingSteps; step != 0; step += step > 0 ? -1 : 1) cursor = StepCursor(rows, cursor, step > 0 ? 1 : -1);
+                if (typedText)
+                {
+                    const i64 found = TypeAhead::Find(menu->TypeAhead, rows.Count, PositionOf(rows, cursor), MenuLabelAt, &rows);
+                    if (found >= 0) cursor = rows.Indices[found];
+                }
+            }
+            menu->SeedFirst = false;
+            menu->PendingSteps = 0;
+            menu->PendingJump = 0;
+            if (cursor == before) return;
+
+            menu->CursorIndex = cursor;
+            const i32 position = PositionOf(rows, cursor);
+            if (position >= 0 && menu->_FrameFlyout) ScrollIntoView(rows.IDs[position], menu->_FrameFlyout->ID);
             Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         }
 
@@ -513,14 +572,7 @@ namespace UI::DropdownMenu
                 EndParent();
                 const ElementResult contentResult = ResultFromElement(menu->_FrameContent);
                 if (contentResult.Cancelled) menu->_FrameCloseSelf = true;
-                ApplyTypeAhead(menu, contentResult.Text);
-
-                menu->ItemCount = menu->_FrameItemCount;
-
-                if (menu->CursorIndex < 0 && menu->_FrameSeedCursor && menu->ItemCount > 0)
-                {
-                    menu->CursorIndex = 0;
-                }
+                ResolveCursor(menu, contentResult.Text);
 
                 if (menu->OpenChild && !menu->OpenChild->_FrameEmitted) CloseOpenChild(menu);
 
@@ -574,7 +626,7 @@ namespace UI::DropdownMenu
             S("DropdownMenu::BeginItem while the menu is closed: guard it with DropdownMenu::AcceptsContent, or use Item"));
 
         i32 itemIndex = menu->_FrameItemCount++;
-        S_FAIL_IF(itemIndex >= kMaxItems);
+        FlushSeparator(menu);
 
         menu->_FrameOpenItem = {
             .Index = itemIndex,
@@ -606,7 +658,6 @@ namespace UI::DropdownMenu
 
         Element& row = BeginContainer<ItemResult>(id, MergeElementOptions(static_cast<const ElementOptions&>(options), rowDefaults));
         row.DataAs<ItemResult>() = { {}, itemIndex, options._Checkable != 0, options._Checked != 0 };
-        menu->_FrameLastItemID = row.ID;
 
         if (options._Icon) Icon(S("__icon"), options._Icon, IconOptions{}.FontColor(ItemIconColor(options._Role)));
 
@@ -649,7 +700,7 @@ namespace UI::DropdownMenu
             elementResult.Box->DataAs<ItemResult>().Submenu = isTrigger;
             bool mouseClicked = elementResult.Activated();
 
-            if (elementResult.Hovering())
+            if (elementResult.Hovering() && !item.Disabled)
             {
                 if (menu->_FrameMouseMoved) menu->CursorIndex = item.Index;
                 menu->_FrameHoveredIndex = item.Index;
@@ -677,19 +728,31 @@ namespace UI::DropdownMenu
 
         State* ResolveChild(State* menu, const SChar* id)
         {
-            u64 key = Hash64Chars(id, SStr_Length(id));
-            for (i32 i = 0; i < menu->ChildCount; i++)
+            const u64 key = Hash64Chars(id, SStr_Length(id));
+            const u32 frame = GetCurrentFrame();
+            State* spare = nullptr;
+            for (State* child = menu->FirstChild; child; child = child->NextSibling)
             {
-                if (menu->ChildKeys[i] == key) return menu->Children[i];
+                if (child->Key == key)
+                {
+                    child->BuiltFrame = frame;
+                    return child;
+                }
+                if (!spare && child->BuiltFrame + 1 < frame && child != menu->OpenChild && !FlyoutCore::IsShowing(child->Core)) spare = child;
             }
 
-            S_FAIL_IF(menu->ChildCount >= kMaxSubmenus, S("DropdownMenu: too many submenus in one menu"));
-
-            State* child = MakeState(menu->Arena);
-            child->Parent = menu;
-            menu->ChildKeys[menu->ChildCount] = key;
-            menu->Children[menu->ChildCount] = child;
-            menu->ChildCount++;
+            State* child = spare;
+            if (child) ResetInteractionState(child);
+            else
+            {
+                child = MakeState(menu->Arena);
+                child->Parent = menu;
+                child->NextSibling = menu->FirstChild;
+                menu->FirstChild = child;
+            }
+            child->Key = key;
+            child->BuiltFrame = frame;
+            child->TriggerIndex = -1;
             return child;
         }
     }
@@ -763,21 +826,19 @@ namespace UI::DropdownMenu
     {
         State* menu = ActiveTarget(state);
         if (!menu->_FrameContentEmitted) return;
-
-        u16 halfGap = Sp((u16)(c_sizeMetrics[(u32)menu->_FrameSize].Gap / 2));
-
-        Divider(KeyedID(S("__separator"), menu->_FrameLastItemID.Value), DividerOptions{}.Width(SizeFit()).Margin(Margin(halfGap, 0)));
+        menu->_FramePendingSeparator = menu->_FrameHasRows;
     }
 
     void SectionHeader(State* state, SString label)
     {
         State* menu = ActiveTarget(state);
         if (!menu->_FrameContentEmitted) return;
+        FlushSeparator(menu);
         Padding pad = CollectionItemPadding();
 
         u16 padV = Sp(Theme::Spacing::XXS / 2);
 
-        BeginContainer(KeyedID(S("__section"), Hash64Chars(SString_Cstr(label), SString_Length(label))), ElementOptions{}
+        BeginContainer(KeyedID(S("__section"), menu->_FrameDecorCount++), ElementOptions{}
                                     .Width(SizeFit())
                                     .Height(SizeFit())
                                     .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))

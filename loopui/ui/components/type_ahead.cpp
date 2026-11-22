@@ -66,4 +66,6 @@ namespace UI::TypeAhead
     {
         if (state) state->Length = 0;
     }
+
+    bool IsActive(const State& state) { return state.Length > 0 && Runtime::GetFrameTimeUs() - state.LastUs <= c_resetUs; }
 }

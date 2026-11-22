@@ -805,6 +805,7 @@ namespace UI
     ElementID GetActiveID(MouseButton button = MouseButton::Left);
 
     bool IsMouseButtonDown(MouseButton button = MouseButton::Left);
+    bool IsKeyboardModality();
 
     void ScrollTo(ElementID ID, Transform32 target);
     bool ScrollIntoView(ElementID ID, ElementID outermost = {});
