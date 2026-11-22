@@ -38,12 +38,7 @@ namespace UI::TextEditor
         f32 ScrollX = 0.0f;
         f32 ViewportWidth = 0.0f;
         f32 ViewportHeight = 0.0f;
-        u64 LastActivityTimeUs = 0;
-        u32 LastFrameBuilt = 0;
-        u8 WasKeyboardActive : 1 = false;
-        u8 AutoFocusApplied : 1 = false;
-        u8 FocusRequested : 1 = false;
-        u8 FocusSelectAll : 1 = false;
+        TextInternal::EditSession Session = {};
         u8 SelectionRequested : 1 = false;
         u8 SelectionFocusRequested : 1 = false;
         u8 RevealSelectionRequested : 1 = false;
@@ -129,12 +124,10 @@ namespace UI::TextEditor
 
     void RequestFocus(State* state, bool selectAll)
     {
-        if (!state) return;
-        state->FocusRequested = true;
-        state->FocusSelectAll = selectAll;
+        if (state) TextInternal::RequestEditFocus(&state->Session, selectAll);
     }
 
-    bool IsFocused(State* state) { return state && state->WasKeyboardActive; }
+    bool IsFocused(State* state) { return state && state->Session.WasKeyboardActive; }
 
     namespace
     {
@@ -293,13 +286,7 @@ namespace UI::TextEditor
         S_FAIL_IF(!state);
         const u64 frameTimeUs = Runtime::GetFrameTimeUs();
 
-        u32 currentFrame = GetCurrentFrame();
-        if (state->LastFrameBuilt + 1 < currentFrame)
-        {
-            state->AutoFocusApplied = false;
-            state->WasKeyboardActive = false;
-        }
-        state->LastFrameBuilt = currentFrame;
+        TextInternal::BeginEditFrame(&state->Session);
         state->ScrollPastEnd = options._ScrollPastEnd;
 
         auto config = TextCore::GetConfig(state->Edit);
@@ -405,21 +392,7 @@ namespace UI::TextEditor
 
         ElementResult contentResult = ResultFromElement(&content);
 
-        if (state->FocusRequested)
-        {
-            SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
-            u32 length = layout->TextLength;
-            TextCore::SetSelection(state->Edit, length, state->FocusSelectAll ? 0 : length);
-            state->LastActivityTimeUs = frameTimeUs;
-            state->FocusRequested = false;
-            state->FocusSelectAll = false;
-        }
-
-        if (options._AutoFocus && !state->AutoFocusApplied)
-        {
-            SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
-            state->AutoFocusApplied = true;
-        }
+        TextInternal::ApplyFocusRequests(&state->Session, state->Edit, content.ID, options._AutoFocus);
 
         if (state->SelectionRequested)
         {
@@ -427,52 +400,35 @@ namespace UI::TextEditor
             if (state->SelectionFocusRequested)
             {
                 SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
-                state->LastActivityTimeUs = frameTimeUs;
+                state->Session.LastActivityTimeUs = frameTimeUs;
             }
             state->SelectionRequested = false;
             state->SelectionFocusRequested = false;
         }
 
-        if (contentResult.Flags & (LeftPressed | KeyboardPressed))
-        {
-            SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
-            state->LastActivityTimeUs = frameTimeUs;
-        }
-
-        u32 previousCursor = TextCore::GetCursor(state->Edit);
-        u32 previousMark = TextCore::GetMark(state->Edit);
-        bool changed = false;
-
-        if (contentResult.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
-        {
-            const ScrollCore::Pt pt = ScrollPt(state);
-            TextInternal::ProcessMouseInput(state->Edit, contentResult, &content, layout, TextRect(content.Geometry.ContentRect, gutterWidth), state->ScrollX, (u32)pt.Idx, pt.Off, true);
-        }
-
-        if (contentResult.IsKeyboardActive())
-        {
-            TextCore::LineContext lines = {};
-            lines.Layout = layout;
-            lines.ViewportHeight = state->ViewportHeight;
-            const bool insertLineBreak = contentResult.Submitted && !TextInternal::SubmitSurfaces(config, contentResult.SubmitModifiers);
-            changed = TextCore::ProcessKeyboard(state->Edit, contentResult, lines, GetArena(), insertLineBreak);
-        }
-
-        bool isActive = TextInternal::IsEditorActive(content.ID);
+        const ScrollCore::Pt pt = ScrollPt(state);
+        TextInternal::EditView view = {};
+        view.FocusTarget = content.ID;
+        view.TextElement = &content;
+        view.Layout = layout;
+        view.TextRect = TextRect(content.Geometry.ContentRect, gutterWidth);
+        view.ScrollX = state->ScrollX;
+        view.ScrollLine = (u32)pt.Idx;
+        view.ScrollOffsetY = pt.Off;
+        view.ViewportHeight = state->ViewportHeight;
+        view.SelectLineOnTripleClick = true;
+        const TextInternal::EditOutcome outcome = TextInternal::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
+        const bool changed = outcome.Changed;
 
         layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
         u32 cursor = TextCore::GetCursor(state->Edit);
         u32 mark = TextCore::GetMark(state->Edit);
 
-        bool caretMoved = cursor != previousCursor || mark != previousMark || changed;
-        if (caretMoved || state->RevealSelectionRequested)
+        if (outcome.CaretMoved || state->RevealSelectionRequested)
         {
             ScrollCaretIntoView(state, layout, cursor, options._WrapText, state->RevealSelectionRequested, state->RevealSelectionRequested ? state->RequestedRevealAlignment : RevealAlignment::Nearest);
-            state->LastActivityTimeUs = frameTimeUs;
+            state->Session.LastActivityTimeUs = frameTimeUs;
         }
-        if (!SString_IsEmpty(contentResult.Text)) state->LastActivityTimeUs = frameTimeUs;
-        if (isActive && !state->WasKeyboardActive) state->LastActivityTimeUs = frameTimeUs;
-        state->WasKeyboardActive = isActive;
 
         renderData->EditorIdentity = content.ID;
         renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
@@ -496,7 +452,7 @@ namespace UI::TextEditor
                 .LineHeight = layout->LineHeight,
             };
         }
-        renderData->Frame.LastActivityTimeUs = state->LastActivityTimeUs;
+        renderData->Frame.LastActivityTimeUs = state->Session.LastActivityTimeUs;
         renderData->Frame.Multiline = true;
 
         renderData->Palette = TextInternal::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));

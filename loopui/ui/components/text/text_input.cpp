@@ -75,13 +75,8 @@ namespace UI::TextInput
         f32 ScrollX = 0.0f;
         ScrollCore::LinearState ScrollY = {};
         f32 LastContentWidth = 0.0f;
-        u64 LastActivityTimeUs = 0;
-        u8 WasKeyboardActive : 1 = false;
-        u8 AutoFocusApplied : 1 = false;
-        u8 FocusRequested : 1 = false;
-        u8 FocusSelectAll : 1 = false;
+        TextInternal::EditSession Session = {};
         u8 Revealed : 1 = false;
-        u32 LastFrameBuilt = 0;
 
         struct BuildFrame
         {
@@ -99,6 +94,7 @@ namespace UI::TextInput
             u8 Multiline : 1 = false;
             u8 FitToText : 1 = false;
             u8 Password : 1 = false;
+            u8 AutoFocus : 1 = false;
             u8 LeadingButtonClicked : 1 = false;
             u8 TrailingButtonClicked : 1 = false;
         };
@@ -154,12 +150,10 @@ namespace UI::TextInput
 
     void RequestFocus(State* state, bool selectAll)
     {
-        if (!state) return;
-        state->FocusRequested = true;
-        state->FocusSelectAll = selectAll;
+        if (state) TextInternal::RequestEditFocus(&state->Session, selectAll);
     }
 
-    bool IsFocused(const State* state) { return state && state->WasKeyboardActive; }
+    bool IsFocused(const State* state) { return state && state->Session.WasKeyboardActive; }
 
     namespace
     {
@@ -251,13 +245,7 @@ namespace UI::TextInput
         S_FAIL_IF(!id);
         S_FAIL_IF(!state);
 
-        u32 currentFrame = GetCurrentFrame();
-        if (state->LastFrameBuilt + 1 < currentFrame)
-        {
-            state->AutoFocusApplied = false;
-            state->WasKeyboardActive = false;
-        }
-        state->LastFrameBuilt = currentFrame;
+        TextInternal::BeginEditFrame(&state->Session);
 
         bool password = options._Password;
         bool multiline = options._Multiline && !password;
@@ -285,6 +273,7 @@ namespace UI::TextInput
         state->_Frame.Multiline = multiline;
         state->_Frame.FitToText = fitToText;
         state->_Frame.Password = password;
+        state->_Frame.AutoFocus = options._AutoFocus;
         const SChar* placeholder = CopyFrameText(options._Placeholder);
         state->_Frame.Placeholder = placeholder;
         state->_Frame.LineHeight = lineHeight;
@@ -454,12 +443,6 @@ namespace UI::TextInput
         state->_Frame.FontSize = fontSize;
         state->_Frame.StyleFlags = styleFlags;
 
-        if (options._AutoFocus && !state->AutoFocusApplied)
-        {
-            SetKeyboardFocus(container.ID, KeyboardFocusState::Active);
-            state->AutoFocusApplied = true;
-        }
-
         return container;
     }
 
@@ -468,7 +451,6 @@ namespace UI::TextInput
         S_FAIL_IF(!state);
         S_FAIL_IF(!state->_Frame.Container);
         S_FAIL_IF(!state->_Frame.TextArea);
-        const u64 frameTimeUs = Runtime::GetFrameTimeUs();
 
         const State::BuildFrame frame = state->_Frame;
         state->_Frame = {};
@@ -486,48 +468,23 @@ namespace UI::TextInput
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
         state->LastContentWidth = contentWidth;
 
-        bool changed = false;
-        u32 previousCursor = TextCore::GetCursor(edit);
-        u32 previousMark = TextCore::GetMark(edit);
-        const bool focusRequested = state->FocusRequested;
-
-        if (state->FocusRequested)
-        {
-            SetKeyboardFocus(container.ID, KeyboardFocusState::Active);
-            u32 length = TextCore::GetText(edit).Data->Length;
-            TextCore::SetSelection(edit, length, state->FocusSelectAll ? 0 : length);
-            state->LastActivityTimeUs = frameTimeUs;
-            state->FocusRequested = false;
-            state->FocusSelectAll = false;
-        }
-
-        if (containerResult.Flags & (LeftPressed | KeyboardPressed))
-        {
-            SetKeyboardFocus(container.ID, KeyboardFocusState::Active);
-            state->LastActivityTimeUs = frameTimeUs;
-        }
+        const bool focusRequested = TextInternal::ApplyFocusRequests(&state->Session, edit, container.ID, frame.AutoFocus);
 
         const bool masked = frame.Password && !state->Revealed;
         const TextCore::Layout* layout =
             ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
-        if (containerResult.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
-        {
-            TextInternal::ProcessMouseInput(edit, containerResult, &textArea, layout, textArea.Geometry.ContentRect, state->ScrollX, 0,
-                ScrollCore::Displayed(state->ScrollY), multiline);
-        }
-
-        if (containerResult.IsKeyboardActive())
-        {
-            TextCore::LineContext lines = {};
-            lines.Layout = layout;
-            lines.ViewportHeight = contentHeight;
-            const bool insertLineBreak = containerResult.Submitted
-                && !TextInternal::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
-            changed = TextCore::ProcessKeyboard(edit, containerResult, lines, GetArena(), insertLineBreak);
-        }
-
-        bool isActive = TextInternal::IsEditorActive(container.ID);
+        TextInternal::EditView view = {};
+        view.FocusTarget = container.ID;
+        view.TextElement = &textArea;
+        view.Layout = layout;
+        view.TextRect = textArea.Geometry.ContentRect;
+        view.ScrollX = state->ScrollX;
+        view.ScrollOffsetY = ScrollCore::Displayed(state->ScrollY);
+        view.ViewportHeight = contentHeight;
+        view.SelectLineOnTripleClick = multiline;
+        const TextInternal::EditOutcome outcome = TextInternal::ProcessEditInput(&state->Session, edit, containerResult, view);
+        const bool changed = outcome.Changed;
 
         layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
@@ -545,7 +502,7 @@ namespace UI::TextInput
         bool wraps = (multiline && frame.WrapWidth > 0.0f) || frame.FitToText;
         state->ScrollX = ComputeScrollX(layout, cursor, state->ScrollX, contentWidth, wraps);
 
-        const bool caretMoved = cursor != previousCursor || mark != previousMark || changed || focusRequested;
+        const bool caretMoved = outcome.CaretMoved || focusRequested;
         const f32 maxScrollY = MaxScrollY(layout, contentHeight, multiline);
         if (caretMoved)
         {
@@ -561,16 +518,6 @@ namespace UI::TextInput
             bar.ScrollPixels = scrollY;
         }
 
-        bool textActivity = !SString_IsEmpty(containerResult.Text);
-        if (caretMoved || textActivity)
-        {
-            state->LastActivityTimeUs = frameTimeUs;
-        }
-        if (isActive && !state->WasKeyboardActive)
-        {
-            state->LastActivityTimeUs = frameTimeUs;
-        }
-        state->WasKeyboardActive = isActive;
 
         Result::Data* renderData = &container.DataAs<Result>();
         renderData->Frame.Layout = layout;
@@ -583,7 +530,7 @@ namespace UI::TextInput
         renderData->Frame.ScrollX = state->ScrollX;
         renderData->Frame.ScrollLine = 0;
         renderData->Frame.ScrollOffsetY = scrollY;
-        renderData->Frame.LastActivityTimeUs = state->LastActivityTimeUs;
+        renderData->Frame.LastActivityTimeUs = state->Session.LastActivityTimeUs;
 
         Result result = MakeResult<Result>(containerResult);
         result.Changed = changed;

@@ -4,6 +4,7 @@
 #include "loopui/ui/components/text/text_internal.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/platform/input/input.h"
+#include "loopui/runtime/runtime.h"
 namespace UI
 {
     namespace
@@ -329,6 +330,81 @@ namespace UI
 
         if ((result.Flags & LeftDragging) && !(result.Flags & LeftPressed))
             TextCore::PlaceCursor(edit, hitTest(), true);
+    }
+
+    void TextInternal::BeginEditFrame(EditSession* session)
+    {
+        const u32 frame = GetCurrentFrame();
+        if (session->LastFrameBuilt + 1 < frame)
+        {
+            session->AutoFocusApplied = false;
+            session->WasKeyboardActive = false;
+        }
+        session->LastFrameBuilt = frame;
+    }
+
+    void TextInternal::RequestEditFocus(EditSession* session, bool selectAll)
+    {
+        session->FocusRequested = true;
+        session->FocusSelectAll = selectAll;
+    }
+
+    bool TextInternal::ApplyFocusRequests(EditSession* session, TextCore::State* edit, ElementID target, bool autoFocus)
+    {
+        const bool requested = session->FocusRequested;
+        if (requested)
+        {
+            SetKeyboardFocus(target, KeyboardFocusState::Active);
+            const u32 length = TextCore::GetText(edit).Data->Length;
+            TextCore::SetSelection(edit, length, session->FocusSelectAll ? 0 : length);
+            session->LastActivityTimeUs = Runtime::GetFrameTimeUs();
+            session->FocusRequested = false;
+            session->FocusSelectAll = false;
+        }
+        if (autoFocus && !session->AutoFocusApplied)
+        {
+            SetKeyboardFocus(target, KeyboardFocusState::Active);
+            session->AutoFocusApplied = true;
+        }
+        return requested;
+    }
+
+    TextInternal::EditOutcome TextInternal::ProcessEditInput(EditSession* session, TextCore::State* edit, const ElementResult& result, const EditView& view)
+    {
+        const u64 now = Runtime::GetFrameTimeUs();
+        if (result.Flags & (LeftPressed | KeyboardPressed))
+        {
+            SetKeyboardFocus(view.FocusTarget, KeyboardFocusState::Active);
+            session->LastActivityTimeUs = now;
+        }
+
+        const u32 previousCursor = TextCore::GetCursor(edit);
+        const u32 previousMark = TextCore::GetMark(edit);
+        EditOutcome outcome = {};
+
+        if (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
+        {
+            ProcessMouseInput(edit, result, view.TextElement, view.Layout, view.TextRect, view.ScrollX, view.ScrollLine, view.ScrollOffsetY,
+                view.SelectLineOnTripleClick);
+        }
+
+        if (result.IsKeyboardActive())
+        {
+            TextCore::LineContext lines = {};
+            lines.Layout = view.Layout;
+            lines.ViewportHeight = view.ViewportHeight;
+            const bool insertLineBreak = result.Submitted && !SubmitSurfaces(TextCore::GetConfig(edit), result.SubmitModifiers);
+            outcome.Changed = TextCore::ProcessKeyboard(edit, result, lines, GetArena(), insertLineBreak);
+        }
+
+        outcome.CaretMoved = outcome.Changed || TextCore::GetCursor(edit) != previousCursor || TextCore::GetMark(edit) != previousMark;
+        const bool active = IsEditorActive(view.FocusTarget);
+        if (outcome.CaretMoved || !SString_IsEmpty(result.Text) || (active && !session->WasKeyboardActive))
+        {
+            session->LastActivityTimeUs = now;
+        }
+        session->WasKeyboardActive = active;
+        return outcome;
     }
 
     Json::Value TextResult::CaptureData(const Data& data, SArena* arena)
