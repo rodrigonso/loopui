@@ -24,6 +24,7 @@ namespace App
             u32 Cards = 10;
             u32 Depth = 2;
             u32 Lists = 0;
+            u32 Kind = 0;
             u32 Rows = 1000;
             UI::ListView::State* List = nullptr;
             UI::TableView::State* Table = nullptr;
@@ -64,6 +65,8 @@ namespace App
                 Choice(S("lists"), 0, &g->Lists);
                 Choice(S("lists"), 1, &g->Lists);
                 for (u32 rows : c_rowCounts) Choice(S("rows"), rows, &g->Rows);
+                UI::Text(S("kind_label"), Label(S("Kind")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
+                for (u32 kind = 0; kind <= 5; kind++) Choice(S("kind"), kind, &g->Kind);
                 UI::Text(S("elements"), Format(S("%u elements"), UI::GetElementPoolCount()),
                     UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
             }
@@ -134,6 +137,27 @@ namespace App
                     for (u32 t = 0; t < 5; t++) UI::Badge(UI::KeyedID(S("tag"), t), Label(tags[t]));
                 }
                 UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+
+        void Elements()
+        {
+            constexpr u32 c_count = 30000;
+            SArena* frame = UI::GetArena();
+            const SString text = SString_Literal(frame, S("Label"));
+            UI::BeginContainer(S("elements"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(400)).Row().FlexWrap().Overflow(UI::Overflow::Hidden));
+            for (u32 i = 0; i < c_count; i++)
+            {
+                const SChar* id = UI::KeyedID(S("e"), i);
+                switch (g->Kind)
+                {
+                case 1: UI::MakeElement(id, UI::ElementOptions{}.Width(UI::SizePixels(4)).Height(UI::SizePixels(4))); break;
+                case 2: UI::Text(id, text); break;
+                case 3: UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizePixels(4)).Height(UI::SizePixels(4))); UI::EndContainer(); break;
+                case 4: UI::Icon(id, UI::IconId::Folder); break;
+                case 5: UI::Button(id, text); break;
+                }
             }
             UI::EndContainer();
         }
@@ -237,7 +261,8 @@ namespace App
                                           .Overflow(UI::Overflow::Auto));
         {
             Toolbar();
-            if (g->Lists) Lists();
+            if (g->Kind) Elements();
+            else if (g->Lists) Lists();
             else
             {
                 UI::BeginContainer(S("cards"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
