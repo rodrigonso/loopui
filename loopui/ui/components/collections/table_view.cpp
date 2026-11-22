@@ -252,60 +252,6 @@ namespace UI::TableView
     }
 
 
-    static GridCore::Params MakeGridParams(const Params& params, Opt<ComponentSize> componentSize, Color opaqueBase)
-    {
-        GridCore::Params gridParams = {};
-        gridParams.Columns = params.Columns;
-        gridParams.ColumnCount = params.ColumnCount;
-        gridParams.ColumnLayout = params.ColumnLayout;
-        gridParams.FrozenColumnCount = params.FrozenColumnCount;
-        gridParams.SortColumnIndex = params.SortColumnIndex;
-        gridParams.SortDirection = params.SortDirection;
-        gridParams.ColumnDividerThickness = params.ColumnDividerThickness;
-        gridParams.ColumnDividerColor = params.ColumnDividerColor;
-        gridParams.HeaderOptions = params.HeaderOptions;
-        gridParams.ComponentSize = componentSize;
-        gridParams.OpaqueBaseColor = opaqueBase;
-        return gridParams;
-    }
-
-    static f32 HeaderShadowFade(const State* state)
-    {
-        if (!state->_FrameParams.ShowHeader) return 0.0f;
-        return ListCore::StickyShadowFade(ListCore::ScrollPixels(state->Core, FlexDirection::Column));
-    }
-
-    static void DrawHeaderShadow(Rect32 bounds, State* state)
-    {
-        f32 fade = HeaderShadowFade(state);
-        if (fade <= 0.0f) return;
-
-        i32 y1 = min(bounds.Top + (i32)Sp(ListCore::c_stickyShadowWidthDesign), bounds.Bottom);
-        i32 xSplit = min(bounds.Left + (i32)GridCore::FrozenWidth(state->GridState), bounds.Right);
-
-        ListCore::DrawStickyShadow({ xSplit, bounds.Top, bounds.Right, y1 }, fade, 90.0f);
-        ListCore::DrawStickyShadow({ bounds.Left, bounds.Top, xSplit, y1 }, fade * (1.0f - GridCore::FrozenShadowFade(state->GridState)),
-            90.0f);
-    }
-
-    struct BodyResult : ElementResult
-    {
-        static constexpr const SChar* TypeName = S("tableViewport");
-        struct Data { State* Table = nullptr; };
-        static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
-    };
-
-    static void RenderBodyOverlays(Element* element)
-    {
-        auto* state = element->DataAs<BodyResult>().Table;
-        if (!state) return;
-
-        Rect32 bounds = element->Geometry.ContentRect;
-        GridCore::DrawColumnDividers(bounds, state->GridState);
-        GridCore::DrawFrozenBoundaryShadow(bounds, state->GridState, 0.0f);
-        DrawHeaderShadow(bounds, state);
-    }
-
     static bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
     {
         State* state = (State*)context;
@@ -357,7 +303,7 @@ namespace UI::TableView
                                            .SuppressKeyboardFocusRing(state->_FrameOuter->Behavior.SuppressKeyboardFocusRing)
                                            .Clickable();
         if (params.BodyPadding) scrollOptions.Layout.Padding = *params.BodyPadding;
-        scrollOptions.Style.RenderForeground = RenderBodyOverlays;
+        scrollOptions.Style.RenderForeground = GridCore::RenderBodyColumnOverlays;
 
         ListCore::Params coreParams = {};
         coreParams.ItemCount = params.ItemCount;
@@ -369,7 +315,7 @@ namespace UI::TableView
         coreParams.RowSnap = params.RowSnap;
 
         ListCore::Options coreOptions = {};
-        coreOptions.Type = &ElementTypeOf<BodyResult>;
+        coreOptions.Type = &ElementTypeOf<GridCore::OverlayResult>;
         coreOptions.ScrollOptions = scrollOptions;
         if (fixedColumns) coreOptions.RowWidth = SizePixels(GridCore::RowWidthPixels(state->GridState));
         coreOptions.HandleEvent = HandleCoreEvent;
@@ -378,7 +324,7 @@ namespace UI::TableView
         coreOptions.BeforeResolveContext = state;
 
         Element& scroll = ListCore::BeginBuild(S("__tv_scroll_content"), state->Core, coreParams, coreOptions);
-        scroll.DataAs<BodyResult>().Table = state;
+        scroll.DataAs<GridCore::OverlayResult>().Grid = state->GridState;
 
         state->_FrameCurrentRow = ListCore::FirstVisibleRow(state->Core);
         state->_FrameBodyStarted = true;
@@ -411,18 +357,12 @@ namespace UI::TableView
 
         f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
         Color opaqueBase = ListCore::OpaqueRowColor(outer.Style.BackgroundColor, params.AlternatingRows, 0);
-        GridCore::BeginFrame(state->GridState, state->Core, MakeGridParams(params, options._Size, opaqueBase), outerWidth);
+        GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, options._Size, opaqueBase), outerWidth);
 
         state->_FrameParams = params;
         if (state->_FrameParams.RowHeight <= 0.0f)
         {
             state->_FrameParams.RowHeight = DefaultRowHeight(EffectiveComponentSize(options._Size));
-        }
-        if (params.ColumnCount > 0)
-        {
-            auto* columnsCopy = (Column*)SArena_Alloc(frameArena, sizeof(Column) * params.ColumnCount, alignof(Column));
-            memcpy(columnsCopy, params.Columns, sizeof(Column) * params.ColumnCount);
-            state->_FrameParams.Columns = columnsCopy;
         }
         state->_FrameOuter = &outer;
         state->_FrameCurrentColumn = -1;
@@ -554,12 +494,6 @@ namespace UI::TableView
     ElementResult EndHeader(State* state)
     {
         ElementResult result = GridCore::EndHeader(state->GridState);
-        if (GridCore::FixedColumns(state->GridState))
-        {
-            ListCore::ScrollBy(state->Core, FlexDirection::Column, result.ScrollY, true);
-            ListCore::ScrollBy(state->Core, FlexDirection::Row, result.ScrollX, true);
-        }
-
         if (!state->_FrameBodyStarted)
         {
             EmitTableViewBody(state);

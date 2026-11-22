@@ -217,24 +217,6 @@ namespace UI::TreeView
 
     namespace
     {
-        static GridCore::Params MakeGridParams(const Params& params, ComponentSize componentSize)
-        {
-            GridCore::Params gridParams = {};
-            gridParams.Columns = params.Columns;
-            gridParams.ColumnCount = params.ColumnCount;
-            gridParams.ColumnLayout = params.ColumnLayout;
-            gridParams.FrozenColumnCount = params.FrozenColumnCount;
-            gridParams.SortColumnIndex = params.SortColumnIndex;
-            gridParams.SortDirection = params.SortDirection;
-            gridParams.ColumnDividerThickness = params.ColumnDividerThickness;
-            gridParams.ColumnDividerColor = params.ColumnDividerColor;
-            gridParams.HeaderOptions = params.HeaderOptions;
-            gridParams.ComponentSize = componentSize;
-            gridParams.OpaqueBaseColor = Theme::GetColor(Theme::ColorToken::Background);
-            return gridParams;
-        }
-
-
         i64 FindNodeIndexForID(const Params& params, u64 nodeID)
         {
             for (i64 i = 0; i < params.NodeCount; ++i)
@@ -532,7 +514,7 @@ namespace UI::TreeView
         if (hasColumns)
         {
             f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
-            GridCore::BeginFrame(state->GridState, state->Core, MakeGridParams(params, treeSize), outerWidth);
+            GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, treeSize, Theme::GetColor(Theme::ColorToken::Background)), outerWidth);
 
             if (params.CustomHeader)
             {
@@ -720,11 +702,6 @@ namespace UI::TreeView
     ElementResult EndHeader(State* state)
     {
         ElementResult result = GridCore::EndHeader(state->GridState);
-        if (GridCore::FixedColumns(state->GridState))
-        {
-            ListCore::ScrollBy(state->Core, FlexDirection::Column, result.ScrollY, true);
-            ListCore::ScrollBy(state->Core, FlexDirection::Row, result.ScrollX, true);
-        }
         EmitTreeBody(state);
         return result;
     }

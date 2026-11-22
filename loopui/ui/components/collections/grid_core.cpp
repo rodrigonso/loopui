@@ -49,6 +49,7 @@ namespace UI::GridCore
 
         f32 LastOuterWidth = 0.0f;
 
+        ListCore::State* List = nullptr;
         f32 ScrollX = 0.0f;
         f32 ViewportWidth = 0.0f;
         f32 ContentWidth = 0.0f;
@@ -68,6 +69,7 @@ namespace UI::GridCore
         SortDirection _FrameSortClickedDirection = SortDirection::None;
         u8 _FrameSortChanged : 1 = false;
         u8 _FrameHeaderRightClicked : 1 = false;
+        u8 _FrameHeaderBuilt : 1 = false;
         i32 _FrameHeaderColumn = -1;
         ElementID* _FrameResizeHandles = nullptr;
 
@@ -484,6 +486,8 @@ namespace UI::GridCore
         state->_FrameSortClickedColumn = -1;
         state->_FrameSortClickedDirection = SortDirection::None;
         state->_FrameHeaderRightClicked = false;
+        state->_FrameHeaderBuilt = false;
+        state->List = list;
         state->ScrollX = ListCore::SettleHorizontal(list, FixedColumns(state) ? state->ContentWidth : 0.0f);
     }
 
@@ -707,6 +711,7 @@ namespace UI::GridCore
         }
 
         state->_FrameHeaderColumn = -1;
+        state->_FrameHeaderBuilt = true;
         return header;
     }
 
@@ -725,6 +730,12 @@ namespace UI::GridCore
         if (result.MouseClicked(MouseButton::Right))
         {
             state->_FrameHeaderRightClicked = true;
+        }
+
+        if (state->_FrameFixedColumns)
+        {
+            ListCore::ScrollBy(state->List, FlexDirection::Column, result.ScrollY, true);
+            ListCore::ScrollBy(state->List, FlexDirection::Row, result.ScrollX, true);
         }
 
         return result;
@@ -831,7 +842,7 @@ namespace UI::GridCore
         return ResultFromElement(cell);
     }
 
-    void DrawColumnDividers(Rect32 bounds, State* state, f32 viewportShift)
+    static void DrawColumnDividers(Rect32 bounds, State* state, f32 viewportShift)
     {
         if (!state || !state->_FrameColumns || state->_FrameColumnCount == 0) return;
 
@@ -871,13 +882,13 @@ namespace UI::GridCore
         }
     }
 
-    f32 FrozenShadowFade(const State* state)
+    static f32 FrozenShadowFade(const State* state)
     {
         if (!state || state->_FrameFrozenCount == 0) return 0.0f;
         return ListCore::StickyShadowFade(state->ScrollX);
     }
 
-    void DrawFrozenBoundaryShadow(Rect32 bounds, State* state, f32 viewportShift)
+    static void DrawFrozenBoundaryShadow(Rect32 bounds, State* state, f32 viewportShift)
     {
         f32 fade = FrozenShadowFade(state);
         if (fade <= 0.0f) return;
@@ -900,8 +911,15 @@ namespace UI::GridCore
         auto* state = element->DataAs<OverlayResult>().Grid;
         if (!state) return;
         Rect32 bounds = element->Geometry.ContentRect;
-        DrawColumnDividers(bounds, state);
+        DrawColumnDividers(bounds, state, 0.0f);
         DrawFrozenBoundaryShadow(bounds, state, 0.0f);
+
+        f32 fade = state->_FrameHeaderBuilt ? ListCore::StickyShadowFade(ListCore::ScrollPixels(state->List, FlexDirection::Column)) : 0.0f;
+        if (fade <= 0.0f) return;
+        i32 y1 = min(bounds.Top + (i32)Sp(ListCore::c_stickyShadowWidthDesign), bounds.Bottom);
+        i32 xSplit = min(bounds.Left + (i32)state->_FrameFrozenWidth, bounds.Right);
+        ListCore::DrawStickyShadow({ xSplit, bounds.Top, bounds.Right, y1 }, fade, 90.0f);
+        ListCore::DrawStickyShadow({ bounds.Left, bounds.Top, xSplit, y1 }, fade * (1.0f - FrozenShadowFade(state)), 90.0f);
     }
 
     void SetViewportWidth(State* state, f32 viewportWidth)

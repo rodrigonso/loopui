@@ -53,6 +53,24 @@ namespace UI::GridCore
         Color OpaqueBaseColor = {};
     };
 
+    template <typename ViewParams>
+    Params ParamsOf(const ViewParams& view, Opt<ComponentSize> componentSize, Color opaqueBase)
+    {
+        Params params = {};
+        params.Columns = view.Columns;
+        params.ColumnCount = view.ColumnCount;
+        params.ColumnLayout = view.ColumnLayout;
+        params.FrozenColumnCount = view.FrozenColumnCount;
+        params.SortColumnIndex = view.SortColumnIndex;
+        params.SortDirection = view.SortDirection;
+        params.ColumnDividerThickness = view.ColumnDividerThickness;
+        params.ColumnDividerColor = view.ColumnDividerColor;
+        params.HeaderOptions = view.HeaderOptions;
+        params.ComponentSize = componentSize;
+        params.OpaqueBaseColor = opaqueBase;
+        return params;
+    }
+
     struct State;
 
     struct OverlayResult : ElementResult
@@ -108,8 +126,5 @@ namespace UI::GridCore
     SortDirection SortClickedDirection(const State* state);
     bool HeaderRightClicked(const State* state);
 
-    void DrawColumnDividers(Rect32 bounds, State* state, f32 viewportShift = 0.0f);
-    f32 FrozenShadowFade(const State* state);
-    void DrawFrozenBoundaryShadow(Rect32 bounds, State* state, f32 viewportShift);
     void RenderBodyColumnOverlays(Element* element);
 }
