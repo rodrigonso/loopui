@@ -3046,6 +3046,95 @@ namespace
     }
 
     template <int Instance>
+    struct ScrollBehaviourApp
+    {
+        static void Lines(const SChar* id, u32 count)
+        {
+            static constexpr const SChar* c_ids[12] = { S("l0"), S("l1"), S("l2"), S("l3"), S("l4"), S("l5"), S("l6"), S("l7"), S("l8"), S("l9"), S("l10"), S("l11") };
+            UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(12)).FlexShrink(0));
+            for (u32 i = 0; i < count; ++i) UI::Text(c_ids[i], SString_Literal(UI::GetArena(), S("Line of text")));
+            UI::EndContainer();
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Gap(UI::Sp(20)));
+            UI::BeginContainer(S("outer"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(240)).Column().Gap(UI::Sp(10)).Overflow(UI::Overflow::Auto));
+            Lines(S("above"), 4);
+            UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(100)).FlexShrink(0).Column().Overflow(UI::Overflow::Auto));
+            Lines(S("inside"), 12);
+            UI::EndContainer();
+            Lines(S("below"), 12);
+            UI::EndContainer();
+            UI::BeginContainer(S("wide"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(150)).Column().Overflow(UI::Overflow::Auto));
+            UI::BeginContainer(S("sheet"), UI::ElementOptions{}.Width(UI::SizePixels(500)).Height(UI::SizePixels(400)).FlexShrink(0));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::BeginContainer(S("strip"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(150)).Row().Overflow(UI::Overflow::Auto));
+            UI::BeginContainer(S("tile"), UI::ElementOptions{}.Width(UI::SizePixels(500)).Height(UI::SizePixels(400)).FlexShrink(0));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void ScrollingBehaviour()
+    {
+        using App = ScrollBehaviourApp<87>;
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Build = App::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 900, 480 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 2");
+        auto Scroll = [&](const SChar* id, const SChar* axis)
+        {
+            SChar line[64];
+            SStr_Format(line, S("query %s --fields scroll"), id);
+            return QueryNumber(app->Engine, line, { S("scroll"), axis });
+        };
+
+        DO(app->Engine, "pointer move 100 20");
+        DO(app->Engine, "key page-down --wait");
+        CHECK(Scroll(S("outer"), S("y")) > 100);
+        DO(app->Engine, "key end --wait");
+        CHECK(Scroll(S("outer"), S("y")) == QueryNumber(app->Engine, S("query outer --fields scroll"), { S("scroll"), S("overflowHeight") }));
+        DO(app->Engine, "key home --wait");
+        CHECK(Scroll(S("outer"), S("y")) == 0);
+
+        DO(app->Engine, "scroll inner --y 2000 --wait");
+        const u64 innerEnd = Scroll(S("inner"), S("y"));
+        CHECK(innerEnd > 0 && Scroll(S("outer"), S("y")) == 0);
+        DO(app->Engine, "scroll inner --y 120 --wait");
+        CHECK(Scroll(S("inner"), S("y")) == innerEnd && Scroll(S("outer"), S("y")) > 0);
+
+        CHECK(QueryCount(app->Engine, S("query --type scrollbar --in wide")) == 2);
+        SChar horizontalBar[32] = {};
+        u32 horizontalBars = 0;
+        const Json::Value* bars = Automation::Result(Automation::Run(app->Engine, S("query --type scrollbar --in wide --fields data.horizontal")));
+        for (u32 i = 0; bars && Json::IsArray(bars) && i < bars->ArrayValue.Count; ++i)
+        {
+            const Json::Value* bar = &bars->ArrayValue.Items[i];
+            if (!Json::AsBool(Json::Get(Json::Get(bar, S("data")), S("horizontal")))) continue;
+            horizontalBars++;
+            SStr_Copy(horizontalBar, Json::AsString(Json::Get(bar, S("elementId"))));
+        }
+        CHECK(horizontalBars == 1);
+        SChar drag[96];
+        SStr_Format(drag, S("drag --element %s --offset 20,4 --by 60,0 --wait"), horizontalBar);
+        Do(app->Engine, drag, __LINE__);
+        CHECK(Scroll(S("wide"), S("x")) > 0);
+
+        DO(app->Engine, "scroll strip --y 120 --wait");
+        CHECK(Scroll(S("strip"), S("y")) > 0 && Scroll(S("strip"), S("x")) == 0);
+        Close(app);
+    }
+
+    template <int Instance>
     struct CollectionsTestApp
     {
         static constexpr i64 c_listRows = 2000;
@@ -3536,6 +3625,7 @@ namespace
         { "TabTearOutReportsOutside", TabTearOutReportsOutside },
         { "DraggedTabKeepsContentWhileScrolling", DraggedTabKeepsContentWhileScrolling },
         { "FocusScrollsIntoView", FocusScrollsIntoView },
+        { "ScrollingBehaviour", ScrollingBehaviour },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

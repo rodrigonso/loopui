@@ -141,7 +141,7 @@ namespace UI
             }
         }
 
-        ElementOptions ScrollbarOptions(bool isHorizontal)
+        ElementOptions ScrollbarOptions(bool isHorizontal, bool crossBar = false)
         {
             const Element* parent = GetCurrentParent();
             const Edges pad = parent ? parent->Layout.Padding : Edges{};
@@ -154,7 +154,7 @@ namespace UI
             if (isHorizontal)
             {
                 offset.Left = (i16)pad.Left;
-                offset.Right = (i16)pad.Right;
+                offset.Right = (i16)(pad.Right + (crossBar ? thickness + inset : 0));
                 offset.Top = InsetAuto;
                 offset.Bottom = (i16)(inset + pad.Bottom);
             }
@@ -163,7 +163,7 @@ namespace UI
                 offset.Left = InsetAuto;
                 offset.Right = (i16)(inset + pad.Right);
                 offset.Top = (i16)pad.Top;
-                offset.Bottom = (i16)pad.Bottom;
+                offset.Bottom = (i16)(pad.Bottom + (crossBar ? thickness + inset : 0));
             }
 
             return options.Position(Position::Absolute)
@@ -191,70 +191,49 @@ namespace UI
             return ContainerParams(content->Geometry.PaddingRect.Bottom - content->Geometry.PaddingRect.Top, content->Geometry.OverflowSize.Height, content->Scroll.Transform.TranslateY, false);
         }
 
-        void WriteScrollPosition(Element* contentElement, bool isHorizontal, i32 newPos)
-        {
-            if (isHorizontal)
-            {
-                contentElement->Scroll.Transform.TranslateX = newPos;
-                contentElement->Scroll.PositionX = (f32)newPos;
-                contentElement->Scroll.TargetX = (f32)newPos;
-            }
-            else
-            {
-                contentElement->Scroll.Transform.TranslateY = newPos;
-                contentElement->Scroll.PositionY = (f32)newPos;
-                contentElement->Scroll.TargetY = (f32)newPos;
-            }
-        }
-
         void RenderContainerScrollbar(Element* element)
         {
-            auto* data = &element->DataAs<ScrollbarResult>();
-            Element* content = GetElement(data->ContentID);
+            const auto* data = &element->DataAs<ScrollbarResult>();
+            const Element* content = GetElement(data->ContentID);
             if (!content) return;
 
-            bool isHorizontal = (content->Layout.Direction == FlexDirection::Row) && content->Geometry.OverflowSize.Width > 0;
-            bool hasOverflow = isHorizontal ? content->Geometry.OverflowSize.Width > 0 : content->Geometry.OverflowSize.Height > 0;
+            const bool isHorizontal = data->IsHorizontal;
+            const ScrollbarParams params = ContainerParams(content, isHorizontal);
+            if (params.ContentExtent <= params.ViewportExtent) return;
 
-            auto* state = data;
-            state->TrackRect = TrackRect(element, isHorizontal);
-            state->CumulativeScrollTransform = element->Geometry.CumulativeScrollTransform;
-            state->ScrollbarID = element->ID;
-            state->Viewport = isHorizontal ? (content->Geometry.PaddingRect.Right - content->Geometry.PaddingRect.Left) : (content->Geometry.PaddingRect.Bottom - content->Geometry.PaddingRect.Top);
-            state->Overflow = isHorizontal ? content->Geometry.OverflowSize.Width : content->Geometry.OverflowSize.Height;
-            state->IsHorizontal = isHorizontal;
-            state->HasGeometry = hasOverflow;
-
-            if (!hasOverflow) return;
-
-            Rect32 track = TrackRect(element, isHorizontal);
-            ScrollbarParams params = ContainerParams(content, isHorizontal);
-            data->Params = params;
-            AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
+            const Rect32 track = TrackRect(element, isHorizontal);
+            const AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
             if (geo.ThumbSize == 0) return;
 
             PaintScrollbarThumb(element, AxisThumbRect(track, geo, isHorizontal), isHorizontal);
+        }
+
+        ElementResult ContainerBar(Element* content, bool isHorizontal, bool hasOverflow, bool crossBar)
+        {
+            const SChar* key = isHorizontal ? S("__hscrollbar") : S("__scrollbar");
+            Element& sb = MakeElement<ScrollbarResult>(KeyedID(key, content->ID.Value), ScrollbarOptions(isHorizontal, crossBar).Draggable(hasOverflow).RenderBackground(RenderContainerScrollbar));
+            auto& data = sb.DataAs<ScrollbarResult>();
+            data.ContentID = content->ID;
+            data.IsHorizontal = isHorizontal;
+            data.Params = ContainerParams(content, isHorizontal);
+            sb.Layout.IgnoresParentScroll = 1;
+            if (Element* parent = VisualParentOf(&sb)) parent->HasScrollExemptChild = true;
+            return ResultFromElement(&sb);
         }
 
         void ApplyAxisScroll(Element* contentElement, const Event& event, bool isHorizontal, f32 delta)
         {
             if (delta == 0.0f) return;
 
+            const u8 axis = isHorizontal ? 0 : 1;
             const u32 overflow = isHorizontal ? contentElement->Geometry.OverflowSize.Width : contentElement->Geometry.OverflowSize.Height;
-            f32& position = isHorizontal ? contentElement->Scroll.PositionX : contentElement->Scroll.PositionY;
-            f32& target = isHorizontal ? contentElement->Scroll.TargetX : contentElement->Scroll.TargetY;
-            i32& translate = isHorizontal ? contentElement->Scroll.Transform.TranslateX : contentElement->Scroll.Transform.TranslateY;
-
             const bool byPixel = event.ScrollUnit == ::Input::ScrollUnit::Pixel;
-            const f32 base = byPixel ? position : target;
+            const LayoutScroll& scroll = contentElement->Scroll;
+            const f32 base = byPixel ? (isHorizontal ? scroll.PositionX : scroll.PositionY) : (isHorizontal ? scroll.TargetX : scroll.TargetY);
             const f32 next = max(0.0f, min(base + delta, (f32)overflow));
 
-            target = next;
-            if (byPixel)
-            {
-                position = next;
-                translate = (i32)roundf(next);
-            }
+            if (byPixel) contentElement->Scroll.Jump(axis, next);
+            else (isHorizontal ? contentElement->Scroll.TargetX : contentElement->Scroll.TargetY) = next;
         }
 
         void ApplyScrollEvent(Element* contentElement, const Event& event)
@@ -271,76 +250,51 @@ namespace UI
 
         bool scrollbarChanged = false;
 
-        if (hasScrollbar)
+        Element* source = hasScrollbar ? GetElement(GetDragState().SourceID) : nullptr;
+        const auto* bar = source && source->Is<ScrollbarResult>() ? static_cast<const ScrollbarResult::Data*>(source->Data) : nullptr;
+        if (bar && bar->ContentID == contentElement->ID && IsLeftPointerDragActive(source->ID))
         {
-            const ScrollbarResult::Data* state = nullptr;
-            Element* source = GetElement(GetDragState().SourceID);
-            if (source && source->Is<ScrollbarResult>())
+            const bool isHorizontal = bar->IsHorizontal;
+            const ScrollbarParams params = ContainerParams(contentElement, isHorizontal);
+            if (params.ContentExtent > params.ViewportExtent)
             {
-                auto& data = *static_cast<const ScrollbarResult::Data*>(source->Data);
-                if (data.ContentID == contentElement->ID)
-                {
-                    state = &data;
-                }
-            }
-            if (state && state->HasGeometry && state->Overflow > 0)
-            {
-                if (IsLeftPointerDragActive(state->ScrollbarID))
-                {
-                    bool isHorizontal = state->IsHorizontal;
-                    i32 currentScroll = isHorizontal ? contentElement->Scroll.Transform.TranslateX : contentElement->Scroll.Transform.TranslateY;
-                    currentScroll = max(0, min(currentScroll, (i32)state->Overflow));
+                const Rect32 track = TrackRect(source, isHorizontal);
+                const Transform32 transform = source->Geometry.CumulativeScrollTransform;
+                const AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
 
-                    ScrollbarParams params = ContainerParams(state->Viewport, state->Overflow, currentScroll, isHorizontal);
-                    AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(state->TrackRect, isHorizontal));
-
-                    DragState drag = GetDragState(state->ScrollbarID);
-                    if (drag.Started)
-                    {
-                        const Point32 press = TransformPoint(drag.PressPosition, state->CumulativeScrollTransform);
-                        drag.DragStartValue = TrackClickScroll(state->TrackRect, geo, isHorizontal, press).Or(params.ScrollPixels);
-                        SetDragStartValue(state->ScrollbarID, drag.DragStartValue);
-                    }
-                    i32 newPos = (i32)DraggedScroll(drag, geo, isHorizontal, state->CumulativeScrollTransform);
-                    WriteScrollPosition(contentElement, isHorizontal, newPos);
-                    scrollbarChanged = true;
+                DragState drag = GetDragState(source->ID);
+                if (drag.Started)
+                {
+                    drag.DragStartValue = TrackClickScroll(track, geo, isHorizontal, TransformPoint(drag.PressPosition, transform)).Or(params.ScrollPixels);
+                    SetDragStartValue(source->ID, drag.DragStartValue);
                 }
+                contentElement->Scroll.Jump(isHorizontal ? 0 : 1, (f32)(i32)DraggedScroll(drag, geo, isHorizontal, transform));
+                scrollbarChanged = true;
             }
         }
 
-        if (!scrollbarChanged)
+        if (!scrollbarChanged && contentElement->Internal.Scrollable)
         {
-            if (contentElement->Internal.Scrollable)
+            for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                for (Event* evt = nullptr; NextEvent(&evt);)
-                {
-                    if (evt->Kind != EventKind::Scroll) continue;
-                    if (evt->TargetID != contentElement->ID) continue;
+                if (evt->Kind != EventKind::Scroll) continue;
+                if (evt->TargetID != contentElement->ID) continue;
 
-                    ApplyScrollEvent(contentElement, *evt);
-                    ConsumeEvent(evt);
-                }
+                ApplyScrollEvent(contentElement, *evt);
+                ConsumeEvent(evt);
             }
         }
     }
 
     ElementResult Scrollbar(Element* contentElement)
     {
-        bool isHorizontal = (contentElement->Layout.Direction == FlexDirection::Row) && contentElement->Geometry.OverflowSize.Width > 0;
-        bool hasOverflow = isHorizontal ? contentElement->Geometry.OverflowSize.Width > 0 : contentElement->Geometry.OverflowSize.Height > 0;
-
-        Element& sb = MakeElement<ScrollbarResult>(KeyedID(S("__scrollbar"), contentElement->ID.Value), ScrollbarOptions(isHorizontal).Draggable(hasOverflow).RenderBackground(RenderContainerScrollbar));
-        auto* renderData = &sb.DataAs<ScrollbarResult>();
-        renderData->ContentID = contentElement->ID;
-        renderData->Params = ContainerParams(contentElement, isHorizontal);
-        sb.Layout.IgnoresParentScroll = 1;
-        if (Element* parent = VisualParentOf(&sb)) parent->HasScrollExemptChild = true;
-
-        ElementResult sbSignal = ResultFromElement(&sb);
-
-        return sbSignal;
+        const bool horizontal = contentElement->Geometry.OverflowSize.Width > 0;
+        const bool vertical = contentElement->Geometry.OverflowSize.Height > 0;
+        const ElementResult verticalBar = ContainerBar(contentElement, false, vertical, horizontal);
+        if (!horizontal) return verticalBar;
+        const ElementResult horizontalBar = ContainerBar(contentElement, true, true, vertical);
+        return vertical ? verticalBar : horizontalBar;
     }
-
     namespace
     {
         void RenderAxisScrollbar(Element* element)
@@ -379,41 +333,29 @@ namespace UI
         auto* renderData = &sb.DataAs<ScrollbarResult>();
         renderData->Params = params;
         renderData->ContentID = {};
-        auto* interaction = renderData;
+        renderData->IsHorizontal = isHorizontal;
 
         ScrollbarResult result = MakeResult<ScrollbarResult>(ResultFromElement(&sb));
         result.ScrollPixels = params.ScrollPixels;
 
+        const Rect32 track = TrackRect(&sb, isHorizontal);
+        const AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
+        const Transform32 transform = sb.Geometry.CumulativeScrollTransform;
         if (result.DragStarted() && !GetDragState(sb.ID).Cancelled && hasOverflow)
         {
-            Rect32 track = TrackRect(&sb, isHorizontal);
-            u32 trackExtent = TrackExtent(track, isHorizontal);
-            AxisScrollGeometry geo = ComputeAxisGeometry(params, trackExtent);
-            Point32 mouse = TransformPoint(GetDragState(sb.ID).PressPosition, sb.Geometry.CumulativeScrollTransform);
-
-            const Opt<f32> jump = TrackClickScroll(track, geo, isHorizontal, mouse);
+            const Opt<f32> jump = TrackClickScroll(track, geo, isHorizontal, TransformPoint(GetDragState(sb.ID).PressPosition, transform));
             if (jump)
             {
                 result.ScrollPixels = *jump;
                 result.Changed = true;
             }
-
             SetDragStartValue(sb.ID, jump.Or(params.ScrollPixels));
-
-            interaction->TrackRect = track;
-            interaction->CumulativeScrollTransform = sb.Geometry.CumulativeScrollTransform;
-            interaction->ScrollbarID = sb.ID;
         }
 
-        if (IsLeftPointerDragActive(interaction->ScrollbarID))
+        if (IsLeftPointerDragActive(sb.ID) && geo.TrackTravel > 0 && geo.MaxScroll > 0.0f)
         {
-            AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(interaction->TrackRect, isHorizontal));
-
-            if (geo.TrackTravel > 0 && geo.MaxScroll > 0.0f)
-            {
-                result.ScrollPixels = DraggedScroll(GetDragState(sb.ID), geo, isHorizontal, interaction->CumulativeScrollTransform);
-                result.Changed = true;
-            }
+            result.ScrollPixels = DraggedScroll(GetDragState(sb.ID), geo, isHorizontal, transform);
+            result.Changed = true;
         }
 
         renderData->Params.ScrollPixels = result.ScrollPixels;

@@ -189,6 +189,7 @@ namespace UI
         u8 PushedInheritedStyle : 1 = false;
         u8 HasScrollExemptChild : 1 = false;
         u8 OwnsScroll : 1 = false;
+        u8 ScrollEnds : 4 = 0;
         u8 ChildLayerMask = 0;
         u32 PerfPlace = 0;
 
@@ -807,6 +808,7 @@ namespace UI
 
     void ScrollTo(ElementID ID, Transform32 target);
     bool ScrollIntoView(ElementID ID, ElementID outermost = {});
+    void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight);
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit);
 
     struct WheelDelta

@@ -296,7 +296,9 @@ The bar stays visible for as long as there is something to scroll; only its thic
 a 3 design pixel rail at rest to the full 8 while the pointer is over the bar or while it is being
 dragged. Scrolling on its own does not thicken it, and neither does a pointer that is over the
 content but not over the bar. The element keeps full width in every state, so the hit target does
-not change, and the expansion runs over `Motion::Hover`.
+not change, and the expansion runs over `Motion::Hover`. A container that overflows both ways gets
+a bar on each axis, `__scrollbar` down the right edge and `__hscrollbar` along the bottom, each
+stopping short of the corner the other one occupies.
 
 Inside a rounded parent the **track** stops short of the corners. A clipping element masks its
 children to the curve it paints, so a track that ran corner to corner would have its ends carved
@@ -336,6 +338,17 @@ Moving keyboard focus with Tab, Shift+Tab or the arrow keys calls `ScrollIntoVie
 focused element, so focus never lands out of sight. Clicking does not scroll. Containers built
 with `BeginContainer` follow it; `ListView`, `TreeView`, `TableView`, `TextInput` and `TextEditor`
 own their scroll position and reveal their own rows and caret, so it leaves them alone.
+
+Keys that nothing else used scroll too: Page Up and Page Down by most of a view, Space down by one,
+Home and End to the ends, and the arrow keys by a wheel line. They move the nearest container
+around the focused element, or, with nothing focused, the container under the pointer. A list or
+editor that has focus takes these keys for itself first.
+
+The wheel goes to the deepest container under the pointer that can still move that way; once it
+reaches its end, the wheel carries on to the container around it, as browsers do. A component that
+keeps its own scroll position (as the lists and text fields do) says where it stands with
+`UI::ReportScrollEnds(element, atTop, atBottom, atLeft, atRight)` each frame; one that does not is
+treated as always able to scroll, so it keeps the wheel.
 
 ## Images
 

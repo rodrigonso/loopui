@@ -192,6 +192,8 @@ namespace UI
         f32 PositionY = 0;
         f32 TargetX = 0;
         f32 TargetY = 0;
+
+        void Jump(u8 axis, f32 value);
     };
 
     struct LayoutNode

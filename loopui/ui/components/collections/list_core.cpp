@@ -803,6 +803,10 @@ namespace UI::ListCore
         scroll.Scroll.Transform.TranslateY = (i32)resolvedRange.OffsetPixels;
 
         ApplyHorizontalScroll(&scroll, state->ScrollX);
+        const f32 targetY = ScrollCore::ToPixels(metrics, state->Scroll.Target);
+        const f32 maxY = MaxScroll(state, FlexDirection::Column);
+        const f32 maxX = MaxScrollX(state);
+        ReportScrollEnds(&scroll, targetY <= 0.0f, targetY >= maxY - 0.5f, state->ScrollXState.Target <= 0.0f, state->ScrollXState.Target >= maxX - 0.5f);
 
         bool needsDividers = state->Indexed ? params.DividerThickness > 0.0f : state->DividerHeight > 0.0f;
         if (params.AlternatingRows || needsDividers || options.Project)
@@ -964,9 +968,7 @@ namespace UI::ListCore
 
     void ApplyHorizontalScroll(Element* element, f32 scrollX)
     {
-        element->Scroll.TargetX = scrollX;
-        element->Scroll.PositionX = scrollX;
-        element->Scroll.Transform.TranslateX = (i32)scrollX;
+        element->Scroll.Jump(0, scrollX);
     }
 
     f32 StickyShadowFade(f32 scrollPx)

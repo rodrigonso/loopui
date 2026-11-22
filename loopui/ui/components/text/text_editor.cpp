@@ -389,6 +389,8 @@ namespace UI::TextEditor
         }
 
         if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        ReportScrollEnds(&content, ScrollCore::Compare(state->Scroll.Target, {}) <= 0, ScrollCore::Compare(state->Scroll.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,
+            state->ScrollX <= 0.0f, state->ScrollX >= maxScrollX);
 
         ElementResult contentResult = ResultFromElement(&content);
 

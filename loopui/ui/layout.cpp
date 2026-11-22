@@ -6,6 +6,13 @@
 
 namespace UI
 {
+    void LayoutScroll::Jump(u8 axis, f32 value)
+    {
+        (axis == 0 ? PositionX : PositionY) = value;
+        (axis == 0 ? TargetX : TargetY) = value;
+        (axis == 0 ? Transform.TranslateX : Transform.TranslateY) = (i32)roundf(value);
+    }
+
     namespace
     {
         struct MeasureEntry

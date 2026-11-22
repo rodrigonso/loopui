@@ -605,6 +605,35 @@ namespace UI
             return targets;
         }
 
+        bool CanScrollToward(const Element* element, const Event& evt)
+        {
+            if (element->OwnsScroll)
+            {
+                const WheelDelta d = ResolveWheelDelta(evt, ScrollableAxes(element));
+                const f32 maxX = (f32)element->Geometry.OverflowSize.Width;
+                const f32 maxY = (f32)element->Geometry.OverflowSize.Height;
+                return (d.X < 0.0f && element->Scroll.TargetX > 0.0f) || (d.X > 0.0f && element->Scroll.TargetX < maxX)
+                       || (d.Y < 0.0f && element->Scroll.TargetY > 0.0f) || (d.Y > 0.0f && element->Scroll.TargetY < maxY);
+            }
+            const u8 ends = element->ScrollEnds;
+            if (evt.ScrollDeltaY != 0.0f) return !(ends & (evt.ScrollDeltaY < 0.0f ? 1 : 2));
+            if (evt.ScrollDeltaX != 0.0f) return !(ends & (evt.ScrollDeltaX < 0.0f ? 4 : 8));
+            return false;
+        }
+
+        Element* ChainScrollTarget(const PointerTargets& targets, const Event& evt)
+        {
+            if (!targets.Scroll) return nullptr;
+            const ElementID floating = targets.Hover ? targets.Hover->State.FloatingRootID : ElementID{};
+            for (Element* element = targets.Scroll; element; element = VisualParentOf(element))
+            {
+                if (!element->Internal.Scrollable) continue;
+                if (!MatchesFloatingScope(element, floating)) break;
+                if (CanScrollToward(element, evt)) return element;
+            }
+            return targets.Scroll;
+        }
+
         void RoutePointerInput()
         {
             g_Context->PointerRoutingValid = false;
@@ -649,7 +678,7 @@ namespace UI
 
                 if (evt->Kind == EventKind::Scroll)
                 {
-                    Element* target = targetsAt(evt->Position).Scroll;
+                    Element* target = ChainScrollTarget(targetsAt(evt->Position), *evt);
                     evt->TargetID = target ? target->ID : 0;
                     continue;
                 }
@@ -1599,6 +1628,54 @@ namespace UI
                                      .KeyboardNavRootY());
     }
 
+    static Element* KeyboardScrollTarget()
+    {
+        const KeyboardFocusInfo focus = GetKeyboardFocus();
+        Element* start = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : nullptr;
+        if (!start) start = GetElement(g_Context->ScrollTargetID);
+        for (Element* element = start; element; element = VisualParentOf(element))
+        {
+            if (element->OwnsScroll && element->Internal.Scrollable) return element;
+        }
+        return nullptr;
+    }
+
+    static void ApplyKeyboardScroll()
+    {
+        const Input::Builtins::Handles& keys = Input::Builtins::Get();
+        Element* target = nullptr;
+        bool resolved = false;
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            if (evt->Kind != EventKind::Action || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
+            const Input::ActionHandle action = evt->Action;
+            const bool page = action == keys.MovePageUp || action == keys.MovePageDown || action == keys.Activate;
+            const bool edge = action == keys.MoveDocumentStart || action == keys.MoveDocumentEnd || action == keys.MoveLineStart || action == keys.MoveLineEnd;
+            const bool line = action == keys.MoveUp || action == keys.MoveDown;
+            const bool sideways = action == keys.MoveCharacterPrevious || action == keys.MoveCharacterNext;
+            if (!page && !edge && !line && !sideways) continue;
+
+            if (!resolved)
+            {
+                target = KeyboardScrollTarget();
+                resolved = true;
+            }
+            if (!target) return;
+
+            const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
+            const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
+            const bool back = action == keys.MovePageUp || action == keys.MoveDocumentStart || action == keys.MoveLineStart || action == keys.MoveUp || action == keys.MoveCharacterPrevious;
+            f32 x = target->Scroll.TargetX;
+            f32 y = target->Scroll.TargetY;
+            if (page) y += (back ? -1.0f : 1.0f) * max(view * 0.875f, step);
+            else if (edge) y = back ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
+            else if (line) y += back ? -step : step;
+            else x += back ? -step : step;
+            ScrollTo(target->ID, { (i32)x, (i32)y });
+            ConsumeEvent(evt);
+        }
+    }
+
     void EndFrame()
     {
         Internal::CheckBalanced(S("The frame's build"));
@@ -1606,6 +1683,7 @@ namespace UI
         S_FAIL_IF(g_Context->KeyboardCaptureDepth != 0);
 
         Input::Internal::DispatchGlobal();
+        ApplyKeyboardScroll();
 
         if (g_Context->Mouse[(u8)MouseButton::Left].Pressed && g_Context->ActiveID[(u8)MouseButton::Left] == 0)
         {
@@ -1747,6 +1825,7 @@ namespace UI
         element->ChildLayerMask = 0;
         element->HasScrollExemptChild = 0;
         element->OwnsScroll = 0;
+        element->ScrollEnds = 0;
         element->State.LastFrameUsed = ctx->CurrentFrame;
 
         {
@@ -2675,6 +2754,12 @@ namespace UI
         return true;
     }
 
+    void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight)
+    {
+        if (!element) return;
+        element->ScrollEnds = (u8)((atTop ? 1 : 0) | (atBottom ? 2 : 0) | (atLeft ? 4 : 0) | (atRight ? 8 : 0));
+    }
+
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
     {
         constexpr u16 c_wheelLinePixelsDesign = 60;
@@ -2688,12 +2773,6 @@ namespace UI
         ScrollAxes axes = ScrollAxes::None;
         if (element->Geometry.OverflowSize.Width > 0) axes = axes | ScrollAxes::Horizontal;
         if (element->Geometry.OverflowSize.Height > 0) axes = axes | ScrollAxes::Vertical;
-
-        if (element->Layout.Direction == FlexDirection::Row && HasAxis(axes, ScrollAxes::Horizontal))
-        {
-            return ScrollAxes::Horizontal;
-        }
-
         return axes;
     }
 

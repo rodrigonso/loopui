@@ -29,13 +29,7 @@ namespace UI
         {
             ScrollbarParams Params = {};
             ElementID ContentID = {};
-            Rect32 TrackRect = {};
-            Transform32 CumulativeScrollTransform = {};
-            ElementID ScrollbarID = {};
-            u32 Viewport = 0;
-            u32 Overflow = 0;
             bool IsHorizontal = false;
-            bool HasGeometry = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 

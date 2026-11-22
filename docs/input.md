@@ -24,8 +24,13 @@ re-deriving the rules:
   motion.
 - With both offered, the wheel keeps its own axis and Shift redirects Y onto X. A device that
   already reported sideways is left alone, so a precision touchpad scrolls diagonally.
-- A horizontally laid out container reports `Horizontal` alone: steering it sideways is the point
-  of it, so it takes the wheel without Shift.
+- A horizontally laid out container that overflows only sideways takes the plain wheel through
+  the one-axis fold above; one that overflows both ways scrolls like any other, vertically
+  unless Shift is held.
+
+Each event goes to the deepest container under the pointer that can still move in its direction,
+so an inner list at its end hands the wheel on to the page around it; see
+[Scrolling from code](ui.md#scrolling-from-code) for how a custom scroller reports its ends.
 
 ## Keyboard focus
 
