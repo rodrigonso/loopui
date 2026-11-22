@@ -8,6 +8,8 @@
 #include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/flyouts/tooltip.h"
 #include "loopui/ui/components/sheet.h"
+#include "loopui/ui/components/modal.h"
+#include "loopui/ui/components/flyouts/combo_box.h"
 #include "loopui/ui/components/text/text_input.h"
 #include "loopui/ui/components/toast.h"
 #include "loopui/ui/components/toggle.h"
@@ -20,6 +22,16 @@ namespace Gallery
         {
             UI::Popover::State* Filters = nullptr;
             UI::MenuBar::State* Bar = nullptr;
+            UI::Modal::State* Dlg = nullptr;
+            UI::Modal::State* Confirm = nullptr;
+            UI::ComboBox::State* DlgCombo = nullptr;
+            UI::ComboBox::State* SheetCombo = nullptr;
+            UI::DropdownMenu::State* DlgMenu = nullptr;
+            UI::TextInput::State* DlgName = nullptr;
+            i64 DlgFruit = 0;
+            i64 SheetFruit = 0;
+            bool Tall = false;
+            bool Strict = false;
             UI::DropdownMenu::State* LongMenu = nullptr;
             UI::DropdownMenu::State* Context = nullptr;
             bool WordWrap = true;
@@ -43,6 +55,12 @@ namespace Gallery
             *g = {};
             g->Filters = UI::Popover::MakeState(permanentArena);
             g->Bar = UI::MenuBar::MakeState(permanentArena);
+            g->Dlg = UI::Modal::MakeState(permanentArena);
+            g->Confirm = UI::Modal::MakeState(permanentArena);
+            g->DlgCombo = UI::ComboBox::MakeState(permanentArena);
+            g->SheetCombo = UI::ComboBox::MakeState(permanentArena);
+            g->DlgMenu = UI::DropdownMenu::MakeState(permanentArena);
+            g->DlgName = UI::TextInput::MakeState(permanentArena, 64);
             g->LongMenu = UI::DropdownMenu::MakeState(permanentArena);
             g->Context = UI::DropdownMenu::MakeState(permanentArena);
             g->Toasts = UI::Toast::MakeState(permanentArena);
@@ -181,7 +199,7 @@ namespace Gallery
                     if (Item(S("m_wrap"), file, Label(S("Word wrap")), ItemOptions{}.Checked(g->WordWrap)).Activated()) g->WordWrap = !g->WordWrap;
                     Separator(file);
                     SectionHeader(file, Label(S("Danger zone")));
-                    if (Item(S("m_delete"), file, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) Picked(S("Delete"));
+                    if (Item(S("m_delete"), file, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) UI::Modal::Open(g->Confirm);
                 }
                 UI::MenuBar::EndMenu(g->Bar);
 
@@ -241,8 +259,68 @@ namespace Gallery
             EndSection();
         }
 
+        constexpr const SChar* c_fruits[] = { S("Apple"), S("Banana"), S("Cherry"), S("Damson") };
+
+        void Combo(const SChar* id, const SChar* popupId, UI::ComboBox::State* combo, i64* selected)
+        {
+            UI::ComboBox::SetSelectedIndex(combo, *selected);
+            UI::ComboBox::Trigger(id, combo, { .ItemCount = 4 }, UI::ComboBox::TriggerOptions{}.SelectedLabel(Label(c_fruits[*selected])).Width(UI::SizePixels(UI::Sp(160))));
+            UI::ComboBox::BeginBuild(popupId, combo);
+            if (UI::ComboBox::AcceptsContent(combo))
+            {
+                for (i64 i = UI::ComboBox::FirstVisibleRow(combo); i < UI::ComboBox::LastVisibleRow(combo) && i < 4; i++) UI::ComboBox::Item(combo, i, Label(c_fruits[i]));
+            }
+            const UI::ComboBox::Result result = UI::ComboBox::EndBuild(combo);
+            if (result.SelectionChanged && result.SelectedIndex >= 0) *selected = result.SelectedIndex;
+        }
+
+        void Dialogs()
+        {
+            BeginSection(S("dialogs"), S("Dialogs"));
+            UI::BeginContainer(S("row"), RowOptions());
+            {
+                if (UI::Button(S("open_dlg"), Label(S("Dialog"))).Activated()) { g->Strict = false; g->Tall = false; UI::Modal::Open(g->Dlg); }
+                if (UI::Button(S("open_strict"), Label(S("Required dialog"))).Activated()) { g->Strict = true; g->Tall = false; UI::Modal::Open(g->Dlg); }
+                if (UI::Button(S("open_tall"), Label(S("Tall dialog"))).Activated()) { g->Strict = false; g->Tall = true; UI::Modal::Open(g->Dlg); }
+            }
+            UI::EndContainer();
+            EndSection();
+        }
+
+        void BuildDialogs()
+        {
+            const UI::Modal::Options dialog = UI::Modal::Options{}
+                                                  .Title(g->Strict ? S("Choose before you go on") : S("A dialog with a title long enough to wrap onto a second line"))
+                                                  .Dismissable(!g->Strict);
+            if (UI::Modal::BeginBuild(S("dlg"), g->Dlg, dialog))
+            {
+                UI::TextInput::Build(S("dlg_name"), g->DlgName, UI::TextInput::Options{}.Placeholder(S("Name")).Width(UI::SizeFill()));
+                Combo(S("dlg_combo"), S("dlg_combo_popup"), g->DlgCombo, &g->DlgFruit);
+                const UI::ButtonResult menuButton = UI::Button(S("dlg_menu_btn"), Label(S("More")));
+                if (menuButton.Activated()) UI::DropdownMenu::Open(g->DlgMenu);
+                UI::DropdownMenu::BeginBuild(S("dlg_menu"), g->DlgMenu, UI::DropdownMenu::Params::FromResult(menuButton));
+                if (UI::DropdownMenu::Item(S("dm_a"), g->DlgMenu, Label(S("Alpha"))).Activated()) Picked(S("Alpha"));
+                if (UI::DropdownMenu::Item(S("dm_b"), g->DlgMenu, Label(S("Beta"))).Activated()) Picked(S("Beta"));
+                UI::DropdownMenu::EndBuild(g->DlgMenu);
+                if (UI::Button(S("dlg_nested"), Label(S("Ask to confirm"))).Activated()) UI::Modal::Open(g->Confirm);
+                if (UI::Button(S("dlg_toast"), Label(S("Show a toast"))).Activated()) ShowToast(UI::Toast::Kind::Info, S("From the dialog"), S("A toast over a dialog."));
+                for (u32 i = 0; g->Tall && i < 40; i++) UI::Text(UI::KeyedID(S("tall_line"), i), Label(S("A line of content in a tall dialog.")));
+
+                UI::Modal::BeginFooter(g->Dlg);
+                if (UI::Button(S("dlg_close"), Label(S("Close")), UI::ButtonOptions{}.Primary()).Activated()) UI::Modal::Close(g->Dlg);
+                UI::Modal::EndFooter(g->Dlg);
+            }
+            UI::Modal::EndBuild(g->Dlg);
+            {
+                UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("No")), UI::Modal::Button{}.Label(S("Yes")).Variant(UI::ButtonVariant::Primary) };
+                const UI::Modal::Result confirm = UI::Modal::Build(S("confirm"), g->Confirm, UI::Modal::Options{}.Title(S("Are you sure?")).Message(S("This asks from inside another overlay.")).Buttons(buttons, 2));
+                if (confirm.ButtonIndex == 1) Picked(S("Yes"));
+            }
+        }
+
         void Build()
         {
+            Dialogs();
             Menus();
             Tooltips();
             Popovers();
@@ -258,6 +336,8 @@ namespace Gallery
                     UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).TextWrap(UI::TextWrap::Wrap));
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Placeholder(S("Name")).Width(UI::SizeFill()));
                 if (UI::Checkbox(S("updates"), g->Updates, Label(S("Email me about updates"))).Toggled) g->Updates = !g->Updates;
+                Combo(S("sheet_combo"), S("sheet_combo_popup"), g->SheetCombo, &g->SheetFruit);
+                if (UI::Button(S("sheet_confirm"), Label(S("Ask to confirm"))).Activated()) UI::Modal::Open(g->Confirm);
 
                 UI::Sheet::BeginFooter(g->Sheet);
                 {
@@ -271,6 +351,7 @@ namespace Gallery
                 UI::Sheet::EndFooter(g->Sheet);
             }
             UI::Sheet::EndBuild(g->Sheet);
+            BuildDialogs();
 
             const UI::Toast::Result toasts = UI::Toast::Build(S("toast_stack"), g->Toasts);
             if (toasts.ActionToast && toasts.ActionToast == g->Undoable)

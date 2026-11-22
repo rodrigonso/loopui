@@ -41,6 +41,7 @@ namespace UI::CommandPalette
         u8 _FrameCompletionRequested : 1 = false;
         u8 _FrameCloseClicked : 1 = false;
         u8 _FrameEscaped : 1 = false;
+        Element* _FrameSink = nullptr;
         u8 _FrameReseedCursor : 1 = false;
         u32 LastFrameBuilt = 0;
 
@@ -234,7 +235,8 @@ namespace UI::CommandPalette
             modalMaxHeight = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
         }
 
-        Modal::BeginBuild(id, state->Modal,
+        state->_FrameSink = nullptr;
+        const bool open = Modal::BeginBuild(id, state->Modal,
             Modal::Options{}
                 .Padding(Padding(0))
                 .Border(Border(0))
@@ -245,6 +247,12 @@ namespace UI::CommandPalette
                 .MaxHeight(SizePixels((u16)modalMaxHeight))
                 .Scrim(false)
                 .LightDismiss(true));
+        if (!open)
+        {
+            state->_FrameSink = &MakeElement(KeyedID(id, 1),
+                ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden));
+            BeginParent(state->_FrameSink);
+        }
 
         ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -336,6 +344,7 @@ namespace UI::CommandPalette
         auto& data = content.Box->DataAs<Result>();
         data.Filter = CopyFrameString(GetFilterText(state));
         data.CursorIndex = Cursor(state);
+        if (state->_FrameSink) EndParent();
         Modal::Result modalResult = Modal::EndBuild(state->Modal);
         data.Open = IsOpen(state);
 

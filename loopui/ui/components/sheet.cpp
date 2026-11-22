@@ -23,19 +23,17 @@ namespace UI::Sheet
 
     struct State : OverlayInternal::Lifecycle
     {
-        AnimFloat Presence = {};
+        OverlayInternal::Parts Parts = {};
 
-        Element* _FrameBackdrop = nullptr;
+        Element* _FrameScrim = nullptr;
         SString _FrameTitle = {};
         ComponentSize _FrameSize = ComponentSize::Medium;
         Sheet::Side _FrameSide = Sheet::Side::Right;
         u8 _FrameEmitted : 1 = false;
-        u8 _FrameBodyOpen : 1 = false;
-        u8 _FrameFooterOpen : 1 = false;
         u8 _FrameClosed : 1 = false;
         u8 _FrameDismissable : 1 = false;
+        u8 _FrameLightDismiss : 1 = false;
     };
-
     namespace
     {
         constexpr u16 c_defaultWidthDesign = 400;
@@ -92,9 +90,7 @@ namespace UI::Sheet
             resolved.Behavior.HideScrollbar = {};
             resolved.Layout.Position = Position::Absolute;
             resolved.Layout.Inset = defaults.Layout.Inset;
-            resolved.Behavior.KeyboardNavRootX = true;
-            resolved.Behavior.KeyboardNavRootY = true;
-            resolved.Behavior.MouseClickable = true;
+            OverlayInternal::ApplyPanelBehavior(&resolved);
             resolved.Behavior.SuppressHoverOverlay = true;
             resolved.Behavior.SuppressPressedOverlay = true;
             return resolved;
@@ -112,6 +108,8 @@ namespace UI::Sheet
 
     bool IsOpen(const State* state) { return state && state->IsOpen; }
 
+    bool IsClosing(const State* state) { return state && OverlayInternal::IsClosing(state); }
+
     void Open(State* state)
     {
         if (state) OverlayInternal::Open(state);
@@ -120,6 +118,11 @@ namespace UI::Sheet
     void Close(State* state)
     {
         if (state) OverlayInternal::Close(state);
+    }
+
+    void Reset(State* state)
+    {
+        if (state) OverlayInternal::Reset(state);
     }
 
     void SetDefaultFocus(State* state, ElementID elementID)
@@ -173,42 +176,26 @@ namespace UI::Sheet
             }
             EndContainer();
         }
-
-        void EndBody(State* state)
-        {
-            if (!state->_FrameBodyOpen) return;
-            EndContainer();
-            state->_FrameBodyOpen = false;
-        }
     }
 
     bool BeginBuild(const SChar* id, State* state, const Options& options)
     {
-        state->_FrameBackdrop = nullptr;
+        S_FAIL_IF(id == nullptr || state == nullptr);
+        state->_FrameScrim = nullptr;
         state->_FrameTitle = options._Title ? SString_FromCStr(GetArena(), options._Title) : SString{};
         state->_FrameSize = EffectiveComponentSize(options._Size);
         state->_FrameSide = options._Side;
         state->_FrameEmitted = false;
-        state->_FrameBodyOpen = false;
-        state->_FrameFooterOpen = false;
         state->_FrameClosed = false;
         state->_FrameDismissable = options._Dismissable;
+        state->_FrameLightDismiss = options._LightDismiss;
 
         if (!state->IsOpen) return false;
+        if (OverlayInternal::TrackKeyboard(state)) Close(state);
 
-        if (OverlayInternal::LostKeyboard(state))
+        f32 presence = 0.0f;
+        if (OverlayInternal::TickPresence(state, Motion::Dialog, &presence))
         {
-            if (options._Dismissable) Close(state);
-            else EnterKeyboardNavRoot(state->PanelID);
-        }
-
-        if (!state->Presence.Initialized) Snap(&state->Presence, 0.0f);
-        const f32 presence =
-            Animate(&state->Presence, state->PendingClose ? 0.0f : 1.0f, state->PendingClose ? Motion::Exit : Motion::Dialog);
-
-        if (state->PendingClose && state->Presence.Finished && presence <= 0.0f)
-        {
-            OverlayInternal::FinishClose(state);
             state->_FrameClosed = true;
             return false;
         }
@@ -218,15 +205,8 @@ namespace UI::Sheet
 
         BeginFloatingLayer(Layer::Modal);
         state->_FrameEmitted = true;
-
-        Element& backdrop = MakeElement(KeyedID(id, 0), ElementOptions{}
-                                                            .Width(SizeFill())
-                                                            .Height(SizeFill())
-                                                            .Position(Position::Absolute)
-                                                            .Clickable()
-                                                            .BackgroundColor(Theme::GetColor(Theme::ColorToken::Scrim)));
-        backdrop.Style.Opacity = presence;
-        state->_FrameBackdrop = &backdrop;
+        Element& scrim = OverlayInternal::MakeScrim(id, options._Scrim, presence);
+        state->_FrameScrim = &scrim;
 
         const ComponentSize size = state->_FrameSize;
         Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, size, window));
@@ -237,38 +217,28 @@ namespace UI::Sheet
         case Sheet::Side::Bottom: panel.VisualTransform.TranslateY = slide; break;
         default: panel.VisualTransform.TranslateX = slide; break;
         }
-
+        OverlayInternal::LinkScrim(&scrim, panel);
+        OverlayInternal::HoldCancel(&panel, options._Dismissable);
         OverlayInternal::TakeKeyboard(state, panel.ID);
+        OverlayInternal::BeginParts(&state->Parts);
         BuildHeader(state);
 
         ElementOptions body = ElementOptions{}
                                   .Width(SizeFill())
                                   .Height(SizeFill())
                                   .Column()
-                                  .Overflow(Overflow::Auto)
-                                  .Padding(Padding(Sp(Theme::Spacing::XL)))
-                                  .Gap(ComponentGap(size));
-        const ElementLayout& flow = options.Layout;
-        body.Layout.Direction = flow.Direction.Or(body.Layout.Direction);
-        body.Layout.RowGap = flow.RowGap.Or(body.Layout.RowGap);
-        body.Layout.ColumnGap = flow.ColumnGap.Or(body.Layout.ColumnGap);
-        body.Layout.JustifyContent = flow.JustifyContent;
-        body.Layout.AlignItems = flow.AlignItems;
-        body.Layout.AlignContent = flow.AlignContent;
-        body.Layout.Overflow = flow.Overflow.Or(body.Layout.Overflow);
-        body.Layout.Wrap = flow.Wrap;
-        body.Layout.Reverse = flow.Reverse;
+                                  .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
+                                  .Padding(Padding(Sp(Theme::Spacing::XL)));
         body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
-        BeginContainer(S("__body"), body);
-        state->_FrameBodyOpen = true;
+        ElementOptions content = OverlayInternal::BodyContent(options, ComponentGap(size));
+        content.MinHeight(SizePercent(100));
+        OverlayInternal::BeginBody(&state->Parts, body, content);
         return true;
     }
 
     void BeginFooter(State* state, const ElementOptions& options)
     {
-        if (!state->_FrameEmitted || state->_FrameFooterOpen) return;
-        EndBody(state);
-
+        if (!state->_FrameEmitted || state->Parts.FooterOpen) return;
         const ComponentSize size = state->_FrameSize;
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
@@ -281,16 +251,10 @@ namespace UI::Sheet
                                             .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
                                             .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
-        BeginContainer(S("__footer"), MergeElementOptions(options, defaults));
-        state->_FrameFooterOpen = true;
+        OverlayInternal::BeginFooter(&state->Parts, MergeElementOptions(options, defaults));
     }
 
-    void EndFooter(State* state)
-    {
-        if (!state->_FrameFooterOpen) return;
-        EndContainer();
-        state->_FrameFooterOpen = false;
-    }
+    void EndFooter(State* state) { OverlayInternal::EndFooter(&state->Parts); }
 
     Result EndBuild(State* state)
     {
@@ -301,12 +265,10 @@ namespace UI::Sheet
             return closed;
         }
 
-        EndFooter(state);
-        EndBody(state);
+        OverlayInternal::EndParts(&state->Parts);
         ElementResult base = EndContainer();
-
-        if (state->_FrameDismissable && ResultFromElement(state->_FrameBackdrop).Activated()) Close(state);
-
+        const bool scrimClicked = ResultFromElement(state->_FrameScrim).Activated();
+        if (scrimClicked && state->_FrameDismissable && state->_FrameLightDismiss) Close(state);
         EndFloatingLayer();
 
         base.Box->DataAs<Result>() = { state->IsOpen != 0, state->_FrameSide, state->_FrameTitle };

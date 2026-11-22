@@ -3677,6 +3677,74 @@ namespace
         Close(app);
     }
 
+    struct OverlayStackApp
+    {
+        static inline UI::Sheet::State* Sheet = nullptr;
+        static inline UI::Modal::State* Confirm = nullptr;
+        static inline UI::Toast::State* Toasts = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Sheet = UI::Sheet::MakeState(permanentArena);
+            Confirm = UI::Modal::MakeState(permanentArena);
+            Toasts = UI::Toast::MakeState(permanentArena);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
+            if (UI::Button(S("open_sheet"), SString_Literal(frame, S("Sheet"))).Activated()) UI::Sheet::Open(Sheet);
+            if (UI::Button(S("open_confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(Confirm);
+            UI::EndContainer();
+
+            if (UI::Sheet::BeginBuild(S("sheet"), Sheet, UI::Sheet::Options{}.Title(S("Sheet"))))
+            {
+                if (UI::Button(S("sheet_confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(Confirm);
+                if (UI::Button(S("sheet_toast"), SString_Literal(frame, S("Toast"))).Activated())
+                {
+                    UI::Toast::Params params = {};
+                    params.Title = SString_Literal(frame, S("Toast"));
+                    params.DurationMs = 0;
+                    UI::Toast::Show(Toasts, params);
+                }
+            }
+            UI::Sheet::EndBuild(Sheet);
+
+            UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("No")), UI::Modal::Button{}.Label(S("Yes")) };
+            UI::Modal::Build(S("confirm"), Confirm,
+                UI::Modal::Options{}.Title(S("A question long enough that its title has to wrap onto another line")).Buttons(buttons, 2));
+            UI::Toast::Build(S("toasts"), Toasts);
+        }
+    };
+
+    void OverlaysStack()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = OverlayStackApp::Initialize;
+        config.Build = OverlayStackApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        DO(engine, "click open_sheet --wait");
+        DO(engine, "click sheet_confirm --wait");
+        DO(engine, "assert confirm.open == true");
+        DO(engine, "assert sheet.open == true");
+        DO(engine, "assert --in confirm --id __title .geometry.border.height > 40");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert sheet.open == true");
+        DO(engine, "assert sheet_confirm.state.keyboardFocus != none");
+
+        DO(engine, "click sheet_toast --wait");
+        DO(engine, "click toast_close:1 --wait");
+        DO(engine, "assert sheet.open == true");
+        DO(engine, "wait --frames 30");
+        DO(engine, "assert sheet_toast.state.keyboardFocus != none");
+        Close(app);
+    }
+
     void MenuTypeAhead()
     {
         Session* app = Open<0>();
@@ -3902,6 +3970,7 @@ namespace
         { "MenuStructure", MenuStructure },
         { "MenuBarKeyboard", MenuBarKeyboard },
         { "MenuPressDragRelease", MenuPressDragRelease },
+        { "OverlaysStack", OverlaysStack },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

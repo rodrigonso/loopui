@@ -1,0 +1,57 @@
+# The Overlays page's dialogs and sheet, and how they stack with each other and with toasts.
+click --name Overlays --wait
+
+test "a dialog opened from a dialog closes on its own and gives focus back" --reduced-motion
+click open_dlg --wait
+click dlg_nested --wait
+assert confirm.open == true
+assert dlg.open == true
+key escape --wait
+assert confirm missing
+assert dlg.open == true
+assert dlg_nested.state.keyboardFocus != none
+key escape --wait
+assert dlg missing
+assert open_dlg.state.keyboardFocus != none
+
+test "a dialog opened from a sheet leaves the sheet open" --reduced-motion
+click open_sheet --wait
+click sheet_confirm --wait
+assert confirm.open == true
+assert sheet.open == true
+click __button:1 --wait
+assert sheet.open == true
+assert sheet_confirm.state.keyboardFocus != none
+
+test "closing a toast over a dialog leaves the dialog open with focus in it" --reduced-motion
+click open_dlg --wait
+click dlg_toast --wait
+click toast_close:1 --wait
+assert dlg.open == true
+wait --frames 30
+assert dlg_toast.state.keyboardFocus != none
+
+test "a required dialog ignores Escape and the scrim" --reduced-motion
+click open_strict --wait
+key escape --wait
+assert dlg.open == true
+pointer move 100 700
+pointer down 100 700
+pointer up 100 700
+wait
+assert dlg.open == true
+assert dlg_name.state.keyboardFocus != none
+click dlg_close --wait
+assert dlg missing
+
+test "a dialog taller than the window scrolls its body and keeps its footer" --reduced-motion
+click open_tall --wait
+assert dlg.geometry.border.height <= 600
+assert dlg_close.geometry.border.y < 700
+assert tall_line:39.geometry.border.height > 10
+click dlg_close --wait
+assert dlg missing
+
+test "a long dialog title wraps" --reduced-motion
+click open_dlg --wait
+assert --in dlg --id __title .geometry.border.height > 40

@@ -17,8 +17,6 @@ namespace UI::FlyoutCore
     struct State : OverlayInternal::Lifecycle
     {
         ElementID SurfaceID = 0;
-        OverlayAnim Anim = {};
-        u8 ResumeOpenAnim : 1 = false;
 
         Result _FrameResult = {};
         Element* _FrameBackdrop = nullptr;
@@ -174,7 +172,7 @@ namespace UI::FlyoutCore
 
     void Open(State* state)
     {
-        if (state && OverlayInternal::Open(state)) state->ResumeOpenAnim = true;
+        if (state) OverlayInternal::Open(state);
     }
 
     void Close(State* state)
@@ -240,8 +238,7 @@ namespace UI::FlyoutCore
         Element& flyoutSurface = flyout;
 
         const bool freshOpen = state->IsOpen && state->PanelID == 0;
-        const bool closed = TickOverlayAnim(&state->Anim, &flyoutSurface, freshOpen && !state->ResumeOpenAnim, state->PendingClose, Motion::Enter);
-        state->ResumeOpenAnim = false;
+        const bool closed = TickOverlayAnim(&state->Presence, &flyoutSurface, false, state->PendingClose, Motion::Enter);
         if (closed)
         {
             OverlayInternal::FinishClose(state);

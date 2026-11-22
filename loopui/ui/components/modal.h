@@ -5,26 +5,6 @@
 
 namespace UI::Modal
 {
-    struct BackdropOptions : ElementOptions
-    {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(BackdropOptions)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(BackdropOptions)
-        S_UI_INTERACTION_BUILDERS(BackdropOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
-
-        u8 _LightDismiss : 1 = true;
-
-        BackdropOptions& LightDismiss(bool v = true)
-        {
-            _LightDismiss = v;
-            return *this;
-        }
-    };
-
     struct Button
     {
         const SChar* _Label = nullptr;
@@ -53,28 +33,14 @@ namespace UI::Modal
         S_UI_NO_INTERACTION_BUILDERS
         S_UI_SIZE_BUILDERS(Options)
 
-        BackdropOptions Backdrop = {};
-        ElementOptions Header = {};
-        ElementOptions Body = {};
-        ElementOptions Footer = {};
-
         const SChar* _Title = nullptr;
         const SChar* _Message = nullptr;
         TextOptions _MessageText = {};
         Button* _Buttons = nullptr;
         i32 _ButtonCount = 0;
         u8 _Scrim : 1 = true;
-
-        Options& LightDismiss(bool v = true)
-        {
-            Backdrop._LightDismiss = v;
-            return *this;
-        }
-        Options& Scrim(bool v = true)
-        {
-            _Scrim = v;
-            return *this;
-        }
+        u8 _LightDismiss : 1 = true;
+        u8 _Dismissable : 1 = true;
 
         Options& Title(const SChar* t)
         {
@@ -95,6 +61,21 @@ namespace UI::Modal
             _ButtonCount = count;
             return *this;
         }
+        Options& Scrim(bool v = true)
+        {
+            _Scrim = v;
+            return *this;
+        }
+        Options& LightDismiss(bool v = true)
+        {
+            _LightDismiss = v;
+            return *this;
+        }
+        Options& Dismissable(bool v = true)
+        {
+            _Dismissable = v;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -103,6 +84,7 @@ namespace UI::Modal
         struct Data
         {
             bool Open = false;
+            SString Title = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -114,8 +96,8 @@ namespace UI::Modal
 
     State* MakeState(SArena* arena);
     void ReleaseState(State* state);
-    bool IsOpen(State* state);
-    bool IsClosing(State* state);
+    bool IsOpen(const State* state);
+    bool IsClosing(const State* state);
     void Open(State* state);
     void Close(State* state);
     void Reset(State* state);
@@ -123,15 +105,8 @@ namespace UI::Modal
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 
-    Element& BeginBuild(const SChar* id, State* state, const Options& options = {});
+    bool BeginBuild(const SChar* id, State* state, const Options& options = {});
+    void BeginFooter(State* state, const ElementOptions& options = {});
+    void EndFooter(State* state);
     Result EndBuild(State* state);
-
-    Element& BeginHeader(State* state, const ElementOptions& options = {});
-    ElementResult EndHeader();
-
-    Element& BeginBody(State* state, const ElementOptions& options = {});
-    ElementResult EndBody();
-
-    Element& BeginFooter(State* state, const ElementOptions& options = {});
-    ElementResult EndFooter();
 }

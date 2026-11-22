@@ -114,6 +114,7 @@ namespace UI
         u32 KeyboardNavRootX : 1 = false;
         u32 KeyboardNavRootY : 1 = false;
         u32 KeyboardNavRootTransparent : 1 = false;
+        u32 KeyboardNavRootHoldsCancel : 1 = false;
         u32 Disabled : 1 = false;
         u32 Selected : 1 = false;
         u32 SuppressHoverOverlay : 1 = false;
@@ -769,6 +770,7 @@ namespace UI
     void ExitKeyboardNavRoot(ElementID navRootID);
 
     bool IsKeyboardNavRootActive(ElementID navRootID);
+    bool WasKeyboardNavRootCancelled(ElementID navRootID);
 
     struct InheritedStyle
     {

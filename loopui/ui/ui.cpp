@@ -215,6 +215,7 @@ namespace UI
         bool FrameComplete = false;
 
         ElementID KeyboardNavRootID = 0;
+        ElementID CancelledNavRootID = 0;
         ElementID PreviousKeyboardNavRootID = 0;
         u8 KeyboardNavRootExplicitlyChanged : 1 = false;
         u8 CancelPressed : 1 = false;
@@ -1162,8 +1163,13 @@ namespace UI
             }
             if (entered(parentRoot, keyboardRoot))
             {
+                if (keyboardRoot->Behavior.KeyboardNavRootHoldsCancel) return;
                 if (!TakeRootNavAction(builtins.Cancel)) return;
-                if (!keyboardRoot->Behavior.KeyboardNavRootTransparent) ExitKeyboardNavRoot(keyboardRoot->ID);
+                if (!keyboardRoot->Behavior.KeyboardNavRootTransparent)
+                {
+                    g_Context->CancelledNavRootID = keyboardRoot->ID;
+                    ExitKeyboardNavRoot(keyboardRoot->ID);
+                }
                 else SetKeyboardFocusTarget(parentRoot, keyboardRoot->ID, KeyboardFocusState::Hot);
             }
             else if ((passedThrough || keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Hot) && TakeRootNavAction(builtins.Cancel))
@@ -1616,6 +1622,7 @@ namespace UI
 
         RoutePointerInput();
         ResolveDragInput();
+        g_Context->CancelledNavRootID = 0;
         ProcessKeyboardNavFocus();
         g_Context->AppBarControlAreaCount = 0;
         g_Context->AppBarDragAreaCount = 0;
@@ -2863,6 +2870,8 @@ namespace UI
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
 
     bool IsKeyboardModality() { return g_Context && g_Context->CurrentInputModality == InputModality::Keyboard; }
+
+    bool WasKeyboardNavRootCancelled(ElementID navRootID) { return g_Context && navRootID.IsValid() && g_Context->CancelledNavRootID == navRootID; }
 
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
 

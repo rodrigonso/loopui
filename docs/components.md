@@ -224,7 +224,7 @@ if (result.ActionToast == archived) Restore();
 
 - **State**: `MakeState(arena, capacity = 6)`, `ReleaseState`, `Show(state, params)` (returns a
   `Handle`), `Dismiss(state, handle)`, `Clear`, `Count`. Showing more than `capacity` toasts
-  dismisses the oldest.
+  dismisses the oldest, which animates out like any other.
 - **Params**: `Title`, `Message`, `Kind` (`Info`, `Success`, `Warning` or `Danger`, which sets
   the icon and its colour), `DurationMs` (`c_defaultDurationMs`, 4 s; zero keeps the toast until
   it is closed) and `ActionLabel` (adds a button). The text is copied into the state's arena, so
@@ -245,6 +245,63 @@ if (result.ActionToast == archived) Restore();
   `data.handle` and `data.sticky`. Its buttons are `toast_close:<handle>` and
   `toast_action:<handle>`. Handles count up from 1 per state. Timers do not hold up `wait`:
   use `wait --frames` to let a toast expire (240 frames is 4 s).
+
+### Modal
+
+`UI::Modal` (`modal.h`) is a dialog centred near the top of the window over a scrim. It holds
+keyboard focus until it closes, and stacks: a dialog opened from a dialog, a sheet or a menu
+closes on its own and gives focus back to what opened it.
+
+```cpp
+SArena* frame = UI::GetArena();
+if (UI::Button(S("delete"), SString_Literal(frame, S("Delete"))).Activated()) UI::Modal::Open(dialog);
+
+// Every frame, after the page:
+UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),
+    UI::Modal::Button{}.Label(S("Delete")).Variant(UI::ButtonVariant::Danger) };
+UI::Modal::Result result = UI::Modal::Build(S("confirm_delete"), dialog,
+    UI::Modal::Options{}.Title(S("Delete note?")).Message(S("This cannot be undone.")).Buttons(buttons, 2));
+if (result.ButtonIndex == 1) DeleteNote();
+```
+
+For anything other than a message and buttons, build the content yourself:
+
+```cpp
+if (UI::Modal::BeginBuild(S("rename"), dialog, UI::Modal::Options{}.Title(S("Rename"))))
+{
+    UI::TextInput::Build(S("name"), name);
+    UI::Modal::BeginFooter(dialog);
+    if (UI::Button(S("done"), SString_Literal(frame, S("Done")), UI::ButtonOptions{}.Primary()).Activated()) UI::Modal::Close(dialog);
+    UI::Modal::EndFooter(dialog);
+}
+UI::Modal::EndBuild(dialog);
+```
+
+- **State**: `MakeState(arena)`, `ReleaseState`, `Open`, `Close`, `IsOpen` (true until the
+  close animation finishes), `IsClosing`, `Reset` (closes at once, without animating),
+  `SetDefaultFocus(state, elementID)`.
+- **Build** shows `Message` and `Buttons`; clicking a button closes the dialog and reports its
+  index as `ButtonIndex`.
+- **BeginBuild** returns whether to build content. Content lands in a body under the title that
+  scrolls once the dialog reaches its maximum height. `BeginFooter`/`EndFooter` add a row of
+  buttons pinned to the bottom, aligned to the end. Always call `EndBuild`.
+- **Options**: `Title` (wraps); `Dismissable` (true by default); `LightDismiss` (true by
+  default: a click on the scrim closes it); `Scrim` (true by default: dim the window). `Width`
+  sizes the panel (420 pixels by default, at most 90% of the window); it is as tall as its
+  content, at most the window less its top offset above and below. `Padding` is the inset
+  around the title, body and footer. The direction, gap and alignment lay out the body; the rest
+  styles the Dialog surface.
+- **Result**: `ButtonIndex` from `Build`, and `Closed` on the frame the close animation
+  finishes.
+- **Behaviour**: opening moves keyboard focus into the dialog, and Tab stays inside it. Escape,
+  or a click on the scrim with `LightDismiss`, closes it, and focus returns to where it was. A
+  dialog that is not `Dismissable` ignores both, so it must close itself from its own buttons.
+  Focus moving elsewhere, as to a toast's button, does not close it; it takes focus back once
+  that element is gone. It grows in with `Motion::Dialog` and out with `Motion::Exit`,
+  instantly under reduced motion.
+- **Harness**: the dialog's id is a `modal` element with `data.open` and `data.title`. Inside it
+  are `__header` (with `__title`), `__body` (holding the content in `__content`) and `__footer`;
+  `Build`'s buttons are `__button:<index>`. The scrim is a `scrim` element, `<id>:0`.
 
 ### Sheet
 
@@ -268,12 +325,14 @@ UI::Sheet::EndBuild(sheet);
 ```
 
 - **State**: `MakeState(arena)`, `ReleaseState`, `Open`, `Close`, `IsOpen` (true until the
-  close animation finishes), `SetDefaultFocus(state, elementID)`.
+  close animation finishes), `IsClosing`, `Reset` (closes at once, without animating),
+  `SetDefaultFocus(state, elementID)`.
 - **BeginBuild** returns whether to build content. Content lands in a scrolling body under the
   title row. `BeginFooter`/`EndFooter` add a row of buttons pinned to the bottom, aligned to
   the end. Always call `EndBuild`.
 - **Options**: `Side(Sheet::Side)` (`Right` by default; also `Left` and `Bottom`); `Title`;
-  `Dismissable` (true by default). `Width` sizes a side sheet (400 pixels by default, at most 90%
+  `Dismissable`, `LightDismiss` and `Scrim` (all true by default), as for a `Modal`. `Width`
+  sizes a side sheet (400 pixels by default, at most 90%
   of the window) and `Height` a bottom one (320 pixels). The direction, gap and alignment lay out
   the body, where the content lands; the rest styles the Dialog surface. Side
   sheets run from below the app bar to the bottom of the window, so the window's title and
@@ -282,11 +341,12 @@ UI::Sheet::EndBuild(sheet);
 - **Behaviour**: opening moves keyboard focus into the sheet, and Tab stays inside it. Escape,
   a click on the scrim, or the title row's close button closes it, and focus returns to where it
   was. A sheet that is not `Dismissable` has no close button and ignores Escape and the scrim,
-  so it must close itself from its own buttons. It slides in with `Motion::Dialog` and out with
-  `Motion::Exit`, instantly under reduced motion.
+  so it must close itself from its own buttons. A dialog opened from a sheet leaves it open. It
+  slides in with `Motion::Dialog` and out with `Motion::Exit`, instantly under reduced motion.
 - **Harness**: the sheet's id is a `sheet` element with `data.open`, `data.title` and
   `data.side` (`left` or `bottom`; omitted for `right`). Inside it are `__header` (with
-  `__title` and the `__close` button), `__body` and `__footer`.
+  `__title` and the `__close` button), `__body` (holding the content in `__content`) and
+  `__footer`.
 
 ## Layout
 

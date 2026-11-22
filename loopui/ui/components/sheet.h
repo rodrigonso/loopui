@@ -24,7 +24,9 @@ namespace UI::Sheet
 
         Sheet::Side _Side = Sheet::Side::Right;
         const SChar* _Title = nullptr;
-        bool _Dismissable = true;
+        u8 _Scrim : 1 = true;
+        u8 _LightDismiss : 1 = true;
+        u8 _Dismissable : 1 = true;
 
         Options& Side(Sheet::Side side)
         {
@@ -36,9 +38,19 @@ namespace UI::Sheet
             _Title = title;
             return *this;
         }
-        Options& Dismissable(bool dismissable = true)
+        Options& Scrim(bool v = true)
         {
-            _Dismissable = dismissable;
+            _Scrim = v;
+            return *this;
+        }
+        Options& LightDismiss(bool v = true)
+        {
+            _LightDismiss = v;
+            return *this;
+        }
+        Options& Dismissable(bool v = true)
+        {
+            _Dismissable = v;
             return *this;
         }
     };
@@ -63,8 +75,10 @@ namespace UI::Sheet
     void ReleaseState(State* state);
 
     bool IsOpen(const State* state);
+    bool IsClosing(const State* state);
     void Open(State* state);
     void Close(State* state);
+    void Reset(State* state);
 
     void SetDefaultFocus(State* state, ElementID elementID);
 

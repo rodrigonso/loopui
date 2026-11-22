@@ -86,6 +86,7 @@ namespace UI::Toast
         Entry* Slots = nullptr;
         u32* Order = nullptr;
         u32 Capacity = 0;
+        u32 SlotCapacity = 0;
         u32 Count = 0;
         Toast::Handle NextHandle = 1;
     };
@@ -208,9 +209,10 @@ namespace UI::Toast
         *state = {};
         state->Arena = arena;
         state->Capacity = max(1u, capacity);
-        state->Slots = (State::Entry*)SArena_Alloc(arena, sizeof(State::Entry) * state->Capacity, alignof(State::Entry));
-        state->Order = (u32*)SArena_Alloc(arena, sizeof(u32) * state->Capacity, alignof(u32));
-        for (u32 i = 0; i < state->Capacity; ++i)
+        state->SlotCapacity = state->Capacity * 2;
+        state->Slots = (State::Entry*)SArena_Alloc(arena, sizeof(State::Entry) * state->SlotCapacity, alignof(State::Entry));
+        state->Order = (u32*)SArena_Alloc(arena, sizeof(u32) * state->SlotCapacity, alignof(u32));
+        for (u32 i = 0; i < state->SlotCapacity; ++i)
         {
             state->Slots[i] = {};
         }
@@ -222,7 +224,17 @@ namespace UI::Toast
     Handle Show(State* state, const Params& params)
     {
         if (!state) return 0;
-        if (state->Count == state->Capacity) RemoveAt(state, 0);
+        if (Count(state) >= state->Capacity)
+        {
+            for (u32 i = 0; i < state->Count; ++i)
+            {
+                State::Entry& oldest = state->Slots[state->Order[i]];
+                if (oldest.Leaving) continue;
+                BeginLeaving(&oldest);
+                break;
+            }
+        }
+        if (state->Count == state->SlotCapacity) RemoveAt(state, 0);
 
         u32 slot = 0;
         while (state->Slots[slot].ID != 0)

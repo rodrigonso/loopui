@@ -416,7 +416,12 @@ namespace
             {
                 auto* state = State<UI::Modal::State>([](SArena* arena) { return UI::Modal::MakeState(arena); });
                 if (g_created) UI::Modal::Open(state);
-                UI::Modal::Build(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog")).Message(S("With a message.")));
+                if (UI::Modal::BeginBuild(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog"))))
+                {
+                    UI::Text(S("a"), Label(S("One")));
+                    UI::Text(S("b"), Label(S("Two")));
+                }
+                UI::Modal::EndBuild(state);
             } },
         { "Toast",
             []
@@ -479,6 +484,7 @@ namespace
         { "BeginButton", "TextOverflow Underline Strikethrough",
             "ButtonOptions is Button's too, whose label these style. The content the caller builds takes the inherited text style, which these are not part of." },
         { "Sheet", "MinHeight", "A side sheet runs the height of the window." },
+        { "Modal", "JustifyContent", "A dialog is as tall as its content, so its body has no free space to distribute." },
         { "AppBar", "MinWidth", "The bar spans the window." },
     };
 

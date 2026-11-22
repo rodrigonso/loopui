@@ -151,7 +151,7 @@ namespace UI
             else
             {
                 data.Placement = placement;
-                const bool closed = TickOverlayAnim(&data.Anim, &bubble, data.FreshOpen, !visible, Motion::Hover);
+                const bool closed = TickOverlayAnim(&data.Presence, &bubble, data.FreshOpen, !visible, Motion::Hover);
                 data.FreshOpen = false;
                 if (closed) data.Phase = c_phaseHidden;
             }

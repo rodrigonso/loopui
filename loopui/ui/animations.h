@@ -26,12 +26,6 @@ namespace UI
     using AnimFloat = Anim<f32>;
     using AnimColor = Anim<Color>;
 
-    struct OverlayAnim
-    {
-        AnimFloat Opacity;
-        AnimFloat Scale;
-    };
-
     namespace Motion
     {
         inline constexpr f32 Hover = 100.0f;

@@ -188,9 +188,9 @@ modalOptions.Layout.Padding = UI::Padding(0);
 modalOptions.Layout.Border = UI::Border(0);
 modalOptions.Style.BackgroundColor = Color{};
 
-UI::Modal::BeginBuild(id, state->Modal, modalOptions);
+if (UI::Modal::BeginBuild(id, state->Modal, modalOptions))
 {
-    // No BeginBody: with no header or footer, the list goes straight into the panel.
+    // With no title or footer and no padding, the list fills the dialog's body.
     UI::FilterableListView::BeginBuild(S("settings_list"), state->List,
         UI::FilterableListView::Options{}
             .Height(UI::SizeFit())                      // fits its rows exactly
@@ -211,13 +211,14 @@ UI::Modal::BeginBuild(id, state->Modal, modalOptions);
 
     if (list.CloseClicked || list.Cancelled) UI::Modal::Close(state->Modal);
 }
+UI::Modal::EndBuild(state->Modal);
 ```
 
 Three things generalise beyond this dialog:
 
-- **Emit nothing while it is closed.** `FilterableListView` seeds its cursor and focus on the
-  first frame it appears after not being built, so a modal that returns early when shut gets its
-  filter re-focused on every open for free.
+- **Emit nothing while it is closed.** `Modal::BeginBuild` returns false then, and
+  `FilterableListView` seeds its cursor and focus on the first frame it appears after not being
+  built, so the filter is re-focused on every open for free.
 - **A flyout opened from a row is emitted after the list, not inside it.** Rows are recycled, so a
   `ComboBox` popup anchored to a trigger drawn in one must outlive it — and its `State` belongs to
   the dialog rather than the loop.
