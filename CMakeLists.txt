@@ -185,6 +185,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/text/text_editor.cpp
     loopui/ui/components/text/text_input.cpp
     loopui/ui/components/toggle.cpp
+    loopui/ui/components/type_ahead.cpp
     loopui/ui/components/flyouts/tooltip.cpp
     loopui/ui/components/flyouts/popover.cpp
     loopui/ui/components/toast.cpp
@@ -370,6 +371,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/text/text_editor.h
     loopui/ui/components/text/text_input.h
     loopui/ui/components/toggle.h
+    loopui/ui/components/type_ahead.h
     loopui/ui/components/collections/tree_internals.h
     loopui/ui/components/collections/tree_view.h
     loopui/ui/components/flyouts/combo_box.h

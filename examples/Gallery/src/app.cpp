@@ -66,7 +66,8 @@ namespace App
             UI::ComboBox::TriggerOptions options = {})
         {
             UI::ComboBox::SetSelectedIndex(combo, *selected);
-            UI::ComboBox::Trigger(id, combo, { .ItemCount = (i64)count },
+            const auto labelAt = [](i64 index, void* context) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)context)[index]); };
+            UI::ComboBox::Trigger(id, combo, { .ItemCount = (i64)count, .LabelAt = labelAt, .LabelContext = (void*)labels },
                 options.SelectedLabel(Label(*selected >= 0 ? labels[*selected] : S(""))).Width(UI::SizePixels(UI::Sp(160))));
             UI::ComboBox::BeginBuild(popupId, combo);
             if (UI::ComboBox::AcceptsContent(combo))

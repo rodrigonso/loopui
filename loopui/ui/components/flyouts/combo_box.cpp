@@ -24,6 +24,8 @@ namespace UI::ComboBox
         FlyoutCore::State* Core = nullptr;
         ListView::State* List = nullptr;
         i64 SelectedIndex = -1;
+        TypeAhead::State TypeAhead = {};
+        u8 RevealCursor : 1 = false;
 
         Element* _FrameTriggerBox = nullptr;
         SString _FrameSelectedLabel = {};
@@ -83,6 +85,7 @@ namespace UI::ComboBox
     {
         if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
+        TypeAhead::Reset(&state->TypeAhead);
         ListView::SetCursorKey(state->List, RowKey(max(state->SelectedIndex, 0LL)));
     }
 
@@ -204,7 +207,7 @@ namespace UI::ComboBox
         }
 
         ListView::BeginBuild(S("__cb_list"), state->List,
-            ListView::Params{ .Rows = { .Rows = rows, .Count = params.ItemCount }, .RevealCursor = FlyoutCore::IsFreshOpen(state->Core) },
+            ListView::Params{ .Rows = { .Rows = rows, .Count = params.ItemCount }, .RevealCursor = FlyoutCore::IsFreshOpen(state->Core) || state->RevealCursor },
             ListView::Options{}
                 .Width(SizeFill())
                 .Height(SizeFill())
@@ -219,6 +222,7 @@ namespace UI::ComboBox
             SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
         }
 
+        state->RevealCursor = false;
         state->_FrameListViewStarted = true;
         state->_FrameFirstVisibleRow = ListView::FirstVisibleRow(state->List);
         state->_FrameLastVisibleRow = ListView::LastVisibleRow(state->List);
@@ -240,6 +244,17 @@ namespace UI::ComboBox
                 CommitSelection(state, result);
             }
             if (listResult.Cancelled) Close(state);
+            if (state->_FrameParams.LabelAt && TypeAhead::Feed(&state->TypeAhead, listResult.Text))
+            {
+                const i64 found = TypeAhead::Find(state->TypeAhead, state->_FrameParams.ItemCount, ListView::GetCursorIndex(state->List),
+                    state->_FrameParams.LabelAt, state->_FrameParams.LabelContext);
+                if (found >= 0)
+                {
+                    ListView::SetCursorKey(state->List, RowKey(found));
+                    state->RevealCursor = true;
+                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                }
+            }
         }
 
         FlyoutCore::Result coreResult = FlyoutCore::EndBuild(state->Core);

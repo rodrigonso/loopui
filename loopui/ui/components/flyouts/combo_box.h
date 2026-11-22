@@ -3,6 +3,7 @@
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/icon.h"
 #include "loopui/core/types/sstring.h"
+#include "loopui/ui/components/type_ahead.h"
 
 namespace UI::ComboBox
 {
@@ -42,6 +43,8 @@ namespace UI::ComboBox
     {
         i64 ItemCount = 0;
         f32 PopupMaxRows = 8;
+        TypeAhead::LabelFn LabelAt = nullptr;
+        void* LabelContext = nullptr;
     };
 
     struct TriggerOptions : ElementOptions

@@ -123,6 +123,8 @@ namespace UI::ColorPicker
         Color Last = {};
         u8 HasLast : 1 = false;
         u8 FocusRequested : 1 = false;
+        u8 HexFocused : 1 = false;
+        u8 HexEdited : 1 = false;
     };
 
     namespace
@@ -192,6 +194,8 @@ namespace UI::ColorPicker
         if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         state->FocusRequested = true;
+        state->HexFocused = false;
+        state->HexEdited = false;
     }
 
     void Close(State* state)
@@ -423,14 +427,24 @@ namespace UI::ColorPicker
 
             SChar hexText[12];
             const u32 hexLength = FormatColorHex(picked, showAlpha, hexText, 12);
-            if (!TextInput::IsFocused(state->Hex) && !TextEquals(TextInput::GetText(state->Hex), hexText, hexLength))
+            const bool focused = TextInput::IsFocused(state->Hex);
+            const bool blurred = state->HexFocused && !focused;
+            state->HexFocused = focused;
+            if (!focused && !(blurred && state->HexEdited) && !TextEquals(TextInput::GetText(state->Hex), hexText, hexLength))
             {
                 TextInput::SetText(state->Hex, hexText, hexLength);
             }
             const TextInput::Result hex =
                 TextInput::Build(S("__hex"), state->Hex, TextInput::Options{}.Size(size).Width(SizeFill()).FlexGrow(1).MaxLength(12));
-            if (hex.Submitted)
+            state->HexEdited |= hex.Changed;
+            if (hex.Cancelled)
             {
+                TextInput::SetText(state->Hex, hexText, hexLength);
+                state->HexEdited = false;
+            }
+            if (hex.Submitted || (blurred && state->HexEdited))
+            {
+                state->HexEdited = false;
                 const SString text = TextInput::GetText(state->Hex);
                 Color parsed = {};
                 if (ParseColorHex(SString_Cstr(text), SString_IsEmpty(text) ? 0 : SString_Length(text), &parsed))
@@ -453,13 +467,21 @@ namespace UI::ColorPicker
             const u16 extent = (u16)(Sp(DesignControlHeight(size)) - Sp(Theme::Spacing::M));
             const u32 perRow = max(1u, (u32)((width + gap) / (extent + gap)));
             const u16 radius = SquareCornerRadius((f32)extent);
-            BeginContainer(S("__presets"), ElementOptions{}.Column().Width(SizeFill()).Gap(gap));
+            u32 tabStop = 0;
+            for (u32 index = 0; index < options._PresetCount; index++)
+            {
+                const Color preset = options._ShowAlpha ? options._Presets[index] : Opaque(options._Presets[index]);
+                if (preset != picked) continue;
+                tabStop = index;
+                break;
+            }
+            BeginContainer(S("__presets"), ElementOptions{}.Column().Width(SizeFill()).Gap(gap).KeyboardNavRoot().KeyboardNavRootTransparent());
             for (u32 index = 0; index < options._PresetCount; index++)
             {
                 if (index % perRow == 0) BeginContainer(KeyedID(S("__presetRow"), index / perRow), ElementOptions{}.Row().Height(SizeFit()).Gap(gap));
                 const Color preset = options._ShowAlpha ? options._Presets[index] : Opaque(options._Presets[index]);
                 Element& swatch = BeginContainer<SwatchResult>(KeyedID(S("__preset"), index),
-                    SwatchOptions(extent, radius).Clickable().Hoverable().KeyboardFocusable().SetCursor(Cursor::Hand));
+                    SwatchOptions(extent, radius).Clickable().Hoverable().KeyboardFocusable().SkipTabOrder(index != tabStop).SetCursor(Cursor::Hand));
                 swatch.DataAs<SwatchResult>() = { preset, preset == picked };
                 if (EndContainer().Activated())
                 {

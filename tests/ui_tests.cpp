@@ -3489,6 +3489,22 @@ namespace
         Close(app);
     }
 
+    void MenuTypeAhead()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "click open_menu --wait");
+        DO(app->Engine, "key m --wait");
+        DO(app->Engine, "key enter --wait");
+        DO(app->Engine, "assert menu_more_item");
+        DO(app->Engine, "key escape --wait");
+        DO(app->Engine, "key escape --wait");
+        DO(app->Engine, "click open_menu --wait");
+        DO(app->Engine, "key i --wait");
+        DO(app->Engine, "key enter --wait");
+        DO(app->Engine, "assert menu.open == false");
+        Close(app);
+    }
+
     struct TrialFixesApp
     {
         static inline UI::TextInput::State* FromBuffer = nullptr;
@@ -3626,6 +3642,7 @@ namespace
         { "DraggedTabKeepsContentWhileScrolling", DraggedTabKeepsContentWhileScrolling },
         { "FocusScrollsIntoView", FocusScrollsIntoView },
         { "ScrollingBehaviour", ScrollingBehaviour },
+        { "MenuTypeAhead", MenuTypeAhead },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

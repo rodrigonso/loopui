@@ -693,6 +693,11 @@ which closes on a click outside it and on Escape, and returns focus to the field
 Each `Build` has two forms: one takes a pointer and writes a new value back through it, the other
 takes the value and reports a change in its `Result`.
 
+`UI::ComboBox` (`flyouts/combo_box.h`) picks one of a list of options. Give its `Params` a
+`LabelAt` callback, and a `LabelContext` for it, and typing in the open list moves the cursor to
+the next option whose label starts with the typed letters; typing one letter again goes on to the
+next option starting with it. `DropdownMenu` does the same with its rows' labels.
+
 ### Calendar
 
 An inline month grid (`loopui/ui/components/calendar.h`). A header names the month and year
@@ -801,11 +806,12 @@ UI::ColorPicker::Build(S("accent"), accent, &accentColor, UI::ColorPicker::Optio
   `Bare()`, `Disabled()`, `Width(...)`, `Size(...)`.
 - **Result:** `Value`, `Changed`, `Open`.
 - **State helpers:** `IsOpen`, `Open`, `Close`.
-- **Keyboard:** Tab moves between the square, the strips, the hex field and the presets. On the
+- **Keyboard:** Tab moves between the square, the strips, the hex field and the presets, which
+  are one Tab stop (the selected preset, or the first); the arrows move between presets. On the
   square, the arrows move saturation (Left/Right) and value (Up/Down) by 1%, or 10% with Ctrl;
   on a strip, any arrow moves it. Home and End go to the ends. The hex field applies its colour on
-  Enter and goes back to the current colour if the text isn't one. Enter on the square or a strip,
-  or Escape, closes the flyout.
+  Enter or when focus leaves it, goes back to the current colour if the text isn't one, and
+  Escape discards the edit. Enter on the square or a strip, or Escape, closes the flyout.
 - **Harness:** the button (`colorPicker`) has `data.value` (`"#rrggbbaa"`) and `data.expanded`.
   In the flyout, `__area` (`colorArea`) has `data.hue`, `data.saturation` and `data.brightness`;
   `__hue` and `__alpha` (`colorSlider`) have `data.value`; `__hex` is a text input; the presets

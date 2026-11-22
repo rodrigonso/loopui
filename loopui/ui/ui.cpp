@@ -1150,14 +1150,23 @@ namespace UI
         {
             const Input::Builtins::Handles& builtins = Input::Builtins::Get();
             Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
-            if (parentRoot && parentRoot->State.KeyboardFocusTargetID == keyboardRoot->ID && parentRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)
+            const auto entered = [](const Element* parent, const Element* root) {
+                return parent && parent->State.KeyboardFocusTargetID == root->ID && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
+            };
+            bool passedThrough = false;
+            while (keyboardRoot->Behavior.KeyboardNavRootTransparent && !keyboardRoot->Behavior.KeyboardFocusable && entered(parentRoot, keyboardRoot))
+            {
+                keyboardRoot = parentRoot;
+                parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
+                passedThrough = true;
+            }
+            if (entered(parentRoot, keyboardRoot))
             {
                 if (!TakeRootNavAction(builtins.Cancel)) return;
                 if (!keyboardRoot->Behavior.KeyboardNavRootTransparent) ExitKeyboardNavRoot(keyboardRoot->ID);
-                else if (keyboardRoot->Behavior.KeyboardFocusable) SetKeyboardFocusTarget(parentRoot, keyboardRoot->ID, KeyboardFocusState::Hot);
-                else ClearKeyboardFocusTarget(parentRoot);
+                else SetKeyboardFocusTarget(parentRoot, keyboardRoot->ID, KeyboardFocusState::Hot);
             }
-            else if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Hot && TakeRootNavAction(builtins.Cancel))
+            else if ((passedThrough || keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Hot) && TakeRootNavAction(builtins.Cancel))
             {
                 ClearKeyboardFocusTarget(keyboardRoot);
             }

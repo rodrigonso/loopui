@@ -288,4 +288,6 @@ UI::DropdownMenu::EndSubmenu(state->Menu);
 ```
 
 Submenu ids must be unique. Hover or click opens them; Right and Enter open the cursored submenu,
-Left and Escape close one level, and a command or a click outside closes the whole menu.
+Left and Escape close one level, and a command or a click outside closes the whole menu. Typing
+moves the cursor to the next enabled row whose label starts with the typed letters; typing one
+letter again goes on to the next row starting with it.

@@ -1,0 +1,51 @@
+# The Pickers page: combo boxes, the colour picker and its presets.
+wait
+
+test "typing a letter moves a combo box to the matching option" --reduced-motion
+click picker --wait
+key d --wait
+key enter --wait
+assert picker.selectedLabel == Damson
+click picker --wait
+key c
+key h --wait
+key enter --wait
+assert picker.selectedLabel == Cherry
+# Typing the same letter again cycles through the options that start with it.
+click picker --wait
+key a --wait
+key a --wait
+key enter --wait
+assert picker.selectedLabel == Apple
+
+test "the colour picker's hex field applies on Tab and reverts on Escape" --reduced-motion
+click --name Pickers --wait
+click color_presets --wait
+click __hex --wait
+key Primary+a
+type "#00FF00"
+key tab --wait
+assert color_presets.value == "#00ff00ff"
+click __hex --wait
+key Primary+a
+type "#FF0000"
+key escape --wait
+assert color_presets.value == "#00ff00ff"
+assert __hex.value == "#00FF00"
+
+test "the presets are one Tab stop, and Escape closes from them" --reduced-motion
+click --name Pickers --wait
+click color_presets --wait
+assert __area.state.keyboardFocus != none
+key shift+tab
+assert __preset:5.state.keyboardFocus == hot
+key shift+tab
+assert __hex.state.keyboardFocus == active
+key tab
+key tab
+assert __area.state.keyboardFocus != none
+key shift+tab
+key arrow-right
+assert __preset:6.state.keyboardFocus == hot
+key escape --wait
+assert color_presets.expanded == false

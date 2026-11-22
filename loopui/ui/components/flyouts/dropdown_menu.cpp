@@ -6,6 +6,7 @@
 #include "loopui/ui/components/divider.h"
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/component.h"
+#include "loopui/ui/components/type_ahead.h"
 
 namespace UI::DropdownMenu
 {
@@ -70,6 +71,7 @@ namespace UI::DropdownMenu
 
         i32 CursorIndex = -1;
         i32 ItemCount = 0;
+        TypeAhead::State TypeAhead = {};
 
         Options _FrameOptions = {};
         Result _FrameResult = {};
@@ -157,6 +159,7 @@ namespace UI::DropdownMenu
         {
             CloseOpenChild(state);
             state->OpenedAtMouse = false;
+            TypeAhead::Reset(&state->TypeAhead);
             state->CursorIndex = -1;
             state->ItemCount = 0;
         }
@@ -473,12 +476,44 @@ namespace UI::DropdownMenu
             else OpenSubmenu(menu, FindEmittedChild(menu, intent), false);
         }
 
+        struct MenuLabels
+        {
+            SString Labels[kMaxItems];
+            i32 Indices[kMaxItems];
+            i32 Count;
+        };
+
+        SString MenuLabelAt(i64 index, void* context) { return static_cast<MenuLabels*>(context)->Labels[index]; }
+
+        void ApplyTypeAhead(State* menu, SString typed)
+        {
+            if (!TypeAhead::Feed(&menu->TypeAhead, typed)) return;
+
+            auto* labels = SArena_PushAndZeroStruct(GetArena(), MenuLabels);
+            i64 current = -1;
+            for (Element* row = FirstChildOf(menu->_FrameContent); row; row = NextSiblingOf(row))
+            {
+                if (!row->Is<ItemResult>() || row->Behavior.Disabled) continue;
+                const ItemResult::Data& data = row->DataAs<ItemResult>();
+                if (data.Index == menu->CursorIndex) current = labels->Count;
+                labels->Labels[labels->Count] = data.Label;
+                labels->Indices[labels->Count++] = data.Index;
+            }
+
+            const i64 found = TypeAhead::Find(menu->TypeAhead, labels->Count, current, MenuLabelAt, labels);
+            if (found < 0) return;
+            menu->CursorIndex = labels->Indices[found];
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        }
+
         Result EndMenuPanel(State* menu)
         {
             if (menu->_FrameContentEmitted)
             {
                 EndParent();
-                if (ResultFromElement(menu->_FrameContent).Cancelled) menu->_FrameCloseSelf = true;
+                const ElementResult contentResult = ResultFromElement(menu->_FrameContent);
+                if (contentResult.Cancelled) menu->_FrameCloseSelf = true;
+                ApplyTypeAhead(menu, contentResult.Text);
 
                 menu->ItemCount = menu->_FrameItemCount;
 
