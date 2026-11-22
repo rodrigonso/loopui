@@ -39,6 +39,6 @@ namespace UI
 
     ScrollbarResult Scrollbar(const SChar* id, const ScrollbarParams& params);
 
-    void ResolveScrollInput(Element* contentElement, bool hasScrollbar);
+    void ResolveScrollInput(Element* contentElement);
     ElementResult Scrollbar(Element* contentElement);
 }

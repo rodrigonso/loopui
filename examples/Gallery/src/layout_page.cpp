@@ -6,6 +6,8 @@
 #include "loopui/ui/components/card.h"
 #include "loopui/ui/components/chrome.h"
 #include "loopui/ui/components/divider.h"
+#include "loopui/ui/components/grid.h"
+#include "loopui/ui/components/scrollbar.h"
 #include "loopui/ui/components/link.h"
 #include "loopui/ui/components/split_view.h"
 #include "loopui/ui/components/toolbar.h"
@@ -208,6 +210,57 @@ namespace Gallery
             EndSection();
         }
 
+        void Grids()
+        {
+            BeginSection(S("grid_section"), S("Grid: as many columns as fit, at least 160 pixels each"));
+            UI::BeginGrid(S("grid"), UI::GridOptions{}.MinColWidth(UI::Sp(160)).Uniform().Gap(UI::Sp(UI::Theme::Spacing::M)));
+            for (u32 i = 0; i < 9; i++)
+            {
+                SChar title[16];
+                SStr_Format(title, S("Tile %u"), i + 1);
+                UI::BeginCard(UI::KeyedID(S("tile"), i), UI::CardOptions{}.Filled());
+                UI::Text(S("title"), Label(title), UI::TextOptions{}.Bold());
+                UI::Text(S("body"), Label(i % 3 == 0 ? S("Tiles in a row share its height.") : S("Resize the window to change the column count.")),
+                    UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
+                UI::EndCard();
+            }
+            UI::EndGrid();
+            EndSection();
+        }
+
+        void CustomScrollbar()
+        {
+            BeginSection(S("scrollbar_section"), S("A scrolling area that places its own scrollbar"));
+            UI::BeginContainer(S("scroll_row"), RowOptions().Width(UI::SizeFit()).Height(UI::SizePixels(UI::Sp(140))).AlignItems(UI::AlignItems::Stretch).Gap(UI::Sp(UI::Theme::Spacing::S)));
+            UI::Element& log = UI::BeginContainer(S("scroll_log"), UI::ElementOptions{}
+                                                                  .Width(UI::SizePixels(UI::Sp(360)))
+                                                                  .Height(UI::SizeFill())
+                                                                  .Column()
+                                                                  .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S)))
+                                                                  .BorderRadius(UI::BorderRadius(UI::Sp(6)))
+                                                                  .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
+                                                                  .Overflow(UI::Overflow::Scroll)
+                                                                  .HideScrollbar());
+            UI::BeginContainer(S("entries"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().FlexShrink(0).Gap(UI::Sp(UI::Theme::Spacing::XS)));
+            for (u32 i = 0; i < 20; i++)
+            {
+                SChar line[32];
+                SStr_Format(line, S("Entry %u"), i + 1);
+                UI::Text(UI::KeyedID(S("entry"), i), Label(line));
+            }
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::BeginContainer(S("scroll_rail"), UI::ElementOptions{}
+                                                     .Width(UI::SizePixels(UI::Sp(12)))
+                                                     .Height(UI::SizeFill())
+                                                     .BorderRadius(UI::BorderRadius(UI::Sp(6)))
+                                                     .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceMuted)));
+            UI::Scrollbar(&log);
+            UI::EndContainer();
+            UI::EndContainer();
+            EndSection();
+        }
+
         bool Tool(const SChar* id, UI::IconId icon) { return UI::IconButton(id, icon, UI::ButtonOptions{}.Ghost()).Activated(); }
 
         void Bars()
@@ -310,9 +363,11 @@ namespace Gallery
             SplitViews();
             Accordions();
             Cards();
+            Grids();
             Bars();
             Breadcrumbs();
             Links();
+            CustomScrollbar();
         }
 
         void BuildLayers() {}

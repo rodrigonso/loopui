@@ -17,9 +17,11 @@
 #include "loopui/ui/components/spinner.h"
 #include "loopui/ui/components/calendar.h"
 #include "loopui/ui/components/collections/list_core.h"
+#include "loopui/ui/components/collections/command_palette.h"
 #include "loopui/ui/components/collections/list_view.h"
 #include "loopui/ui/components/collections/table_view.h"
 #include "loopui/ui/components/collections/tree_view.h"
+#include "loopui/ui/components/scrollbar.h"
 #include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
@@ -3751,6 +3753,7 @@ namespace
         static constexpr const SChar* c_treeLabels[] = { S("Fruits"), S("Apple"), S("Banana"), S("Vegetables"), S("Carrot") };
         static inline UI::ListView::State* List = nullptr;
         static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::CommandPalette::State* Palette = nullptr;
         static inline UI::ListView::RowInfo Rows[5] = {};
         static inline UI::TreeView::Node Nodes[5] = {};
 
@@ -3760,6 +3763,7 @@ namespace
         {
             List = UI::ListView::MakeState(permanentArena);
             Tree = UI::TreeView::MakeState(permanentArena);
+            Palette = UI::CommandPalette::MakeState(permanentArena);
             for (u64 i = 0; i < 5; i++) Rows[i] = { .Key = i + 1, .Height = 24.0f, .Selectable = i != 1 };
             Nodes[0] = { 1, 0, true };
             Nodes[1] = { 2, 1, false };
@@ -3773,6 +3777,7 @@ namespace
         {
             UI::ListView::ReleaseState(List);
             UI::TreeView::ReleaseState(Tree);
+            UI::CommandPalette::ReleaseState(Palette);
         }
 
         static void Build()
@@ -3807,6 +3812,9 @@ namespace
             }
             UI::TreeView::EndBuild(Tree);
             UI::EndContainer();
+
+            UI::CommandPalette::BeginBuild(S("palette"), Palette, UI::CommandPalette::Params{});
+            UI::CommandPalette::EndBuild(Palette);
         }
     };
 
@@ -3820,6 +3828,7 @@ namespace
         Session* app = OpenApp(config);
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
+        DO(engine, "wait");
 
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 0);
@@ -3843,6 +3852,36 @@ namespace
         DO(engine, "wait --frames 70");
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 5);
+        Close(app);
+    }
+
+    struct CustomScrollbarApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(8)));
+            UI::Element& log = UI::BeginContainer(S("log"),
+                UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Column().Overflow(UI::Overflow::Scroll).HideScrollbar());
+            UI::BeginContainer(S("entries"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().FlexShrink(0));
+            for (u32 i = 0; i < 20; i++) UI::Text(UI::KeyedID(S("entry"), i), SString_Literal(UI::GetArena(), S("Entry")));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::BeginContainer(S("rail"), UI::ElementOptions{}.Width(UI::SizePixels(12)).Height(UI::SizePixels(100)));
+            UI::Scrollbar(&log);
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void CustomScrollbar()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = CustomScrollbarApp::Build;
+        Session* app = OpenApp(config);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "drag --type scrollbar --in rail --offset 4,4 --by 0,40 --wait");
+        DO(app->Engine, "assert log.scroll.y > 0");
         Close(app);
     }
 
@@ -4073,6 +4112,7 @@ namespace
         { "MenuPressDragRelease", MenuPressDragRelease },
         { "OverlaysStack", OverlaysStack },
         { "CollectionTypeAhead", CollectionTypeAhead },
+        { "CustomScrollbar", CustomScrollbar },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

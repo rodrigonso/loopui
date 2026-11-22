@@ -5,6 +5,8 @@
 #include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/checkbox.h"
+#include "loopui/ui/components/checkbox_button.h"
+#include "loopui/ui/components/icon.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/divider.h"
 #include "loopui/ui/components/flyouts/combo_box.h"
@@ -40,6 +42,8 @@ namespace App
             i64 BareFruit = 2;
             bool Checked = true;
             bool On = true;
+            bool Starred = false;
+            u32 CustomClicks = 0;
             i32 Segment = 0;
             i32 Page = 0;
         };
@@ -50,7 +54,7 @@ namespace App
         constexpr u32 c_fruitCount = sizeof(c_fruits) / sizeof(c_fruits[0]);
 
         const Gallery::Page* const c_pages[] = { nullptr, &Gallery::InputsPage, &Gallery::OverlaysPage, &Gallery::LayoutPage,
-            &Gallery::FeedbackPage, &Gallery::PickersPage, &Gallery::TabsPage };
+            &Gallery::FeedbackPage, &Gallery::PickersPage, &Gallery::TabsPage, &Gallery::CollectionsPage };
         constexpr u32 c_pageCount = sizeof(c_pages) / sizeof(c_pages[0]);
 
         template <u32 N>
@@ -128,6 +132,15 @@ namespace App
                 UI::Button(S("disabled"), Label(S("Disabled")), UI::ButtonOptions{}.Disabled());
                 UI::IconButton(S("icon"), UI::IconId::Search, UI::ButtonOptions{}.Ghost());
                 if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                UI::BeginButton(S("custom_button"), UI::ButtonOptions{}.Outline());
+                {
+                    UI::Icon(S("icon"), UI::IconId::Add);
+                    UI::Text(S("label"), Label(S("Custom content")));
+                    SChar count[12];
+                    SStr_Format(count, S("%u"), g->CustomClicks);
+                    UI::Badge(S("count"), Label(count), UI::BadgeOptions{}.Accent());
+                }
+                if (UI::EndButton().Activated()) g->CustomClicks++;
             }
             UI::EndContainer();
             EndSection();
@@ -159,6 +172,7 @@ namespace App
                 UI::Checkbox(S("disabled"), true, Label(S("Disabled")), UI::CheckboxOptions{}.Disabled());
                 if (UI::Toggle(S("toggle"), g->On, Label(S("On"))).Toggled) g->On = !g->On;
                 UI::Toggle(S("toggle_off"), false, Label(S("Off")));
+                if (UI::CheckboxButton(S("checkbox_button"), g->Starred, Label(S("Starred"))).Toggled) g->Starred = !g->Starred;
 
                 const SChar* views[] = { S("List"), S("Grid"), S("Board") };
                 const i32 picked = Segmented(S("segmented"), views, g->Segment);

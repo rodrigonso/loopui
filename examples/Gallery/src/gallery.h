@@ -34,4 +34,5 @@ namespace Gallery
     extern const Page FeedbackPage;
     extern const Page PickersPage;
     extern const Page TabsPage;
+    extern const Page CollectionsPage;
 }

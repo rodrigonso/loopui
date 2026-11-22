@@ -244,13 +244,13 @@ namespace UI
         }
     }
 
-    void ResolveScrollInput(Element* contentElement, bool hasScrollbar)
+    void ResolveScrollInput(Element* contentElement)
     {
         if (!contentElement) return;
 
         bool scrollbarChanged = false;
 
-        Element* source = hasScrollbar ? GetElement(GetDragState().SourceID) : nullptr;
+        Element* source = GetElement(GetDragState().SourceID);
         const auto* bar = source && source->Is<ScrollbarResult>() ? static_cast<const ScrollbarResult::Data*>(source->Data) : nullptr;
         if (bar && bar->ContentID == contentElement->ID && IsLeftPointerDragActive(source->ID))
         {

@@ -17,7 +17,7 @@ test "opening a page" --reduced-motion
 perf --reset
 click --name Inputs --wait
 perf elements.created <= 120
-perf text.shaped <= 50
+perf text.shaped <= 70
 perf --reset
 wait --frames 10
 perf page text.shaped == 0

@@ -56,7 +56,7 @@ namespace UI
         if (wantsScroll)
         {
             element.OwnsScroll = 1;
-            ResolveScrollInput(&element, !element.Behavior.HideScrollbar);
+            ResolveScrollInput(&element);
         }
         BeginParent(&element);
 

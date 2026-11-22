@@ -8,6 +8,7 @@ loopui_add_app(Gallery
         src/feedback_page.cpp
         src/pickers_page.cpp
         src/tabs_page.cpp
+        src/collections_page.cpp
     WINDOWS_ICON
         src/app.ico
     MACOS_ICON

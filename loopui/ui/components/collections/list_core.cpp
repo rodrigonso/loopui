@@ -866,7 +866,7 @@ namespace UI::ListCore
             state->ViewportHeight = (f32)(scroll->Geometry.ContentRect.Bottom - scroll->Geometry.ContentRect.Top);
         }
 
-        if (!laidOut || state->ViewportHeight != state->_FrameViewportAssumed) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+        if (!laidOut || EffectiveViewportHeight(state) != state->_FrameViewportAssumed) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
 
         if (horizontalScrollbarID && state->ContentWidth > 0.0f)
         {
