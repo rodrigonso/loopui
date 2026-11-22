@@ -33,7 +33,7 @@ namespace UI::DropdownMenu
 
     namespace
     {
-        constexpr f32 c_submenuHoverDelayMs = 200.0f;
+        constexpr u64 c_submenuHoverDelayUs = 200000;
         constexpr i32 kHoverIdle = -2;
         constexpr i32 kHoverClose = -1;
 
@@ -62,7 +62,7 @@ namespace UI::DropdownMenu
         State* OpenChild = nullptr;
         i32 TriggerIndex = -1;
 
-        f32 HoverTimerMs = 0.0f;
+        u64 HoverStartUs = 0;
         i32 HoverIntent = kHoverIdle;
 
         u8 OpenedAtMouse : 1 = false;
@@ -120,7 +120,6 @@ namespace UI::DropdownMenu
         void CloseOpenChild(State* state)
         {
             state->HoverIntent = kHoverIdle;
-            state->HoverTimerMs = 0.0f;
 
             if (State* child = state->OpenChild)
             {
@@ -165,7 +164,6 @@ namespace UI::DropdownMenu
             }
 
             menu->HoverIntent = kHoverIdle;
-            menu->HoverTimerMs = 0.0f;
 
             if (fromKeyboard) child->SeedFirst = true;
             if (child->TriggerIndex >= 0) menu->CursorIndex = child->TriggerIndex;
@@ -386,7 +384,7 @@ namespace UI::DropdownMenu
                                                 .Column()
                                                 .AlignItems(AlignItems::Stretch)
                                                 .AlignContent(AlignContent::Start);
-            if (focusContent) contentOptions.KeyboardActivatable().Clickable();
+            if (focusContent) contentOptions.KeyboardActivatable().Clickable().KeyboardCapture(Input::KeyboardCapture::FocusNav);
 
             Element& content = MakeElement(S("__dm_content"), contentOptions);
             BeginParent(&content);
@@ -401,7 +399,7 @@ namespace UI::DropdownMenu
 
             if (focusContent && content.State.IsKeyboardActive())
             {
-                const Input::ActionHandle activate = Input::Builtins::Get().Activate;
+                const Input::Builtins::Handles& builtins = Input::Builtins::Get();
                 for (Event* evt = nullptr; NextEvent(&evt);)
                 {
                     if (evt->Kind != EventKind::Action) continue;
@@ -427,9 +425,14 @@ namespace UI::DropdownMenu
                         ConsumeEvent(evt);
                     }
                     else if (menu->CursorIndex >= 0
-                             && (evt->Semantics.Kind == Input::Semantic::Accept || (evt->Action == activate && !TypeAhead::IsActive(menu->TypeAhead))))
+                             && (evt->Semantics.Kind == Input::Semantic::Accept || (evt->Action == builtins.Activate && !TypeAhead::IsActive(menu->TypeAhead))))
                     {
                         menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
+                        ConsumeEvent(evt);
+                    }
+                    else if (evt->Action == builtins.FocusNext || evt->Action == builtins.FocusPrevious)
+                    {
+                        Close(RootOf(menu));
                         ConsumeEvent(evt);
                     }
                 }
@@ -443,6 +446,12 @@ namespace UI::DropdownMenu
         {
             bool pointerActive = menu->_FrameMouseMoved || menu->HoverIntent != kHoverIdle;
             i32 openIndex = menu->OpenChild ? menu->OpenChild->TriggerIndex : -1;
+            const bool inOpenChild = menu->OpenChild && ContainsPoint(menu->OpenChild, menu->LastMousePosition);
+            if (inOpenChild && menu->_FrameMouseMoved && menu->CursorIndex != openIndex)
+            {
+                menu->CursorIndex = openIndex;
+                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            }
 
             i32 intent = kHoverIdle;
             if (pointerActive)
@@ -451,29 +460,28 @@ namespace UI::DropdownMenu
                 {
                     intent = menu->_FrameHoveredTrigger;
                 }
-                else if (menu->OpenChild && menu->_FrameHoveredIndex >= 0 && menu->_FrameHoveredIndex != openIndex
-                         && !ContainsPoint(menu->OpenChild, menu->LastMousePosition))
+                else if (menu->OpenChild && menu->_FrameHoveredIndex >= 0 && menu->_FrameHoveredIndex != openIndex && !inOpenChild)
                 {
                     intent = kHoverClose;
                 }
             }
 
+            const u64 now = Runtime::GetFrameTimeUs();
             if (intent != menu->HoverIntent)
             {
                 menu->HoverIntent = intent;
-                menu->HoverTimerMs = 0.0f;
+                menu->HoverStartUs = now;
             }
             if (intent == kHoverIdle) return;
 
-            menu->HoverTimerMs += Runtime::GetFrameDeltaMs();
-            if (menu->HoverTimerMs < c_submenuHoverDelayMs)
+            const u64 elapsed = now - menu->HoverStartUs;
+            if (elapsed < c_submenuHoverDelayUs)
             {
-                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                Runtime::RequestFrameAfter(c_submenuHoverDelayUs - elapsed);
                 return;
             }
 
             menu->HoverIntent = kHoverIdle;
-            menu->HoverTimerMs = 0.0f;
 
             if (intent == kHoverClose) CloseOpenChild(menu);
             else OpenSubmenu(menu, FindEmittedChild(menu, intent), false);
@@ -639,7 +647,7 @@ namespace UI::DropdownMenu
 
         ComponentSize specSize = EffectiveComponentSize(options._Size);
 
-        bool isCursor = (itemIndex == menu->CursorIndex) || (menu->OpenChild && menu->OpenChild->TriggerIndex == itemIndex);
+        const bool isCursor = itemIndex == menu->CursorIndex;
 
         ElementOptions rowDefaults = ElementOptions{}
                                          .Width(SizeFit())
@@ -759,12 +767,24 @@ namespace UI::DropdownMenu
 
     ItemResult EndItem(State* state) { return FinishItem(ActiveTarget(state), false); }
 
+    namespace
+    {
+        void BeginLabelledItem(const SChar* id, State* menu, SString label, const ItemOptions& options)
+        {
+            BeginItem(id, menu, options).DataAs<ItemResult>().Label = CopyFrameString(label);
+            Text(S("__label"), label,
+                TextOptions::Of(options)
+                    .FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role)))
+                    .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+        }
+    }
+
     ItemResult Item(const SChar* id, State* state, SString label, const ItemOptions& options)
     {
-        if (!ActiveTarget(state)->_FrameContentEmitted) return {};
-        BeginItem(id, state, options).DataAs<ItemResult>().Label = CopyFrameString(label);
-        Text(S("__label"), label, TextOptions::Of(options).FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role))).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
-        return EndItem(state);
+        State* menu = ActiveTarget(state);
+        if (!menu->_FrameContentEmitted) return {};
+        BeginLabelledItem(id, menu, label, options);
+        return FinishItem(menu, false);
     }
 
     ItemResult BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options)
@@ -781,8 +801,7 @@ namespace UI::DropdownMenu
             return {};
         }
 
-        BeginItem(id, menu, options).DataAs<ItemResult>().Label = CopyFrameString(label);
-        Text(S("__label"), label, TextOptions::Of(options).FontColor(options.Text.FontColor.Or(ItemTextColor(options._Role))).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+        BeginLabelledItem(id, menu, label, options);
         ItemResult row = FinishItem(menu, true);
 
         State* child = ResolveChild(menu, id);

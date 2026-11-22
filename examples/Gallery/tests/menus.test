@@ -58,3 +58,27 @@ click context_area --button right --wait
 assert context_menu.open == true
 click c_copy --wait
 assert menu_event.text == "Picked Copy"
+
+test "Tab closes the menu and returns to its trigger" --reduced-motion
+click file_trigger --wait
+key tab --wait
+assert file_menu.open == false
+assert file_trigger.state.keyboardFocus != none
+
+test "a submenu opens after the hover delay without redrawing meanwhile" --reduced-motion
+click file_trigger --wait
+hover m_recent
+wait
+assert m_r1 missing
+wait --frames 15
+assert m_r1
+
+test "one row per menu is highlighted while a submenu waits to close" --reduced-motion
+click file_trigger --wait
+hover m_recent
+wait --frames 15
+hover m_wrap
+assert m_recent.style.backgroundColor == "#00000000"
+assert m_r1
+hover m_r1
+assert m_recent.style.backgroundColor != "#00000000"

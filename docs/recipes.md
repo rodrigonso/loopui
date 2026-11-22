@@ -295,5 +295,5 @@ letter again goes on to the next row starting with it.
 Opening a menu from the keyboard puts the cursor on its first row. The arrows skip disabled rows
 and wrap around, Home and End go to the first and last rows, and a long menu scrolls to keep the
 cursor in view. Enter or Space activates the cursored row; Space is typed instead while a label is
-being typed. `Separator` draws nothing at the top or bottom of a menu or next to another one, so
+being typed. Tab closes the menu and returns focus to its trigger. `Separator` draws nothing at the top or bottom of a menu or next to another one, so
 rows built conditionally need no extra checks around it.
