@@ -2884,6 +2884,88 @@ namespace
     }
 
     template <int Instance>
+    struct LongStripApp
+    {
+        static constexpr u32 c_count = 12;
+        static inline UI::Tabs::State* Strip = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Strip = UI::Tabs::MakeState(permanentArena); }
+
+        static void Build()
+        {
+            UI::Tabs::Item items[c_count] = {};
+            for (u32 i = 0; i < c_count; ++i)
+            {
+                items[i].Label = SString_Literal(UI::GetArena(), S("Document"));
+                items[i].StableID = i + 1;
+            }
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::Tabs::BeginBuild(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().ShowCloseButtons());
+            UI::Tabs::BeginBar(Strip, items, c_count, 0);
+            UI::Tabs::EndBar(Strip);
+            UI::Tabs::BeginContent(Strip, S("content"));
+            UI::Tabs::EndContent(Strip);
+            UI::Tabs::EndBuild(Strip);
+            UI::EndContainer();
+        }
+    };
+
+    void DraggedTabKeepsContentWhileScrolling()
+    {
+        using App = LongStripApp<85>;
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = App::Initialize;
+        app->App.Build = App::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 480 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 2");
+
+        const SChar* tab = S("query __tabs_item:1 --fields geometry");
+        const SChar* list = S("query __tabs_scroll --fields geometry.border,scroll");
+        auto Number = [&](const SChar* line, std::initializer_list<const SChar*> path) { return (i64)QueryNumber(app->Engine, line, path); };
+        const i64 y = Number(tab, { S("geometry"), S("border"), S("y") }) + Number(tab, { S("geometry"), S("border"), S("height") }) / 2;
+        const i64 listRight = Number(list, { S("geometry"), S("border"), S("x") }) + Number(list, { S("geometry"), S("border"), S("width") });
+        auto Pointer = [&](const SChar* action, i64 px)
+        {
+            SChar command[64];
+            SStr_Format(command, S("pointer %s %lld %lld"), action, (long long)px, (long long)y);
+            Do(app->Engine, command, __LINE__);
+        };
+        Pointer(S("move"), 60);
+        Pointer(S("down"), 60);
+        Pointer(S("move"), 90);
+        Pointer(S("move"), listRight - 4);
+        DO(app->Engine, "wait --frames 40");
+        CHECK(Number(list, { S("scroll"), S("x") }) > 0);
+
+        const Json::Value* found = Automation::Result(Automation::Run(app->Engine, tab));
+        const Json::Value* geometry = found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::Get(&found->ArrayValue.Items[0], S("geometry")) : nullptr;
+        auto Signed = [](const Json::Value* v) { return Json::IsNumber(v) ? (i64)v->NumberValue : 0; };
+        const i64 left = Signed(Json::Get(Json::Get(geometry, S("border")), S("x"))) + Signed(Json::Get(Json::Get(geometry, S("transform")), S("translateX")));
+        CHECK(left + 40 <= listRight);
+        auto ColorAt = [&](i64 x, i64 atY)
+        {
+            SChar command[48];
+            SStr_Format(command, S("ink --at %lld,%lld"), (long long)x, (long long)atY);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(app->Engine, command)), S("color"));
+            u64 hash = 0;
+            for (const SChar* c = color && Json::IsString(color) ? Json::AsString(color) : S(""); *c; ++c) hash = hash * 31 + (u64)*c;
+            return hash;
+        };
+        const u64 background = ColorAt(left + 4, y);
+        bool drawsLabel = false;
+        for (i64 x = left + 8; x < left + 40 && !drawsLabel; ++x) drawsLabel = ColorAt(x, y) != background;
+        CHECK(drawsLabel);
+        Pointer(S("up"), listRight - 4);
+        Close(app);
+    }
+
+    template <int Instance>
     struct CollectionsTestApp
     {
         static constexpr i64 c_listRows = 2000;
@@ -3372,6 +3454,7 @@ namespace
         { "PointerGestures", PointerGestures },
         { "NewTabFollowsTabs", NewTabFollowsTabs },
         { "TabTearOutReportsOutside", TabTearOutReportsOutside },
+        { "DraggedTabKeepsContentWhileScrolling", DraggedTabKeepsContentWhileScrolling },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

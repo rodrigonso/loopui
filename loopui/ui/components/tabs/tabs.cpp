@@ -73,8 +73,9 @@ namespace UI::Tabs
             input.Cancel = engine.Cancelled;
             if (Element* container = VisualParentOf(tab))
             {
-                input.MinOffset = (f32)(axis.MainStart(container->Geometry.ContentRect) - axis.MainStart(tab->Geometry.BorderRect));
-                input.MaxOffset = (f32)(axis.MainEnd(container->Geometry.ContentRect) + axis.MainSize(container->Geometry.OverflowSize) - axis.MainEnd(tab->Geometry.BorderRect));
+                const i32 scrolled = container->Internal.Scrollable ? axis.Main({ container->Scroll.Transform.TranslateX, container->Scroll.Transform.TranslateY }) : 0;
+                input.MinOffset = (f32)(axis.MainStart(container->Geometry.ContentRect) + scrolled - axis.MainStart(tab->Geometry.BorderRect));
+                input.MaxOffset = (f32)(axis.MainEnd(container->Geometry.ContentRect) + scrolled - axis.MainEnd(tab->Geometry.BorderRect));
             }
             return input;
         }

@@ -1184,8 +1184,14 @@ namespace UI
                 if (parent)
                 {
                     const bool clipChildren = parent->Internal.ClipChildren;
-                    const Rect32 parentClip = clipChildren ? RectIntersection(parent->Geometry.ClipRect, parent->Geometry.PaddingRect)
-                                                           : parent->Geometry.ClipRect;
+                    const Transform32 parentVisual = parent->Geometry.CumulativeVisualTransform;
+                    Rect32 parentClip = parent->Geometry.ClipRect;
+                    if (clipChildren)
+                    {
+                        parentClip = parentVisual.HasScale()
+                                         ? parent->Geometry.PaddingRect
+                                         : RectIntersection(TransformRect(parentClip, { -parentVisual.TranslateX, -parentVisual.TranslateY }), parent->Geometry.PaddingRect);
+                    }
                     const Transform32 parentScroll =
                         (parent->Internal.Scrollable && !element->Layout.IgnoresParentScroll) ? parent->Scroll.Transform : Transform32{};
 
