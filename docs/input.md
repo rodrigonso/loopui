@@ -32,7 +32,7 @@ re-deriving the rules:
 Raw elements are non-focusable by default. `.KeyboardFocusable()` enables Tab and root-level arrow
 navigation; `.KeyboardActivatable()` implies focusability and adds an internal keyboard mode.
 Runtime state is exclusively `KeyboardFocusState::None`, `Hot` or `Active`, exposed by
-`ElementResult::IsKeyboardHot()`, `IsKeyboardActive()` and `HasKeyboardFocus()`.
+`ElementResult::IsKeyboardHot()` and `IsKeyboardActive()`.
 
 Enter or Space invokes a hot-only control. An activatable control instead becomes active and owns
 keyboard input until Escape returns it to hot or Tab moves focus. Tabbing to another activatable

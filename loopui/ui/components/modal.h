@@ -116,14 +116,9 @@ namespace UI::Modal
     void ReleaseState(State* state);
     bool IsOpen(State* state);
     bool IsClosing(State* state);
-    f32 OpenProgress(State* state);
-    f32 CloseProgress(State* state);
     void Open(State* state);
     void Close(State* state);
     void Reset(State* state);
-    void Reenter(State* state);
-
-    bool HasKeyboardFocus(State* state);
     void SetDefaultFocus(State* state, ElementID elementID);
 
     Result Build(const SChar* id, State* state, const Options& options = {});

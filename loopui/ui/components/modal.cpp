@@ -19,7 +19,6 @@ namespace UI::Modal
 
     struct State : OverlayInternal::Lifecycle
     {
-        u8 SkipNextOpenAnim : 1 = false;
         u8 ResumeOpenAnim : 1 = false;
         OverlayAnim Anim = {};
 
@@ -45,17 +44,6 @@ namespace UI::Modal
 
     bool IsClosing(State* state) { return state && state->IsOpen && state->PendingClose; }
 
-    f32 OpenProgress(State* state)
-    {
-        if (!IsOpen(state) || state->PendingClose) return 0.0f;
-        return state->Anim.Opacity.Value;
-    }
-
-    f32 CloseProgress(State* state)
-    {
-        if (!IsClosing(state)) return 0.0f;
-        return 1.0f - state->Anim.Opacity.Value;
-    }
 
     namespace
     {
@@ -145,20 +133,6 @@ namespace UI::Modal
         *state = {};
     }
 
-    void Reenter(State* state)
-    {
-        if (!state || !state->IsOpen) return;
-        state->PendingClose = false;
-        state->NavFocusSettled = false;
-        state->PanelID = 0;
-        state->SkipNextOpenAnim = true;
-    }
-
-    bool HasKeyboardFocus(State* state)
-    {
-        if (!state) return false;
-        return IsKeyboardNavRootActive(state->PanelID);
-    }
 
     void SetDefaultFocus(State* state, ElementID elementID)
     {
@@ -230,16 +204,8 @@ namespace UI::Modal
         backdrop.DataAs<BackdropResult>().PanelID = panel.ID;
         Element& panelSurface = panel;
 
-        bool freshOpen = state->IsOpen && state->PanelID == 0;
-        bool wantClose = state->PendingClose;
-        bool skipOpenAnim = freshOpen && state->SkipNextOpenAnim;
-        if (skipOpenAnim)
-        {
-            Snap(&state->Anim.Opacity, 1.0f);
-            Snap(&state->Anim.Scale, 1.0f);
-        }
-        bool closeFinished = TickOverlayAnim(&state->Anim, &panelSurface, freshOpen && !skipOpenAnim && !state->ResumeOpenAnim, wantClose, Motion::Dialog);
-        state->SkipNextOpenAnim = false;
+        const bool freshOpen = state->IsOpen && state->PanelID == 0;
+        const bool closeFinished = TickOverlayAnim(&state->Anim, &panelSurface, freshOpen && !state->ResumeOpenAnim, state->PendingClose, Motion::Dialog);
         state->ResumeOpenAnim = false;
 
         if (state->_FrameBackdropElement && state->_FrameBackdropElement->Style.BackgroundColor.A > 0)
