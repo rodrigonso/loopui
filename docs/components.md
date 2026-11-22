@@ -810,3 +810,99 @@ UI::ColorPicker::Build(S("accent"), accent, &accentColor, UI::ColorPicker::Optio
   In the flyout, `__area` (`colorArea`) has `data.hue`, `data.saturation` and `data.brightness`;
   `__hue` and `__alpha` (`colorSlider`) have `data.value`; `__hex` is a text input; the presets
   are `__preset:<index>` (`colorSwatch`, with `data.value` and `data.selected`).
+
+## Collections
+
+Virtualized lists, trees and tables (`loopui/ui/components/collections`). [Styling](styling.md)
+describes how `ListView`, `TreeView` and `TableView` share their scrolling, selection and row
+metrics; this section covers the columns that tables and trees share.
+
+### Table and tree columns
+
+`TableView` always has columns; `TreeView` has them when `Params::ColumnCount` is non-zero, and
+then its first cell holds the indent and the expand chevron. Both take an array of
+`GridCore::Column` (also named `TableView::Column` and `TreeView::Column`), read during
+`BeginBuild` only. Build one cell per column, in order:
+
+```cpp
+UI::TableView::Column columns[3] = {};
+columns[0].Header = S("Name");
+columns[0].ColumnKey = 1;
+columns[0].Sortable = true;
+columns[1].Header = S("Size");
+columns[1].ColumnKey = 2;
+columns[1].SizeKind = UI::TableView::ColumnSizeKind::Fit;
+columns[1].Alignment = Renderer::TextAlign::MiddleRight;
+columns[1].Sortable = true;
+columns[2].Header = S("Kind");
+columns[2].ColumnKey = 3;
+
+UI::TableView::Params params = {};
+params.ItemCount = fileCount;
+params.RowIDs = fileIDs;
+params.Columns = columns;
+params.ColumnCount = 3;
+params.SortColumnIndex = sortColumn;
+params.SortDirection = sortDirection;
+UI::TableView::BeginBuild(S("files"), table, params, UI::TableView::Options{}.Height(UI::SizeFill()));
+for (i64 row = UI::TableView::FirstVisibleRow(table); row < UI::TableView::LastVisibleRow(table); ++row)
+{
+    UI::TableView::BeginRow(table, fileIDs[row]);
+    UI::TableView::BeginCell(table);
+    UI::Text(S("name"), files[row].Name);
+    UI::TableView::EndCell(table);
+    UI::TableView::BeginCell(table);
+    UI::Text(S("size"), files[row].Size);
+    UI::TableView::EndCell(table);
+    UI::TableView::BeginCell(table);
+    UI::Text(S("kind"), files[row].Kind);
+    UI::TableView::EndCell(table);
+    UI::TableView::EndRow(table);
+}
+UI::TableView::EndBuild(table);
+if (UI::TableView::SortChanged(table))
+{
+    sortColumn = UI::TableView::SortClickedColumn(table);
+    sortDirection = UI::TableView::SortClickedDirection(table);
+    SortFiles(sortColumn, sortDirection);
+}
+```
+
+- **Column**: `Header` text; `SizeKind` and its widths (below); `Alignment`, which the cell's
+  text inherits along with one line and an ellipsis; `Resizable` (default true); `Sortable`
+  (default false); `ColumnKey`; `HeaderCellOptions`, merged into the default header cell.
+- **Sizes**: widths are in design pixels, scaled like `Sp`.
+  - `Flex` (the default) shares the table's width. Each column first gets `MinWidth` (30 by
+    default), then the room left over in proportion to `FlexWeight` (1 by default).
+  - `Pixels` is exactly `PixelWidth`.
+  - `Fit` is as wide as the widest content its cells have had, and at least `MinWidth`. It
+    grows as wider rows scroll into view and does not shrink.
+- **Layout**: `ColumnLayout` is `Flex` by default: the columns fill the width and never scroll
+  sideways. `Fixed` gives each `Flex` column a width of its own, starting at `GridWidth` (or
+  `PixelWidth`, or `FlexWeight` × 100), and the body and header scroll sideways together when the
+  columns are wider than the view. Only `Fixed` honours `FrozenColumnCount`: that many leading
+  columns stay put while the rest scroll under them, with a shadow at the edge. At least one
+  column always scrolls, and frozen columns are dropped from the end while they would be wider
+  than the view.
+- **Resizing**: a resizable `Flex` column has a handle on its right edge. Under `Flex` layout the
+  column to its right must be `Flex` too, so the last column has none, and dragging moves space
+  between the column and the `Flex` columns after it. Under `Fixed` layout only that column
+  changes. Double-clicking the handle fits the column to its widest content. The grid keeps a
+  resized width for the life of its state: by `ColumnKey` when it is non-zero, so the width
+  follows the column when columns are reordered, hidden or shown; otherwise by position, and
+  positions start over when the column count changes. Give columns keys when the set can change.
+- **Sorting**: the caller sorts. A click on a `Sortable` header sets `SortChanged`, with
+  `SortClickedColumn` and `SortClickedDirection`: a new column starts `Ascending`, and clicking
+  the sorted column again goes `Descending`, then `None`. Pass the result back in
+  `SortColumnIndex` and `SortDirection`, and the header shows the chevron.
+- **Header**: shown unless `ShowHeader` is false; `HeaderOptions` styles it. It casts a shadow on
+  the rows once the body is scrolled. `HeaderRightClicked` reports a right-click, for a column
+  menu. For a header of your own, set `CustomHeader`: `BeginBuild` then stops after the outer
+  element, and you build `BeginHeader`, a `BeginHeaderCell(state, col)`/`EndHeaderCell` pair per
+  column, and `EndHeader` before the rows.
+- **Dividers**: `ColumnDividerThickness` (0, none, by default) and `ColumnDividerColor` draw a
+  line between columns, highlighted while its resize handle is hovered or dragged.
+- **Harness**: header cells are `__col_hdr:<column>` and body cells `__cell:<column>`, both
+  `gridCell` elements with `data.columnIndex`, `data.columnKey` and `data.header`. Resize handles
+  are `__col_resize:<column>`: `drag __col_resize:0 --by 40,0` resizes the first column, and
+  `click __col_resize:0 --count 2` fits it.
