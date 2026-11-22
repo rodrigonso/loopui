@@ -24,6 +24,7 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
+#include "loopui/ui/components/flyouts/flyout_core.h"
 #include "loopui/ui/components/modal.h"
 #include "loopui/ui/components/sheet.h"
 #include "loopui/ui/components/tabs/tabs.h"
@@ -464,6 +465,39 @@ namespace
         DO(engine, "assert pop.open == true");
         DO(engine, "assert inside.style.opacity == 1");
         Close(app);
+    }
+
+    void FlyoutAnchorFlipsWhenCramped()
+    {
+        UI::FlyoutCore::Params params = {};
+        params.Gap = 4;
+        params.ViewportInset = 8;
+        const Size32 window = { 800, 600 };
+        const Size32 measured = { 150, 200 };
+
+        params.Anchor = UI::FlyoutCore::Anchor::Top;
+        params.AnchorRect = { 100, 20, 200, 50 };
+        UI::FlyoutCore::Internal::Placement placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        CHECK(placement.PanelOffset.Top == 54);
+        CHECK(placement.PanelOffset.Bottom == UI::InsetAuto);
+        CHECK(placement.MaxHeight >= 200);
+
+        params.Anchor = UI::FlyoutCore::Anchor::Bottom;
+        params.AnchorRect = { 100, 540, 200, 570 };
+        placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        CHECK(placement.PanelOffset.Bottom == 64);
+        CHECK(placement.PanelOffset.Top == UI::InsetAuto);
+        CHECK(placement.MaxHeight >= 200);
+
+        params.Anchor = UI::FlyoutCore::Anchor::Top;
+        params.AnchorRect = { 100, 300, 200, 330 };
+        placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        CHECK(placement.PanelOffset.Bottom == 304);
+
+        params.Height = 500;
+        placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        CHECK(placement.PanelOffset.Top == 8);
+        CHECK(placement.MaxHeight == 288);
     }
 
     void DefaultAccent()
@@ -3047,6 +3081,7 @@ namespace
         { "ReducedMotionSnaps", ReducedMotionSnaps },
         { "ModalReopensMidClose", ModalReopensMidClose },
         { "FlyoutReopensMidClose", FlyoutReopensMidClose },
+        { "FlyoutAnchorFlipsWhenCramped", FlyoutAnchorFlipsWhenCramped },
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },
         { "ManualClock", ManualClock },

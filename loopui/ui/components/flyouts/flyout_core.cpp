@@ -87,8 +87,10 @@ namespace UI::FlyoutCore
             i32 besideH = ClampCoordinate(params.Height ? (i32)*params.Height : (i32)measured.Height, 1, besideMaxH);
             if (params.Height) result.Height = (u16)besideH;
 
+            const i32 besideTop = params.Centered ? (params.AnchorRect.Top + params.AnchorRect.Bottom) / 2 - besideH / 2 : params.AnchorRect.Top;
             result.MaxHeight = (u16)besideMaxH;
-            result.PanelOffset = Inset((u16)ClampCoordinate(params.AnchorRect.Top, viewportT, max(viewportT, viewportB - besideH)), besideRight, InsetAuto, besideLeft);
+            result.PanelOffset = Inset((u16)ClampCoordinate(besideTop, viewportT, max(viewportT, viewportB - besideH)), besideRight, InsetAuto, besideLeft);
+            result.Side = placeRight ? Anchor::Right : Anchor::Left;
             return result;
         }
 
@@ -96,7 +98,11 @@ namespace UI::FlyoutCore
 
         i32 offsetLeft = InsetAuto;
         i32 offsetRight = InsetAuto;
-        if (alignLeading)
+        if (params.Centered)
+        {
+            offsetLeft = (u16)ClampCoordinate((anchorL + anchorR) / 2 - desiredW / 2, viewportL, max(viewportL, viewportR - desiredW));
+        }
+        else if (alignLeading)
         {
             offsetLeft = (u16)ClampCoordinate(anchorL, viewportL, max(viewportL, viewportR - desiredW));
         }
@@ -110,14 +116,17 @@ namespace UI::FlyoutCore
         i32 spaceBelow = viewportB - belowEdge;
         i32 spaceAbove = aboveEdge - viewportT;
 
+        const i32 needed = params.Height ? max(1, (i32)*params.Height) : (i32)measured.Height;
+        const bool fitsBelow = spaceBelow >= needed;
+        const bool fitsAbove = spaceAbove >= needed;
         bool openBelow;
         switch (params.Anchor)
         {
         case Anchor::Bottom:
-            openBelow = true;
+            openBelow = fitsBelow || !fitsAbove;
             break;
         case Anchor::Top:
-            openBelow = false;
+            openBelow = !fitsAbove && fitsBelow;
             break;
         default:
             openBelow =
@@ -149,6 +158,7 @@ namespace UI::FlyoutCore
         }
 
         result.PanelOffset = Inset(offsetTop, offsetRight, offsetBottom, offsetLeft);
+        result.Side = openBelow ? Anchor::Bottom : Anchor::Top;
         return result;
     }
 

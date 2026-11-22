@@ -39,6 +39,7 @@ namespace UI::FlyoutCore
         u16 ViewportInset = 0;
         u8 ScrollWhenConstrained : 1 = false;
         u8 Backdrop : 1 = true;
+        u8 Centered : 1 = false;
     };
 
     struct Options : ElementOptions
@@ -66,6 +67,7 @@ namespace UI::FlyoutCore
             u16 MaxWidth = 1;
             Opt<u16> Height = {};
             u16 MaxHeight = 1;
+            FlyoutCore::Anchor Side = FlyoutCore::Anchor::Bottom;
         };
 
         Placement ResolvePlacement(const Params& params, Size32 measured, Size32 window);

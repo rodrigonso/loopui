@@ -30,57 +30,22 @@ namespace UI
 
         constexpr u16 c_maxWidthDesign = 280;
 
-        TooltipPlacement Opposite(TooltipPlacement side)
-        {
-            switch (side)
-            {
-            case TooltipPlacement::Top: return TooltipPlacement::Bottom;
-            case TooltipPlacement::Right: return TooltipPlacement::Left;
-            case TooltipPlacement::Left: return TooltipPlacement::Right;
-            default: return TooltipPlacement::Top;
-            }
-        }
-
         Inset PlaceBubble(Rect32 anchor, Size32 size, TooltipPlacement preferred, TooltipPlacement* resolved)
         {
-            const Size32 window = GetWindowSize();
-            const i32 gap = Sp(Theme::Spacing::XS);
-            const i32 inset = Sp(Theme::Spacing::S);
-            const i32 w = (i32)size.Width;
-            const i32 h = (i32)size.Height;
-            const i32 right = (i32)window.Width - inset;
-            const i32 bottom = (i32)window.Height - inset;
-
-            auto fits = [&](TooltipPlacement side)
+            constexpr FlyoutCore::Anchor c_sides[] = { FlyoutCore::Anchor::Bottom, FlyoutCore::Anchor::Top, FlyoutCore::Anchor::Right, FlyoutCore::Anchor::Left };
+            FlyoutCore::Params params = {};
+            params.AnchorRect = anchor;
+            params.Anchor = c_sides[(u8)preferred];
+            if (size.Height > 0) params.Height = (u16)size.Height;
+            params.Gap = Sp(Theme::Spacing::XS);
+            params.ViewportInset = Sp(Theme::Spacing::S);
+            params.Centered = true;
+            const FlyoutCore::Internal::Placement placement = FlyoutCore::Internal::ResolvePlacement(params, size, GetWindowSize());
+            for (u8 side = 0; side < 4; side++)
             {
-                switch (side)
-                {
-                case TooltipPlacement::Top: return anchor.Top - gap - h >= inset;
-                case TooltipPlacement::Right: return anchor.Right + gap + w <= right;
-                case TooltipPlacement::Left: return anchor.Left - gap - w >= inset;
-                default: return anchor.Bottom + gap + h <= bottom;
-                }
-            };
-
-            TooltipPlacement side = preferred;
-            if (!fits(side) && fits(Opposite(side))) side = Opposite(side);
-            *resolved = side;
-
-            const i32 centreX = (anchor.Left + anchor.Right) / 2;
-            const i32 centreY = (anchor.Top + anchor.Bottom) / 2;
-            i32 x = centreX - w / 2;
-            i32 y = centreY - h / 2;
-            switch (side)
-            {
-            case TooltipPlacement::Top: y = anchor.Top - gap - h; break;
-            case TooltipPlacement::Right: x = anchor.Right + gap; break;
-            case TooltipPlacement::Left: x = anchor.Left - gap - w; break;
-            default: y = anchor.Bottom + gap; break;
+                if (c_sides[side] == placement.Side) *resolved = (TooltipPlacement)side;
             }
-
-            x = clamp(x, inset, max(inset, right - w));
-            y = clamp(y, inset, max(inset, bottom - h));
-            return Inset((u16)y, InsetAuto, InsetAuto, (u16)x);
+            return placement.PanelOffset;
         }
 
         bool IsEngaged(const ElementResult& anchor)
