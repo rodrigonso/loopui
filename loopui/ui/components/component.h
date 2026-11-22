@@ -285,6 +285,7 @@ namespace UI
         result.Behavior.SuppressHoverOverlay = caller.Behavior.SuppressHoverOverlay.Or(defaults.Behavior.SuppressHoverOverlay);
         result.Behavior.SuppressPressedOverlay = caller.Behavior.SuppressPressedOverlay.Or(defaults.Behavior.SuppressPressedOverlay);
         result.Behavior.SuppressKeyboardFocusRing = caller.Behavior.SuppressKeyboardFocusRing.Or(defaults.Behavior.SuppressKeyboardFocusRing);
+        result.Behavior.SkipTabOrder = caller.Behavior.SkipTabOrder.Or(defaults.Behavior.SkipTabOrder);
         result.Behavior.KeyboardCapture = caller.Behavior.KeyboardCapture.Or(defaults.Behavior.KeyboardCapture);
 
         result.Style.Cursor = caller.Style.Cursor.Or(defaults.Style.Cursor);
@@ -314,7 +315,7 @@ namespace UI
                            s.BorderRadius || s.Opacity || s.Material || s.Shadow;
         const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.Droppable || b.KeyboardFocusable ||
                               b.KeyboardActivatable || b.KeyboardNavRootX || b.KeyboardNavRootY || b.KeyboardNavRootTransparent || b.Disabled ||
-                              b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.KeyboardCapture;
+                              b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.KeyboardCapture;
         return !layout && !style && !behavior;
     }
 
@@ -347,5 +348,18 @@ namespace UI
         const bool closed = wantClose && a->Opacity.Finished && a->Scale.Finished;
         if (closed) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         return closed;
+    }
+
+    inline bool TakeRemoveKey()
+    {
+        bool taken = false;
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            if (evt->Kind != EventKind::Action || evt->Semantics.Kind != Input::Semantic::Edit) continue;
+            if (evt->Semantics.Op != Input::EditOp::Delete || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
+            ConsumeEvent(evt);
+            taken = true;
+        }
+        return taken;
     }
 }

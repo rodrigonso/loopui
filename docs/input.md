@@ -31,8 +31,10 @@ re-deriving the rules:
 
 Raw elements are non-focusable by default. `.KeyboardFocusable()` enables Tab and root-level arrow
 navigation; `.KeyboardActivatable()` implies focusability and adds an internal keyboard mode.
-Runtime state is exclusively `KeyboardFocusState::None`, `Hot` or `Active`, exposed by
-`ElementResult::IsKeyboardHot()` and `IsKeyboardActive()`.
+`.SkipTabOrder()` leaves a focusable element out of the Tab order while arrow navigation and clicks
+still reach it, as `tabindex="-1"` does on the web: a tab strip uses it so that only the active tab
+is a Tab stop. Runtime state is exclusively `KeyboardFocusState::None`, `Hot` or `Active`, exposed
+by `ElementResult::IsKeyboardHot()` and `IsKeyboardActive()`.
 
 Enter or Space invokes a hot-only control. An activatable control instead becomes active and owns
 keyboard input until Escape returns it to hot or Tab moves focus. Tabbing to another activatable
@@ -47,7 +49,9 @@ without pulling focus back from wherever the user has since moved it.
 
 `.KeyboardNavRootX()`, `.KeyboardNavRootY()` and `.KeyboardNavRoot()` define navigation scopes.
 Nested roots are candidates only when explicitly focusable. Transparent roots keep arrows local
-while letting Tab cross their boundary. Opaque roots entered with `EnterKeyboardNavRoot()` suspend
+while letting Tab cross their boundary. An arrow moves to the nearest candidate on screen in its
+direction, preferring candidates in the scrolling container that holds the focused element, so a
+list or tab strip is walked to its end before focus leaves it. Opaque roots entered with `EnterKeyboardNavRoot()` suspend
 and restore the exact parent target. When focus leaves a branch of nested roots, each keeps its
 last target for when focus returns, but only the roots on the path to the focused element read
 input.

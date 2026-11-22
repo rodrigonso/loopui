@@ -101,6 +101,8 @@ namespace UI
             return el != scope && el->Behavior.KeyboardFocusable && el->State.LastFrameUsed + 1 >= GetCurrentFrame();
         }
 
+        S_FORCEINLINE bool IsTabStop(Element* el, Element* scope) { return IsKeyboardNavCandidate(el, scope) && !el->Behavior.SkipTabOrder; }
+
         S_FORCEINLINE bool IsNestedKeyboardNavRoot(Element* el, Element* scope)
         {
             return el != scope && el->Behavior.IsOpaqueKeyboardNavRoot();
@@ -949,13 +951,37 @@ namespace UI
             return nav;
         }
 
+        Rect32 VisibleRect(const Element* el)
+        {
+            const Rect32& r = el->Geometry.BorderRect;
+            const Transform32& scroll = el->Geometry.CumulativeScrollTransform;
+            return { r.Left - scroll.TranslateX, r.Top - scroll.TranslateY, r.Right - scroll.TranslateX, r.Bottom - scroll.TranslateY };
+        }
+
+        Element* ScrollScopeOf(Element* el, Element* root)
+        {
+            for (Element* p = VisualParentOf(el); p && p != root; p = VisualParentOf(p))
+                if (p->Internal.Scrollable) return p;
+            return nullptr;
+        }
+
+        bool IsInside(Element* el, Element* scope)
+        {
+            for (Element* p = VisualParentOf(el); p; p = VisualParentOf(p))
+                if (p == scope) return true;
+            return false;
+        }
+
         Element* FindDirectionalCandidate(Element* keyboardRoot, Element* focusBox, i32 dirX, i32 dirY)
         {
-            const Rect32 curRect = focusBox->Geometry.BorderRect;
+            const Rect32 curRect = VisibleRect(focusBox);
             const i32 curCX = (curRect.Left + curRect.Right) / 2;
             const i32 curCY = (curRect.Top + curRect.Bottom) / 2;
+            Element* const scope = ScrollScopeOf(focusBox, keyboardRoot);
             Element* best = nullptr;
+            Element* bestInScope = nullptr;
             f32 bestScore = 1e18f;
+            f32 bestScopeScore = 1e18f;
 
             TraversePreOrder(keyboardRoot,
                 [&](Element* el, u16) -> bool
@@ -963,7 +989,7 @@ namespace UI
                     if (el == keyboardRoot) return true;
                     if (el == focusBox || !IsKeyboardNavCandidate(el, keyboardRoot)) return !el->Behavior.IsKeyboardNavRoot();
 
-                    const Rect32 rect = el->Geometry.BorderRect;
+                    const Rect32 rect = VisibleRect(el);
                     const i32 dx = (rect.Left + rect.Right) / 2 - curCX;
                     const i32 dy = (rect.Top + rect.Bottom) / 2 - curCY;
                     const bool ahead = !((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0));
@@ -979,10 +1005,15 @@ namespace UI
                             bestScore = score;
                             best = el;
                         }
+                        if (scope && score < bestScopeScore && IsInside(el, scope))
+                        {
+                            bestScopeScore = score;
+                            bestInScope = el;
+                        }
                     }
                     return !el->Behavior.IsKeyboardNavRoot();
                 });
-            return best;
+            return bestInScope ? bestInScope : best;
         }
 
         Element* FindNextInTabOrder(Element* tabScope, Element* searchStart)
@@ -1012,7 +1043,7 @@ namespace UI
                     }
                 }
                 if (box == prev) return nullptr;
-                if (box != searchStart && box != tabScope && IsKeyboardNavCandidate(box, tabScope)) return box;
+                if (box != searchStart && box != tabScope && IsTabStop(box, tabScope)) return box;
                 if (box == searchStart) return nullptr;
             }
         }
@@ -1041,7 +1072,7 @@ namespace UI
                     }
                 }
                 if (box == prev) return nullptr;
-                if (box != searchStart && box != tabScope && IsKeyboardNavCandidate(box, tabScope)) return box;
+                if (box != searchStart && box != tabScope && IsTabStop(box, tabScope)) return box;
                 if (box == searchStart) return nullptr;
             }
         }
@@ -1781,6 +1812,7 @@ namespace UI
             flags.SuppressHoverOverlay = flagOpts.SuppressHoverOverlay.Or(false);
             flags.SuppressPressedOverlay = flagOpts.SuppressPressedOverlay.Or(false);
             flags.SuppressKeyboardFocusRing = flagOpts.SuppressKeyboardFocusRing.Or(false);
+            flags.SkipTabOrder = flagOpts.SkipTabOrder.Or(false);
             flags.KeyboardCapture = flagOpts.KeyboardCapture.Or(Input::KeyboardCapture::None);
             if (flags.KeyboardCapture != Input::KeyboardCapture::None)
             {
@@ -3020,6 +3052,7 @@ namespace UI
             SetFlag(arena, &flags, S("droppable"), behavior.Droppable);
             SetFlag(arena, &flags, S("keyboardFocusable"), behavior.KeyboardFocusable);
             SetFlag(arena, &flags, S("keyboardActivatable"), behavior.KeyboardActivatable);
+            SetFlag(arena, &flags, S("skipTabOrder"), behavior.SkipTabOrder);
             SetFlag(arena, &flags, S("hideScrollbar"), behavior.HideScrollbar);
             return flags;
         }

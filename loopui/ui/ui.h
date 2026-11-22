@@ -119,6 +119,7 @@ namespace UI
         u32 SuppressHoverOverlay : 1 = false;
         u32 SuppressPressedOverlay : 1 = false;
         u32 SuppressKeyboardFocusRing : 1 = false;
+        u32 SkipTabOrder : 1 = false;
         Input::KeyboardCapture KeyboardCapture = Input::KeyboardCapture::None;
 
         inline bool IsKeyboardNavRoot() const { return KeyboardNavRootX || KeyboardNavRootY; }
@@ -389,6 +390,7 @@ namespace UI
         Opt<bool> SuppressHoverOverlay = {};
         Opt<bool> SuppressPressedOverlay = {};
         Opt<bool> SuppressKeyboardFocusRing = {};
+        Opt<bool> SkipTabOrder = {};
         Opt<Input::KeyboardCapture> KeyboardCapture = {};
     };
 
@@ -569,6 +571,7 @@ namespace UI
     Type& KeyboardNavRootY(bool v = true) { Behavior.KeyboardNavRootY = v; return *this; }                                                 \
     Type& KeyboardNavRoot(bool v = true) { Behavior.KeyboardNavRootX = v; Behavior.KeyboardNavRootY = v; return *this; }                   \
     Type& KeyboardNavRootTransparent(bool v = true) { Behavior.KeyboardNavRootTransparent = v; return *this; }                             \
+    Type& SkipTabOrder(bool v = true) { Behavior.SkipTabOrder = v; return *this; }                                                         \
     Type& KeyboardCapture(UI::Input::KeyboardCapture m) { Behavior.KeyboardCapture = m; return *this; }                                    \
     Type& Selected(bool v = true) { Behavior.Selected = v; return *this; }                                                                 \
     Type& SuppressHoverOverlay(bool v = true) { Behavior.SuppressHoverOverlay = v; return *this; }                                         \
@@ -628,6 +631,7 @@ namespace UI
     void KeyboardNavRootY(bool v = true) = delete;                                                                                         \
     void KeyboardNavRoot(bool v = true) = delete;                                                                                          \
     void KeyboardNavRootTransparent(bool v = true) = delete;                                                                               \
+    void SkipTabOrder(bool v = true) = delete;                                                                                             \
     void KeyboardCapture(UI::Input::KeyboardCapture m) = delete;                                                                           \
     void Selected(bool v = true) = delete;                                                                                                 \
     void SuppressHoverOverlay(bool v = true) = delete;                                                                                     \

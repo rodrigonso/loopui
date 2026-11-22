@@ -40,18 +40,6 @@ namespace UI
                 .Activated();
         }
 
-        bool TakeRemoveKey()
-        {
-            bool taken = false;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Kind != EventKind::Action || evt->Semantics.Kind != Input::Semantic::Edit) continue;
-                if (evt->Semantics.Op != Input::EditOp::Delete || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                ConsumeEvent(evt);
-                taken = true;
-            }
-            return taken;
-        }
     }
 
     Json::Value ChipResult::CaptureData(const Data& data, SArena* arena)
