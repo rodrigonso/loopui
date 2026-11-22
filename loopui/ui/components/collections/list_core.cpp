@@ -135,6 +135,7 @@ namespace UI::ListCore
         RowMetricsResolver ResolveRowMetricsFn = nullptr;
         void* RowMetricsContext = nullptr;
         f32 RowDividerThickness = 0.0f;
+        u64 RowMetricsRevision = 0;
         VirtualizationCore::State* VCore = nullptr;
 
         Element* _FrameScroll = nullptr;
@@ -688,19 +689,28 @@ namespace UI::ListCore
         state->RowSnap = params.RowSnap;
         if (state->Indexed)
         {
-            state->ItemCount = max(0LL, params.ItemCount);
+            const i64 itemCount = max(0LL, params.ItemCount);
+            const bool unchanged = params.RowMetricsRevision != 0 && params.RowMetricsRevision == state->RowMetricsRevision
+                && itemCount == state->ItemCount && params.ResolveRowMetrics == state->ResolveRowMetricsFn
+                && params.RowMetricsContext == state->RowMetricsContext && params.DividerThickness == state->RowDividerThickness;
+            state->ItemCount = itemCount;
             state->ResolveRowMetricsFn = params.ResolveRowMetrics;
             state->RowMetricsContext = params.RowMetricsContext;
             state->RowDividerThickness = params.DividerThickness;
+            state->RowMetricsRevision = params.RowMetricsRevision;
             state->RowHeight = 0.0f;
             state->DividerHeight = 0.0f;
             state->Stride = 0.0f;
 
-            VirtualizationCore::SyncCount(state->VCore, state->ItemCount, params.RowHeight);
-            RefreshIndexedExtents(state);
+            if (!unchanged)
+            {
+                VirtualizationCore::SyncCount(state->VCore, state->ItemCount, params.RowHeight);
+                RefreshIndexedExtents(state);
+            }
         }
         else
         {
+            state->RowMetricsRevision = 0;
             state->ItemCount = max(0LL, params.ItemCount);
             state->RowHeight = params.RowHeight;
             state->DividerHeight = (f32)(u16)(2.0f * params.DividerSpacing + params.DividerThickness);

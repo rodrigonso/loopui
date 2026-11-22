@@ -186,7 +186,11 @@ compose the same internal `ListCore`. The core owns vertical virtualization, scr
 visible-range overscan, row dividers and alternating backgrounds, while the public wrappers retain
 their distinct row content. `TableView` and `TreeView` share `GridCore` for columns, resizing,
 sorting and frozen columns, and `SelectionCore` for selection: click, Ctrl/Cmd+click, Shift+click,
-Shift+arrows, drag and select-all behave the same in both. Tree expansion stays in `TreeView`. `FilterableListView` remains a wrapper over `ListView`, so callers never depend on the
+Shift+arrows, drag and select-all behave the same in both. Tree expansion stays in `TreeView`.
+A large list or tree reads every row each build unless told the rows have not changed: give
+`ListView::Params::RowsRevision` or `TreeView::Params::NodesRevision` a non-zero value and change it
+whenever the rows or their heights change, and a list of a million rows builds in the time a
+list of a thousand does. `FilterableListView` remains a wrapper over `ListView`, so callers never depend on the
 internal core.
 
 List reordering is opt-in through `ListView::Params::AllowReorder`. Rows have stable, nonzero,

@@ -46,6 +46,7 @@ namespace UI::ListView
     struct Params
     {
         Model Rows = {};
+        u64 RowsRevision = 0;
         f32 DividerThickness = 0.0f;
         Opt<Color> DividerColor = {};
         Input::NavigateInfo InitialNavigation = {};

@@ -2864,6 +2864,58 @@ namespace
         Close(app);
     }
 
+    struct ListRevisionApp
+    {
+        static inline UI::ListView::State* List = nullptr;
+        static inline UI::ListView::RowInfo Rows[200] = {};
+        static inline u64 Revision = 1;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            List = UI::ListView::MakeState(permanentArena);
+            for (u64 i = 0; i < 200; i++) Rows[i] = { .Key = i + 1, .Height = 30.0f };
+        }
+
+        static void Shutdown() { UI::ListView::ReleaseState(List); }
+
+        static void Build()
+        {
+            if (UI::Button(S("grow"), SString_Literal(UI::GetArena(), S("Grow"))).Activated())
+            {
+                Rows[0].Height = 90.0f;
+                Revision++;
+            }
+            UI::ListView::Params params = {};
+            params.Rows = { Rows, 200 };
+            params.RowsRevision = Revision;
+            UI::ListView::BeginBuild(S("list"), List, params, UI::ListView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(300)));
+            for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
+            {
+                UI::ListView::BeginRow(List, UI::ListView::BuildRowIndex(List, i));
+                UI::ListView::EndRow(List);
+            }
+            UI::ListView::EndBuild(List);
+        }
+    };
+
+    void ListRowsRevision()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ListRevisionApp::Initialize;
+        config.Build = ListRevisionApp::Build;
+        config.Shutdown = ListRevisionApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+        const u64 before = QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") });
+        DO(engine, "click grow --wait");
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __row:1.geometry.border.height == 90");
+        CHECK(QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") }) == before - 2);
+        Close(app);
+    }
+
     void ClosedMenuBuildsNothing()
     {
         Session* app = Open<0>();
@@ -2996,6 +3048,7 @@ namespace
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
         { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
+        { "ListRowsRevision", ListRowsRevision },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },

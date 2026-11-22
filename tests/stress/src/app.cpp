@@ -144,6 +144,7 @@ namespace App
             {
                 UI::ListView::Params list = {};
                 list.Rows = { g->ListRows, (i64)g->Rows };
+                list.RowsRevision = 1;
                 UI::ListView::BeginBuild(S("list"), g->List, list, UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 i = 0; i < UI::ListView::BuildRowCount(g->List); i++)
                 {
@@ -177,6 +178,7 @@ namespace App
                 UI::TreeView::Params tree = {};
                 tree.Nodes = g->Nodes;
                 tree.NodeCount = g->Rows;
+                tree.NodesRevision = 1;
                 tree.MultiSelect = true;
                 UI::TreeView::BeginBuild(S("tree"), g->Tree, tree, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); row++)

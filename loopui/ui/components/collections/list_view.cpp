@@ -15,6 +15,7 @@ namespace UI::ListView
         ElementID SourceElementID = 0;
         u64 CapturedKey = 0;
         ElementID ScrollElementID = 0;
+        const RowInfo* RevisedRows = nullptr;
 
         Model _FrameModel = {};
         ReorderCore::Model _FrameReorderModel = {};
@@ -466,12 +467,15 @@ namespace UI::ListView
         ResolveCursor(state);
         if (state->_FrameAllowReorder || state->Reorder.Arranged()) PrepareReorder(state);
 
+        const u64 rowsRevision = params.Rows.Rows == state->RevisedRows ? params.RowsRevision : 0;
+        state->RevisedRows = params.Rows.Rows;
         ListCore::Params coreParams = {
             .ItemCount = params.Rows.Count,
             .DividerThickness = params.DividerThickness,
             .DividerColor = params.DividerColor,
             .ResolveRowMetrics = ResolveMetrics,
             .RowMetricsContext = &state->_FrameModel,
+            .RowMetricsRevision = rowsRevision,
             .AlternatingRows = params.AlternatingRows,
             .RowSnap = params.RowSnap,
         };

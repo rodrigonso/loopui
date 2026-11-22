@@ -41,6 +41,7 @@ namespace UI::ListCore
         Opt<Color> DividerColor = {};
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;
+        u64 RowMetricsRevision = 0;
         u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
     };
