@@ -2,7 +2,6 @@
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/scroll_core.h"
 #include "loopui/ui/components/reorder_core.h"
-#include "loopui/ui/components/collections/virtualization_core.h"
 #include "loopui/ui/components/collections/collection_data.h"
 
 namespace UI::ListCore
@@ -18,7 +17,6 @@ namespace UI::ListCore
     bool SelectionContains(const Selection* selection, u64 id);
     u32 SelectionCount(const Selection* selection);
     void SelectionAdd(Selection* selection, u64 id);
-    void SelectionRemove(Selection* selection, u64 id);
     void SelectionToggle(Selection* selection, u64 id);
     void SelectionClear(Selection* selection);
     u32 SelectionRevision(const Selection* selection);
@@ -57,8 +55,6 @@ namespace UI::ListCore
     };
     using ProjectHandler = Projection (*)(State* core, void* context);
 
-    using ReconcileHandler = bool (*)(State* core, i64 first, i64 last, void* context);
-
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = S("listViewport");
@@ -73,8 +69,6 @@ namespace UI::ListCore
         Opt<Size> RowWidth = {};
         EventHandler HandleEvent = nullptr;
         void* EventContext = nullptr;
-        ReconcileHandler Reconcile = nullptr;
-        void* ReconcileContext = nullptr;
         BeforeResolveHandler BeforeResolve = nullptr;
         void* BeforeResolveContext = nullptr;
         ProjectHandler Project = nullptr;
@@ -104,25 +98,8 @@ namespace UI::ListCore
     Element* ScrollElement(const State* state);
     f32 RowStart(const State* state, i64 rowIndex);
     void PositionRow(State* state, Element* row, i64 rowIndex);
-    void PositionRowAt(Element* row, f32 rowStart, f32 sliceStart);
 
-    VirtualizationCore::State* Virtualization(State* state);
-    void RefreshExtents(State* state);
-
-    f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 dividerHeight);
-    i64 NavigateIndex(i64 currentIndex, i64 itemCount, i64 visibleRows, const Input::NavigateInfo& nav, bool* handled = nullptr);
     ElementOptions SurfaceDefaults(FlexDirection direction);
-
-    struct VisibleRange
-    {
-        i64 First = 0;
-        i64 Last = 0;
-        i64 VisibleRows = 0;
-        f32 OffsetPixels = 0.0f;
-    };
-
-    constexpr i64 c_unmeasuredViewportRowCap = 64;
-    VisibleRange ResolveVisibleRange(const ScrollCore::Metrics& metrics, ScrollCore::Pt pt);
 
     constexpr u16 c_stickyShadowWidthDesign = 6;
 

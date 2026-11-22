@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/chrome.h"
 #include "loopui/ui/components/collections/list_core.h"
+#include "loopui/ui/components/collections/virtualization_core.h"
 #include "loopui/ui/components/scroll_core.h"
 #include "loopui/ui/components/scrollbar.h"
 #include "loopui/platform/renderer/renderer.h"
@@ -12,6 +13,15 @@ namespace UI::ListCore
     namespace
     {
         constexpr i64 kOverscanRows = 2;
+        constexpr i64 c_unmeasuredViewportRowCap = 64;
+
+        struct VisibleRange
+        {
+            i64 First = 0;
+            i64 Last = 0;
+            i64 VisibleRows = 0;
+            f32 OffsetPixels = 0.0f;
+        };
 
         struct GridRowData
         {
@@ -151,8 +161,6 @@ namespace UI::ListCore
         VirtualizationCore::ReleaseState(state->VCore);
     }
 
-    VirtualizationCore::State* Virtualization(State* state) { return state ? state->VCore : nullptr; }
-
     Selection* MakeSelection(SArena* arena, u32 initialCapacity)
     {
         Selection* selection = SArena_PushAndZeroStruct(arena, Selection);
@@ -241,25 +249,28 @@ namespace UI::ListCore
         selection->Revision++;
     }
 
-    void SelectionRemove(Selection* selection, u64 id)
+    namespace
     {
-        if (!selection || !selection->Occupied || selection->Capacity == 0) return;
-        u32 slot = SelectionProbe(selection, id);
-        if (slot == UINT32_MAX || !selection->Occupied[slot] || selection->IDs[slot] != id) return;
-
-        selection->Occupied[slot] = 0;
-        selection->Count--;
-        selection->Revision++;
-
-        u32 mask = selection->Capacity - 1;
-        u32 next = (slot + 1) & mask;
-        while (selection->Occupied[next])
+        void SelectionRemove(Selection* selection, u64 id)
         {
-            u64 displacedID = selection->IDs[next];
-            selection->Occupied[next] = 0;
+            if (!selection || !selection->Occupied || selection->Capacity == 0) return;
+            u32 slot = SelectionProbe(selection, id);
+            if (slot == UINT32_MAX || !selection->Occupied[slot] || selection->IDs[slot] != id) return;
+
+            selection->Occupied[slot] = 0;
             selection->Count--;
-            SelectionAdd(selection, displacedID);
-            next = (next + 1) & mask;
+            selection->Revision++;
+
+            u32 mask = selection->Capacity - 1;
+            u32 next = (slot + 1) & mask;
+            while (selection->Occupied[next])
+            {
+                u64 displacedID = selection->IDs[next];
+                selection->Occupied[next] = 0;
+                selection->Count--;
+                SelectionAdd(selection, displacedID);
+                next = (next + 1) & mask;
+            }
         }
     }
 
@@ -305,10 +316,13 @@ namespace UI::ListCore
         for (u32 i = 0; i < keptCount; ++i) SelectionAdd(selection, kept[i]);
     }
 
-    f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 dividerHeight)
+    namespace
     {
-        if (itemCount <= 0 || rowHeight <= 0.0f) return 0.0f;
-        return (f32)itemCount * rowHeight + (f32)(itemCount - 1) * dividerHeight;
+        f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 dividerHeight)
+        {
+            if (itemCount <= 0 || rowHeight <= 0.0f) return 0.0f;
+            return (f32)itemCount * rowHeight + (f32)(itemCount - 1) * dividerHeight;
+        }
     }
 
     f32 ContentHeight(const State* state)
@@ -344,19 +358,10 @@ namespace UI::ListCore
             return metrics.SpacingBefore + metrics.Height;
         }
 
-        bool RefreshIndexedRange(State* state, i64 first, i64 last)
+        void RefreshIndexedExtents(State* state)
         {
-            if (!state->ResolveRowMetricsFn) return false;
-            first = max(0LL, first);
-            last = min(state->ItemCount, last);
-
-            bool changed = false;
-            for (i64 row = first; row < last; row++)
-            {
-                const f32 extent = ResolveIndexedExtent(state, row);
-                if (VirtualizationCore::SetExtent(state->VCore, row, extent, VirtualizationCore::Quality::Exact)) changed = true;
-            }
-            return changed;
+            if (!state->ResolveRowMetricsFn) return;
+            for (i64 row = 0; row < state->ItemCount; row++) VirtualizationCore::SetExtent(state->VCore, row, ResolveIndexedExtent(state, row));
         }
 
         struct RowLayout
@@ -505,40 +510,43 @@ namespace UI::ListCore
         }
     }
 
-    VisibleRange ResolveVisibleRange(const ScrollCore::Metrics& metrics, ScrollCore::Pt pt)
+    namespace
     {
-        VisibleRange result = {};
-        const i64 rowCount = metrics.RowCount;
-        if (rowCount <= 0) return result;
-
-        if (metrics.ViewportExtent <= 0.0f || (metrics.Stride <= 0.0f && !metrics.RowExtent))
+        VisibleRange ResolveVisibleRange(const ScrollCore::Metrics& metrics, ScrollCore::Pt pt)
         {
-            result.Last = min(rowCount, c_unmeasuredViewportRowCap);
-            result.VisibleRows = result.Last;
+            VisibleRange result = {};
+            const i64 rowCount = metrics.RowCount;
+            if (rowCount <= 0) return result;
+
+            if (metrics.ViewportExtent <= 0.0f || (metrics.Stride <= 0.0f && !metrics.RowExtent))
+            {
+                result.Last = min(rowCount, c_unmeasuredViewportRowCap);
+                result.VisibleRows = result.Last;
+                return result;
+            }
+
+            const ScrollCore::Pt anchored = ScrollCore::Clamp(metrics, pt);
+            result.First = anchored.Idx;
+            result.OffsetPixels = anchored.Off;
+
+            if (metrics.Stride > 0.0f)
+            {
+                result.VisibleRows = (i64)(metrics.ViewportExtent / metrics.Stride);
+                result.Last = min(rowCount, result.First + result.VisibleRows + kOverscanRows);
+                return result;
+            }
+
+            i64 lastTouched = anchored.Idx;
+            f32 covered = -anchored.Off;
+            for (i64 row = anchored.Idx; row < rowCount && covered < metrics.ViewportExtent; row++)
+            {
+                lastTouched = row;
+                covered += ScrollCore::RowExtentAt(metrics, row);
+            }
+            result.VisibleRows = max(0LL, lastTouched - result.First + 1);
+            result.Last = min(rowCount, lastTouched + 1 + kOverscanRows);
             return result;
         }
-
-        const ScrollCore::Pt anchored = ScrollCore::Clamp(metrics, pt);
-        result.First = anchored.Idx;
-        result.OffsetPixels = anchored.Off;
-
-        if (metrics.Stride > 0.0f)
-        {
-            result.VisibleRows = (i64)(metrics.ViewportExtent / metrics.Stride);
-            result.Last = min(rowCount, result.First + result.VisibleRows + kOverscanRows);
-            return result;
-        }
-
-        i64 lastTouched = anchored.Idx;
-        f32 covered = -anchored.Off;
-        for (i64 row = anchored.Idx; row < rowCount && covered < metrics.ViewportExtent; row++)
-        {
-            lastTouched = row;
-            covered += ScrollCore::RowExtentAt(metrics, row);
-        }
-        result.VisibleRows = max(0LL, lastTouched - result.First + 1);
-        result.Last = min(rowCount, lastTouched + 1 + kOverscanRows);
-        return result;
     }
 
     f32 MeasureRow(const RowMetrics& metrics, f32 dividerThickness)
@@ -547,37 +555,40 @@ namespace UI::ListCore
         return normalized.SpacingBefore + normalized.Height;
     }
 
-    i64 NavigateIndex(i64 currentIndex, i64 itemCount, i64 visibleRows, const Input::NavigateInfo& nav, bool* handled)
+    namespace
     {
-        if (handled) *handled = false;
-        if (itemCount <= 0 || !nav.Valid) return currentIndex;
+        i64 NavigateIndex(i64 currentIndex, i64 itemCount, i64 visibleRows, const Input::NavigateInfo& nav, bool* handled)
+        {
+            if (handled) *handled = false;
+            if (itemCount <= 0 || !nav.Valid) return currentIndex;
 
-        i64 next = currentIndex < 0 ? 0 : currentIndex;
-        bool moved = false;
-        if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
-        {
-            next += nav.DeltaY;
-            moved = true;
-        }
-        else if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Page)
-        {
-            next += nav.DeltaY * max(1LL, visibleRows - 1);
-            moved = true;
-        }
-        else if (nav.DeltaUnit == Input::Unit::Document)
-        {
-            i8 direction = nav.DeltaY != 0 ? nav.DeltaY : nav.DeltaX;
-            next = direction < 0 ? 0 : itemCount - 1;
-            moved = true;
-        }
-        else if (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0)
-        {
-            next = nav.DeltaX < 0 ? 0 : itemCount - 1;
-            moved = true;
-        }
+            i64 next = currentIndex < 0 ? 0 : currentIndex;
+            bool moved = false;
+            if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
+            {
+                next += nav.DeltaY;
+                moved = true;
+            }
+            else if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Page)
+            {
+                next += nav.DeltaY * max(1LL, visibleRows - 1);
+                moved = true;
+            }
+            else if (nav.DeltaUnit == Input::Unit::Document)
+            {
+                i8 direction = nav.DeltaY != 0 ? nav.DeltaY : nav.DeltaX;
+                next = direction < 0 ? 0 : itemCount - 1;
+                moved = true;
+            }
+            else if (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0)
+            {
+                next = nav.DeltaX < 0 ? 0 : itemCount - 1;
+                moved = true;
+            }
 
-        if (handled) *handled = moved;
-        return moved ? max(0LL, min(next, itemCount - 1)) : currentIndex;
+            if (handled) *handled = moved;
+            return moved ? max(0LL, min(next, itemCount - 1)) : currentIndex;
+        }
     }
 
     f32 SettleHorizontal(State* state, f32 contentWidth)
@@ -593,11 +604,6 @@ namespace UI::ListCore
     {
         if (!state) return 0.0f;
         return axis == FlexDirection::Row ? state->ScrollX : state->ScrollPixels;
-    }
-
-    void RefreshExtents(State* state)
-    {
-        if (state) RefreshMetrics(state);
     }
 
     f32 MaxScroll(const State* state, FlexDirection axis)
@@ -690,15 +696,8 @@ namespace UI::ListCore
             state->DividerHeight = 0.0f;
             state->Stride = 0.0f;
 
-            const VirtualizationCore::Range fresh = VirtualizationCore::SyncCount(state->VCore, state->ItemCount, params.RowHeight);
-            if (options.Reconcile)
-            {
-                RefreshIndexedRange(state, fresh.First, fresh.Last);
-            }
-            else
-            {
-                RefreshIndexedRange(state, 0, state->ItemCount);
-            }
+            VirtualizationCore::SyncCount(state->VCore, state->ItemCount, params.RowHeight);
+            RefreshIndexedExtents(state);
         }
         else
         {
@@ -743,15 +742,6 @@ namespace UI::ListCore
                 ScrollBy(state, FlexDirection::Column, delta.Y, animate, byRows);
                 ConsumeEvent(event);
             }
-        }
-
-        if (state->Indexed && options.Reconcile)
-        {
-            metrics = RefreshMetrics(state);
-            const VisibleRange provisional = ResolveVisibleRange(metrics, ScrollCore::Displayed(metrics, state->Scroll));
-
-            const bool changed = options.Reconcile(state, provisional.First, provisional.Last, options.ReconcileContext);
-            if (changed) metrics = RefreshMetrics(state);
         }
 
         if (options.BeforeResolve)
@@ -900,12 +890,7 @@ namespace UI::ListCore
     void PositionRow(State* state, Element* row, i64 rowIndex)
     {
         const f32 sliceStart = RowStart(state, state->_FrameFirstVisible) - ResolveRowLayout(state, state->_FrameFirstVisible).BodyOffset;
-        PositionRowAt(row, RowStart(state, rowIndex), sliceStart);
-    }
-
-    void PositionRowAt(Element* row, f32 rowStart, f32 sliceStart)
-    {
-        const f32 top = rowStart - sliceStart;
+        const f32 top = RowStart(state, rowIndex) - sliceStart;
         row->Layout.Position = Position::Absolute;
         row->Layout.Margin.Top = row->Layout.Margin.Bottom = 0;
         row->Layout.Inset.Top = (u16)max(0.0f, min(top, (f32)UINT16_MAX - 1));
