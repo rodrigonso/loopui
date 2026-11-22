@@ -23,21 +23,34 @@ namespace UI::Tabs
             bool EndShoulder = false;
         };
 
-        Rect32 DraggedRect(const Element* tab, Axis axis)
+        Rect32 InRootSpace(Rect32 r, const Element* element, const Element* root)
         {
-            return axis.ShiftMain(tab->Geometry.BorderRect,
-                axis.Main({ tab->VisualTransform.TranslateX, tab->VisualTransform.TranslateY }));
+            const i32 dx = element->Geometry.CumulativeScrollTransform.TranslateX - root->Geometry.CumulativeScrollTransform.TranslateX;
+            const i32 dy = element->Geometry.CumulativeScrollTransform.TranslateY - root->Geometry.CumulativeScrollTransform.TranslateY;
+            return { r.Left - dx, r.Top - dy, r.Right - dx, r.Bottom - dy };
         }
 
-        bool ResolveCoverStripGeom(const Result::Data* rd, CoverStripGeom* out)
+        Rect32 DraggedRect(const Element* tab, const Element* root, Axis axis)
+        {
+            return InRootSpace(axis.ShiftMain(tab->Geometry.BorderRect, axis.Main({ tab->VisualTransform.TranslateX, tab->VisualTransform.TranslateY })), tab, root);
+        }
+
+        Rect32 MainAxisClip(const Element* tab, const Element* root, Axis axis)
+        {
+            const Rect32 clip = InRootSpace(tab->Geometry.ClipRect, tab, root);
+            const Rect32 box = root->Geometry.BorderRect;
+            return axis.Vertical ? Rect32{ box.Left, clip.Top - 1, box.Right, clip.Bottom + 1 } : Rect32{ clip.Left - 1, box.Top, clip.Right + 1, box.Bottom };
+        }
+
+        bool ResolveCoverStripGeom(const Element* root, const Result::Data* rd, CoverStripGeom* out)
         {
             Element* bar = GetElement(rd->BarElementID);
             Element* tab = GetElement(rd->ActiveTabElementID);
             if (!bar || !tab || !tab->Internal.Visible) return false;
 
             const Axis axis(rd->IsVertical ? Orientation::Vertical : Orientation::Horizontal);
-            const Rect32 tr = DraggedRect(tab, axis);
-            const Rect32 barRect = bar->Geometry.BorderRect;
+            const Rect32 tr = DraggedRect(tab, root, axis);
+            const Rect32 barRect = InRootSpace(bar->Geometry.BorderRect, bar, root);
 
             const BorderRadius cr = rd->ActiveCornerRadius;
             const i32 r = max(cr.TopLeft, max(cr.TopRight, max(cr.BottomRight, cr.BottomLeft)));
@@ -201,22 +214,25 @@ namespace UI::Tabs
         if (rd->HideT >= 1.0f) return;
 
         CoverStripGeom g;
-        if (!ResolveCoverStripGeom(rd, &g)) return;
+        if (!ResolveCoverStripGeom(element, rd, &g)) return;
 
+        Renderer::PushClipRect(MainAxisClip(GetElement(rd->ActiveTabElementID), element, g.TabAxis));
         Element* lifted = GetElement(rd->LiftedTabElementID);
         if (!lifted)
         {
             DrawStrip(rd, g);
-            return;
         }
-
-        Rect32 parts[4];
-        const u32 partCount = SubtractRect(StripBounds(g), DraggedRect(lifted, g.TabAxis), parts);
-        for (u32 i = 0; i < partCount; i++)
+        else
         {
-            Renderer::PushClipRect(parts[i]);
-            DrawStrip(rd, g);
-            Renderer::PopClipRect();
+            Rect32 parts[4];
+            const u32 partCount = SubtractRect(StripBounds(g), DraggedRect(lifted, element, g.TabAxis), parts);
+            for (u32 i = 0; i < partCount; i++)
+            {
+                Renderer::PushClipRect(parts[i]);
+                DrawStrip(rd, g);
+                Renderer::PopClipRect();
+            }
         }
+        Renderer::PopClipRect();
     }
 }

@@ -2039,6 +2039,72 @@ namespace
     }
 
     template <int Instance>
+    struct ScrolledRailApp
+    {
+        static constexpr u32 c_count = 8;
+        static inline UI::Tabs::State* Rail = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Rail = UI::Tabs::MakeState(permanentArena); }
+
+        static void Build()
+        {
+            UI::Tabs::Item items[c_count] = {};
+            for (u32 i = 0; i < c_count; ++i)
+            {
+                items[i].Label = SString_Literal(UI::GetArena(), S("Tab"));
+                items[i].StableID = i + 1;
+            }
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::Tabs::BeginBuild(S("rail"), Rail, UI::Tabs::Options{}.Orientation(UI::Tabs::Orientation::Vertical).Height(UI::SizePixels(160)));
+            UI::Tabs::BeginBar(Rail, items, c_count, c_count - 1);
+            UI::Tabs::EndBar(Rail);
+            UI::Tabs::BeginContent(Rail, S("content"));
+            UI::Tabs::EndContent(Rail);
+            UI::Tabs::EndBuild(Rail);
+            UI::EndContainer();
+        }
+    };
+
+    void RailOutlineFollowsScroll()
+    {
+        using App = ScrolledRailApp<71>;
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = App::Initialize;
+        app->App.Build = App::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 480 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "wait");
+
+        const u64 scrolled = QueryNumber(app->Engine, S("query --path root/rail/__tabs_bar/__tabs_scroll --fields scroll"), { S("scroll"), S("y") });
+        CHECK(scrolled != UINT64_MAX && scrolled > 4);
+        auto Border = [&](const SChar* field) { return QueryNumber(app->Engine, S("query __tabs_item:8 --fields geometry.border"), { S("geometry"), S("border"), field }); };
+        const u64 x = Border(S("x")) + Border(S("width")) / 2;
+        const u64 top = Border(S("y"));
+        const u64 bottom = top + Border(S("height"));
+
+        auto ColorAt = [&](u64 y)
+        {
+            SChar command[48];
+            SStr_Format(command, S("ink --at %llu,%llu"), (unsigned long long)x, (unsigned long long)y);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(app->Engine, command)), S("color"));
+            u64 hash = 0;
+            for (const SChar* c = color && Json::IsString(color) ? Json::AsString(color) : S(""); *c; ++c) hash = hash * 31 + (u64)*c;
+            return hash;
+        };
+        const u64 inside = ColorAt(top + 4);
+        CHECK(ColorAt(top) != inside);
+        CHECK(ColorAt(bottom) != inside);
+        CHECK(ColorAt(top + scrolled) == inside && ColorAt(bottom + scrolled) == inside);
+        Close(app);
+    }
+
+    template <int Instance>
     struct GestureTestApp
     {
         static inline u32 Left = 0, Right = 0, Middle = 0, Double = 0, Triple = 0, Shifted = 0;
@@ -3222,6 +3288,7 @@ namespace
         { "AccordionOwnedHeaders", AccordionOwnedHeaders },
         { "AccordionNestedFocusLeaves", AccordionNestedFocusLeaves },
         { "RailSwapsAtMidpoint", RailSwapsAtMidpoint },
+        { "RailOutlineFollowsScroll", RailOutlineFollowsScroll },
         { "EngagedHoldsThroughPress", EngagedHoldsThroughPress },
         { "PointerGestures", PointerGestures },
         { "NewTabFollowsTabs", NewTabFollowsTabs },
