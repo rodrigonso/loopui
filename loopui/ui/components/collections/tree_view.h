@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/collections/grid_core.h"
+#include "loopui/ui/components/type_ahead.h"
 
 namespace UI::TreeView
 {
@@ -78,6 +79,8 @@ namespace UI::TreeView
         SortDirection SortDirection = SortDirection::None;
         ElementOptions HeaderOptions = {};
         Opt<Padding> BodyPadding = {};
+        TypeAhead::LabelFn LabelAt = nullptr;
+        void* LabelContext = nullptr;
         u8 MultiSelect : 1 = false;
         u8 ShowExpandIcons : 1 = true;
         u8 ShowHeader : 1 = true;

@@ -753,10 +753,23 @@ which closes on a click outside it and on Escape, and returns focus to the field
 Each `Build` has two forms: one takes a pointer and writes a new value back through it, the other
 takes the value and reports a change in its `Result`.
 
+The pickers follow the web's form controls, which report an edit as it happens (`input`) and
+again when it is committed (`change`):
+
+- **Edits apply at once.** Each change while the flyout is open sets `Result::Changed` and the
+  new `Value`, as `input` does: the field shows the time or colour being picked.
+- **Committing closes the flyout** and sets `Result::Committed`, as `change` does: picking a day
+  or an option, Enter, a time picker's accept button, or a click outside a colour picker.
+- **Escape reverts** to the value the picker opened with, and so do a time picker's cancel button
+  and a click outside it; `Changed` reports the revert.
+- **Delete or Backspace clears** a date or time picker that has focus and a value, unless it is
+  `Required()`.
+
 `UI::ComboBox` (`flyouts/combo_box.h`) picks one of a list of options. Give its `Params` a
 `LabelAt` callback, and a `LabelContext` for it, and typing in the open list moves the cursor to
 the next option whose label starts with the typed letters; typing one letter again goes on to the
-next option starting with it. `DropdownMenu` does the same with its rows' labels.
+next option starting with it. `DropdownMenu` does the same with its rows' labels, and `ListView`
+and `TreeView` with the `LabelAt` in their `Params`.
 
 ### Calendar
 
@@ -810,21 +823,23 @@ UI::DatePicker::Build(S("start"), picker, &startDate,
 - **Options:** `Placeholder(SString)` (shown while there is no date), `Min`, `Max`,
   `Format(Format::Iso | Format::Long)` (`2024-05-17` or `May 17, 2024`), `FirstDayOfWeek`,
   `Anchor(FlyoutCore::Anchor)`, `Bare()` (field chrome only on hover, for toolbars),
-  `Disabled()`, `Width(...)` and `Size(ComponentSize)`.
-- **Result:** `Value`, `Changed`, and `Open` (whether the flyout is showing).
+  `Required()` (Delete does not clear it), `Disabled()`, `Width(...)` and `Size(ComponentSize)`.
+- **Result:** `Value`, `Changed`, `Committed`, and `Open` (whether the flyout is showing).
 - **State helpers:** `IsOpen`, `Open`, `Close`.
 - **Keyboard:** Enter or Space opens; the calendar inside takes focus and its keys apply; Escape
-  closes without picking.
+  closes without picking. Delete or Backspace on the field clears it.
 - **Harness:** the field (`datePicker`) has `data.value` (ISO, omitted when there is no date) and
   `data.expanded`.
 
 ### TimePicker
 
 A field (`flyouts/time_picker.h`) showing a `UI::TimeOfDay { u8 Hour; u8 Minute; }` as `14:30`,
-or `2:30 PM` on a 12-hour clock, with a clock icon. Its flyout has scrolling columns for the hour,
-the minute and, on a 12-hour clock, AM or PM, with the picked row of each filled with Accent, and
-cancel and accept buttons under them. The time only changes on accept: Escape, the cancel button
-or a click outside leave it as it was. `FormatTime24` and `FormatTime12` format a time.
+or `2:30 PM` on a 12-hour clock, with a clock icon. `UI::c_noTime` is no time: the field shows its
+`Placeholder`, and the flyout opens on the current time. Its flyout has scrolling columns for the
+hour, the minute and, on a 12-hour clock, AM or PM, with the picked row of each filled with
+Accent, and cancel and accept buttons under them. The field follows the columns as they change;
+accept commits, and Escape, the cancel button or a click outside put back the time it opened
+with. `FormatTime24` and `FormatTime12` format a time, and `Now()` is the current one.
 
 ```cpp
 alarm = UI::TimePicker::MakeState(arena);
@@ -832,16 +847,17 @@ alarm = UI::TimePicker::MakeState(arena);
 UI::TimePicker::Build(S("alarm"), alarm, &alarmTime, UI::TimePicker::Options{}.MinuteStep(5).Use12Hour());
 ```
 
-- **Options:** `MinuteStep(u8)` (1, 5, 15 or another divisor of 60; the minute column lists only
-  those minutes), `Use12Hour()`, `Anchor`, `Bare()`, `Disabled()`, `Width(...)`, `Size(...)`.
-- **Result:** `Value`, `Changed`, `Open`.
-- **State helpers:** `IsOpen`, `Open`, `Close` (which discards the time being picked).
+- **Options:** `Placeholder(SString)`, `MinuteStep(u8)` (1, 5, 15 or another divisor of 60; the
+  minute column lists only those minutes), `Use12Hour()`, `Required()`, `Anchor`, `Bare()`,
+  `Disabled()`, `Width(...)`, `Size(...)`.
+- **Result:** `Value`, `Changed`, `Committed`, `Open`.
+- **State helpers:** `IsOpen`, `Open`, `Close`.
 - **Keyboard:** Enter or Space on the field opens the flyout with the hour column focused. Up and
   Down step the focused column, wrapping around; Page Up and Page Down jump six rows, Home and End
   go to the first and last rows; Left and Right move between columns. Enter accepts the time and
-  Escape cancels it.
+  Escape cancels it. Delete or Backspace on the field clears it.
 - **Harness:** the field (`timePicker`) has `data.value` (24-hour, `"14:30"`, whatever the clock
-  shown) and `data.expanded`. The columns `__hours`, `__minutes` and `__period`
+  shown; null with no time) and `data.expanded`. The columns `__hours`, `__minutes` and `__period`
   (`timePickerColumn`) have `data.value`, the picked row's label; the rows are `__hour:N`,
   `__minute:N`, `__am` and `__pm`; the buttons are `__cancel` and `__ok`.
 
@@ -850,7 +866,8 @@ UI::TimePicker::Build(S("alarm"), alarm, &alarmTime, UI::TimePicker::Options{}.M
 A swatch button (`flyouts/color_picker.h`) showing the colour and its hex code, or the swatch
 alone. Its flyout has a saturation/value square to drag in two dimensions, a hue strip, an
 optional opacity strip over a checkerboard, a preview with a hex field, and the caller's preset
-swatches. Every change applies at once; there is nothing to confirm. The colour is the
+swatches. Every change applies at once; Escape puts back the colour the picker opened with, and
+Enter or a click outside keeps the one picked. The colour is the
 framework's `Color`. The header also declares `UI::Hsv` with `RgbToHsv` and `HsvToRgb`, and
 `FormatColorHex` and `ParseColorHex` (`RGB`, `RGBA`, `RRGGBB` or `RRGGBBAA`, with or without `#`).
 
@@ -864,14 +881,15 @@ UI::ColorPicker::Build(S("accent"), accent, &accentColor, UI::ColorPicker::Optio
 - **Options:** `Presets(const Color*, u32 count)` (read during `Build` only), `ShowAlpha()` (the
   opacity strip and eight hex digits; without it picks are opaque), `SwatchOnly()`, `Anchor`,
   `Bare()`, `Disabled()`, `Width(...)`, `Size(...)`.
-- **Result:** `Value`, `Changed`, `Open`.
+- **Result:** `Value`, `Changed`, `Committed`, `Open`.
 - **State helpers:** `IsOpen`, `Open`, `Close`.
 - **Keyboard:** Tab moves between the square, the strips, the hex field and the presets, which
   are one Tab stop (the selected preset, or the first); the arrows move between presets. On the
   square, the arrows move saturation (Left/Right) and value (Up/Down) by 1%, or 10% with Ctrl;
   on a strip, any arrow moves it. Home and End go to the ends. The hex field applies its colour on
   Enter or when focus leaves it, goes back to the current colour if the text isn't one, and
-  Escape discards the edit. Enter on the square or a strip, or Escape, closes the flyout.
+  Escape discards the edit. Enter on the square or a strip keeps the colour and closes the flyout;
+  Escape closes it and puts back the colour it opened with.
 - **Harness:** the button (`colorPicker`) has `data.value` (`"#rrggbbaa"`) and `data.expanded`.
   In the flyout, `__area` (`colorArea`) has `data.hue`, `data.saturation` and `data.brightness`;
   `__hue` and `__alpha` (`colorSlider`) have `data.value`; `__hex` is a text input; the presets

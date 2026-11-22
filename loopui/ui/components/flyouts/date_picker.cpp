@@ -72,10 +72,10 @@ namespace UI::DatePicker
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
             const bool disabled = options.Behavior.Disabled.Or(false);
-            if (disabled) Close(state);
 
             Date chosen = IsValid(value) ? value : Date{};
             bool changed = false;
+            bool committed = false;
 
             const ButtonOptions buttonOptions = PickerField::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
             Element& trigger = BeginButton<Result>(id, buttonOptions);
@@ -90,29 +90,30 @@ namespace UI::DatePicker
                 }
                 else
                 {
-                    PickerField::Label(CopyFrameString(options._Placeholder), fontSize, Theme::GetColor(Theme::ColorToken::TextMuted));
+                    PickerField::Placeholder(options._Placeholder, fontSize);
                 }
                 PickerField::TrailingIcon(IconId::Calendar, fontSize);
             }
             const ElementResult triggerResult = EndButton();
 
-            if (triggerResult.Activated() && !disabled)
+            const PickerField::Toggle toggle = PickerField::TakeToggle(triggerResult, state->Core, disabled);
+            if (toggle == PickerField::Toggle::Opened)
             {
-                if (FlyoutCore::IsShowing(state->Core))
-                {
-                    Close(state);
-                }
-                else
-                {
-                    Open(state);
-                    Date start = IsValid(chosen) ? chosen : Today();
-                    if (IsValid(options._Min) && Compare(start, options._Min) < 0) start = options._Min;
-                    if (IsValid(options._Max) && Compare(start, options._Max) > 0) start = options._Max;
-                    Calendar::SetCursor(state->Calendar, start);
-                }
+                Open(state);
+                Date start = IsValid(chosen) ? chosen : Today();
+                if (IsValid(options._Min) && Compare(start, options._Min) < 0) start = options._Min;
+                if (IsValid(options._Max) && Compare(start, options._Max) > 0) start = options._Max;
+                Calendar::SetCursor(state->Calendar, start);
+            }
+            if (PickerField::TakeClear(triggerResult, options._Required, IsValid(chosen)))
+            {
+                chosen = {};
+                changed = committed = true;
             }
 
             PickerField::BeginFlyout(id, state->Core, PickerField::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::M);
+            bool pick = false;
+            bool cancel = false;
             if (FlyoutCore::AcceptsContent(state->Core))
             {
                 const Calendar::Result calendar = Calendar::Build(FlyoutCore::SuffixedID(id, S("_calendar")), state->Calendar, chosen,
@@ -120,17 +121,16 @@ namespace UI::DatePicker
                 if (calendar.Changed)
                 {
                     chosen = calendar.Selected;
-                    changed = true;
-                    Close(state);
+                    changed = pick = true;
                 }
-                else if (calendar.Cancelled)
-                {
-                    Close(state);
-                }
+                cancel = calendar.Cancelled;
             }
+            const PickerField::Ending ending = PickerField::ResolveEnding(state->Core, toggle, pick, cancel);
+            if (ending == PickerField::Ending::Commit) committed = true;
+            if (ending != PickerField::Ending::None) Close(state);
             FlyoutCore::EndBuild(state->Core);
 
-            return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, IsOpen(state));
+            return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
         }
     }
 

@@ -15,6 +15,7 @@ namespace UI::TreeView
     {
         ListCore::State* Core = nullptr;
         SelectionCore::State Sel = {};
+        TypeAhead::State TypeAhead = {};
         GridCore::State* GridState = nullptr;
         ExpandMap ExpandState;
 
@@ -713,6 +714,27 @@ namespace UI::TreeView
 
     ElementResult EndHeaderCell(State* state) { return GridCore::EndHeaderCell(state->GridState); }
 
+    namespace
+    {
+        SString VisibleLabelAt(i64 visibleRow, void* context)
+        {
+            const State* state = static_cast<const State*>(context);
+            return state->_FrameParams.LabelAt(state->_FrameVisibleRows[visibleRow].OriginalIndex, state->_FrameParams.LabelContext);
+        }
+
+        void ApplyTypeAhead(State* state, SString typed)
+        {
+            if (!state->_FrameParams.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
+            const u64 previous = state->Sel.Cursor;
+            const i64 found = TypeAhead::Find(state->TypeAhead, state->_FrameVisibleRowCount, FindVisibleIndexForNodeID(state, previous), VisibleLabelAt, state);
+            if (found < 0) return;
+            state->Sel.Cursor = state->_FrameVisibleRows[found].NodeID;
+            SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, 0, state->_FrameParams.MultiSelect);
+            ListCore::EnsureRowVisible(state->Core, found);
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        }
+    }
+
     Result EndBuild(State* state)
     {
         GridCore::EndFrame(state->GridState);
@@ -726,6 +748,7 @@ namespace UI::TreeView
         }
 
         SelectionCore::ClearOnEmptyClick(&state->Sel, coreResult);
+        ApplyTypeAhead(state, coreResult.Text);
 
         EndParent();
         ResultFromElement(state->_FrameOuter);

@@ -7,10 +7,17 @@
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
+#include "loopui/core/time.h"
 
 namespace UI
 {
     bool IsValid(TimeOfDay time) { return time.Hour < 24 && time.Minute < 60; }
+
+    TimeOfDay Now()
+    {
+        const Time::DateTime now = Time::GetLocalDateTime();
+        return { (u8)now.Hour, (u8)now.Minute };
+    }
 
     u32 FormatTime24(TimeOfDay time, SChar* buffer, u32 capacity)
     {
@@ -54,10 +61,12 @@ namespace UI::TimePicker
     {
         FlyoutCore::State* Core = nullptr;
         TimeOfDay Pending = {};
+        TimeOfDay Original = c_noTime;
         bool Reveal[c_columnCount] = {};
         i8 FocusColumn = -1;
         u8 NeedsSeed : 1 = false;
         u8 Keyed : 1 = false;
+        u8 Touched : 1 = false;
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -65,7 +74,7 @@ namespace UI::TimePicker
         Json::Value value = Json::MakeObject(arena, 2);
         SChar buffer[8];
         FormatTime24(data.Value, buffer, 8);
-        Json::ObjectSet(arena, &value, S("value"), Json::MakeString(arena, buffer));
+        Json::ObjectSet(arena, &value, S("value"), IsValid(data.Value) ? Json::MakeString(arena, buffer) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
         return value;
     }
@@ -99,6 +108,7 @@ namespace UI::TimePicker
         FlyoutCore::Open(state->Core);
         state->NeedsSeed = true;
         state->Keyed = false;
+        state->Touched = false;
         state->FocusColumn = 0;
         for (u32 column = 0; column < c_columnCount; column++) state->Reveal[column] = true;
     }
@@ -251,6 +261,7 @@ namespace UI::TimePicker
                     {
                         state->Pending = WithRow(column, row, state->Pending, clock);
                         state->Reveal[(u32)column] = true;
+                        state->Touched = true;
                     }
                 }
             }
@@ -342,6 +353,7 @@ namespace UI::TimePicker
             {
                 state->Pending = WithRow(column, clicked, state->Pending, clock);
                 state->Keyed = false;
+                state->Touched = true;
                 Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             }
 
@@ -390,30 +402,45 @@ namespace UI::TimePicker
             const ComponentSize size = EffectiveComponentSize(options._Size);
             const bool disabled = options.Behavior.Disabled.Or(false);
             const Clock clock = { (bool)options._Use12Hour, ValidStep(options._MinuteStep) };
-            if (disabled) Close(state);
-            if (!IsValid(value)) value = {};
+            if (!IsValid(value)) value = c_noTime;
+            const bool hasValue = IsValid(value);
 
             const ButtonOptions buttonOptions = PickerField::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
             Element& trigger = BeginButton<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerField::FontSize(buttonOptions);
-                SChar formatted[16];
-                if (clock.Use12Hour) FormatTime12(value, formatted, 16);
-                else FormatTime24(value, formatted, 16);
-                PickerField::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerField::TextColor(buttonOptions, trigger));
+                if (hasValue)
+                {
+                    SChar formatted[16];
+                    if (clock.Use12Hour) FormatTime12(value, formatted, 16);
+                    else FormatTime24(value, formatted, 16);
+                    PickerField::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerField::TextColor(buttonOptions, trigger));
+                }
+                else
+                {
+                    PickerField::Placeholder(options._Placeholder, fontSize);
+                }
                 PickerField::TrailingIcon(IconId::Clock, fontSize);
             }
             const ElementResult triggerResult = EndButton();
 
-            if (triggerResult.Activated() && !disabled)
-            {
-                if (FlyoutCore::IsShowing(state->Core)) Close(state);
-                else Open(state);
-            }
+            const PickerField::Toggle toggle = PickerField::TakeToggle(triggerResult, state->Core, disabled);
+            if (toggle == PickerField::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {
-                state->Pending = value;
+                const TimeOfDay now = Now();
+                state->Original = value;
+                state->Pending = hasValue ? value : TimeOfDay{ now.Hour, (u8)(now.Minute - now.Minute % clock.MinuteStep) };
                 state->NeedsSeed = false;
+            }
+
+            TimeOfDay chosen = value;
+            bool changed = false;
+            bool committed = false;
+            if (PickerField::TakeClear(triggerResult, options._Required, hasValue))
+            {
+                chosen = c_noTime;
+                changed = committed = true;
             }
 
             FlyoutCore::Params params = PickerField::FlyoutParams(triggerResult, options._Anchor);
@@ -422,24 +449,35 @@ namespace UI::TimePicker
             Outcome outcome = {};
             if (FlyoutCore::AcceptsContent(state->Core)) outcome = BuildContent(state, clock, size);
 
-            TimeOfDay chosen = value;
-            bool changed = false;
-            if (outcome.Commit)
+            if (state->Touched && state->Pending != chosen)
             {
+                chosen = state->Pending;
+                changed = true;
+            }
+            switch (PickerField::ResolveEnding(state->Core, toggle, outcome.Commit, outcome.Cancel))
+            {
+            case PickerField::Ending::Commit:
                 if (state->Pending != value)
                 {
                     chosen = state->Pending;
                     changed = true;
                 }
+                committed = true;
+                state->Touched = false;
                 Close(state);
-            }
-            else if (outcome.Cancel)
-            {
+                break;
+            case PickerField::Ending::Cancel:
+            case PickerField::Ending::Dismiss:
+                chosen = state->Original;
+                changed = chosen != value;
+                state->Touched = false;
                 Close(state);
+                break;
+            default: break;
             }
             FlyoutCore::EndBuild(state->Core);
 
-            return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, IsOpen(state));
+            return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
         }
     }
 

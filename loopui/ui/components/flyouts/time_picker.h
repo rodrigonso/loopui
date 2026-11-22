@@ -13,7 +13,10 @@ namespace UI
         constexpr bool operator==(const TimeOfDay& other) const = default;
     };
 
+    inline constexpr TimeOfDay c_noTime = { 0xFF, 0xFF };
+
     bool IsValid(TimeOfDay time);
+    TimeOfDay Now();
 
     u32 FormatTime24(TimeOfDay time, SChar* buffer, u32 capacity);
     u32 FormatTime12(TimeOfDay time, SChar* buffer, u32 capacity);
@@ -41,10 +44,23 @@ namespace UI::TimePicker
         S_UI_NO_DIRECTION_BUILDERS
         S_UI_NO_ARRANGE_BUILDERS
 
+        SString _Placeholder = {};
         u8 _MinuteStep = 1;
         u8 _Use12Hour : 1 = false;
+        u8 _Required : 1 = false;
         FlyoutCore::Anchor _Anchor = FlyoutCore::Anchor::Auto;
         FieldStyle _Style = FieldStyle::Outlined;
+
+        Options& Placeholder(SString p)
+        {
+            _Placeholder = p;
+            return *this;
+        }
+        Options& Required(bool v = true)
+        {
+            _Required = v;
+            return *this;
+        }
 
         Options& MinuteStep(u8 step)
         {
@@ -80,6 +96,7 @@ namespace UI::TimePicker
 
         TimeOfDay Value = {};
         u8 Changed : 1 = false;
+        u8 Committed : 1 = false;
         u8 Open : 1 = false;
     };
 

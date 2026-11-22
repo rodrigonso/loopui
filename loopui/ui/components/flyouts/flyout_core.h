@@ -93,6 +93,8 @@ namespace UI::FlyoutCore
     bool AcceptsContent(const State* state);
 
     bool IsFreshOpen(const State* state);
+    bool WasDismissed(const State* state);
+    bool WasCancelled(const State* state);
 
     Rect32 ScreenRect(const Element* element);
     Rect32 PanelRect(const State* state);

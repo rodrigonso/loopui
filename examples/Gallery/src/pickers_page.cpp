@@ -38,6 +38,8 @@ namespace Gallery
             UI::TimePicker::State* Time24 = nullptr;
             UI::TimePicker::State* Time12 = nullptr;
             UI::TimePicker::State* DisabledTime = nullptr;
+            UI::TimePicker::State* EmptyTime = nullptr;
+            UI::TimeOfDay EmptyTimeValue = UI::c_noTime;
             UI::TimeOfDay Time24Value = {};
             UI::TimeOfDay Time12Value = {};
 
@@ -109,6 +111,7 @@ namespace Gallery
             BeginSection(S("time_pickers"), S("Time pickers"));
             UI::BeginContainer(S("row"), RowOptions());
             {
+                UI::TimePicker::Build(S("time_empty"), p->EmptyTime, &p->EmptyTimeValue, UI::TimePicker::Options{}.Placeholder(Label(S("Pick a time"))));
                 UI::TimePicker::Build(S("time_24"), p->Time24, &p->Time24Value, UI::TimePicker::Options{}.MinuteStep(5));
                 UI::TimePicker::Build(S("time_12"), p->Time12, &p->Time12Value, UI::TimePicker::Options{}.Use12Hour());
                 UI::TimePicker::Build(S("time_disabled"), p->DisabledTime, UI::TimeOfDay{ 8, 0 }, UI::TimePicker::Options{}.Disabled());
@@ -152,6 +155,7 @@ namespace Gallery
             p->Time24 = UI::TimePicker::MakeState(permanentArena);
             p->Time12 = UI::TimePicker::MakeState(permanentArena);
             p->DisabledTime = UI::TimePicker::MakeState(permanentArena);
+            p->EmptyTime = UI::TimePicker::MakeState(permanentArena);
             p->Time24Value = { 14, 30 };
             p->Time12Value = { 9, 15 };
 

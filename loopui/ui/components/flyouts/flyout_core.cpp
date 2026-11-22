@@ -17,6 +17,7 @@ namespace UI::FlyoutCore
     struct State : OverlayInternal::Lifecycle
     {
         ElementID SurfaceID = 0;
+        u8 BackdropDismissed : 1 = false;
 
         Result _FrameResult = {};
         Element* _FrameBackdrop = nullptr;
@@ -24,6 +25,8 @@ namespace UI::FlyoutCore
         u8 _FrameFlyoutEmitted : 1 = false;
         u8 _FrameAcceptsContent : 1 = false;
         u8 _FrameFreshOpen : 1 = false;
+        u8 _FrameDismissed : 1 = false;
+        u8 _FrameCancelled : 1 = false;
     };
 
     namespace
@@ -189,9 +192,14 @@ namespace UI::FlyoutCore
         state->_FrameFlyoutEmitted = false;
         state->_FrameAcceptsContent = false;
         state->_FrameFreshOpen = false;
+        state->_FrameDismissed = state->BackdropDismissed;
+        state->_FrameCancelled = false;
+        state->BackdropDismissed = false;
 
         if (state->IsOpen && !state->PendingClose && state->PanelID != 0 && !IsKeyboardNavRootActive(state->PanelID))
         {
+            state->_FrameDismissed = true;
+            state->_FrameCancelled = WasKeyboardNavRootCancelled(state->PanelID);
             Close(state);
         }
 
@@ -270,7 +278,11 @@ namespace UI::FlyoutCore
         if (state->_FrameFlyoutEmitted)
         {
             static_cast<ElementResult&>(state->_FrameResult) = EndContainer();
-            if (ResultFromElement(state->_FrameBackdrop).Activated()) Close(state);
+            if (ResultFromElement(state->_FrameBackdrop).Activated() && state->IsOpen && !state->PendingClose)
+            {
+                state->BackdropDismissed = true;
+                Close(state);
+            }
             EndFloatingLayer();
         }
         else
@@ -289,6 +301,10 @@ namespace UI::FlyoutCore
     bool AcceptsContent(const State* state) { return state && state->_FrameAcceptsContent; }
 
     bool IsFreshOpen(const State* state) { return state && state->_FrameFreshOpen; }
+
+    bool WasDismissed(const State* state) { return state && state->_FrameDismissed; }
+
+    bool WasCancelled(const State* state) { return state && state->_FrameCancelled; }
 
     Rect32 ScreenRect(const Element* element)
     {

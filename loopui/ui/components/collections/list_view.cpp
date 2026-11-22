@@ -16,6 +16,10 @@ namespace UI::ListView
         u64 CapturedKey = 0;
         ElementID ScrollElementID = 0;
         const RowInfo* RevisedRows = nullptr;
+        TypeAhead::State TypeAhead = {};
+        u32 LastBuiltFrame = 0;
+        TypeAhead::LabelFn _FrameLabelAt = nullptr;
+        void* _FrameLabelContext = nullptr;
 
         Model _FrameModel = {};
         ReorderCore::Model _FrameReorderModel = {};
@@ -412,6 +416,10 @@ namespace UI::ListView
         state->_FrameActive = true;
         state->_FrameSubmit = params.Submit;
         state->_FrameRevealCursor = params.RevealCursor || state->RevealCursorPending;
+        if (state->LastBuiltFrame + 1 < GetCurrentFrame()) TypeAhead::Reset(&state->TypeAhead);
+        state->LastBuiltFrame = GetCurrentFrame();
+        state->_FrameLabelAt = params.LabelAt;
+        state->_FrameLabelContext = params.LabelContext;
         ResolveCursor(state);
         if (state->_FrameAllowReorder || state->Reorder.Arranged()) PrepareReorder(state);
 
@@ -525,6 +533,30 @@ namespace UI::ListView
         return result;
     }
 
+    namespace
+    {
+        struct SelectableLabels
+        {
+            const Model* Rows;
+            TypeAhead::LabelFn LabelAt;
+            void* Context;
+        };
+
+        SString SelectableLabelAt(i64 index, void* context)
+        {
+            const SelectableLabels* labels = static_cast<const SelectableLabels*>(context);
+            return IsSelectable(*labels->Rows, index) ? labels->LabelAt(index, labels->Context) : SString{};
+        }
+
+        void ApplyTypeAhead(State* state, SString typed)
+        {
+            if (!state->_FrameLabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
+            SelectableLabels labels = { &state->_FrameModel, state->_FrameLabelAt, state->_FrameLabelContext };
+            const i64 found = TypeAhead::Find(state->TypeAhead, state->_FrameModel.Count, state->CursorIndex, SelectableLabelAt, &labels);
+            if (found >= 0) RevealKey(state, state->_FrameModel.Rows[found].Key);
+        }
+    }
+
     Result EndBuild(State* state)
     {
         if (state->_FrameReorderActive && state->CapturedKey && (!state->_FrameSourceBuilt || GetDragState(state->SourceElementID).Cancelled)) CancelReorder(state);
@@ -538,6 +570,8 @@ namespace UI::ListView
         {
             result.ActivatedIndex = state->CursorIndex;
         }
+
+        ApplyTypeAhead(state, coreResult.Text);
 
         if (state->CursorIndex >= 0 && !result.ReorderActive)
         {

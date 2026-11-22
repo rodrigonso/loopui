@@ -39,6 +39,7 @@ namespace UI::DatePicker
         Weekday _FirstDayOfWeek = Weekday::Sunday;
         FlyoutCore::Anchor _Anchor = FlyoutCore::Anchor::Auto;
         FieldStyle _Style = FieldStyle::Outlined;
+        u8 _Required : 1 = false;
 
         Options& Placeholder(SString p)
         {
@@ -75,6 +76,11 @@ namespace UI::DatePicker
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
             return *this;
         }
+        Options& Required(bool v = true)
+        {
+            _Required = v;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -89,6 +95,7 @@ namespace UI::DatePicker
 
         Date Value = {};
         u8 Changed : 1 = false;
+        u8 Committed : 1 = false;
         u8 Open : 1 = false;
     };
 

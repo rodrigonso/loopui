@@ -22,20 +22,22 @@ namespace UI::PickerField
         return options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor));
     }
 
-    void Label(SString text, u16 fontSize, Color color)
+    void Label(SString text, u16 fontSize, Color color, const ElementOptions& options)
     {
-        Text(S("__label"), text, TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color).TextWrap(TextWrap::NoWrap));
+        Text(S("__label"), text, TextOptions::Of(options).Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color).TextWrap(TextWrap::NoWrap));
     }
+
+    void Placeholder(SString text, u16 fontSize) { Label(CopyFrameString(text), fontSize, Theme::GetColor(Theme::ColorToken::TextMuted)); }
 
     void TrailingIcon(IconId icon, u16 fontSize)
     {
         Icon(S("__icon"), icon, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize));
     }
 
-    FlyoutCore::Params FlyoutParams(const ElementResult& trigger, FlyoutCore::Anchor anchor)
+    FlyoutCore::Params FlyoutParams(const Element* trigger, FlyoutCore::Anchor anchor)
     {
         FlyoutCore::Params params = {};
-        params.AnchorRect = FlyoutCore::ScreenRect(trigger.Box);
+        params.AnchorRect = FlyoutCore::ScreenRect(trigger);
         params.Anchor = anchor;
         params.Gap = Theme::Sp(Theme::Spacing::XS);
         params.ViewportInset = Theme::Sp(Theme::Spacing::S);
@@ -46,5 +48,36 @@ namespace UI::PickerField
     {
         const FlyoutCore::Options options = FlyoutCore::SurfaceDefaults(size).Padding(Padding(Theme::Sp(padding)));
         FlyoutCore::BeginBuild(FlyoutCore::SuffixedID(id, S("_flyout")), core, params, options);
+    }
+
+    Toggle TakeToggle(const ElementResult& trigger, FlyoutCore::State* core, bool disabled)
+    {
+        if (disabled)
+        {
+            const bool showing = FlyoutCore::IsShowing(core);
+            FlyoutCore::Close(core);
+            return showing ? Toggle::Closed : Toggle::None;
+        }
+        if (!trigger.Activated()) return Toggle::None;
+        if (FlyoutCore::IsShowing(core))
+        {
+            FlyoutCore::Close(core);
+            return Toggle::Closed;
+        }
+        return Toggle::Opened;
+    }
+
+    bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
+    {
+        if (required || !hasValue || trigger.KeyboardFocus == KeyboardFocusState::None) return false;
+        return TakeRemoveKey();
+    }
+
+    Ending ResolveEnding(const FlyoutCore::State* core, Toggle toggle, bool commit, bool cancel)
+    {
+        if (commit) return Ending::Commit;
+        if (cancel || FlyoutCore::WasCancelled(core)) return Ending::Cancel;
+        if (toggle == Toggle::Closed || FlyoutCore::WasDismissed(core)) return Ending::Dismiss;
+        return Ending::None;
     }
 }

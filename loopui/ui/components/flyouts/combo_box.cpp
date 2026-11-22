@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/flyouts/combo_box.h"
+#include "loopui/ui/components/flyouts/picker_field.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/collections/list_view.h"
@@ -24,8 +25,6 @@ namespace UI::ComboBox
         FlyoutCore::State* Core = nullptr;
         ListView::State* List = nullptr;
         i64 SelectedIndex = -1;
-        TypeAhead::State TypeAhead = {};
-        u8 RevealCursor : 1 = false;
 
         Element* _FrameTriggerBox = nullptr;
         SString _FrameSelectedLabel = {};
@@ -85,7 +84,6 @@ namespace UI::ComboBox
     {
         if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
-        TypeAhead::Reset(&state->TypeAhead);
         ListView::SetCursorKey(state->List, RowKey(max(state->SelectedIndex, 0LL)));
     }
 
@@ -116,35 +114,15 @@ namespace UI::ComboBox
         state->_FrameLastVisibleRow = 0;
         state->_FrameCursorIndex = -1;
 
-        ButtonOptions btnOpts = {};
-        static_cast<ElementOptions&>(btnOpts) =
-            MergeElementOptions(static_cast<const ElementOptions&>(options), Chrome::FieldFrame(state->_FrameSize, options._Style));
-        btnOpts._Variant = ButtonVariant::Ghost;
-        btnOpts._Size = options._Size;
-        btnOpts._Label.Layout.Width = SizeFill();
-        btnOpts._Label.Layout.FlexGrow = 1;
-        btnOpts._Label.Text.Alignment = Renderer::TextAlign::MiddleLeft;
-
+        const ButtonOptions btnOpts = PickerField::TriggerOptions(options, state->_FrameSize, options._Style, SizeFit());
         Element& triggerElement = BeginButton<Result>(id, btnOpts);
-        const u16 fontSize = btnOpts.Text.FontSize.Or((u16)Theme::FontSize());
-        const Color textColor = btnOpts.Text.FontColor.Or(Chrome::ContentOn(triggerElement.Style.BackgroundColor));
-        Text(S("__label"), options._SelectedLabel, TextOptions::Of(btnOpts).Width(SizeFill()).FontSize(fontSize).FontColor(textColor));
-        if (options._ShowChevron)
-            Icon(S("__trailing"), IconId::ChevronDown, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize));
+        const u16 fontSize = PickerField::FontSize(btnOpts);
+        PickerField::Label(options._SelectedLabel, fontSize, PickerField::TextColor(btnOpts, triggerElement), btnOpts);
+        if (options._ShowChevron) PickerField::TrailingIcon(IconId::ChevronDown, fontSize);
         ElementResult trigger = EndButton();
         state->_FrameTriggerBox = trigger.Box;
 
-        if (trigger.Activated())
-        {
-            if (FlyoutCore::IsShowing(state->Core))
-            {
-                Close(state);
-            }
-            else
-            {
-                Open(state);
-            }
-        }
+        if (PickerField::TakeToggle(trigger, state->Core, options.Behavior.Disabled.Or(false)) == PickerField::Toggle::Opened) Open(state);
 
         if (!FlyoutCore::IsShowing(state->Core) && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
         {
@@ -166,7 +144,8 @@ namespace UI::ComboBox
 
         const Params& params = state->_FrameParams;
 
-        Rect32 screenAnchor = FlyoutCore::ScreenRect(state->_FrameTriggerBox);
+        FlyoutCore::Params coreParams = PickerField::FlyoutParams(state->_FrameTriggerBox, options._Anchor);
+        const Rect32 screenAnchor = coreParams.AnchorRect;
 
         u16 flyoutW = (u16)max(1, screenAnchor.Right - screenAnchor.Left);
 
@@ -182,14 +161,9 @@ namespace UI::ComboBox
         i32 surfaceFrame = (i32)surfaceBorder.Top + (i32)surfaceBorder.Bottom + (i32)surfacePadding.Top + (i32)surfacePadding.Bottom;
         i32 desiredH = max(1, (i32)(visibleRows * state->_FrameRowHeight) + listInset + surfaceFrame);
 
-        FlyoutCore::Params coreParams = {};
-        coreParams.AnchorRect = screenAnchor;
-        coreParams.Anchor = options._Anchor;
         coreParams.Width = flyoutW;
         coreParams.MinWidth = FlyoutCore::DefaultMinWidth();
         coreParams.Height = (u16)min(desiredH, (i32)UINT16_MAX);
-        coreParams.Gap = Theme::Sp(Theme::Spacing::XS);
-        coreParams.ViewportInset = Theme::Sp(Theme::Spacing::S);
 
         // Flyouts reparent to the tree root, so this id must be unique across every combo box on
         // screen. The nested list inherits the distinction.
@@ -207,7 +181,7 @@ namespace UI::ComboBox
         }
 
         ListView::BeginBuild(S("__cb_list"), state->List,
-            ListView::Params{ .Rows = { .Rows = rows, .Count = params.ItemCount }, .RevealCursor = FlyoutCore::IsFreshOpen(state->Core) || state->RevealCursor },
+            ListView::Params{ .Rows = { .Rows = rows, .Count = params.ItemCount }, .LabelAt = params.LabelAt, .LabelContext = params.LabelContext, .RevealCursor = FlyoutCore::IsFreshOpen(state->Core) },
             ListView::Options{}
                 .Width(SizeFill())
                 .Height(SizeFill())
@@ -222,7 +196,6 @@ namespace UI::ComboBox
             SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
         }
 
-        state->RevealCursor = false;
         state->_FrameListViewStarted = true;
         state->_FrameFirstVisibleRow = ListView::FirstVisibleRow(state->List);
         state->_FrameLastVisibleRow = ListView::LastVisibleRow(state->List);
@@ -244,17 +217,6 @@ namespace UI::ComboBox
                 CommitSelection(state, result);
             }
             if (listResult.Cancelled) Close(state);
-            if (state->_FrameParams.LabelAt && TypeAhead::Feed(&state->TypeAhead, listResult.Text))
-            {
-                const i64 found = TypeAhead::Find(state->TypeAhead, state->_FrameParams.ItemCount, ListView::GetCursorIndex(state->List),
-                    state->_FrameParams.LabelAt, state->_FrameParams.LabelContext);
-                if (found >= 0)
-                {
-                    ListView::SetCursorKey(state->List, RowKey(found));
-                    state->RevealCursor = true;
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
-                }
-            }
         }
 
         FlyoutCore::Result coreResult = FlyoutCore::EndBuild(state->Core);

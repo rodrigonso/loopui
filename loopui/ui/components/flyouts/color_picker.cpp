@@ -121,7 +121,9 @@ namespace UI::ColorPicker
         TextInput::State* Hex = nullptr;
         Hsv Picked = {};
         Color Last = {};
+        Color Original = {};
         u8 HasLast : 1 = false;
+        u8 NeedsSeed : 1 = false;
         u8 FocusRequested : 1 = false;
         u8 HexFocused : 1 = false;
         u8 HexEdited : 1 = false;
@@ -196,6 +198,7 @@ namespace UI::ColorPicker
         state->FocusRequested = true;
         state->HexFocused = false;
         state->HexEdited = false;
+        state->NeedsSeed = true;
     }
 
     void Close(State* state)
@@ -403,7 +406,7 @@ namespace UI::ColorPicker
             return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
         }
 
-        Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done)
+        Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done, bool* cancelled)
         {
             Element& strip = BeginContainer<SliderResult>(id, options);
             *edited |= HandleKeys(strip, value, maximum, nullptr, done);
@@ -414,7 +417,7 @@ namespace UI::ColorPicker
                 *value = fx * maximum;
                 *edited = true;
             }
-            *done |= result.Cancelled;
+            *cancelled |= result.Cancelled;
             return strip;
         }
 
@@ -495,7 +498,7 @@ namespace UI::ColorPicker
             return picked;
         }
 
-        Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done)
+        Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done, bool* cancelled)
         {
             const bool showAlpha = options._ShowAlpha;
             const u16 editorWidth = (u16)(Sp(DesignControlHeight(size)) * c_editorWidthControls);
@@ -530,13 +533,13 @@ namespace UI::ColorPicker
                 hsv.V = 1.0f - fy;
                 edited = true;
             }
-            *done |= areaResult.Cancelled;
+            *cancelled |= areaResult.Cancelled;
 
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =
                 ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).BorderRadius(BorderRadius(stripRadius)).RenderBackground(RenderSlider);
-            Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done);
-            Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done) : nullptr;
+            Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done, cancelled);
+            Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done, cancelled) : nullptr;
 
             if (edited)
             {
@@ -602,23 +605,41 @@ namespace UI::ColorPicker
             }
             const ElementResult triggerResult = EndButton();
 
-            if (triggerResult.Activated() && !disabled)
+            const PickerField::Toggle toggle = PickerField::TakeToggle(triggerResult, state->Core, disabled);
+            if (toggle == PickerField::Toggle::Opened) Open(state);
+            if (IsOpen(state) && state->NeedsSeed)
             {
-                if (FlyoutCore::IsShowing(state->Core)) Close(state);
-                else Open(state);
+                state->Original = value;
+                state->NeedsSeed = false;
             }
 
             PickerField::BeginFlyout(id, state->Core, PickerField::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::L);
             Color picked = value;
             bool done = false;
-            if (FlyoutCore::AcceptsContent(state->Core)) picked = BuildEditor(state, value, options, size, &done);
+            bool cancelled = false;
+            if (FlyoutCore::AcceptsContent(state->Core)) picked = BuildEditor(state, value, options, size, &done, &cancelled);
+
+            bool committed = false;
+            switch (PickerField::ResolveEnding(state->Core, toggle, done && !cancelled, cancelled))
+            {
+            case PickerField::Ending::Cancel:
+                picked = state->Original;
+                state->Picked = PickedFrom(picked, state->Picked);
+                Close(state);
+                break;
+            case PickerField::Ending::Commit:
+            case PickerField::Ending::Dismiss:
+                committed = true;
+                Close(state);
+                break;
+            default: break;
+            }
 
             const bool changed = picked != value;
             if (changed) state->Last = picked;
-            if (done) Close(state);
             FlyoutCore::EndBuild(state->Core);
 
-            return PickerField::FinishResult<Result>(trigger, triggerResult, picked, changed, IsOpen(state));
+            return PickerField::FinishResult<Result>(trigger, triggerResult, picked, changed, committed, IsOpen(state));
         }
     }
 

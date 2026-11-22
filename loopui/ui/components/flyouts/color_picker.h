@@ -87,6 +87,7 @@ namespace UI::ColorPicker
 
         Color Value = {};
         u8 Changed : 1 = false;
+        u8 Committed : 1 = false;
         u8 Open : 1 = false;
     };
 

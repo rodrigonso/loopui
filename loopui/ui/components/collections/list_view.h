@@ -2,6 +2,7 @@
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/reorder_core.h"
 #include "loopui/ui/components/collections/collection_data.h"
+#include "loopui/ui/components/type_ahead.h"
 
 namespace UI::ListView
 {
@@ -50,6 +51,8 @@ namespace UI::ListView
         f32 DividerThickness = 0.0f;
         Opt<Color> DividerColor = {};
         Input::NavigateInfo InitialNavigation = {};
+        TypeAhead::LabelFn LabelAt = nullptr;
+        void* LabelContext = nullptr;
         u8 RevealCursor : 1 = false;
         u8 Submit : 1 = false;
         u8 AlternatingRows : 1 = false;

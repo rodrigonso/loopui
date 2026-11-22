@@ -3745,6 +3745,107 @@ namespace
         Close(app);
     }
 
+    struct TypeAheadApp
+    {
+        static constexpr const SChar* c_listLabels[] = { S("Apple"), S("Berries"), S("Banana"), S("Blueberry"), S("Cherry") };
+        static constexpr const SChar* c_treeLabels[] = { S("Fruits"), S("Apple"), S("Banana"), S("Vegetables"), S("Carrot") };
+        static inline UI::ListView::State* List = nullptr;
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::ListView::RowInfo Rows[5] = {};
+        static inline UI::TreeView::Node Nodes[5] = {};
+
+        static SString LabelAt(i64 index, void* context) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)context)[index]); }
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            List = UI::ListView::MakeState(permanentArena);
+            Tree = UI::TreeView::MakeState(permanentArena);
+            for (u64 i = 0; i < 5; i++) Rows[i] = { .Key = i + 1, .Height = 24.0f, .Selectable = i != 1 };
+            Nodes[0] = { 1, 0, true };
+            Nodes[1] = { 2, 1, false };
+            Nodes[2] = { 3, 1, false };
+            Nodes[3] = { 4, 0, true };
+            Nodes[4] = { 5, 4, false };
+            UI::TreeView::SetExpanded(Tree, 1, true);
+        }
+
+        static void Shutdown()
+        {
+            UI::ListView::ReleaseState(List);
+            UI::TreeView::ReleaseState(Tree);
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Gap(UI::Sp(8)));
+            UI::ListView::Params list = {};
+            list.Rows = { Rows, 5 };
+            list.LabelAt = LabelAt;
+            list.LabelContext = (void*)c_listLabels;
+            UI::ListView::BeginBuild(S("list"), List, list, UI::ListView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
+            for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
+            {
+                const i64 row = UI::ListView::BuildRowIndex(List, i);
+                UI::ListView::BeginRow(List, row);
+                UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_listLabels[row]));
+                UI::ListView::EndRow(List);
+            }
+            UI::ListView::EndBuild(List);
+
+            UI::TreeView::Params tree = {};
+            tree.Nodes = Nodes;
+            tree.NodeCount = 5;
+            tree.ShowHeader = false;
+            tree.LabelAt = LabelAt;
+            tree.LabelContext = (void*)c_treeLabels;
+            UI::TreeView::BeginBuild(S("tree"), Tree, tree, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
+            for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); row++)
+            {
+                UI::TreeView::BeginRow(Tree);
+                UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_treeLabels[UI::TreeView::RowNodeIndex(Tree, row)]));
+                UI::TreeView::EndRow(Tree);
+            }
+            UI::TreeView::EndBuild(Tree);
+            UI::EndContainer();
+        }
+    };
+
+    void CollectionTypeAhead()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = TypeAheadApp::Initialize;
+        config.Shutdown = TypeAheadApp::Shutdown;
+        config.Build = TypeAheadApp::Build;
+        Session* app = OpenApp(config);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        DO(engine, "click --text Apple --in list --wait");
+        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 0);
+        DO(engine, "key b --wait");
+        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 2);
+        DO(engine, "key b --wait");
+        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 3);
+        DO(engine, "wait --frames 70");
+        DO(engine, "key c --wait");
+        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 4);
+
+        DO(engine, "click --text Fruits --in tree --wait");
+        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 1);
+        DO(engine, "key b --wait");
+        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 3);
+        CHECK(UI::TreeView::IsSelected(TypeAheadApp::Tree, 3));
+        DO(engine, "wait --frames 70");
+        DO(engine, "key c --wait");
+        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 3);
+        UI::TreeView::SetExpanded(TypeAheadApp::Tree, 4, true);
+        DO(engine, "wait --frames 70");
+        DO(engine, "key c --wait");
+        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 5);
+        Close(app);
+    }
+
     void MenuTypeAhead()
     {
         Session* app = Open<0>();
@@ -3971,6 +4072,7 @@ namespace
         { "MenuBarKeyboard", MenuBarKeyboard },
         { "MenuPressDragRelease", MenuPressDragRelease },
         { "OverlaysStack", OverlaysStack },
+        { "CollectionTypeAhead", CollectionTypeAhead },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };
