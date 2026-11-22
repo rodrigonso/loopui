@@ -57,6 +57,7 @@ namespace UI::Tabs
             bool Selected = false;
             bool Closable = false;
             bool IsLifted = false;
+            bool Built = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
@@ -73,7 +74,7 @@ namespace UI::Tabs
     {
         Rect32 Bar = {};
         Rect32 List = {};
-        i32 TabsEnd = 0;
+        i32 ContentEnd = 0;
         ElementID BarID = 0;
         ElementID ListID = 0;
     };
@@ -128,6 +129,7 @@ namespace UI::Tabs
         Opt<UI::BorderRadius> BorderRadius = {};
         Opt<UI::BorderRadius> ActiveCornerRadius = {};
         Opt<u16> HorizontalMinWidth = {};
+        Opt<u16> HorizontalShrinkWidth = {};
         Opt<u16> MaxLabelWidth = {};
         Opt<Renderer::TextOverflow> TextOverflow = {};
         Opt<u16> IconSize = {};

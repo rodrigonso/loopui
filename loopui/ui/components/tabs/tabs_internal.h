@@ -56,6 +56,7 @@ namespace UI::Tabs
         u16 LabelGap = 0;
         u16 BorderRadius = 0;
         u16 MinTabWidth = 0;
+        u16 ShrinkTabWidth = 0;
         u16 MaxLabelWidth = 0;
         u16 TabContentMinHeight = 0;
         u16 TabHeight = 0;
@@ -74,8 +75,10 @@ namespace UI::Tabs
         u8 RightClicked : 1 = false;
         u8 MiddleClicked : 1 = false;
         u8 CloseClicked : 1 = false;
+        u8 RemoveKey : 1 = false;
         u8 DragStarted : 1 = false;
         u8 DragEnded : 1 = false;
+        u8 Fresh : 1 = false;
     };
 
     BarMetrics ResolveBarMetrics(State* state, const Options& options);
@@ -84,29 +87,29 @@ namespace UI::Tabs
     void RenderTabBackground(Element* element);
     Element& OpenBar(const Options& options, const BarMetrics& m);
     Element& OpenList(const BarMetrics& m);
-    TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isLifted, f32 opacity);
+    TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity);
     ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m);
-    bool RailScrollActiveIntoView(ElementID listID, ElementID activeTabID);
+    bool ScrollTabIntoView(ElementID listID, ElementID tabID, Axis axis);
 
     struct DragMachine
     {
         ReorderCore::State Core = {};
         ElementID ElemID = 0;
         u8 Outside : 1 = false;
-        u8 LeftBar : 1 = false;
         i16 TabMainSize = 0;
         AnimFloat HideAnim = {};
     };
 
-    Result::Data* StripDataOf(ElementID rootID);    void RenderCoverStrip(Element* element);
+    void RenderCoverStrip(Element* element);
     BorderRadius CoverStripCornerRadius(BorderRadius radius, Axis axis);
 
     struct State
     {
         DragMachine Drag;
 
-        u32 RailActiveStableID;
-        u8 RailActiveValid : 1;
+        u32 RevealedActiveStableID;
+        u8 RevealedActiveValid : 1;
+        ElementID RevealedFocusID;
 
         Orientation Orientation;
 
@@ -115,7 +118,7 @@ namespace UI::Tabs
 
         u8 BarWasMouseOver : 1;
         u8 HoverExpandActive : 1;
-        f32 HoverHoldTimer;
+        u64 HoverChangeSinceUs;
 
         ContentTransition Content;
 

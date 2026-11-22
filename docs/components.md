@@ -906,3 +906,72 @@ if (UI::TableView::SortChanged(table))
   `gridCell` elements with `data.columnIndex`, `data.columnKey` and `data.header`. Resize handles
   are `__col_resize:<column>`: `drag __col_resize:0 --by 40,0` resizes the first column, and
   `click __col_resize:0 --count 2` fits it.
+
+## Tabs
+
+`UI::Tabs` (`loopui/ui/components/tabs`) is a tab strip, across the top or down the side as a
+rail, over a content panel that the active tab joins. The caller owns the tabs, their order and
+which one is active: pass them in every frame and apply what the bar reports.
+
+```cpp
+UI::Tabs::State* tabs = UI::Tabs::MakeState(arena);
+
+UI::Tabs::Item items[8] = {};
+for (u32 i = 0; i < count; i++)
+{
+    items[i].Label = documents[i].Title;
+    items[i].StableID = documents[i].ID; // non-zero and unique: it keys the element and the drag
+}
+UI::Tabs::BeginBuild(S("documents"), tabs, UI::Tabs::Options{}.ShowCloseButtons().ShowNewTabButton().AllowReorder());
+UI::Tabs::BeginBar(tabs, items, count, active);
+UI::Tabs::BarResult bar = UI::Tabs::EndBar(tabs);
+UI::Tabs::BeginContent(tabs, S("page"));
+// the active document
+UI::Tabs::EndContent(tabs);
+UI::Tabs::EndBuild(tabs);
+
+if (bar.ClickedIndex >= 0) active = bar.ClickedIndex;
+if (bar.TabsReordered) MoveDocument(bar.ReorderFromIndex, bar.ReorderToIndex);
+if (bar.ClosedIndex >= 0) CloseDocument(bar.ClosedIndex);
+if (bar.NewTabClicked) OpenDocument();
+```
+
+- **Options**:
+  - `.Orientation(UI::Tabs::Orientation::Vertical)` makes a rail. `.Collapsed()` narrows it to
+    icons (or each label's first letter); it expands while the pointer rests on it, after a short
+    delay, unless `.AutoExpandOnHover(false)`.
+  - `.ShowCloseButtons()` shows a close button on each `Closable` item, `.ShowNewTabButton()` a
+    new-tab button after the tabs, and `.ShowNewTabDivider()` a divider before it.
+  - `.AllowReorder()` lets tabs be dragged into a new order, `.CloseOnMiddleClick()` closes on a
+    middle-click, and `.BarRightClickable()` reports right-clicks on the empty bar.
+  - `.AllowTearOut()` reports a tab dragged off the bar (see Dragging), and `.AllowHostDrag()`
+    reports drags without reordering, for a host that moves tabs itself.
+  - `.ShowCoverStrip(false)` stops the active tab joining the panel, and
+    `.AnimateTransitions(false)` stops the content sliding in when the tab changes.
+  - `Bar`, `Tab`, `Content`, `CloseButton` and `NewTabButton` style each part.
+    `Tab.HorizontalMinWidth` is a tab's width when there is room, and `Tab.HorizontalShrinkWidth`
+    the narrowest it gets before the strip scrolls.
+- **Overflow**: tabs shrink to `HorizontalShrinkWidth` (96 at the default scale) and then the
+  strip scrolls, with the wheel, without a scrollbar. The new-tab button stays after the visible
+  tabs. A rail scrolls the same way. The active tab, and a tab given keyboard focus, are scrolled
+  into view, and dragging a tab to either edge scrolls the strip.
+- **Result**: `ClickedIndex`, `ClosedIndex`, `RightClickedIndex`, `NewTabClicked` and
+  `BarRightClicked`; `TabsReordered` with `ReorderFromIndex` and `ReorderToIndex` (the index the
+  tab ends up at). `Geometry` gives the bar and tab list rectangles and `ContentEnd`, where the
+  tabs and new-tab button end: the bar from there on is empty, for a window drag area.
+- **Dragging**: `Drag.Active` is set while a tab is dragged, with its `StableID`;
+  `Drag.OutsideBar` while it is off the bar with tear-out allowed, when the strip closes the gap
+  behind it. `Drag.EndedOutside` reports a drop off the bar, to open the tab in a new window.
+  `HitTestBar` says which tab, if any, is under a point, for drops from elsewhere.
+- **Keyboard**: the strip is one Tab stop, the active tab. The arrow keys along the strip move
+  between tabs, Enter or Space selects the focused one, and Delete or Backspace closes it if it is
+  closable and close buttons are shown. The tab actions in [Input](input.md) switch, open and
+  close tabs while focus is in the tab set's keyboard scope.
+- **Content**: `BeginContent`/`EndContent` build the panel, which slides and fades in when the
+  active tab changes. `BeginTransition`/`EndTransition` with `SeedTransition` give the same motion
+  to content outside a tab set.
+- **Harness**: the root is a `tabs` element with `data.count`, `data.activeIndex`,
+  `data.activeKey`, `data.collapsed` and `data.vertical`. Each tab is `__tabs_item:<StableID>`,
+  a `tab` with `data.label`, `data.key`, `data.selected` and `data.closable`; its close button is
+  `__tabs_close`. The bar is `__tabs_bar`, the scrolling list `__tabs_scroll` and the new-tab
+  button `__tabs_newtab`. Use `--path` when a window has more than one tab set.

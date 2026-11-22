@@ -35,11 +35,12 @@ namespace UI::Tabs
             return InRootSpace(axis.ShiftMain(tab->Geometry.BorderRect, axis.Main({ tab->VisualTransform.TranslateX, tab->VisualTransform.TranslateY })), tab, root);
         }
 
-        Rect32 MainAxisClip(const Element* tab, const Element* root, Axis axis)
+        Rect32 MainAxisClip(const Element* tab, const Element* root, Axis axis, i32 shoulder)
         {
             const Rect32 clip = InRootSpace(tab->Geometry.ClipRect, tab, root);
             const Rect32 box = root->Geometry.BorderRect;
-            return axis.Vertical ? Rect32{ box.Left, clip.Top - 1, box.Right, clip.Bottom + 1 } : Rect32{ clip.Left - 1, box.Top, clip.Right + 1, box.Bottom };
+            const i32 reach = shoulder + 1;
+            return axis.Vertical ? Rect32{ box.Left, clip.Top - reach, box.Right, clip.Bottom + reach } : Rect32{ clip.Left - reach, box.Top, clip.Right + reach, box.Bottom };
         }
 
         bool ResolveCoverStripGeom(const Element* root, const Result::Data* rd, CoverStripGeom* out)
@@ -194,12 +195,6 @@ namespace UI::Tabs
 
     }
 
-    Result::Data* StripDataOf(ElementID rootID)
-    {
-        Element* root = GetElement(rootID);
-        return root && root->Is<Result>() ? &root->DataAs<Result>() : nullptr;
-    }
-
     BorderRadius CoverStripCornerRadius(BorderRadius radius, Axis axis)
     {
         return axis.Vertical ? BorderRadius(radius.TopLeft, 0, 0, radius.BottomLeft) : BorderRadius(radius.TopLeft, radius.TopRight, 0, 0);
@@ -216,7 +211,7 @@ namespace UI::Tabs
         CoverStripGeom g;
         if (!ResolveCoverStripGeom(element, rd, &g)) return;
 
-        Renderer::PushClipRect(MainAxisClip(GetElement(rd->ActiveTabElementID), element, g.TabAxis));
+        Renderer::PushClipRect(MainAxisClip(GetElement(rd->ActiveTabElementID), element, g.TabAxis, (i32)g.Radius));
         Element* lifted = GetElement(rd->LiftedTabElementID);
         if (!lifted)
         {

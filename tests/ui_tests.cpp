@@ -2726,8 +2726,8 @@ namespace
             UI::Tabs::BeginBuild(S("strip"), Strip, UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
             UI::Tabs::BeginBar(Strip, items, Count, (i32)Active);
             UI::Tabs::BarResult bar = UI::Tabs::EndBar(Strip);
-            if (bar.Geometry.TabsEnd > bar.Geometry.List.Left)
-                NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.TabsEnd - 2, bar.Geometry.List.Bottom - UI::Tabs::TabHeight() / 2 });
+            if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
+                NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::Tabs::TabHeight() / 2 });
             UI::Tabs::BeginContent(Strip, S("content"));
             UI::Tabs::EndContent(Strip);
             UI::Tabs::EndBuild(Strip);
@@ -2757,7 +2757,11 @@ namespace
         const SChar* bar = S("query __tabs_bar --fields geometry.border");
         auto Border = [&](const SChar* line, const SChar* field) { return QueryNumber(app->Engine, line, { S("geometry"), S("border"), field }); };
 
-        const u64 tabRight = Border(lastTab, S("x")) + Border(lastTab, S("width"));
+        const SChar* list = S("query __tabs_scroll --fields geometry.border");
+        const u64 listRight = Border(list, S("x")) + Border(list, S("width"));
+        const u64 lastRight = Border(lastTab, S("x")) + Border(lastTab, S("width"));
+        const u64 tabRight = lastRight < listRight ? lastRight : listRight;
+        CHECK((QueryNumber(app->Engine, S("query __tabs_scroll --fields scroll"), { S("scroll"), S("overflowWidth") }) > 0) == overflows);
         const u64 newTabLeft = Border(newTab, S("x"));
         const u64 newTabRight = newTabLeft + Border(newTab, S("width"));
         const u64 barRight = Border(bar, S("x")) + Border(bar, S("width"));
@@ -2782,7 +2786,8 @@ namespace
                 const u64 right = (u64)Json::AsUInt(Json::Get(content, S("x"))) + Json::AsUInt(Json::Get(content, S("width")));
                 if (right > closeRight) closeRight = right;
             }
-            CHECK(dividerLeft > tabRight && closeRight > 0 && dividerLeft - closeRight == glyphLeft - dividerRight);
+            if (overflows) CHECK(dividerLeft > tabRight && dividerRight < glyphLeft);
+            else CHECK(dividerLeft > tabRight && closeRight > 0 && dividerLeft - closeRight == glyphLeft - dividerRight);
             CHECK(Border(divider, S("height")) > 0);
             followsFrom = dividerRight;
         }
@@ -2802,6 +2807,80 @@ namespace
         CheckNewTabFollowsTabs<82, 12, true>(true);
         const u64 lastActiveGap = CheckNewTabFollowsTabs<83, 2, true, 1>(false);
         CHECK(lastActiveGap == plainGap);
+    }
+
+    template <int Instance>
+    struct TearOutApp
+    {
+        static inline UI::Tabs::State* Strip = nullptr;
+        static inline UI::Tabs::BarDrag Drag = {};
+        static inline bool Reordered = false;
+        static inline bool Clicked = false;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Strip = UI::Tabs::MakeState(permanentArena);
+            Drag = {};
+            Reordered = Clicked = false;
+        }
+
+        static void Build()
+        {
+            UI::Tabs::Item items[3] = {};
+            for (u32 i = 0; i < 3; ++i)
+            {
+                items[i].Label = SString_Literal(UI::GetArena(), S("Tab"));
+                items[i].StableID = i + 1;
+            }
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::Tabs::BeginBuild(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().AllowTearOut());
+            UI::Tabs::BeginBar(Strip, items, 3, 0);
+            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(Strip);
+            if (bar.Drag.Active || bar.Drag.EndedOutside) Drag = bar.Drag;
+            Reordered |= bar.TabsReordered;
+            Clicked |= bar.ClickedIndex >= 0;
+            UI::Tabs::BeginContent(Strip, S("content"));
+            UI::Tabs::EndContent(Strip);
+            UI::Tabs::EndBuild(Strip);
+            UI::EndContainer();
+        }
+    };
+
+    void TabTearOutReportsOutside()
+    {
+        using App = TearOutApp<84>;
+        auto* app = new Session();
+        app->App.AppName = S("LoopUIUiTests");
+        app->App.Initialize = App::Initialize;
+        app->App.Build = App::Build;
+        Runtime::Offscreen::HostDesc desc = {};
+        desc.App = &app->App;
+        desc.Size = { 640, 480 };
+        desc.ReducedMotion = true;
+        app->Host = Runtime::Offscreen::Create(desc);
+        app->Engine = Automation::Create({ app->Host });
+        DO(app->Engine, "wait --frames 2");
+
+        auto Border = [&](const SChar* field) { return QueryNumber(app->Engine, S("query __tabs_item:2 --fields geometry.border"), { S("geometry"), S("border"), field }); };
+        const u64 x = Border(S("x")) + Border(S("width")) / 2;
+        const u64 y = Border(S("y")) + Border(S("height")) / 2;
+        auto Pointer = [&](const SChar* action, u64 px, u64 py)
+        {
+            SChar command[64];
+            SStr_Format(command, S("pointer %s %llu %llu"), action, (unsigned long long)px, (unsigned long long)py);
+            Do(app->Engine, command, __LINE__);
+        };
+        Pointer(S("move"), x, y);
+        Pointer(S("down"), x, y);
+        Pointer(S("move"), x + 10, y);
+        Pointer(S("move"), x, y + 200);
+        DO(app->Engine, "wait --frames 3");
+        CHECK(App::Drag.Active && App::Drag.OutsideBar && App::Drag.StableID == 2);
+        Pointer(S("up"), x, y + 200);
+        DO(app->Engine, "wait --frames 2");
+        CHECK(App::Drag.EndedOutside && App::Drag.StableID == 2);
+        CHECK(!App::Reordered && !App::Clicked);
+        Close(app);
     }
 
     template <int Instance>
@@ -3292,6 +3371,7 @@ namespace
         { "EngagedHoldsThroughPress", EngagedHoldsThroughPress },
         { "PointerGestures", PointerGestures },
         { "NewTabFollowsTabs", NewTabFollowsTabs },
+        { "TabTearOutReportsOutside", TabTearOutReportsOutside },
         { "Collections", Collections },
         { "PerfCounts", PerfCounts },
     };

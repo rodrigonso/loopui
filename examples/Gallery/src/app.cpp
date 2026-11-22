@@ -50,7 +50,7 @@ namespace App
         constexpr u32 c_fruitCount = sizeof(c_fruits) / sizeof(c_fruits[0]);
 
         const Gallery::Page* const c_pages[] = { nullptr, &Gallery::InputsPage, &Gallery::OverlaysPage, &Gallery::LayoutPage,
-            &Gallery::FeedbackPage, &Gallery::PickersPage };
+            &Gallery::FeedbackPage, &Gallery::PickersPage, &Gallery::TabsPage };
         constexpr u32 c_pageCount = sizeof(c_pages) / sizeof(c_pages[0]);
 
         template <u32 N>

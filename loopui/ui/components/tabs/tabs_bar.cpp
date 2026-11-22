@@ -13,16 +13,17 @@ namespace UI::Tabs
     namespace
     {
         constexpr u16 c_minTabWidthDesign = 140;
+        constexpr u16 c_shrinkTabWidthDesign = 96;
         constexpr u16 c_maxLabelWidthDesign = 144;
         constexpr u16 c_railWidthDesign = 180;
 
-        constexpr f32 c_hoverHoldMs = 200.0f;
+        constexpr u64 c_hoverHoldUs = 200000;
 
         void RailUpdateHoverExpand(State* state, const Options& options, bool isVertical)
         {
             if (!isVertical || !options._Collapsed || !options._AutoExpandOnHover)
             {
-                state->HoverHoldTimer = 0.0f;
+                state->HoverChangeSinceUs = 0;
                 state->HoverExpandActive = 0;
                 return;
             }
@@ -32,19 +33,21 @@ namespace UI::Tabs
 
             if (cursorOverBar == isExpanded)
             {
-                state->HoverHoldTimer = 0.0f;
+                state->HoverChangeSinceUs = 0;
                 return;
             }
 
-            state->HoverHoldTimer += Runtime::GetFrameDeltaMs();
-            if (state->HoverHoldTimer >= c_hoverHoldMs)
+            const u64 now = Runtime::GetFrameTimeUs();
+            if (!state->HoverChangeSinceUs) state->HoverChangeSinceUs = now;
+            const u64 elapsed = now - state->HoverChangeSinceUs;
+            if (elapsed >= c_hoverHoldUs)
             {
                 state->HoverExpandActive = cursorOverBar ? 1 : 0;
-                state->HoverHoldTimer = 0.0f;
+                state->HoverChangeSinceUs = 0;
             }
             else
             {
-                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                Runtime::RequestFrameAfter(c_hoverHoldUs - elapsed);
             }
         }
 
@@ -107,7 +110,7 @@ namespace UI::Tabs
             return bg;
         }
 
-        ElementOptions ResolveTabElementOptions(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isLifted, Color tabBg, BorderRadius radius)
+        ElementOptions ResolveTabElementOptions(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, Color tabBg, BorderRadius radius)
         {
             const bool isVertical = m.TabAxis.Vertical;
             const bool collapsed = m.RenderCollapsed;
@@ -136,12 +139,14 @@ namespace UI::Tabs
                 .SuppressPressedOverlay(isActive)
                 .Draggable(options._AllowReorder || options._AllowTearOut || options._AllowHostDrag)
                 .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
+                .SkipTabOrder(!isTabStop)
                 .Disabled(m.Disabled)
                 .Padding(collapsed ? Padding(0) : pad)
                 .Width(!isVertical ? SizePixels(m.MinTabWidth)
                        : collapsed ? SizePixels(m.TabHeight)
                                    : SizeFill())
                 .Height(collapsed ? SizePixels(m.TabHeight) : SizeFit())
+                .MinWidth(isVertical ? Size{} : SizePixels(m.ShrinkTabWidth))
                 .MinHeight(collapsed ? Size{} : SizePixels(m.TabHeight))
                 .FlexShrink(isVertical ? (u8)0 : (u8)1)
                 .Overflow(isVertical ? Overflow::Visible : Overflow::Hidden)
@@ -173,14 +178,13 @@ namespace UI::Tabs
 
         void BuildExpandedTabBody(const Options& options, const BarMetrics& m, const Item& item, Color labelColor, Color iconColor, TabBuildResult* out)
         {
-            const bool isVertical = m.TabAxis.Vertical;
             const bool hasIcon = (bool)item.Icon;
 
             BeginContainer(S("__tabs_lbl"), ElementOptions{}
-                                                .Width(isVertical ? SizePixels(0) : SizeFill())
+                                                .Width(SizePixels(0))
                                                 .Height(SizeFit())
                                                 .MaxWidth(SizePixels(m.MaxLabelWidth))
-                                                .FlexGrow(isVertical ? (u8)1 : (u8)0)
+                                                .FlexGrow(1)
                                                 .FlexDirection(FlexDirection::Row)
                                                 .AlignItems(AlignItems::Center)
                                                 .Gap(hasIcon ? m.LabelGap : (u16)0)
@@ -191,7 +195,6 @@ namespace UI::Tabs
                     Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(iconColor).FontSize(m.TabIconSize).FlexShrink(0));
                 }
                 Text(S("__label"), item.Label, TextOptions{}
-                                     .Width(SizeFill())
                                      .Height(SizeFit())
                                      .TextOverflow(options.Tab.TextOverflow.Or(Renderer::TextOverflow::Ellipsis))
                                      .FontColor(labelColor).TextWrap(TextWrap::NoWrap));
@@ -210,6 +213,7 @@ namespace UI::Tabs
                     .AlignSelf(AlignSelf::Center)
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
                     .FontSize(m.CloseIconSize)
+                    .KeyboardFocusable(false)
                     .Disabled(m.Disabled);
             out->CloseClicked = IconButton(S("__tabs_close"), IconId::Close, closeOpts).Activated();
         }
@@ -277,6 +281,7 @@ namespace UI::Tabs
         m.LabelGap = spec.Gap;
         m.BorderRadius = ControlCornerRadius(size);
         m.MinTabWidth = options.Tab.HorizontalMinWidth.Or(Sp(c_minTabWidthDesign));
+        m.ShrinkTabWidth = min(m.MinTabWidth, options.Tab.HorizontalShrinkWidth.Or(Sp(c_shrinkTabWidthDesign)));
         m.MaxLabelWidth = options.Tab.MaxLabelWidth.Or(Sp(c_maxLabelWidthDesign));
         m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
         m.CloseIconSize = options.CloseButton.IconSize.Or(Em(Theme::Type::Caption));
@@ -314,7 +319,7 @@ namespace UI::Tabs
         m.TabHeight = (u16)(m.TabContentMinHeight + m.TabPad.Top + m.TabPad.Bottom);
 
         RailUpdateHoverExpand(state, options, isVertical);
-        RailResolveWidth(state, options, isVertical, options.Bar.VerticalWidth.Or(Sp(c_railWidthDesign)), options.Bar.CollapsedWidth.Or((u16)(m.TabHeight + 2 * m.BarPad.Left)), &m);
+        RailResolveWidth(state, options, isVertical, options.Bar.VerticalWidth.Or(Sp(c_railWidthDesign)), options.Bar.CollapsedWidth.Or((u16)(m.TabHeight + m.BarPad.Left + m.BarPad.Right)), &m);
 
         return m;
     }
@@ -322,10 +327,9 @@ namespace UI::Tabs
     Element& OpenBar(const Options& options, const BarMetrics& m)
     {
         const bool isVertical = m.TabAxis.Vertical;
-        const bool collapsed = m.RenderCollapsed;
 
         ElementOptions o = ElementOptions{}
-                               .Padding(Padding(0, collapsed ? m.BarPad.Left : m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left))
+                               .Padding(Padding(0, m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left))
                                .Gap(m.Gap)
                                .Layer(Layer::Raised);
 
@@ -354,13 +358,13 @@ namespace UI::Tabs
     {
         ElementOptions o =
             m.TabAxis.Vertical
-                ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).Width(SizeFill()).Height(SizePixels(0))
-                : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(AlignSelf::End).Width(SizePixels(0));
+                ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).HideScrollbar().Width(SizeFill()).Height(SizePixels(0))
+                : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(AlignSelf::End).Overflow(Overflow::Auto).HideScrollbar();
 
-        return BeginContainer(S("__tabs_scroll"), o.Padding(Padding(m.BarPad.Top, 0, 0, 0)).Gap(m.Gap).FlexGrow(1));
+        return BeginContainer(S("__tabs_scroll"), o.Padding(Padding(m.BarPad.Top, 0, 0, 0)).Gap(m.Gap).FlexGrow(m.TabAxis.Vertical ? 1 : 0));
     }
 
-    TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isLifted, f32 opacity)
+    TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity)
     {
         TabResult::Data frame = {};
 
@@ -368,11 +372,13 @@ namespace UI::Tabs
         Color tabBg = ResolveTabBackground(options, m, isActive, isLifted, &frame);
         BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
 
-        ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isLifted, tabBg, radius);
+        ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isTabStop, isLifted, tabBg, radius);
         if (opacity < 1.0f) tabOpts.Style.Opacity = opacity;
 
         Element& tabElement = BeginContainer<TabResult>(KeyedID(S("__tabs_item"), item.StableID), tabOpts);
         auto& data = tabElement.DataAs<TabResult>();
+        out.Fresh = !data.Built;
+        data.Built = true;
         data.Label = CopyFrameString(item.Label);
         data.Key = item.StableID;
         data.Selected = isActive;
@@ -399,72 +405,56 @@ namespace UI::Tabs
         out.MiddleClicked = res.MouseClicked(MouseButton::Middle);
         out.DragStarted = res.DragStarted();
         out.DragEnded = res.DragEnded();
+        out.RemoveKey = options._ShowCloseButtons && item.Closable && !m.Disabled && res.KeyboardFocus != KeyboardFocusState::None && TakeRemoveKey();
         return out;
     }
 
     ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m)
     {
-        const Color iconColor = options.NewTabButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text));
-        const BorderRadius radius = options.NewTabButton.BorderRadius.Or(BorderRadius(m.BorderRadius));
-
+        UI::ButtonOptions o = UI::ButtonOptions{}
+                                  .Ghost()
+                                  .BorderRadius(options.NewTabButton.BorderRadius.Or(BorderRadius(m.BorderRadius)))
+                                  .FontColor(options.NewTabButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
+                                  .FontSize(m.NewTabIconSize)
+                                  .FlexShrink(0)
+                                  .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
+                                  .Disabled(m.Disabled);
         if (!m.TabAxis.Vertical)
         {
-            return IconButton(S("__tabs_newtab"), options.NewTabButton.Icon,
-                UI::ButtonOptions{}
-                    .Ghost()
-                    .Padding(m.NewTabPad)
-                    .BorderRadius(radius)
-                    .FontColor(iconColor)
-                    .FontSize(m.NewTabIconSize)
-                    .FlexShrink(0)
-                    .AlignSelf(AlignSelf::Center)
-                    .Disabled(m.Disabled));
+            o.Padding(m.NewTabPad).AlignSelf(AlignSelf::Center);
         }
-
-        const bool collapsed = m.RenderCollapsed;
-        Padding defaultPad = collapsed ? Padding(m.ThemeInsets.Top) : Padding(m.ThemeInsets.Top, m.ThemeInsets.Top, m.ThemeInsets.Top, m.ThemeInsets.Left);
-
-        BeginContainer(S("__tabs_newtab"), ElementOptions{}
-                                               .Margin(collapsed ? Margin{} : Margin(0, Theme::Sp(Theme::Spacing::XS), 0, 0))
-                                               .Padding(options.NewTabButton.Padding.Or(defaultPad))
-                                               .Width(collapsed ? SizeFit() : SizeFill())
-                                               .Height(SizeFit())
-                                               .AlignSelf(collapsed ? AlignSelf::Center : AlignSelf::Auto)
-                                               .FlexDirection(FlexDirection::Row)
-                                               .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::Start)
-                                               .AlignItems(AlignItems::Center)
-                                               .BorderRadius(radius)
-                                               .Clickable()
-                                               .Hoverable()
-                                               .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
-                                               .Disabled(m.Disabled));
+        else
         {
-            Icon(S("__icon"), options.NewTabButton.Icon, IconOptions{}.FontColor(iconColor).FontSize(m.NewTabIconSize));
+            const bool collapsed = m.RenderCollapsed;
+            const Padding inset = m.ThemeInsets;
+            o.Padding(options.NewTabButton.Padding.Or(collapsed ? Padding(inset.Top) : Padding(inset.Top, inset.Top, inset.Top, inset.Left)))
+                .Margin(collapsed ? Margin{} : Margin(0, Theme::Sp(Theme::Spacing::XS), 0, 0))
+                .Border(Border{ 0 })
+                .Width(collapsed ? SizeFit() : SizeFill())
+                .AlignSelf(collapsed ? AlignSelf::Center : AlignSelf::Auto)
+                .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::Start);
         }
-        return EndContainer();
+        return IconButton(S("__tabs_newtab"), options.NewTabButton.Icon, o);
     }
 
-    bool RailScrollActiveIntoView(ElementID listID, ElementID activeTabID)
+    bool ScrollTabIntoView(ElementID listID, ElementID tabID, Axis axis)
     {
         Element* list = GetElement(listID);
-        Element* activeTab = GetElement(activeTabID);
-        if (!list || !activeTab) return false;
+        Element* tab = GetElement(tabID);
+        if (!list || !tab) return false;
 
-        const i32 viewHeight = list->Geometry.ContentRect.Bottom - list->Geometry.ContentRect.Top;
-        if (viewHeight <= 0) return false;
+        const Rect32 view = list->Geometry.ContentRect;
+        const i32 viewSize = axis.MainEnd(view) - axis.MainStart(view);
+        if (viewSize <= 0) return false;
         if (!list->Internal.Scrollable) return true;
 
-        const i32 relTop = activeTab->Geometry.BorderRect.Top - list->Geometry.ContentRect.Top;
-        const i32 relBottom = relTop + (activeTab->Geometry.BorderRect.Bottom - activeTab->Geometry.BorderRect.Top);
-
-        if (relTop < 0)
-        {
-            ScrollTo(listID, { .TranslateY = (i16)(list->Scroll.Transform.TranslateY + relTop) });
-        }
-        else if (relBottom > viewHeight)
-        {
-            ScrollTo(listID, { .TranslateY = (i16)(list->Scroll.Transform.TranslateY + (relBottom - viewHeight)) });
-        }
+        const i32 scrolled = (i32)(axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX);
+        const i32 start = axis.MainStart(tab->Geometry.BorderRect) - axis.MainStart(view);
+        const i32 end = axis.MainEnd(tab->Geometry.BorderRect) - axis.MainStart(view);
+        i32 target = scrolled;
+        if (start < scrolled) target = start;
+        else if (end > scrolled + viewSize) target = end - viewSize;
+        if (target != scrolled) ScrollTo(listID, axis.Vertical ? Transform32{ 0, target } : Transform32{ target, 0 });
         return true;
     }
 }

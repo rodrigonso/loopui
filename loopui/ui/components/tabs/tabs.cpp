@@ -33,9 +33,12 @@ namespace UI::Tabs
 
     namespace
     {
+        constexpr u16 c_dragScrollSpeedDesign = 600;
+
         struct DragFrame
         {
             i32 DragIndex = -1;
+            ReorderCore::Item* Items = nullptr;
             ReorderCore::Model Model = {};
             ReorderCore::Result Result = {};
         };
@@ -58,17 +61,15 @@ namespace UI::Tabs
             return !PointInRect(TransformPoint(pointer, bar->Geometry.CumulativeScrollTransform), r);
         }
 
-        ReorderCore::Input DragInput(State* state, Element* tab, Point32 pointer)
+        ReorderCore::Input DragInput(const State* state, Element* tab, Point32 pointer)
         {
-            state->Drag.Outside = state->_FrameOptions._AllowTearOut && PointerOutsideBar(state, state->Drag.Outside, pointer);
-            state->Drag.LeftBar |= state->Drag.Outside;
-
             const Axis axis(state->Orientation);
             const DragState engine = GetDragState(tab->ID);
+            const bool outside = state->_FrameOptions._AllowTearOut && PointerOutsideBar(state, state->Drag.Outside, pointer);
             ReorderCore::Input input = {};
             input.Pointer = (f32)axis.Main(TransformPoint(pointer, tab->Geometry.CumulativeScrollTransform));
             input.Threshold = input.Hysteresis = (f32)Sp(Theme::Spacing::XS);
-            input.ForceDrag = state->Drag.LeftBar || (state->_FrameOptions._AllowHostDrag && abs(axis.Cross(pointer) - axis.Cross(engine.PressPosition)) > input.Threshold);
+            input.ForceDrag = outside || (state->_FrameOptions._AllowHostDrag && abs(axis.Cross(pointer) - axis.Cross(engine.PressPosition)) > input.Threshold);
             input.Cancel = engine.Cancelled;
             if (Element* container = VisualParentOf(tab))
             {
@@ -94,7 +95,6 @@ namespace UI::Tabs
         {
             DragMachine* drag = &state->Drag;
             drag->Outside = options._AllowTearOut && drag->Core.Active() && PointerOutsideBar(state, drag->Outside, GetDragState(drag->ElemID).Position);
-            if (drag->Outside) drag->LeftBar = true;
             return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
 
@@ -103,6 +103,7 @@ namespace UI::Tabs
             DragMachine* drag = &state->Drag;
             auto* items = count > 0 ? (ReorderCore::Item*)SArena_Alloc(GetArena(), sizeof(ReorderCore::Item) * count, alignof(ReorderCore::Item)) : nullptr;
             for (u32 i = 0; i < count; ++i) items[i] = { .Key = tabs[i].StableID };
+            frame->Items = items;
             frame->Model = { items, count };
 
             const bool open = drag->Core.Active();
@@ -134,18 +135,6 @@ namespace UI::Tabs
             frame->DragIndex = (i32)index;
         }
 
-        void DragRelease(State* state, DragFrame* frame, ElementID tabID)
-        {
-            if (tabID != state->Drag.ElemID || !state->Drag.Core.Active()) return;
-            if (!GetDragState(tabID).Released) return;
-            if (Element* tab = GetElement(tabID))
-            {
-                ReorderCore::Input input = SampleDragInput(state, frame, tab);
-                input.AllowDrop = false;
-                ReorderCore::Update(&state->Drag.Core, frame->Model, input);
-            }
-        }
-
         void DragUpdate(State* state, DragFrame* frame, const ElementID* tabElements, bool reorderAllowed)
         {
             if (!state->Drag.Core.Active() || frame->DragIndex < 0) return;
@@ -153,13 +142,12 @@ namespace UI::Tabs
             if (!tab) return;
 
             const Axis axis(state->Orientation);
-            auto* items = const_cast<ReorderCore::Item*>(frame->Model.Items);
             for (i64 i = 0; i < frame->Model.Count; ++i)
             {
                 if (Element* item = GetElement(tabElements[i]))
                 {
-                    items[i].Start = (f32)axis.MainStart(item->Geometry.BorderRect);
-                    items[i].Extent = (f32)(axis.MainEnd(item->Geometry.BorderRect) - axis.MainStart(item->Geometry.BorderRect));
+                    frame->Items[i].Start = (f32)axis.MainStart(item->Geometry.BorderRect);
+                    frame->Items[i].Extent = (f32)(axis.MainEnd(item->Geometry.BorderRect) - axis.MainStart(item->Geometry.BorderRect));
                 }
             }
 
@@ -167,6 +155,30 @@ namespace UI::Tabs
             input.AllowDrop = reorderAllowed && !state->Drag.Outside && !state->_FrameOptions._AllowHostDrag;
             input.Released = GetDragState(tab->ID).Released;
             frame->Result = ReorderCore::Update(&state->Drag.Core, frame->Model, input);
+        }
+
+        void DragAutoScroll(const State* state, ElementID listID, Axis axis, u16 edge)
+        {
+            if (state->Drag.Core.Phase != ReorderCore::Phase::Dragging || state->Drag.Outside || state->_FrameOptions._AllowHostDrag || edge == 0) return;
+            const DragState drag = GetDragState(state->Drag.ElemID);
+            Element* list = GetElement(listID);
+            if (!list || !list->Internal.Scrollable || drag.Released) return;
+
+            const i32 shift = axis.Main({ list->Geometry.CumulativeScrollTransform.TranslateX, list->Geometry.CumulativeScrollTransform.TranslateY });
+            const i32 start = axis.MainStart(list->Geometry.ContentRect) - shift;
+            const i32 end = axis.MainEnd(list->Geometry.ContentRect) - shift;
+            const i32 pointer = axis.Main(drag.Position);
+            i32 depth = 0;
+            if (pointer < start + edge) depth = -min((i32)edge, start + edge - pointer);
+            else if (pointer > end - edge) depth = min((i32)edge, pointer - (end - edge));
+            if (depth == 0) return;
+
+            const f32 speed = (f32)Sp(c_dragScrollSpeedDesign) * (f32)depth / (f32)edge;
+            const f32 step = speed * Runtime::GetFrameDeltaMs() / 1000.0f;
+            const f32 scrolled = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
+            const i32 target = (i32)(scrolled + (step > 0.0f ? max(step, 1.0f) : min(step, -1.0f)));
+            ScrollTo(listID, axis.Vertical ? Transform32{ 0, target } : Transform32{ target, 0 });
+            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         }
 
         void DragCommit(State* state, DragFrame* frame, BarResult* result)
@@ -364,7 +376,9 @@ namespace UI::Tabs
             {
                 end = max(end, axis.MainEnd(tab->Geometry.BorderRect));
             }
-            result->Geometry.TabsEnd = min(end, axis.MainEnd(result->Geometry.List));
+            end = min(end, axis.MainEnd(result->Geometry.List));
+            if (Element* newTab = GetElement(state->NewTabElementID)) end = max(end, axis.MainEnd(newTab->Geometry.BorderRect));
+            result->Geometry.ContentEnd = end;
         }
 
         void ResolveBarDrag(State* state, BarResult* result)
@@ -564,18 +578,30 @@ namespace UI::Tabs
         SArena* frameArena = GetArena();
         ElementID* tabElements = count > 0 ? (ElementID*)SArena_Alloc(frameArena, sizeof(ElementID) * count, alignof(ElementID)) : nullptr;
         for (u32 i = 0; i < count; i++) tabElements[i] = 0;
+        const i32 tabStop = activeIndex >= 0 && (u32)activeIndex < count ? activeIndex : 0;
+        const KeyboardFocusInfo focus = GetKeyboardFocus();
+        i32 focusIndex = -1;
+        i32 clickedIndex = -1;
+        bool clickEndedDrag = false;
+        bool activeFresh = false, focusFresh = false;
 
         for (u32 index = 0; index < count; index++)
         {
             const bool isActiveTab = (activeIndex == (i32)index);
             const bool isLifted = (frame.DragIndex == (i32)index) && state->Drag.Core.Arranged() && !options._AllowHostDrag;
 
-            TabBuildResult tab = BuildTab(options, m, tabs[index], isActiveTab, isLifted, isLifted ? 1.0f - hideT : 1.0f);
+            TabBuildResult tab = BuildTab(options, m, tabs[index], isActiveTab, (i32)index == tabStop, isLifted, isLifted ? 1.0f - hideT : 1.0f);
             tabElements[index] = tab.ID;
+            if (isActiveTab) activeFresh = tab.Fresh;
+            if (focus.State != KeyboardFocusState::None && focus.TargetID == tab.ID && GetElement(tab.ID)->State.FocusT > 0.0f)
+            {
+                focusIndex = (i32)index;
+                focusFresh = tab.Fresh;
+            }
 
             if (stripRD && isLifted && !isActiveTab && hideT < 1.0f) stripRD->LiftedTabElementID = tab.ID;
 
-            if (tabs[index].Closable && (tab.CloseClicked || (tab.MiddleClicked && options._CloseOnMiddleClick)))
+            if (tabs[index].Closable && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
             {
                 result.ClosedIndex = (i32)index;
                 CancelDrag(state->Drag.ElemID);
@@ -583,14 +609,13 @@ namespace UI::Tabs
                 frame.DragIndex = -1;
             }
 
-            if (dragAllowed)
-            {
-                if (tab.DragStarted) DragBegin(state, &frame, tab.ID, index, tabs[index].StableID);
-                if (tab.DragEnded) DragRelease(state, &frame, tab.ID);
-            }
+            if (dragAllowed && tab.DragStarted) DragBegin(state, &frame, tab.ID, index, tabs[index].StableID);
 
-            const bool suppressClick = tab.DragEnded && state->Drag.Core.Phase == ReorderCore::Phase::Dragging;
-            if (tab.Clicked && !suppressClick) result.ClickedIndex = (i32)index;
+            if (tab.Clicked)
+            {
+                clickedIndex = (i32)index;
+                clickEndedDrag = tab.DragEnded;
+            }
             if (tab.RightClicked) result.RightClickedIndex = (i32)index;
         }
 
@@ -609,7 +634,9 @@ namespace UI::Tabs
         if (dragAllowed)
         {
             DragUpdate(state, &frame, tabElements, reorderAllowed);
+            DragAutoScroll(state, listID, m.TabAxis, m.TabHeight);
         }
+        if (clickedIndex >= 0 && !(clickEndedDrag && (frame.Result.Dragging || state->Drag.Core.Phase == ReorderCore::Phase::Dragging))) result.ClickedIndex = clickedIndex;
 
         DragCommit(state, &frame, &result);
 
@@ -640,20 +667,21 @@ namespace UI::Tabs
         if (activeTabID != 0)
         {
             const u32 activeStableID = tabs[activeIndex].StableID;
-            const bool changed = !state->RailActiveValid || activeStableID != state->RailActiveStableID;
-            bool consumed = true;
-
-            if (m.TabAxis.Vertical && changed)
+            const bool changed = !state->RevealedActiveValid || activeStableID != state->RevealedActiveStableID;
+            if (!changed || (!activeFresh && ScrollTabIntoView(listID, activeTabID, m.TabAxis)))
             {
-                consumed = RailScrollActiveIntoView(listID, activeTabID);
-            }
-
-            if (consumed)
-            {
-                state->RailActiveStableID = activeStableID;
-                state->RailActiveValid = 1;
+                state->RevealedActiveStableID = activeStableID;
+                state->RevealedActiveValid = 1;
             }
         }
+
+        if (focusIndex < 0) state->RevealedFocusID = 0;
+        else if (tabElements[focusIndex] != state->RevealedFocusID && !focusFresh && ScrollTabIntoView(listID, tabElements[focusIndex], m.TabAxis))
+        {
+            state->RevealedFocusID = tabElements[focusIndex];
+        }
+
+        EndContainer();
 
         const bool newTabTrails = options._ShowNewTabButton && !m.TabAxis.Vertical;
         ElementResult newTab = {};
@@ -662,10 +690,10 @@ namespace UI::Tabs
         {
             BeginContainer(S("__tabs_newtab_group"), ElementOptions{}
                                                          .Width(SizeFit())
-                                                         .Height(SizeFit())
+                                                         .Height(SizePixels(m.TabHeight))
                                                          .FlexDirection(FlexDirection::Row)
                                                          .AlignItems(AlignItems::Center)
-                                                         .AlignSelf(AlignSelf::Center)
+                                                         .AlignSelf(AlignSelf::End)
                                                          .Gap(m.Gap)
                                                          .FlexShrink(0));
             const bool lastActive = count == 0 || activeIndex == (i32)count - 1;
@@ -689,7 +717,6 @@ namespace UI::Tabs
                 state->NewTabElementID = group.Box->ID;
             }
         }
-        EndContainer();
         if (options._ShowNewTabButton && m.TabAxis.Vertical) newTab = BuildNewTabButton(options, m);
         if (newTab.Activated()) result.NewTabClicked = true;
 
@@ -736,7 +763,6 @@ namespace UI::Tabs
         i32 index = 0;
         for (Element* tab = FirstChildOf(GetElement(state->ListElementID)); tab; tab = NextSiblingOf(tab))
         {
-            if (tab->ID == state->NewTabElementID) continue;
             if (PointHitsElement(tab, point)) result.Index = index;
             index++;
         }

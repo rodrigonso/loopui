@@ -1,0 +1,126 @@
+# The Tabs page: a document strip that reorders, closes, opens and scrolls, and a navigation rail.
+wait
+
+test "documents reorder, close and open" --reduced-motion
+click --name Tabs --wait
+assert documents.count == 4
+assert documents.activeKey == 1
+# Dragging a tab that isn't active moves it without selecting it.
+drag __tabs_item:2 --by 300,0 --wait
+assert tabs_event.text == "Moved document 2 to position 4"
+assert documents.activeKey == 1
+click __tabs_item:3 --button middle --wait
+assert documents.count == 3
+assert tabs_event.text == "Closed document 3"
+click __tabs_newtab --wait
+assert documents.count == 4
+assert documents.activeKey == 5
+
+test "the strip is one Tab stop" --reduced-motion
+click --name Tabs --wait
+click __tabs_item:3 --wait
+key shift+tab
+key tab
+assert __tabs_item:3.state.keyboardFocus == hot
+# Arrows move between tabs, not onto their close buttons.
+key arrow-right
+assert __tabs_item:4.state.keyboardFocus == hot
+key tab
+assert __tabs_newtab.state.keyboardFocus != none
+key shift+tab
+assert __tabs_item:3.state.keyboardFocus == hot
+key arrow-left
+key delete --wait
+assert documents.count == 3
+assert tabs_event.text == "Closed document 2"
+key Primary+1 --wait
+assert documents.activeKey == 1
+key Primary+w --wait
+assert documents.count == 2
+
+test "overflowing documents scroll" --reduced-motion
+click --name Tabs --wait
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab --wait
+assert documents.count == 20
+assert documents.activeKey == 20
+assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
+assert __tabs_item:20.geometry.border.width == 96
+click __tabs_item:20 --wait
+key Primary+1 --wait
+assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
+click __tabs_item:1 --wait
+# Arrowing past the visible tabs scrolls the focused tab into view.
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right
+key arrow-right --wait
+assert __tabs_item:13.state.keyboardFocus == hot
+assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
+click __tabs_item:13 --wait
+assert documents.activeKey == 13
+scroll --path page/documents_section/documents/__tabs_bar/__tabs_scroll --y -2000 --wait
+assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
+
+test "the rail reveals its active tab and expands on hover" --reduced-motion
+click --name Tabs --wait
+click --name Settings --wait
+key arrow-down
+key enter --wait
+assert rail.activeKey == 105
+assert --path page/rail_section/rail/__tabs_bar/__tabs_scroll .scroll.y > 0
+click collapse_rail --wait
+assert rail.collapsed == true
+assert --path page/rail_section/rail/__tabs_bar .geometry.border.width < 60
+hover --path page/rail_section/rail/__tabs_bar
+wait --frames 20
+assert --path page/rail_section/rail/__tabs_bar .geometry.border.width > 120
+
+test "dragging a tab to the edge scrolls the strip" --reduced-motion
+click --name Tabs --wait
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab
+click __tabs_newtab --wait
+key Primary+1 --wait
+assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
+pointer move 86 246
+pointer down 86 246
+pointer move 120 246
+pointer move 1205 246
+wait --frames 40
+assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
+pointer up 1205 246
+wait
+assert tabs_event.text contains "Moved document 1 to position"
+assert documents.activeKey == 1
