@@ -98,6 +98,19 @@ namespace UI::Tabs
             return fallback;
         }
 
+        void RenderTabBackground(Element* element)
+        {
+            auto* rd = &element->DataAs<TabResult>();
+
+            const BorderRadius cr = element->Style.BorderRadius;
+            auto fill = [&](Color color)
+            { Renderer::FillRect(element->Geometry.BorderRect, color, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft); };
+
+            fill(element->Style.BackgroundColor);
+
+            if (rd->IsLifted) fill(Theme::GetColor(Theme::ColorToken::Hover));
+        }
+
         Color ResolveTabBackground(const Options& options, const BarMetrics& m, bool isActive, bool isLifted, TabResult::Data* rd)
         {
             Color bg = isActive ? options.Tab.ActiveBackgroundColor.Or(DefaultTabContentBackground()) : options.Tab.BackgroundColor.Or(Color{});
@@ -137,7 +150,7 @@ namespace UI::Tabs
                 .Selected(isActive)
                 .SuppressHoverOverlay(isActive)
                 .SuppressPressedOverlay(isActive)
-                .Draggable(options._AllowReorder || options._AllowTearOut || options._AllowHostDrag)
+                .Draggable(options._AllowReorder || options._AllowTearOut)
                 .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
                 .SkipTabOrder(!isTabStop)
                 .Disabled(m.Disabled)
@@ -221,20 +234,7 @@ namespace UI::Tabs
 
     Color DefaultTabContentBackground() { return Theme::GetColor(Theme::ColorToken::Background); }
 
-    void RenderTabBackground(Element* element)
-    {
-        auto* rd = &element->DataAs<TabResult>();
-
-        const BorderRadius cr = element->Style.BorderRadius;
-        auto fill = [&](Color color)
-        { Renderer::FillRect(element->Geometry.BorderRect, color, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft); };
-
-        fill(element->Style.BackgroundColor);
-
-        if (rd->IsLifted) fill(Theme::GetColor(Theme::ColorToken::Hover));
-    }
-
-    void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, Padding* barPad, Padding* tabPad)
+    static void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, Padding* barPad, Padding* tabPad)
     {
         u16 room = barHeight > barPad->Bottom ? (u16)(barHeight - barPad->Bottom) : 0;
 

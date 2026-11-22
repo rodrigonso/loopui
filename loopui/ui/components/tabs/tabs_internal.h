@@ -82,9 +82,7 @@ namespace UI::Tabs
     };
 
     BarMetrics ResolveBarMetrics(State* state, const Options& options);
-    void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, Padding* barPad, Padding* tabPad);
     Color DefaultTabContentBackground();
-    void RenderTabBackground(Element* element);
     Element& OpenBar(const Options& options, const BarMetrics& m);
     Element& OpenList(const BarMetrics& m);
     TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity);
@@ -108,10 +106,7 @@ namespace UI::Tabs
         DragMachine Drag;
 
         u32 RevealedActiveStableID;
-        u8 RevealedActiveValid : 1;
         ElementID RevealedFocusID;
-
-        Orientation Orientation;
 
         AnimFloat CollapseAnim;
         AnimFloat NewTabOffsetAnim;
@@ -124,18 +119,16 @@ namespace UI::Tabs
 
         u32 ContentActiveStableID;
         u32 ContentSeededStableID;
-        u8 ContentActiveValid : 1;
 
         ElementID _FrameRootElementID = 0;
         Options _FrameOptions = {};
 
         BarResult _BarResult = {};
         Item* _BarTabs = nullptr;
-        const ElementID* _BarTabElements = nullptr;
         u32 _BarCount = 0;
         i32 _BarActiveIndex = -1;
+        u32 _BarDragKey = 0;
         u8 _BarSnapFrame : 1;
-        u8 _BarDragReleased : 1;
 
         ElementID BarElementID = 0;
         ElementID ListElementID = 0;

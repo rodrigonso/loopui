@@ -35,6 +35,8 @@ namespace UI::Tabs
     {
         constexpr u16 c_dragScrollSpeedDesign = 600;
 
+        Axis AxisOf(const State* state) { return Axis(state->_FrameOptions._Orientation); }
+
         struct DragFrame
         {
             i32 DragIndex = -1;
@@ -63,13 +65,13 @@ namespace UI::Tabs
 
         ReorderCore::Input DragInput(const State* state, Element* tab, Point32 pointer)
         {
-            const Axis axis(state->Orientation);
+            const Axis axis = AxisOf(state);
             const DragState engine = GetDragState(tab->ID);
             const bool outside = state->_FrameOptions._AllowTearOut && PointerOutsideBar(state, state->Drag.Outside, pointer);
             ReorderCore::Input input = {};
             input.Pointer = (f32)axis.Main(TransformPoint(pointer, tab->Geometry.CumulativeScrollTransform));
             input.Threshold = input.Hysteresis = (f32)Sp(Theme::Spacing::XS);
-            input.ForceDrag = outside || (state->_FrameOptions._AllowHostDrag && abs(axis.Cross(pointer) - axis.Cross(engine.PressPosition)) > input.Threshold);
+            input.ForceDrag = outside;
             input.Cancel = engine.Cancelled;
             if (Element* container = VisualParentOf(tab))
             {
@@ -126,7 +128,7 @@ namespace UI::Tabs
             state->Drag = {};
             Element* tab = GetElement(tabID);
             if (!tab) return;
-            const Axis axis(state->Orientation);
+            const Axis axis = AxisOf(state);
             const DragState engine = GetDragState(tabID);
             if (!engine.SourceID.IsValid() || engine.Cancelled) return;
             const f32 origin = (f32)axis.Main(TransformPoint(engine.PressPosition, tab->Geometry.CumulativeScrollTransform));
@@ -142,7 +144,7 @@ namespace UI::Tabs
             Element* tab = GetElement(tabElements[frame->DragIndex]);
             if (!tab) return;
 
-            const Axis axis(state->Orientation);
+            const Axis axis = AxisOf(state);
             for (i64 i = 0; i < frame->Model.Count; ++i)
             {
                 if (Element* item = GetElement(tabElements[i]))
@@ -153,14 +155,14 @@ namespace UI::Tabs
             }
 
             ReorderCore::Input input = SampleDragInput(state, frame, tab);
-            input.AllowDrop = reorderAllowed && !state->Drag.Outside && !state->_FrameOptions._AllowHostDrag;
+            input.AllowDrop = reorderAllowed && !state->Drag.Outside;
             input.Released = GetDragState(tab->ID).Released;
             frame->Result = ReorderCore::Update(&state->Drag.Core, frame->Model, input);
         }
 
         void DragAutoScroll(const State* state, ElementID listID, Axis axis, u16 edge)
         {
-            if (state->Drag.Core.Phase != ReorderCore::Phase::Dragging || state->Drag.Outside || state->_FrameOptions._AllowHostDrag || edge == 0) return;
+            if (state->Drag.Core.Phase != ReorderCore::Phase::Dragging || state->Drag.Outside || edge == 0) return;
             const DragState drag = GetDragState(state->Drag.ElemID);
             Element* list = GetElement(listID);
             if (!list || !list->Internal.Scrollable || drag.Released) return;
@@ -185,7 +187,7 @@ namespace UI::Tabs
         void DragCommit(State* state, DragFrame* frame, BarResult* result)
         {
             if (!state->Drag.ElemID.IsValid() || !GetDragState(state->Drag.ElemID).Released) return;
-            state->_BarDragReleased = frame->Result.Dragging;
+            if (frame->Result.Dragging && frame->DragIndex >= 0) state->_BarDragKey = (u32)frame->Model.Items[frame->DragIndex].Key;
             const auto& move = frame->Result.Reorder;
             if (move.Valid)
             {
@@ -204,9 +206,9 @@ namespace UI::Tabs
 
         void DragAnimateTabs(State* state, const DragFrame& frame, const ElementID* tabElements, u32 count, u16 tabGap)
         {
-            const Axis axis(state->Orientation);
+            const Axis axis = AxisOf(state);
             const DragMachine& drag = state->Drag;
-            const bool arranged = drag.Core.Arranged() && !state->_FrameOptions._AllowHostDrag;
+            const bool arranged = drag.Core.Arranged();
             auto* offsets = arranged && count > 0 ? (f32*)SArena_Alloc(GetArena(), sizeof(f32) * count, alignof(f32)) : nullptr;
             if (arranged) ReorderCore::Displacements(drag.Core, frame.Model, offsets);
             for (u32 i = 0; i < count; ++i)
@@ -219,16 +221,17 @@ namespace UI::Tabs
                 const bool source = arranged && (i32)i == frame.DragIndex;
                 const f32 animated = Animate(&anim->OffsetAnim, offset, source ? 0.0f : Motion::State);
                 tab->VisualTransform = axis.MainTranslate((i16)animated);
+                if (arranged) tab->Behavior.SuppressHoverOverlay = tab->Behavior.SuppressPressedOverlay = true;
             }
         }
 
         void DragAnimateNewTab(State* state, const DragFrame& frame, Element* group, u16 tabGap, bool snap)
         {
             const DragMachine& drag = state->Drag;
-            const bool closing = drag.Core.Arranged() && !state->_FrameOptions._AllowHostDrag && drag.Outside && frame.DragIndex >= 0;
+            const bool closing = drag.Core.Arranged() && drag.Outside && frame.DragIndex >= 0;
             if (snap) Snap(&state->NewTabOffsetAnim, 0.0f);
             const f32 animated = Animate(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
-            group->VisualTransform = Axis(state->Orientation).MainTranslate((i16)animated);
+            group->VisualTransform = AxisOf(state).MainTranslate((i16)animated);
         }
 
         void DragSnapTabs(const ElementID* tabElements, u32 count)
@@ -371,7 +374,7 @@ namespace UI::Tabs
             if (!list) return;
             result->Geometry.List = list->Geometry.BorderRect;
 
-            const Axis axis(state->Orientation);
+            const Axis axis = AxisOf(state);
             i32 end = axis.MainStart(result->Geometry.List);
             for (Element* tab = FirstChildOf(list); tab; tab = NextSiblingOf(tab))
             {
@@ -384,40 +387,25 @@ namespace UI::Tabs
 
         void ResolveBarDrag(State* state, BarResult* result)
         {
-            const ElementID* tabElements = state->_BarTabElements;
-            Item* tabs = state->_BarTabs;
-            const u32 count = state->_BarCount;
-            if (!tabElements || !tabs || count == 0) return;
-
-            if (state->Drag.Core.Phase != ReorderCore::Phase::Dragging && !state->_BarDragReleased) return;
-
+            if (!state->_BarDragKey) return;
             const DragState drag = GetDragState();
             if (!drag.SourceID.IsValid() || drag.Cancelled) return;
 
-            for (u32 i = 0; i < count; i++)
+            if (drag.DragID.IsValid())
             {
-                const ElementID tabID = tabElements[i];
-                if (tabID == 0 || drag.SourceID != tabID) continue;
-
-                if (drag.DragID.IsValid())
-                {
-                    result->Drag.Active = true;
-                    result->Drag.OutsideBar = state->Drag.Outside;
-                    result->Drag.StableID = tabs[i].StableID;
-                    return;
-                }
-                if (drag.Released)
-                {
-                    result->Drag.StableID = tabs[i].StableID;
-                    result->Drag.EndedOutside = !PointHitsElement(GetElement(state->BarElementID), drag.Position);
-                    return;
-                }
+                result->Drag.Active = true;
+                result->Drag.OutsideBar = state->Drag.Outside;
+                result->Drag.StableID = state->_BarDragKey;
+            }
+            else if (drag.Released)
+            {
+                result->Drag.StableID = state->_BarDragKey;
+                result->Drag.EndedOutside = !PointHitsElement(GetElement(state->BarElementID), drag.Position);
             }
         }
 
         i32 FindTabIndexByStableID(Item* tabs, u32 count, u32 stableID)
         {
-            if (!stableID) return -1;
             for (u32 i = 0; i < count; ++i) if (tabs[i].StableID == stableID) return (i32)i;
             return -1;
         }
@@ -435,22 +423,166 @@ namespace UI::Tabs
             if (activeIndex >= 0 && (u32)activeIndex < count)
             {
                 const u32 activeStableID = tabs[activeIndex].StableID;
-                if (state->ContentActiveValid && activeStableID != state->ContentActiveStableID && activeStableID != seeded)
+                if (state->ContentActiveStableID && activeStableID != state->ContentActiveStableID && activeStableID != seeded)
                 {
                     const i32 from = FindTabIndexByStableID(tabs, count, state->ContentActiveStableID);
-                    SeedTransition(&state->Content, (from < 0 || activeIndex > from) ? 1 : -1, state->Orientation);
+                    SeedTransition(&state->Content, (from < 0 || activeIndex > from) ? 1 : -1, state->_FrameOptions._Orientation);
                 }
                 state->ContentActiveStableID = activeStableID;
-                state->ContentActiveValid = 1;
             }
 
             if (clickedIndex >= 0 && (u32)clickedIndex < count && clickedIndex != activeIndex)
             {
-                SeedTransition(&state->Content, clickedIndex > activeIndex ? 1 : -1, state->Orientation);
+                SeedTransition(&state->Content, clickedIndex > activeIndex ? 1 : -1, state->_FrameOptions._Orientation);
                 state->ContentSeededStableID = tabs[clickedIndex].StableID;
             }
         }
 
+        struct BarBuild
+        {
+            Item* Tabs = nullptr;
+            u32 Count = 0;
+            i32 ActiveIndex = -1;
+            ElementID* TabElements = nullptr;
+            DragFrame Drag = {};
+            f32 HideT = 0.0f;
+            i32 FocusIndex = -1;
+            i32 ClickedIndex = -1;
+            u8 Snap : 1 = false;
+            u8 ClickEndedDrag : 1 = false;
+            u8 ActiveFresh : 1 = false;
+            u8 FocusFresh : 1 = false;
+
+            bool HasActive() const { return ActiveIndex >= 0 && (u32)ActiveIndex < Count; }
+            ElementID ActiveTab() const { return HasActive() ? TabElements[ActiveIndex] : ElementID{}; }
+        };
+
+        Result::Data& PublishRootData(State* state, const BarBuild& b)
+        {
+            auto& data = GetElement(state->_FrameRootElementID)->DataAs<Result>();
+            data.Count = b.Count;
+            data.ActiveIndex = b.ActiveIndex;
+            data.ActiveKey = b.HasActive() ? b.Tabs[b.ActiveIndex].StableID : 0;
+            return data;
+        }
+
+        void BuildTabs(State* state, const BarMetrics& m, BarBuild* b, Result::Data* strip, bool dragAllowed, BarResult* result)
+        {
+            const Options& options = state->_FrameOptions;
+            const KeyboardFocusInfo focus = GetKeyboardFocus();
+            const i32 tabStop = b->HasActive() ? b->ActiveIndex : 0;
+            for (u32 index = 0; index < b->Count; index++)
+            {
+                const Item& item = b->Tabs[index];
+                S_FAIL_IF(item.StableID == 0, S("Tabs::Item::StableID must be non-zero"));
+                const bool isActive = b->ActiveIndex == (i32)index;
+                const bool isLifted = b->Drag.DragIndex == (i32)index && state->Drag.Core.Arranged();
+
+                const TabBuildResult tab = BuildTab(options, m, item, isActive, (i32)index == tabStop, isLifted, isLifted ? 1.0f - b->HideT : 1.0f);
+                b->TabElements[index] = tab.ID;
+                if (isActive) b->ActiveFresh = tab.Fresh;
+                if (focus.State != KeyboardFocusState::None && focus.TargetID == tab.ID && GetElement(tab.ID)->State.FocusT > 0.0f)
+                {
+                    b->FocusIndex = (i32)index;
+                    b->FocusFresh = tab.Fresh;
+                }
+                if (strip && isLifted && !isActive && b->HideT < 1.0f) strip->LiftedTabElementID = tab.ID;
+
+                if (item.Closable && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
+                {
+                    result->ClosedIndex = (i32)index;
+                    CancelDrag(state->Drag.ElemID);
+                    state->Drag = {};
+                    b->Drag.DragIndex = -1;
+                }
+                if (dragAllowed && tab.DragStarted) DragBegin(state, &b->Drag, tab.ID, index, item.StableID);
+                if (tab.Clicked)
+                {
+                    b->ClickedIndex = (i32)index;
+                    b->ClickEndedDrag = tab.DragEnded;
+                }
+                if (tab.RightClicked) result->RightClickedIndex = (i32)index;
+            }
+        }
+
+        void PublishActiveTab(Result::Data* strip, const BarBuild& b)
+        {
+            Element* active = GetElement(b.ActiveTab());
+            if (!strip || !active) return;
+            strip->ActiveTabElementID = active->ID;
+            strip->ActiveBgColor = active->Style.BackgroundColor;
+            strip->ActiveCornerRadius = active->Style.BorderRadius;
+            if (b.Drag.DragIndex == b.ActiveIndex) strip->HideT = b.HideT;
+        }
+
+        void FinishDrag(State* state, const BarMetrics& m, BarBuild* b, ElementID listID, bool dragAllowed, bool reorderAllowed, BarResult* result)
+        {
+            if (dragAllowed)
+            {
+                DragUpdate(state, &b->Drag, b->TabElements, reorderAllowed);
+                DragAutoScroll(state, listID, m.TabAxis, m.TabHeight);
+            }
+            const bool dragged = b->Drag.Result.Dragging || state->Drag.Core.Phase == ReorderCore::Phase::Dragging;
+            if (b->ClickedIndex >= 0 && !(b->ClickEndedDrag && dragged)) result->ClickedIndex = b->ClickedIndex;
+
+            DragCommit(state, &b->Drag, result);
+            if (state->Drag.Core.Phase == ReorderCore::Phase::Dragging) state->_BarDragKey = (u32)state->Drag.Core.SourceKey;
+            if (b->Snap) DragSnapTabs(b->TabElements, b->Count);
+            DragAnimateTabs(state, b->Drag, b->TabElements, b->Count, m.Gap);
+        }
+
+        void RevealTabs(State* state, const BarBuild& b, ElementID listID, Axis axis)
+        {
+            if (b.HasActive())
+            {
+                const u32 key = b.Tabs[b.ActiveIndex].StableID;
+                if (key == state->RevealedActiveStableID || (!b.ActiveFresh && ScrollTabIntoView(listID, b.ActiveTab(), axis))) state->RevealedActiveStableID = key;
+            }
+
+            if (b.FocusIndex < 0) state->RevealedFocusID = 0;
+            else if (b.TabElements[b.FocusIndex] != state->RevealedFocusID && !b.FocusFresh && ScrollTabIntoView(listID, b.TabElements[b.FocusIndex], axis))
+            {
+                state->RevealedFocusID = b.TabElements[b.FocusIndex];
+            }
+        }
+
+        ElementResult BuildNewTabArea(State* state, const BarMetrics& m, const BarBuild& b)
+        {
+            const Options& options = state->_FrameOptions;
+            state->NewTabElementID = ElementID{};
+            if (!options._ShowNewTabButton) return {};
+            if (m.TabAxis.Vertical) return BuildNewTabButton(options, m);
+
+            BeginContainer(S("__tabs_newtab_group"), ElementOptions{}
+                                                         .Width(SizeFit())
+                                                         .Height(SizePixels(m.TabHeight))
+                                                         .FlexDirection(FlexDirection::Row)
+                                                         .AlignItems(AlignItems::Center)
+                                                         .AlignSelf(AlignSelf::End)
+                                                         .Gap(m.Gap)
+                                                         .FlexShrink(0));
+            const bool lastActive = b.Count == 0 || b.ActiveIndex == (i32)b.Count - 1;
+            if (options._ShowNewTabDivider && !lastActive)
+            {
+                const u16 tabMargin = options.Tab.Margin.Or(Margin{}).Right;
+                u16 tabInset = (u16)((tabMargin == MarginAuto ? 0 : tabMargin) + m.TabPad.Right);
+                if (options._ShowCloseButtons && b.Tabs[b.Count - 1].Closable) tabInset = (u16)(tabInset + c_controlBorderWidth + m.ClosePad.Right);
+                const u16 glyphInset = (u16)(c_controlBorderWidth + m.NewTabPad.Left);
+                const Margin centring(0, tabInset > glyphInset ? (u16)(tabInset - glyphInset) : (u16)0, 0, glyphInset > tabInset ? (u16)(glyphInset - tabInset) : (u16)0);
+                Divider(S("__tabs_newtab_divider"), DividerOptions{}
+                                                        .Vertical()
+                                                        .Height(SizePixels(m.TabContentMinHeight))
+                                                        .Margin(centring));
+            }
+            const ElementResult button = BuildNewTabButton(options, m);
+            const ElementResult group = EndContainer();
+            if (group.Box)
+            {
+                DragAnimateNewTab(state, b.Drag, group.Box, m.Gap, b.Snap);
+                state->NewTabElementID = group.Box->ID;
+            }
+            return button;
+        }
     }
 
     void SeedTransition(ContentTransition* transition, i32 direction, Orientation orientation)
@@ -526,7 +658,6 @@ namespace UI::Tabs
         state->_FrameOptions = options;
 
         const bool isVertical = (options._Orientation == Orientation::Vertical);
-        state->Orientation = options._Orientation;
 
         ElementOptions rootOpts = {};
         rootOpts.Layout = options.Layout;
@@ -548,185 +679,44 @@ namespace UI::Tabs
     Element& BeginBar(State* state, Item* tabs, u32 count, i32 activeIndex)
     {
         const Options& options = state->_FrameOptions;
-        BarResult result = {};
-
-        DragFrame frame = {};
-        state->_BarDragReleased = 0;
-
         const bool enabled = !options.Behavior.Disabled.Or(false);
         const bool reorderAllowed = enabled && options._AllowReorder;
-        const bool dragAllowed = enabled && (options._AllowReorder || options._AllowTearOut || options._AllowHostDrag);
-        const bool snapFrameActive = DragSync(state, tabs, count, &frame, dragAllowed);
+        const bool dragAllowed = enabled && (options._AllowReorder || options._AllowTearOut);
+
+        BarResult result = {};
+        BarBuild b = {};
+        b.Tabs = tabs;
+        b.Count = count;
+        b.ActiveIndex = activeIndex;
+        b.TabElements = count > 0 ? (ElementID*)SArena_Alloc(GetArena(), sizeof(ElementID) * count, alignof(ElementID)) : nullptr;
+        for (u32 i = 0; i < count; i++) b.TabElements[i] = 0;
+        state->_BarDragKey = 0;
+        b.Snap = DragSync(state, tabs, count, &b.Drag, dragAllowed);
 
         const BarMetrics m = ResolveBarMetrics(state, options);
+        Result::Data& rootData = PublishRootData(state, b);
+        Result::Data* strip = m.ShowCoverStrip ? &rootData : nullptr;
 
-        auto& rootData = GetElement(state->_FrameRootElementID)->DataAs<Result>();
-        rootData.Count = count;
-        rootData.ActiveIndex = activeIndex;
-        rootData.ActiveKey = activeIndex >= 0 && (u32)activeIndex < count ? tabs[activeIndex].StableID : 0;
-        Result::Data* stripRD = m.ShowCoverStrip ? &rootData : nullptr;
-
-        Element& barElement = OpenBar(options, m);
-        const ElementID barID = barElement.ID;
+        const ElementID barID = OpenBar(options, m).ID;
         state->BarElementID = barID;
-        if (stripRD) stripRD->BarElementID = barID;
-
-        const f32 hideT = DragUpdateTearOut(state, options);
+        if (strip) strip->BarElementID = barID;
+        b.HideT = DragUpdateTearOut(state, options);
 
         const ElementID listID = OpenList(m).ID;
         state->ListElementID = listID;
-
-        SArena* frameArena = GetArena();
-        ElementID* tabElements = count > 0 ? (ElementID*)SArena_Alloc(frameArena, sizeof(ElementID) * count, alignof(ElementID)) : nullptr;
-        for (u32 i = 0; i < count; i++) tabElements[i] = 0;
-        const i32 tabStop = activeIndex >= 0 && (u32)activeIndex < count ? activeIndex : 0;
-        const KeyboardFocusInfo focus = GetKeyboardFocus();
-        i32 focusIndex = -1;
-        i32 clickedIndex = -1;
-        bool clickEndedDrag = false;
-        bool activeFresh = false, focusFresh = false;
-
-        for (u32 index = 0; index < count; index++)
-        {
-            const bool isActiveTab = (activeIndex == (i32)index);
-            const bool isLifted = (frame.DragIndex == (i32)index) && state->Drag.Core.Arranged() && !options._AllowHostDrag;
-
-            TabBuildResult tab = BuildTab(options, m, tabs[index], isActiveTab, (i32)index == tabStop, isLifted, isLifted ? 1.0f - hideT : 1.0f);
-            tabElements[index] = tab.ID;
-            if (isActiveTab) activeFresh = tab.Fresh;
-            if (focus.State != KeyboardFocusState::None && focus.TargetID == tab.ID && GetElement(tab.ID)->State.FocusT > 0.0f)
-            {
-                focusIndex = (i32)index;
-                focusFresh = tab.Fresh;
-            }
-
-            if (stripRD && isLifted && !isActiveTab && hideT < 1.0f) stripRD->LiftedTabElementID = tab.ID;
-
-            if (tabs[index].Closable && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
-            {
-                result.ClosedIndex = (i32)index;
-                CancelDrag(state->Drag.ElemID);
-                state->Drag = {};
-                frame.DragIndex = -1;
-            }
-
-            if (dragAllowed && tab.DragStarted) DragBegin(state, &frame, tab.ID, index, tabs[index].StableID);
-
-            if (tab.Clicked)
-            {
-                clickedIndex = (i32)index;
-                clickEndedDrag = tab.DragEnded;
-            }
-            if (tab.RightClicked) result.RightClickedIndex = (i32)index;
-        }
-
-        const ElementID activeTabID = (activeIndex >= 0 && (u32)activeIndex < count) ? tabElements[activeIndex] : 0;
-        if (stripRD)
-        {
-            if (Element* activeEl = GetElement(activeTabID))
-            {
-                stripRD->ActiveTabElementID = activeTabID;
-                stripRD->ActiveBgColor = activeEl->Style.BackgroundColor;
-                stripRD->ActiveCornerRadius = activeEl->Style.BorderRadius;
-                if (frame.DragIndex == activeIndex) stripRD->HideT = hideT;
-            }
-        }
-
-        if (dragAllowed)
-        {
-            DragUpdate(state, &frame, tabElements, reorderAllowed);
-            DragAutoScroll(state, listID, m.TabAxis, m.TabHeight);
-        }
-        if (clickedIndex >= 0 && !(clickEndedDrag && (frame.Result.Dragging || state->Drag.Core.Phase == ReorderCore::Phase::Dragging))) result.ClickedIndex = clickedIndex;
-
-        DragCommit(state, &frame, &result);
-
-        if (snapFrameActive) DragSnapTabs(tabElements, count);
-
-        if (state->Drag.Core.Arranged() && !options._AllowHostDrag)
-        {
-            for (u32 i = 0; i < count; i++)
-            {
-                if (Element* tab = GetElement(tabElements[i]))
-                {
-                    tab->Behavior.SuppressHoverOverlay = true;
-                    tab->Behavior.SuppressPressedOverlay = true;
-                }
-            }
-        }
-
-        DragAnimateTabs(state, frame, tabElements, count, m.Gap);
-
-        Element* bar = GetElement(barID);
-        if (activeTabID != 0 && bar && bar->State.KeyboardFocusTargetState == KeyboardFocusState::None)
-        {
-            bar->State.KeyboardFocusTargetID = activeTabID;
-            bar->State.KeyboardFocusTargetState = KeyboardFocusState::Hot;
-            bar->State.KeyboardFocusInitialized = true;
-        }
-
-        if (activeTabID != 0)
-        {
-            const u32 activeStableID = tabs[activeIndex].StableID;
-            const bool changed = !state->RevealedActiveValid || activeStableID != state->RevealedActiveStableID;
-            if (!changed || (!activeFresh && ScrollTabIntoView(listID, activeTabID, m.TabAxis)))
-            {
-                state->RevealedActiveStableID = activeStableID;
-                state->RevealedActiveValid = 1;
-            }
-        }
-
-        if (focusIndex < 0) state->RevealedFocusID = 0;
-        else if (tabElements[focusIndex] != state->RevealedFocusID && !focusFresh && ScrollTabIntoView(listID, tabElements[focusIndex], m.TabAxis))
-        {
-            state->RevealedFocusID = tabElements[focusIndex];
-        }
-
+        BuildTabs(state, m, &b, strip, dragAllowed, &result);
+        PublishActiveTab(strip, b);
+        FinishDrag(state, m, &b, listID, dragAllowed, reorderAllowed, &result);
+        RevealTabs(state, b, listID, m.TabAxis);
         EndContainer();
 
-        const bool newTabTrails = options._ShowNewTabButton && !m.TabAxis.Vertical;
-        ElementResult newTab = {};
-        state->NewTabElementID = ElementID{};
-        if (newTabTrails)
-        {
-            BeginContainer(S("__tabs_newtab_group"), ElementOptions{}
-                                                         .Width(SizeFit())
-                                                         .Height(SizePixels(m.TabHeight))
-                                                         .FlexDirection(FlexDirection::Row)
-                                                         .AlignItems(AlignItems::Center)
-                                                         .AlignSelf(AlignSelf::End)
-                                                         .Gap(m.Gap)
-                                                         .FlexShrink(0));
-            const bool lastActive = count == 0 || activeIndex == (i32)count - 1;
-            if (options._ShowNewTabDivider && !lastActive)
-            {
-                const u16 tabMargin = options.Tab.Margin.Or(Margin{}).Right;
-                u16 tabInset = (u16)((tabMargin == MarginAuto ? 0 : tabMargin) + m.TabPad.Right);
-                if (options._ShowCloseButtons && tabs[count - 1].Closable) tabInset = (u16)(tabInset + c_controlBorderWidth + m.ClosePad.Right);
-                const u16 glyphInset = (u16)(c_controlBorderWidth + m.NewTabPad.Left);
-                const Margin centring(0, tabInset > glyphInset ? (u16)(tabInset - glyphInset) : (u16)0, 0, glyphInset > tabInset ? (u16)(glyphInset - tabInset) : (u16)0);
-                Divider(S("__tabs_newtab_divider"), DividerOptions{}
-                                                        .Vertical()
-                                                        .Height(SizePixels(m.TabContentMinHeight))
-                                                        .Margin(centring));
-            }
-            newTab = BuildNewTabButton(options, m);
-            ElementResult group = EndContainer();
-            if (group.Box)
-            {
-                DragAnimateNewTab(state, frame, group.Box, m.Gap, snapFrameActive);
-                state->NewTabElementID = group.Box->ID;
-            }
-        }
-        if (options._ShowNewTabButton && m.TabAxis.Vertical) newTab = BuildNewTabButton(options, m);
-        if (newTab.Activated()) result.NewTabClicked = true;
+        if (BuildNewTabArea(state, m, b).Activated()) result.NewTabClicked = true;
 
         state->_BarResult = result;
         state->_BarTabs = tabs;
-        state->_BarTabElements = tabElements;
         state->_BarCount = count;
         state->_BarActiveIndex = activeIndex;
-        state->_BarSnapFrame = snapFrameActive ? 1 : 0;
+        state->_BarSnapFrame = b.Snap ? 1 : 0;
 
         return *GetElement(barID);
     }
@@ -749,7 +739,6 @@ namespace UI::Tabs
 
         state->_BarResult = {};
         state->_BarTabs = nullptr;
-        state->_BarTabElements = nullptr;
         state->_BarCount = 0;
         state->_BarActiveIndex = -1;
 

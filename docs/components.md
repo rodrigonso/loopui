@@ -944,8 +944,7 @@ if (bar.NewTabClicked) OpenDocument();
     new-tab button after the tabs, and `.ShowNewTabDivider()` a divider before it.
   - `.AllowReorder()` lets tabs be dragged into a new order, `.CloseOnMiddleClick()` closes on a
     middle-click, and `.BarRightClickable()` reports right-clicks on the empty bar.
-  - `.AllowTearOut()` reports a tab dragged off the bar (see Dragging), and `.AllowHostDrag()`
-    reports drags without reordering, for a host that moves tabs itself.
+  - `.AllowTearOut()` reports a tab dragged off the bar (see Dragging).
   - `.ShowCoverStrip(false)` stops the active tab joining the panel, and
     `.AnimateTransitions(false)` stops the content sliding in when the tab changes.
   - `Bar`, `Tab`, `Content`, `CloseButton` and `NewTabButton` style each part.

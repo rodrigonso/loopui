@@ -189,7 +189,6 @@ namespace UI::Tabs
         u8 _ShowCloseButtons : 1 = false;
         u8 _AllowReorder : 1 = false;
         u8 _AllowTearOut : 1 = false;
-        u8 _AllowHostDrag : 1 = false;
         u8 _ShowCoverStrip : 1 = true;
         u8 _ShowNewTabButton : 1 = false;
         u8 _ShowNewTabDivider : 1 = false;
@@ -217,11 +216,6 @@ namespace UI::Tabs
         Options& AllowTearOut(bool v = true)
         {
             _AllowTearOut = v;
-            return *this;
-        }
-        Options& AllowHostDrag(bool v = true)
-        {
-            _AllowHostDrag = v;
             return *this;
         }
         Options& ShowCoverStrip(bool v = true)
