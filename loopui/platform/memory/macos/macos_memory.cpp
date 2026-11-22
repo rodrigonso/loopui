@@ -2,6 +2,7 @@
 #include "loopui/platform/memory/memory.h"
 
 #include <sys/mman.h>
+#include <unistd.h>
 
 void* Memory::Reserve(u64 bytes)
 {
@@ -30,3 +31,5 @@ void Memory::Release(void* address, u64 reservedBytes)
     if (!address || reservedBytes == 0 || reservedBytes > SIZE_MAX) return;
     ::munmap(address, (size_t)reservedBytes);
 }
+
+u32 Memory::PageSize() { return (u32)::getpagesize(); }

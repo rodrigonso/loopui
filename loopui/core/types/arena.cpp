@@ -24,6 +24,14 @@ namespace
         }
         return p;
     }
+
+    size_t CommitTarget(size_t committed, size_t needed)
+    {
+        if (needed > c_defaultCommitGranularity) return align_forward(needed, c_defaultCommitGranularity);
+        static const size_t s_page = Memory::PageSize();
+        const size_t target = align_forward(needed > committed * 2 ? needed : committed * 2, s_page);
+        return target < c_defaultCommitGranularity ? target : c_defaultCommitGranularity;
+    }
     SArena CreateArenaWithReserve(size_t reserveSize)
     {
         SArena result{};
@@ -78,7 +86,7 @@ void* SArena_Alloc(SArena* a, size_t size, size_t alignment)
 
     if (new_used > a->Committed)
     {
-        size_t commit_target = align_forward(new_used, c_defaultCommitGranularity);
+        size_t commit_target = CommitTarget(a->Committed, new_used);
 
         if (commit_target > a->Reserved) FailOutOfReserve(a, size);
 
@@ -108,7 +116,7 @@ void SArena_CommitWithoutUsing(SArena* a, size_t targetCommitBytes, size_t)
 
     if (targetCommitBytes > a->Committed)
     {
-        size_t commit_target = align_forward(targetCommitBytes, c_defaultCommitGranularity);
+        size_t commit_target = CommitTarget(a->Committed, targetCommitBytes);
 
         S_FAIL_IF(commit_target > a->Reserved);
 

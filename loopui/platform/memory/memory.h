@@ -7,4 +7,5 @@ namespace Memory
     bool Commit(void* address, u64 bytes);
     void Decommit(void* address, u64 bytes);
     void Release(void* address, u64 reservedBytes);
+    u32 PageSize();
 }

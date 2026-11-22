@@ -63,6 +63,10 @@ or replaced slots are recycled by type; shutdown releases the arena. No `new`/`d
 Both are handed to `App::Initialize`; the frame arena is also reachable anywhere during `Build`
 through `UI::GetArena()`.
 
+An arena reserves address space up front and commits memory only as it is used: a page at a
+time, at least doubling, up to 64 KB, then in 64 KB steps. A small arena costs a page or two, so
+components can keep several without each paying for 64 KB.
+
 Generic interaction state lives on `UI::Element::State`. Component inputs, render inputs, and
 retained animation state share the element's one typed `Data` payload. Application-specific
 state belongs to the application, keyed by model identity rather than attached to a framework
