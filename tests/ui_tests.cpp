@@ -2248,6 +2248,31 @@ namespace
         }
     };
 
+    void GridColumnResizeSticks()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = GridCellApp::Initialize;
+        config.Build = GridCellApp::Build;
+        config.Shutdown = GridCellApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 400 }, false);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        const SChar* width = S("query __col_hdr:0 --fields geometry.border");
+        const u64 initial = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
+
+        DO(engine, "drag __col_resize:0 --by 40,0");
+        DO(engine, "wait --frames 5");
+        const u64 dragged = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
+        CHECK(initial != UINT64_MAX && dragged + 1 >= initial + 40 && dragged <= initial + 41);
+
+        DO(engine, "click __col_resize:0 --count 2");
+        DO(engine, "wait --frames 5");
+        const u64 fitted = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
+        CHECK(fitted != UINT64_MAX && fitted > dragged);
+        Close(app);
+    }
+
     void GridCellTextDefaults()
     {
         auto* app = new Session();
@@ -3081,6 +3106,7 @@ namespace
         { "ReducedMotionSnaps", ReducedMotionSnaps },
         { "ModalReopensMidClose", ModalReopensMidClose },
         { "FlyoutReopensMidClose", FlyoutReopensMidClose },
+        { "GridColumnResizeSticks", GridColumnResizeSticks },
         { "FlyoutAnchorFlipsWhenCramped", FlyoutAnchorFlipsWhenCramped },
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },

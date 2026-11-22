@@ -24,24 +24,27 @@ namespace UI::GridCore
         ColumnSizeKind SizeKind = ColumnSizeKind::Flex;
     };
 
-    struct ColumnOverrideMap
+    struct ColumnRecord
     {
-        static constexpr u32 kMaxEntries = 64;
-        u32 Keys[kMaxEntries] = {};
-        f32 Values[kMaxEntries] = {};
-        u32 Count = 0;
+        u32 Key = 0;
+        f32 FlexWeight = 0.0f;
+        f32 PixelWidth = 0.0f;
+        f32 MaxContentWidth = 0.0f;
+        u8 FlexSet : 1 = false;
+        u8 PixelSet : 1 = false;
     };
 
     struct State
     {
         f32* FlexWeights = nullptr;
         f32* DragStartWeights = nullptr;
-        f32* MaxContentWidth = nullptr;
         f32* PixelWidths = nullptr;
+        ColumnRecord* Unkeyed = nullptr;
         u32 FlexWeightsCapacity = 0;
 
-        ColumnOverrideMap FlexOverrides;
-        ColumnOverrideMap PixelOverrides;
+        ColumnRecord* Keyed = nullptr;
+        u32 KeyedCount = 0;
+        u32 KeyedCapacity = 0;
         u32 LastColumnCount = 0;
 
         f32 LastOuterWidth = 0.0f;
@@ -51,6 +54,7 @@ namespace UI::GridCore
         f32 ContentWidth = 0.0f;
 
         ColumnLayout* _FrameColumns = nullptr;
+        ColumnRecord** _FrameRecords = nullptr;
         f32* _FrameMaxContentWidth = nullptr;
         u32 _FrameColumnCount = 0;
         f32 _FrameCellPadH = 0.0f;
@@ -72,6 +76,8 @@ namespace UI::GridCore
         f32 ResizeLeftStartVisualPx = 0.0f;
         f32 ResizeRightTotalStartVisualPx = 0.0f;
         f32 ResizeRightTotalStartWeight = 0.0f;
+        f32 ResizeTotalGrowPx = 0.0f;
+        f32 ResizeTotalWeight = 0.0f;
         f32 ResizeStartPixelWidthPx = 0.0f;
         i32 ResizeDragStartMouseX = 0;
     };
@@ -195,41 +201,44 @@ namespace UI::GridCore
         if (contentW > state->_FrameMaxContentWidth[col]) state->_FrameMaxContentWidth[col] = contentW;
     }
 
-    static f32* FindColumnOverride(ColumnOverrideMap* map, u32 key)
+    static ColumnRecord* KeyedRecord(State* state, SArena* permanentArena, u32 key)
     {
-        if (key == 0) return nullptr;
-        for (u32 i = 0; i < map->Count; i++)
+        for (u32 i = 0; i < state->KeyedCount; i++)
         {
-            if (map->Keys[i] == key) return &map->Values[i];
+            if (state->Keyed[i].Key == key) return &state->Keyed[i];
         }
-        return nullptr;
+
+        if (state->KeyedCount == state->KeyedCapacity)
+        {
+            u32 newCap = max(state->KeyedCapacity * 2, (u32)16);
+            auto* grown = (ColumnRecord*)SArena_Alloc(permanentArena, sizeof(ColumnRecord) * newCap, alignof(ColumnRecord));
+            for (u32 i = 0; i < newCap; i++) grown[i] = i < state->KeyedCount ? state->Keyed[i] : ColumnRecord{};
+            state->Keyed = grown;
+            state->KeyedCapacity = newCap;
+        }
+
+        ColumnRecord* record = &state->Keyed[state->KeyedCount++];
+        record->Key = key;
+        return record;
     }
 
-    static void SetColumnOverride(ColumnOverrideMap* map, u32 key, f32 value)
+    static void StoreFlexWeights(State* state, u32 count)
     {
-        if (key == 0) return;
-        if (f32* existing = FindColumnOverride(map, key))
+        for (u32 i = 0; i < count; i++)
         {
-            *existing = value;
-            return;
-        }
-
-        if (map->Count < ColumnOverrideMap::kMaxEntries)
-        {
-            map->Keys[map->Count] = key;
-            map->Values[map->Count] = value;
-            map->Count++;
-        }
-    }
-
-    static void SyncColumnOverrides(ColumnOverrideMap* map, const Params& params, const f32* values)
-    {
-        for (u32 i = 0; i < params.ColumnCount; i++)
-        {
-            SetColumnOverride(map, params.Columns[i].ColumnKey, values[i]);
+            state->_FrameRecords[i]->FlexWeight = state->FlexWeights[i];
+            state->_FrameRecords[i]->FlexSet = true;
         }
     }
 
+    static void StorePixelWidths(State* state, u32 count)
+    {
+        for (u32 i = 0; i < count; i++)
+        {
+            state->_FrameRecords[i]->PixelWidth = state->PixelWidths[i];
+            state->_FrameRecords[i]->PixelSet = true;
+        }
+    }
     static SortDirection NextSortDirection(i32 clickedCol, i32 currentCol, SortDirection currentDir)
     {
         if (clickedCol != currentCol) return SortDirection::Ascending;
@@ -253,48 +262,44 @@ namespace UI::GridCore
         u32 newCap = max(columnCount, (u32)16);
         f32* newWeights = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
         f32* newSnap = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
-        f32* newMaxContent = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
         f32* newPixelWidths = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
-        if (state->FlexWeights && state->FlexWeightsCapacity > 0)
+        auto* newUnkeyed = (ColumnRecord*)SArena_Alloc(permanentArena, sizeof(ColumnRecord) * newCap, alignof(ColumnRecord));
+        for (u32 i = 0; i < newCap; i++)
         {
-            memcpy(newWeights, state->FlexWeights, sizeof(f32) * state->FlexWeightsCapacity);
-            memcpy(newSnap, state->DragStartWeights, sizeof(f32) * state->FlexWeightsCapacity);
-            memcpy(newMaxContent, state->MaxContentWidth, sizeof(f32) * state->FlexWeightsCapacity);
-            memcpy(newPixelWidths, state->PixelWidths, sizeof(f32) * state->FlexWeightsCapacity);
-        }
-        for (u32 i = state->FlexWeightsCapacity; i < newCap; i++)
-        {
-            newWeights[i] = 0.0f;
-            newSnap[i] = 0.0f;
-            newMaxContent[i] = 0.0f;
-            newPixelWidths[i] = 0.0f;
+            const bool kept = i < state->FlexWeightsCapacity;
+            newWeights[i] = kept ? state->FlexWeights[i] : 0.0f;
+            newSnap[i] = kept ? state->DragStartWeights[i] : 0.0f;
+            newPixelWidths[i] = kept ? state->PixelWidths[i] : 0.0f;
+            newUnkeyed[i] = kept ? state->Unkeyed[i] : ColumnRecord{};
         }
         state->FlexWeights = newWeights;
         state->DragStartWeights = newSnap;
-        state->MaxContentWidth = newMaxContent;
         state->PixelWidths = newPixelWidths;
+        state->Unkeyed = newUnkeyed;
         state->FlexWeightsCapacity = newCap;
     }
 
-    static void PopulateColumnSizes(State* state, const Params& params)
+    static void PopulateColumnSizes(State* state, SArena* permanentArena, const Params& params)
     {
         u32 count = params.ColumnCount;
+        if (count != state->LastColumnCount)
+        {
+            for (u32 i = 0; i < state->FlexWeightsCapacity; i++) state->Unkeyed[i] = {};
+            state->LastColumnCount = count;
+        }
+
+        for (u32 i = 0; i < count; i++)
+        {
+            if (params.Columns[i].ColumnKey) KeyedRecord(state, permanentArena, params.Columns[i].ColumnKey);
+        }
+
         for (u32 i = 0; i < count; i++)
         {
             const Column& col = params.Columns[i];
-            f32* weight = FindColumnOverride(&state->FlexOverrides, col.ColumnKey);
-            f32* pixels = FindColumnOverride(&state->PixelOverrides, col.ColumnKey);
-            state->FlexWeights[i] = weight ? *weight : col.FlexWeight;
-            state->PixelWidths[i] = pixels ? *pixels : DefaultGridWidthDesign(col);
-        }
-
-        if (count != state->LastColumnCount)
-        {
-            if (state->MaxContentWidth)
-            {
-                memset(state->MaxContentWidth, 0, sizeof(f32) * state->FlexWeightsCapacity);
-            }
-            state->LastColumnCount = count;
+            ColumnRecord* record = col.ColumnKey ? KeyedRecord(state, permanentArena, col.ColumnKey) : &state->Unkeyed[i];
+            state->_FrameRecords[i] = record;
+            state->FlexWeights[i] = record->FlexSet ? record->FlexWeight : col.FlexWeight;
+            state->PixelWidths[i] = record->PixelSet ? record->PixelWidth : DefaultGridWidthDesign(col);
         }
     }
 
@@ -314,7 +319,7 @@ namespace UI::GridCore
             i32 dx = GetMousePosition().X - state->ResizeDragStartMouseX;
             f32 newWidthPx = max((f32)MinColumnWidthPx(params.Columns[col]), state->ResizeStartPixelWidthPx + (f32)dx);
             state->PixelWidths[col] = PxToDesign(newWidthPx);
-            SyncColumnOverrides(&state->PixelOverrides, params, state->PixelWidths);
+            StorePixelWidths(state, params.ColumnCount);
             return;
         }
 
@@ -325,7 +330,7 @@ namespace UI::GridCore
         }
 
         f32 totalVisualPx = state->ResizeLeftStartVisualPx + state->ResizeRightTotalStartVisualPx;
-        if (totalVisualPx <= 0.0f || state->ResizeRightTotalStartWeight <= 0.0f) return;
+        if (totalVisualPx <= 0.0f || state->ResizeRightTotalStartWeight <= 0.0f || state->ResizeTotalGrowPx <= 0.0f) return;
 
         i32 dx = GetMousePosition().X - state->ResizeDragStartMouseX;
         f32 newLeftVisual = state->ResizeLeftStartVisualPx + (f32)dx;
@@ -342,10 +347,10 @@ namespace UI::GridCore
         }
         newLeftVisual = max(minLeftVisual, min(newLeftVisual, totalVisualPx - minRightTotal));
 
-        f32 leftScale = newLeftVisual / state->ResizeLeftStartVisualPx;
-        state->FlexWeights[col] = max(kMinFlexWeight, state->ResizeLeftStartWeight * leftScale);
+        f32 leftWeight = state->ResizeTotalWeight * (newLeftVisual - minLeftVisual) / state->ResizeTotalGrowPx;
+        state->FlexWeights[col] = max(kMinFlexWeight, leftWeight);
 
-        f32 rightScale = (totalVisualPx - newLeftVisual) / state->ResizeRightTotalStartVisualPx;
+        f32 rightScale = (state->ResizeRightTotalStartWeight - (leftWeight - state->ResizeLeftStartWeight)) / state->ResizeRightTotalStartWeight;
         for (u32 r = (u32)col + 1; r < params.ColumnCount; r++)
         {
             if (params.Columns[r].SizeKind == ColumnSizeKind::Flex)
@@ -354,7 +359,7 @@ namespace UI::GridCore
             }
         }
 
-        SyncColumnOverrides(&state->FlexOverrides, params, state->FlexWeights);
+        StoreFlexWeights(state, params.ColumnCount);
     }
 
     static void ResolveColumnWidths(State* state, const Params& params, f32 availableContentWidth, f32 cellPadH)
@@ -387,7 +392,7 @@ namespace UI::GridCore
             }
             else if (col.SizeKind == ColumnSizeKind::Fit)
             {
-                f32 contentW = (i < state->FlexWeightsCapacity && state->MaxContentWidth) ? state->MaxContentWidth[i] : 0.0f;
+                f32 contentW = state->_FrameRecords[i]->MaxContentWidth;
                 u16 minW = col.MinWidth > 0 ? Sp(col.MinWidth) : 0;
                 layout.ContentWidth = floorf(max(contentW, (f32)minW));
                 layout.MinContentWidth = (f32)minW;
@@ -461,8 +466,9 @@ namespace UI::GridCore
         state->_FrameCellPadH = cellPadH;
         state->_FrameColumnCount = params.ColumnCount;
         state->_FrameColumns = params.ColumnCount > 0 ? (ColumnLayout*)SArena_Alloc(frameArena, sizeof(ColumnLayout) * params.ColumnCount, alignof(ColumnLayout)) : nullptr;
+        state->_FrameRecords = params.ColumnCount > 0 ? (ColumnRecord**)SArena_Alloc(frameArena, sizeof(ColumnRecord*) * params.ColumnCount, alignof(ColumnRecord*)) : nullptr;
 
-        PopulateColumnSizes(state, frameParams);
+        PopulateColumnSizes(state, permArena, frameParams);
         UpdateActiveResizeDrag(state, frameParams, cellPadH);
         if (params.ColumnCount > 0) ResolveColumnWidths(state, frameParams, availableWidth, cellPadH);
         else state->ContentWidth = 0.0f;
@@ -483,13 +489,11 @@ namespace UI::GridCore
 
     void EndFrame(State* state)
     {
-        if (state->_FrameMaxContentWidth && state->MaxContentWidth)
+        if (!state->_FrameMaxContentWidth) return;
+        for (u32 i = 0; i < state->_FrameColumnCount; i++)
         {
-            u32 colCount = min(state->_FrameColumnCount, state->FlexWeightsCapacity);
-            for (u32 i = 0; i < colCount; i++)
-            {
-                state->MaxContentWidth[i] = max(state->MaxContentWidth[i], state->_FrameMaxContentWidth[i]);
-            }
+            ColumnRecord* record = state->_FrameRecords[i];
+            record->MaxContentWidth = max(record->MaxContentWidth, state->_FrameMaxContentWidth[i]);
         }
     }
 
@@ -529,7 +533,7 @@ namespace UI::GridCore
             if (handleResult.DragStarted() && !GetDragState(handle.ID).Cancelled)
             {
                 state->ResizeDragCol = (i32)col;
-                state->ResizeDragStartMouseX = GetMousePosition().X;
+                state->ResizeDragStartMouseX = GetDragState(handle.ID).PressPosition.X;
 
                 if (fixedColumns)
                 {
@@ -541,13 +545,16 @@ namespace UI::GridCore
                     state->ResizeLeftStartVisualPx = state->_FrameColumns[col].VisualWidth;
                     state->ResizeRightTotalStartVisualPx = 0.0f;
                     state->ResizeRightTotalStartWeight = 0.0f;
-                    for (u32 r = col + 1; r < params.ColumnCount; r++)
+                    state->ResizeTotalGrowPx = 0.0f;
+                    state->ResizeTotalWeight = 0.0f;
+                    for (u32 r = 0; r < params.ColumnCount; r++)
                     {
-                        if (params.Columns[r].SizeKind == ColumnSizeKind::Flex)
-                        {
-                            state->ResizeRightTotalStartVisualPx += state->_FrameColumns[r].VisualWidth;
-                            state->ResizeRightTotalStartWeight += state->FlexWeights[r];
-                        }
+                        if (params.Columns[r].SizeKind != ColumnSizeKind::Flex) continue;
+                        state->ResizeTotalGrowPx += state->_FrameColumns[r].ContentWidth - state->_FrameColumns[r].MinContentWidth;
+                        state->ResizeTotalWeight += state->FlexWeights[r];
+                        if (r <= col) continue;
+                        state->ResizeRightTotalStartVisualPx += state->_FrameColumns[r].VisualWidth;
+                        state->ResizeRightTotalStartWeight += state->FlexWeights[r];
                     }
 
                     memcpy(state->DragStartWeights, state->FlexWeights, sizeof(f32) * params.ColumnCount);
@@ -556,31 +563,31 @@ namespace UI::GridCore
 
             if (!handleResult.MouseDoubleClicked(MouseButton::Left)) continue;
 
-            f32 targetContentPx = state->MaxContentWidth[col];
+            f32 targetContentPx = state->_FrameRecords[col]->MaxContentWidth;
             if (targetContentPx <= 0.0f) continue;
             targetContentPx = max(targetContentPx, (f32)MinColumnWidthPx(params.Columns[col]));
 
             if (fixedColumns)
             {
                 state->PixelWidths[col] = PxToDesign(targetContentPx);
-                SyncColumnOverrides(&state->PixelOverrides, params, state->PixelWidths);
+                StorePixelWidths(state, params.ColumnCount);
                 Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
                 continue;
             }
 
-            f32 totalFlexContentPx = 0.0f;
+            f32 totalGrowPx = 0.0f;
             f32 totalFlexWeight = 0.0f;
             for (u32 r = 0; r < params.ColumnCount; r++)
             {
                 if (params.Columns[r].SizeKind == ColumnSizeKind::Flex)
                 {
-                    totalFlexContentPx += state->_FrameColumns[r].ContentWidth;
+                    totalGrowPx += state->_FrameColumns[r].ContentWidth - state->_FrameColumns[r].MinContentWidth;
                     totalFlexWeight += state->FlexWeights[r];
                 }
             }
-            if (totalFlexContentPx <= 0.0f || totalFlexWeight <= 0.0f) continue;
+            if (totalGrowPx <= 0.0f || totalFlexWeight <= 0.0f) continue;
 
-            f32 targetWeight = (targetContentPx / totalFlexContentPx) * totalFlexWeight;
+            f32 targetWeight = ((targetContentPx - state->_FrameColumns[col].MinContentWidth) / totalGrowPx) * totalFlexWeight;
             f32 oldWeight = state->FlexWeights[col];
             f32 weightDelta = targetWeight - oldWeight;
 
@@ -597,7 +604,7 @@ namespace UI::GridCore
                 }
             }
 
-            SyncColumnOverrides(&state->FlexOverrides, params, state->FlexWeights);
+            StoreFlexWeights(state, params.ColumnCount);
         }
     }
 
