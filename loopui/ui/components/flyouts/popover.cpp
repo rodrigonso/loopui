@@ -52,7 +52,7 @@ namespace UI::Popover
 
     void Toggle(State* state)
     {
-        if (IsOpen(state)) Close(state);
+        if (FlyoutCore::IsShowing(state->Core)) Close(state);
         else Open(state);
     }
 

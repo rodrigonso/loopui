@@ -20,6 +20,7 @@
 #include "loopui/ui/components/collections/list_view.h"
 #include "loopui/ui/components/collections/table_view.h"
 #include "loopui/ui/components/collections/tree_view.h"
+#include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
@@ -428,6 +429,40 @@ namespace
         DO(app->Engine, "assert dialog");
         DO(app->Engine, "key escape --wait");
         DO(app->Engine, "assert dialog missing");
+        Close(app);
+    }
+
+    struct ReopenPopoverApp
+    {
+        static inline UI::Popover::State* Pop = nullptr;
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Pop = UI::Popover::MakeState(permanentArena); }
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::ButtonResult trigger = UI::Button(S("trigger"), SString_Literal(frame, S("Open")));
+            if (trigger.Activated()) UI::Popover::Toggle(Pop);
+            if (UI::Popover::BeginBuild(S("pop"), Pop, trigger)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
+            UI::Popover::EndBuild(Pop);
+        }
+    };
+
+    void FlyoutReopensMidClose()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ReopenPopoverApp::Initialize;
+        config.Build = ReopenPopoverApp::Build;
+        Session* app = OpenApp(config, { 640, 480 }, false);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click trigger --wait");
+        DO(engine, "assert inside");
+        DO(engine, "key escape");
+        DO(engine, "wait --frames 2");
+        UI::Popover::Toggle(ReopenPopoverApp::Pop);
+        DO(engine, "wait --frames 90");
+        DO(engine, "assert inside");
+        DO(engine, "assert pop.open == true");
+        DO(engine, "assert inside.style.opacity == 1");
         Close(app);
     }
 
@@ -3011,6 +3046,7 @@ namespace
         { "SubmenuDismissesInPlace", SubmenuDismissesInPlace },
         { "ReducedMotionSnaps", ReducedMotionSnaps },
         { "ModalReopensMidClose", ModalReopensMidClose },
+        { "FlyoutReopensMidClose", FlyoutReopensMidClose },
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },
         { "ManualClock", ManualClock },

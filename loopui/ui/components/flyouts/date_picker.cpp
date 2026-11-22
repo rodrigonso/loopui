@@ -52,7 +52,7 @@ namespace UI::DatePicker
 
     void Open(State* state)
     {
-        if (!state || IsOpen(state)) return;
+        if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         Calendar::RequestFocus(state->Calendar);
     }
@@ -98,7 +98,7 @@ namespace UI::DatePicker
 
             if (triggerResult.Activated() && !disabled)
             {
-                if (IsOpen(state))
+                if (FlyoutCore::IsShowing(state->Core))
                 {
                     Close(state);
                 }

@@ -81,7 +81,7 @@ namespace UI::ComboBox
 
     void Open(State* state)
     {
-        if (!state || IsOpen(state)) return;
+        if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         ListView::SetCursorKey(state->List, RowKey(max(state->SelectedIndex, 0LL)));
     }
@@ -133,7 +133,7 @@ namespace UI::ComboBox
 
         if (trigger.Activated())
         {
-            if (IsOpen(state))
+            if (FlyoutCore::IsShowing(state->Core))
             {
                 Close(state);
             }
@@ -143,7 +143,7 @@ namespace UI::ComboBox
             }
         }
 
-        if (!IsOpen(state) && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
+        if (!FlyoutCore::IsShowing(state->Core) && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
         {
             Open(state);
             i64 startCursor = state->SelectedIndex >= 0

@@ -21,6 +21,7 @@ namespace UI::FlyoutCore
 
     bool IsOpen(const State* state);
     bool IsClosing(const State* state);
+    bool IsShowing(const State* state);
     void Open(State* state);
     void Close(State* state);
 

@@ -189,7 +189,7 @@ namespace UI::ColorPicker
 
     void Open(State* state)
     {
-        if (!state || IsOpen(state)) return;
+        if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         state->FocusRequested = true;
     }
@@ -582,7 +582,7 @@ namespace UI::ColorPicker
 
             if (triggerResult.Activated() && !disabled)
             {
-                if (IsOpen(state)) Close(state);
+                if (FlyoutCore::IsShowing(state->Core)) Close(state);
                 else Open(state);
             }
 

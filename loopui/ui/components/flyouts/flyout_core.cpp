@@ -3,6 +3,7 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
+#include "loopui/ui/components/overlay_internal.h"
 
 namespace UI::FlyoutCore
 {
@@ -13,13 +14,11 @@ namespace UI::FlyoutCore
         return value;
     }
 
-    struct State
+    struct State : OverlayInternal::Lifecycle
     {
-        u8 Open : 1 = false;
-        u8 PendingClose : 1 = false;
-        ElementID FlyoutID = 0;
         ElementID SurfaceID = 0;
         OverlayAnim Anim = {};
+        u8 ResumeOpenAnim : 1 = false;
 
         Result _FrameResult = {};
         Element* _FrameBackdrop = nullptr;
@@ -157,41 +156,38 @@ namespace UI::FlyoutCore
 
     void ReleaseState(State* state) { (void)state; }
 
-    bool IsOpen(const State* state) { return state && state->Open; }
+    bool IsOpen(const State* state) { return state && state->IsOpen; }
 
-    bool IsClosing(const State* state) { return state && state->Open && state->PendingClose; }
+    bool IsClosing(const State* state) { return state && state->IsOpen && state->PendingClose; }
+
+    bool IsShowing(const State* state) { return state && state->IsOpen && !state->PendingClose; }
 
     void Open(State* state)
     {
-        if (!state || state->Open) return;
-        state->Open = true;
-        state->PendingClose = false;
+        if (state && OverlayInternal::Open(state)) state->ResumeOpenAnim = true;
     }
 
     void Close(State* state)
     {
-        if (!state || !state->Open) return;
-        state->PendingClose = true;
-        ExitKeyboardNavRoot(state->FlyoutID);
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (state) OverlayInternal::Close(state);
     }
 
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options, const ElementType& type)
     {
         state->_FrameResult = {};
-        state->_FrameResult.IsOpen = state->Open || state->PendingClose;
+        state->_FrameResult.IsOpen = state->IsOpen;
         state->_FrameBackdrop = nullptr;
         state->_FrameSink = nullptr;
         state->_FrameFlyoutEmitted = false;
         state->_FrameAcceptsContent = false;
         state->_FrameFreshOpen = false;
 
-        if (state->Open && !state->PendingClose && state->FlyoutID != 0 && !IsKeyboardNavRootActive(state->FlyoutID))
+        if (state->IsOpen && !state->PendingClose && state->PanelID != 0 && !IsKeyboardNavRootActive(state->PanelID))
         {
             Close(state);
         }
 
-        if (!state->Open && !state->PendingClose)
+        if (!state->IsOpen)
         {
             Element& sink = MakeElement(id,
                 ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden), type);
@@ -233,12 +229,12 @@ namespace UI::FlyoutCore
         Element& flyout = BeginContainer(id, flyoutOptions, type);
         Element& flyoutSurface = flyout;
 
-        bool freshOpen = state->Open && state->FlyoutID == 0;
-        if (TickOverlayAnim(&state->Anim, &flyoutSurface, freshOpen, state->PendingClose, Motion::Enter))
+        const bool freshOpen = state->IsOpen && state->PanelID == 0;
+        const bool closed = TickOverlayAnim(&state->Anim, &flyoutSurface, freshOpen && !state->ResumeOpenAnim, state->PendingClose, Motion::Enter);
+        state->ResumeOpenAnim = false;
+        if (closed)
         {
-            state->Open = false;
-            state->PendingClose = false;
-            state->FlyoutID = 0;
+            OverlayInternal::FinishClose(state);
             state->SurfaceID = 0;
             state->_FrameResult.IsOpen = false;
             state->_FrameResult.Closed = true;
@@ -249,11 +245,11 @@ namespace UI::FlyoutCore
         {
             if (freshOpen)
             {
-                state->FlyoutID = flyout.ID;
+                state->PanelID = flyout.ID;
                 state->_FrameFreshOpen = true;
             }
 
-            EnterKeyboardNavRoot(state->FlyoutID);
+            EnterKeyboardNavRoot(state->PanelID);
         }
 
         state->SurfaceID = flyoutSurface.ID;
@@ -278,7 +274,7 @@ namespace UI::FlyoutCore
 
         if (Element* root = state->_FrameResult.Box; root && root->Is<Result>())
         {
-            root->DataAs<Result>() = { state->Open != 0 };
+            root->DataAs<Result>() = { state->IsOpen != 0 };
         }
         return state->_FrameResult;
     }
@@ -303,7 +299,7 @@ namespace UI::FlyoutCore
 
     Rect32 PanelRect(const State* state)
     {
-        if (!state || !state->Open) return {};
+        if (!state || !state->IsOpen) return {};
         const Element* surface = state->SurfaceID.IsValid() ? GetElement(state->SurfaceID) : nullptr;
         return surface ? surface->Geometry.BorderRect : Rect32{};
     }

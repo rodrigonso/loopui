@@ -95,7 +95,7 @@ namespace UI::TimePicker
 
     void Open(State* state)
     {
-        if (!state || IsOpen(state)) return;
+        if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         state->NeedsSeed = true;
         state->Keyed = false;
@@ -407,7 +407,7 @@ namespace UI::TimePicker
 
             if (triggerResult.Activated() && !disabled)
             {
-                if (IsOpen(state)) Close(state);
+                if (FlyoutCore::IsShowing(state->Core)) Close(state);
                 else Open(state);
             }
             if (IsOpen(state) && state->NeedsSeed)

@@ -239,7 +239,7 @@ namespace UI::DropdownMenu
 
     void Open(State* state)
     {
-        if (!state || IsOpen(state)) return;
+        if (!state || FlyoutCore::IsShowing(state->Core)) return;
         FlyoutCore::Open(state->Core);
         ResetInteractionState(state);
     }
