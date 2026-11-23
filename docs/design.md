@@ -65,7 +65,7 @@ alpha shown, so they sit on any surface.
 | `Hover` | white α12 | black α9 | Overlay under the pointer |
 | `Pressed` | white α18 | black α14 | Overlay while pressed |
 | `Selection` | white α24 | black α16 | Selected rows, the active segment |
-| `FocusRing` | the accent | the accent | Keyboard focus |
+| `FocusRing` | the accent | the accent | Keyboard focus; kept at 3:1 against `Background` |
 | `Scrim` | black α140 | black α82 | Behind a dialog |
 | `ControlTrack` | white α40 | black α36 | A switch's off track |
 | `ControlThumb` | `#a9a9b0` | `#71717a` | A switch's thumb on the off track |
@@ -74,12 +74,13 @@ alpha shown, so they sit on any surface.
 
 `UI::Settings::SetAccent` colours both built-in themes; `Orange` is the default. Each accent is
 tuned per theme so `AccentForeground` keeps 4.5:1 on it. An app's own theme keeps the accent it
-was authored with.
+was authored with unless it sets `FollowsAccent`.
 
 `UI::Settings::SetCustomAccent` takes any colour instead, saved as `"#RRGGBB"`. It is not tuned:
 the fill is the same in both themes, `AccentSubtle` is that fill at the presets' opacity, and
-`AccentForeground` is white or a deep shade of the fill, whichever contrasts more. Choosing a
-preset again clears it.
+`AccentForeground` is white or a deep shade of the fill, whichever contrasts more. `FocusRing` is
+the fill moved toward black or white until it has 3:1 against `Background`, so a pale or dark
+accent still shows focus. Choosing a preset again clears it.
 
 | Accent | Dark fill | Dark foreground | Light fill | Light foreground |
 |---|---|---|---|---|

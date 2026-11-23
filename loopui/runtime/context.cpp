@@ -273,8 +273,8 @@ namespace Runtime
         }
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
-        if (systemAppearanceChanged && UI::Settings::IsFollowingSystemTheme()) UI::Settings::RefreshTheme();
-        UI::Theme::UpdateTransitions();
+        if (systemAppearanceChanged && UI::Settings::IsFollowingSystemTheme()) UI::Settings::Internal::RefreshTheme();
+        UI::Theme::Internal::UpdateTransitions();
         Renderer::SetDefaultFont(UI::Theme::FontFamily(), (u16)UI::Theme::FontSize());
 
         const Color clearColor = UI::Theme::GetColor(UI::Theme::ColorToken::Background);

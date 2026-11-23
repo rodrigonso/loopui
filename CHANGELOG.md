@@ -26,5 +26,8 @@ The first release.
 
 ### Fixed
 
+- Text and glyphs on an app-chosen fill pick black or white by contrast ratio, so text on mid-bright
+  fills such as orange or green stays readable.
+- A custom accent's focus ring keeps 3:1 against the window background.
 - Word navigation, word deletion and double-click selection in text fields and editors treat
   letters of every script as word characters, not only ASCII ones.

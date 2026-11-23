@@ -65,12 +65,27 @@ namespace UI::Theme
             return { color, Color(color.R, color.G, color.B, appearance == Appearance::Dark ? 40 : 30), foreground };
         }
 
+        // Moves a colour toward black or white, whichever the background contrasts with more, until it
+        // reaches the ratio against that background.
+        Color WithContrast(Color color, Color background, f32 ratio)
+        {
+            const Color black = Color(0, 0, 0, color.A);
+            const Color white = Color(255, 255, 255, color.A);
+            const Color target = ContrastRatio(white, background) > ContrastRatio(black, background) ? white : black;
+            Color result = color;
+            for (u32 step = 1; step <= 20 && ContrastRatio(result, background) < ratio; step++)
+            {
+                result = Color::Lerp(color, target, step / 20.0f);
+            }
+            return result;
+        }
+
         void ApplyAccent(Definition* theme, const AccentColors& colors)
         {
             theme->Colors[(u8)ColorToken::Accent] = colors.Accent;
             theme->Colors[(u8)ColorToken::AccentSubtle] = colors.Subtle;
             theme->Colors[(u8)ColorToken::AccentForeground] = colors.Foreground;
-            theme->Colors[(u8)ColorToken::FocusRing] = colors.Accent;
+            theme->Colors[(u8)ColorToken::FocusRing] = WithContrast(colors.Accent, theme->Colors[(u8)ColorToken::Background], 3.0f);
         }
 
         Definition MakeDarkTheme()
@@ -154,15 +169,12 @@ namespace UI::Theme
         {
             SChar Id[IdCapacity];
             Definition Value;
-            bool Accented;
         };
     }
 
     struct Internal::State
     {
         Definition Active = {};
-        bool ActiveAccented = false;
-        Definition ActiveBase = {};
         Accent Accent = DefaultAccent;
         Opt<Color> CustomAccent = {};
         RegisteredTheme* Registered = nullptr;
@@ -172,8 +184,6 @@ namespace UI::Theme
         Color TransitionStart[(u8)ColorToken::Count] = {};
         AnimFloat Transition = {};
         bool HasResolvedInitialTheme = false;
-        SChar FontFamilyOverride[MAX_FONT_FAMILY_NAME] = {};
-        u32 FontSizeOverride = 0;
     };
 
     namespace
@@ -188,21 +198,6 @@ namespace UI::Theme
             }
         }
 
-        void ApplyTypographyOverride()
-        {
-            if (g_theme->FontFamilyOverride[0] != u'\0')
-            {
-                SStr_Copy(g_theme->Active.FontFamily, g_theme->FontFamilyOverride);
-            }
-
-            if (g_theme->FontSizeOverride > 0)
-            {
-                g_theme->Active.FontSize = g_theme->FontSizeOverride;
-            }
-        }
-
-        const Definition& GetBuiltInTheme(BuiltIn theme) { return theme == BuiltIn::Light ? c_lightTheme : c_darkTheme; }
-
         const RegisteredTheme* FindRegisteredEntry(const SChar* id)
         {
             if (!id || id[0] == u'\0') return nullptr;
@@ -216,55 +211,66 @@ namespace UI::Theme
             return nullptr;
         }
 
-        bool AddRegisteredTheme(const SChar* id, const Definition* data, bool accented = false)
+        RegisteredTheme* AddRegisteredTheme(const SChar* id, const Definition* data)
         {
             if (!id || id[0] == u'\0' || !data)
             {
                 Log::Error(S("Theme: app theme registration requires an ID and UI::Theme::Definition"));
-                return false;
+                return nullptr;
             }
 
             if (SStr_Length(id) >= IdCapacity)
             {
                 Log::Error(S("Theme: app theme ID '%s' exceeds %u characters"), id, IdCapacity - 1);
-                return false;
+                return nullptr;
             }
 
             if (SStr_Compare(id, S("System")) == 0)
             {
                 Log::Error(S("Theme: 'System' is reserved and cannot be registered"));
-                return false;
+                return nullptr;
             }
 
             if (data->Name[0] == u'\0')
             {
                 Log::Error(S("Theme: app theme '%s' requires a display name"), id);
-                return false;
+                return nullptr;
             }
 
             if (data->Appearance != Appearance::Dark && data->Appearance != Appearance::Light)
             {
                 Log::Error(S("Theme: app theme '%s' has an invalid appearance"), id);
-                return false;
+                return nullptr;
+            }
+
+            if (data->FontSize == 0)
+            {
+                Log::Error(S("Theme: app theme '%s' requires a font size"), id);
+                return nullptr;
             }
 
             if (FindRegisteredEntry(id))
             {
                 Log::Error(S("Theme: duplicate app theme ID '%s'"), id);
-                return false;
+                return nullptr;
             }
 
             if (g_theme->RegisteredCount >= g_theme->RegisteredCapacity)
             {
                 Log::Error(S("Theme: registration capacity reached while adding '%s'"), id);
-                return false;
+                return nullptr;
             }
 
             RegisteredTheme* entry = &g_theme->Registered[g_theme->RegisteredCount++];
             SStr_Copy(entry->Id, id);
             entry->Value = *data;
-            entry->Accented = accented;
-            return true;
+            return entry;
+        }
+
+        void AddStandardTheme(const SChar* id, const Definition* overrideTheme, const Definition& builtIn)
+        {
+            if (overrideTheme && AddRegisteredTheme(id, overrideTheme)) return;
+            if (RegisteredTheme* entry = AddRegisteredTheme(id, &builtIn)) entry->Value.FollowsAccent = true;
         }
 
         const Definition* ValidateOverride(const Definition* overrideTheme, Appearance expected, const SChar* slot)
@@ -292,10 +298,8 @@ namespace UI::Theme
         g_theme->Registered =
             (RegisteredTheme*)memset(SArena_Alloc(permanentArena, registeredBytes, alignof(RegisteredTheme)), 0, registeredBytes);
 
-        const Definition* darkTheme = ValidateOverride(appThemes.DarkOverride, Appearance::Dark, S("Dark"));
-        const Definition* lightTheme = ValidateOverride(appThemes.LightOverride, Appearance::Light, S("Light"));
-        if (!darkTheme || !AddRegisteredTheme(S("Dark"), darkTheme, appThemes.AccentOverrides)) AddRegisteredTheme(S("Dark"), &c_darkTheme, true);
-        if (!lightTheme || !AddRegisteredTheme(S("Light"), lightTheme, appThemes.AccentOverrides)) AddRegisteredTheme(S("Light"), &c_lightTheme, true);
+        AddStandardTheme(S("Dark"), ValidateOverride(appThemes.DarkOverride, Appearance::Dark, S("Dark")), c_darkTheme);
+        AddStandardTheme(S("Light"), ValidateOverride(appThemes.LightOverride, Appearance::Light, S("Light")), c_lightTheme);
 
         if (appThemes.AdditionalThemeCount > 0 && !appThemes.AdditionalThemes)
         {
@@ -309,8 +313,7 @@ namespace UI::Theme
         }
 
         theme->Active = c_darkTheme;
-        theme->ActiveBase = c_darkTheme;
-        theme->ActiveAccented = true;
+        theme->Active.FollowsAccent = true;
         CopyPresentedColorsFrom(theme->Active);
         return theme;
     }
@@ -323,7 +326,6 @@ namespace UI::Theme
         {
             bool shouldAnimate = g_theme->HasResolvedInitialTheme;
             g_theme->Active = theme;
-            ApplyTypographyOverride();
 
             if (!shouldAnimate)
             {
@@ -351,12 +353,10 @@ namespace UI::Theme
             }
         }
 
-        void Activate(const Definition& theme, bool accented)
+        void Activate(const Definition& theme)
         {
-            g_theme->ActiveBase = theme;
-            g_theme->ActiveAccented = accented;
             Definition active = theme;
-            if (accented)
+            if (theme.FollowsAccent)
             {
                 ApplyAccent(&active, g_theme->CustomAccent
                     ? CustomAccentColors(active.Appearance, *g_theme->CustomAccent)
@@ -366,29 +366,15 @@ namespace UI::Theme
         }
     }
 
-    void SetBuiltIn(BuiltIn theme) { Activate(GetBuiltInTheme(theme), true); }
-
-    void SetActive(const Definition& theme) { Activate(theme, false); }
-
-    void SetAccent(Accent accent)
+    void Internal::SetAccent(Accent accent, Opt<Color> custom)
     {
-        if (accent >= Accent::Count || (accent == g_theme->Accent && !g_theme->CustomAccent)) return;
-        g_theme->Accent = accent;
-        g_theme->CustomAccent = {};
-        if (g_theme->ActiveAccented) Activate(g_theme->ActiveBase, true);
+        g_theme->Accent = accent < Accent::Count ? accent : DefaultAccent;
+        g_theme->CustomAccent = custom;
     }
 
-    Accent GetAccent() { return g_theme->Accent; }
+    bool Internal::IsAccentApplied() { return g_theme->Active.FollowsAccent; }
 
-    void SetCustomAccent(Color color)
-    {
-        color.A = 255;
-        if (g_theme->CustomAccent && *g_theme->CustomAccent == color) return;
-        g_theme->CustomAccent = color;
-        if (g_theme->ActiveAccented) Activate(g_theme->ActiveBase, true);
-    }
-
-    Opt<Color> GetCustomAccent() { return g_theme->CustomAccent; }
+    bool Internal::IsActiveDark() { return g_theme->Active.Appearance == Appearance::Dark; }
 
     const SChar* AccentName(Accent accent) { return accent < Accent::Count ? c_accentNames[(u8)accent] : S(""); }
 
@@ -403,11 +389,11 @@ namespace UI::Theme
         return false;
     }
 
-    bool SetRegistered(const SChar* id)
+    bool Internal::SetRegistered(const SChar* id)
     {
         const RegisteredTheme* entry = FindRegisteredEntry(id);
         if (!entry) return false;
-        Activate(entry->Value, entry->Accented);
+        Activate(entry->Value);
         return true;
     }
 
@@ -431,25 +417,7 @@ namespace UI::Theme
         return entry ? &entry->Value : nullptr;
     }
 
-    bool IsActiveDark() { return g_theme->Active.Appearance == Appearance::Dark; }
-
-    void SetTypographyOverride(const SChar* fontFamily, u32 fontSize)
-    {
-        if (fontFamily && fontFamily[0] != u'\0')
-        {
-            SStr_Copy(g_theme->FontFamilyOverride, fontFamily);
-        }
-        else
-        {
-            g_theme->FontFamilyOverride[0] = u'\0';
-        }
-
-        g_theme->FontSizeOverride = fontSize;
-        ApplyTypographyOverride();
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-    }
-
-    void UpdateTransitions()
+    void Internal::UpdateTransitions()
     {
         if (g_theme->Transition.Finished) return;
 
@@ -468,7 +436,7 @@ namespace UI::Theme
 
     const SChar* MonoFontFamily() { return g_theme->Active.MonoFontFamily; }
 
-    bool UseRoundedCorners() { return g_theme->Active.UseRoundedCorners.Or(UI::Settings::IsRoundedCornersEnabled()); }
+    bool UseRoundedCorners() { return UI::Settings::IsRoundedCornersEnabled(); }
 
     namespace
     {
@@ -497,7 +465,10 @@ namespace UI::Theme
 
     Color TextOn(Color fill)
     {
-        return fill.A == 255 ? fill.Luminance() > 149 ? Color(0, 0, 0, 255) : Color(255, 255, 255, 255) : GetColor(ColorToken::Text);
+        if (fill.A != 255) return GetColor(ColorToken::Text);
+        const Color black = Color(0, 0, 0, 255);
+        const Color white = Color(255, 255, 255, 255);
+        return ContrastRatio(black, fill) > ContrastRatio(white, fill) ? black : white;
     }
 
     AccentSwatch GetAccentSwatch(Accent accent)

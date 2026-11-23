@@ -532,7 +532,6 @@ namespace
         Session* app = Open<0>();
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::Settings::GetAccent() == UI::Theme::DefaultAccent);
-        CHECK(UI::Theme::GetAccent() == UI::Theme::DefaultAccent);
         CHECK(!UI::Settings::GetCustomAccent());
         Close(app);
     }
@@ -548,17 +547,20 @@ namespace
         const Color custom = Color(0x3366cc);
         Session* app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
         DO(app->Engine, "wait --frames 1");
+        const Color pale = Color(0xf0e68c);
+        UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Light);
+        UI::Settings::SetCustomAccent(pale);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground) == pale.Darken(0.125f));
+        const Color paleRing = UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing);
+        CHECK(paleRing != pale && paleRing.Luminance() < pale.Luminance());
+
         UI::Settings::SetCustomAccent(custom);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::Settings::GetCustomAccent() && *UI::Settings::GetCustomAccent() == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground) == Color(0xffffff));
-
-        const Color pale = Color(0xf0e68c);
-        UI::Theme::SetCustomAccent(pale);
-        DO(app->Engine, "wait --frames 1");
-        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground) == pale.Darken(0.125f));
         Close(app);
 
         app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
@@ -567,7 +569,7 @@ namespace
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == custom);
         UI::Settings::SetAccent(UI::Theme::Accent::Blue);
         DO(app->Engine, "wait --frames 1");
-        CHECK(!UI::Settings::GetCustomAccent() && !UI::Theme::GetCustomAccent());
+        CHECK(!UI::Settings::GetCustomAccent());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         Close(app);
         FileSystem::RemoveFile(config);
@@ -579,20 +581,67 @@ namespace
             UI::Theme::Definition theme = UI::Theme::GetBuiltInDark();
             theme.Colors[(u8)UI::Theme::ColorToken::Background] = Color(0x102030);
             theme.FrostMaterial.BlurSigma = 41.0f;
+            theme.FollowsAccent = true;
             return theme;
         }();
+        static const UI::Theme::Definition brand = [] {
+            UI::Theme::Definition theme = UI::Theme::GetBuiltInDark();
+            SStr_Copy(theme.Name, S("Brand"));
+            theme.Colors[(u8)UI::Theme::ColorToken::Accent] = Color(0xe94560);
+            return theme;
+        }();
+        static const UI::Theme::App additional[] = { { S("Brand"), &brand } };
         Runtime::Config config = TestApp<0>::Config();
         config.Themes.DarkOverride = &dark;
-        config.Themes.AccentOverrides = true;
+        config.Themes.AdditionalThemes = additional;
+        config.Themes.AdditionalThemeCount = 1;
         Session* app = OpenApp(config);
         UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Dark);
         UI::Settings::SetAccent(UI::Theme::Accent::Blue);
         DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Settings::IsAccentApplied());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Background) == Color(0x102030));
         CHECK(UI::Theme::FrostMaterial().BlurSigma == 41.0f);
+
+        CHECK(UI::Settings::SetThemeId(S("Brand")));
+        DO(app->Engine, "wait --frames 1");
+        CHECK(!UI::Settings::IsAccentApplied());
+        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == Color(0xe94560));
         Close(app);
+    }
+
+    void InvalidAppThemes()
+    {
+        static const UI::Theme::Definition unnamed = {};
+        static const UI::Theme::Definition noFont = [] {
+            UI::Theme::Definition theme = UI::Theme::GetBuiltInLight();
+            SStr_Copy(theme.Name, S("No font"));
+            theme.FontSize = 0;
+            return theme;
+        }();
+        static const UI::Theme::App additional[] = { { S("Unnamed"), &unnamed }, { S("NoFont"), &noFont } };
+        Runtime::Config config = TestApp<0>::Config();
+        config.Themes.LightOverride = &noFont;
+        config.Themes.AdditionalThemes = additional;
+        config.Themes.AdditionalThemeCount = 2;
+        Session* app = OpenApp(config);
+        CHECK(UI::Settings::GetThemeOptionCount() == 3);
+        CHECK(!UI::Theme::FindRegistered(S("Unnamed")) && !UI::Theme::FindRegistered(S("NoFont")));
+        CHECK(UI::Theme::FindRegistered(S("Light"))->FontSize == UI::Theme::GetBuiltInLight().FontSize);
+        Close(app);
+    }
+
+    void TextOnContrast()
+    {
+        const Color black = Color(0, 0, 0, 255);
+        const Color white = Color(255, 255, 255, 255);
+        CHECK(UI::Theme::TextOn(Color(0xf97316)) == black);
+        CHECK(UI::Theme::TextOn(Color(0x22c55e)) == black);
+        CHECK(UI::Theme::TextOn(Color(0x60a5fa)) == black);
+        CHECK(UI::Theme::TextOn(Color(0x2563eb)) == white);
+        CHECK(UI::Theme::TextOn(Color(0xdc2626)) == white);
     }
 
     void ManualClock()
@@ -4078,6 +4127,8 @@ namespace
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },
         { "AccentedOverride", AccentedOverride },
+        { "InvalidAppThemes", InvalidAppThemes },
+        { "TextOnContrast", TextOnContrast },
         { "ManualClock", ManualClock },
         { "AnimationFollowsFrameTime", AnimationFollowsFrameTime },
         { "QueryDepth", QueryDepth },

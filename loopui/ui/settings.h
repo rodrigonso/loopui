@@ -14,7 +14,7 @@ namespace UI::Settings
         System = 0,
         Dark,
         Light,
-        Custom = 0xff
+        Count
     };
 
     enum class MotionPreference : u8
@@ -33,12 +33,13 @@ namespace UI::Settings
     const SChar* GetThemeOptionId(u32 index);
     const SChar* GetThemeOptionLabel(u32 index);
     i64 GetSelectedThemeOptionIndex();
-    void RefreshTheme();
 
     void SetAccent(Theme::Accent accent);
     Theme::Accent GetAccent();
     void SetCustomAccent(Color color);
     Opt<Color> GetCustomAccent();
+    // Whether the active theme follows the accent, so an accent picker can disable itself when it doesn't.
+    bool IsAccentApplied();
 
     void SetMotionPreference(MotionPreference preference);
     MotionPreference GetMotionPreference();
@@ -63,5 +64,7 @@ namespace UI::Settings
         State* Create(SArena* permanentArena);
         void Bind(State* settings);
         void Load();
+        // Resolves the theme again, as when "System" must follow a change in the OS appearance.
+        void RefreshTheme();
     }
 }

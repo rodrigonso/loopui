@@ -21,17 +21,7 @@ namespace UI::Settings
     {
         Internal::State* g_settings = nullptr;
 
-        struct ThemeModeNameEntry
-        {
-            ThemeMode Mode;
-            const SChar* Name;
-        };
-
-        constexpr ThemeModeNameEntry c_themeModeNames[] = {
-            { ThemeMode::System, S("System") },
-            { ThemeMode::Dark, S("Dark") },
-            { ThemeMode::Light, S("Light") },
-        };
+        constexpr const SChar* c_themeModeNames[] = { S("System"), S("Dark"), S("Light") };
 
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };
@@ -56,15 +46,6 @@ namespace UI::Settings
                 }
             }
             return false;
-        }
-
-        const SChar* ThemeModeName(ThemeMode mode)
-        {
-            for (const ThemeModeNameEntry& entry : c_themeModeNames)
-            {
-                if (entry.Mode == mode) return entry.Name;
-            }
-            return S("System");
         }
 
         void SetThemeSelection(const SChar* id) { SStr_Copy(g_settings->ThemeId, id); }
@@ -99,7 +80,8 @@ namespace UI::Settings
             {
                 resolvedId = Runtime::GetEnvironment().SystemDark ? S("Dark") : S("Light");
             }
-            return Theme::SetRegistered(resolvedId);
+            Theme::Internal::SetAccent(g_settings->Accent, g_settings->CustomAccent);
+            return Theme::Internal::SetRegistered(resolvedId);
         }
 
         Json::Value SaveConfig(SArena* arena, void*)
@@ -200,8 +182,6 @@ namespace UI::Settings
     {
         Runtime::Settings::RegisterSection({ S("config"), LoadConfig, SaveConfig, nullptr });
 
-        Theme::SetAccent(g_settings->Accent);
-        if (g_settings->CustomAccent) Theme::SetCustomAccent(*g_settings->CustomAccent);
         if (!ApplyResolvedTheme())
         {
             Log::Error(S("UI settings: theme '%s' is not registered; using System"), g_settings->ThemeId);
@@ -211,14 +191,12 @@ namespace UI::Settings
         }
     }
 
+    void Internal::RefreshTheme() { ApplyResolvedTheme(); }
+
     void SetThemeMode(ThemeMode mode)
     {
-        if (mode == ThemeMode::Custom)
-        {
-            Log::Error(S("UI settings: ThemeMode::Custom requires SetThemeId"));
-            return;
-        }
-        SetThemeId(ThemeModeName(mode));
+        if (mode >= ThemeMode::Count) return;
+        SetThemeId(EnumName(c_themeModeNames, mode, ThemeMode::System));
     }
 
     bool SetThemeId(const SChar* id)
@@ -271,30 +249,29 @@ namespace UI::Settings
         return 0;
     }
 
-    void RefreshTheme() { ApplyResolvedTheme(); }
-
     void SetAccent(Theme::Accent accent)
     {
-        if (accent >= Theme::Accent::Count) return;
-        Theme::SetAccent(accent);
-        if (g_settings->Accent == accent && !g_settings->CustomAccent) return;
+        if (accent >= Theme::Accent::Count || (g_settings->Accent == accent && !g_settings->CustomAccent)) return;
         g_settings->Accent = accent;
         g_settings->CustomAccent = {};
+        ApplyResolvedTheme();
         Runtime::Settings::Save();
     }
 
-    Theme::Accent GetAccent() { return g_settings ? g_settings->Accent : Theme::GetAccent(); }
+    Theme::Accent GetAccent() { return g_settings ? g_settings->Accent : Theme::DefaultAccent; }
 
     void SetCustomAccent(Color color)
     {
         color.A = 255;
-        Theme::SetCustomAccent(color);
         if (g_settings->CustomAccent && *g_settings->CustomAccent == color) return;
         g_settings->CustomAccent = color;
+        ApplyResolvedTheme();
         Runtime::Settings::Save();
     }
 
-    Opt<Color> GetCustomAccent() { return g_settings ? g_settings->CustomAccent : Theme::GetCustomAccent(); }
+    Opt<Color> GetCustomAccent() { return g_settings ? g_settings->CustomAccent : Opt<Color>{}; }
+
+    bool IsAccentApplied() { return Theme::Internal::IsAccentApplied(); }
 
     void SetMotionPreference(MotionPreference preference)
     {
@@ -324,7 +301,6 @@ namespace UI::Settings
         SetThemeSelection(S("System"));
         g_settings->Accent = Theme::DefaultAccent;
         g_settings->CustomAccent = {};
-        Theme::SetAccent(Theme::DefaultAccent);
         g_settings->Motion = MotionPreference::System;
         g_settings->UseRoundedCorners = true;
         g_settings->DefaultComponentSize = ComponentSize::Medium;
@@ -371,5 +347,5 @@ namespace UI::Settings
 
     bool IsFrostedLayersEnabled() { return g_settings && g_settings->FrostedLayers; }
 
-    bool IsEffectiveThemeDark() { return Theme::IsActiveDark(); }
+    bool IsEffectiveThemeDark() { return Theme::Internal::IsActiveDark(); }
 }

@@ -48,12 +48,6 @@ namespace UI::Theme
         Light
     };
 
-    enum class BuiltIn : u8
-    {
-        Dark,
-        Light
-    };
-
     enum class Accent : u8
     {
         Neutral,
@@ -113,7 +107,7 @@ namespace UI::Theme
 
     struct Definition
     {
-        SChar Name[64] = S("Dark");
+        SChar Name[64] = {};
         Appearance Appearance = Appearance::Dark;
 
         Color Colors[(u8)ColorToken::Count] = {};
@@ -123,10 +117,13 @@ namespace UI::Theme
         SChar MonoFontFamily[MAX_FONT_FAMILY_NAME] = S("monospace");
 
         Radii Radii = {};
-        Opt<bool> UseRoundedCorners = {};
 
         Renderer::ShadowStyle Shadows[(u8)Elevation::Count] = {};
         Renderer::MaterialStyle FrostMaterial;
+
+        // The user's accent replaces Accent, AccentSubtle, AccentForeground and FocusRing. The
+        // built-in Dark and Light themes always follow it.
+        bool FollowsAccent = false;
     };
 
     struct App
@@ -141,27 +138,16 @@ namespace UI::Theme
         const Definition* LightOverride = nullptr;
         const App* AdditionalThemes = nullptr;
         u32 AdditionalThemeCount = 0;
-        bool AccentOverrides = false;
     };
 
-    void SetBuiltIn(BuiltIn theme);
-    void SetActive(const Definition& theme);
-    void SetAccent(Accent accent);
-    Accent GetAccent();
-    void SetCustomAccent(Color color);
-    Opt<Color> GetCustomAccent();
     const SChar* AccentName(Accent accent);
     bool AccentFromName(const SChar* name, Accent* accent);
-    bool SetRegistered(const SChar* id);
-    void SetTypographyOverride(const SChar* fontFamily, u32 fontSize);
 
     u32 GetRegisteredCount();
     const SChar* GetRegisteredId(u32 index);
     const Definition* GetRegisteredDefinition(u32 index);
     const Definition* FindRegistered(const SChar* id);
-    bool IsActiveDark();
 
-    void UpdateTransitions();
     Color GetColor(ColorToken token);
     u32 FontSize();
     const SChar* FontFamily();
@@ -191,6 +177,14 @@ namespace UI::Theme
         struct State;
         State* Create(SArena* permanentArena, const AppCatalog& appThemes);
         void Bind(State* theme);
+
+        // UI::Settings owns these selections and persists them; apps change them through it.
+        // SetAccent only records the accent: the next SetRegistered applies it.
+        void SetAccent(Accent accent, Opt<Color> custom);
+        bool SetRegistered(const SChar* id);
+        bool IsAccentApplied();
+        bool IsActiveDark();
+        void UpdateTransitions();
     }
 
     inline constexpr f32 c_designFontSize = 14.0f;

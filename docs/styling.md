@@ -247,7 +247,7 @@ the [design language](design.md).
 |---|---|
 | `Chrome::EdgeColor(edge)` | `Quiet` for buttons, chips, panels and menus; `Control` for fields and checkboxes; both use `BorderSubtle` |
 | `Chrome::FillFor(emphasis)` | The fill, content colour and edge of a `Neutral`, `Accent`, `Danger`, `Outline` or `Quiet` control; buttons and badges share it |
-| `Chrome::ContentOn(fill)` | Text and glyphs on a fill: the accent's tuned foreground on the accent, black or white on anything else |
+| `Chrome::ContentOn(fill)` | Text and glyphs on a fill: the accent's tuned foreground on the accent, and on anything else black or white, whichever contrasts more |
 | `Chrome::FieldFrame(size, style)` | The frame text inputs, the text editor and picker triggers share |
 | `Chrome::Surface(role)` | `Panel` for lists and cards (an edge, no shadow); `Floating` for flyouts and menus and `Dialog` for modals, which are raised, cast the floating shadow and frost on request |
 | `Chrome::DividerColor()` | A hairline between regions or rows |
@@ -369,7 +369,8 @@ LoopUI ships two themes, `Dark` and `Light`, and colours both with one accent: `
 `Violet`, `Green`, `Amber`, `Orange` (the default), `Coral` or `Rose`. `UI::Settings::SetAccent`
 applies and saves it. Each accent is tuned per palette, so the text on an accent fill keeps 4.5:1
 contrast in both. `UI::Settings::SetCustomAccent` takes any other colour, untuned, until a preset
-is chosen again.
+is chosen again. `UI::Settings` is the only way to change the theme or accent: it applies the
+choice and saves it.
 
 A theme is a set of roles rather than colours: a component asks for `ColorToken::Surface` or
 `TextSecondary`, never a literal, so every theme and accent reaches it. The roles, the radii, the
@@ -377,10 +378,13 @@ elevations and the rules for spending them are in the [design language](design.m
 
 Apps can replace the standard Dark and Light themes during `App::Configure`. The `System`
 selection resolves to these overrides based on the OS app-theme setting, and the persisted IDs
-remain `Dark` and `Light`. An override is used as authored: the accent colours only the built-ins.
-Set `config.Themes.AccentOverrides = true` to accent the overrides as well, for an app that tunes
-a theme's frost, shadows or radii but leaves its colours to the user's accent: the accent's
-`Accent`, `AccentSubtle`, `AccentForeground` and `FocusRing` replace the override's own.
+remain `Dark` and `Light`. An app theme, override or additional, is used as authored unless it
+sets `Definition::FollowsAccent`: then the user's accent replaces its `Accent`, `AccentSubtle`,
+`AccentForeground` and `FocusRing`, for a theme that tunes its frost, shadows or radii but leaves
+its colours to the user. The built-in themes always follow the accent, but `GetBuiltInDark()` and
+`GetBuiltInLight()` return `FollowsAccent = false`, so a copy keeps the accent it is given.
+`UI::Settings::IsAccentApplied` says whether the active theme follows the accent, so an accent
+picker can disable itself when choosing one would change nothing.
 
 ```cpp
 const UI::Theme::Definition& AppDarkTheme()
@@ -430,13 +434,18 @@ shared look this way.
 
 Theme IDs are persisted in `config.json`, so keep them stable across releases. `System` is
 reserved, additional IDs must be unique, and every theme declares
-`UI::Theme::Definition::Appearance` so the window's title bar and border match it.
+`UI::Theme::Definition::Appearance` so the window's title bar and border match it. A theme needs
+a display `Name` and a non-zero `FontSize`; one without is logged and skipped (an override falls
+back to the built-in). Start from `GetBuiltInDark()` or `GetBuiltInLight()` rather than an empty
+`Definition`, whose colours are all transparent.
 Registrations are copied into the permanent arena at startup; static theme data is the simplest
 lifetime model.
 
 `UI::Settings` persists every appearance preference on write —
 `GetThemeOptionCount` / `GetThemeOptionId` / `GetThemeOptionLabel` /
 `GetSelectedThemeOptionIndex` build a picker, and `SetThemeId` applies and saves a selection.
+`SetThemeMode` is shorthand for the `System`, `Dark` and `Light` IDs, and `IsEffectiveThemeDark`
+says which appearance the selection resolved to.
 
 ## Motion
 
