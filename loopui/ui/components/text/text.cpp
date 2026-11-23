@@ -19,7 +19,8 @@ namespace UI
         SArray<TextCore::State*> g_frameStates = {};
         SArray<TextCore::Run*> g_frameRuns = {};
 
-        SArena g_labelArena = {};
+        // The label cache: one state for the process, so it needs no arena of its own.
+        TextCore::State g_labelState;
         TextCore::State* g_labels = nullptr;
 
         void EnsureFrameArrays()
@@ -40,8 +41,9 @@ namespace UI
             TextCore::Internal::CheckThread();
             if (!g_labels)
             {
-                g_labelArena = SArena_MakeWithReserve(sizeof(TextCore::State), "labels");
-                g_labels = TextCore::MakeState(&g_labelArena);
+                memset(&g_labelState, 0, sizeof(g_labelState));
+                TextCore::SetConfig(&g_labelState, {});
+                g_labels = &g_labelState;
             }
             return g_labels;
         }
@@ -268,7 +270,6 @@ namespace UI
         ReleaseFrameResources();
         TextCore::ReleaseState(g_labels);
         g_labels = nullptr;
-        if (g_labelArena.Base) SArena_Release(&g_labelArena);
         SArena_Release(g_frameTextArena);
         g_frameTextArena = nullptr;
         TextCore::Internal::ReleaseStoragePool();
