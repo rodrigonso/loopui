@@ -143,7 +143,7 @@ namespace Renderer
         {
             if (!characters || length == 0 || color.A == 0 || !g_frameState) return;
             length = min(length, c_maxDrawnTextLength);
-            SArena* arena = &g_frameState->FrameArena;
+            SArena* arena = g_frameState->FrameArena;
             const size_t arenaPosition = arena->Used;
 
             const Text::ShapeRequest request = { characters, length, fontFamily, fontSize, styleFlags, nullptr, 0 };
@@ -210,7 +210,7 @@ namespace Renderer
         {
             if (!text.Data || text.Data->Length == 0 || !g_frameState) return;
             const u32 length = min(text.Data->Length, c_maxDrawnTextLength);
-            SArena* arena = &g_frameState->FrameArena;
+            SArena* arena = g_frameState->FrameArena;
             const size_t arenaPosition = arena->Used;
 
             Text::StyleSpan* spans = ranges && rangeCount
@@ -361,7 +361,7 @@ namespace Renderer
     Size16 MeasureString(const SChar* characters, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
     {
         if (!characters || length == 0 || !g_frameState) return {};
-        SArena* arena = &g_frameState->FrameArena;
+        SArena* arena = g_frameState->FrameArena;
         const size_t arenaPosition = arena->Used;
         const Text::ShapeRequest request = { characters, min(length, c_maxDrawnTextLength), fontFamily, fontSize, styleFlags, nullptr, 0 };
         Text::ShapedText shaped = {};

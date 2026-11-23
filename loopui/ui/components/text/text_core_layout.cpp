@@ -681,7 +681,7 @@ namespace UI::TextCore
 
             SArena* oldMetricArena = &cache->MetricArenas[oldMetricIndex];
             if (oldMetricArena->Base) SArena_ResetAndDecommit(oldMetricArena);
-            if (!cache->TransientArena) SArena_DecommitAbove(nextMetricArena, nextMetricArena->Used);
+            if (!cache->TransientArena) SArena_Trim(nextMetricArena, nextMetricArena->Used);
 
             SArena* oldLayoutArena = &cache->LayoutArenas[oldLayoutIndex];
             if (oldLayoutArena->Base) SArena_Reset(oldLayoutArena);

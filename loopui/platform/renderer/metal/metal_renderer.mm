@@ -581,7 +581,7 @@ namespace Renderer
             owner.Target = nil;
             owner.Layer = nil;
 
-            SArena_ResetWithRetention(&g_frameState->PathScratchArena, &g_frameState->PathScratchRetention, 256 * 1024, 1024 * 1024);
+            SArena_Reset(g_frameState->PathScratchArena);
             g_rendererState->CurrentTarget = nullptr;
             g_rendererState->FrameActive = false;
         }
@@ -604,7 +604,7 @@ namespace Renderer
             owner.Layer = nil;
 
             dispatch_semaphore_signal(owner.FrameSemaphore);
-            SArena_ResetWithRetention(&g_frameState->PathScratchArena, &g_frameState->PathScratchRetention, 256 * 1024, 1024 * 1024);
+            SArena_Reset(g_frameState->PathScratchArena);
             g_rendererState->CurrentTarget = nullptr;
             g_rendererState->FrameActive = false;
         }

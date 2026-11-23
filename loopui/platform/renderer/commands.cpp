@@ -601,7 +601,7 @@ namespace Renderer
         if (!style.FillColor.Set && !style.StrokeStyle.Set) return;
 
         DrawList& drawList = g_frameState->DrawList;
-        SArena* scratchArena = &g_frameState->PathScratchArena;
+        SArena* scratchArena = g_frameState->PathScratchArena;
         SArena_Reset(scratchArena);
 
         PathInternal::MeshWriter writer(&drawList.PathVertices, &drawList.PathIndices);

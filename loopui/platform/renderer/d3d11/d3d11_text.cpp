@@ -998,7 +998,7 @@ namespace Renderer
     {
         if (TextPolicy::DrawImageIcon(icon, position, color, fontSize, align)) return;
 
-        SArena* arena = &g_frameState->FrameArena;
+        SArena* arena = g_frameState->FrameArena;
         const size_t arenaPosition = arena->Used;
         SChar characters[2] = {};
         u32 characterCount = 0;
@@ -1040,7 +1040,7 @@ namespace Renderer
         InlineMetrics imageMetrics = {};
         if (TextPolicy::MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
 
-        SArena* arena = &g_frameState->FrameArena;
+        SArena* arena = g_frameState->FrameArena;
         const size_t arenaPosition = arena->Used;
         SChar characters[2] = {};
         u32 characterCount = 0;
@@ -1383,7 +1383,7 @@ namespace Renderer
 
     }
 
-    void ProcessPendingRasterizations() { GlyphAtlas::BeginFrame(&g_frameState->FrameArena, g_frameState->DpiScale); }
+    void ProcessPendingRasterizations() { GlyphAtlas::BeginFrame(g_frameState->FrameArena, g_frameState->DpiScale); }
 
     namespace GlyphAtlas::Backend
     {

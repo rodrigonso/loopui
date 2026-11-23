@@ -223,8 +223,8 @@ namespace Renderer
         {
             g_frameState = SArena_PushAndZeroStruct(permanentArena, FrameState);
             g_frameState->PermanentArena = permanentArena;
-            g_frameState->FrameArena = SArena_MakeSmall("draw frame");
-            g_frameState->PathScratchArena = SArena_Make("path scratch");
+            g_frameState->FrameArena = SArena_Create({ .Name = "draw frame", .Trim = SArenaTrim::Adaptive });
+            g_frameState->PathScratchArena = SArena_Create({ .Name = "path scratch", .Trim = SArenaTrim::Adaptive });
             g_frameState->DpiScale = 1.0f;
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->CurrentOpacity = 1.0f;
@@ -242,14 +242,14 @@ namespace Renderer
             SArray_ReleaseOwned(&dl.MaterialPasses);
             SArray_ReleaseOwned(&dl.Commands);
             SArray_ReleaseOwned(&dl.RetainedTextures);
-            SArena_Release(&g_frameState->PathScratchArena);
-            SArena_Release(&g_frameState->FrameArena);
+            SArena_Release(g_frameState->PathScratchArena);
+            SArena_Release(g_frameState->FrameArena);
             g_frameState = nullptr;
         }
 
         void BeginRecording(Size32 viewportSize)
         {
-            SArena_ResetWithRetention(&g_frameState->FrameArena, &g_frameState->FrameArenaRetention, 256 * 1024, 1024 * 1024);
+            SArena_Reset(g_frameState->FrameArena);
             g_frameState->FrameCounter++;
             g_frameState->CurrentFrameSize = viewportSize;
             UpdateShrinkTracker(viewportSize.Width, viewportSize.Height);

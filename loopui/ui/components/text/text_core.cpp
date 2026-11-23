@@ -323,7 +323,7 @@ namespace UI::TextCore
         if (g_storagePoolCount < c_storagePoolCapacity && arena.Reserved == c_pooledStorageReserve)
         {
             SArena_Reset(&arena);
-            SArena_DecommitAbove(&arena, c_pooledStorageCommitBytes);
+            SArena_Trim(&arena, c_pooledStorageCommitBytes);
             g_storagePool[g_storagePoolCount++] = arena;
             return;
         }

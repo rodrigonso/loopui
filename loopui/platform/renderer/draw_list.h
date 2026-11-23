@@ -94,10 +94,8 @@ namespace Renderer
     struct FrameState
     {
         SArena* PermanentArena = nullptr;
-        SArena FrameArena = {};
-        SArenaRetentionState FrameArenaRetention = {};
-        SArena PathScratchArena = {};
-        SArenaRetentionState PathScratchRetention = {};
+        SArena* FrameArena = nullptr;
+        SArena* PathScratchArena = nullptr;
 
         f32 DpiScale = 1.0f;
         u32 FrameCounter = 0;

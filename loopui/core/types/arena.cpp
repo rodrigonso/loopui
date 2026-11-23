@@ -613,16 +613,3 @@ void SArena_ResetAndDecommit(SArena* a)
     a->PeakUsed = 0;
     DecommitAboveHeld(a, 0);
 }
-
-void SArena_ResetWithRetention(SArena* a, SArenaRetentionState* state, size_t minimumRetainedBytes, size_t minimumTrimBytes)
-{
-    if (!a || !state) return;
-    Use use(a);
-    RecordPeak(a);
-    const size_t peak = a->PeakUsed;
-    a->PeakUsed = 0;
-    ClearHeld(a);
-    Retain(a, state, peak, minimumRetainedBytes, minimumTrimBytes);
-}
-
-void SArena_DecommitAbove(SArena* a, size_t retainBytes) { SArena_Trim(a, retainBytes); }

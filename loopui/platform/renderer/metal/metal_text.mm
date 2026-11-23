@@ -854,7 +854,7 @@ namespace Renderer
             g_textState->StagingSlot = (g_textState->StagingSlot + 1) % c_maxFramesInFlight;
             g_textState->StagingUsed = 0;
         }
-        GlyphAtlas::BeginFrame(&g_frameState->FrameArena, g_frameState->DpiScale);
+        GlyphAtlas::BeginFrame(g_frameState->FrameArena, g_frameState->DpiScale);
     }
 
     bool RegisterFontData(const void* fontData, u32 fontDataSize)
@@ -1019,7 +1019,7 @@ namespace Renderer
                 return;
             }
 
-            SArena* frameArena = &g_frameState->FrameArena;
+            SArena* frameArena = g_frameState->FrameArena;
             const size_t arenaPosition = frameArena->Used;
             const Text::ShapeRequest request = {
                 characters,

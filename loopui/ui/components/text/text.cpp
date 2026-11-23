@@ -15,8 +15,7 @@ namespace UI
         constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
         constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
 
-        SArena g_frameTextArena = {};
-        SArenaRetentionState g_frameTextRetention = {};
+        SArena* g_frameTextArena = nullptr;
         SArray<TextCore::State*> g_frameStates = {};
         SArray<TextCore::Run*> g_frameRuns = {};
 
@@ -26,9 +25,13 @@ namespace UI
         void EnsureFrameArrays()
         {
             if (g_frameRuns.Arena) return;
-            if (!g_frameTextArena.Base) g_frameTextArena = SArena_MakeSmall("frame text");
-            g_frameStates = SArray_Make<TextCore::State*>(&g_frameTextArena);
-            g_frameRuns = SArray_Make<TextCore::Run*>(&g_frameTextArena);
+            if (!g_frameTextArena)
+            {
+                g_frameTextArena = SArena_Create({ .Name = "frame text", .Trim = SArenaTrim::Adaptive, .RetainFloor = c_frameTextRetainBytes,
+                    .TrimMinimum = c_frameTextTrimBytes });
+            }
+            g_frameStates = SArray_Make<TextCore::State*>(g_frameTextArena);
+            g_frameRuns = SArray_Make<TextCore::Run*>(g_frameTextArena);
         }
 
         TextCore::State* Labels()
@@ -110,7 +113,7 @@ namespace UI
             if (!data->Lines)
             {
                 EnsureFrameArrays();
-                data->Lines = TextCore::Internal::MakeTransientState(&g_frameTextArena);
+                data->Lines = TextCore::Internal::MakeTransientState(g_frameTextArena);
                 data->Lines->RunSource = Labels();
                 SArray_Push(&g_frameStates, data->Lines);
                 TextCore::SetText(data->Lines, data->String.Data ? data->String.Data->Base : nullptr,
@@ -251,7 +254,7 @@ namespace UI
         g_frameRuns = {};
         g_frameStates = {};
         TextCore::Internal::TrimRuns(g_labels, c_labelRunMaxAge, c_labelRunGarbageFloor);
-        if (g_frameTextArena.Base) SArena_ResetWithRetention(&g_frameTextArena, &g_frameTextRetention, c_frameTextRetainBytes, c_frameTextTrimBytes);
+        SArena_Reset(g_frameTextArena);
     }
 
     void TextInternal::Shutdown()
@@ -260,8 +263,8 @@ namespace UI
         TextCore::ReleaseState(g_labels);
         g_labels = nullptr;
         if (g_labelArena.Base) SArena_Release(&g_labelArena);
-        if (g_frameTextArena.Base) SArena_Release(&g_frameTextArena);
-        g_frameTextRetention = {};
+        SArena_Release(g_frameTextArena);
+        g_frameTextArena = nullptr;
         TextCore::Internal::ReleaseStoragePool();
     }
 

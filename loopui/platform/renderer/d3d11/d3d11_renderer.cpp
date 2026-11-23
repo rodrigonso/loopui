@@ -958,7 +958,7 @@ namespace Renderer
             }
         }
 
-        SArena_ResetWithRetention(&g_frameState->PathScratchArena, &g_frameState->PathScratchRetention, 256 * 1024, 1024 * 1024);
+        SArena_Reset(g_frameState->PathScratchArena);
         g_rendererState->CurrentTarget = nullptr;
     }
 
@@ -968,7 +968,7 @@ namespace Renderer
 
         GlyphAtlas::EndFrame();
         ReleaseRetainedTextures();
-        SArena_ResetWithRetention(&g_frameState->PathScratchArena, &g_frameState->PathScratchRetention, 256 * 1024, 1024 * 1024);
+        SArena_Reset(g_frameState->PathScratchArena);
         g_rendererState->CurrentTarget = nullptr;
     }
 

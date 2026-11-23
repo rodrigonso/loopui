@@ -230,5 +230,3 @@ SArena SArena_MakeWithReserve(size_t reserveBytes, const char* name = nullptr);
 void SArena_GuardResets(SArena* a, const char* what);
 void SArena_Restore(SArena* a, size_t pos);
 void SArena_ResetAndDecommit(SArena* a);
-void SArena_ResetWithRetention(SArena* a, SArenaRetentionState* state, size_t minimumRetainedBytes, size_t minimumTrimBytes);
-void SArena_DecommitAbove(SArena* a, size_t retainBytes);

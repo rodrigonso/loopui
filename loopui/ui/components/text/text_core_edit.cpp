@@ -55,7 +55,7 @@ namespace UI::TextCore
                 record.Coalescable = false;
             }
 
-            SArena_DecommitAbove(next, next->Used);
+            SArena_Trim(next, next->Used);
             SArena_ResetAndDecommit(&state->UndoArenas[state->UndoArenaIndex]);
             state->UndoArenaIndex = nextIndex;
         }
