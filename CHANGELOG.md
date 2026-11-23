@@ -47,5 +47,17 @@ The first release.
 - Windows: a press or drag no longer stays stuck when the system takes the mouse capture away.
 - Windows: leaving the window with the pointer clears hover, so a button or tooltip doesn't stay
   highlighted until the pointer comes back.
+- HTTP: a large response no longer crashes the app when a parse callback decodes and parses it, and
+  on Windows a request too large to copy is rejected by `Start` instead of crashing it. Both
+  platforms cap a request's URL, headers and body at 32 MB.
+- HTTP on Windows: requests use the system proxy settings, and Windows credentials are offered only
+  to intranet hosts instead of to any server that asks.
+- HTTP: a failure is logged without the URL's query string or the response body, and an error
+  status as info rather than as an error.
+- HTTP: both platforms time a request out the same way, after 15 seconds without progress at any
+  stage. macOS no longer fails a download that is still making progress after 30 seconds, and
+  Windows gives resolving and connecting 15 seconds instead of 5.
+- HTTP: `GetResponseHeader` returns every value of a header the server sent more than once, joined
+  with `", "`, on Windows as on macOS; Windows returned only the first.
 - Word navigation, word deletion and double-click selection in text fields and editors treat
   letters of every script as word characters, not only ASCII ones.

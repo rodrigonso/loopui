@@ -90,7 +90,9 @@ namespace Http
 
     void Cancel(RequestId requestId);
 
-    // Returns the first matching response-header value using case-insensitive name matching.
+    // Returns a response header's value, matching the name case-insensitively. A header the server sent
+    // more than once comes back as its values joined with ", " (RFC 9110), the same on every platform;
+    // Set-Cookie, whose values hold commas, can't be split back reliably.
     // The returned string belongs to response->Arena and is valid until ResponseFn returns.
     // Returns null when the header is absent or the response has no native headers.
     const SChar* GetResponseHeader(Response* response, const SChar* name);

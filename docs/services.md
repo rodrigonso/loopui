@@ -61,11 +61,21 @@ when `Start` returns, so they may be temporaries.
 
 **Limits.** Eight requests are in flight at once; `Start` returns `InvalidRequestId` for a ninth,
 for a URL it can't read, for a header name holding a character a name can't, for a header value
-holding a line break, or for a Get with a body. A compressed body arrives decompressed, and
-redirects are followed as the system follows them. On Windows, connecting times out after 5
-seconds and sending or receiving after 15; on macOS a request times out after 15 seconds and a
-whole transfer after 30. `PreallocateResponseBytes` commits room for an expected
-body up front, to save the growth on a large download.
+holding a line break, for a Get with a body, or for a request whose URL, headers and body come to
+more than 32 MB. A compressed body arrives decompressed, and
+redirects are followed as the system follows them. On both platforms a request fails with
+`Transport` once it goes 15 seconds without progress, at any stage: resolving the host, connecting,
+sending, waiting for the answer or receiving it. A transfer that keeps making progress has no time
+limit; call `Cancel` to stop one. `PreallocateResponseBytes` commits room for an expected
+body up front, to save the growth on a large download. `response->Arena` has room for a parse
+callback to decode and parse the largest body many times over.
+
+**System settings.** Requests use the system's proxy settings, including PAC and WPAD, on both
+platforms. On Windows, the user's Windows credentials are offered automatically only to intranet
+hosts, as WinHTTP does by default, never to an arbitrary server that asks for them.
+
+**Logging.** A request that gets no usable answer is logged as a warning, and an error status as
+info, by its URL up to the query string, which often carries keys. The body is never logged.
 
 ```cpp
 #include "loopui/core/json.h"
@@ -120,7 +130,10 @@ void FetchQuote()
 }
 ```
 
-`GetResponseHeader` matches a name case-insensitively and returns the first value, or null.
+`GetResponseHeader` matches a name case-insensitively and returns its value, or null. A header the
+server sent more than once comes back as its values joined with `", "`, as RFC 9110 combines them,
+on every platform. `Set-Cookie` values hold commas of their own, so they can't be split back
+reliably.
 
 ## Background tasks
 

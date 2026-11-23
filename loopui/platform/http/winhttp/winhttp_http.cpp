@@ -3,6 +3,7 @@
 #include <winhttp.h>
 
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/http/http_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
 
@@ -12,7 +13,7 @@ namespace Http
     {
         constexpr u32 c_maxRequestSlots = 8;
 
-        constexpr u64 c_maxResponseBodyBytes = 32ull * 1024 * 1024;
+        constexpr u64 c_maxResponseBodyBytes = Internal::c_maxResponseBodyBytes;
 
         struct WinHTTPDwordOption
         {
@@ -20,20 +21,25 @@ namespace Http
             DWORD Value;
         };
 
+        // A request fails once it goes 15 seconds without progress, at any stage: resolving,
+        // connecting, sending, waiting for the answer or receiving it. This matches NSURLSession's one
+        // idle timeout on macOS. A transfer that keeps making progress has no limit.
         constexpr WinHTTPDwordOption c_sessionOptions[] = {
             { WINHTTP_OPTION_MAX_CONNS_PER_1_0_SERVER, c_maxRequestSlots },
             { WINHTTP_OPTION_MAX_CONNS_PER_SERVER, c_maxRequestSlots },
             { WINHTTP_OPTION_SEND_TIMEOUT, 15000 },
             { WINHTTP_OPTION_RECEIVE_TIMEOUT, 15000 },
             { WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, 15000 },
-            { WINHTTP_OPTION_CONNECT_TIMEOUT, 5000 },
-            { WINHTTP_OPTION_RESOLVE_TIMEOUT, 5000 },
+            { WINHTTP_OPTION_CONNECT_TIMEOUT, 15000 },
+            { WINHTTP_OPTION_RESOLVE_TIMEOUT, 15000 },
             { WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_ALL },
             { WINHTTP_OPTION_IPV6_FAST_FALLBACK, TRUE },
         };
 
+        // Windows credentials go only to intranet hosts, WinHTTP's own default; LOW would send them to
+        // any server that asks, which could then capture the user's NTLM hash.
         constexpr WinHTTPDwordOption c_requestOptions[] = {
-            { WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_LOW },
+            { WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_MEDIUM },
         };
 
         struct Entry
@@ -94,6 +100,15 @@ namespace Http
             if (request.BodyLengthBytes > 0 && !request.Body) return false;
             if (request.Method == Method::Get && request.BodyLengthBytes > 0) return false;
             if (request.PreallocateResponseBytes > c_maxResponseBodyBytes) return false;
+
+            u64 requestBytes = ((u64)SStr_Length(request.Url) + 1) * sizeof(SChar) + request.BodyLengthBytes;
+            for (u32 i = 0; i < request.HeaderCount; i++)
+            {
+                const Header& header = request.Headers[i];
+                if (!header.Name || !header.Value || header.Name[0] == u'\0') return false;
+                requestBytes += ((u64)SStr_Length(header.Name) + SStr_Length(header.Value) + 4) * sizeof(SChar);
+            }
+            if (requestBytes > Internal::c_maxRequestBytes) return false;
 
             for (u32 i = 0; i < request.HeaderCount; i++)
             {
@@ -290,7 +305,7 @@ namespace Http
                 entry->Arena = preservedArena;
                 if (!entry->Arena.Base)
                 {
-                    entry->Arena = SArena_MakeSmall();
+                    entry->Arena = SArena_MakeWithReserve(Internal::c_requestArenaReserveBytes);
                 }
 
                 RequestId requestId = system->NextRequestId++;
@@ -311,24 +326,6 @@ namespace Http
         }
 
         bool IsCompletionPosted(Entry* entry) { return ::InterlockedCompareExchange(&entry->CompletionPosted, 0, 0) != 0; }
-
-        const SChar* ErrorName(Error error)
-        {
-            switch (error)
-            {
-            case Error::None:
-                return S("None");
-            case Error::Transport:
-                return S("Transport");
-            case Error::InvalidResponse:
-                return S("InvalidResponse");
-            case Error::HttpStatus:
-                return S("HttpStatus");
-            case Error::Cancelled:
-                return S("Cancelled");
-            }
-            return S("Unknown");
-        }
 
         const char* WindowsErrorDescription(u32 code)
         {
@@ -375,30 +372,9 @@ namespace Http
 
         void LogFailure(Entry* entry)
         {
-            if (IsShuttingDown() || entry->Public.Error == Error::Cancelled) return;
-
-            Log::Error(S("HTTP request failed on %s | Error: %s | Status: %u"), entry->Url ? entry->Url : S("(unknown)"),
-                ErrorName(entry->Public.Error), entry->Public.StatusCode);
-
-            if (entry->Public.Platform.Domain && entry->Public.Platform.Code != 0)
-            {
-                const u32 code = (u32)entry->Public.Platform.Code;
-                const char* description = WindowsErrorDescription(code);
-                if (description)
-                {
-                    Log::Error("  %u (%s)", code, description);
-                }
-                else
-                {
-                    Log::Error("  Native error: %u", code);
-                }
-            }
-
-            if (entry->Public.BodyLengthBytes > 0)
-            {
-                int logLength = entry->Public.BodyLengthBytes > 4096 ? 4096 : (int)entry->Public.BodyLengthBytes;
-                Log::Error("  Response body: %.*s", logLength, (const char*)entry->Public.Body);
-            }
+            if (IsShuttingDown()) return;
+            const u32 code = (u32)entry->Public.Platform.Code;
+            Internal::LogFailure(entry->Public, entry->Url, code != 0 ? WindowsErrorDescription(code) : nullptr);
         }
 
         void Complete(void* data);
@@ -645,7 +621,8 @@ namespace Http
         SChar userAgent[128];
         SStr_Format(userAgent, S("%s/1.0"), appName);
 
-        system->Session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+        // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
+        system->Session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
             WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
         S_FAIL_IF(system->Session == nullptr);
 
@@ -779,21 +756,42 @@ namespace Http
         ::ReleaseSRWLockShared(&system->Lock);
         if (!entry || !requestHandle) return nullptr;
 
-        DWORD byteCount = 0;
-        DWORD index = 0;
-        ::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), WINHTTP_NO_OUTPUT_BUFFER, &byteCount, &index);
-        if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER || byteCount < sizeof(SChar))
+        // A header the server sent more than once comes back as its values joined with ", ", the
+        // combination RFC 9110 defines and the one Foundation makes on macOS.
+        SChar* combined = nullptr;
+        u32 combinedLength = 0;
+        for (DWORD index = 0;;)
         {
-            return nullptr;
-        }
+            DWORD byteCount = 0;
+            DWORD queryIndex = index;
+            ::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), WINHTTP_NO_OUTPUT_BUFFER, &byteCount, &queryIndex);
+            if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER || byteCount < sizeof(SChar)) break;
 
-        index = 0;
-        SChar* value = (SChar*)SArena_Alloc(response->Arena, byteCount, alignof(SChar));
-        if (!::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), value, &byteCount, &index))
-        {
-            return nullptr;
+            SChar* value = (SChar*)SArena_Alloc(response->Arena, byteCount, alignof(SChar));
+            queryIndex = index;
+            if (!::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), value, &byteCount, &queryIndex)) break;
+            const u32 valueLength = byteCount / sizeof(SChar);
+
+            if (!combined)
+            {
+                combined = value;
+                combinedLength = valueLength;
+            }
+            else
+            {
+                SChar* joined = (SChar*)SArena_Alloc(response->Arena, ((size_t)combinedLength + 2 + valueLength + 1) * sizeof(SChar), alignof(SChar));
+                SStr_CopyRaw(joined, combined, combinedLength);
+                joined[combinedLength] = u',';
+                joined[combinedLength + 1] = u' ';
+                SStr_CopyRaw(joined + combinedLength + 2, value, valueLength);
+                combinedLength += 2 + valueLength;
+                joined[combinedLength] = 0;
+                combined = joined;
+            }
+            if (queryIndex <= index) break;
+            index = queryIndex;
         }
-        return value;
+        return combined;
     }
 
     namespace

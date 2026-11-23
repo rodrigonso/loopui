@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/http/http_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
 
@@ -42,8 +43,9 @@ namespace Http
     _CallbackQueue.maxConcurrentOperationCount = 1;
 
     NSURLSessionConfiguration* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    // A request fails once it goes 15 seconds without progress, as on Windows. A transfer that keeps
+    // making progress has no limit, so the whole-transfer timeout stays at its default of days.
     configuration.timeoutIntervalForRequest = 15.0;
-    configuration.timeoutIntervalForResource = 30.0;
     configuration.HTTPMaximumConnectionsPerHost = 8;
     configuration.URLCache = nil;
     configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
@@ -106,9 +108,9 @@ namespace Http
     {
         constexpr u32 c_maxRequestSlots = 8;
         constexpr size_t c_megabyte = 1024 * 1024;
-        constexpr size_t c_smallArenaBytes = 64 * c_megabyte;
-        constexpr size_t c_maxRequestStorageBytes = 8 * c_megabyte;
-        constexpr size_t c_maxResponseBodyBytes = 32 * c_megabyte;
+        constexpr size_t c_requestArenaBytes = Internal::c_requestArenaReserveBytes;
+        constexpr size_t c_maxRequestStorageBytes = Internal::c_maxRequestBytes;
+        constexpr size_t c_maxResponseBodyBytes = Internal::c_maxResponseBodyBytes;
         constexpr size_t c_maxResponseHeaderBytes = 1 * c_megabyte;
         constexpr size_t c_parserArenaHeadroomBytes = 16 * c_megabyte;
 
@@ -302,7 +304,7 @@ namespace Http
 
             size_t requiredCapacity = requestStorageBytes;
             if (!TryAddSize(&requiredCapacity, request.PreallocateResponseBytes)
-                || !TryAddSize(&requiredCapacity, c_parserArenaHeadroomBytes) || requiredCapacity > c_smallArenaBytes)
+                || !TryAddSize(&requiredCapacity, c_parserArenaHeadroomBytes) || requiredCapacity > c_requestArenaBytes)
             {
                 return false;
             }
@@ -408,7 +410,7 @@ namespace Http
                 entry->Arena = preservedArena;
                 if (!entry->Arena.Base)
                 {
-                    entry->Arena = SArena_MakeSmall();
+                    entry->Arena = SArena_MakeWithReserve(c_requestArenaBytes);
                 }
 
                 entry->Public.Id = NextRequestIdLocked(system);
@@ -567,16 +569,19 @@ namespace Http
 
             ParseFn parseCallback = nullptr;
             Entry* entry = nullptr;
+            bool live = false;
 
             SLockAcquire(&system->Lock);
             entry = FindEntryForIdLocked(requestId);
             if (entry && entry->CompletionClaimed != 0 && entry->EventPosted == 0 && entry->Abandoned == 0)
             {
                 parseCallback = entry->ParseCallback;
+                live = true;
             }
             SLockRelease(&system->Lock);
             if (!entry || IsShuttingDown()) return;
 
+            if (live) Internal::LogFailure(entry->Public, entry->Url);
             if (parseCallback)
             {
                 parseCallback(&entry->Public);
