@@ -820,40 +820,6 @@ namespace UI::TextCore
         state->RunClock++;
     }
 
-    RetentionStats GetRetentionStats(const State* state)
-    {
-        RetentionStats stats = {};
-        if (!state) return stats;
-        const auto addArena = [&stats](const SArena& arena)
-        {
-            stats.UsedBytes += arena.Used;
-            stats.CommittedBytes += arena.Committed;
-        };
-        const auto addStorage = [&addArena](const RunStorage* storage)
-        {
-            if (storage) addArena(storage->Arena);
-        };
-        for (u32 i = 0; i < state->Runs.HighWater; i++)
-        {
-            if (!state->Runs.Alive[i]) continue;
-            for (const Run* run = state->Runs.Values[i]; run; run = run->NextHashMatch)
-                stats.RunCount += run->Ellipsis ? 2 : 1;
-        }
-        addStorage(state->RetainedStorage);
-        for (u32 i = 0; i < state->ParagraphCount; ++i)
-        {
-            const Run* run = state->Shapes[i].Retained;
-            if (!run || run->Storage == state->RetainedStorage) continue;
-            stats.RunCount += run->Ellipsis ? 2 : 1;
-            addStorage(run->Storage);
-        }
-        for (const ArenaPair* pair : { &state->Metrics, &state->Wraps, &state->Layouts })
-            for (const SArena& half : pair->Halves) addArena(half);
-        if (state->Configuration.Interaction != Mode::Editable)
-            addArena(state->ContentArena);
-        return stats;
-    }
-
     const Layout* GetLayout(const State* state)
     {
         if (!state || state->LayoutInvalid || !state->Current

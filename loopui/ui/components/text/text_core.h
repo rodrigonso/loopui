@@ -40,13 +40,6 @@ namespace UI::TextCore
 
     Run* Retain(State* state, const Renderer::Text::ShapeRequest& request);
     void ClearRuns(State* state);
-    struct RetentionStats
-    {
-        u32 RunCount = 0;
-        size_t UsedBytes = 0;
-        size_t CommittedBytes = 0;
-    };
-    RetentionStats GetRetentionStats(const State* state);
     Renderer::FontMetrics GetRunMetrics(const Run& run);
     f32 Measure(const Run& run, u32 start, u32 length);
     u32 Fit(const Run& run, u32 start, u32 length, f32 width);
@@ -58,7 +51,7 @@ namespace UI::TextCore
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
 
-    // A range's geometry, copied into rena, which must outlive it. It keeps the run alive until
+    // A range's geometry, copied into arena, which must outlive it. It keeps the run alive until
     // ReleasePreparedRange, which frees nothing: the arena does.
     PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
@@ -129,7 +122,7 @@ namespace UI::TextCore
         u32 LineCount = 0;
         PreparedRange** Leases = nullptr;
     };
-    // Prepares each line's range in rena, which must outlive prepared; release with ReleasePreparedLines.
+    // Prepares each line's range in arena, which must outlive prepared; release with ReleasePreparedLines.
     void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* prepared, SArena* arena,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
     void ReleasePreparedLines(PreparedLines* prepared);
@@ -142,18 +135,6 @@ namespace UI::TextCore
     Caret CaretFromIndex(const Layout* layout, u32 index, const PreparedLines* prepared = nullptr);
     u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr);
 
-    struct UndoStorageStats
-    {
-        size_t BudgetBytes = 0;
-        size_t ReservedBytes[2] = {};
-        size_t CommittedBytes[2] = {};
-        size_t RecordReservedBytes = 0;
-        size_t RecordCommittedBytes = 0;
-        u32 RecordCount = 0;
-        u32 RecordCapacity = 0;
-        u8 ActiveArenaIndex = 0;
-    };
-    UndoStorageStats GetUndoStorageStats(const State* state);
     u32 GetCursor(const State* state);
     u32 GetMark(const State* state);
     void SetSelection(State* state, u32 cursor, u32 mark);

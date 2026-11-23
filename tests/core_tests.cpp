@@ -311,6 +311,10 @@ namespace
         *SSparseSet_GetOrCreate(&set, 9999) = 7;
         Expect(SSparseSet_Find(&set, 9999) && *SSparseSet_Find(&set, 9999) == 7 && SSparseSet_Count(&set) == 68,
             "a pruned slot is reused");
+        SSparseSet_Clear(&set);
+        Expect(SSparseSet_Count(&set) == 0 && !SSparseSet_Find(&set, 1) && !SSparseSet_Find(&set, 9999), "a cleared set holds nothing");
+        *SSparseSet_GetOrCreate(&set, 5) = 50;
+        Expect(SSparseSet_Count(&set) == 1 && *SSparseSet_Find(&set, 5) == 50, "and fills again");
         SSparseSet_Release(&set);
     }
 

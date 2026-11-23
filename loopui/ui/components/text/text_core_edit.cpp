@@ -436,25 +436,6 @@ namespace UI::TextCore
         }
     }
 
-    UndoStorageStats GetUndoStorageStats(const State* state)
-    {
-        UndoStorageStats stats = {};
-        if (!state) return stats;
-
-        stats.BudgetBytes = state->UndoBudgetBytes;
-        stats.RecordCount = state->RecordCount;
-        stats.RecordCapacity = state->Records ? c_undoMax : 0;
-        stats.RecordReservedBytes = state->RecordArena.Reserved;
-        stats.RecordCommittedBytes = state->RecordArena.Committed;
-        stats.ActiveArenaIndex = state->UndoArenaIndex;
-        for (u32 i = 0; i < 2; i++)
-        {
-            stats.ReservedBytes[i] = state->UndoArenas[i].Reserved;
-            stats.CommittedBytes[i] = state->UndoArenas[i].Committed;
-        }
-        return stats;
-    }
-
     u32 GetCursor(const State* state) { return state ? state->Cursor : 0; }
     u32 GetMark(const State* state) { return state ? state->Mark : 0; }
 
