@@ -299,8 +299,17 @@ namespace
             found = found && (id % 3 == 0 ? value == nullptr : value && *value == id * 100);
         }
         Expect(found, "pruning leaves every other value findable");
+
+        SSparseSet_Prune(&set, [](u64 id, u64&) { return id > 100; });
+        found = SSparseSet_Count(&set) == 67;
+        for (u64 id = 1; id <= 5000; id++)
+        {
+            const u64* value = SSparseSet_Find(&set, id);
+            found = found && (id % 3 == 0 || id > 100 ? value == nullptr : value && *value == id * 100);
+        }
+        Expect(found, "pruning most of a set leaves the rest findable");
         *SSparseSet_GetOrCreate(&set, 9999) = 7;
-        Expect(SSparseSet_Find(&set, 9999) && *SSparseSet_Find(&set, 9999) == 7 && SSparseSet_Count(&set) == 5000 - 1666 + 1,
+        Expect(SSparseSet_Find(&set, 9999) && *SSparseSet_Find(&set, 9999) == 7 && SSparseSet_Count(&set) == 68,
             "a pruned slot is reused");
         SSparseSet_Release(&set);
     }

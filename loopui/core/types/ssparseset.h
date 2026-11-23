@@ -252,17 +252,23 @@ template <typename TValue> TValue* SSparseSet_Find(SSparseSet<TValue>* set, u64 
 
 template <typename TValue, typename Predicate> void SSparseSet_Prune(SSparseSet<TValue>* set, Predicate&& shouldRemove)
 {
+    const u32 firstFreed = set->FreeCount;
     for (u32 i = 0; i < set->HighWater; ++i)
     {
         if (!set->Alive[i]) continue;
         if (shouldRemove(set->IDs[i], set->Values[i]))
         {
-            SSparseSetInternal::RemoveFromSparse(set, set->IDs[i]);
             set->Alive[i] = 0;
             set->FreeStack[set->FreeCount++] = i;
             set->LiveCount--;
         }
     }
+    // Rebuilding the table costs its size plus what is left; removing in place costs each removal.
+    const u32 removed = set->FreeCount - firstFreed;
+    if (removed == 0) return;
+    if (removed >= set->LiveCount) SSparseSetInternal::RebuildSparse(set);
+    else
+        for (u32 k = firstFreed; k < set->FreeCount; k++) SSparseSetInternal::RemoveFromSparse(set, set->IDs[set->FreeStack[k]]);
 }
 
 template <typename TValue, typename Func> void SSparseSet_ForEach(SSparseSet<TValue>* set, Func&& fn)
