@@ -310,6 +310,7 @@ namespace UI::TextCore
             return nullptr;
         }
         BuildIndex(&run);
+        run.Bytes = arena->Used - start.Used;
         return owner;
     }
 
@@ -425,7 +426,11 @@ namespace UI::TextCore
         if (first < last)
         {
             if (!run->VisualClusters)
-                run->VisualClusters = (u32*)SArena_Alloc(&run->Storage->Arena, (size_t)run->Shaped.ClusterCount * sizeof(u32), alignof(u32));
+            {
+                const size_t bytes = (size_t)run->Shaped.ClusterCount * sizeof(u32);
+                run->VisualClusters = (u32*)SArena_Alloc(&run->Storage->Arena, bytes, alignof(u32));
+                run->Bytes += bytes;
+            }
             prepared.VisualClusters = run->VisualClusters;
             prepared.VisualClusterCount = last - first;
             memcpy(run->VisualClusters, run->Shaped.LogicalClusters + first, (size_t)(last - first) * sizeof(u32));
@@ -830,10 +835,8 @@ namespace UI::TextCore
             candidate->LastUsed = state->RunClock;
             return candidate;
         }
-        const size_t usedBefore = state->RetainedStorage->Arena.Used;
         Run* run = Internal::MakeRun(request, state->RetainedStorage);
         if (!run) return nullptr;
-        run->Bytes = state->RetainedStorage->Arena.Used - usedBefore;
         head = SSparseSet_GetOrCreate(&state->Runs, hash);
         if (!head)
         {
@@ -842,7 +845,6 @@ namespace UI::TextCore
             return nullptr;
         }
         run->LastUsed = state->RunClock;
-        state->LiveRunBytes += run->Bytes;
         run->NextHashMatch = *head;
         *head = run;
         return run;
@@ -863,7 +865,6 @@ namespace UI::TextCore
             }
         }
         state->Runs = {};
-        state->LiveRunBytes = 0;
         Internal::ReleaseStorage(state->RetainedStorage);
         state->RetainedStorage = nullptr;
     }
@@ -872,6 +873,7 @@ namespace UI::TextCore
     {
         if (!state) return;
         bool emptiedChain = false;
+        size_t liveBytes = 0;
         for (u32 i = 0; i < state->Runs.HighWater; i++)
         {
             if (!state->Runs.Alive[i]) continue;
@@ -880,23 +882,29 @@ namespace UI::TextCore
             {
                 if (state->RunClock - run->LastUsed <= maxAge)
                 {
+                    liveBytes += run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0);
                     link = &run->NextHashMatch;
                     continue;
                 }
                 *link = run->NextHashMatch;
                 run->NextHashMatch = nullptr;
-                state->LiveRunBytes -= run->Bytes;
                 Internal::ReleaseRun(run);
             }
             emptiedChain |= state->Runs.Values[i] == nullptr;
         }
         if (emptiedChain) SSparseSet_Prune(&state->Runs, [](u64, Run* head) { return head == nullptr; });
 
-        if (state->RetainedStorage)
+        if (RunStorage* storage = state->RetainedStorage)
         {
-            const size_t used = state->RetainedStorage->Arena.Used;
-            const size_t garbage = used > state->LiveRunBytes ? used - state->LiveRunBytes : 0;
-            if (garbage > garbageFloor && garbage > state->LiveRunBytes) ClearRuns(state);
+            // Garbage is what dropped runs left and the blocks the index outgrew: the index's
+            // current arrays and the inline lease page are live.
+            const SSparseSet<Run*>& runs = state->Runs;
+            liveBytes += sizeof(RunStorage) + (storage->InlineLeasePage ? c_inlineLeaseBytes : 0)
+                + (size_t)runs.DenseCapacity * (sizeof(Run*) + sizeof(u64) + sizeof(u8) + sizeof(u32))
+                + (size_t)runs.SparseCapacity * sizeof(SSparseSetInternal::Slot);
+            const size_t used = storage->Arena.Used;
+            const size_t garbage = used > liveBytes ? used - liveBytes : 0;
+            if (garbage > garbageFloor && garbage > liveBytes) ClearRuns(state);
         }
         state->RunClock++;
     }

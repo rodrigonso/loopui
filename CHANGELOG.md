@@ -54,6 +54,8 @@ The first release.
   at a time. A single paragraph, or a text layout, is no longer limited to 64 MB.
 - A text field's state built again after `ReleaseState` keeps its configuration, so an editable
   field stays editable.
+- A few thousand truncated short labels no longer reshape every frame: their ellipses and the
+  label cache's own index were counted as garbage, so the cache cleared itself each frame.
 - Keys that arrive faster than frames are applied in order instead of being dropped: three arrow
   presses in one frame move the caret three times, and typing, Backspace and typing again in one
   frame deletes the right character.

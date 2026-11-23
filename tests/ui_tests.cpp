@@ -1960,7 +1960,77 @@ namespace
         if (peak >= live + 100) printf("  %u arenas were live at once laying out 5000 lines, %u after\n", peak, live);
         const size_t reserved = runReserve() - reservedBefore;
         CHECK(reserved < (2ull << 30));
-        if (reserved >= (2ull << 30)) printf("  the document's runs reserve %llu MB\n", (unsigned long long)(reserved >> 20));
+        Close(app);
+    }
+
+    struct TruncatedLabelsApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("labels"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().FlexWrap());
+            for (u32 i = 0; i < 6000; i++)
+            {
+                const SChar text[] = { (SChar)('a' + i % 26), (SChar)('a' + i / 26 % 26), (SChar)('a' + i / 676 % 26), 0 };
+                UI::Text(UI::KeyedID(S("label"), i), SString_FromCStr(frame, text),
+                    UI::TextOptions{}.Width(UI::SizePixels(14)).TextOverflow(Renderer::TextOverflow::Ellipsis).TextWrap(UI::TextWrap::NoWrap));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    // A label's ellipsis, cluster order and the label index are live, not garbage: counting them
+    // as garbage dropped every label's shaping once a few thousand labels were truncated.
+    void TruncatedLabelsKeepTheirShapes()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = TruncatedLabelsApp::Build;
+        Session* app = OpenApp(config, { 1600, 1000 });
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert label:0.truncated == true");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "perf text.shaped == 0");
+        Close(app);
+    }
+
+    struct ChangingLabelsApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("labels"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().FlexWrap());
+            for (u32 i = 0; i < 2000; i++)
+            {
+                SChar text[32];
+                SStr_Format(text, S("%u.%u"), i, UI::GetCurrentFrame());
+                UI::Text(UI::KeyedID(S("label"), i), SString_FromCStr(frame, text));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    // Labels whose text changes every frame leave their old runs as garbage, which is reclaimed.
+    void ChangingLabelsStayBounded()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = ChangingLabelsApp::Build;
+        Session* app = OpenApp(config, { 1600, 1000 });
+        const auto committed = [app]
+        {
+            const Json::Value* report = Automation::Result(DO(app->Engine, "perf"));
+            const Json::Value* memory = report ? Json::Get(report, S("memory")) : nullptr;
+            const Json::Value* value = memory ? Json::Get(memory, S("arenaCommitted")) : nullptr;
+            return value ? Json::AsUInt(value) : UINT64_MAX;
+        };
+        DO(app->Engine, "wait --frames 10");
+        const u64 before = committed();
+        DO(app->Engine, "wait --frames 300");
+        const u64 after = committed();
+        CHECK(before != UINT64_MAX && after < before + (64ull << 20));
+        if (after >= before + (64ull << 20)) printf("  arenas grew from %llu MB to %llu MB\n", before >> 20, after >> 20);
         Close(app);
     }
 
@@ -4605,6 +4675,8 @@ namespace
         { "TreeDropsColumns", TreeDropsColumns },
         { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
         { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },
+        { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
+        { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },

@@ -94,7 +94,6 @@ namespace UI::TextCore
         u32 RunGeneration = 0;
         u32 RunFontGeneration = 0;
         u32 RunClock = 0;
-        size_t LiveRunBytes = 0;
         SArena WrapArenas[2] = {};
         u8 WrapArenaIndex = 0;
         SArena MetricArenas[2] = {};
