@@ -460,7 +460,7 @@ namespace Http
                 }
                 ::InterlockedExchange(&entry->CompletionPosted, 1);
                 // A read that ended in an error or a cancel leaves its write open; nothing more comes.
-                if (entry->Arena.Writing) SArena_EndWrite(&entry->Arena, 0);
+                if (SArena_IsWriting(&entry->Arena)) SArena_EndWrite(&entry->Arena, 0);
                 claimed = true;
             }
             ::ReleaseSRWLockExclusive(&system->Lock);

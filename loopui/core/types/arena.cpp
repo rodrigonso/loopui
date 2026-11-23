@@ -10,8 +10,6 @@ namespace
     constexpr size_t c_createdReserveSize = 64ULL << 30;
     constexpr size_t c_commitGranularity = 64 * 1024;
 
-    static_assert(sizeof(SArena) + sizeof(SArenaRetentionState) <= 4096, "A created arena's header fits in its first page");
-
     inline size_t AlignForward(size_t value, size_t alignment) { return (value + alignment - 1) & ~(alignment - 1); }
 
     size_t PageSize()
@@ -20,7 +18,33 @@ namespace
         return s_page;
     }
 
-    const char* NameOf(const SArena* a) { return a && a->Name ? a->Name : "unnamed"; }
+    // A created arena's first page: the arena, then what only its slow paths read.
+    struct CreatedHeader
+    {
+        SArena Arena;
+        size_t RetainFloor;
+        size_t TrimMinimum;
+        SArenaRetentionState Retention;
+    };
+
+    static_assert(sizeof(CreatedHeader) <= 4096, "A created arena's header fits in its first page");
+
+    // The first usable byte: a guarded arena's Base moves on through its reservation.
+    u8* UsableStart(const SArena* a) { return (u8*)(a->GuardBase ? a->GuardBase : a->Base); }
+    // What Release gives back, a created arena's header page included.
+    u8* ReservationOf(const SArena* a) { return UsableStart(a) - (a->SelfHosted ? PageSize() : 0); }
+    size_t ReservationBytesOf(const SArena* a)
+    {
+        return (a->SelfHosted ? PageSize() : 0) + (size_t)((u8*)a->Base - UsableStart(a)) + a->Reserved;
+    }
+    CreatedHeader* HeaderOf(const SArena* a) { return (CreatedHeader*)ReservationOf(a); }
+
+    const char* LookupName(const SArena* a);
+    const char* NameOf(const SArena* a)
+    {
+        const char* name = LookupName(a);
+        return name ? name : "unnamed";
+    }
 
     // A page at a time, at least doubling, up to 64 KB; then in 64 KB steps.
     size_t CommitTarget(size_t committed, size_t needed)
@@ -33,12 +57,12 @@ namespace
     [[noreturn]] S_NOINLINE void FailOutOfReserve(const SArena* a, size_t size)
     {
         static SChar s_message[400];
-        if (a->Name)
+        if (const char* name = LookupName(a))
         {
             SStr_Format(s_message,
                 S("The arena '%hs' ran out of space: %llu bytes were asked for, with %llu of its %llu reserved bytes in use. A size this "
                   "large is usually a negative or wrapped count; otherwise reset or release what the arena holds, or reserve more."),
-                a->Name, (unsigned long long)size, (unsigned long long)a->Used, (unsigned long long)a->Reserved);
+                name, (unsigned long long)size, (unsigned long long)a->Used, (unsigned long long)a->Reserved);
         }
         else
         {
@@ -105,17 +129,36 @@ namespace
         g_registry.Capacity = capacity;
     }
 
-    void Register(const SArena* a, const SArena* header)
+    void Register(const SArena* a, const SArena* header, const char* name)
     {
+        const uintptr_t key = (uintptr_t)ReservationOf(a);
         SLockAcquire(&g_registryLock);
         if ((g_registry.Count + 1) * 2 > g_registry.Capacity) Rehash(g_registry.Capacity ? g_registry.Capacity * 2 : 256);
         const u32 mask = g_registry.Capacity - 1;
-        u32 slot = HomeSlot((uintptr_t)a->Reservation, mask);
+        u32 slot = HomeSlot(key, mask);
         while (g_registry.Entries[slot].Key) slot = (slot + 1) & mask;
-        g_registry.Entries[slot] = { (uintptr_t)a->Reservation, a->ReservationBytes, a->Name, header, a->Flags, a->Id };
+        g_registry.Entries[slot] = { key, ReservationBytesOf(a), name, header, a->Flags, a->Id };
         g_registry.Count++;
         if (!(a->Flags & SArenaFlag::Untracked) && ++g_registry.Tracked > g_registry.PeakTracked) g_registry.PeakTracked = g_registry.Tracked;
         SLockRelease(&g_registryLock);
+    }
+
+    // Null for an arena that isn't live, or wasn't named. Only failures and reports ask.
+    const char* LookupName(const SArena* a)
+    {
+        if (!a || !a->Base) return nullptr;
+        const uintptr_t key = (uintptr_t)ReservationOf(a);
+        const char* name = nullptr;
+        SLockAcquire(&g_registryLock);
+        if (g_registry.Capacity)
+        {
+            const u32 mask = g_registry.Capacity - 1;
+            u32 slot = HomeSlot(key, mask);
+            while (g_registry.Entries[slot].Key && g_registry.Entries[slot].Key != key) slot = (slot + 1) & mask;
+            if (g_registry.Entries[slot].Key == key && g_registry.Entries[slot].Id == a->Id) name = g_registry.Entries[slot].Name;
+        }
+        SLockRelease(&g_registryLock);
+        return name;
     }
 
     // False for an arena that isn't live, including a stale copy of one whose address a later
@@ -154,7 +197,7 @@ namespace
 
     // ---- Making and committing.
 
-    SArena MakeArena(size_t reserve, const char* name, u32 flags, bool selfHosted)
+    SArena MakeArena(size_t reserve, u32 flags, bool selfHosted)
     {
         const size_t header = selfHosted ? PageSize() : 0;
         u8* reservation = (u8*)Memory::Reserve(header + reserve);
@@ -168,10 +211,7 @@ namespace
         SArena a = {};
         a.Base = reservation + header;
         a.Reserved = reserve;
-        a.Reservation = reservation;
-        a.ReservationBytes = header + reserve;
-        a.Name = name;
-        a.Flags = flags;
+        a.Flags = (u8)flags;
         a.SelfHosted = selfHosted ? 1 : 0;
         a.Id = SAtomicFetchAdd(&g_nextArenaId, 1) + 1;
         return a;
@@ -228,10 +268,12 @@ namespace
         {
             Memory::Decommit(a->Base, a->Committed);
             Perf::AddCommitted(-(i64)a->Committed);
-            size_t behind = (size_t)((u8*)a->Base - (u8*)a->GuardBase) + a->Committed;
-            if (behind > a->GuardReserved / 4) behind = 0;
+            const size_t ahead = (size_t)((u8*)a->Base - (u8*)a->GuardBase);
+            const size_t span = ahead + a->Reserved;
+            size_t behind = ahead + a->Committed;
+            if (behind > span / 4) behind = 0;
             a->Base = (u8*)a->GuardBase + behind;
-            a->Reserved = a->GuardReserved - behind;
+            a->Reserved = span - behind;
             a->Committed = 0;
         }
         else if (a->SelfHosted)
@@ -277,7 +319,11 @@ namespace
             break;
         case SArenaTrim::Adaptive:
             a->PeakUsed = 0;
-            if (a->Retention) Retain(a, a->Retention, peak, a->RetainFloor, a->TrimMinimum);
+            if (a->SelfHosted)
+            {
+                CreatedHeader* header = HeaderOf(a);
+                Retain(a, &header->Retention, peak, header->RetainFloor, header->TrimMinimum);
+            }
             break;
         }
     }
@@ -293,8 +339,7 @@ namespace
     void Guard(SArena* a, const char* what)
     {
         a->GuardBase = a->Base;
-        a->GuardReserved = a->Reserved;
-        Crash::NoteRegion(a->GuardBase, a->GuardReserved, what);
+        Crash::NoteRegion(a->GuardBase, a->Reserved, what);
     }
 
     // In debug builds, marks the arena in use for the length of a call, so two threads in one at
@@ -355,15 +400,16 @@ void SArenaInternal::Enter(SArena* a, size_t alignment)
 {
     S_FAIL_IF(!a, S("An arena call was given a null arena"));
     if (!alignment || (alignment & (alignment - 1))) FailArena(a, S("alignment must be a power of two"));
-    if (a->Writing) FailArena(a, S("it was used between SArena_BeginWrite and SArena_EndWrite"));
-    if (SAtomicExchange(&a->InUse, 1) != 0)
+    const u32 status = SAtomicFetchAdd(&a->Status, 1);
+    if (status & SArenaInternal::c_statusWriting) FailArena(a, S("it was used between SArena_BeginWrite and SArena_EndWrite"));
+    if (status & 0xFFFFu)
     {
         FailArena(a, S("two threads used it at once. An arena is for one thread at a time; one that several threads fill is an "
                        "SSharedArena."));
     }
 }
 
-void SArenaInternal::Leave(SArena* a) { SAtomicStore(&a->InUse, 0); }
+void SArenaInternal::Leave(SArena* a) { SAtomicFetchAdd(&a->Status, ~0u); }
 #endif
 
 // ---- Made arenas.
@@ -371,17 +417,17 @@ void SArenaInternal::Leave(SArena* a) { SAtomicStore(&a->InUse, 0); }
 SArena* SArena_Create(const SArenaDesc& desc)
 {
     const size_t reserve = desc.Reserve ? AlignForward(desc.Reserve, c_commitGranularity) : c_createdReserveSize;
-    const SArena made = MakeArena(reserve, desc.Name, desc.Flags, true);
-    SArena* a = (SArena*)made.Reservation;
-    *a = made;
-    a->Trim = desc.Trim;
-    a->RetainFloor = desc.RetainFloor;
-    a->TrimMinimum = desc.TrimMinimum;
-    if (desc.Trim == SArenaTrim::Adaptive) a->Retention = new (a + 1) SArenaRetentionState();
+    const SArena made = MakeArena(reserve, desc.Flags, true);
+    CreatedHeader* header = new ((u8*)made.Base - PageSize()) CreatedHeader();
+    header->Arena = made;
+    header->Arena.Trim = desc.Trim;
+    header->RetainFloor = desc.RetainFloor;
+    header->TrimMinimum = desc.TrimMinimum;
+    SArena* a = &header->Arena;
 #if defined(_DEBUG)
     if (desc.GuardResets) Guard(a, desc.GuardResets);
 #endif
-    Register(a, a);
+    Register(a, a, desc.Name);
     return a;
 }
 
@@ -390,7 +436,8 @@ void SArena_Release(SArena* a)
     if (!a || !a->Base) return;
     // A created arena's header is in the memory about to be released.
     const SArena copy = *a;
-    if (!Unregister(copy.Reservation, copy.Id))
+    u8* reservation = ReservationOf(&copy);
+    if (!Unregister(reservation, copy.Id))
     {
         // Released already, perhaps through a copy: unmapping again could free what now lives there.
 #if defined(_DEBUG)
@@ -401,7 +448,7 @@ void SArena_Release(SArena* a)
     }
     if (copy.GuardBase) Crash::ForgetRegion(copy.GuardBase);
     Perf::AddCommitted(-(i64)(copy.Committed + (copy.SelfHosted ? PageSize() : 0)));
-    Memory::Release(copy.Reservation, copy.ReservationBytes);
+    Memory::Release(reservation, ReservationBytesOf(&copy));
     if (!copy.SelfHosted) *a = {};
 }
 
@@ -464,14 +511,14 @@ SArenaTail SArena_BeginWrite(SArena* a, size_t minBytes)
     Use use(a);
     if (minBytes > a->Reserved - a->Used) FailOutOfReserve(a, minBytes);
     CommitFor(a, a->Used + minBytes);
-    a->Writing = 1;
+    if (!SArena_IsWriting(a)) SAtomicFetchAdd(&a->Status, SArenaInternal::c_statusWriting);
     return { (u8*)a->Base + a->Used, a->Committed - a->Used };
 }
 
 void SArena_EndWrite(SArena* a, size_t bytesWritten)
 {
-    if (!a->Writing) FailArena(a, S("SArena_EndWrite was called without SArena_BeginWrite"));
-    a->Writing = 0;
+    if (!SArena_IsWriting(a)) FailArena(a, S("SArena_EndWrite was called without SArena_BeginWrite"));
+    SAtomicFetchAdd(&a->Status, 0u - SArenaInternal::c_statusWriting);
     Use use(a);
     if (bytesWritten > a->Committed - a->Used) FailArena(a, S("SArena_EndWrite was given more bytes than SArena_BeginWrite made available"));
     a->Used += bytesWritten;
@@ -569,23 +616,23 @@ void SArena_CheckNoneLive()
 
 SArena SArena_Make(const char* name)
 {
-    SArena a = MakeArena(c_defaultReserveSize, name, 0, false);
-    Register(&a, nullptr);
+    SArena a = MakeArena(c_defaultReserveSize, 0, false);
+    Register(&a, nullptr, name);
     return a;
 }
 
 SArena SArena_MakeSmall(const char* name)
 {
-    SArena a = MakeArena(c_smallReserveSize, name, 0, false);
-    Register(&a, nullptr);
+    SArena a = MakeArena(c_smallReserveSize, 0, false);
+    Register(&a, nullptr, name);
     return a;
 }
 
 SArena SArena_MakeWithReserve(size_t reserveBytes, const char* name)
 {
     S_FAIL_IF(reserveBytes == 0);
-    SArena a = MakeArena(AlignForward(reserveBytes, c_commitGranularity), name, 0, false);
-    Register(&a, nullptr);
+    SArena a = MakeArena(AlignForward(reserveBytes, c_commitGranularity), 0, false);
+    Register(&a, nullptr, name);
     return a;
 }
 

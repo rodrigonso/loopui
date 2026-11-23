@@ -49,28 +49,25 @@ struct SArenaRetentionState
     u32 HistoryCount = 0;
 };
 
+// Kept to one cache line, as structs embed arenas by value. What only slow paths read lives
+// elsewhere: the name in the table of live arenas, a created arena's trim settings in its header
+// page.
 struct SArena
 {
     void* Base;
     size_t Reserved;
     size_t Committed;
     size_t Used;
-    size_t PeakUsed; // Updated when Used goes down; SArena_Peak includes what is in use now.
-    void* GuardBase = nullptr;
-    size_t GuardReserved = 0;
-    void* Reservation = nullptr; // What Release gives back, header page included.
-    size_t ReservationBytes = 0;
-    const char* Name = nullptr;
-    SArenaRetentionState* Retention = nullptr;
-    size_t RetainFloor = 0;
-    size_t TrimMinimum = 0;
-    u32 Flags = 0;
+    size_t PeakUsed;           // Updated when Used goes down; SArena_Peak includes what is in use now.
+    void* GuardBase = nullptr; // A guarded arena's first usable byte; Base moves on from it.
+    u32 Id = 0;                // Tells this arena from a later one at the same address.
+    u32 Status = 0;            // Internal: an open SArena_BeginWrite, and in debug builds a call in progress.
+    u8 Flags = 0;              // SArenaFlag
     SArenaTrim Trim = SArenaTrim::Keep;
-    u8 SelfHosted = 0;
-    u8 Writing = 0;
-    u32 InUse = 0;
-    u32 Id = 0; // Tells this arena from a later one at the same address.
+    u8 SelfHosted = 0; // Created: its header page comes before Base.
 };
+
+static_assert(sizeof(SArena) <= 64, "SArena fits in one cache line");
 
 SArena* SArena_Create(const SArenaDesc& desc = {});
 // Null is fine, and so is an arena made by value that was released already: its struct is zeroed.
@@ -85,6 +82,8 @@ namespace SArenaInternal
 {
     void* AllocSlow(SArena* a, size_t size, size_t alignment);
     [[noreturn]] void FailCount(const SArena* a, size_t count, size_t size);
+    // SArena::Status: the low 16 bits count calls in progress (debug builds), this bit an open write.
+    constexpr u32 c_statusWriting = 1u << 16;
 #if defined(_DEBUG)
     void Enter(SArena* a, size_t alignment);
     void Leave(SArena* a);
@@ -191,6 +190,7 @@ struct SArenaTail
 
 SArenaTail SArena_BeginWrite(SArena* a, size_t minBytes);
 void SArena_EndWrite(SArena* a, size_t bytesWritten);
+inline bool SArena_IsWriting(const SArena* a) { return (a->Status & SArenaInternal::c_statusWriting) != 0; }
 
 // ---- An arena with a lock, for the few filled from several threads at once.
 
