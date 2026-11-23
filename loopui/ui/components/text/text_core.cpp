@@ -280,7 +280,7 @@ namespace UI::TextCore
         if (!storage) storage = MakeStorage(StorageBytesFor(request));
         storage->References++;
         SArena* arena = &storage->Arena;
-        const size_t mark = arena->Used;
+        const SArenaMark start = SArena_Mark(arena);
         Run* owner = SArena_PushAndZeroStruct(arena, Run);
         Run& run = *owner;
         run.References = 1;
@@ -305,7 +305,7 @@ namespace UI::TextCore
         {
             Log::Error("TextCore: shaping failed (%u UTF16 units)", request.Length);
             Renderer::Text::Release(&run.Shaped);
-            SArena_Restore(arena, mark);
+            SArena_PopTo(start);
             Internal::ReleaseStorage(storage);
             return nullptr;
         }

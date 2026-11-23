@@ -143,8 +143,7 @@ namespace Renderer
         {
             if (!characters || length == 0 || color.A == 0 || !g_frameState) return;
             length = min(length, c_maxDrawnTextLength);
-            SArena* arena = g_frameState->FrameArena;
-            const size_t arenaPosition = arena->Used;
+            SArenaScope arena(g_frameState->FrameArena);
 
             const Text::ShapeRequest request = { characters, length, fontFamily, fontSize, styleFlags, nullptr, 0 };
             Text::ShapedText shaped = {};
@@ -152,7 +151,6 @@ namespace Renderer
             Text::ShapedText trimmed = {};
             if (!Text::Shape(request, arena, &shaped))
             {
-                SArena_Restore(arena, arenaPosition);
                 return;
             }
 
@@ -201,7 +199,6 @@ namespace Renderer
             Text::Release(&trimmed);
             Text::Release(&ellipsis);
             Text::Release(&shaped);
-            SArena_Restore(arena, arenaPosition);
         }
 
         template <typename Range, typename StyleOf>
@@ -210,8 +207,7 @@ namespace Renderer
         {
             if (!text.Data || text.Data->Length == 0 || !g_frameState) return;
             const u32 length = min(text.Data->Length, c_maxDrawnTextLength);
-            SArena* arena = g_frameState->FrameArena;
-            const size_t arenaPosition = arena->Used;
+            SArenaScope arena(g_frameState->FrameArena);
 
             Text::StyleSpan* spans = ranges && rangeCount
                 ? (Text::StyleSpan*)SArena_Alloc(arena, (size_t)rangeCount * sizeof(Text::StyleSpan), alignof(Text::StyleSpan))
@@ -236,7 +232,6 @@ namespace Renderer
                 Text::Draw(&shaped, text.Data->Base, (f32)rect.Left, (f32)rect.Top + shaped.PrimaryMetrics.Ascent, defaultColor, spans, spanCount);
                 Text::Release(&shaped);
             }
-            SArena_Restore(arena, arenaPosition);
         }
     }
 
@@ -361,8 +356,7 @@ namespace Renderer
     Size16 MeasureString(const SChar* characters, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
     {
         if (!characters || length == 0 || !g_frameState) return {};
-        SArena* arena = g_frameState->FrameArena;
-        const size_t arenaPosition = arena->Used;
+        SArenaScope arena(g_frameState->FrameArena);
         const Text::ShapeRequest request = { characters, min(length, c_maxDrawnTextLength), fontFamily, fontSize, styleFlags, nullptr, 0 };
         Text::ShapedText shaped = {};
         Size16 result = {};
@@ -371,7 +365,6 @@ namespace Renderer
             result = { TextPolicy::SaturateDimension(shaped.Width), TextPolicy::SaturateDimension(shaped.PrimaryMetrics.LineHeight) };
             Text::Release(&shaped);
         }
-        SArena_Restore(arena, arenaPosition);
         return result;
     }
 

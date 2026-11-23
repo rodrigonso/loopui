@@ -508,7 +508,7 @@ namespace UI
             const u32 contentMain = SubSat(SizeAxis(outer, mainAxis), FrameSum(element, mainAxis));
 
             SArena* scratch = g_pass.Scratch;
-            const size_t scratchMark = scratch->Used;
+            SArenaScope scratchScope(scratch);
             FlexLines lines = {};
             BuildFlexLines(element, contentMain, scratch, lines);
             FlexLine line = lines.Lines[0];
@@ -543,7 +543,6 @@ namespace UI
                 const u32 ascent = shared ? ChildAscent(source, crossAxis) : source->Geometry.Baseline;
                 result = topFrame + dist.Start + ItemCrossOffset(element, source, crossAxis, line) + ascent;
             }
-            SArena_Restore(scratch, scratchMark);
             return result;
         }
 
@@ -728,7 +727,7 @@ namespace UI
             }
 
             SArena* scratch = g_pass.Scratch;
-            const size_t scratchMark = scratch->Used;
+            SArenaScope scratchScope(scratch);
             FlexLines* lines = SArena_PushStruct(scratch, FlexLines);
             BuildFlexLines(element, mainAvail, scratch, *lines);
 
@@ -858,8 +857,6 @@ namespace UI
                 }
                 totals = RecomputeLineSizes(*lines, element, mainAxis);
             }
-
-            SArena_Restore(scratch, scratchMark);
 
             Size32 content;
             SizeAxis(content, mainAxis) = totals.MaxMain;
@@ -1125,7 +1122,7 @@ namespace UI
     {
         if (!root) return;
 
-        const size_t scratchMark = scratch->Used;
+        SArenaScope scratchScope(scratch);
         u32 nodeCount = 0;
         TraversePreOrder(root,
             [&nodeCount](LayoutNode* node, u16)
@@ -1152,8 +1149,6 @@ namespace UI
         root->NeedsBaseline = 0;
         MeasureElement(root, constraints);
         SettleSubtree(root);
-
-        SArena_Restore(scratch, scratchMark);
         g_pass = {};
     }
 
@@ -1166,7 +1161,7 @@ namespace UI
         g_pass.Scratch = scratch;
         g_pass.AnimationRate = max(0.0f, min(animationRate, 1.0f));
 
-        const size_t scratchMark = scratch->Used;
+        SArenaScope scratchScope(scratch);
         TraversePreOrder(root,
             [scratch](LayoutNode* element, u16)
             {
@@ -1250,7 +1245,7 @@ namespace UI
                 }
 
                 const u32 mainAxisAvailable = contentSize[mainAxis];
-                const size_t lineMark = scratch->Used;
+                SArenaScope lineScope(scratch);
                 FlexLines lines = {};
                 BuildFlexLines(element, mainAxisAvailable, scratch, lines);
                 const u32 totalLineCross = GetLineTotals(lines, element->Layout.CrossGap).Cross;
@@ -1313,12 +1308,8 @@ namespace UI
 
                     crossOffset += line.CrossAxisSize + element->Layout.CrossGap + dist.Between;
                 }
-
-                SArena_Restore(scratch, lineMark);
                 return true;
             });
-        SArena_Restore(scratch, scratchMark);
-
         result.NeedsAnotherFrame = g_pass.NeedsAnotherFrame;
         g_pass = {};
         return result;

@@ -514,7 +514,7 @@ namespace Renderer
                 index += units;
             }
 
-            const size_t temporaryMark = arena->Used;
+            SArenaScope temporary(arena);
             u32 glyphCount = 0;
             u32 clusterCount = 0;
             u32 runCount = 0;
@@ -524,7 +524,7 @@ namespace Renderer
                 const CFIndex nativeGlyphCount = CTRunGetGlyphCount(nativeRun);
                 if (nativeGlyphCount <= 0) continue;
 
-                const size_t runScratchMark = arena->Used;
+                SArenaScope runScratch(arena);
                 const CGGlyph* nativeGlyphs = CTRunGetGlyphsPtr(nativeRun);
                 if (!nativeGlyphs)
                 {
@@ -615,7 +615,6 @@ namespace Renderer
                     {
                         if (runCount >= UINT16_MAX)
                         {
-                            SArena_Restore(arena, temporaryMark);
                             return false;
                         }
                         currentOutputRun = (u16)runCount++;
@@ -635,7 +634,6 @@ namespace Renderer
                     const u32 groupGlyphCount = (u32)(groupEnd - groupStart);
                     if (groupGlyphCount > UINT16_MAX)
                     {
-                        SArena_Restore(arena, temporaryMark);
                         return false;
                     }
                     for (CFIndex glyphIndex = groupStart; glyphIndex < groupEnd; ++glyphIndex)
@@ -662,7 +660,6 @@ namespace Renderer
                         const u32 rawTextLength = textEnd - textStart;
                         if (rawTextLength > UINT16_MAX)
                         {
-                            SArena_Restore(arena, temporaryMark);
                             return false;
                         }
                         textLength = (u16)rawTextLength;
@@ -707,7 +704,6 @@ namespace Renderer
 
                     groupStart = groupEnd;
                 }
-                SArena_Restore(arena, runScratchMark);
             }
 
             outText->GlyphCount = glyphCount;
@@ -750,19 +746,19 @@ namespace Renderer
                                || (left.TextStart == right.TextStart && left.TextLength < right.TextLength);
                     });
             }
-            SArena_Restore(arena, temporaryMark);
             return true;
         }
 
         bool ShapeCoreText(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
         {
-            const size_t arenaMark = arena->Used;
+            // The shaped text stays in the arena; a failure gives back what it took.
+            const SArenaMark start = SArena_Mark(arena);
             CoreTextShapedOwner* owner = CreateCoreTextOwner(request);
             if (!owner) return false;
             if (!PopulateCoreTextShape(request, owner->String, owner->Line, owner->BaseFont, arena, outText))
             {
                 ReleaseCoreTextOwner(owner);
-                SArena_Restore(arena, arenaMark);
+                SArena_PopTo(start);
                 *outText = {};
                 return false;
             }
@@ -1019,8 +1015,7 @@ namespace Renderer
                 return;
             }
 
-            SArena* frameArena = g_frameState->FrameArena;
-            const size_t arenaPosition = frameArena->Used;
+            SArenaScope frameArena(g_frameState->FrameArena);
             const Text::ShapeRequest request = {
                 characters,
                 length,
@@ -1033,14 +1028,12 @@ namespace Renderer
             Text::ShapedText shaped = {};
             if (!Text::Shape(request, frameArena, &shaped))
             {
-                SArena_Restore(frameArena, arenaPosition);
                 return;
             }
             CoreTextShapedOwner* owner = (CoreTextShapedOwner*)shaped.BackendOwner;
             if (!owner || !owner->Line)
             {
                 Text::Release(&shaped);
-                SArena_Restore(frameArena, arenaPosition);
                 return;
             }
             CGRect inkBounds = CTLineGetBoundsWithOptions(owner->Line, kCTLineBoundsUseGlyphPathBounds);
@@ -1058,7 +1051,6 @@ namespace Renderer
                 TextPolicy::ResolveIconBaselineY(rect, FaceMetricsOf(GetFont(symbol.Glyph.Family, size, TextStyle_None)), vertical);
             Text::Draw(&shaped, characters, originX, baselineY, color);
             Text::Release(&shaped);
-            SArena_Restore(frameArena, arenaPosition);
         }
     }
 

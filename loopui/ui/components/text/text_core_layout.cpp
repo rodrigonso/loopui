@@ -381,7 +381,7 @@ namespace UI::TextCore
 
         void WrapParagraph(Paragraph* paragraph, SArena* wrapArena, SArena* scratch, f32 wrapWidth, const ParagraphShape& shape, bool breakWords)
         {
-            const size_t scratchMark = scratch->Used;
+            SArenaScope scratchScope(scratch);
             Line inlineLines[8] = {};
             SArray<Line> lines = { inlineLines, 0, (u32)(sizeof(inlineLines) / sizeof(inlineLines[0])), scratch, nullptr };
             LayoutParagraph(&lines, paragraph->Length, wrapWidth, shape.InitialCaret, shape.WrapUnits, shape.WrapFlags,
@@ -395,7 +395,6 @@ namespace UI::TextCore
                 paragraph->Lines[i] = lines.Data[i];
                 paragraph->ContentWidth = max(paragraph->ContentWidth, lines.Data[i].Width);
             }
-            SArena_Restore(scratch, scratchMark);
         }
 
         size_t LiveWrapBytes(const Paragraph* paragraphs, u32 count)
@@ -721,7 +720,7 @@ namespace UI::TextCore
             else cache->FontFamily = nullptr;
         }
         fontFamily = cache->FontFamily;
-        const size_t scratchMark = scratch->Used;
+        SArenaScope scratchScope(scratch);
         const bool widthOnly = sameText && sameShape && !sameWrap;
         const bool rewrapped = widthOnly && RewrapWidth(cache, scratch, text, length, wrapWidth);
         if (!rewrapped)
@@ -729,7 +728,6 @@ namespace UI::TextCore
             Rebuild(cache, scratch, text, length, wrapWidth, fontFamily, fontSize, styleFlags, sameShape && cache->Current != nullptr,
                 sameShape && sameWrap && cache->Current != nullptr);
         }
-        SArena_Restore(scratch, scratchMark);
 
         cache->TextRevision = revision;
         cache->LayoutInvalid = false;

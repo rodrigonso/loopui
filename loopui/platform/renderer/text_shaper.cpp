@@ -131,7 +131,7 @@ namespace Renderer::Text
             g_shapeCache.Index.Clear();
             g_shapeCache.Count = 0;
             g_shapeCache.ResetPending = false;
-            if (g_shapeCache.Arena.Base) SArena_ResetAndDecommit(&g_shapeCache.Arena);
+            SArena_ResetAndDecommit(&g_shapeCache.Arena);
         }
 
         bool ShapeUncached(const ShapeRequest& request, SArena* arena, ShapedText* outText)
@@ -192,11 +192,12 @@ namespace Renderer::Text
             return ShapeUncached(normalized, arena, outText);
         }
 
-        const size_t cacheMark = g_shapeCache.Arena.Used;
+        // A shape that can't be cached gives back what it took from the cache.
+        const SArenaMark cacheStart = SArena_Mark(&g_shapeCache.Arena);
         ShapedText shaped = {};
         if (!ShapeUncached(normalized, &g_shapeCache.Arena, &shaped))
         {
-            SArena_Restore(&g_shapeCache.Arena, cacheMark);
+            SArena_PopTo(cacheStart);
             return false;
         }
 
@@ -206,7 +207,7 @@ namespace Renderer::Text
         {
             Copy(shaped, arena, outText);
             Backend::ReleaseOwner(shaped.BackendOwner);
-            SArena_Restore(&g_shapeCache.Arena, cacheMark);
+            SArena_PopTo(cacheStart);
             return true;
         }
 
@@ -240,8 +241,7 @@ namespace Renderer::Text
     void ClearCache()
     {
         ResetCache();
-        if (g_shapeCache.Arena.Base) SArena_Release(&g_shapeCache.Arena);
-        g_shapeCache.Arena = {};
+        SArena_Release(&g_shapeCache.Arena);
     }
     void BindGlyphRecords(ShapedText* text)
     {

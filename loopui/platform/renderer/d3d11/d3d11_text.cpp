@@ -776,7 +776,7 @@ namespace Renderer
         {
             UINT32 count = 0;
             if (layout->GetClusterMetrics(nullptr, 0, &count) != E_NOT_SUFFICIENT_BUFFER || count == 0) return false;
-            const size_t mark = scratch->Used;
+            SArenaScope temporary(scratch);
             auto* clusters = (DWRITE_CLUSTER_METRICS*)SArena_Alloc(scratch, (size_t)count * sizeof(DWRITE_CLUSTER_METRICS),
                 alignof(DWRITE_CLUSTER_METRICS));
             bool measured = SUCCEEDED(layout->GetClusterMetrics(clusters, count, &count));
@@ -794,7 +794,6 @@ namespace Renderer
                 position += units;
                 x += clusters[i].width;
             }
-            SArena_Restore(scratch, mark);
             if (!measured || position != length) return false;
             carets[length] = x;
             return true;
@@ -803,7 +802,8 @@ namespace Renderer
         bool ShapeDirectWrite(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
         {
             if (!g_rendererState || !arena || !outText) return false;
-            const size_t arenaPosition = arena->Used;
+            // The shaped text stays in the arena; a failure gives back what it took.
+            const SArenaMark start = SArena_Mark(arena);
             Text::ShapedText shaped = {};
 
             IDWriteTextLayout* layout = CreateShapingLayout(request);
@@ -825,13 +825,13 @@ namespace Renderer
             if (FAILED(layout->Draw(nullptr, &counter, 0.0f, 0.0f)))
             {
                 layout->Release();
-                SArena_Restore(arena, arenaPosition);
+                SArena_PopTo(start);
                 return false;
             }
             if (counter.RunCount > UINT16_MAX)
             {
                 layout->Release();
-                SArena_Restore(arena, arenaPosition);
+                SArena_PopTo(start);
                 return false;
             }
 
@@ -841,7 +841,7 @@ namespace Renderer
             if (!owner)
             {
                 layout->Release();
-                SArena_Restore(arena, arenaPosition);
+                SArena_PopTo(start);
                 return false;
             }
             owner->RefCount = 1;
@@ -852,7 +852,7 @@ namespace Renderer
             {
                 layout->Release();
                 ReleaseShapedTextOwner(owner);
-                SArena_Restore(arena, arenaPosition);
+                SArena_PopTo(start);
                 return false;
             }
 
@@ -998,14 +998,12 @@ namespace Renderer
     {
         if (TextPolicy::DrawImageIcon(icon, position, color, fontSize, align)) return;
 
-        SArena* arena = g_frameState->FrameArena;
-        const size_t arenaPosition = arena->Used;
+        SArenaScope arena(g_frameState->FrameArena);
         SChar characters[2] = {};
         u32 characterCount = 0;
         Text::ShapedText shaped = {};
         if (!ShapeIcon(icon, fontSize, arena, characters, &characterCount, &shaped))
         {
-            SArena_Restore(arena, arenaPosition);
             return;
         }
 
@@ -1032,7 +1030,6 @@ namespace Renderer
 
         Text::Draw(&shaped, characters, originX, baselineY, color);
         Text::Release(&shaped);
-        SArena_Restore(arena, arenaPosition);
     }
 
     InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
@@ -1040,14 +1037,12 @@ namespace Renderer
         InlineMetrics imageMetrics = {};
         if (TextPolicy::MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
 
-        SArena* arena = g_frameState->FrameArena;
-        const size_t arenaPosition = arena->Used;
+        SArenaScope arena(g_frameState->FrameArena);
         SChar characters[2] = {};
         u32 characterCount = 0;
         Text::ShapedText shaped = {};
         if (!ShapeIcon(icon, fontSize, arena, characters, &characterCount, &shaped))
         {
-            SArena_Restore(arena, arenaPosition);
             return {};
         }
 
@@ -1057,7 +1052,6 @@ namespace Renderer
         const InlineMetrics result =
             TextPolicy::ResolveIconBox(natural, shaped.PrimaryMetrics, TextPolicy::StrutMetrics(TextPolicy::ResolveSize(fontSize)));
         Text::Release(&shaped);
-        SArena_Restore(arena, arenaPosition);
         return result;
     }
 
