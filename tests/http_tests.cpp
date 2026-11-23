@@ -3,6 +3,7 @@
 #include "loopui/runtime/hosts.h"
 #include "loopui/runtime/runtime.h"
 #include <stdio.h>
+#include <string.h>
 
 #if S_PLATFORM_WINDOWS
 #ifndef NOMINMAX
@@ -31,23 +32,57 @@ static void SleepMs(u32 ms) { usleep(ms * 1000); }
 
 namespace
 {
+    constexpr u32 c_bodyBytes = 300000;
+
     struct State
     {
         Socket Listener = c_noSocket;
-        Socket Accepted = c_noSocket;
+        Socket Held = c_noSocket;
         u16 Port = 0;
-        Http::RequestId Request = Http::InvalidRequestId;
+        Http::RequestId Body = Http::InvalidRequestId;
+        Http::RequestId Hang = Http::InvalidRequestId;
         u32 Frames = 0;
-        bool Responded = false;
+        bool Served = false;
+        bool BodyChecked = false;
+        bool BodyIntact = false;
+        bool HangResponded = false;
     };
     State g;
 
-    // Listens on loopback and never answers, so a request stays in flight until shutdown.
+    u8 BodyByte(u32 i) { return (u8)(i * 7 + (i >> 8)); }
+
+    void SetBlocking(Socket s, bool blocking)
+    {
+#if S_PLATFORM_WINDOWS
+        u_long nonBlocking = blocking ? 0 : 1;
+        ioctlsocket(s, FIONBIO, &nonBlocking);
+#else
+        const int flags = fcntl(s, F_GETFL, 0);
+        fcntl(s, F_SETFL, blocking ? flags & ~O_NONBLOCK : flags | O_NONBLOCK);
+#endif
+    }
+
+    bool SendAll(Socket s, const char* data, size_t length)
+    {
+        while (length)
+        {
+            const int sent = (int)send(s, data, (int)(length < (1 << 20) ? length : (1 << 20)), 0);
+            if (sent <= 0) return false;
+            data += sent;
+            length -= (size_t)sent;
+        }
+        return true;
+    }
+
+    // Listens on loopback without blocking, to answer one request and hold the next unanswered.
     bool Listen()
     {
 #if S_PLATFORM_WINDOWS
         WSADATA data = {};
         if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return false;
+        int length = sizeof(sockaddr_in);
+#else
+        socklen_t length = sizeof(sockaddr_in);
 #endif
         g.Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (g.Listener == c_noSocket) return false;
@@ -56,37 +91,73 @@ namespace
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
         if (bind(g.Listener, (sockaddr*)&address, sizeof(address)) != 0 || listen(g.Listener, 4) != 0) return false;
-#if S_PLATFORM_WINDOWS
-        int length = sizeof(address);
-        u_long nonBlocking = 1;
-        ioctlsocket(g.Listener, FIONBIO, &nonBlocking);
-#else
-        socklen_t length = sizeof(address);
-        fcntl(g.Listener, F_SETFL, fcntl(g.Listener, F_GETFL, 0) | O_NONBLOCK);
-#endif
+        SetBlocking(g.Listener, false);
         if (getsockname(g.Listener, (sockaddr*)&address, &length) != 0) return false;
         g.Port = ntohs(address.sin_port);
         return true;
     }
 
-    void Responded(Http::Response*) { g.Responded = true; }
+    // Reads the request's headers, then answers with a body of a known pattern and closes.
+    void Serve(Socket s)
+    {
+        SetBlocking(s, true);
+        char request[4096];
+        size_t have = 0;
+        while (have + 1 < sizeof(request))
+        {
+            const int received = (int)recv(s, request + have, (int)(sizeof(request) - 1 - have), 0);
+            if (received <= 0) break;
+            have += (size_t)received;
+            request[have] = 0;
+            if (strstr(request, "\r\n\r\n")) break;
+        }
+        char header[160];
+        const int headerLength =
+            snprintf(header, sizeof(header), "HTTP/1.1 200 OK\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", c_bodyBytes);
+        static char body[c_bodyBytes];
+        for (u32 i = 0; i < c_bodyBytes; i++) body[i] = (char)BodyByte(i);
+        if (SendAll(s, header, (size_t)headerLength)) SendAll(s, body, c_bodyBytes);
+        CloseSocket(s);
+    }
+
+    void BodyArrived(Http::Response* response)
+    {
+        g.BodyChecked = true;
+        bool intact = response->Succeeded() && response->BodyLengthBytes == c_bodyBytes;
+        for (u32 i = 0; intact && i < c_bodyBytes; i++) intact = response->Body[i] == BodyByte(i);
+        g.BodyIntact = intact;
+    }
+
+    void HangResponded(Http::Response*) { g.HangResponded = true; }
+
+    Http::RequestId Get(const SChar* path, Http::ResponseFn responded)
+    {
+        SChar url[64];
+        SStr_Format(url, S("http://127.0.0.1:%u%s"), (u32)g.Port, path);
+        Http::Request request = {};
+        request.Url = url;
+        request.ResponseCallback = responded;
+        return Http::Start(request);
+    }
 
     void Begin()
     {
         ++g.Frames;
-        if (g.Request == Http::InvalidRequestId)
+        if (g.Body == Http::InvalidRequestId) g.Body = Get(S("/body"), BodyArrived);
+        if (!g.Served)
         {
-            SChar url[64];
-            SStr_Format(url, S("http://127.0.0.1:%u/"), (u32)g.Port);
-            Http::Request request = {};
-            request.Url = url;
-            request.ResponseCallback = Responded;
-            g.Request = Http::Start(request);
+            const Socket s = accept(g.Listener, nullptr, nullptr);
+            if (s != c_noSocket)
+            {
+                g.Served = true;
+                Serve(s);
+            }
         }
-        if (g.Accepted == c_noSocket) g.Accepted = accept(g.Listener, nullptr, nullptr);
+        if (g.BodyChecked && g.Hang == Http::InvalidRequestId) g.Hang = Get(S("/hang"), HangResponded);
+        if (g.Hang != Http::InvalidRequestId && g.Held == c_noSocket) g.Held = accept(g.Listener, nullptr, nullptr);
 
-        // The request has reached the server, which won't answer: shut down with it in flight.
-        if (g.Accepted != c_noSocket || g.Frames > 2500) Runtime::RequestShutdown();
+        // The second request has reached the server, which won't answer: shut down with it in flight.
+        if (g.Held != c_noSocket || g.Frames > 5000) Runtime::RequestShutdown();
         else Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
     }
 }
@@ -107,12 +178,15 @@ int main(int, char**)
 
     // The server goes away after shutdown. The platform's callbacks for the dropped connection
     // must find nothing of HTTP's left to touch.
-    if (g.Accepted != c_noSocket) CloseSocket(g.Accepted);
+    if (g.Held != c_noSocket) CloseSocket(g.Held);
     CloseSocket(g.Listener);
     SleepMs(500);
 
-    const bool passed = result == 0 && g.Request != Http::InvalidRequestId && g.Accepted != c_noSocket && !g.Responded;
-    printf("%s Http: shutdown with a request in flight (result %d, started %d, connected %d, responded %d)\n", passed ? "pass" : "FAIL",
-        result, g.Request != Http::InvalidRequestId, g.Accepted != c_noSocket, g.Responded);
-    return passed ? 0 : 1;
+    const bool bodyPassed = g.BodyChecked && g.BodyIntact;
+    const bool shutdownPassed = g.Hang != Http::InvalidRequestId && g.Held != c_noSocket && !g.HangResponded;
+    printf("%s Http: a %u-byte body arrives whole (checked %d, intact %d)\n", bodyPassed ? "pass" : "FAIL", c_bodyBytes, g.BodyChecked,
+        g.BodyIntact);
+    printf("%s Http: shutdown with a request in flight (result %d, started %d, connected %d, responded %d)\n",
+        shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Hang != Http::InvalidRequestId, g.Held != c_noSocket, g.HangResponded);
+    return result == 0 && bodyPassed && shutdownPassed ? 0 : 1;
 }

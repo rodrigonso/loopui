@@ -848,10 +848,8 @@ namespace Http
 
             if (request.PreallocateResponseBytes > 0)
             {
-                size_t targetCommit = entry->Arena.Used;
-                S_FAIL_IF(!TryAddSize(&targetCommit, request.PreallocateResponseBytes));
-                S_FAIL_IF(targetCommit > entry->Arena.Reserved);
-                SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
+                SArena_BeginWrite(&entry->Arena, request.PreallocateResponseBytes);
+                SArena_EndWrite(&entry->Arena, 0);
             }
         }
 

@@ -229,7 +229,3 @@ void SArena_Restore(SArena* a, size_t pos);
 void SArena_ResetAndDecommit(SArena* a);
 void SArena_ResetWithRetention(SArena* a, SArenaRetentionState* state, size_t minimumRetainedBytes, size_t minimumTrimBytes);
 void SArena_DecommitAbove(SArena* a, size_t retainBytes);
-
-void SArena_CommitWithoutUsing(SArena* a, size_t targetCommitBytes, size_t alignment);
-u32 SArena_GetCommittedUnused(SArena* a);
-void SArena_AddBytesUsed(SArena* a, size_t used);

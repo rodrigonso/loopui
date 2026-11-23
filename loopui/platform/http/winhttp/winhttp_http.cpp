@@ -57,7 +57,6 @@ namespace Http
             volatile LONG CompletionPosted;
             bool EventQueued;
             bool Abandoned;
-            u8* ResponseWritePos;
             SChar* Url;
         };
 
@@ -460,6 +459,8 @@ namespace Http
                     entry->Public.Platform.Code = (i64)nativeCode;
                 }
                 ::InterlockedExchange(&entry->CompletionPosted, 1);
+                // A read that ended in an error or a cancel leaves its write open; nothing more comes.
+                if (entry->Arena.Writing) SArena_EndWrite(&entry->Arena, 0);
                 claimed = true;
             }
             ::ReleaseSRWLockExclusive(&system->Lock);
@@ -560,16 +561,11 @@ namespace Http
                 return;
             }
 
-            u32 arenaBytesAvailable = SArena_GetCommittedUnused(&entry->Arena);
-            if (arenaBytesAvailable < bytesAvailable)
-            {
-                const size_t targetCommit = entry->Arena.Used + (size_t)bytesAvailable + 4096;
-                SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
-                arenaBytesAvailable = SArena_GetCommittedUnused(&entry->Arena);
-            }
-            const u32 readBytes = arenaBytesAvailable < bodyRoom ? arenaBytesAvailable : (u32)bodyRoom;
+            const SArenaTail tail = SArena_BeginWrite(&entry->Arena, bytesAvailable);
+            const u64 room = tail.Available < bodyRoom ? tail.Available : bodyRoom;
+            const DWORD readBytes = room < 0xFFFFFFFFu ? (DWORD)room : 0xFFFFFFFFu;
 
-            if (!::WinHttpReadData(entry->RequestHandle, entry->ResponseWritePos, readBytes, nullptr))
+            if (!::WinHttpReadData(entry->RequestHandle, tail.Data, readBytes, nullptr))
             {
                 ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
             }
@@ -586,11 +582,10 @@ namespace Http
 
             if (!entry->Public.Body)
             {
-                entry->Public.Body = entry->ResponseWritePos;
+                entry->Public.Body = (u8*)entry->Arena.Base + entry->Arena.Used;
             }
             entry->Public.BodyLengthBytes += bytesRead;
-            entry->ResponseWritePos += bytesRead;
-            SArena_AddBytesUsed(&entry->Arena, bytesRead);
+            SArena_EndWrite(&entry->Arena, bytesRead);
 
             if (!::WinHttpQueryDataAvailable(entry->RequestHandle, nullptr))
             {
@@ -704,11 +699,10 @@ namespace Http
             memcpy(requestBody, request.Body, request.BodyLengthBytes);
         }
 
-        entry->ResponseWritePos = (u8*)entry->Arena.Base + entry->Arena.Used;
         if (request.PreallocateResponseBytes > 0)
         {
-            const size_t targetCommit = entry->Arena.Used + request.PreallocateResponseBytes;
-            SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
+            SArena_BeginWrite(&entry->Arena, request.PreallocateResponseBytes);
+            SArena_EndWrite(&entry->Arena, 0);
         }
 
         HoldOutstanding();

@@ -616,27 +616,3 @@ void SArena_ResetWithRetention(SArena* a, SArenaRetentionState* state, size_t mi
 }
 
 void SArena_DecommitAbove(SArena* a, size_t retainBytes) { SArena_Trim(a, retainBytes); }
-
-void SArena_CommitWithoutUsing(SArena* a, size_t targetCommitBytes, size_t)
-{
-    S_FAIL_IF(!a || targetCommitBytes == 0);
-    Use use(a);
-    if (targetCommitBytes > a->Reserved) FailOutOfReserve(a, targetCommitBytes - a->Used);
-    CommitFor(a, targetCommitBytes);
-}
-
-u32 SArena_GetCommittedUnused(SArena* a)
-{
-    S_FAIL_IF(!a);
-    Use use(a);
-    const size_t unused = a->Committed - a->Used;
-    return unused > UINT32_MAX ? UINT32_MAX : (u32)unused;
-}
-
-void SArena_AddBytesUsed(SArena* a, size_t used)
-{
-    S_FAIL_IF(!a);
-    Use use(a);
-    S_FAIL_IF(used > a->Committed - a->Used, S("SArena_AddBytesUsed: would exceed committed range"));
-    a->Used += used;
-}
