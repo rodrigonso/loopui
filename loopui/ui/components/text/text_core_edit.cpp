@@ -250,16 +250,71 @@ namespace UI::TextCore
             return true;
         }
 
-        bool IsWordChar(SChar c) { return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') || c == u'_'; }
+        // Letters, digits and marks of every script are word characters; whitespace, punctuation and
+        // symbols, emoji among them, separate words. Scripts written without spaces, such as Chinese
+        // or Thai, are one word per run.
+        bool IsWordCodePoint(u32 cp)
+        {
+            if (cp < 0x80) return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_';
+            if (cp <= 0xBF) return cp == 0xAA || cp == 0xB5 || cp == 0xBA;
+            if (cp == 0xD7 || cp == 0xF7 || cp == 0x037E || cp == 0x0387 || cp == 0x1680) return false;
+            if (cp >= 0x2000 && cp <= 0x2BFF) return false;
+            if (cp >= 0x2E00 && cp <= 0x2E7F) return false;
+            if ((cp >= 0x3000 && cp <= 0x3004) || (cp >= 0x3008 && cp <= 0x3020) || cp == 0x3030 || (cp >= 0x303D && cp <= 0x303F)
+                || cp == 0x30FB)
+                return false;
+            if (cp >= 0xFE10 && cp <= 0xFE1F) return false;
+            if (cp >= 0xFE30 && cp <= 0xFE6F) return false;
+            if (cp == 0xFEFF) return false;
+            if ((cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) || (cp >= 0xFF3B && cp <= 0xFF40 && cp != 0xFF3F)
+                || (cp >= 0xFF5B && cp <= 0xFF65))
+                return false;
+            if (cp >= 0xFFF0 && cp <= 0xFFFF) return false;
+            if (cp >= 0x1F000 && cp <= 0x1FAFF) return false;
+            if (cp >= 0xE0000 && cp <= 0xE007F) return false;
+            return true;
+        }
 
-        u32 FindWordBoundaryLeft(const SChar* base, u32 pos, bool multiline)
+        // Joiners and variation selectors belong to the character before them, so an emoji sequence
+        // or a word joined with ZWNJ is never split.
+        bool IsExtender(u32 cp) { return cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF); }
+
+        u32 CodePointStart(const SChar* base, u32 length, u32 i)
+        {
+            if (i > 0 && i < length && SChar_IsLowSurrogate(base[i]) && SChar_IsHighSurrogate(base[i - 1])) return i - 1;
+            return i;
+        }
+
+        u32 CodePointAt(const SChar* base, u32 length, u32 start)
+        {
+            if (start + 1 < length && SChar_IsHighSurrogate(base[start]) && SChar_IsLowSurrogate(base[start + 1]))
+            {
+                return SChar_DecodeSurrogatePair(base[start], base[start + 1]);
+            }
+            return (u32)(u16)base[start];
+        }
+
+        // Both halves of a surrogate pair take the class of their code point.
+        bool IsWordAt(const SChar* base, u32 length, u32 i)
+        {
+            u32 start = CodePointStart(base, length, i);
+            u32 cp = CodePointAt(base, length, start);
+            while (IsExtender(cp) && start > 0)
+            {
+                start = CodePointStart(base, length, start - 1);
+                cp = CodePointAt(base, length, start);
+            }
+            return IsWordCodePoint(cp);
+        }
+
+        u32 FindWordBoundaryLeft(const SChar* base, u32 length, u32 pos, bool multiline)
         {
             if (pos == 0) return 0;
             if (multiline && base[pos - 1] == u'\n') return pos - 1;
 
             u32 p = pos;
-            while (p > 0 && !IsWordChar(base[p - 1]) && !(multiline && base[p - 1] == u'\n')) p--;
-            while (p > 0 && IsWordChar(base[p - 1])) p--;
+            while (p > 0 && !IsWordAt(base, length, p - 1) && !(multiline && base[p - 1] == u'\n')) p--;
+            while (p > 0 && IsWordAt(base, length, p - 1)) p--;
             return p;
         }
 
@@ -269,8 +324,8 @@ namespace UI::TextCore
             if (multiline && base[pos] == u'\n') return pos + 1;
 
             u32 p = pos;
-            while (p < length && IsWordChar(base[p])) p++;
-            while (p < length && !IsWordChar(base[p]) && !(multiline && base[p] == u'\n')) p++;
+            while (p < length && IsWordAt(base, length, p)) p++;
+            while (p < length && !IsWordAt(base, length, p) && !(multiline && base[p] == u'\n')) p++;
             return p;
         }
 
@@ -283,11 +338,11 @@ namespace UI::TextCore
                 return;
             }
 
-            bool wordRun = IsWordChar(base[pos]);
+            bool wordRun = IsWordAt(base, length, pos);
             u32 start = pos;
             u32 end = pos;
-            while (start > 0 && IsWordChar(base[start - 1]) == wordRun && !(multiline && base[start - 1] == u'\n')) start--;
-            while (end < length && IsWordChar(base[end]) == wordRun && !(multiline && base[end] == u'\n')) end++;
+            while (start > 0 && IsWordAt(base, length, start - 1) == wordRun && !(multiline && base[start - 1] == u'\n')) start--;
+            while (end < length && IsWordAt(base, length, end) == wordRun && !(multiline && base[end] == u'\n')) end++;
 
             *outStart = start;
             *outEnd = end;
@@ -492,7 +547,7 @@ namespace UI::TextCore
                 {
                     if (masked) state->Cursor = dx > 0 ? length : 0;
                     else state->Cursor = dx > 0 ? FindWordBoundaryRight(buffer.Data->Base, length, state->Cursor, multiline)
-                                                : FindWordBoundaryLeft(buffer.Data->Base, state->Cursor, multiline);
+                                                : FindWordBoundaryLeft(buffer.Data->Base, length, state->Cursor, multiline);
                     break;
                 }
                 case Input::Unit::Line:
@@ -549,7 +604,7 @@ namespace UI::TextCore
                     else if (dx < 0 && state->Cursor > 0)
                     {
                         u32 start = edit.DeltaUnit == Input::Unit::Word
-                                        ? (masked ? 0 : FindWordBoundaryLeft(buffer.Data->Base, state->Cursor, multiline))
+                                        ? (masked ? 0 : FindWordBoundaryLeft(buffer.Data->Base, length, state->Cursor, multiline))
                                         : StepCharacter(state, lines.Layout, state->Cursor, false);
                         changed = ReplaceRange(state, start, state->Cursor, nullptr, 0, false, scratch) || changed;
                     }

@@ -23,3 +23,8 @@ The first release.
   app's `extern/loopui` to a release.
 - The app template's CI checks out LoopUI as a public submodule, and its Dependabot configuration
   proposes each new LoopUI release.
+
+### Fixed
+
+- Word navigation, word deletion and double-click selection in text fields and editors treat
+  letters of every script as word characters, not only ASCII ones.

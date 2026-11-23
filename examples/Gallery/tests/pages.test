@@ -42,6 +42,35 @@ key escape --wait
 click --name Large --wait
 screenshot
 
+test "word editing works in every script" --reduced-motion
+type field "привет мир"
+click field --offset 20,10 --count 2 --wait
+assert field.selectionStart == 0
+assert field.selectionEnd == 6
+key end
+key Primary+backspace
+assert field.value == "привет "
+key Primary+a
+type "naïve test"
+key home
+key Primary+Shift+arrow-right
+key backspace
+assert field.value == "test"
+key Primary+a
+type "你好，世界"
+key Primary+backspace
+assert field.value == "你好，"
+# Supplementary-plane letters and ZWNJ-joined words stay whole.
+key Primary+a
+type "ab 𠀀𠀁 cd"
+key Primary+backspace
+key Primary+backspace
+assert field.value == "ab "
+key Primary+a
+type "سلام می‌روم"
+key Primary+backspace
+assert field.value == "سلام "
+
 test "inputs" --reduced-motion
 click --name Inputs --wait
 assert volume_slider.value == 40
