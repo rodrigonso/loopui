@@ -32,9 +32,11 @@ namespace UI::TextCore
         SArena g_storagePool[c_storagePoolCapacity] = {};
         u32 g_storagePoolCount = 0;
 
+        // 4 GB holds a paragraph of tens of millions of characters; storages come and go, so the
+        // reservation, not the commit, is what many of them cost.
         RunStorage* MakeStorage()
         {
-            SArena arena = g_storagePoolCount ? g_storagePool[--g_storagePoolCount] : SArena_MakeSmall();
+            SArena arena = g_storagePoolCount ? g_storagePool[--g_storagePoolCount] : SArena_Make();
             RunStorage* storage = SArena_PushAndZeroStruct(&arena, RunStorage);
             storage->Arena = arena;
             return storage;
@@ -950,6 +952,11 @@ namespace UI::TextCore
         if (state->RecordArena.Base) SArena_Release(&state->RecordArena);
         for (SArena& arena : state->UndoArenas)
             if (arena.Base) SArena_Release(&arena);
+        // The configuration outlives the content, so a state built again edits as it did.
+        const Config configuration = state->Configuration;
+        const size_t undoBudget = state->UndoBudgetBytes;
         *state = {};
+        state->Configuration = configuration;
+        state->UndoBudgetBytes = undoBudget;
     }
 }

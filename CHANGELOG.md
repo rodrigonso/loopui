@@ -49,6 +49,11 @@ The first release.
 - Lists, selections and expanded trees no longer stop the process past a few million rows, and a
   table or tree with columns gives its column sizes back when released.
 - A list, tree, table or accordion state can be built again after `ReleaseState`.
+- Laying out a large document no longer gives every paragraph a 64 MB reservation at once, which
+  for a few hundred thousand lines exhausted the address space; one paragraph's analysis is held
+  at a time. A single paragraph, or a text layout, is no longer limited to 64 MB.
+- A text field's state built again after `ReleaseState` keeps its configuration, so an editable
+  field stays editable.
 - Keys that arrive faster than frames are applied in order instead of being dropped: three arrow
   presses in one frame move the caret three times, and typing, Backspace and typing again in one
   frame deletes the right character.

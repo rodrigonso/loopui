@@ -12,7 +12,7 @@ namespace UI::TextCore
         SArena* WorkingArena(State* state, SArena* owned, bool reset = false)
         {
             if (state->TransientArena) return state->TransientArena;
-            if (!owned->Base) *owned = SArena_MakeSmall();
+            if (!owned->Base) *owned = SArena_Make();
             if (reset) SArena_Reset(owned);
             return owned;
         }
@@ -624,56 +624,45 @@ namespace UI::TextCore
             }
 
             size_t fullShapeBytes = 0;
+            size_t* fullShapeBudget = cache->TransientArena ? nullptr : &fullShapeBytes;
+            const bool breakWords = BreaksWords(cache);
 
-            ParagraphShape* analyzed =
-                (ParagraphShape*)SArena_Alloc(scratch, (size_t)count * sizeof(ParagraphShape), alignof(ParagraphShape));
-            memset(analyzed, 0, (size_t)count * sizeof(ParagraphShape));
-
+            // Each paragraph that needs shaping is analyzed, measured, wrapped and kept or let go
+            // before the next, so its run's storage goes back to the pool and its scratch is reused:
+            // a large document holds one paragraph's analysis at a time, not all of them.
+            u8* analyzedHere = (u8*)SArena_Alloc(scratch, count, alignof(u8));
+            memset(analyzedHere, 0, count);
+            const bool scratchIsOwn = scratch != nextMetricArena && scratch != wrapArena && scratch != layoutArena;
             for (u32 i = 0; i < count; i++)
             {
                 const Paragraph* source = sources[i];
                 const bool sourceHasMetrics = source && source->Shape && source->Shape->HasMetrics;
-                if (sourceHasMetrics || (source && paragraphs[i].Lines))
+                if (sourceHasMetrics || (source && paragraphs[i].Lines)) continue;
+
+                const SArenaMark mark = SArena_Mark(scratch);
+                ParagraphShape analyzed = {};
+                if (AnalyzeParagraph(cache, scratch, text + paragraphs[i].Start, paragraphs[i].Length, fontFamily, fontSize, styleFlags,
+                        &analyzed))
                 {
-                    continue;
+                    analyzedHere[i] = 1;
+                    CloneWrapMetrics(analyzed, nextMetricArena, metricBudget, &shapes[i]);
+                    if (!paragraphs[i].Lines) WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, analyzed, breakWords);
+                    RetainFullShape(analyzed.Retained, fullShapeBudget, &shapes[i]);
                 }
-                AnalyzeParagraph(cache, scratch, text + paragraphs[i].Start, paragraphs[i].Length, fontFamily, fontSize, styleFlags,
-                    &analyzed[i]);
+                ReleaseShapes(&analyzed, 1);
+                if (scratchIsOwn) SArena_PopTo(mark);
             }
 
-            u32* retentionOrder = (u32*)SArena_Alloc(scratch, (size_t)count * sizeof(u32), alignof(u32));
-            u32 ordered = 0;
+            // Then the paragraphs kept from the previous layout, after the new ones in the budgets.
             for (u32 i = 0; i < count; i++)
             {
-                if (analyzed[i].Retained) retentionOrder[ordered++] = i;
-            }
-            for (u32 i = 0; i < count; i++)
-            {
-                if (!analyzed[i].Retained) retentionOrder[ordered++] = i;
-            }
-
-            for (u32 orderIndex = 0; orderIndex < ordered; orderIndex++)
-            {
-                const u32 i = retentionOrder[orderIndex];
-                const ParagraphShape* metrics = analyzed[i].HasMetrics ? &analyzed[i] : (sources[i] ? sources[i]->Shape : nullptr);
-                if (!metrics || !metrics->HasMetrics) continue;
-                CloneWrapMetrics(*metrics, nextMetricArena, metricBudget, &shapes[i]);
-            }
-
-            for (u32 i = 0; i < count; i++)
-            {
-                if (paragraphs[i].Lines) continue;
-                const ParagraphShape* metrics = analyzed[i].HasMetrics ? &analyzed[i] : (sources[i] ? sources[i]->Shape : nullptr);
-                if (!metrics || !metrics->HasMetrics) continue;
-                WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *metrics, BreaksWords(cache));
-            }
-
-            for (u32 orderIndex = 0; orderIndex < ordered; orderIndex++)
-            {
-                const u32 i = retentionOrder[orderIndex];
-                ParagraphShape* sourceShape = analyzed[i].Retained ? &analyzed[i] : (sources[i] ? sources[i]->Shape : nullptr);
-                if (!sourceShape || !sourceShape->Retained) continue;
-                RetainFullShape(sourceShape->Retained, cache->TransientArena ? nullptr : &fullShapeBytes, &shapes[i]);
+                if (analyzedHere[i]) continue;
+                ParagraphShape* sourceShape = sources[i] ? sources[i]->Shape : nullptr;
+                if (!sourceShape) continue;
+                if (sourceShape->HasMetrics) CloneWrapMetrics(*sourceShape, nextMetricArena, metricBudget, &shapes[i]);
+                if (!paragraphs[i].Lines && sourceShape->HasMetrics)
+                    WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *sourceShape, breakWords);
+                if (sourceShape->Retained) RetainFullShape(sourceShape->Retained, fullShapeBudget, &shapes[i]);
             }
 
             Layout* layout =
@@ -688,7 +677,6 @@ namespace UI::TextCore
             cache->FullShapeBytes = cache->TransientArena && cache->RetainedStorage
                 ? cache->RetainedStorage->Arena.Used : fullShapeBytes;
 
-            ReleaseShapes(analyzed, count);
             ReleaseShapes(ownedPreviousShapes, ownedPreviousCount);
 
             SArena* oldMetricArena = &cache->MetricArenas[oldMetricIndex];
