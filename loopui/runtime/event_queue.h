@@ -44,7 +44,10 @@ namespace Runtime::EventQueue
         void (*Wake)(void* user) = nullptr;
     };
 
+    // The queue takes its storage from an arena of its own, as it grows on whichever thread posts.
+    // Destroy it once nothing posts to it any more.
     Queue* Create(SArena* arena, const QueueDesc& desc);
+    void Destroy(Queue* queue);
 
     Queue* Current();
 

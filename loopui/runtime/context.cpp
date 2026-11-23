@@ -176,7 +176,7 @@ namespace Runtime
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
             const Renderer::FrameTimings timings = Renderer::GetFrameTimings();
             const f32 cpuMs = (f32)((f64)(Time::GetHighResTicks() - frameStartTick) * ticksToMs) - timings.WaitMs;
-            Perf::EndFrame(cpuMs > 0.0f ? cpuMs : 0.0f, (f32)((f64)buildTicks * ticksToMs), timings.GpuMs, (u64)context->FrameArena.PeakUsed);
+            Perf::EndFrame(cpuMs > 0.0f ? cpuMs : 0.0f, (f32)((f64)buildTicks * ticksToMs), timings.GpuMs, (u64)SArena_Peak(&context->FrameArena));
         }
     }
 

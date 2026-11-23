@@ -67,6 +67,7 @@ namespace Runtime
         BeginProcessShutdown();
         DestroyContext(context);
         ShutdownProcess();
+        EventQueue::Destroy(events);
         SArena_Release(&arena);
         return 0;
     }

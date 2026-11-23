@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <thread>
 
 namespace
 {
@@ -261,6 +262,147 @@ namespace
         Expect(items.Count == 2 && items.Data[0] == 3 && items.Data[1] == 2, "SArray_SwapRemove moves the last item into the hole");
     }
 
+    bool Filled(const void* data, size_t bytes, u8 value)
+    {
+        for (size_t i = 0; i < bytes; i++)
+            if (((const u8*)data)[i] != value) return false;
+        return true;
+    }
+
+    void ArenaCreate()
+    {
+        const u32 live = SArena_LiveCount();
+        SArena* a = SArena_Create({ .Name = "test", .Reserve = 1 });
+        Expect(SArena_LiveCount() == live + 1, "a created arena is live");
+        Expect((u8*)a < (u8*)a->Base && a->Reserved == 64 * 1024, "its header leads its reservation, which rounds up to 64 KB");
+
+        void* empty = SArena_Alloc(a, 0, 64);
+        Expect(((uintptr_t)empty & 63) == 0 && a->Used == 0, "zero bytes is an aligned pointer and uses nothing");
+        SArena_Alloc(a, 1, 1);
+        void* page = SArena_Alloc(a, 8, 4096);
+        Expect(((uintptr_t)page & 4095) == 0, "alignment applies to the address");
+
+        const SArenaMark mark = SArena_Mark(a);
+        u8* bytes = SArena_PushArrayNoZero<u8>(a, 100);
+        memset(bytes, 0xFF, 100);
+        SArena_PopTo(mark);
+        Expect(a->Used == mark.Used && SArena_Peak(a) >= mark.Used + 100, "PopTo frees back to the mark and keeps the peak");
+#if defined(_DEBUG)
+        Expect(Filled(bytes, 100, 0xCD), "debug builds fill what PopTo frees");
+#endif
+        u32* zeroed = SArena_PushArray<u32>(a, 25);
+        Expect(Filled(zeroed, 100, 0), "PushArray zeroes reused memory");
+        const u32 source[3] = { 7, 8, 9 };
+        u32* copy = SArena_PushCopy(a, source, 3);
+        Expect(copy[0] == 7 && copy[2] == 9, "PushCopy copies");
+
+        {
+            SArenaScope scope(a);
+            SArena_PushArray<u8>(a, 500);
+        }
+        Expect(a->Used == (size_t)((u8*)(copy + 3) - (u8*)a->Base), "a scope pops on its way out");
+
+        bool counted = false;
+        SArena_ForEachLive(
+            [](const SArenaStats& stats, void* user)
+            {
+                if (stats.Name && !strcmp(stats.Name, "test")) *(bool*)user = stats.Used > 0 && stats.Committed >= stats.Used;
+            },
+            &counted);
+        Expect(counted, "ForEachLive reports a created arena's use");
+
+        SArena_Release(a);
+        Expect(SArena_LiveCount() == live, "a released arena isn't live");
+    }
+
+    void ArenaExtendAndWrite()
+    {
+        SArena* a = SArena_Create({ .Name = "extend", .Reserve = 256 * 1024 });
+        u8* first = SArena_PushArray<u8>(a, 16);
+        u8* top = SArena_PushArray<u8>(a, 16);
+        Expect(SArena_Extend(a, top, 16, 100 * 1024) && a->Used == (size_t)(top - (u8*)a->Base) + 100 * 1024 && a->Committed >= a->Used,
+            "the most recent allocation grows in place, committing as it goes");
+        Expect(!SArena_Extend(a, first, 16, 32), "an earlier allocation doesn't");
+        Expect(!SArena_Extend(a, top, 100 * 1024, 300 * 1024), "nor past the reservation");
+        Expect(SArena_Extend(a, top, 100 * 1024, 8) && a->Used == (size_t)(top - (u8*)a->Base) + 8, "it shrinks too");
+
+        const size_t before = a->Used;
+        const SArenaTail tail = SArena_BeginWrite(a, 70 * 1024);
+        Expect(tail.Data == (u8*)a->Base + before && tail.Available >= 70 * 1024, "BeginWrite commits room at the end");
+        memset(tail.Data, 1, 10);
+        SArena_EndWrite(a, 10);
+        Expect(a->Used == before + 10, "EndWrite uses what was written");
+        SArena_Release(a);
+    }
+
+    void ArenaTrim()
+    {
+        SArena* keep = SArena_Create({ .Name = "keep" });
+        SArena_PushArrayNoZero<u8>(keep, 1 << 20);
+        SArena_Reset(keep);
+        Expect(keep->Used == 0 && keep->Committed >= (1 << 20), "Keep holds its pages over a reset");
+        SArena_Trim(keep, 0);
+        Expect(keep->Committed == 0, "Trim gives back what is above the arena's use");
+        SArena_Release(keep);
+
+        SArena* decommit = SArena_Create({ .Name = "decommit", .Trim = SArenaTrim::Decommit });
+        SArena_PushArrayNoZero<u8>(decommit, 1 << 20);
+        SArena_Reset(decommit);
+        Expect(decommit->Committed == 0, "Decommit gives every page back on reset");
+        SArena_Release(decommit);
+
+        SArena* adaptive = SArena_Create({ .Name = "adaptive", .Trim = SArenaTrim::Adaptive, .RetainFloor = 64 * 1024, .TrimMinimum = 64 * 1024 });
+        SArena_PushArrayNoZero<u8>(adaptive, 8 << 20);
+        SArena_Reset(adaptive);
+        Expect(adaptive->Committed >= (8 << 20), "Adaptive keeps a recent peak");
+        for (u32 frame = 0; frame < SArenaRetentionState::HistoryCapacity; frame++)
+        {
+            SArena_PushArrayNoZero<u8>(adaptive, 1024);
+            SArena_Reset(adaptive);
+        }
+        Expect(adaptive->Committed < (1 << 20), "and trims once the peak has passed");
+        SArena_Release(adaptive);
+    }
+
+    void ArenaScratch()
+    {
+        const u32 live = SArena_LiveCount();
+        SArenaScope outer = SArena_Scratch();
+        SArenaScope inner = SArena_Scratch(outer);
+        Expect(outer.Arena() != inner.Arena(), "scratch avoids the arena it is given");
+        Expect(SArena_LiveCount() == live, "a thread's scratch isn't counted as live");
+        SArena_PushArray<u8>(inner, 64);
+        Expect(inner.Arena()->Used >= 64, "scratch allocates");
+    }
+
+    void SharedArena()
+    {
+        SSharedArena shared = SSharedArena_Make({ .Name = "shared" });
+        constexpr u32 c_threads = 4;
+        constexpr u32 c_each = 64 * 300;
+        u32* blocks[c_threads][64] = {};
+        std::thread threads[c_threads];
+        for (u32 t = 0; t < c_threads; t++)
+        {
+            threads[t] = std::thread(
+                [&shared, &blocks, t]
+                {
+                    for (u32 i = 0; i < c_each; i++)
+                    {
+                        u32* value = (u32*)SSharedArena_Alloc(&shared, sizeof(u32), alignof(u32));
+                        *value = t * c_each + i;
+                        if (i % (c_each / 64) == 0) blocks[t][i / (c_each / 64)] = value;
+                    }
+                });
+        }
+        for (std::thread& thread : threads) thread.join();
+        bool intact = shared.Arena->Used == (size_t)c_threads * c_each * sizeof(u32);
+        for (u32 t = 0; t < c_threads; t++)
+            for (u32 b = 0; b < 64; b++) intact = intact && *blocks[t][b] == t * c_each + b * (c_each / 64);
+        Expect(intact, "threads sharing an arena each get their own memory");
+        SSharedArena_Release(&shared);
+    }
+
 #if !defined(_DEBUG)
     void ReleaseFormatMarkers()
     {
@@ -299,6 +441,11 @@ int main(int, char**)
     Strings();
     GrowableStrings();
     Arrays();
+    ArenaCreate();
+    ArenaExtendAndWrite();
+    ArenaTrim();
+    ArenaScratch();
+    SharedArena();
 #if !defined(_DEBUG)
     ReleaseFormatMarkers();
 #endif

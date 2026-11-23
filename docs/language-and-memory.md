@@ -67,6 +67,23 @@ An arena reserves address space up front and commits memory only as it is used: 
 time, at least doubling, up to 64 KB, then in 64 KB steps. A small arena costs a page or two, so
 components can keep several without each paying for 64 KB.
 
+An arena is used from one thread at a time: it takes no lock, and debug builds fail when two
+threads meet in one. One that several threads fill is an `SSharedArena`.
+
+| Call | Use it to |
+|---|---|
+| `SArena_Create({ .Name = "...", .Trim = ... })` | Make an arena, which is a pointer: its header leads its own reservation, 64 GB unless `.Reserve` says otherwise, and `SArena_Release` frees all of it. The name appears in failures and leak reports. |
+| `SArena_Push<T>`, `SArena_PushArray<T>(a, n)` | Allocate zeroed memory. A count that would overflow fails, naming the arena. `SArena_PushArrayNoZero` and `SArena_AllocNoZero` skip the zeroing; `SArena_Alloc` doesn't zero either. |
+| `SArena_Mark`, `SArena_PopTo`, `SArenaScope` | Free everything allocated since a point. A scope pops on every way out. Debug builds fill what is freed. |
+| `SArena_Scratch(outArena)` | Borrow one of the thread's two scratch arenas for a scope; it is never the arena you pass, which is where results go. |
+| `SArena_Extend(a, block, old, new)` | Grow or shrink the most recent allocation in place. |
+| `SArena_BeginWrite`, `SArena_EndWrite` | Write a stream of unknown length into the end of an arena, contiguously. |
+| `SArena_Reset`, `SArena_Trim` | Empty an arena, keeping commit as its `.Trim` says (`Keep`, `Adaptive` or `Decommit`); give back commit above a size. |
+
+`SArena_Make`, `SArena_MakeSmall` and `SArena_MakeWithReserve` are the older forms, made by value.
+Every arena is tracked until it is released: `SArena_LiveCount` and `SArena_ForEachLive` list
+them, and releasing one twice fails in debug builds.
+
 Generic interaction state lives on `UI::Element::State`. Component inputs, render inputs, and
 retained animation state share the element's one typed `Data` payload. Application-specific
 state belongs to the application, keyed by model identity rather than attached to a framework

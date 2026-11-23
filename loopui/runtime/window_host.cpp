@@ -135,6 +135,7 @@ namespace Runtime
         Windowing::Initialize(&arena);
         const int result = Windowing::Run({ config.AppName, host->Events }, RenderThreadMain, host);
         ShutdownProcess();
+        EventQueue::Destroy(host->Events);
         SArena_Release(&arena);
         return result;
     }

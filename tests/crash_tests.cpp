@@ -63,6 +63,24 @@ namespace
         SArena_Alloc(&arena, (size_t)count * sizeof(u32), alignof(u32));
     }
 
+    S_NOINLINE void PushTooMany()
+    {
+        SArena* arena = SArena_Create({ .Name = "counted" });
+        volatile size_t count = SIZE_MAX / 2;
+        SArena_PushArray<u64>(arena, count);
+    }
+
+    // The copy is stale once the arena is released, even if a new arena reuses its address.
+    S_NOINLINE void ReleaseTwice()
+    {
+        SArena arena = SArena_MakeSmall();
+        SArena copy = arena;
+        SArena_Release(&arena);
+        SArena reused = SArena_MakeSmall();
+        SArena_Release(&copy);
+        SArena_Release(&reused);
+    }
+
     S_NOINLINE void BuildExtraEnd()
     {
         UI::BeginContainer(S("page"));
@@ -147,6 +165,8 @@ namespace
         else if (!strcmp(how, "notes")) Noted();
         else if (!strcmp(how, "format")) FormatNarrowAsWide();
         else if (!strcmp(how, "arena")) AllocateWrapped();
+        else if (!strcmp(how, "push_count")) PushTooMany();
+        else if (!strcmp(how, "release_twice")) ReleaseTwice();
         return 0;
     }
 
@@ -176,6 +196,12 @@ namespace
 #endif
         { .How = "arena", .Kind = S("fail"), .MessageHas = S("An arena ran out of space: 18446744073709551612 bytes were asked for"),
             .Function = S("AllocateWrapped") },
+        { .How = "push_count", .Kind = S("fail"), .MessageHas = S("Arena 'counted' was asked for 9223372036854775807 items of 8 bytes"),
+            .Function = S("PushTooMany") },
+#if defined(_DEBUG)
+        { .How = "release_twice", .Kind = S("fail"), .MessageHas = S("SArena_Release was given an arena that isn't live"),
+            .Function = S("ReleaseTwice") },
+#endif
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
         { .How = "released", .Kind = S("fail"), .MessageHas = S("A text field's state was released in the frame that built it"), .Thread = S("ui"),

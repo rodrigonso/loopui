@@ -335,6 +335,7 @@ namespace
         Expect(ordered, "a long stall keeps events in order");
         Expect(lastX == 19999, "the last pointer move is kept");
         Expect(moves == 127, "moves are merged once the queue is half full");
+        Queue::Destroy(queue);
         SArena_Release(&arena);
     }
 
@@ -347,6 +348,7 @@ namespace
         Queue::Event event;
         while (Queue::Pop(queue, &event)) moves++;
         Expect(moves == 50, "a short queue keeps every move");
+        Queue::Destroy(queue);
         SArena_Release(&arena);
     }
 

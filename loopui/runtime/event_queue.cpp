@@ -11,7 +11,7 @@ namespace Runtime::EventQueue
         u32 Tail = 0;
         u32 Capacity = 0;
         Event* Events = nullptr;
-        SArena* Arena = nullptr;
+        SArena* Storage = nullptr;
         bool DroppedInput = false;
         SLock Lock = {};
         QueueDesc Desc = {};
@@ -30,7 +30,7 @@ namespace Runtime::EventQueue
         {
             if (queue->Capacity >= c_maxCapacity) return false;
             const u32 capacity = queue->Capacity * 2;
-            Event* events = (Event*)SArena_Alloc(queue->Arena, sizeof(Event) * capacity, alignof(Event));
+            Event* events = SArena_PushArrayNoZero<Event>(queue->Storage, capacity);
             const u32 count = Count(queue);
             for (u32 i = 0; i < count; i++) events[i] = queue->Events[(queue->Head + i) % queue->Capacity];
             queue->Events = events;
@@ -68,11 +68,19 @@ namespace Runtime::EventQueue
     {
         S_FAIL_IF(!desc.Clock, S("An event queue needs a clock"));
         Queue* queue = SArena_PushAndZeroStruct(arena, Queue);
+        // Doubling to the largest capacity uses less than twice its size.
+        queue->Storage = SArena_Create({ .Name = "event queue", .Reserve = 2 * sizeof(Event) * c_maxCapacity });
         queue->Capacity = c_initialCapacity;
-        queue->Events = (Event*)SArena_Alloc(arena, sizeof(Event) * queue->Capacity, alignof(Event));
-        queue->Arena = arena;
+        queue->Events = SArena_PushArrayNoZero<Event>(queue->Storage, queue->Capacity);
         queue->Desc = desc;
         return queue;
+    }
+
+    void Destroy(Queue* queue)
+    {
+        if (!queue) return;
+        SArena_Release(queue->Storage);
+        *queue = {};
     }
 
     bool Post(Queue* queue, const Event& event)

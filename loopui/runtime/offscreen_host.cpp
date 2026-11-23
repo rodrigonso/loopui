@@ -90,6 +90,7 @@ namespace Runtime::Offscreen
     void Destroy(Host* host)
     {
         DestroyContext(host->Context);
+        EventQueue::Destroy(host->Events);
         Renderer::DestroyTarget(host->Target);
         SArena_Release(&host->ClipboardArena);
         SArena arena = host->Arena;
