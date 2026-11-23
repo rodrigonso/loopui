@@ -17,10 +17,10 @@ namespace UI::TableView
         SelectionCore::State Sel = {};
         GridCore::State* GridState = nullptr;
         i64 ItemCount = 0;
-        SArena RowArena = {};
-        u64* RowIDs = nullptr;
-        u8* RowSelectable = nullptr;
-        i64 RowCapacity = 0;
+        SArray<u64> RowIDStore = {};
+        SArray<u8> RowSelectableStore = {};
+        u64* RowIDs = nullptr;      // RowIDStore's data, which never moves
+        u8* RowSelectable = nullptr; // RowSelectableStore's
         i64 BuiltFirst = 0;
         i64 BuiltEnd = 0;
 
@@ -61,10 +61,10 @@ namespace UI::TableView
         ListCore::ReleaseState(state->Core);
         SelectionCore::Release(&state->Sel);
         GridCore::ReleaseState(state->GridState);
-        SArena_Release(&state->RowArena);
+        SArray_ReleaseOwned(&state->RowIDStore);
+        SArray_ReleaseOwned(&state->RowSelectableStore);
         state->RowIDs = nullptr;
         state->RowSelectable = nullptr;
-        state->RowCapacity = 0;
         state->ItemCount = 0;
         state->RowsChecked = false;
     }
@@ -172,13 +172,17 @@ namespace UI::TableView
 
     static void EnsureRowCapacity(State* state, i64 itemCount)
     {
-        if (itemCount <= state->RowCapacity && state->RowIDs) return;
-        i64 capacity = max(state->RowCapacity * 2, max(itemCount, (i64)64));
-        SArena_Release(&state->RowArena);
-        state->RowArena = SArena_MakeWithReserve((size_t)capacity * (sizeof(u64) + sizeof(u8)) + 64, "table rows");
-        state->RowIDs = (u64*)SArena_Alloc(&state->RowArena, sizeof(u64) * capacity, alignof(u64));
-        state->RowSelectable = (u8*)SArena_Alloc(&state->RowArena, sizeof(u8) * capacity, alignof(u8));
-        state->RowCapacity = capacity;
+        S_FAIL_IF(itemCount > (i64)UINT32_MAX, S("A TableView holds at most 4294967295 rows"));
+        if (state->RowIDs && (u64)itemCount <= state->RowIDStore.Capacity) return;
+        if (!state->RowIDStore.OwnedArena)
+        {
+            state->RowIDStore = SArray_MakeOwned<u64>(64, "table row ids");
+            state->RowSelectableStore = SArray_MakeOwned<u8>(64, "table rows selectable");
+        }
+        SArray_Reserve(&state->RowIDStore, (u32)itemCount);
+        SArray_Reserve(&state->RowSelectableStore, (u32)itemCount);
+        state->RowIDs = state->RowIDStore.Data;
+        state->RowSelectable = state->RowSelectableStore.Data;
         state->ItemCount = -1;
     }
 

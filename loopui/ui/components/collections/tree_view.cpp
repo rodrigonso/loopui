@@ -37,7 +37,7 @@ namespace UI::TreeView
         u16 _FrameChevronModifiers = 0;
 
         // Holds only the flattened rows, which stay valid until the next build (SelectAll reads them between builds).
-        SArena RowArena = {};
+        SArray<VisibleRow> Rows = {};
         VisibleRow* _FrameVisibleRows = nullptr;
         i64 _FrameVisibleRowCount = 0;
         // What the rows were flattened from, when the caller gave a NodesRevision.
@@ -100,7 +100,7 @@ namespace UI::TreeView
         SelectionCore::Release(&state->Sel);
         GridCore::ReleaseState(state->GridState);
         ExpandMapRelease(&state->ExpandState);
-        if (state->RowArena.Base) SArena_Release(&state->RowArena);
+        SArray_ReleaseOwned(&state->Rows);
         state->_FrameVisibleRows = nullptr;
         state->_FrameVisibleRowCount = 0;
         state->FlattenedNodesRevision = 0;
@@ -486,19 +486,9 @@ namespace UI::TreeView
             && state->ExpandState.Revision == state->FlattenedExpansion && params.ForceExpanded == state->FlattenedForceExpanded;
         if (!unchanged)
         {
-            const size_t rowBytes = (size_t)((max(0LL, params.NodeCount) + 1023) / 1024 * 1024) * sizeof(VisibleRow);
-            if (state->RowArena.Reserved < rowBytes)
-            {
-                SArena_Release(&state->RowArena);
-                const size_t reserve = rowBytes + ((size_t)64 << 10);
-                state->RowArena = SArena_MakeWithReserve(reserve > ((size_t)1 << 20) ? reserve : ((size_t)1 << 20), "tree rows");
-            }
-            else
-            {
-                SArena_Reset(&state->RowArena);
-            }
+            if (!state->Rows.OwnedArena) state->Rows = SArray_MakeOwned<VisibleRow>(1024, "tree rows");
             state->_FrameVisibleRowCount = FlattenTree(
-                &state->RowArena, frameArena, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
+                &state->Rows, frameArena, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
             state->FlattenedNodes = params.Nodes;
             state->FlattenedNodeCount = params.NodeCount;
             state->FlattenedNodesRevision = params.NodesRevision;

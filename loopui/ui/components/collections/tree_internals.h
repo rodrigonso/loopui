@@ -3,6 +3,7 @@
 #include "loopui/ui/components/collections/tree_view.h"
 #include "loopui/ui/components/collections/id_table.h"
 #include "loopui/core/types/arena.h"
+#include "loopui/core/types/sarray.h"
 
 #include <string.h>
 
@@ -85,17 +86,14 @@ namespace UI
         u8 IsExpanded : 1;
     };
 
-    // rowArena must hold nothing else: its chunks form one contiguous array.
-    inline i64 FlattenTree(SArena* rowArena, SArena* scratch, const TreeView::Node* nodes, i64 nodeCount, const ExpandMap* expandState,
+    // Fills rows, an owned array, so the rows never move while the tree uses them.
+    inline i64 FlattenTree(SArray<VisibleRow>* rows, SArena* scratch, const TreeView::Node* nodes, i64 nodeCount, const ExpandMap* expandState,
         VisibleRow** outRows, bool forceExpanded = false)
     {
         *outRows = nullptr;
         if (nodeCount <= 0) return 0;
 
-        constexpr i64 c_rowChunk = 1024;
-        VisibleRow* rows = nullptr;
-        i64 rowCapacity = 0;
-        i64 visibleCount = 0;
+        SArray_Clear(rows);
 
         struct AncestorEntry
         {
@@ -144,20 +142,13 @@ namespace UI
             const bool expanded = visible && node.HasChildren && (forceExpanded || ExpandMapGet(expandState, node.ID));
             if (visible)
             {
-                if (visibleCount == rowCapacity)
-                {
-                    VisibleRow* chunk = (VisibleRow*)SArena_Alloc(rowArena, sizeof(VisibleRow) * c_rowChunk, alignof(VisibleRow));
-                    S_FAIL_IF(rows && chunk != rows + rowCapacity, S("FlattenTree: the row arena must hold only the rows"));
-                    if (!rows) rows = chunk;
-                    rowCapacity += c_rowChunk;
-                }
-                rows[visibleCount++] = {
+                SArray_Push(rows, VisibleRow{
                     i,
                     node.ID,
                     depth > 0xFF ? (u8)0xFF : (u8)depth,
                     node.HasChildren,
                     (u8)expanded,
-                };
+                });
             }
 
             if (node.HasChildren)
@@ -173,7 +164,7 @@ namespace UI
             }
         }
 
-        *outRows = rows;
-        return visibleCount;
+        *outRows = rows->Data;
+        return rows->Count;
     }
 }
