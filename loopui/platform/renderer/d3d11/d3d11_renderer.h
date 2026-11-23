@@ -216,6 +216,7 @@ namespace Renderer
     void SubmitMaterialPass(const MaterialPassData& pass);
 
     void InitializeGlyphAtlas(SArena* permanentArena);
+    void ShutdownGlyphAtlas();
     void OnGlyphAtlasDeviceLoss();
     void OnGlyphAtlasRenderingParamsChange();
     void ProcessPendingRasterizations();

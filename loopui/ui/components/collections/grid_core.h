@@ -103,6 +103,9 @@ namespace UI::GridCore
     void ReleaseState(State* state);
 
     void BeginFrame(State* state, ListCore::State* list, const Params& params, f32 outerWidth);
+    // In place of BeginFrame for a frame without columns: drops what an earlier frame left, which
+    // points into that frame's memory.
+    void SkipFrame(State* state);
     void EndFrame(State* state);
 
     Element& BeginHeader(State* state);

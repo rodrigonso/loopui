@@ -83,7 +83,9 @@ namespace Http
         ResponseFn ResponseCallback = nullptr;
     };
 
-    void Initialize(SArena* permanentArena, const SChar* appName);
+    void Initialize(const SChar* appName);
+    // Cancels every request and waits, at most a couple of seconds, until the platform can no
+    // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
     void Shutdown();
 
     RequestId Start(const Request& request);

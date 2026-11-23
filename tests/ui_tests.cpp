@@ -1842,6 +1842,69 @@ namespace
         Close(app);
     }
 
+    struct TreeColumnsApp
+    {
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::TreeView::Node Nodes[2] = {};
+        static inline bool Columns = true;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Tree = UI::TreeView::MakeState(permanentArena);
+            Nodes[0] = { 1, 0, false };
+            Nodes[1] = { 2, 0, false };
+            Columns = true;
+        }
+
+        static void Shutdown() { UI::TreeView::ReleaseState(Tree); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            if (UI::Button(S("drop_columns"), SString_Literal(frame, S("Drop columns"))).Activated()) Columns = false;
+            UI::TreeView::Column columns[2] = {};
+            columns[0].Header = S("Name");
+            columns[1].Header = S("Size");
+            UI::TreeView::Params params = {};
+            params.Nodes = Nodes;
+            params.NodeCount = 2;
+            params.NodesRevision = 1;
+            params.Columns = Columns ? columns : nullptr;
+            params.ColumnCount = Columns ? 2 : 0;
+            UI::TreeView::BeginBuild(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
+            {
+                UI::TreeView::BeginRow(Tree);
+                for (u32 column = 0; column < params.ColumnCount; column++)
+                {
+                    UI::TreeView::BeginCell(Tree);
+                    UI::TreeView::EndCell(Tree);
+                }
+                UI::TreeView::EndRow(Tree);
+            }
+            UI::TreeView::EndBuild(Tree);
+        }
+    };
+
+    // The grid's frame state points into the frame arena; a frame without columns must not reach it.
+    void TreeDropsColumns()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = TreeColumnsApp::Initialize;
+        config.Build = TreeColumnsApp::Build;
+        config.Shutdown = TreeColumnsApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "assert __col_hdr:1");
+        DO(engine, "click drop_columns --wait");
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert __col_hdr:1 missing");
+        DO(engine, "assert tree.count == 2");
+        Close(app);
+    }
+
     void DateMaths()
     {
         CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
@@ -4429,6 +4492,7 @@ namespace
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
         { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
+        { "TreeDropsColumns", TreeDropsColumns },
         { "ListRowsRevision", ListRowsRevision },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },

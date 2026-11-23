@@ -32,7 +32,7 @@ namespace Runtime
         Crash::Install(desc.LogName ? desc.LogName : desc.AppName, desc.LogDirectory);
         Log::Initialize(desc.LogName ? desc.LogName : desc.AppName, desc.LogDirectory);
         Tasks::Initialize(&g_process->Arena);
-        Http::Initialize(&g_process->Arena, desc.AppName);
+        Http::Initialize(desc.AppName);
         Image::Initialize(&g_process->Arena);
         if (desc.Graphics) Renderer::Initialize(&g_process->Arena);
     }

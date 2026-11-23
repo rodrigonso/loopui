@@ -1068,6 +1068,12 @@ namespace Renderer
 
     void InitializeGlyphAtlas(SArena* permanentArena) { GlyphAtlas::Initialize(permanentArena); }
 
+    void ShutdownGlyphAtlas()
+    {
+        ReleaseColorGlyphResources();
+        GlyphAtlas::Shutdown();
+    }
+
     void OnGlyphAtlasDeviceLoss()
     {
         ReleaseColorGlyphResources();
@@ -1180,17 +1186,19 @@ namespace Renderer
                 unionBounds.bottom = unionBounds.bottom > grayscaleBounds.bottom ? unionBounds.bottom : grayscaleBounds.bottom;
             }
 
+            // The atlas can't hold a glyph larger than a page, so one is refused before its pixels
+            // are allocated; sizes are computed in size_t, which a 0xFFFF-square glyph would overflow in u32.
             u32 rasterW = (u32)(unionBounds.right - unionBounds.left);
             u32 rasterH = (u32)(unionBounds.bottom - unionBounds.top);
-            if (rasterW > 0xFFFF || rasterH > 0xFFFF || unionBounds.left < INT16_MIN || unionBounds.left > INT16_MAX
-                || unionBounds.top < INT16_MIN || unionBounds.top > INT16_MAX)
+            if (rasterW > GlyphAtlas::c_pageDimension || rasterH > GlyphAtlas::c_pageDimension || unionBounds.left < INT16_MIN
+                || unionBounds.left > INT16_MAX || unionBounds.top < INT16_MIN || unionBounds.top > INT16_MAX)
             {
                 grayscaleAnalysis->Release();
                 clearTypeAnalysis->Release();
                 return false;
             }
 
-            u32 bgraSize = rasterW * rasterH * 4;
+            const size_t bgraSize = (size_t)rasterW * rasterH * 4;
             u8* bgra = (u8*)SArena_Alloc(arena, bgraSize, 16);
             memset(bgra, 0, bgraSize);
 
@@ -1198,9 +1206,9 @@ namespace Renderer
             {
                 u32 width = (u32)(clearTypeBounds.right - clearTypeBounds.left);
                 u32 height = (u32)(clearTypeBounds.bottom - clearTypeBounds.top);
-                u32 size = width * height * 3;
+                const size_t size = (size_t)width * height * 3;
                 u8* coverage = (u8*)SArena_Alloc(arena, size, 16);
-                hr = clearTypeAnalysis->CreateAlphaTexture(DWRITE_TEXTURE_CLEARTYPE_3x1, &clearTypeBounds, coverage, size);
+                hr = clearTypeAnalysis->CreateAlphaTexture(DWRITE_TEXTURE_CLEARTYPE_3x1, &clearTypeBounds, coverage, (UINT32)size);
                 if (FAILED(hr))
                 {
                     grayscaleAnalysis->Release();
@@ -1227,9 +1235,9 @@ namespace Renderer
             {
                 u32 width = (u32)(grayscaleBounds.right - grayscaleBounds.left);
                 u32 height = (u32)(grayscaleBounds.bottom - grayscaleBounds.top);
-                u32 size = width * height;
+                const size_t size = (size_t)width * height;
                 u8* coverage = (u8*)SArena_Alloc(arena, size, 16);
-                hr = grayscaleAnalysis->CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &grayscaleBounds, coverage, size);
+                hr = grayscaleAnalysis->CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &grayscaleBounds, coverage, (UINT32)size);
                 if (FAILED(hr))
                 {
                     grayscaleAnalysis->Release();

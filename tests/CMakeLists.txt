@@ -1,5 +1,6 @@
 loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp)
 loopui_add_test(LoopUIHeadlessTests SOURCES headless_tests.cpp)
+loopui_add_test(LoopUIHttpTests SOURCES http_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 loopui_add_test(LoopUIOptionsTests SOURCES options_tests.cpp)
 loopui_add_test(LoopUICoreTests SOURCES core_tests.cpp)

@@ -572,6 +572,8 @@ namespace UI::TextCore
                 (ParagraphShape*)SArena_Alloc(nextMetricArena, (size_t)count * sizeof(ParagraphShape), alignof(ParagraphShape));
             memset(shapes, 0, (size_t)count * sizeof(ParagraphShape));
             InitializeParagraphs(text, length, paragraphs, shapes, count);
+            // The budget is for the wrap metrics cloned below, not the paragraph array before them.
+            const size_t metricBudget = cache->TransientArena ? SIZE_MAX : nextMetricArena->Used + ReflowMetricMemoryBudget;
 
             const Paragraph** sources = (const Paragraph**)SArena_Alloc(scratch, (size_t)count * sizeof(Paragraph*), alignof(Paragraph*));
             memset(sources, 0, (size_t)count * sizeof(Paragraph*));
@@ -655,7 +657,7 @@ namespace UI::TextCore
                 const u32 i = retentionOrder[orderIndex];
                 const ParagraphShape* metrics = analyzed[i].HasMetrics ? &analyzed[i] : (sources[i] ? sources[i]->Shape : nullptr);
                 if (!metrics || !metrics->HasMetrics) continue;
-                CloneWrapMetrics(*metrics, nextMetricArena, cache->TransientArena ? SIZE_MAX : ReflowMetricMemoryBudget, &shapes[i]);
+                CloneWrapMetrics(*metrics, nextMetricArena, metricBudget, &shapes[i]);
             }
 
             for (u32 i = 0; i < count; i++)

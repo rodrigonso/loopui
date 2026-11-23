@@ -526,6 +526,10 @@ namespace UI::TreeView
                 GridCore::EmitDefaultHeader(state->GridState);
             }
         }
+        else
+        {
+            GridCore::SkipFrame(state->GridState);
+        }
 
         EmitTreeBody(state);
 

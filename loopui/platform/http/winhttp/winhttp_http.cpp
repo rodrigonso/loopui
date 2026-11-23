@@ -63,11 +63,11 @@ namespace Http
 
         struct HTTPSystem
         {
+            SArena Arena;
             HINTERNET Session;
             Entry Entries[c_maxRequestSlots];
             u32 NextRequestId;
             u32 EntriesInUse;
-            volatile LONG ShuttingDown;
             RTL_SRWLOCK Lock;
         };
 
@@ -79,10 +79,23 @@ namespace Http
 
         HTTPSystem* g_httpSystem = nullptr;
 
-        bool IsShuttingDown()
+        // Outside the system's memory, which Shutdown frees once nothing can reach it: WinHTTP
+        // handles not yet closed (each ends with a HANDLE_CLOSING callback) and continuations
+        // submitted to the thread pool. What drops the last one touches only these.
+        volatile LONG g_shuttingDown = 0;
+        volatile LONG g_outstanding = 0;
+        HANDLE g_drained = nullptr;
+
+        bool IsShuttingDown() { return !g_httpSystem || ::InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0; }
+
+        void HoldOutstanding() { ::InterlockedIncrement(&g_outstanding); }
+
+        void DropOutstanding()
         {
-            HTTPSystem* system = g_httpSystem;
-            return !system || ::InterlockedCompareExchange(&system->ShuttingDown, 0, 0) != 0;
+            if (::InterlockedDecrement(&g_outstanding) == 0 && ::InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0)
+            {
+                ::SetEvent(g_drained);
+            }
         }
 
         bool IsHeaderNameCharacter(SChar c)
@@ -273,6 +286,7 @@ namespace Http
         Entry* FindEntryForCallback(RequestId requestId, HINTERNET requestHandle)
         {
             HTTPSystem* system = g_httpSystem;
+            if (!system) return nullptr;
             ::AcquireSRWLockShared(&system->Lock);
             Entry* entry = FindEntryForId_LockHeld(requestId);
             if (entry && entry->RequestHandle != requestHandle)
@@ -289,7 +303,7 @@ namespace Http
             if (!system || IsShuttingDown()) return nullptr;
 
             ::AcquireSRWLockExclusive(&system->Lock);
-            if (system->EntriesInUse >= c_maxRequestSlots || ::InterlockedCompareExchange(&system->ShuttingDown, 0, 0) != 0)
+            if (system->EntriesInUse >= c_maxRequestSlots || ::InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0)
             {
                 ::ReleaseSRWLockExclusive(&system->Lock);
                 return nullptr;
@@ -392,7 +406,11 @@ namespace Http
         void CALLBACK WinHTTPContinuation(PTP_CALLBACK_INSTANCE, PVOID context)
         {
             Entry* entry = (Entry*)context;
-            if (IsShuttingDown()) return;
+            if (IsShuttingDown())
+            {
+                DropOutstanding();
+                return;
+            }
 
             if (entry->ParseCallback && !IsAbandoned(entry))
             {
@@ -409,6 +427,7 @@ namespace Http
             }
             ::ReleaseSRWLockExclusive(&system->Lock);
             if (abandoned) ReleaseEntry(entry);
+            DropOutstanding();
         }
 
         void QueueClaimedCompletion(Entry* entry)
@@ -419,6 +438,7 @@ namespace Http
             }
             if (IsShuttingDown()) return;
 
+            HoldOutstanding();
             if (!::TrySubmitThreadpoolCallback(WinHTTPContinuation, entry, nullptr))
             {
                 S_FAIL_IF(true);
@@ -587,6 +607,13 @@ namespace Http
         void CALLBACK WinHTTPCallback(HINTERNET requestHandle, DWORD_PTR context, DWORD status, LPVOID statusInformation,
             DWORD statusInformationLength)
         {
+            // The last callback a connection or request handle gets; the session's own has been removed.
+            if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING)
+            {
+                DropOutstanding();
+                return;
+            }
+
             const RequestId requestId = (RequestId)context;
             Entry* entry = FindEntryForCallback(requestId, requestHandle);
             if (!entry) return;
@@ -612,11 +639,18 @@ namespace Http
         }
     }
 
-    void Initialize(SArena* permanentArena, const SChar* appName)
+    void Initialize(const SChar* appName)
     {
-        HTTPSystem* system = SArena_PushAndZeroStruct(permanentArena, HTTPSystem);
-        g_httpSystem = system;
+        S_FAIL_IF(g_httpSystem, S("HTTP is already initialized"));
+        SArena arena = SArena_MakeSmall();
+        HTTPSystem* system = SArena_PushAndZeroStruct(&arena, HTTPSystem);
+        system->Arena = arena;
         system->NextRequestId = 1;
+        g_shuttingDown = 0;
+        g_outstanding = 0;
+        g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        S_FAIL_IF(!g_drained);
+        g_httpSystem = system;
 
         SChar userAgent[128];
         SStr_Format(userAgent, S("%s/1.0"), appName);
@@ -677,19 +711,23 @@ namespace Http
             SArena_CommitWithoutUsing(&entry->Arena, targetCommit, alignof(byte));
         }
 
+        HoldOutstanding();
         entry->ConnectionHandle = ::WinHttpConnect(g_httpSystem->Session, ToWide(host), crackedUrl.Components.nPort, 0);
         if (!entry->ConnectionHandle)
         {
+            DropOutstanding();
             ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
             return requestId;
         }
 
         const SChar* method = request.Method == Method::Get ? S("GET") : S("POST");
         const DWORD requestFlags = crackedUrl.Secure ? WINHTTP_FLAG_SECURE : 0;
+        HoldOutstanding();
         entry->RequestHandle = ::WinHttpOpenRequest(entry->ConnectionHandle, ToWide(method), ToWide(path), nullptr, WINHTTP_NO_REFERER,
             WINHTTP_DEFAULT_ACCEPT_TYPES, requestFlags);
         if (!entry->RequestHandle)
         {
+            DropOutstanding();
             ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
             return requestId;
         }
@@ -818,8 +856,40 @@ namespace Http
     void Shutdown()
     {
         HTTPSystem* system = g_httpSystem;
-        if (!system) return;
-        ::InterlockedExchange(&system->ShuttingDown, 1);
+        if (!system || ::InterlockedCompareExchange(&g_shuttingDown, 1, 0) != 0) return;
+
+        // Closing a handle cancels what it is doing; its HANDLE_CLOSING callback comes last.
+        HINTERNET handles[c_maxRequestSlots * 2] = {};
+        u32 handleCount = 0;
+        ::AcquireSRWLockExclusive(&system->Lock);
+        for (Entry& entry : system->Entries)
+        {
+            if (entry.Public.Id == InvalidRequestId) continue;
+            if (entry.RequestHandle && !entry.RequestHandleClosed) handles[handleCount++] = entry.RequestHandle;
+            if (entry.ConnectionHandle) handles[handleCount++] = entry.ConnectionHandle;
+            entry.RequestHandleClosed = true;
+            entry.ConnectionHandle = nullptr;
+        }
+        ::ReleaseSRWLockExclusive(&system->Lock);
+        for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
+
+        // Freeing the system before WinHTTP and the thread pool are done with it would crash in
+        // their callbacks. If they never finish, its memory is left for the process's exit.
+        constexpr DWORD c_drainTimeoutMs = 2000;
+        if (::InterlockedCompareExchange(&g_outstanding, 0, 0) != 0 && ::WaitForSingleObject(g_drained, c_drainTimeoutMs) != WAIT_OBJECT_0)
+        {
+            Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
+            return;
+        }
+
+        ::WinHttpSetStatusCallback(system->Session, nullptr, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+        ::WinHttpCloseHandle(system->Session);
+        for (Entry& entry : system->Entries) SArena_Release(&entry.Arena);
+        g_httpSystem = nullptr;
+        ::CloseHandle(g_drained);
+        g_drained = nullptr;
+        SArena arena = system->Arena;
+        SArena_Release(&arena);
     }
 
     u32 InFlight(Runtime::EventQueue::Queue* queue)

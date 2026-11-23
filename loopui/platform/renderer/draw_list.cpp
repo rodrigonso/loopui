@@ -234,6 +234,14 @@ namespace Renderer
         void ShutdownFrameState()
         {
             if (!g_frameState) return;
+            DrawList& dl = g_frameState->DrawList;
+            SArray_ReleaseOwned(&dl.Instances);
+            SArray_ReleaseOwned(&dl.Clips);
+            SArray_ReleaseOwned(&dl.PathVertices);
+            SArray_ReleaseOwned(&dl.PathIndices);
+            SArray_ReleaseOwned(&dl.MaterialPasses);
+            SArray_ReleaseOwned(&dl.Commands);
+            SArray_ReleaseOwned(&dl.RetainedTextures);
             SArena_Release(&g_frameState->PathScratchArena);
             SArena_Release(&g_frameState->FrameArena);
             g_frameState = nullptr;

@@ -38,6 +38,12 @@ The first release.
   `RegisterAction`.
 - A binding to an uppercase letter, which never fired, is rejected.
 - Presses of an app shortcut that arrive in the same frame each fire, instead of merging into one.
+- A TreeView that stops passing columns no longer reads the earlier frame's column state, which
+  crashed or wrote through a stale pointer.
+- Quitting with an HTTP request in flight no longer crashes as the process exits: shutdown cancels
+  every request and waits until the platform can no longer call back before freeing what HTTP holds.
+- A wrapped text editor's paragraph list no longer counts against the memory it keeps for rewrapping;
+  above about 100,000 lines it used all of it, so every width change reshaped the whole document.
 - Keys that arrive faster than frames are applied in order instead of being dropped: three arrow
   presses in one frame move the caret three times, and typing, Backspace and typing again in one
   frame deletes the right character.

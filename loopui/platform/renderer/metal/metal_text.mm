@@ -1230,7 +1230,8 @@ namespace Renderer
             const i32 bottomOffset = (i32)ceilf(phaseY - (f32)CGRectGetMinY(bounds)) + 2;
             const u32 width = (u32)max(1, right - left);
             const u32 height = (u32)max(1, bottomOffset - topOffset);
-            if (width > UINT16_MAX || height > UINT16_MAX)
+            // The atlas can't hold a glyph larger than a page: refuse it before allocating its pixels.
+            if (width > GlyphAtlas::c_pageDimension || height > GlyphAtlas::c_pageDimension)
             {
                 CFRelease(font);
                 return false;
@@ -1298,11 +1299,12 @@ namespace Renderer
             const i32 bottomOffset = (i32)ceilf(phaseY - (f32)CGRectGetMinY(bounds)) + 2;
             const u32 width = (u32)max(1, right - left);
             const u32 height = (u32)max(1, bottomOffset - topOffset);
+            const bool fits = width <= GlyphAtlas::c_pageDimension && height <= GlyphAtlas::c_pageDimension;
 
             const u32 stride = width * 4;
-            u8* pixels = (u8*)SArena_Alloc(arena, (size_t)stride * height, 16);
-            memset(pixels, 0, (size_t)stride * height);
-            CGContextRef context = CreateTopDownColorContext(pixels, width, height, stride);
+            u8* pixels = fits ? (u8*)SArena_Alloc(arena, (size_t)stride * height, 16) : nullptr;
+            if (pixels) memset(pixels, 0, (size_t)stride * height);
+            CGContextRef context = pixels ? CreateTopDownColorContext(pixels, width, height, stride) : nullptr;
             if (context)
             {
                 CGContextSetTextPosition(context, (CGFloat)(-left + phaseX), (CGFloat)(bottomOffset - phaseY));
@@ -1346,7 +1348,8 @@ namespace Renderer
 
                 const u32 contentWidth = (u32)CGImageGetWidth(cgImage);
                 const u32 contentHeight = (u32)CGImageGetHeight(cgImage);
-                if (contentWidth == 0 || contentHeight == 0 || contentWidth > UINT16_MAX - 4 || contentHeight > UINT16_MAX - 4)
+                if (contentWidth == 0 || contentHeight == 0 || contentWidth > GlyphAtlas::c_pageDimension - 4u
+                    || contentHeight > GlyphAtlas::c_pageDimension - 4u)
                 {
                     CGImageRelease(cgImage);
                     return false;

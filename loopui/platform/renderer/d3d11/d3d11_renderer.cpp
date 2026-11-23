@@ -788,7 +788,7 @@ namespace Renderer
         if (!g_rendererState) return;
 
         Text::ClearCache();
-        OnGlyphAtlasDeviceLoss();
+        ShutdownGlyphAtlas();
         ReleaseImageResources();
         for (Target& target : g_rendererState->Targets)
         {

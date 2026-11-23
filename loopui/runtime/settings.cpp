@@ -55,13 +55,11 @@ namespace Runtime::Settings
             Invalid
         };
 
-        FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
+        FileState ParseSettingsFile(SArena* arena, SArena* scratch, const SChar* path, Json::Value* out)
         {
-            if (!FileSystem::Exists(path)) return FileState::Missing;
-
             byte* rawBytes = nullptr;
             u64 byteCount = 0;
-            if (!FileSystem::ReadEntireFile(path, arena, &rawBytes, &byteCount, c_maxSettingsBytes))
+            if (!FileSystem::ReadEntireFile(path, scratch, &rawBytes, &byteCount, c_maxSettingsBytes))
             {
                 return FileSystem::GetSize(path) > c_maxSettingsBytes ? FileState::Invalid : FileState::Unreadable;
             }
@@ -70,7 +68,7 @@ namespace Runtime::Settings
             u32 wideLength = SStr_FromUtf8((const char*)rawBytes, utf8Length, nullptr, 0);
             if (wideLength == 0) return FileState::Missing;
 
-            SChar* wideText = (SChar*)SArena_Alloc(arena, ((u64)wideLength + 1) * sizeof(SChar), alignof(SChar));
+            SChar* wideText = (SChar*)SArena_Alloc(scratch, ((u64)wideLength + 1) * sizeof(SChar), alignof(SChar));
             SStr_FromUtf8((const char*)rawBytes, utf8Length, wideText, wideLength);
             wideText[wideLength] = u'\0';
 
@@ -80,6 +78,17 @@ namespace Runtime::Settings
 
             *out = root;
             return FileState::Loaded;
+        }
+
+        // The file and its UTF-16 copy are needed only while parsing, which copies what it keeps
+        // into the arena.
+        FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
+        {
+            if (!FileSystem::Exists(path)) return FileState::Missing;
+            SArena scratch = SArena_MakeWithReserve(c_maxSettingsBytes * 4);
+            const FileState state = ParseSettingsFile(arena, &scratch, path, out);
+            SArena_Release(&scratch);
+            return state;
         }
 
         bool WriteJsonFile(SArena* arena, const SChar* path, const Json::Value& root)

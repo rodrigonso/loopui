@@ -225,3 +225,12 @@ template <typename T> bool SArray_ShrinkOwned(SArray<T>* arr, u32 newCapacity)
     SArena_DecommitAbove(arr->OwnedArena, arr->OwnedArena->Used);
     return true;
 }
+
+// Frees an SArray_MakeOwned array's reservation and empties the array. Its arena header stays in
+// the parent arena, which reclaims it with everything else.
+template <typename T> void SArray_ReleaseOwned(SArray<T>* arr)
+{
+    if (!arr || !arr->OwnedArena) return;
+    SArena_Release(arr->OwnedArena);
+    *arr = {};
+}

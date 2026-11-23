@@ -491,6 +491,26 @@ namespace UI::GridCore
         state->ScrollX = ListCore::SettleHorizontal(list, FixedColumns(state) ? state->ContentWidth : 0.0f);
     }
 
+    void SkipFrame(State* state)
+    {
+        state->_FrameColumns = nullptr;
+        state->_FrameRecords = nullptr;
+        state->_FrameMaxContentWidth = nullptr;
+        state->_FrameResizeHandles = nullptr;
+        state->_FrameColumnCount = 0;
+        state->_FrameFixedColumns = false;
+        state->_FrameFrozenCount = 0;
+        state->_FrameFrozenWidth = 0.0f;
+        state->_FrameParams = {};
+        state->_FrameHeaderColumn = -1;
+        state->_FrameSortChanged = false;
+        state->_FrameSortClickedColumn = -1;
+        state->_FrameSortClickedDirection = SortDirection::None;
+        state->_FrameHeaderRightClicked = false;
+        state->_FrameHeaderBuilt = false;
+        state->ContentWidth = 0.0f;
+    }
+
     void EndFrame(State* state)
     {
         if (!state->_FrameMaxContentWidth) return;
