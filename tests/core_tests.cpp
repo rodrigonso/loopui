@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/json.h"
+#include "loopui/core/types/spool.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -403,6 +404,42 @@ namespace
         SSharedArena_Release(&shared);
     }
 
+    void Pools()
+    {
+        struct Item
+        {
+            u64 A;
+            u64 B;
+            u32 C;
+        };
+        SPool* pool = SPool_Create<Item>("items");
+        Item* first = (Item*)SPool_Alloc(pool);
+        Expect(first->A == 0 && first->C == 0 && SPool_Live(pool) == 1 && SPool_Committed(pool) > 0, "a slot is zeroed and commits a page");
+        first->A = 5;
+        SPool_Free(pool, first);
+        Item* kept = (Item*)SPool_Alloc(pool);
+        Expect(kept == first && kept->A == 0, "a freed slot is reused, zeroed");
+
+        constexpr u32 c_count = 20000;
+        Item** items = SArena_PushArrayNoZero<Item*>(&g_arena, c_count);
+        for (u32 i = 0; i < c_count; i++)
+        {
+            items[i] = (Item*)SPool_Alloc(pool);
+            items[i]->C = i;
+        }
+        bool intact = SPool_Live(pool) == c_count + 1;
+        for (u32 i = 0; i < c_count; i++) intact = intact && items[i]->C == i;
+        Expect(intact, "slots spread over slabs keep their contents");
+
+        const size_t full = SPool_Committed(pool);
+        for (u32 i = 0; i < c_count; i++) SPool_Free(pool, items[i]);
+        Expect(full > 4 * 64 * 1024 && SPool_Committed(pool) <= 2 * 64 * 1024 && SPool_Live(pool) == 1,
+            "empty slabs give their pages back, all but one");
+        Item* refilled = (Item*)SPool_Alloc(pool);
+        Expect(refilled && refilled->C == 0, "a slab that gave its pages back is used again");
+        SPool_Release(pool);
+    }
+
 #if !defined(_DEBUG)
     void ReleaseFormatMarkers()
     {
@@ -446,6 +483,7 @@ int main(int, char**)
     ArenaTrim();
     ArenaScratch();
     SharedArena();
+    Pools();
 #if !defined(_DEBUG)
     ReleaseFormatMarkers();
 #endif

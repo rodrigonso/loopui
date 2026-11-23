@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/types/spool.h"
 #include "loopui/ui/components/text/text_internal.h"
 #include "loopui/core/perf.h"
 #include "loopui/core/time.h"
@@ -141,7 +142,7 @@ namespace UI
         struct ElementDataPool
         {
             const ElementType* Type = nullptr;
-            void* FreeList = nullptr;
+            SPool* Slots = nullptr;
             ElementDataPool* Next = nullptr;
         };
     }
@@ -258,7 +259,6 @@ namespace UI
         Event DeferredEvents[MAX_DEFERRED_EVENTS] = {};
         u32 DeferredEventCount = 0;
         SSparseSet<Element> ElementPool;
-        SArena DataArena = {};
         ElementDataPool* DataPools = nullptr;
     };
 
@@ -271,27 +271,19 @@ namespace UI
             return nullptr;
         }
 
+        // Each type's payloads have a pool of their own, so a slot is reused by the same type.
         void* AllocateElementData(const ElementType& type)
         {
             auto* pool = FindDataPool(type);
             if (!pool)
             {
-                pool = SArena_PushAndZeroStruct(&g_Context->DataArena, ElementDataPool);
+                pool = SArena_Push<ElementDataPool>(g_Context->Arena);
                 pool->Type = &type;
+                pool->Slots = SPool_Create({ .Name = "element data", .SlotSize = type.DataSize, .SlotAlignment = type.DataAlignment });
                 pool->Next = g_Context->DataPools;
                 g_Context->DataPools = pool;
             }
-            void* data = pool->FreeList;
-            if (data)
-            {
-                memcpy(&pool->FreeList, data, sizeof(void*));
-            }
-            else
-            {
-                const size_t size = type.DataSize > sizeof(void*) ? type.DataSize : sizeof(void*);
-                const size_t alignment = type.DataAlignment > alignof(void*) ? type.DataAlignment : alignof(void*);
-                data = SArena_Alloc(&g_Context->DataArena, size, alignment);
-            }
+            void* data = SPool_Alloc(pool->Slots);
             type.Initialize(data);
             return data;
         }
@@ -302,8 +294,7 @@ namespace UI
             auto* pool = FindDataPool(*element.Type);
             S_FAIL_IF(!pool, S("Element data pool is missing"));
             element.Type->Release(element.Data);
-            memcpy(element.Data, &pool->FreeList, sizeof(void*));
-            pool->FreeList = element.Data;
+            SPool_Free(pool->Slots, element.Data);
             element.Data = nullptr;
         }
 
@@ -1531,7 +1522,6 @@ namespace UI
         *poolArena = SArena_Make();
         context->ElementPool = SSparseSet_MakeInArena<Element>(poolArena, 512);
         context->ElementPool.OwnedArena = poolArena;
-        context->DataArena = SArena_MakeSmall();
         context->StringArenas[0] = SArena_MakeSmall();
         context->StringArenas[1] = SArena_MakeSmall();
         ResizeStringBuckets(context, c_initialStringBuckets);
@@ -1553,7 +1543,8 @@ namespace UI
             ReleaseElementData(element);
         });
         g_Context = previous == context ? nullptr : previous;
-        SArena_Release(&context->DataArena);
+        for (ElementDataPool* pool = context->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
+        context->DataPools = nullptr;
         SArena_Release(&context->StringArenas[0]);
         SArena_Release(&context->StringArenas[1]);
         SArena_Release(context->ElementPool.OwnedArena);

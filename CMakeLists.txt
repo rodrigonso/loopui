@@ -108,6 +108,7 @@ set(LOOPUI_CORE_SOURCES
     loopui/core/types/arena.cpp
     loopui/core/types/basictypes.cpp
     loopui/core/types/schar.cpp
+    loopui/core/types/spool.cpp
     loopui/core/types/synchronization.cpp
     loopui/platform/app_resources/app_resources.cpp
     loopui/platform/crash/crash.cpp
@@ -293,6 +294,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/core/types/sarray.h
     loopui/core/types/ssparseset.h
     loopui/core/types/schar.h
+    loopui/core/types/spool.h
     loopui/core/types/sstring.h
     loopui/core/types/synchronization.h
     loopui/platform/app_resources/app_resources.h
