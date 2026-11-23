@@ -7,7 +7,7 @@ namespace UI::VirtualizationCore
 {
     struct State
     {
-        SArena Arena = {};
+        SArena* Arena = nullptr;
 
         f32* Tree = nullptr;
         f32* Extents = nullptr;
@@ -19,10 +19,10 @@ namespace UI::VirtualizationCore
 
     namespace
     {
-        u32 NextPowerOfTwo(u32 value)
+        i64 NextPowerOfTwo(i64 value)
         {
-            u32 result = 1;
-            while (result < value && result < (1u << 31)) result <<= 1;
+            i64 result = 1;
+            while (result < value) result <<= 1;
             return result;
         }
 
@@ -41,18 +41,15 @@ namespace UI::VirtualizationCore
             return sum;
         }
 
+        // The tree is rebuilt at the new size, in a new arena, from the extents.
         void EnsureCapacity(State* state, i64 needed)
         {
             if (needed <= state->Capacity) return;
 
-            const i64 newCapacity = (i64)NextPowerOfTwo((u32)max(16LL, needed));
-            SArena grown = SArena_MakeSmall();
-
-            f32* newExtents = (f32*)SArena_Alloc(&grown, sizeof(f32) * (size_t)newCapacity, alignof(f32));
-            f32* newTree = (f32*)SArena_Alloc(&grown, sizeof(f32) * (size_t)(newCapacity + 1), alignof(f32));
-
-            memset(newExtents, 0, sizeof(f32) * (size_t)newCapacity);
-            memset(newTree, 0, sizeof(f32) * (size_t)(newCapacity + 1));
+            const i64 newCapacity = NextPowerOfTwo(max(16LL, needed));
+            SArena* grown = SArena_Create({ .Name = "list extents" });
+            f32* newExtents = SArena_PushArray<f32>(grown, (size_t)newCapacity);
+            f32* newTree = SArena_PushArray<f32>(grown, (size_t)newCapacity + 1);
 
             if (state->HighWater > 0)
             {
@@ -66,7 +63,7 @@ namespace UI::VirtualizationCore
                 }
             }
 
-            if (state->Arena.Base) SArena_Release(&state->Arena);
+            SArena_Release(state->Arena);
             state->Arena = grown;
             state->Extents = newExtents;
             state->Tree = newTree;
@@ -80,12 +77,17 @@ namespace UI::VirtualizationCore
         }
     }
 
-    State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+    State* MakeState(SArena* arena)
+    {
+        State* state = SArena_Push<State>(arena);
+        *state = {};
+        return state;
+    }
 
     void ReleaseState(State* state)
     {
         if (!state) return;
-        if (state->Arena.Base) SArena_Release(&state->Arena);
+        SArena_Release(state->Arena);
         *state = {};
     }
 

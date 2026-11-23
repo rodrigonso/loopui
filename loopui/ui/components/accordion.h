@@ -84,7 +84,7 @@ namespace UI::Accordion
 
     struct State
     {
-        SArena KeyArena;
+        SArena* KeyArena; // holds only Keys, made on the first expansion
         u64* Keys;
         u32 KeyCount;
         u32 KeyCapacity;

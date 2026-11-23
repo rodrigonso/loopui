@@ -2,6 +2,7 @@
 #include "loopui/core/json.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
+#include "loopui/ui/components/collections/id_table.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -304,6 +305,26 @@ namespace
         SSparseSet_Release(&set);
     }
 
+    void IdTables()
+    {
+        UI::IdTable table = { .Name = "test ids" };
+        Expect(UI::IdTableGet(&table, 5) == 0 && !UI::IdTableRemove(&table, 5), "an empty table holds nothing");
+        for (u64 id = 1; id <= 3000; id++) UI::IdTableSet(&table, id * 7919, (u8)(id % 200 + 1));
+        for (u64 id = 1; id <= 3000; id += 2) UI::IdTableRemove(&table, id * 7919);
+        bool found = table.Count == 1500;
+        for (u64 id = 1; id <= 3000; id++)
+        {
+            const u8 value = UI::IdTableGet(&table, id * 7919);
+            found = found && (id % 2 ? value == 0 : value == (u8)(id % 200 + 1));
+        }
+        Expect(found, "removals keep every other id findable");
+        UI::IdTableRelease(&table);
+        Expect(table.Count == 0 && UI::IdTableGet(&table, 2 * 7919) == 0, "a released table is empty");
+        UI::IdTableSet(&table, 42, 1);
+        Expect(UI::IdTableGet(&table, 42) == 1 && !strcmp(table.Name, "test ids"), "and can be used again");
+        UI::IdTableRelease(&table);
+    }
+
     bool Filled(const void* data, size_t bytes, u8 value)
     {
         for (size_t i = 0; i < bytes; i++)
@@ -520,6 +541,7 @@ int main(int, char**)
     GrowableStrings();
     Arrays();
     SparseSets();
+    IdTables();
     ArenaCreate();
     ArenaExtendAndWrite();
     ArenaTrim();

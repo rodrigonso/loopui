@@ -35,6 +35,7 @@ namespace UI::ComboBox
         i64 _FrameFirstVisibleRow = 0;
         i64 _FrameLastVisibleRow = 0;
         i64 _FrameCursorIndex = -1;
+        u32 _TriggerFrame = 0;
         u8 _FrameListViewStarted : 1 = false;
         u8 _FrameItemClicked : 1 = false;
     };
@@ -101,6 +102,7 @@ namespace UI::ComboBox
 
     ElementResult Trigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options)
     {
+        state->_TriggerFrame = GetCurrentFrame();
         state->_FrameTriggerBox = nullptr;
         state->_FrameParams = params;
         state->_FrameSelectedLabel = CopyFrameString(options._SelectedLabel);
@@ -141,6 +143,20 @@ namespace UI::ComboBox
     {
         S_FAIL_IF(!id);
         S_FAIL_IF(!state);
+
+        // Without a Trigger this frame, what an earlier one left points into that frame's memory,
+        // so the flyout closes and builds with nothing in it.
+        if (state->_TriggerFrame != GetCurrentFrame())
+        {
+            state->_FrameTriggerBox = nullptr;
+            state->_FrameSelectedLabel = {};
+            state->_FrameParams = {};
+            state->_FrameResult = {};
+            state->_FrameResult.SelectedIndex = state->SelectedIndex;
+            state->_FrameListViewStarted = false;
+            state->_FrameItemClicked = false;
+            Close(state);
+        }
 
         const Params& params = state->_FrameParams;
 

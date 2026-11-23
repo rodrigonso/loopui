@@ -36,6 +36,7 @@ namespace UI::GridCore
 
     struct State
     {
+        SArena* Arena = nullptr; // column sizes and records, made on first use
         f32* FlexWeights = nullptr;
         f32* DragStartWeights = nullptr;
         f32* PixelWidths = nullptr;
@@ -91,9 +92,26 @@ namespace UI::GridCore
 
     static void RenderHeaderColumnDividers(Element* element);
 
-    State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+    State* MakeState(SArena* arena)
+    {
+        State* state = SArena_Push<State>(arena);
+        *state = {};
+        return state;
+    }
 
-    void ReleaseState(State*) {}
+    // The state can be built again afterwards, starting from no column sizes.
+    void ReleaseState(State* state)
+    {
+        if (!state) return;
+        SArena_Release(state->Arena);
+        *state = {};
+    }
+
+    static SArena* ColumnArena(State* state)
+    {
+        if (!state->Arena) state->Arena = SArena_Create({ .Name = "grid columns" });
+        return state->Arena;
+    }
 
     static f32 DesignToPx(f32 designPixels) { return (f32)Theme::FontSize() * designPixels / c_designFontSize; }
 
@@ -444,7 +462,7 @@ namespace UI::GridCore
     void BeginFrame(State* state, ListCore::State* list, const Params& params, f32 outerWidth)
     {
         SArena* frameArena = GetArena();
-        SArena* permArena = GetPermanentArena();
+        SArena* permArena = ColumnArena(state);
         EnsureFlexWeights(state, permArena, params.ColumnCount);
 
         if (outerWidth <= 0.0f) outerWidth = state->LastOuterWidth;

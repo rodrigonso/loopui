@@ -26,6 +26,7 @@
 #include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
+#include "loopui/ui/components/flyouts/combo_box.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
 #include "loopui/ui/components/flyouts/menu_bar.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
@@ -1902,6 +1903,57 @@ namespace
         DO(engine, "wait --frames 3");
         DO(engine, "assert __col_hdr:1 missing");
         DO(engine, "assert tree.count == 2");
+        Close(app);
+    }
+
+    struct HiddenTriggerApp
+    {
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline u32 OpenFrames = 0;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Combo = UI::ComboBox::MakeState(permanentArena);
+            OpenFrames = 0;
+        }
+
+        static void Shutdown() { UI::ComboBox::ReleaseState(Combo); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            if (OpenFrames < 2)
+            {
+                UI::ComboBox::Trigger(S("combo"), Combo, { .ItemCount = 3 },
+                    UI::ComboBox::TriggerOptions{}.SelectedLabel(SString_Literal(frame, S("Apple"))));
+            }
+            if (UI::ComboBox::IsOpen(Combo)) OpenFrames++;
+            UI::ComboBox::BeginBuild(S("combo_popup"), Combo);
+            if (UI::ComboBox::AcceptsContent(Combo))
+            {
+                for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo) && i < 3; i++)
+                    UI::ComboBox::Item(Combo, i, SString_Literal(frame, S("Fruit")));
+            }
+            UI::ComboBox::EndBuild(Combo);
+        }
+    };
+
+    // An open combo box whose trigger stops being built must not keep using that frame's label and
+    // trigger, which were frame memory.
+    void ComboBoxLosesTrigger()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = HiddenTriggerApp::Initialize;
+        config.Build = HiddenTriggerApp::Build;
+        config.Shutdown = HiddenTriggerApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "click combo --wait");
+        DO(engine, "wait --frames 4");
+        DO(engine, "assert combo missing");
+        DO(engine, "query --type flyout");
         Close(app);
     }
 
@@ -4493,6 +4545,7 @@ namespace
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
         { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
         { "TreeDropsColumns", TreeDropsColumns },
+        { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
         { "ListRowsRevision", ListRowsRevision },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },

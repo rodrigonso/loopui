@@ -1,6 +1,7 @@
 #pragma once
 
 #include "loopui/ui/components/collections/tree_view.h"
+#include "loopui/ui/components/collections/id_table.h"
 #include "loopui/core/types/arena.h"
 
 #include <string.h>
@@ -14,127 +15,40 @@ namespace UI
         ExpandStateExpanded = 1 << 1,
     };
 
+    // The nodes whose state differs from DefaultExpanded, or that were set explicitly.
     struct ExpandMap
     {
-        u64* IDs = nullptr;
-        u8* States = nullptr;
-        u32 Capacity = 0;
-        u32 Count = 0;
+        IdTable Table = { .Name = "tree expansion" };
         // Changes whenever a node opens or closes.
         u32 Revision = 0;
         u8 DefaultExpanded = 0;
-        SArena OwnedArena = {};
     };
-
-    inline void ExpandMapInit(ExpandMap* map, SArena* parentArena, u32 capacity = 256)
-    {
-        (void)parentArena;
-        map->OwnedArena = SArena_MakeSmall();
-        map->Capacity = capacity;
-        map->Count = 0;
-        map->IDs = (u64*)SArena_Alloc(&map->OwnedArena, sizeof(u64) * capacity, alignof(u64));
-        map->States = (u8*)SArena_Alloc(&map->OwnedArena, sizeof(u8) * capacity, alignof(u8));
-        memset(map->States, ExpandStateEmpty, sizeof(u8) * capacity);
-    }
-
-    inline u32 ExpandMapProbe(const ExpandMap* map, u64 id)
-    {
-        u64 h = id ^ (id >> 32);
-        h *= 0x9E3779B97F4A7C15ull;
-        h ^= h >> 32;
-        u32 mask = map->Capacity - 1;
-        u32 idx = (u32)h & mask;
-        for (u32 probe = 0; probe < map->Capacity; ++probe)
-        {
-            u32 slot = (idx + probe) & mask;
-            if (!(map->States[slot] & ExpandStateOccupied) || map->IDs[slot] == id)
-            {
-                return slot;
-            }
-        }
-        return UINT32_MAX;
-    }
-
-    inline void ExpandMapGrow(ExpandMap* map)
-    {
-        u32 oldCapacity = map->Capacity;
-        u64* oldIDs = map->IDs;
-        u8* oldStates = map->States;
-        u32 newCapacity = oldCapacity * 2;
-
-        ExpandMap grown = {};
-        grown.OwnedArena = SArena_MakeSmall();
-        grown.Capacity = newCapacity;
-        grown.IDs = (u64*)SArena_Alloc(&grown.OwnedArena, sizeof(u64) * newCapacity, alignof(u64));
-        grown.States = (u8*)SArena_Alloc(&grown.OwnedArena, sizeof(u8) * newCapacity, alignof(u8));
-        memset(grown.States, ExpandStateEmpty, sizeof(u8) * newCapacity);
-
-        for (u32 i = 0; i < oldCapacity; ++i)
-        {
-            if (oldStates[i] & ExpandStateOccupied)
-            {
-                u32 slot = ExpandMapProbe(&grown, oldIDs[i]);
-                if (slot != UINT32_MAX)
-                {
-                    grown.IDs[slot] = oldIDs[i];
-                    grown.States[slot] = oldStates[i];
-                    grown.Count++;
-                }
-            }
-        }
-
-        SArena_Release(&map->OwnedArena);
-        grown.Revision = map->Revision;
-        grown.DefaultExpanded = map->DefaultExpanded;
-        *map = grown;
-    }
 
     inline bool ExpandMapGet(const ExpandMap* map, u64 id)
     {
-        if (!map->States || map->Capacity == 0) return map->DefaultExpanded;
-        u32 slot = ExpandMapProbe(map, id);
-        if (slot == UINT32_MAX || !(map->States[slot] & ExpandStateOccupied)) return map->DefaultExpanded;
-        return (map->States[slot] & ExpandStateExpanded) != 0;
+        const u8 state = IdTableGet(&map->Table, id);
+        return state ? (state & ExpandStateExpanded) != 0 : map->DefaultExpanded != 0;
     }
 
     inline void ExpandMapSet(ExpandMap* map, u64 id, bool expanded)
     {
-        if (map->Count >= map->Capacity * 3 / 4)
-        {
-            ExpandMapGrow(map);
-        }
-
-        u32 slot = ExpandMapProbe(map, id);
-        if (slot == UINT32_MAX) return;
         const bool was = ExpandMapGet(map, id);
-        if (!(map->States[slot] & ExpandStateOccupied))
-        {
-            map->IDs[slot] = id;
-            map->States[slot] = ExpandStateOccupied;
-            map->Count++;
-        }
-        if (expanded) map->States[slot] |= ExpandStateExpanded;
-        else map->States[slot] &= (u8)~ExpandStateExpanded;
+        IdTableSet(&map->Table, id, (u8)(ExpandStateOccupied | (expanded ? ExpandStateExpanded : 0)));
         if (was != expanded) map->Revision++;
     }
 
     inline void ExpandMapSetAll(ExpandMap* map, bool expanded)
     {
-        if (map->Count == 0 && map->DefaultExpanded == (u8)expanded) return;
-        memset(map->States, ExpandStateEmpty, sizeof(u8) * map->Capacity);
-        map->Count = 0;
+        if (map->Table.Count == 0 && map->DefaultExpanded == (u8)expanded) return;
+        IdTableClear(&map->Table);
         map->DefaultExpanded = expanded;
         map->Revision++;
     }
 
+    // The map can be used again afterwards.
     inline void ExpandMapRelease(ExpandMap* map)
     {
-        if (!map || !map->OwnedArena.Base) return;
-        SArena_Release(&map->OwnedArena);
-        map->IDs = nullptr;
-        map->States = nullptr;
-        map->Capacity = 0;
-        map->Count = 0;
+        if (map) IdTableRelease(&map->Table);
     }
 
     inline void ExpandMapSetSubtrees(ExpandMap* expandState, const TreeView::Node* nodes, i64 nodeCount, const u64* rootIDs, i64 rootCount,
@@ -142,29 +56,26 @@ namespace UI
     {
         if (!expandState || !nodes || nodeCount <= 0 || !rootIDs || rootCount <= 0) return;
 
-        ExpandMap roots = {};
-        ExpandMap descendants = {};
-        ExpandMapInit(&roots, nullptr);
-        ExpandMapInit(&descendants, nullptr);
-
+        IdTable roots = { .Name = "tree subtree roots" };
+        IdTable descendants = { .Name = "tree subtree nodes" };
         for (i64 i = 0; i < rootCount; ++i)
         {
-            if (rootIDs[i] != 0) ExpandMapSet(&roots, rootIDs[i], true);
+            if (rootIDs[i] != 0) IdTableSet(&roots, rootIDs[i], 1);
         }
 
         for (i64 i = 0; i < nodeCount; ++i)
         {
             const TreeView::Node& node = nodes[i];
-            const bool selectedRoot = ExpandMapGet(&roots, node.ID);
-            const bool selectedDescendant = node.ParentID != 0 && ExpandMapGet(&descendants, node.ParentID);
+            const bool selectedRoot = IdTableGet(&roots, node.ID) != 0;
+            const bool selectedDescendant = node.ParentID != 0 && IdTableGet(&descendants, node.ParentID) != 0;
             if (!selectedRoot && !selectedDescendant) continue;
 
-            ExpandMapSet(&descendants, node.ID, true);
+            IdTableSet(&descendants, node.ID, 1);
             if (node.HasChildren) ExpandMapSet(expandState, node.ID, expanded);
         }
 
-        ExpandMapRelease(&descendants);
-        ExpandMapRelease(&roots);
+        IdTableRelease(&descendants);
+        IdTableRelease(&roots);
     }
 
     struct VisibleRow

@@ -12,7 +12,7 @@ namespace UI::ListCore
     State* MakeState(SArena* arena);
     void ReleaseState(State* state);
 
-    Selection* MakeSelection(SArena* arena, u32 initialCapacity = 256);
+    Selection* MakeSelection(SArena* arena);
     void ReleaseSelection(Selection* selection);
     bool SelectionContains(const Selection* selection, u64 id);
     u32 SelectionCount(const Selection* selection);

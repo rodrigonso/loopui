@@ -44,6 +44,11 @@ The first release.
   every request and waits until the platform can no longer call back before freeing what HTTP holds.
 - A wrapped text editor's paragraph list no longer counts against the memory it keeps for rewrapping;
   above about 100,000 lines it used all of it, so every width change reshaped the whole document.
+- An open ComboBox whose trigger stops being built closes, instead of using the trigger and label
+  from the frame that last built it.
+- Lists, selections and expanded trees no longer stop the process past a few million rows, and a
+  table or tree with columns gives its column sizes back when released.
+- A list, tree, table or accordion state can be built again after `ReleaseState`.
 - Keys that arrive faster than frames are applied in order instead of being dropped: three arrow
   presses in one frame move the caret three times, and typing, Backspace and typing again in one
   frame deletes the right character.

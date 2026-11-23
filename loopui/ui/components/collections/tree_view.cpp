@@ -90,7 +90,6 @@ namespace UI::TreeView
         state->Core = ListCore::MakeState(arena);
         SelectionCore::Init(&state->Sel, arena);
         state->GridState = GridCore::MakeState(arena);
-        ExpandMapInit(&state->ExpandState, arena);
         return state;
     }
 

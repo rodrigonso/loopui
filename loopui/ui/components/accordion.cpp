@@ -25,9 +25,9 @@ namespace UI::Accordion
             if (state->KeyCount == state->KeyCapacity)
             {
                 const u32 capacity = state->KeyCapacity ? state->KeyCapacity * 2 : 8;
-                u64* keys = (u64*)SArena_Alloc(&state->KeyArena, sizeof(u64) * capacity, alignof(u64));
-                if (state->KeyCount) memcpy(keys, state->Keys, sizeof(u64) * state->KeyCount);
-                state->Keys = keys;
+                if (!state->KeyArena) state->KeyArena = SArena_Create({ .Name = "accordion keys" });
+                if (!state->Keys) state->Keys = SArena_PushArrayNoZero<u64>(state->KeyArena, capacity);
+                else S_FAIL_IF(!SArena_Extend(state->KeyArena, state->Keys, sizeof(u64) * state->KeyCapacity, sizeof(u64) * capacity));
                 state->KeyCapacity = capacity;
             }
             state->Keys[state->KeyCount++] = key;
@@ -137,17 +137,14 @@ namespace UI::Accordion
         }
     }
 
-    State* MakeState(SArena* arena)
-    {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->KeyArena = SArena_MakeSmall();
-        return state;
-    }
+    State* MakeState(SArena* arena) { return SArena_Push<State>(arena); }
 
+    // The state can be used again afterwards: its keys make a new arena when one is next expanded.
     void ReleaseState(State* state)
     {
         if (!state) return;
-        SArena_Release(&state->KeyArena);
+        SArena_Release(state->KeyArena);
+        state->KeyArena = nullptr;
         state->Keys = nullptr;
         state->KeyCount = 0;
         state->KeyCapacity = 0;

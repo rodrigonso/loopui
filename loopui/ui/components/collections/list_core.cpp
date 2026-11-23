@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/chrome.h"
+#include "loopui/ui/components/collections/id_table.h"
 #include "loopui/ui/components/collections/list_core.h"
 #include "loopui/ui/components/collections/virtualization_core.h"
 #include "loopui/ui/components/scroll_core.h"
@@ -52,13 +53,6 @@ namespace UI::ListCore
             }
         };
 
-        u32 NextPowerOfTwo(u32 value)
-        {
-            u32 result = 1;
-            while (result < value && result < (1u << 31)) result <<= 1;
-            return result;
-        }
-
         void RenderGrid(Element* element)
         {
             auto* data = &element->DataAs<GridResult>();
@@ -106,12 +100,8 @@ namespace UI::ListCore
 
     struct Selection
     {
-        u64* IDs = nullptr;
-        u8* Occupied = nullptr;
-        u32 Capacity = 0;
-        u32 Count = 0;
+        IdTable Table = { .Name = "list selection" };
         u32 Revision = 0;
-        SArena OwnedArena = {};
     };
 
     struct State
@@ -141,6 +131,7 @@ namespace UI::ListCore
         i64 _FrameFirstVisible = 0;
         i64 _FrameLastVisible = 0;
         i64* _FrameBuildRows = nullptr;
+        u32 _FrameBuildRowsFrame = 0; // _FrameBuildRows is frame memory, good only in this frame
         i64 _FrameBuildCount = 0;
         f32 _FrameViewportAssumed = 0.0f;
         u32 _BuiltFrame = 0;
@@ -160,156 +151,68 @@ namespace UI::ListCore
         VirtualizationCore::ReleaseState(state->VCore);
     }
 
-    Selection* MakeSelection(SArena* arena, u32 initialCapacity)
+    Selection* MakeSelection(SArena* arena)
     {
-        Selection* selection = SArena_PushAndZeroStruct(arena, Selection);
-        selection->OwnedArena = SArena_MakeSmall();
-        selection->Capacity = NextPowerOfTwo(max(2u, initialCapacity));
-        selection->IDs = (u64*)SArena_Alloc(&selection->OwnedArena, sizeof(u64) * selection->Capacity, alignof(u64));
-        selection->Occupied = (u8*)SArena_Alloc(&selection->OwnedArena, sizeof(u8) * selection->Capacity, alignof(u8));
-        memset(selection->Occupied, 0, sizeof(u8) * selection->Capacity);
+        Selection* selection = SArena_Push<Selection>(arena);
+        *selection = {};
         return selection;
     }
 
+    // The selection can be used again afterwards: its table makes a new arena on its next insert.
     void ReleaseSelection(Selection* selection)
     {
-        if (!selection || !selection->OwnedArena.Base) return;
-        SArena_Release(&selection->OwnedArena);
-        selection->IDs = nullptr;
-        selection->Occupied = nullptr;
-        selection->Capacity = 0;
-        selection->Count = 0;
+        if (!selection) return;
+        IdTableRelease(&selection->Table);
         selection->Revision++;
     }
 
-    namespace
-    {
-        u32 SelectionProbe(const Selection* selection, u64 id)
-        {
-            u64 hash = id ^ (id >> 32);
-            hash *= 0x9E3779B97F4A7C15ull;
-            hash ^= hash >> 32;
+    bool SelectionContains(const Selection* selection, u64 id) { return selection && IdTableGet(&selection->Table, id) != 0; }
 
-            u32 mask = selection->Capacity - 1;
-            u32 index = (u32)hash & mask;
-            for (u32 probe = 0; probe < selection->Capacity; probe++)
-            {
-                u32 slot = (index + probe) & mask;
-                if (!selection->Occupied[slot] || selection->IDs[slot] == id) return slot;
-            }
-            return UINT32_MAX;
-        }
-
-        void GrowSelection(Selection* selection)
-        {
-            Selection grown = {};
-            grown.OwnedArena = SArena_MakeSmall();
-            grown.Capacity = selection->Capacity * 2;
-            grown.IDs = (u64*)SArena_Alloc(&grown.OwnedArena, sizeof(u64) * grown.Capacity, alignof(u64));
-            grown.Occupied = (u8*)SArena_Alloc(&grown.OwnedArena, sizeof(u8) * grown.Capacity, alignof(u8));
-            memset(grown.Occupied, 0, sizeof(u8) * grown.Capacity);
-
-            for (u32 index = 0; index < selection->Capacity; index++)
-            {
-                if (!selection->Occupied[index]) continue;
-                u32 slot = SelectionProbe(&grown, selection->IDs[index]);
-                grown.IDs[slot] = selection->IDs[index];
-                grown.Occupied[slot] = 1;
-                grown.Count++;
-            }
-
-            SArena_Release(&selection->OwnedArena);
-            grown.Revision = selection->Revision;
-            *selection = grown;
-        }
-
-    }
-
-    bool SelectionContains(const Selection* selection, u64 id)
-    {
-        if (!selection || !selection->Occupied || selection->Capacity == 0) return false;
-        u32 slot = SelectionProbe(selection, id);
-        return slot != UINT32_MAX && selection->Occupied[slot] && selection->IDs[slot] == id;
-    }
-
-    u32 SelectionCount(const Selection* selection) { return selection ? selection->Count : 0; }
+    u32 SelectionCount(const Selection* selection) { return selection ? selection->Table.Count : 0; }
     u32 SelectionRevision(const Selection* selection) { return selection ? selection->Revision : 0; }
 
     void SelectionAdd(Selection* selection, u64 id)
     {
-        if (!selection) return;
-        if (selection->Count >= selection->Capacity * 3 / 4) GrowSelection(selection);
-
-        u32 slot = SelectionProbe(selection, id);
-        if (slot == UINT32_MAX || selection->Occupied[slot]) return;
-        selection->IDs[slot] = id;
-        selection->Occupied[slot] = 1;
-        selection->Count++;
-        selection->Revision++;
-    }
-
-    namespace
-    {
-        void SelectionRemove(Selection* selection, u64 id)
-        {
-            if (!selection || !selection->Occupied || selection->Capacity == 0) return;
-            u32 slot = SelectionProbe(selection, id);
-            if (slot == UINT32_MAX || !selection->Occupied[slot] || selection->IDs[slot] != id) return;
-
-            selection->Occupied[slot] = 0;
-            selection->Count--;
-            selection->Revision++;
-
-            u32 mask = selection->Capacity - 1;
-            u32 next = (slot + 1) & mask;
-            while (selection->Occupied[next])
-            {
-                u64 displacedID = selection->IDs[next];
-                selection->Occupied[next] = 0;
-                selection->Count--;
-                SelectionAdd(selection, displacedID);
-                next = (next + 1) & mask;
-            }
-        }
+        if (selection && IdTableSet(&selection->Table, id, 1)) selection->Revision++;
     }
 
     void SelectionToggle(Selection* selection, u64 id)
     {
-        if (SelectionContains(selection, id)) SelectionRemove(selection, id);
-        else SelectionAdd(selection, id);
+        if (!selection) return;
+        if (!IdTableRemove(&selection->Table, id)) IdTableSet(&selection->Table, id, 1);
+        selection->Revision++;
     }
 
     void SelectionClear(Selection* selection)
     {
-        if (!selection || !selection->Occupied || selection->Count == 0) return;
-        memset(selection->Occupied, 0, sizeof(u8) * selection->Capacity);
-        selection->Count = 0;
+        if (!selection || selection->Table.Count == 0) return;
+        IdTableClear(&selection->Table);
         selection->Revision++;
     }
 
     void SelectionRetain(Selection* selection, const u64* ids, const u8* keep, i64 count, SArena* scratch)
     {
-        if (!selection || selection->Count == 0) return;
+        if (!selection || selection->Table.Count == 0) return;
+        const IdTable& table = selection->Table;
 
-        u8* marks = (u8*)SArena_Alloc(scratch, selection->Capacity, alignof(u8));
-        memset(marks, 0, selection->Capacity);
+        u8* marks = SArena_PushArray<u8>(scratch, table.Capacity);
         u32 found = 0;
-        for (i64 i = 0; ids && i < count && found < selection->Count; ++i)
+        for (i64 i = 0; ids && i < count && found < table.Count; ++i)
         {
             const u64 id = ids[i];
             if (!id || (keep && !keep[i])) continue;
-            const u32 slot = SelectionProbe(selection, id);
-            if (slot == UINT32_MAX || !selection->Occupied[slot] || selection->IDs[slot] != id || marks[slot]) continue;
+            const u32 slot = IdTableInternal::Probe(&table, id);
+            if (!table.Values[slot] || marks[slot]) continue;
             marks[slot] = 1;
             found++;
         }
-        if (found == selection->Count) return;
+        if (found == table.Count) return;
 
-        u64* kept = found > 0 ? (u64*)SArena_Alloc(scratch, sizeof(u64) * found, alignof(u64)) : nullptr;
+        u64* kept = SArena_PushArrayNoZero<u64>(scratch, found);
         u32 keptCount = 0;
-        for (u32 slot = 0; slot < selection->Capacity; ++slot)
+        for (u32 slot = 0; slot < table.Capacity; ++slot)
         {
-            if (selection->Occupied[slot] && marks[slot]) kept[keptCount++] = selection->IDs[slot];
+            if (table.Values[slot] && marks[slot]) kept[keptCount++] = table.IDs[slot];
         }
         SelectionClear(selection);
         for (u32 i = 0; i < keptCount; ++i) SelectionAdd(selection, kept[i]);
@@ -494,7 +397,8 @@ namespace UI::ListCore
                 }
             }
 
-            state->_FrameBuildRows = (i64*)SArena_Alloc(GetArena(), sizeof(i64) * (size_t)capacity, alignof(i64));
+            state->_FrameBuildRows = SArena_PushArrayNoZero<i64>(GetArena(), (size_t)capacity);
+            state->_FrameBuildRowsFrame = GetCurrentFrame();
             i64 next = 0;
             for (const Span& span : spans)
             {
@@ -905,7 +809,8 @@ namespace UI::ListCore
     i64 BuildRowIndex(const State* state, i64 buildIndex)
     {
         if (!state || buildIndex < 0 || buildIndex >= state->_FrameBuildCount) return -1;
-        return state->_FrameBuildRows ? state->_FrameBuildRows[buildIndex] : state->_FrameFirstVisible + buildIndex;
+        const bool projected = state->_FrameBuildRows && state->_FrameBuildRowsFrame == GetCurrentFrame();
+        return projected ? state->_FrameBuildRows[buildIndex] : state->_FrameFirstVisible + buildIndex;
     }
 
     f32 RowHeight(const State* state) { return state ? state->RowHeight : 0.0f; }
