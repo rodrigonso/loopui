@@ -31,7 +31,7 @@ namespace SArenaFlag
 struct SArenaDesc
 {
     const char* Name = nullptr; // Names the arena in failures and leak reports. Must outlive it.
-    size_t Reserve = 0;         // 0 reserves 64 GB: address space is cheap, so be generous.
+    size_t Reserve = 0;         // 0 reserves 1 GB. Reserving costs time with its size, so ask for more only when needed.
     SArenaTrim Trim = SArenaTrim::Keep;
     size_t RetainFloor = 256 * 1024;  // Adaptive: never trims below this.
     size_t TrimMinimum = 1024 * 1024; // Adaptive: doesn't trim for less than this.

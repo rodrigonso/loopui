@@ -7,7 +7,9 @@ namespace
 {
     constexpr size_t c_defaultReserveSize = 1ULL << 32;
     constexpr size_t c_smallReserveSize = 64ULL << 20;
-    constexpr size_t c_createdReserveSize = 64ULL << 30;
+    // Reserving takes time in proportion to its size, about 5 us a gigabyte on Windows, so a created
+    // arena's default is modest; one that can grow without bound asks for more.
+    constexpr size_t c_createdReserveSize = 1ULL << 30;
     constexpr size_t c_commitGranularity = 64 * 1024;
 
     inline size_t AlignForward(size_t value, size_t alignment) { return (value + alignment - 1) & ~(alignment - 1); }
@@ -502,7 +504,7 @@ SArenaScope SArena_Scratch(const SArena* avoid)
 {
     const u32 index = t_scratch.Arenas[0] && t_scratch.Arenas[0] == avoid ? 1 : 0;
     SArena*& arena = t_scratch.Arenas[index];
-    if (!arena) arena = SArena_Create({ .Name = "thread scratch", .Trim = SArenaTrim::Adaptive, .Flags = SArenaFlag::Untracked });
+    if (!arena) arena = SArena_Create({ .Name = "thread scratch", .Reserve = 16ULL << 30, .Trim = SArenaTrim::Adaptive, .Flags = SArenaFlag::Untracked });
     return SArenaScope(arena);
 }
 

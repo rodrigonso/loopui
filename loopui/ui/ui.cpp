@@ -1518,7 +1518,7 @@ namespace UI
         context->OwnerThread = SCurrentThreadId();
         context->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
         context->FrameContext->Arena = frameArena;
-        context->ElementPool = SSparseSet_Make<Element>(512, "element pool");
+        context->ElementPool = SSparseSet_Make<Element>(512, "element pool", 16ULL << 30);
         context->StringArenas[0] = SArena_MakeSmall("element ids");
         context->StringArenas[1] = SArena_MakeSmall("element ids");
         ResizeStringBuckets(context, c_initialStringBuckets);

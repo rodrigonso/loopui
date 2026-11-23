@@ -173,10 +173,10 @@ template <typename TValue> SSparseSet<TValue> SSparseSet_MakeInArena(SArena* are
 
 // A set in arenas of its own: its values never move, so pointers to them last while they live.
 // Free it with SSparseSet_Release.
-template <typename TValue> SSparseSet<TValue> SSparseSet_Make(u32 initialCapacity = 256, const char* name = "sparse set")
+template <typename TValue> SSparseSet<TValue> SSparseSet_Make(u32 initialCapacity = 256, const char* name = "sparse set", size_t reserve = 0)
 {
-    SArena* values = SArena_Create({ .Name = name });
-    SArena* index = SArena_Create({ .Name = name });
+    SArena* values = SArena_Create({ .Name = name, .Reserve = reserve });
+    SArena* index = SArena_Create({ .Name = name, .Reserve = reserve });
     SSparseSet<TValue> set = SSparseSetInternal::Make<TValue>(values, index, initialCapacity);
     set.ValuesArena = values;
     set.IndexArena = index;

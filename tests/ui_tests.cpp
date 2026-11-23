@@ -2114,6 +2114,48 @@ namespace
         CHECK(ReusedLinesApp::Done && ReusedLinesApp::Matched);
         Close(app);
     }
+    struct GrowingLayoutApp
+    {
+        static inline bool Done = false;
+        static inline bool Grew = false;
+
+        static void Build()
+        {
+            if (Done) return;
+            Done = true;
+            constexpr u32 c_lines = 800000;
+            SArena arena = SArena_MakeSmall("growing layout");
+            SArenaScope scratch = SArena_Scratch();
+            SChar* breaks = SArena_PushArrayNoZero<SChar>(&arena, c_lines);
+            for (u32 i = 0; i < c_lines; i++) breaks[i] = '\n';
+            UI::TextCore::State* state = UI::TextCore::MakeState(&arena);
+            UI::TextCore::SetText(state, S("a"), 1);
+            const u32 small = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
+            // Its layout now needs more than a small state reserves, so the next half is made bigger.
+            UI::TextCore::SetText(state, breaks, c_lines);
+            const u32 large = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
+            UI::TextCore::SetText(state, S("b"), 1);
+            const u32 again = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
+            Grew = small == 1 && large == c_lines + 1 && again == 1;
+            UI::TextCore::ReleaseState(state);
+            SArena_Release(&arena);
+        }
+    };
+
+    // A layout's memory is reserved for its size: a state that grows past what it reserved first
+    // gets a larger half rather than running out.
+    void LayoutGrowsPastItsFirstReserve()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = GrowingLayoutApp::Build;
+        GrowingLayoutApp::Done = false;
+        GrowingLayoutApp::Grew = false;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait");
+        CHECK(GrowingLayoutApp::Done && GrowingLayoutApp::Grew);
+        Close(app);
+    }
     struct TruncatedLabelsApp
     {
         static void Build()
@@ -4829,6 +4871,7 @@ namespace
         { "EditorKeepsItsFontAcrossLayouts", EditorKeepsItsFontAcrossLayouts },
         { "PreparedRangeOutlivesItsState", PreparedRangeOutlivesItsState },
         { "ReusedLinesFollowTheirParagraphs", ReusedLinesFollowTheirParagraphs },
+        { "LayoutGrowsPastItsFirstReserve", LayoutGrowsPastItsFirstReserve },
         { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },

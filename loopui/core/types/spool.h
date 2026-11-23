@@ -13,7 +13,7 @@ struct SPoolDesc
     const char* Name = nullptr; // Names the pool in failures and leak reports. Must outlive it.
     size_t SlotSize = 0;
     size_t SlotAlignment = alignof(void*); // At most a page.
-    size_t Reserve = 0;                    // 0 reserves 4 GB of slabs.
+    size_t Reserve = 0;                    // 0 reserves 1 GB of slabs.
 };
 
 struct SPool;

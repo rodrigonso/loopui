@@ -46,7 +46,7 @@ namespace
     using SPoolInternal::None;
 
     constexpr size_t c_slabBytes = 64 * 1024;
-    constexpr size_t c_defaultReserve = 4ULL << 30;
+    constexpr size_t c_defaultReserve = 1ULL << 30;
     constexpr u32 c_initialRecords = 16;
 
     inline size_t AlignForward(size_t value, size_t alignment) { return (value + alignment - 1) & ~(alignment - 1); }

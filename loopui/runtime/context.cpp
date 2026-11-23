@@ -188,11 +188,12 @@ namespace Runtime
         S_FAIL_IF(!desc.App || !desc.Events, S("A context needs an app and an event queue"));
         S_FAIL_IF(!desc.Headless && !desc.App->Build, S("An app with UI needs a Build callback"));
 
-        SArena* permanentArena = SArena_Create({ .Name = "permanent" });
+        // One of each per context, holding the app's data at its scale: reserved generously, once.
+        SArena* permanentArena = SArena_Create({ .Name = "permanent", .Reserve = 16ULL << 30 });
         Context* context = SArena_Push<Context>(permanentArena);
         context->PermanentArena = permanentArena;
         // Kept to the recent peak; debug builds guard it, so memory kept past a frame faults.
-        context->FrameArena = SArena_Create({ .Name = "frame", .Trim = SArenaTrim::Adaptive, .RetainFloor = 256 * 1024,
+        context->FrameArena = SArena_Create({ .Name = "frame", .Reserve = 16ULL << 30, .Trim = SArenaTrim::Adaptive, .RetainFloor = 256 * 1024,
             .TrimMinimum = 1024 * 1024, .GuardResets = Runtime::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;

@@ -7,15 +7,34 @@ namespace UI::TextCore
 {
     namespace
     {
-        SArena* WorkingArena(State* state, SArena* owned, bool reset = false)
+        // A small state's halves reserve this much, which costs next to nothing; a large document's
+        // reserve what its next layout can need.
+        constexpr size_t c_layoutReserveFloor = 64u * 1024u * 1024u;
+        constexpr size_t c_layoutReserveSlack = 64u * 1024u;
+
+        // The half the next layout is built in, emptied and able to hold `bytes`. One too small is
+        // made again at the size needed, which is safe as it holds nothing in use.
+        SArena* NextHalf(State* state, ArenaPair* pair, size_t bytes)
         {
             if (state->TransientArena) return state->TransientArena;
-            if (!owned->Base) *owned = SArena_Make("text layout");
-            if (reset) SArena_Reset(owned);
-            return owned;
+            SArena* half = &pair->Halves[pair->Index ^ 1];
+            bytes += c_layoutReserveSlack;
+            if (half->Base && half->Reserved < bytes) SArena_Release(half);
+            if (half->Base) SArena_Reset(half);
+            else *half = SArena_MakeWithReserve(bytes > c_layoutReserveFloor ? bytes : c_layoutReserveFloor, "text layout");
+            return half;
         }
 
-        SArena* NextHalf(State* state, ArenaPair* pair) { return WorkingArena(state, &pair->Halves[pair->Index ^ 1], true); }
+        // The most a layout's half holds: its paragraphs, its lines, and the lines wrapped for it
+        // before CreateLayout copies them in. A line holds at least one character, or ends a paragraph.
+        size_t LayoutBytes(u32 paragraphCount, u32 length)
+        {
+            const size_t lines = (size_t)length + 2 * (size_t)paragraphCount + 1;
+            return (size_t)paragraphCount * (sizeof(Paragraph) + 2 * alignof(Line)) + 2 * lines * sizeof(Line) + sizeof(Layout);
+        }
+
+        // A metric half holds the paragraphs' shapes and the wrap metrics cloned within their budget.
+        size_t MetricBytes(u32 paragraphCount) { return (size_t)paragraphCount * sizeof(ParagraphShape) + ReflowMetricMemoryBudget; }
 
         // The next half becomes current, and the old one is emptied; with decommit it gives its
         // pages back too.
@@ -530,8 +549,7 @@ namespace UI::TextCore
                 if (!previous[i].Shape || !previous[i].Shape->HasMetrics) return false;
             }
 
-            SArena* layoutArena = NextHalf(cache, &cache->Layouts);
-
+            SArena* layoutArena = NextHalf(cache, &cache->Layouts, LayoutBytes(count, length));
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
 
@@ -566,13 +584,12 @@ namespace UI::TextCore
             Paragraph* previous = shapeUsable ? ownedPrevious : nullptr;
             const u32 previousCount = shapeUsable ? ownedPreviousCount : 0;
 
-            SArena* layoutArena = NextHalf(cache, &cache->Layouts);
-
             const u32 count = CountParagraphs(text, length);
+            SArena* layoutArena = NextHalf(cache, &cache->Layouts, LayoutBytes(count, length));
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
 
-            SArena* nextMetricArena = NextHalf(cache, &cache->Metrics);
+            SArena* nextMetricArena = NextHalf(cache, &cache->Metrics, MetricBytes(count));
             ParagraphShape* shapes =
                 (ParagraphShape*)SArena_Alloc(nextMetricArena, (size_t)count * sizeof(ParagraphShape), alignof(ParagraphShape));
             memset(shapes, 0, (size_t)count * sizeof(ParagraphShape));
