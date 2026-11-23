@@ -355,7 +355,7 @@ handle, not the characters, so every copy sees every edit.
 |---|---|
 | `SString_MakeEmpty(arena, capacity)` | A fixed-capacity string in `arena`. Growing it past `capacity` stops the process. |
 | `SString_Make(arena, capacity, chars, length)`, `SString_FromCStr(arena, text)`, `SString_Literal(arena, S("..."))` | The same, holding text from the start |
-| `SString_MakeGrowable(initialCapacity)` | A string that grows as needed, in a private reservation; its characters never move. Free it with `SString_Release`, which leaves nothing behind. |
+| `SString_MakeGrowable(initialCapacity)` | A string that grows as needed, in an arena of its own; its characters never move. Free it with `SString_Release`. |
 | `SString_Cstr(s)`, `SString_Length(s)`, `SString_IsEmpty(s)` | The terminated characters, their count, and whether there are none |
 | `SString_InsertChar`, `SString_InsertRange(s, offset, text, length)`, `SString_RemoveRange(s, start, end)`, `SString_Clear(s)` | Edits in place. Append with `SString_InsertRange(s, SString_Length(s), …)`. |
 
@@ -366,8 +366,8 @@ the one handle instead.
 
 | Call | Does |
 |---|---|
-| `SArray_Make<T>(arena, capacity)` | An array in `arena`. A growth leaves the old block in the arena until the arena resets. |
-| `SArray_MakeOwned<T>(parentArena, capacity)` | An array in a private arena, which a growth or `SArray_ShrinkOwned` reclaims |
+| `SArray_Make<T>(arena, capacity)` | An array in `arena`. It grows in place while it is the last thing allocated there; otherwise a growth moves it, leaving the old block in the arena until the arena resets. |
+| `SArray_MakeOwned<T>(capacity, name)` | An array in an arena of its own: it grows in place and never moves, `SArray_ShrinkOwned` gives memory back, and `SArray_ReleaseOwned` frees it |
 | `SArray_Push(&a, item)`, `SArray_PushEmpty(&a)`, `SArray_Pop(&a)` | Add at the end (returns the new item) and remove from it |
 | `SArray_Get(&a, i)`, `SArray_Last(&a)` | A pointer to an item, or null when out of range or empty |
 | `SArray_RemoveAt(&a, i)`, `SArray_SwapRemove(&a, i)` | Remove keeping order by moving the later items down; or in constant time by moving the last item into the hole |

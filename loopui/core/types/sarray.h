@@ -6,7 +6,9 @@
 
 #include <string.h>
 
-// A handle: a copy kept across a growth is stale. Only SArray_MakeOwned reclaims the old block.
+// A handle: a copy kept across a growth is stale. An array grows in place while it is the most
+// recent allocation in its arena, which an owned array always is; otherwise it moves, leaving the
+// old block to the arena.
 
 template <typename T> struct SArray
 {
@@ -38,29 +40,14 @@ namespace SArrayInternal
             newCapacity *= 2;
         }
 
-        T* oldData = arr->Data;
-        u32 savedCount = arr->Count;
-
-        if (arr->OwnedArena)
+        ::SArena* arena = arr->OwnedArena ? arr->OwnedArena : arr->Arena;
+        if (!SArena_Extend(arena, arr->Data, sizeof(T) * (size_t)arr->Capacity, sizeof(T) * (size_t)newCapacity))
         {
-            SArena_Reset(arr->OwnedArena);
-            T* newData = (T*)SArena_Alloc(arr->OwnedArena, sizeof(T) * newCapacity, alignof(T));
-            if (savedCount > 0 && newData != oldData)
-            {
-                memmove(newData, oldData, sizeof(T) * savedCount);
-            }
+            S_FAIL_IF(arr->OwnedArena, S("An owned array outgrew its reservation"));
+            T* newData = SArena_PushArrayNoZero<T>(arena, newCapacity);
+            if (arr->Count > 0) memcpy(newData, arr->Data, sizeof(T) * arr->Count);
             arr->Data = newData;
         }
-        else
-        {
-            T* newData = (T*)SArena_Alloc(arr->Arena, sizeof(T) * newCapacity, alignof(T));
-            if (savedCount > 0)
-            {
-                memcpy(newData, oldData, sizeof(T) * savedCount);
-            }
-            arr->Data = newData;
-        }
-
         arr->Capacity = newCapacity;
     }
 }
@@ -72,19 +59,20 @@ template <typename T> SArray<T> SArray_Make(::SArena* arena, u32 initialCapacity
     result.OwnedArena = nullptr;
     result.Capacity = initialCapacity;
     result.Count = 0;
-    result.Data = (T*)SArena_Alloc(arena, sizeof(T) * initialCapacity, alignof(T));
+    result.Data = SArena_PushArrayNoZero<T>(arena, initialCapacity);
     return result;
 }
 
-template <typename T> SArray<T> SArray_MakeOwned(::SArena* parentArena, u32 initialCapacity = 16)
+// An array in an arena of its own, which grows in place and gives memory back when shrunk or
+// released with SArray_ReleaseOwned.
+template <typename T> SArray<T> SArray_MakeOwned(u32 initialCapacity = 16, const char* name = "array")
 {
     SArray<T> result;
-    result.Arena = parentArena;
-    result.OwnedArena = SArena_PushStruct(parentArena, ::SArena);
-    *result.OwnedArena = SArena_MakeSmall();
+    result.OwnedArena = SArena_Create({ .Name = name });
+    result.Arena = result.OwnedArena;
     result.Capacity = initialCapacity;
     result.Count = 0;
-    result.Data = (T*)SArena_Alloc(result.OwnedArena, sizeof(T) * initialCapacity, alignof(T));
+    result.Data = SArena_PushArrayNoZero<T>(result.OwnedArena, initialCapacity);
     return result;
 }
 
@@ -210,24 +198,13 @@ template <typename T> bool SArray_ShrinkOwned(SArray<T>* arr, u32 newCapacity)
     if (newCapacity < arr->Count) newCapacity = arr->Count;
     if (newCapacity == 0) newCapacity = 1;
 
-    T* oldData = arr->Data;
-    const u32 savedCount = arr->Count;
-
-    SArena_Reset(arr->OwnedArena);
-    T* newData = (T*)SArena_Alloc(arr->OwnedArena, sizeof(T) * newCapacity, alignof(T));
-    if (savedCount > 0 && newData != oldData)
-    {
-        memmove(newData, oldData, sizeof(T) * savedCount);
-    }
-
-    arr->Data = newData;
+    S_FAIL_IF(!SArena_Extend(arr->OwnedArena, arr->Data, sizeof(T) * (size_t)arr->Capacity, sizeof(T) * (size_t)newCapacity));
     arr->Capacity = newCapacity;
-    SArena_DecommitAbove(arr->OwnedArena, arr->OwnedArena->Used);
+    SArena_Trim(arr->OwnedArena, arr->OwnedArena->Used);
     return true;
 }
 
-// Frees an SArray_MakeOwned array's reservation and empties the array. Its arena header stays in
-// the parent arena, which reclaims it with everything else.
+// Frees an SArray_MakeOwned array's arena and empties the array.
 template <typename T> void SArray_ReleaseOwned(SArray<T>* arr)
 {
     if (!arr || !arr->OwnedArena) return;

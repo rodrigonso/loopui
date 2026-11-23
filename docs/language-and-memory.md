@@ -84,6 +84,10 @@ threads meet in one. One that several threads fill is an `SSharedArena`.
 Every arena is tracked until it is released: `SArena_LiveCount` and `SArena_ForEachLive` list
 them, and releasing one twice fails in debug builds.
 
+Objects that come and go one at a time take an `SPool` (`core/types/spool.h`) rather than an
+arena each: `SPool_Create<T>("name")`, then `SPool_Alloc` (zeroed) and `SPool_Free`. Freed slots
+are reused first, and a 64 KB slab that empties gives its pages back.
+
 Generic interaction state lives on `UI::Element::State`. Component inputs, render inputs, and
 retained animation state share the element's one typed `Data` payload. Application-specific
 state belongs to the application, keyed by model identity rather than attached to a framework

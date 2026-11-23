@@ -205,11 +205,11 @@ namespace UI
         u8 StringArenaIndex = 0;
         size_t StringBytesAfterCompaction = 0;
 
+        // The pool's values never move, so a pointer lasts until the next prune clears this.
         struct
         {
             u64 ID = 0;
             Element* Root = nullptr;
-            const Element* PoolValues = nullptr;
         } NavRootMemo;
         u64 OwnerThread = 0;
         bool FrameDataActive = false;
@@ -765,9 +765,9 @@ namespace UI
             Context* ctx = g_Context;
             auto& memo = ctx->NavRootMemo;
             const u64 id = element->State.ParentKeyboardNavRootID.Value;
-            if (id == memo.ID && ctx->ElementPool.Values == memo.PoolValues) return memo.Root;
+            if (id == memo.ID) return memo.Root;
             Element* root = SSparseSet_Find(&ctx->ElementPool, id);
-            if (root) memo = { id, root, ctx->ElementPool.Values };
+            if (root) memo = { id, root };
             return root;
         }
 
@@ -1518,10 +1518,7 @@ namespace UI
         context->OwnerThread = SCurrentThreadId();
         context->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
         context->FrameContext->Arena = frameArena;
-        SArena* poolArena = SArena_PushStruct(permanentArena, SArena);
-        *poolArena = SArena_Make();
-        context->ElementPool = SSparseSet_MakeInArena<Element>(poolArena, 512);
-        context->ElementPool.OwnedArena = poolArena;
+        context->ElementPool = SSparseSet_Make<Element>(512, "element pool");
         context->StringArenas[0] = SArena_MakeSmall();
         context->StringArenas[1] = SArena_MakeSmall();
         ResizeStringBuckets(context, c_initialStringBuckets);
@@ -1547,7 +1544,7 @@ namespace UI
         context->DataPools = nullptr;
         SArena_Release(&context->StringArenas[0]);
         SArena_Release(&context->StringArenas[1]);
-        SArena_Release(context->ElementPool.OwnedArena);
+        SSparseSet_Release(&context->ElementPool);
     }
 
     void Internal::Bind(Context* context)

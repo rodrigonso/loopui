@@ -27,16 +27,16 @@ namespace Renderer
             ShrinkDrawArray(&dl.RetainedTextures, c_initialRetainedTextureCapacity);
         }
 
-        void DrawListInit(SArena* permanentArena)
+        void DrawListInit()
         {
             DrawList& dl = g_frameState->DrawList;
-            dl.Instances = SArray_MakeOwned<DrawInstance>(permanentArena, c_initialDrawInstanceCapacity);
-            dl.Clips = SArray_MakeOwned<ClipData>(permanentArena, c_initialClipCapacity);
-            dl.PathVertices = SArray_MakeOwned<PathInternal::MeshVertex>(permanentArena, c_initialPathVertexCapacity);
-            dl.PathIndices = SArray_MakeOwned<u32>(permanentArena, c_initialPathIndexCapacity);
-            dl.MaterialPasses = SArray_MakeOwned<MaterialPassData>(permanentArena, c_initialMaterialPassCapacity);
-            dl.Commands = SArray_MakeOwned<DrawCommand>(permanentArena, c_initialCommandCapacity);
-            dl.RetainedTextures = SArray_MakeOwned<TextureHandle>(permanentArena, c_initialRetainedTextureCapacity);
+            dl.Instances = SArray_MakeOwned<DrawInstance>(c_initialDrawInstanceCapacity, "draw list");
+            dl.Clips = SArray_MakeOwned<ClipData>(c_initialClipCapacity, "draw list");
+            dl.PathVertices = SArray_MakeOwned<PathInternal::MeshVertex>(c_initialPathVertexCapacity, "draw list");
+            dl.PathIndices = SArray_MakeOwned<u32>(c_initialPathIndexCapacity, "draw list");
+            dl.MaterialPasses = SArray_MakeOwned<MaterialPassData>(c_initialMaterialPassCapacity, "draw list");
+            dl.Commands = SArray_MakeOwned<DrawCommand>(c_initialCommandCapacity, "draw list");
+            dl.RetainedTextures = SArray_MakeOwned<TextureHandle>(c_initialRetainedTextureCapacity, "draw list");
         }
 
         void DrawListReset(Size32 viewportSize)
@@ -228,7 +228,7 @@ namespace Renderer
             g_frameState->DpiScale = 1.0f;
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->CurrentOpacity = 1.0f;
-            DrawListInit(permanentArena);
+            DrawListInit();
         }
 
         void ShutdownFrameState()

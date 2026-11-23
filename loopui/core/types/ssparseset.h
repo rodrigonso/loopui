@@ -23,14 +23,14 @@ template <typename TValue> struct SSparseSet
     u8* Alive;
     u32* FreeStack;
     SSparseSetInternal::Slot* Sparse;
-    SArena* Arena;
-    SArena* OwnedArena;
+    SArena* Arena;       // A set made in an arena: everything is there, and growth leaves old blocks.
+    SArena* ValuesArena; // An owned set's values, alone so they grow in place and never move.
+    SArena* IndexArena;  // An owned set's IDs, liveness, free stack and table, rebuilt as it grows.
     u32 HighWater;
     u32 LiveCount;
     u32 FreeCount;
     u32 DenseCapacity;
     u32 SparseCapacity;
-    u32 InitialDenseCapacity;
 };
 
 namespace SSparseSetInternal
@@ -46,13 +46,18 @@ namespace SSparseSetInternal
         return v + 1;
     }
 
-    template <typename TValue> u32 FindSlot(SSparseSet<TValue>* set, u64 id)
+    inline u32 HomeSlot(u64 id, u32 mask)
     {
-        u32 mask = set->SparseCapacity - 1;
         u64 mixed = id ^ (id >> 32);
         mixed *= 0x9E3779B97F4A7C15ull;
         mixed ^= mixed >> 32;
-        u32 start = (u32)mixed & mask;
+        return (u32)mixed & mask;
+    }
+
+    template <typename TValue> u32 FindSlot(SSparseSet<TValue>* set, u64 id)
+    {
+        u32 mask = set->SparseCapacity - 1;
+        u32 start = HomeSlot(id, mask);
         for (u32 probe = 0; probe < set->SparseCapacity; ++probe)
         {
             u32 idx = (start + probe) & mask;
@@ -75,76 +80,115 @@ namespace SSparseSetInternal
         }
     }
 
+    // Backward-shift deletion: an entry after the hole moves into it unless its home lies
+    // cyclically within (hole, next]. The table is at most half full, so a gap ends the run.
+    template <typename TValue> void RemoveFromSparse(SSparseSet<TValue>* set, u64 id)
+    {
+        const u32 mask = set->SparseCapacity - 1;
+        u32 hole = FindSlot(set, id);
+        if (hole == UINT32_MAX || set->Sparse[hole].Dense == UINT32_MAX) return;
+        for (u32 next = (hole + 1) & mask; set->Sparse[next].Dense != UINT32_MAX; next = (next + 1) & mask)
+        {
+            const u32 home = HomeSlot(set->Sparse[next].ID, mask);
+            const bool between = hole <= next ? (hole < home && home <= next) : (hole < home || home <= next);
+            if (between) continue;
+            set->Sparse[hole] = set->Sparse[next];
+            hole = next;
+        }
+        set->Sparse[hole] = { UINT64_MAX, UINT32_MAX };
+    }
+
+    template <typename TValue> void AllocateIndex(SSparseSet<TValue>* set, SArena* arena)
+    {
+        set->IDs = SArena_PushArrayNoZero<u64>(arena, set->DenseCapacity);
+        set->Alive = SArena_PushArrayNoZero<u8>(arena, set->DenseCapacity);
+        set->FreeStack = SArena_PushArrayNoZero<u32>(arena, set->DenseCapacity);
+        set->Sparse = SArena_PushArrayNoZero<Slot>(arena, set->SparseCapacity);
+    }
+
     template <typename TValue> void Grow(SSparseSet<TValue>* set)
     {
-        u32 newDenseCapacity = set->DenseCapacity * 2;
-        S_FAIL_IF(newDenseCapacity <= set->DenseCapacity);
-        u32 newSparseCapacity = NextPow2(newDenseCapacity * 2);
+        const u32 oldDenseCapacity = set->DenseCapacity;
+        const u32 newDenseCapacity = oldDenseCapacity * 2;
+        S_FAIL_IF(newDenseCapacity <= oldDenseCapacity);
+        const u32 high = set->HighWater;
+        const u32 freeCount = set->FreeCount;
+        u64* ids = set->IDs;
+        u8* alive = set->Alive;
+        u32* freeStack = set->FreeStack;
 
-        TValue* oldValues = set->Values;
-        u64* oldIDs = set->IDs;
-        u8* oldAlive = set->Alive;
-        u32* oldFree = set->FreeStack;
-        u32 savedHigh = set->HighWater;
-        u32 savedFreeCount = set->FreeCount;
+        if (set->ValuesArena)
+        {
+            S_FAIL_IF(!SArena_Extend(set->ValuesArena, set->Values, sizeof(TValue) * (size_t)oldDenseCapacity,
+                          sizeof(TValue) * (size_t)newDenseCapacity),
+                S("An owned sparse set outgrew its reservation"));
+        }
+        else
+        {
+            TValue* values = SArena_PushArrayNoZero<TValue>(set->Arena, newDenseCapacity);
+            memcpy(values, set->Values, sizeof(TValue) * high);
+            set->Values = values;
+        }
 
-        if (set->OwnedArena) SArena_Reset(set->OwnedArena);
-
-        set->Values = (TValue*)SArena_Alloc(set->Arena, sizeof(TValue) * newDenseCapacity, alignof(TValue));
-        set->IDs = (u64*)SArena_Alloc(set->Arena, sizeof(u64) * newDenseCapacity, alignof(u64));
-        set->Alive = (u8*)SArena_Alloc(set->Arena, sizeof(u8) * newDenseCapacity, alignof(u8));
-        set->FreeStack = (u32*)SArena_Alloc(set->Arena, sizeof(u32) * newDenseCapacity, alignof(u32));
-        set->Sparse = (Slot*)SArena_Alloc(set->Arena, sizeof(Slot) * newSparseCapacity, alignof(Slot));
-
-        memmove(set->FreeStack, oldFree, sizeof(u32) * savedFreeCount);
-        memmove(set->Alive, oldAlive, sizeof(u8) * savedHigh);
-        memmove(set->IDs, oldIDs, sizeof(u64) * savedHigh);
-        if (set->Values != oldValues) memmove(set->Values, oldValues, sizeof(TValue) * savedHigh);
-
-        memset(set->Alive + savedHigh, 0, newDenseCapacity - savedHigh);
-
+        // The index moves through scratch when it is rebuilt from the start of its own arena.
+        SArenaScope scratch = SArena_Scratch();
+        if (set->IndexArena)
+        {
+            ids = SArena_PushCopy<u64>(scratch, ids, high);
+            alive = SArena_PushCopy<u8>(scratch, alive, high);
+            freeStack = SArena_PushCopy<u32>(scratch, freeStack, freeCount);
+            SArena_Reset(set->IndexArena);
+        }
         set->DenseCapacity = newDenseCapacity;
-        set->SparseCapacity = newSparseCapacity;
-
+        set->SparseCapacity = NextPow2(newDenseCapacity * 2);
+        AllocateIndex(set, set->IndexArena ? set->IndexArena : set->Arena);
+        memcpy(set->IDs, ids, sizeof(u64) * high);
+        memcpy(set->Alive, alive, high);
+        memcpy(set->FreeStack, freeStack, sizeof(u32) * freeCount);
+        memset(set->Alive + high, 0, newDenseCapacity - high);
         RebuildSparse(set);
+    }
+
+    template <typename TValue> SSparseSet<TValue> Make(SArena* valuesArena, SArena* indexArena, u32 initialCapacity)
+    {
+        SSparseSet<TValue> set = {};
+        if (initialCapacity < 16) initialCapacity = 16;
+        set.DenseCapacity = initialCapacity;
+        set.SparseCapacity = NextPow2(initialCapacity * 2);
+        if (set.SparseCapacity < 1024) set.SparseCapacity = 1024;
+        set.Values = SArena_PushArrayNoZero<TValue>(valuesArena, set.DenseCapacity);
+        AllocateIndex(&set, indexArena);
+        memset(set.Alive, 0, set.DenseCapacity);
+        ClearSparse(&set);
+        return set;
     }
 }
 
 template <typename TValue> SSparseSet<TValue> SSparseSet_MakeInArena(SArena* arena, u32 initialCapacity = 256)
 {
-    SSparseSet<TValue> set = {};
-    if (initialCapacity < 16) initialCapacity = 16;
-
+    SSparseSet<TValue> set = SSparseSetInternal::Make<TValue>(arena, arena, initialCapacity);
     set.Arena = arena;
-
-    set.DenseCapacity = initialCapacity;
-    set.InitialDenseCapacity = initialCapacity;
-    set.SparseCapacity = SSparseSetInternal::NextPow2(initialCapacity * 2);
-    if (set.SparseCapacity < 1024) set.SparseCapacity = 1024;
-
-    set.Values = (TValue*)SArena_Alloc(arena, sizeof(TValue) * set.DenseCapacity, alignof(TValue));
-    set.IDs = (u64*)SArena_Alloc(arena, sizeof(u64) * set.DenseCapacity, alignof(u64));
-    set.Alive = (u8*)SArena_Alloc(arena, sizeof(u8) * set.DenseCapacity, alignof(u8));
-    set.FreeStack = (u32*)SArena_Alloc(arena, sizeof(u32) * set.DenseCapacity, alignof(u32));
-    set.Sparse = (SSparseSetInternal::Slot*)SArena_Alloc(arena, sizeof(SSparseSetInternal::Slot) * set.SparseCapacity, alignof(SSparseSetInternal::Slot));
-
-    memset(set.Alive, 0, sizeof(u8) * set.DenseCapacity);
-    SSparseSetInternal::ClearSparse(&set);
-
-    set.HighWater = 0;
-    set.LiveCount = 0;
-    set.FreeCount = 0;
-
     return set;
 }
 
-template <typename TValue> SSparseSet<TValue> SSparseSet_Make(SArena* parentArena, u32 initialCapacity = 256)
+// A set in arenas of its own: its values never move, so pointers to them last while they live.
+// Free it with SSparseSet_Release.
+template <typename TValue> SSparseSet<TValue> SSparseSet_Make(u32 initialCapacity = 256, const char* name = "sparse set")
 {
-    SArena* owned = SArena_PushStruct(parentArena, SArena);
-    *owned = SArena_MakeSmall();
-    SSparseSet<TValue> set = SSparseSet_MakeInArena<TValue>(owned, initialCapacity);
-    set.OwnedArena = owned;
+    SArena* values = SArena_Create({ .Name = name });
+    SArena* index = SArena_Create({ .Name = name });
+    SSparseSet<TValue> set = SSparseSetInternal::Make<TValue>(values, index, initialCapacity);
+    set.ValuesArena = values;
+    set.IndexArena = index;
     return set;
+}
+
+template <typename TValue> void SSparseSet_Release(SSparseSet<TValue>* set)
+{
+    if (!set) return;
+    SArena_Release(set->ValuesArena);
+    SArena_Release(set->IndexArena);
+    *set = {};
 }
 
 template <typename TValue> u32 SSparseSet_Count(SSparseSet<TValue>* set) { return set->LiveCount; }
@@ -208,19 +252,17 @@ template <typename TValue> TValue* SSparseSet_Find(SSparseSet<TValue>* set, u64 
 
 template <typename TValue, typename Predicate> void SSparseSet_Prune(SSparseSet<TValue>* set, Predicate&& shouldRemove)
 {
-    bool removedAny = false;
     for (u32 i = 0; i < set->HighWater; ++i)
     {
         if (!set->Alive[i]) continue;
         if (shouldRemove(set->IDs[i], set->Values[i]))
         {
+            SSparseSetInternal::RemoveFromSparse(set, set->IDs[i]);
             set->Alive[i] = 0;
             set->FreeStack[set->FreeCount++] = i;
             set->LiveCount--;
-            removedAny = true;
         }
     }
-    if (removedAny) SSparseSetInternal::RebuildSparse(set);
 }
 
 template <typename TValue, typename Func> void SSparseSet_ForEach(SSparseSet<TValue>* set, Func&& fn)

@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/spool.h"
+#include "loopui/core/types/ssparseset.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -235,12 +236,11 @@ namespace
 
     void GrowableStrings()
     {
-        // The arena's header sits in front of the characters, in the same reservation.
+        // The string is the only allocation in its arena, whose header page leads the reservation.
         const SString str = SString_MakeGrowable(4, 64 * 1024);
         const SStringData* data = str.Data;
-        const size_t start = (size_t)((const u8*)data - (const u8*)data->OwnedArena->Base) + sizeof(SStringData);
-        const u32 most = (u32)((64 * 1024 - start) / sizeof(SChar));
-        Expect(start > sizeof(SArena) && (void*)data->OwnedArena == data->OwnedArena->Base, "the header leads the reservation");
+        const u32 most = (u32)((64 * 1024 - sizeof(SStringData)) / sizeof(SChar));
+        Expect((const u8*)data->OwnedArena < (const u8*)data && (const void*)data == data->OwnedArena->Base, "the header leads the reservation");
 
         Expect(SString_Reserve(str, most) && data->Capacity == most, "a growable string fills its whole reservation");
         Expect(!SString_Reserve(str, most + 1), "and no further");
@@ -261,6 +261,47 @@ namespace
         Expect(items.Count == 3 && items.Data[2] == 3, "SArray_RemoveAt of the last item");
         SArray_SwapRemove(&items, 0);
         Expect(items.Count == 2 && items.Data[0] == 3 && items.Data[1] == 2, "SArray_SwapRemove moves the last item into the hole");
+
+        SArena* arena = SArena_Create({ .Name = "arrays" });
+        SArray<u32> top = SArray_Make<u32>(arena, 4);
+        u32* before = top.Data;
+        for (u32 i = 0; i < 100; i++) SArray_Push(&top, i);
+        Expect(top.Data == before && arena->Used == top.Capacity * sizeof(u32), "the last array in an arena grows in place");
+        SArena_PushArray<u8>(arena, 1);
+        for (u32 i = 0; i < 100; i++) SArray_Push(&top, i);
+        Expect(top.Data != before && top.Data[150] == 50, "an array with something after it moves, keeping its items");
+        SArena_Release(arena);
+
+        SArray<u64> owned = SArray_MakeOwned<u64>(4, "owned array");
+        u64* start = owned.Data;
+        for (u64 i = 0; i < 100000; i++) SArray_Push(&owned, i);
+        const size_t grown = owned.OwnedArena->Committed;
+        owned.Count = 10;
+        SArray_ShrinkOwned(&owned, 16);
+        Expect(owned.Data == start && owned.Data[9] == 9 && owned.OwnedArena->Committed < grown, "an owned array never moves, and shrinks");
+        SArray_ReleaseOwned(&owned);
+    }
+
+    void SparseSets()
+    {
+        SSparseSet<u64> set = SSparseSet_Make<u64>(16, "test set");
+        u64* first = SSparseSet_GetOrCreate(&set, 1);
+        *first = 100;
+        for (u64 id = 2; id <= 5000; id++) *SSparseSet_GetOrCreate(&set, id) = id * 100;
+        Expect(SSparseSet_Find(&set, 1) == first && *first == 100, "an owned set's values don't move as it grows");
+
+        SSparseSet_Prune(&set, [](u64 id, u64&) { return id % 3 == 0; });
+        bool found = SSparseSet_Count(&set) == 5000 - 1666;
+        for (u64 id = 1; id <= 5000; id++)
+        {
+            const u64* value = SSparseSet_Find(&set, id);
+            found = found && (id % 3 == 0 ? value == nullptr : value && *value == id * 100);
+        }
+        Expect(found, "pruning leaves every other value findable");
+        *SSparseSet_GetOrCreate(&set, 9999) = 7;
+        Expect(SSparseSet_Find(&set, 9999) && *SSparseSet_Find(&set, 9999) == 7 && SSparseSet_Count(&set) == 5000 - 1666 + 1,
+            "a pruned slot is reused");
+        SSparseSet_Release(&set);
     }
 
     bool Filled(const void* data, size_t bytes, u8 value)
@@ -478,6 +519,7 @@ int main(int, char**)
     Strings();
     GrowableStrings();
     Arrays();
+    SparseSets();
     ArenaCreate();
     ArenaExtendAndWrite();
     ArenaTrim();
