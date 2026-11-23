@@ -7,14 +7,10 @@ namespace UI::TextCore
 {
     struct Boundary { u32 Position = 0; u32 LogicalCluster = 0; };
     struct Bounds { f32 Left = 0.0f; f32 Right = 0.0f; };
-    struct LeasePage;
     struct RunStorage
     {
         SArena Arena = {};
         u32 References = 0;
-        LeasePage* LeasePages = nullptr;
-        LeasePage* InlineLeasePage = nullptr;
-        LeasePage* SpareLeasePage = nullptr;
     };
     struct Run
     {
@@ -32,7 +28,7 @@ namespace UI::TextCore
         u32 LastUsed = 0;
         size_t Bytes = 0;
         Renderer::InlineMetrics WholeMetrics = {};
-        PreparedRange* Whole = nullptr;
+        PreparedRange* Whole = nullptr; // in the run's storage, for as long as the run
         u8 HasWholeMetrics : 1 = false;
     };
     struct PreparedRange
@@ -135,8 +131,6 @@ namespace UI::TextCore
         Run* MakeRun(const Renderer::Text::ShapeRequest& request, RunStorage* storage = nullptr);
         State* MakeTransientState(SArena* arena);
         void ReleaseStorage(RunStorage* storage);
-        void* AllocateLease(RunStorage* storage, size_t bytes);
-        void ReleaseLease(void* allocation);
         void AddRef(Run* run);
         void ReleaseRun(Run* run);
         ShapedRange PrepareGeometry(Run* run, u32 start, u32 length);

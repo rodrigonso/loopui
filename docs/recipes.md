@@ -59,18 +59,16 @@ the whole string. Programmatic changes through `GetText` must use `SString` muta
 Rich-text hosts can use `Retain` and cluster-safe range operations without adopting generic
 wrapping. The core copies and deduplicates shaping requests independently of paint colors.
 Runs share state-owned storage rather than reserving a separate arena for every inline fragment.
-`ShapedRange` is the common borrowed geometry used by all `Draw` overloads. Unleased visual
-indices can be overwritten by the next preparation of that run; explicit `PreparedRange` and
-`PreparedLines` leases own
-stable geometry and keep their runs alive across other preparation, reflow, eviction and state
-release. Release each lease explicitly. Prepare ellipsis overflow before painting so drawing
-uses a retained ellipsis glyph, never a newly shaped substring. Line geometry is prepared only
-on demand; layouts do not retain a second per-line geometry cache or require a preparation arena.
-Run metadata shares its shaping generation, paragraph metadata shares its metric generation,
-and undo metadata has a right-sized lazy arena. Leases use reusable size-class blocks, with
-small allocations sharing generation storage. Empty spill pages are reclaimed except for one
-small spare per generation; the last owner releases the generation and its pool. Released run
-storage is reset and kept in a small pool for the next one, rather than given back to the OS.
+`ShapedRange` is the common borrowed geometry used by all `Draw` overloads. Its visual indices
+can be overwritten by the next preparation of that run; `PrepareRange` and `PrepareLines` copy
+stable geometry into an arena you pass, usually a scratch scope, and keep their runs alive across
+other preparation, reflow, eviction and state release. Release each with `ReleasePreparedRange`
+or `ReleasePreparedLines` before the arena goes; the arena frees the memory. Prepare ellipsis
+overflow before painting so drawing uses a retained ellipsis glyph, never a newly shaped
+substring. Line geometry is prepared only on demand; layouts do not retain a second per-line
+geometry cache. Run metadata shares its shaping generation, paragraph metadata shares its metric
+generation, and undo metadata has a right-sized lazy arena. Released run storage is reset and
+kept in a small pool for the next one, rather than given back to the OS.
 
 `TextInput` and `TextEditor` each own one core state. Focus, mouse routing, scrolling, submit
 policy and widget presentation remain in those hosts. Simple labels shape through one persistent

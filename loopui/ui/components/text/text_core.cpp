@@ -6,27 +6,9 @@
 
 namespace UI::TextCore
 {
-    struct LeaseBlock
-    {
-        LeasePage* Page;
-        LeaseBlock* Next;
-    };
-    struct LeasePage
-    {
-        SArena Arena;
-        RunStorage* Owner;
-        LeasePage* Next;
-        LeaseBlock* Free;
-        size_t BlockSize;
-        u32 Live;
-    };
-
     namespace
     {
         constexpr Bounds c_emptyBounds = { FLT_MAX, -FLT_MAX };
-        constexpr size_t c_leasePageBytes = 64u * 1024u;
-        constexpr size_t c_inlineLeaseBytes = 4u * 1024u;
-        constexpr size_t c_inlineLeaseBlockBytes = 512;
         constexpr u32 c_storagePoolCapacity = 32;
         constexpr size_t c_pooledStorageCommitBytes = 64u * 1024u;
         // A standard storage holds a paragraph of a few thousand characters and is pooled; a longer
@@ -55,20 +37,6 @@ namespace UI::TextCore
             RunStorage* storage = SArena_PushAndZeroStruct(&arena, RunStorage);
             storage->Arena = arena;
             return storage;
-        }
-
-        void ReleasePage(LeasePage* page)
-        {
-            LeasePage** link = &page->Owner->LeasePages;
-            while (*link != page) link = &(*link)->Next;
-            *link = page->Next;
-            if (page == page->Owner->InlineLeasePage)
-            {
-                page->Owner->InlineLeasePage = nullptr;
-                return;
-            }
-            SArena arena = page->Arena;
-            SArena_Release(&arena);
         }
 
         Bounds Unite(Bounds a, Bounds b)
@@ -191,86 +159,6 @@ namespace UI::TextCore
         }
     }
 
-    void* Internal::AllocateLease(RunStorage* storage, size_t bytes)
-    {
-        S_FAIL_IF(bytes > SIZE_MAX - sizeof(LeaseBlock));
-        size_t blockSize = 128;
-        while (blockSize < sizeof(LeaseBlock) + bytes)
-        {
-            S_FAIL_IF(blockSize > SIZE_MAX / 2);
-            blockSize *= 2;
-        }
-        LeasePage* page = storage->LeasePages;
-        while (page && (!page->Live
-            || (page->BlockSize != blockSize && !(page == storage->InlineLeasePage && blockSize <= page->BlockSize))
-            || (!page->Free && page->BlockSize > page->Arena.Reserved - page->Arena.Used)))
-            page = page->Next;
-        if (!page && storage->InlineLeasePage && !storage->InlineLeasePage->Live
-            && blockSize <= c_inlineLeaseBlockBytes)
-        {
-            page = storage->InlineLeasePage;
-        }
-        if (!page && storage->SpareLeasePage
-            && blockSize <= storage->SpareLeasePage->Arena.Reserved - sizeof(LeasePage))
-        {
-            page = storage->SpareLeasePage;
-            storage->SpareLeasePage = nullptr;
-            page->BlockSize = blockSize;
-        }
-        if (!page)
-        {
-            S_FAIL_IF(blockSize > SIZE_MAX - sizeof(LeasePage));
-            SArena arena = {};
-            const bool inlinePage = !storage->InlineLeasePage && blockSize <= c_inlineLeaseBlockBytes;
-            if (inlinePage)
-            {
-                arena.Base = SArena_Alloc(&storage->Arena, c_inlineLeaseBytes, alignof(LeasePage));
-                arena.Reserved = arena.Committed = c_inlineLeaseBytes;
-            }
-            else
-            {
-                const size_t bytes = sizeof(LeasePage) + blockSize;
-                arena = SArena_MakeWithReserve(bytes > c_leasePageBytes ? bytes : c_leasePageBytes, "text lease");
-            }
-            page = SArena_PushAndZeroStruct(&arena, LeasePage);
-            page->Arena = arena;
-            page->Owner = storage;
-            page->BlockSize = inlinePage ? c_inlineLeaseBlockBytes : blockSize;
-            page->Next = storage->LeasePages;
-            storage->LeasePages = page;
-            if (inlinePage) storage->InlineLeasePage = page;
-        }
-        LeaseBlock* block = page->Free;
-        if (block) page->Free = block->Next;
-        else block = (LeaseBlock*)SArena_Alloc(&page->Arena, page->BlockSize, alignof(LeaseBlock));
-        block->Page = page;
-        page->Live++;
-        storage->References++;
-        return block + 1;
-    }
-
-    void Internal::ReleaseLease(void* allocation)
-    {
-        if (!allocation) return;
-        LeaseBlock* block = (LeaseBlock*)allocation - 1;
-        LeasePage* page = block->Page;
-        RunStorage* storage = page->Owner;
-        block->Next = page->Free;
-        page->Free = block;
-        if (--page->Live == 0)
-        {
-            if (page == storage->InlineLeasePage
-                || (!storage->SpareLeasePage && page->Arena.Reserved <= c_leasePageBytes))
-            {
-                if (page != storage->InlineLeasePage) storage->SpareLeasePage = page;
-                page->Free = nullptr;
-                SArena_Restore(&page->Arena, sizeof(LeasePage));
-            }
-            else ReleasePage(page);
-        }
-        ReleaseStorage(storage);
-    }
-
     Run* Internal::MakeRun(const Renderer::Text::ShapeRequest& request, RunStorage* storage)
     {
         if ((!request.Text && request.Length) || (!request.Spans && request.SpanCount))
@@ -322,7 +210,6 @@ namespace UI::TextCore
         if (!storage) return;
         Internal::CheckThread();
         if (--storage->References) return;
-        while (storage->LeasePages) ReleasePage(storage->LeasePages);
         SArena arena = storage->Arena;
         if (g_storagePoolCount < c_storagePoolCapacity && arena.Reserved == c_pooledStorageReserve)
         {
@@ -360,7 +247,6 @@ namespace UI::TextCore
     void Internal::ReleaseRun(Run* run)
     {
         if (!run || --run->References) return;
-        Internal::ReleaseLease(run->Whole);
         Internal::ReleaseRun(run->Ellipsis);
         Renderer::Text::Release(&run->Shaped);
         Internal::ReleaseStorage(run->Storage);
@@ -556,11 +442,12 @@ namespace UI::TextCore
             return true;
         }
 
-        PreparedRange* LeaseRange(Run* run, u32 start, u32 length)
+        // A range with its own copy of the cluster order, which the run's next preparation overwrites.
+        PreparedRange* CopyRange(Run* run, u32 start, u32 length, SArena* arena)
         {
             const ShapedRange view = Internal::PrepareGeometry(run, start, length);
             const size_t indexBytes = (size_t)view.VisualClusterCount * sizeof(u32);
-            PreparedRange* prepared = (PreparedRange*)Internal::AllocateLease(run->Storage, sizeof(PreparedRange) + indexBytes);
+            PreparedRange* prepared = (PreparedRange*)SArena_Alloc(arena, sizeof(PreparedRange) + indexBytes, alignof(PreparedRange));
             prepared->View = view;
             if (indexBytes)
             {
@@ -572,17 +459,21 @@ namespace UI::TextCore
         }
     }
 
-    PreparedRange* PrepareRange(Run* run, u32 start, u32 length, Renderer::TextOverflow overflow)
+    PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena, Renderer::TextOverflow overflow)
     {
-        if (!run || !EnsureOverflowMarker(run, overflow)) return nullptr;
+        if (!run || !arena || !EnsureOverflowMarker(run, overflow)) return nullptr;
         Internal::AddRef(run);
-        return LeaseRange(run, start, length);
+        return CopyRange(run, start, length, arena);
     }
 
     PreparedRange* Internal::PrepareWhole(Run* run, Renderer::TextOverflow overflow)
     {
         if (!run || !EnsureOverflowMarker(run, overflow)) return nullptr;
-        if (!run->Whole) run->Whole = LeaseRange(run, 0, run->Request.Length);
+        if (!run->Whole)
+        {
+            run->Whole = CopyRange(run, 0, run->Request.Length, &run->Storage->Arena);
+            run->Bytes += sizeof(PreparedRange) + (size_t)run->Whole->View.VisualClusterCount * sizeof(u32);
+        }
         return run->Whole;
     }
 
@@ -590,7 +481,6 @@ namespace UI::TextCore
     {
         if (!range) return;
         Internal::ReleaseRun(range->View.Text);
-        Internal::ReleaseLease(range);
     }
 
     void Draw(const PreparedRange* range, Rect32 rect, Color color,
@@ -918,9 +808,9 @@ namespace UI::TextCore
         if (RunStorage* storage = state->RetainedStorage)
         {
             // Garbage is what dropped runs left and the blocks the index outgrew: the index's
-            // current arrays and the inline lease page are live.
+            // current arrays are live.
             const SSparseSet<Run*>& runs = state->Runs;
-            liveBytes += sizeof(RunStorage) + (storage->InlineLeasePage ? c_inlineLeaseBytes : 0)
+            liveBytes += sizeof(RunStorage)
                 + (size_t)runs.DenseCapacity * (sizeof(Run*) + sizeof(u64) + sizeof(u8) + sizeof(u32))
                 + (size_t)runs.SparseCapacity * sizeof(SSparseSetInternal::Slot);
             const size_t used = storage->Arena.Used;
@@ -941,10 +831,7 @@ namespace UI::TextCore
         };
         const auto addStorage = [&addArena](const RunStorage* storage)
         {
-            if (!storage) return;
-            addArena(storage->Arena);
-            for (const LeasePage* page = storage->LeasePages; page; page = page->Next)
-                if (page != storage->InlineLeasePage) addArena(page->Arena);
+            if (storage) addArena(storage->Arena);
         };
         for (u32 i = 0; i < state->Runs.HighWater; i++)
         {

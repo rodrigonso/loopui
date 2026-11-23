@@ -188,8 +188,9 @@ namespace UI
                 lastLine = (u32)max((i32)firstLine, min((i32)ceilf(last), (i32)layout->LineCount));
             }
 
+            SArenaScope scratch = SArena_Scratch();
             TextCore::PreparedLines prepared = {};
-            TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, overflow);
+            TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch, overflow);
 
             for (u32 i = firstLine; i < lastLine; i++)
             {

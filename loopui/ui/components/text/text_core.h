@@ -58,7 +58,9 @@ namespace UI::TextCore
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
 
-    PreparedRange* PrepareRange(Run* run, u32 start, u32 length,
+    // A range's geometry, copied into rena, which must outlive it. It keeps the run alive until
+    // ReleasePreparedRange, which frees nothing: the arena does.
+    PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
     void ReleasePreparedRange(PreparedRange* range);
     void Draw(const PreparedRange* range, Rect32 rect, Color color,
@@ -127,7 +129,8 @@ namespace UI::TextCore
         u32 LineCount = 0;
         PreparedRange** Leases = nullptr;
     };
-    void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* prepared,
+    // Prepares each line's range in rena, which must outlive prepared; release with ReleasePreparedLines.
+    void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* prepared, SArena* arena,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
     void ReleasePreparedLines(PreparedLines* prepared);
     bool GetShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, ShapedRange* range);

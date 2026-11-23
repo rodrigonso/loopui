@@ -737,7 +737,7 @@ namespace UI::TextCore
             PreparedLines Prepared = {};
         };
 
-        bool AcquireShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, ShapedRangeLease* lease)
+        bool AcquireShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, SArena* arena, ShapedRangeLease* lease)
         {
             *lease = {};
             if (GetShapedRange(layout, lineIndex, prepared, &lease->Range))
@@ -745,7 +745,7 @@ namespace UI::TextCore
                 return true;
             }
 
-            PrepareLines(layout, lineIndex, lineIndex + 1, &lease->Prepared);
+            PrepareLines(layout, lineIndex, lineIndex + 1, &lease->Prepared, arena);
             return GetShapedRange(layout, lineIndex, &lease->Prepared, &lease->Range);
         }
 
@@ -835,12 +835,12 @@ namespace UI::TextCore
         return layout->Lines[lineIndex].Start + layout->Lines[lineIndex].Length;
     }
 
-    void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* outPrepared,
+    void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* outPrepared, SArena* arena,
         Renderer::TextOverflow overflow)
     {
         if (!outPrepared) return;
         *outPrepared = {};
-        if (!layout || layout->LineCount == 0) return;
+        if (!layout || layout->LineCount == 0 || !arena) return;
 
         firstLine = min(firstLine, layout->LineCount);
         lastLine = max(firstLine, min(lastLine, layout->LineCount));
@@ -868,15 +868,10 @@ namespace UI::TextCore
                 }
                 run = temporary;
             }
-            PreparedRange* lease = PrepareRange(run, line.Start - paragraph.Start, line.Length, overflow);
-            if (!lease) continue;
-            if (!outPrepared->Leases)
-            {
-                const size_t bytes = (size_t)lineCount * sizeof(PreparedRange*);
-                outPrepared->Leases = (PreparedRange**)Internal::AllocateLease(run->Storage, bytes);
-                memset(outPrepared->Leases, 0, bytes);
-            }
-            outPrepared->Leases[i - firstLine] = lease;
+            PreparedRange* range = PrepareRange(run, line.Start - paragraph.Start, line.Length, arena, overflow);
+            if (!range) continue;
+            if (!outPrepared->Leases) outPrepared->Leases = SArena_PushArray<PreparedRange*>(arena, lineCount);
+            outPrepared->Leases[i - firstLine] = range;
         }
         Internal::ReleaseRun(temporary);
     }
@@ -888,7 +883,6 @@ namespace UI::TextCore
         {
             for (u32 i = 0; i < prepared->LineCount; ++i)
                 ReleasePreparedRange(prepared->Leases[i]);
-            Internal::ReleaseLease(prepared->Leases);
         }
         *prepared = {};
     }
@@ -930,8 +924,9 @@ namespace UI::TextCore
         const Line& line = layout->Lines[caret.LineIndex];
         if (line.Length == 0) return caret;
 
+        SArenaScope scratch = SArena_Scratch();
         ShapedRangeLease lease = {};
-        if (AcquireShapedRange(layout, caret.LineIndex, prepared, &lease))
+        if (AcquireShapedRange(layout, caret.LineIndex, prepared, scratch, &lease))
         {
             const u32 offset = min(index, line.Start + line.Length) - line.Start;
             caret.X = XFromIndex(lease.Range, offset);
@@ -954,8 +949,9 @@ namespace UI::TextCore
         const u32 low = line.Start - paragraphStart;
         const u32 high = lineEnd - paragraphStart;
         u32 result = fallback;
+        SArenaScope scratch = SArena_Scratch();
         ShapedRangeLease lease = {};
-        if (AcquireShapedRange(layout, lineIndex, nullptr, &lease) && lease.Range.Text)
+        if (AcquireShapedRange(layout, lineIndex, nullptr, scratch, &lease) && lease.Range.Text)
         {
             const u32 stop = forward ? min(NextBoundary(*lease.Range.Text, position), high) : max(BoundaryBefore(*lease.Range.Text, position - 1), low);
             if (forward ? stop > position : stop < position) result = paragraphStart + stop;
@@ -972,8 +968,9 @@ namespace UI::TextCore
         if (line.Length == 0) return line.Start;
 
         u32 result = line.Start;
+        SArenaScope scratch = SArena_Scratch();
         ShapedRangeLease lease = {};
-        if (AcquireShapedRange(layout, clamped, prepared, &lease))
+        if (AcquireShapedRange(layout, clamped, prepared, scratch, &lease))
         {
             const u32 offset = HitTest(*lease.Range.Text, lease.Range.Start, lease.Range.Length, max(x, 0.0f));
             result = layout->Paragraphs[line.ParagraphIndex].Start + offset;

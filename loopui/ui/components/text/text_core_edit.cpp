@@ -749,8 +749,9 @@ namespace UI::TextCore
         u32 firstLine = 0;
         u32 lastLine = 0;
         VisibleLineRange(layout, content, frame.ScrollLine, frame.ScrollOffsetY, frame.Multiline, &firstLine, &lastLine);
+        SArenaScope scratch = SArena_Scratch();
         TextCore::PreparedLines prepared = {};
-        TextCore::PrepareLines(layout, firstLine, lastLine, &prepared);
+        TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch);
 
         if (frame.Focused && hasText && hasSelection)
         {

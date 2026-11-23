@@ -42,6 +42,7 @@
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/settings.h"
+#include "loopui/ui/components/text/text_core_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2011,6 +2012,45 @@ namespace
         DO(app->Engine, "click narrow --wait");
         DO(app->Engine, "click narrow --wait");
         DO(app->Engine, "perf text.requests == 0");
+        Close(app);
+    }
+    struct PreparedRangeApp
+    {
+        static inline SArena Arena = {};
+        static inline bool Done = false;
+        static inline bool Kept = false;
+
+        static void Build()
+        {
+            if (Done) return;
+            Done = true;
+            Arena = SArena_MakeSmall("prepared ranges");
+            UI::TextCore::State* state = UI::TextCore::MakeState(&Arena);
+            const Renderer::Text::ShapeRequest request = { S("prepared"), 8, nullptr, 14, Renderer::TextStyle_None, nullptr, 0 };
+            UI::TextCore::Run* run = UI::TextCore::Retain(state, request);
+            UI::TextCore::PreparedRange* range = UI::TextCore::PrepareRange(run, 0, 8, &Arena);
+            const f32 width = UI::TextCore::Measure(*run, 0, 8);
+            UI::TextCore::ReleaseState(state);
+            // Releasing the state let its runs go, but the range keeps its own.
+            Kept = range && range->View.Text == run && width > 0.0f && UI::TextCore::Measure(*range->View.Text, 0, 8) == width
+                && SStr_Compare(range->View.Text->Request.Text, S("prepared")) == 0;
+            UI::TextCore::ReleasePreparedRange(range);
+            SArena_Release(&Arena);
+        }
+    };
+
+    // A prepared range lives in the caller's arena and keeps its run alive past the state that
+    // shaped it, until ReleasePreparedRange.
+    void PreparedRangeOutlivesItsState()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = PreparedRangeApp::Build;
+        PreparedRangeApp::Done = false;
+        PreparedRangeApp::Kept = false;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait");
+        CHECK(PreparedRangeApp::Done && PreparedRangeApp::Kept);
         Close(app);
     }
     struct TruncatedLabelsApp
@@ -4726,6 +4766,7 @@ namespace
         { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
         { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },
         { "EditorKeepsItsFontAcrossLayouts", EditorKeepsItsFontAcrossLayouts },
+        { "PreparedRangeOutlivesItsState", PreparedRangeOutlivesItsState },
         { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },
