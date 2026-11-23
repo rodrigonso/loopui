@@ -1906,6 +1906,64 @@ namespace
         Close(app);
     }
 
+    struct LargeDocumentApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena* frameArena, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState(permanentArena);
+            constexpr u32 c_lines = 5000;
+            constexpr u32 c_lineCapacity = 16;
+            SChar* text = SArena_PushArrayNoZero<SChar>(frameArena, (size_t)c_lines * c_lineCapacity);
+            u32 length = 0;
+            for (u32 i = 0; i < c_lines; i++) length += SStr_Format(text + length, c_lineCapacity, S("line %u\n"), i);
+            UI::TextEditor::SetText(Editor, text, length);
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}.Width(UI::SizePixels(400)).Height(UI::SizePixels(300)));
+        }
+    };
+
+    // Laying out a document holds one paragraph's analysis at a time, not an arena per paragraph,
+    // and the runs it keeps take reservations sized to them.
+    void LargeDocumentHoldsFewArenas()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = LargeDocumentApp::Initialize;
+        config.Build = LargeDocumentApp::Build;
+        config.Shutdown = LargeDocumentApp::Shutdown;
+        const auto runReserve = []
+        {
+            size_t total = 0;
+            SArena_ForEachLive(
+                [](const SArenaStats& stats, void* user)
+                {
+                    if (stats.Name && !strcmp(stats.Name, "text run")) *(size_t*)user += stats.Reserved;
+                },
+                &total);
+            return total;
+        };
+        const size_t reservedBefore = runReserve();
+        SArena_TakePeakLiveCount();
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert editor");
+        const u32 peak = SArena_TakePeakLiveCount();
+        const u32 live = SArena_LiveCount();
+        CHECK(peak < live + 100);
+        if (peak >= live + 100) printf("  %u arenas were live at once laying out 5000 lines, %u after\n", peak, live);
+        const size_t reserved = runReserve() - reservedBefore;
+        CHECK(reserved < (2ull << 30));
+        if (reserved >= (2ull << 30)) printf("  the document's runs reserve %llu MB\n", (unsigned long long)(reserved >> 20));
+        Close(app);
+    }
+
     struct HiddenTriggerApp
     {
         static inline UI::ComboBox::State* Combo = nullptr;
@@ -4546,6 +4604,7 @@ namespace
         { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
         { "TreeDropsColumns", TreeDropsColumns },
         { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
+        { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },
         { "ListRowsRevision", ListRowsRevision },
         { "DateMaths", DateMaths },
         { "ColorConversions", ColorConversions },

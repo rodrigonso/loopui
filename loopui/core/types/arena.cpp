@@ -76,6 +76,7 @@ namespace
         u32 Capacity;
         u32 Count;
         u32 Tracked;
+        u32 PeakTracked;
     };
 
     Registry g_registry = {};
@@ -113,7 +114,7 @@ namespace
         while (g_registry.Entries[slot].Key) slot = (slot + 1) & mask;
         g_registry.Entries[slot] = { (uintptr_t)a->Reservation, a->ReservationBytes, a->Name, header, a->Flags, a->Id };
         g_registry.Count++;
-        if (!(a->Flags & SArenaFlag::Untracked)) g_registry.Tracked++;
+        if (!(a->Flags & SArenaFlag::Untracked) && ++g_registry.Tracked > g_registry.PeakTracked) g_registry.PeakTracked = g_registry.Tracked;
         SLockRelease(&g_registryLock);
     }
 
@@ -503,6 +504,15 @@ u32 SArena_LiveCount()
     const u32 count = g_registry.Tracked;
     SLockRelease(&g_registryLock);
     return count;
+}
+
+u32 SArena_TakePeakLiveCount()
+{
+    SLockAcquire(&g_registryLock);
+    const u32 peak = g_registry.PeakTracked;
+    g_registry.PeakTracked = g_registry.Tracked;
+    SLockRelease(&g_registryLock);
+    return peak;
 }
 
 void SArena_ForEachLive(void (*visit)(const SArenaStats& stats, void* user), void* user)

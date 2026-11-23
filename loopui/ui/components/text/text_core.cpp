@@ -29,14 +29,28 @@ namespace UI::TextCore
         constexpr size_t c_inlineLeaseBlockBytes = 512;
         constexpr u32 c_storagePoolCapacity = 32;
         constexpr size_t c_pooledStorageCommitBytes = 64u * 1024u;
+        // A standard storage holds a paragraph of a few thousand characters and is pooled; a longer
+        // one gets a reservation sized to it. Shaping takes about 80 bytes for each UTF-16 unit,
+        // more for scripts that make several glyphs from one, so the estimate is generous.
+        constexpr size_t c_pooledStorageReserve = 1u << 20;
+        constexpr size_t c_storageBytesPerUnit = 256;
+        constexpr size_t c_storageSlackBytes = 64u * 1024u;
+        // A state's retained runs share one storage.
+        constexpr size_t c_sharedStorageReserve = 4ULL << 30;
         SArena g_storagePool[c_storagePoolCapacity] = {};
         u32 g_storagePoolCount = 0;
 
-        // 4 GB holds a paragraph of tens of millions of characters; storages come and go, so the
-        // reservation, not the commit, is what many of them cost.
-        RunStorage* MakeStorage()
+        size_t StorageBytesFor(const Renderer::Text::ShapeRequest& request)
         {
-            SArena arena = g_storagePoolCount ? g_storagePool[--g_storagePoolCount] : SArena_Make("text run");
+            const size_t units = (size_t)request.Length + request.SpanCount + (request.FontFamily ? SStr_Length(request.FontFamily) : 0);
+            return c_storageSlackBytes + units * c_storageBytesPerUnit;
+        }
+
+        RunStorage* MakeStorage(size_t reserve)
+        {
+            const bool standard = reserve <= c_pooledStorageReserve;
+            SArena arena = standard && g_storagePoolCount ? g_storagePool[--g_storagePoolCount]
+                                                          : SArena_MakeWithReserve(standard ? c_pooledStorageReserve : reserve, "text run");
             RunStorage* storage = SArena_PushAndZeroStruct(&arena, RunStorage);
             storage->Arena = arena;
             return storage;
@@ -263,7 +277,7 @@ namespace UI::TextCore
             Log::Error("TextCore: invalid shape request");
             return nullptr;
         }
-        if (!storage) storage = MakeStorage();
+        if (!storage) storage = MakeStorage(StorageBytesFor(request));
         storage->References++;
         SArena* arena = &storage->Arena;
         const size_t mark = arena->Used;
@@ -306,7 +320,7 @@ namespace UI::TextCore
         if (!storage || --storage->References) return;
         while (storage->LeasePages) ReleasePage(storage->LeasePages);
         SArena arena = storage->Arena;
-        if (g_storagePoolCount < c_storagePoolCapacity)
+        if (g_storagePoolCount < c_storagePoolCapacity && arena.Reserved == c_pooledStorageReserve)
         {
             SArena_Reset(&arena);
             SArena_DecommitAbove(&arena, c_pooledStorageCommitBytes);
@@ -804,7 +818,7 @@ namespace UI::TextCore
         state->RunFontGeneration = fontGeneration;
         if (!state->RetainedStorage)
         {
-            state->RetainedStorage = MakeStorage();
+            state->RetainedStorage = MakeStorage(c_sharedStorageReserve);
             state->RetainedStorage->References = 1;
             state->Runs = SSparseSet_MakeInArena<Run*>(&state->RetainedStorage->Arena, 16);
         }
