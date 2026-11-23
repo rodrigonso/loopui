@@ -57,11 +57,24 @@ resources, metallib and Ninja commands without launching the app.
 
 ## Releases
 
-Push a `v*` tag to publish a GitHub Release once both platform builds succeed:
+LoopUI's version is the one in `project(LoopUI VERSION X.Y.Z)` in `CMakeLists.txt`, and
+`loopui version` reports it. Before 1.0, a minor release can change APIs and a patch release only
+fixes bugs. To release:
+
+1. Set the version in `CMakeLists.txt`.
+2. In [CHANGELOG.md](../CHANGELOG.md), rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
+   start a new, empty `## [Unreleased]` above it.
+3. Commit, then push a `v*` tag for that commit:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Each release carries Windows x64, Windows ARM64 and Apple Silicon macOS packages for the Release
-configuration, with native debug symbols and `SHA256SUMS.txt`.
+CI fails the release when the tag doesn't match the version or the changelog has no section for
+it. Once both platform builds succeed, it publishes a GitHub Release with Windows x64, Windows
+ARM64 and Apple Silicon macOS packages for the Release configuration, with native debug symbols
+and `SHA256SUMS.txt`. A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease.
+
+A final release that is the newest version also moves the `stable` branch to its commit. Apps
+made with `loopui new` follow `stable`, so Dependabot proposes each release to them; see
+[Upgrading LoopUI](harness.md#upgrading-loopui).

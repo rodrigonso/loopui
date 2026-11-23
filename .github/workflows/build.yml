@@ -26,6 +26,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check the tag against the version and changelog
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $match = Select-String -Path CMakeLists.txt -Pattern 'project\(LoopUI VERSION ([0-9]+\.[0-9]+\.[0-9]+)'
+          if (-not $match) { Write-Error 'CMakeLists.txt has no project(LoopUI VERSION X.Y.Z).'; exit 1 }
+          $version = $match.Matches[0].Groups[1].Value
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$version" -and -not $tag.StartsWith("v$version-")) {
+            Write-Error "The tag $tag does not match the version $version in CMakeLists.txt."
+            exit 1
+          }
+          if (-not $tag.Contains('-') -and -not (Select-String -Path CHANGELOG.md -Pattern "^## \[$([regex]::Escape($version))\]" -Quiet)) {
+            Write-Error "CHANGELOG.md has no '## [$version]' section."
+            exit 1
+          }
+
       - name: Build and test
         shell: pwsh
         run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
@@ -217,9 +234,34 @@ jobs:
               --title "$title" \
               --notes-file release-notes.md
           else
+            prerelease=()
+            case "$tag" in *-*) prerelease=(--prerelease) ;; esac
             gh release create "$tag" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
+              "${prerelease[@]}" \
               --title "$title" \
               --notes-file release-notes.md
           fi
+
+      # Apps' submodules follow stable, so Dependabot proposes each new release to them.
+      - name: Move stable to the newest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          case "$tag" in *-*) echo "$tag is a prerelease: stable stays."; exit 0 ;; esac
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' \
+            | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -n 1)
+          if [ "$newest" != "$tag" ]; then
+            echo "$tag is not the newest release ($newest): stable stays."
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/stable" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          echo "stable -> $tag ($GITHUB_SHA)"

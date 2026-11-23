@@ -48,21 +48,25 @@ data. Build and run them with `.\tools\build.ps1 -Test` or `./tools/build.sh --t
 | `CMakePresets.json` | Windows x64 and ARM64 and macOS arm64 presets, matching LoopUI's toolchain |
 | `tools/build.ps1`, `tools/build.sh` | Build through LoopUI's build scripts |
 | `AGENTS.md` | How an agent builds, drives and tests the app |
-| `extern/loopui` | LoopUI, pinned to a commit |
+| `extern/loopui` | LoopUI, pinned to a commit (a release, normally) and following its `stable` branch |
 
 [Writing an app](extern/loopui/docs/writing-an-app.md) covers the `App::` lifecycle, every
 `loopui_add_app` option and how to lay out a larger app.
 
 ## Update LoopUI
 
-```sh
-git -C extern/loopui fetch
-git -C extern/loopui checkout <commit>
-git add extern/loopui
+Move LoopUI to its newest release, or a named one, with the app's `loopui` CLI, then rebuild and
+run the tests:
+
+```powershell
+.\build\cmake\windows-x64\harness\Debug\loopui.exe upgrade       # or: upgrade 0.2.0
+.\tools\build.ps1 -Test
+git commit -am "Upgrade LoopUI"
 ```
+
+LoopUI's [changelog](extern/loopui/CHANGELOG.md) lists what each release changed. Dependabot
+(`.github/dependabot.yml`) also opens a pull request for each new release.
 
 ## Continuous integration
 
-`.github/workflows/build.yml` builds the app and runs its tests on Windows and macOS. If LoopUI's
-repository is private, add a `LOOPUI_REPO_TOKEN` secret: a fine-grained token that can read its
-contents.
+`.github/workflows/build.yml` builds the app and runs its tests on Windows and macOS.

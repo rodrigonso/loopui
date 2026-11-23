@@ -33,6 +33,9 @@ On macOS, build with `./tools/build.sh` and use `build/cmake/macos-arm64/harness
 - `perf` counts the work the app does: elements built, text shaped, draws and more. The counts
   are the same on every run, so `perf --reset`, act, then `perf text.shaped == 0` holds a test to
   a budget.
+- To move LoopUI to a newer release, `& $loopui upgrade` (or `upgrade 0.2.0`), then
+  `.\tools\build.ps1 -Test`, and fix what the release's entry in
+  [extern/loopui/CHANGELOG.md](extern/loopui/CHANGELOG.md) says changed.
 
 ## Reference
 

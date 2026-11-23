@@ -117,8 +117,11 @@ session runs the same app, so `loopui stop` it first. CTest runs the Gallery's t
 `loopui new Name [--path DIR]` makes a harness-ready app from `templates/app`: a git repository
 with this checkout's commit pinned as `extern/loopui`, a counter, its tests and an `AGENTS.md`.
 It builds the app, runs its tests, and returns the app's own CLI as `cli`. Its `warnings` say when
-a clone could not fetch the pinned commit, as when LoopUI has unpushed or uncommitted work. When
-changing the template, `loopui test LoopUITemplateApp templates/app/tests` tests it.
+a clone could not fetch the pinned commit, as when LoopUI has unpushed or uncommitted work, and
+when the commit is not a `vX.Y.Z` release. In an app, `loopui upgrade [version]` moves
+`extern/loopui` to a release and stages it; then build with `tools/build -Test`. When
+changing the template, `loopui test LoopUITemplateApp templates/app/tests` tests it. A change
+worth noting for users goes under `## [Unreleased]` in `CHANGELOG.md`.
 
 ### Reading results
 
@@ -190,6 +193,8 @@ target with `--type` or `--path`.
 | `dev [app] [--script FILE]` | Build the app, then start it with the same data and run a script. Takes `start`'s options. |
 | `test <app> [file\|dir ...] [--only TEXT] [--no-build]` | Build the app and run its `.test` files, each test in a fresh app. See [Tests](#tests). |
 | `new <Name> [--path DIR] [--no-build]` | Make a new app from the template, build it and run its tests. See [New apps](#new-apps). |
+| `upgrade [version]` | In an app, move `extern/loopui` to a LoopUI release (the newest unless named) and stage it; then build with `tools/build -Test`. |
+| `version` | Report the LoopUI version the CLI was built from. |
 
 **Snapshots omit default values**, to stay small. `assert` and `wait` read a missing property as
 its real default for the element's type, so `behavior.disabled == false`, `style.opacity == 1`

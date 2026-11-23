@@ -37,8 +37,10 @@ add_executable(LoopUICli
     cli/new.cpp
     cli/script.cpp
     cli/session.cpp
-    cli/test.cpp)
+    cli/test.cpp
+    cli/upgrade.cpp)
 target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
+target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
 target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
 set_target_properties(LoopUICli PROPERTIES
     OUTPUT_NAME loopui

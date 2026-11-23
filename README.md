@@ -17,8 +17,9 @@ with a command-line harness that lets an agent or a script build, drive and test
 </div>
 
 > [!NOTE]
-> LoopUI is pre-1.0 and under active development. APIs can change between commits until the
-> first tagged release; pin a commit if you build on it.
+> LoopUI is pre-1.0 and under active development. Minor releases can change APIs; each release's
+> changes are in the [changelog](CHANGELOG.md). Apps pin a release and move with
+> [`loopui upgrade`](docs/harness.md#upgrading-loopui).
 
 ## Why LoopUI
 

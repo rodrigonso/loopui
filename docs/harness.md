@@ -55,6 +55,8 @@ loopui <command> [arguments] [--session NAME]
 | `dev [app] [--script FILE] [--watch]` and `start`'s options | Stops the app, builds it, starts it again and runs the script: the app brought up to date with its source. See [Edit, build, look](#edit-build-look). |
 | `test <app> [file\|dir ...] [--only TEXT] [--no-build]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. See [Tests](#tests). |
 | `new <Name> [--path DIR] [--no-build]` | Makes a new app from LoopUI's template, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
+| `upgrade [version]` | Moves the app's `extern/loopui` to a LoopUI release, the newest unless named, and stages it. Run it with the app's own CLI; it takes no session. See [Upgrading LoopUI](#upgrading-loopui). |
+| `version` | Reports the LoopUI version the CLI was built from. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `watch [--tail N]` | Prints the last N commands (default 10) run in the session, then each new one as it runs, until stopped. For a person: it never returns on its own. |
@@ -251,24 +253,62 @@ The app is a git repository, with its files staged but nothing committed:
 | `CMakeLists.txt`, `CMakePresets.json` | The `HARNESS` app, and presets that match LoopUI's toolchain |
 | `tools/build.ps1`, `tools/build.sh` | Build through LoopUI's build scripts (`-SourceDirectory`, `--source-dir`) |
 | `AGENTS.md` | How an agent builds, drives and tests the app |
-| `.github/workflows/build.yml` | Builds and tests on Windows and macOS; a private LoopUI needs a `LOOPUI_REPO_TOKEN` secret |
-| `extern/loopui` | LoopUI, as a submodule pinned to the commit this checkout is on |
+| `.github/workflows/build.yml` | Builds and tests on Windows and macOS, checking out LoopUI with the app |
+| `.github/dependabot.yml` | Proposes each new LoopUI release as a pull request; see [Upgrading LoopUI](#upgrading-loopui) |
+| `extern/loopui` | LoopUI, as a submodule pinned to the commit this checkout is on and following its `stable` branch |
 
 The submodule's URL is the checkout's `origin`, so a clone of the app fetches LoopUI from there.
-The result lists `warnings` when that will not work as is: the checkout has uncommitted changes,
-which the app does not get; its commit is on no remote branch, so it must be pushed first; or
-it has no `origin`, so the submodule points at the checkout's path. Then `new` builds the app
+The result lists `warnings` when that will not work as is, or isn't a release: the checkout's
+commit has no `vX.Y.Z` tag, so the app pins unreleased LoopUI; the checkout has uncommitted
+changes, which the app does not get; its commit is on no remote branch, so it must be pushed
+first; or it has no `origin`, so the submodule points at the checkout's path. To start from a
+release, check out its tag in LoopUI and build before running `new`. Then `new` builds the app
 with its own build script, in the configuration the CLI was built in, and runs its tests:
 
 ```json
-{"ok":true,"result":{"app":"Notes","path":"C:\\src\\Notes","loopui":{"commit":"7766809...","url":"https://github.com/rodrigonso/loopui.git"},"warnings":[],"buildMs":14000,"cli":"C:\\src\\Notes\\build\\cmake\\windows-x64\\harness\\Debug\\loopui.exe"}}
+{"ok":true,"result":{"app":"Notes","path":"C:\\src\\Notes","loopui":{"version":"0.1.0","release":"v0.1.0","commit":"7766809...","url":"https://github.com/rodrigonso/loopui.git"},"warnings":[],"buildMs":14000,"cli":"C:\\src\\Notes\\build\\cmake\\windows-x64\\harness\\Debug\\loopui.exe"}}
 ```
 
-`cli` is the app's own `loopui`, for `dev`, `test` and the rest. A failed build or test fails
+`loopui.version` is the version the CLI was built from, and `release` the tag of the pinned
+commit, when it has one. `cli` is the app's own `loopui`, for `dev`, `test` and the rest. A failed build or test fails
 with `build_failed` and keeps the app, at the `path` it names. Any earlier failure removes what
 `new` made: `template_missing` when the CLI's build tree names no checkout with a template,
 `git_failed` with the git `command`, its `output` and a `message`, as when LoopUI is not a git
 checkout or git is not on the PATH, and `copy_failed` when a file cannot be written.
+
+## Upgrading LoopUI
+
+LoopUI is released as `vX.Y.Z` tags, listed with their changes in
+[CHANGELOG.md](../CHANGELOG.md). Before 1.0, a minor release can change APIs and a patch release
+only fixes bugs. An app moves to a release with its own CLI:
+
+```powershell
+& $loopui upgrade             # the newest release
+& $loopui upgrade 0.2.0       # or a named one, newer or older
+.\tools\build.ps1 -Test       # rebuild LoopUI, the CLI and the app, and run the tests
+git commit -am "Upgrade LoopUI to v0.2.0"
+```
+
+`upgrade` fetches LoopUI's tags, checks out the release in `extern/loopui` and stages it in the
+app. It doesn't build: the CLI that runs it is one of the things the build replaces. The newest
+release skips prereleases, tags with a suffix such as `v0.2.0-rc.1`, which have to be named.
+
+```json
+{"ok":true,"result":{"app":"C:/src/Notes","from":{"release":"v0.1.0","commit":"7766809..."},"to":{"release":"v0.2.0","commit":"91c2f0a..."},"changed":true,"changelog":"https://github.com/rodrigonso/loopui/blob/v0.2.0/CHANGELOG.md","next":"Build LoopUI, ..."}}
+```
+
+`changed` is false when the app already pins that release. It fails with `loopui_missing` when
+the CLI's build tree names no LoopUI checkout, `not_a_submodule` when
+the CLI's LoopUI isn't an app's submodule, as with LoopUI's own build; `loopui_modified` when
+`extern/loopui` has changes of its own, which it would lose; `no_release` when LoopUI has no
+releases; `unknown_release` when the named one doesn't exist; and `git_failed` when the fetch or
+checkout fails.
+
+Apps can also leave upgrades to Dependabot. Each release that is the newest version moves
+LoopUI's `stable` branch, which `extern/loopui` follows, and the template's
+`.github/dependabot.yml` checks it weekly and opens a pull request that moves the submodule. The
+app's CI then builds it and runs the tests. `loopui version` reports the version a CLI was built
+from.
 
 ## Targets and conditions
 
@@ -413,7 +453,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`. |
+| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`, `loopui_missing`, `not_a_submodule`, `loopui_modified`, `no_release`, `unknown_release`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and

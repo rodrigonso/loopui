@@ -1,0 +1,8 @@
+# extern/loopui follows LoopUI's stable branch, which each release moves, so Dependabot opens a
+# pull request for every new LoopUI release. The app's CI builds it and runs the tests.
+version: 2
+updates:
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly

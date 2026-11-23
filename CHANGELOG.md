@@ -1,0 +1,25 @@
+# Changelog
+
+Notable changes to LoopUI, by release. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, a minor release (0.x.0) can change APIs;
+a patch release (0.x.y) only fixes bugs.
+
+Apps pin a release with `loopui upgrade` and follow the `stable` branch, which each release
+moves; see [Upgrading LoopUI](docs/harness.md#upgrading-loopui).
+
+## [Unreleased]
+
+The first release.
+
+### Added
+
+- The framework: Direct3D 11 / DirectWrite and Metal / Core Text renderers, arena memory, an
+  immediate-mode toolkit with flexbox layout, and its components, themes and motion.
+- Services: async HTTP, background tasks, JSON, files, settings and logging.
+- The `loopui` CLI, which builds, drives and tests apps, and `loopui new`, which makes one from
+  the app template.
+- Versions: `project(LoopUI VERSION ...)`, `loopui version`, and `loopui upgrade`, which moves an
+  app's `extern/loopui` to a release.
+- The app template's CI checks out LoopUI as a public submodule, and its Dependabot configuration
+  proposes each new LoopUI release.

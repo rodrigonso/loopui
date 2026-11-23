@@ -53,60 +53,88 @@ namespace Harness::Cli
             }
             return FileSystem::MakeDirectory(directory);
         }
+    }
 
+    namespace
+    {
         constexpr int c_gitNotRun = -1;
         constexpr int c_gitTimedOut = -2;
+    }
 
-        int Git(const SChar* const* words, u32 count, const SChar** output)
+    int Git(const SChar* const* words, u32 count, const SChar** output)
+    {
+        constexpr u32 c_gitTimeoutMs = 10 * 60 * 1000;
+        *output = S("");
+        SChar path[c_maxPath];
+        if (!TempPath(S("git"), S(".txt"), path)) return c_gitNotRun;
+        auto** arguments = (const SChar**)SArena_Alloc(&g_arena, ((size_t)count + 1) * sizeof(SChar*), alignof(SChar*));
+        arguments[0] = S("git");
+        for (u32 i = 0; i < count; ++i) arguments[i + 1] = words[i];
+        Platform::Process process;
+        if (!Platform::Launch(arguments, count + 1, path, &process)) return c_gitNotRun;
+        int code = 0;
+        if (Platform::WaitForExit(process, c_gitTimeoutMs, &code) != Result::Success)
         {
-            constexpr u32 c_gitTimeoutMs = 10 * 60 * 1000;
-            *output = S("");
-            SChar path[c_maxPath];
-            if (!TempPath(S("git"), S(".txt"), path)) return c_gitNotRun;
-            auto** arguments = (const SChar**)SArena_Alloc(&g_arena, ((size_t)count + 1) * sizeof(SChar*), alignof(SChar*));
-            arguments[0] = S("git");
-            for (u32 i = 0; i < count; ++i) arguments[i + 1] = words[i];
-            Platform::Process process;
-            if (!Platform::Launch(arguments, count + 1, path, &process)) return c_gitNotRun;
-            int code = 0;
-            if (Platform::WaitForExit(process, c_gitTimeoutMs, &code) != Result::Success)
-            {
-                Platform::Terminate(process);
-                code = c_gitTimedOut;
-            }
-            Platform::Release(&process);
-            byte* data = nullptr;
-            u64 size = 0;
-            if (FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20))
-            {
-                while (size && (data[size - 1] == '\n' || data[size - 1] == '\r' || data[size - 1] == ' ')) --size;
-                *output = Text((const char*)data, (u32)size).StringValue.Chars;
-            }
-            FileSystem::RemoveFile(path);
-            return code;
+            Platform::Terminate(process);
+            code = c_gitTimedOut;
         }
+        Platform::Release(&process);
+        byte* data = nullptr;
+        u64 size = 0;
+        if (FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20))
+        {
+            while (size && (data[size - 1] == '\n' || data[size - 1] == '\r' || data[size - 1] == ' ')) --size;
+            *output = Text((const char*)data, (u32)size).StringValue.Chars;
+        }
+        FileSystem::RemoveFile(path);
+        return code;
+    }
 
-        bool RequireGit(const SChar* const* words, u32 count, const SChar** output, const SChar* message)
-        {
-            const int code = Git(words, count, output);
-            if (!code) return true;
-            auto command = Json::MakeArray(&g_arena, count + 1);
-            Json::ArrayPush(&g_arena, &command, Text(S("git")));
-            for (u32 i = 0; i < count; ++i) Json::ArrayPush(&g_arena, &command, Text(words[i]));
-            Detail(S("command"), command);
-            if (code > 0) Detail(S("exitCode"), Json::MakeNumber(code));
-            if ((*output)[0]) Detail(S("output"), Text(*output));
-            Detail(S("message"), Text(code == c_gitNotRun ? S("Could not run git. Is it installed, and on the PATH?")
-                    : code == c_gitTimedOut                ? S("git did not finish in 10 minutes.")
-                                                           : message));
-            return FailTransport(S("git_failed"));
-        }
-        template <u32 N> int Git(const SChar* const (&words)[N], const SChar** output) { return Git(words, N, output); }
-        template <u32 N> bool RequireGit(const SChar* const (&words)[N], const SChar** output, const SChar* message)
-        {
-            return RequireGit(words, N, output, message);
-        }
+    bool RequireGit(const SChar* const* words, u32 count, const SChar** output, const SChar* message)
+    {
+        const int code = Git(words, count, output);
+        if (!code) return true;
+        auto command = Json::MakeArray(&g_arena, count + 1);
+        Json::ArrayPush(&g_arena, &command, Text(S("git")));
+        for (u32 i = 0; i < count; ++i) Json::ArrayPush(&g_arena, &command, Text(words[i]));
+        Detail(S("command"), command);
+        if (code > 0) Detail(S("exitCode"), Json::MakeNumber(code));
+        if ((*output)[0]) Detail(S("output"), Text(*output));
+        Detail(S("message"), Text(code == c_gitNotRun ? S("Could not run git. Is it installed, and on the PATH?")
+                : code == c_gitTimedOut                ? S("git did not finish in 10 minutes.")
+                                                       : message));
+        return FailTransport(S("git_failed"));
+    }
 
+    bool IsReleaseTag(const SChar* tag)
+    {
+        if (tag[0] != u'v' || tag[1] < u'0' || tag[1] > u'9') return false;
+        for (const SChar* c = tag + 1; *c; ++c)
+            if ((*c < u'0' || *c > u'9') && (*c != u'.' || c[-1] == u'.' || !c[1])) return false;
+        return true;
+    }
+
+    const SChar* ReleaseTagAt(const SChar* root, const SChar* commit)
+    {
+        const SChar* output = S("");
+        const SChar* tags[] = { S("-C"), root, S("tag"), S("--points-at"), commit, S("--list"), S("v*") };
+        if (Git(tags, &output)) return S("");
+        for (SChar* line = Copy(&g_arena, output, SStr_Length(output)); *line;)
+        {
+            SChar* end = line;
+            while (*end && *end != u'\n') ++end;
+            const bool last = !*end;
+            *end = 0;
+            if (end > line && end[-1] == u'\r') end[-1] = 0;
+            if (IsReleaseTag(line)) return line;
+            if (last) break;
+            line = end + 1;
+        }
+        return S("");
+    }
+
+    namespace
+    {
         bool CopyFailed(const SChar* file, const SChar* message)
         {
             Detail(S("file"), Text(file));
@@ -237,6 +265,10 @@ namespace Harness::Cli
             auto warnings = Json::MakeArray(&g_arena, 4);
             const SChar* head[] = { S("-C"), root, S("rev-parse"), S("HEAD") };
             if (!RequireGit(head, &commit, S("LoopUI must be a git checkout: a new app pins the commit it is on."))) return false;
+            const SChar* release = ReleaseTagAt(root, commit);
+            if (!release[0])
+                Json::ArrayPush(&g_arena, &warnings,
+                    Text(S("LoopUI's commit is not a release, so the app pins unreleased LoopUI. Check out a vX.Y.Z tag of LoopUI to pin a release.")));
             const SChar* remote[] = { S("-C"), root, S("remote"), S("get-url"), S("origin") };
             if (!Git(remote, &output)) url = output;
             const SChar* status[] = { S("-C"), root, S("status"), S("--porcelain") };
@@ -272,6 +304,8 @@ namespace Harness::Cli
                 const SChar* setUrl[] = { S("-C"), destination, S("submodule"), S("set-url"), S("--"), S("extern/loopui"), url };
                 ok = RequireGit(setUrl, &output, S("Could not point the app's submodule at LoopUI's origin."));
             }
+            const SChar* follow[] = { S("-C"), destination, S("submodule"), S("set-branch"), S("--branch"), S("stable"), S("--"), S("extern/loopui") };
+            ok = ok && RequireGit(follow, &output, S("Could not make the app's submodule follow LoopUI's stable branch."));
             const SChar* stage[] = { S("-C"), destination, S("add"), S("-A") };
             ok = ok && RequireGit(stage, &output, S("Could not stage the app's files."));
             if (ok && scripts.ArrayValue.Count)
@@ -297,6 +331,8 @@ namespace Harness::Cli
             Set(&g_result, S("app"), Text(name));
             Set(&g_result, S("path"), Text(destination));
             auto loopui = Object();
+            Set(&loopui, S("version"), Text(c_version));
+            if (release[0]) Set(&loopui, S("release"), Text(release));
             Set(&loopui, S("commit"), Text(commit));
             if (url[0]) Set(&loopui, S("url"), Text(url));
             Set(&g_result, S("loopui"), loopui);

@@ -82,6 +82,10 @@ namespace Harness::Cli
             "                                                ./Name: a git repository with this LoopUI checkout's\n"
             "                                                commit as the submodule extern/loopui. Then build\n"
             "                                                it and run its tests, unless --no-build.\n"
+            "  upgrade [version]                             Move the app's extern/loopui to a LoopUI release,\n"
+            "                                                the newest unless named, and stage it. Then build\n"
+            "                                                with tools/build -Test. Use the app's own CLI.\n"
+            "  version                                       The version of LoopUI this CLI was built from.\n"
             "Observe\n"
             "  query [target] [--depth N] [--fields a,b.c]   The UI tree, or the elements a target matches\n"
             "                                                and their descendants to --depth (0 by default).\n"
@@ -279,7 +283,8 @@ namespace Harness::Cli
 
     bool Standalone(const SChar* name)
     {
-        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("dev")) || Is(name, S("test")) || Is(name, S("new"));
+        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("dev")) || Is(name, S("test")) || Is(name, S("new"))
+            || Is(name, S("upgrade")) || Is(name, S("version")) || Is(name, S("--version"));
     }
     bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
 
@@ -361,6 +366,15 @@ namespace Harness::Cli
         Perform(arguments, line != 0);
         return Emit(line);
     }
+
+    int Version(const Platform::Arguments& arguments)
+    {
+        Reset();
+        if (!Parse(arguments, 0, 0, 0)) return Usage();
+        g_result = Object();
+        Set(&g_result, S("version"), Text(c_version));
+        return Emit(0);
+    }
 }
 
 int main(int argc, char** argv)
@@ -379,6 +393,8 @@ int main(int argc, char** argv)
     if (Is(name, S("dev"))) return Dev(arguments);
     if (Is(name, S("test"))) return Test(arguments);
     if (Is(name, S("new"))) return New(arguments);
+    if (Is(name, S("upgrade"))) return Upgrade(arguments);
+    if (Is(name, S("version")) || Is(name, S("--version"))) return Version(arguments);
     if (Is(name, S("watch"))) return Watch(arguments);
     const int code = Execute(arguments, 0);
     Disconnect();

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(LoopUI LANGUAGES CXX)
+project(LoopUI VERSION 0.1.0 LANGUAGES CXX)
 
 if(WIN32)
     enable_language(RC)

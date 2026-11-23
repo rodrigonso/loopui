@@ -13,7 +13,10 @@ namespace Harness::Cli
 
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
     constexpr const SChar* c_sizeMessage = S("--size takes WIDTHxHEIGHT in logical pixels from 1 to 16384, such as 1024x768.");
-    constexpr const SChar* c_standaloneMessage = S("run, watch, dev, test and new run on their own, not in a script or a test.");
+    constexpr const SChar* c_standaloneMessage =
+        S("run, watch, dev, test, new, upgrade and version run on their own, not in a script or a test.");
+#define LOOPUI_CLI_WIDEN(text) S(text)
+    constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
 
     extern SArena g_arena;
     extern SArena g_scriptArena;
@@ -155,7 +158,19 @@ namespace Harness::Cli
     int RunLines(const SChar* source, bool keepGoing);
     int RunScript(const Platform::Arguments& arguments);
 
+    int Git(const SChar* const* words, u32 count, const SChar** output);
+    bool RequireGit(const SChar* const* words, u32 count, const SChar** output, const SChar* message);
+    template <u32 N> int Git(const SChar* const (&words)[N], const SChar** output) { return Git(words, N, output); }
+    template <u32 N> bool RequireGit(const SChar* const (&words)[N], const SChar** output, const SChar* message)
+    {
+        return RequireGit(words, N, output, message);
+    }
+    bool IsReleaseTag(const SChar* tag);
+    const SChar* ReleaseTagAt(const SChar* root, const SChar* commit);
+
     int Dev(const Platform::Arguments& arguments);
     int Test(const Platform::Arguments& arguments);
     int New(const Platform::Arguments& arguments);
+    int Upgrade(const Platform::Arguments& arguments);
+    int Version(const Platform::Arguments& arguments);
 }
