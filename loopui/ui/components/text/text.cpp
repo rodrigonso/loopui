@@ -98,7 +98,7 @@ namespace UI
             *data = {};
             data->String = frameString;
             data->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-            data->FontFamily = fontFamily ? CopyFrameString(SString_FromCStr(GetArena(), fontFamily)).Data->Base : nullptr;
+            data->FontFamily = CopyFrameText(fontFamily);
             data->FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
             data->StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
             data->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);

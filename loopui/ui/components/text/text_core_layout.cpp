@@ -673,8 +673,6 @@ namespace UI::TextCore
             cache->Current = layout;
             cache->LayoutArenaIndex = nextLayoutIndex;
             cache->MetricArenaIndex = nextMetricIndex;
-            cache->FullShapeBytes = cache->TransientArena && cache->RetainedStorage
-                ? cache->RetainedStorage->Arena.Used : fullShapeBytes;
 
             ReleaseShapes(ownedPreviousShapes, ownedPreviousCount);
 
@@ -820,7 +818,6 @@ namespace UI::TextCore
         cache->Current = nullptr;
         cache->Paragraphs = nullptr;
         cache->ParagraphCount = 0;
-        cache->FullShapeBytes = 0;
     }
 
     u32 LineIndexFromIndex(const Layout* layout, u32 index)

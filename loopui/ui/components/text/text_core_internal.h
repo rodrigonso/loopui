@@ -98,7 +98,6 @@ namespace UI::TextCore
         u8 WrapArenaIndex = 0;
         SArena MetricArenas[2] = {};
         u8 MetricArenaIndex = 0;
-        size_t FullShapeBytes = 0;
         ParagraphShape* Shapes = nullptr;
         SArena LayoutArenas[2] = {};
         u8 LayoutArenaIndex = 0;
