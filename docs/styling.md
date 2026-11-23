@@ -378,6 +378,9 @@ elevations and the rules for spending them are in the [design language](design.m
 Apps can replace the standard Dark and Light themes during `App::Configure`. The `System`
 selection resolves to these overrides based on the OS app-theme setting, and the persisted IDs
 remain `Dark` and `Light`. An override is used as authored: the accent colours only the built-ins.
+Set `config.Themes.AccentOverrides = true` to accent the overrides as well, for an app that tunes
+a theme's frost, shadows or radii but leaves its colours to the user's accent: the accent's
+`Accent`, `AccentSubtle`, `AccentForeground` and `FocusRing` replace the override's own.
 
 ```cpp
 const UI::Theme::Definition& AppDarkTheme()

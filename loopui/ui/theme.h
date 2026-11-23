@@ -141,6 +141,7 @@ namespace UI::Theme
         const Definition* LightOverride = nullptr;
         const App* AdditionalThemes = nullptr;
         u32 AdditionalThemeCount = 0;
+        bool AccentOverrides = false;
     };
 
     void SetBuiltIn(BuiltIn theme);

@@ -294,8 +294,8 @@ namespace UI::Theme
 
         const Definition* darkTheme = ValidateOverride(appThemes.DarkOverride, Appearance::Dark, S("Dark"));
         const Definition* lightTheme = ValidateOverride(appThemes.LightOverride, Appearance::Light, S("Light"));
-        if (!darkTheme || !AddRegisteredTheme(S("Dark"), darkTheme)) AddRegisteredTheme(S("Dark"), &c_darkTheme, true);
-        if (!lightTheme || !AddRegisteredTheme(S("Light"), lightTheme)) AddRegisteredTheme(S("Light"), &c_lightTheme, true);
+        if (!darkTheme || !AddRegisteredTheme(S("Dark"), darkTheme, appThemes.AccentOverrides)) AddRegisteredTheme(S("Dark"), &c_darkTheme, true);
+        if (!lightTheme || !AddRegisteredTheme(S("Light"), lightTheme, appThemes.AccentOverrides)) AddRegisteredTheme(S("Light"), &c_lightTheme, true);
 
         if (appThemes.AdditionalThemeCount > 0 && !appThemes.AdditionalThemes)
         {

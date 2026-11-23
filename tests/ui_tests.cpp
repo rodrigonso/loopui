@@ -573,6 +573,28 @@ namespace
         FileSystem::RemoveFile(config);
     }
 
+    void AccentedOverride()
+    {
+        static const UI::Theme::Definition dark = [] {
+            UI::Theme::Definition theme = UI::Theme::GetBuiltInDark();
+            theme.Colors[(u8)UI::Theme::ColorToken::Background] = Color(0x102030);
+            theme.FrostMaterial.BlurSigma = 41.0f;
+            return theme;
+        }();
+        Runtime::Config config = TestApp<0>::Config();
+        config.Themes.DarkOverride = &dark;
+        config.Themes.AccentOverrides = true;
+        Session* app = OpenApp(config);
+        UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Dark);
+        UI::Settings::SetAccent(UI::Theme::Accent::Blue);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
+        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
+        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Background) == Color(0x102030));
+        CHECK(UI::Theme::FrostMaterial().BlurSigma == 41.0f);
+        Close(app);
+    }
+
     void ManualClock()
     {
         Session* app = Open<0>();
@@ -4055,6 +4077,7 @@ namespace
         { "FlyoutAnchorFlipsWhenCramped", FlyoutAnchorFlipsWhenCramped },
         { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },
+        { "AccentedOverride", AccentedOverride },
         { "ManualClock", ManualClock },
         { "AnimationFollowsFrameTime", AnimationFollowsFrameTime },
         { "QueryDepth", QueryDepth },
