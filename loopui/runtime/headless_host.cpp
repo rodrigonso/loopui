@@ -23,8 +23,8 @@ namespace Runtime
 
     int RunHeadless(const Config& config)
     {
-        SArena arena = SArena_Make();
-        HeadlessHost* host = SArena_PushAndZeroStruct(&arena, HeadlessHost);
+        SArena* arena = SArena_Create({ .Name = "headless host" });
+        HeadlessHost* host = SArena_Push<HeadlessHost>(arena);
         const bool resolved =
             ResolveAppDataDirectory(config.AppName, config.AppDataDirectory, host->AppDataDirectoryPath, FileSystem::MaxPathLength);
         S_FAIL_IF(config.AppDataDirectory && !resolved, S("Could not use the configured app data directory"));
@@ -32,7 +32,7 @@ namespace Runtime
         SEvent* wake = &host->Wake;
 
         InitializeProcess({ config.AppName, config.LogName, appDataDirectory, false });
-        EventQueue::Queue* events = EventQueue::Create(&arena, { wake, Clock, Wake });
+        EventQueue::Queue* events = EventQueue::Create(arena, { wake, Clock, Wake });
 
         ContextDesc desc = {};
         desc.App = &config;
@@ -68,7 +68,7 @@ namespace Runtime
         DestroyContext(context);
         ShutdownProcess();
         EventQueue::Destroy(events);
-        SArena_Release(&arena);
+        SArena_Release(arena);
         return 0;
     }
 }

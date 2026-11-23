@@ -29,9 +29,8 @@ namespace Runtime
         bool Headless = false;
         u32 HeadlessFrame = 0;
 
-        SArena PermanentArena = {};
-        SArena FrameArena = {};
-        SArenaRetentionState FrameArenaRetention = {};
+        SArena* PermanentArena = nullptr;
+        SArena* FrameArena = nullptr;
 
         Settings::Internal::State* Settings = nullptr;
         UI::Internal::Context* Ui = nullptr;
@@ -57,10 +56,7 @@ namespace Runtime
             return g_current;
         }
 
-        void ResetFrameArena(Context* context)
-        {
-            SArena_ResetWithRetention(&context->FrameArena, &context->FrameArenaRetention, 256 * 1024, 1024 * 1024);
-        }
+        void ResetFrameArena(Context* context) { SArena_Reset(context->FrameArena); }
 
         void CloseFrame(Context* context)
         {
@@ -176,7 +172,7 @@ namespace Runtime
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
             const Renderer::FrameTimings timings = Renderer::GetFrameTimings();
             const f32 cpuMs = (f32)((f64)(Time::GetHighResTicks() - frameStartTick) * ticksToMs) - timings.WaitMs;
-            Perf::EndFrame(cpuMs > 0.0f ? cpuMs : 0.0f, (f32)((f64)buildTicks * ticksToMs), timings.GpuMs, (u64)SArena_Peak(&context->FrameArena));
+            Perf::EndFrame(cpuMs > 0.0f ? cpuMs : 0.0f, (f32)((f64)buildTicks * ticksToMs), timings.GpuMs, (u64)SArena_Peak(context->FrameArena));
         }
     }
 
@@ -192,13 +188,12 @@ namespace Runtime
         S_FAIL_IF(!desc.App || !desc.Events, S("A context needs an app and an event queue"));
         S_FAIL_IF(!desc.Headless && !desc.App->Build, S("An app with UI needs a Build callback"));
 
-        SArena permanentArena = SArena_Make();
-        Context* context = SArena_PushAndZeroStruct(&permanentArena, Context);
+        SArena* permanentArena = SArena_Create({ .Name = "permanent" });
+        Context* context = SArena_Push<Context>(permanentArena);
         context->PermanentArena = permanentArena;
-        context->FrameArena = SArena_MakeSmall();
-#if defined(_DEBUG)
-        SArena_GuardResets(&context->FrameArena, Runtime::c_frameMemory);
-#endif
+        // Kept to the recent peak; debug builds guard it, so memory kept past a frame faults.
+        context->FrameArena = SArena_Create({ .Name = "frame", .Trim = SArenaTrim::Adaptive, .RetainFloor = 256 * 1024,
+            .TrimMinimum = 1024 * 1024, .GuardResets = Runtime::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;
         context->Events = desc.Events;
@@ -210,16 +205,16 @@ namespace Runtime
             context->HasAppDataDirectory = true;
         }
         const SChar* appDataDirectory = context->HasAppDataDirectory ? context->AppDataDirectory : nullptr;
-        SArena* arena = &context->PermanentArena;
+        SArena* arena = context->PermanentArena;
 
         MakeCurrent(context);
         context->Settings = Settings::Internal::Create(arena, appDataDirectory);
         Settings::Internal::Bind(context->Settings);
-        if (!context->Headless) context->Ui = UI::Internal::Create(arena, &context->FrameArena, context->App.Themes);
+        if (!context->Headless) context->Ui = UI::Internal::Create(arena, context->FrameArena, context->App.Themes);
 
         Crash::NoteFrame(SCurrentThreadId(), 0);
         Crash::NotePhase(Crash::Phase::Initialize);
-        if (context->App.Initialize) context->App.Initialize(arena, &context->FrameArena, appDataDirectory);
+        if (context->App.Initialize) context->App.Initialize(arena, context->FrameArena, appDataDirectory);
         Crash::NotePhase(Crash::Phase::None);
         if (context->Ui) UI::Internal::CompleteRegistration();
         Settings::Internal::CompleteInitialization();
@@ -238,9 +233,8 @@ namespace Runtime
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         MakeCurrent(nullptr);
 
-        SArena_Release(&context->FrameArena);
-        SArena permanentArena = context->PermanentArena;
-        SArena_Release(&permanentArena);
+        SArena_Release(context->FrameArena);
+        SArena_Release(context->PermanentArena);
     }
 
     FrameOutput Frame(Context* context, const FrameInput& input)

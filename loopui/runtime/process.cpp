@@ -14,7 +14,7 @@ namespace Runtime
     {
         struct ProcessState
         {
-            SArena Arena = {};
+            SArena* Arena = nullptr;
             bool Graphics = false;
             bool ShutdownBegun = false;
         };
@@ -24,17 +24,17 @@ namespace Runtime
     void InitializeProcess(const ProcessDesc& desc)
     {
         S_FAIL_IF(g_process, S("The process is already initialized"));
-        SArena arena = SArena_Make();
-        g_process = SArena_PushAndZeroStruct(&arena, ProcessState);
+        SArena* arena = SArena_Create({ .Name = "process" });
+        g_process = SArena_Push<ProcessState>(arena);
         g_process->Arena = arena;
         g_process->Graphics = desc.Graphics;
 
         Crash::Install(desc.LogName ? desc.LogName : desc.AppName, desc.LogDirectory);
         Log::Initialize(desc.LogName ? desc.LogName : desc.AppName, desc.LogDirectory);
-        Tasks::Initialize(&g_process->Arena);
+        Tasks::Initialize(arena);
         Http::Initialize(desc.AppName);
-        Image::Initialize(&g_process->Arena);
-        if (desc.Graphics) Renderer::Initialize(&g_process->Arena);
+        Image::Initialize(arena);
+        if (desc.Graphics) Renderer::Initialize(arena);
     }
 
     bool ResolveAppDataDirectory(const SChar* appName, const SChar* configured, SChar* outPath, u32 capacity)
@@ -67,8 +67,8 @@ namespace Runtime
         }
         Tasks::Shutdown();
         Log::Shutdown();
-        SArena arena = g_process->Arena;
+        SArena* arena = g_process->Arena;
         g_process = nullptr;
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 }

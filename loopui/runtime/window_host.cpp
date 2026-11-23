@@ -122,8 +122,8 @@ namespace Runtime
 
     int RunWindow(const Config& config)
     {
-        SArena arena = SArena_Make();
-        WindowHost* host = SArena_PushAndZeroStruct(&arena, WindowHost);
+        SArena* arena = SArena_Create({ .Name = "window host" });
+        WindowHost* host = SArena_Push<WindowHost>(arena);
         host->App = &config;
         const bool resolved =
             ResolveAppDataDirectory(config.AppName, config.AppDataDirectory, host->AppDataDirectoryPath, FileSystem::MaxPathLength);
@@ -131,12 +131,12 @@ namespace Runtime
         host->AppDataDirectory = resolved ? host->AppDataDirectoryPath : nullptr;
 
         InitializeProcess({ config.AppName, config.LogName, host->AppDataDirectory, true });
-        host->Events = EventQueue::Create(&arena, { host, Clock, Wake });
-        Windowing::Initialize(&arena);
+        host->Events = EventQueue::Create(arena, { host, Clock, Wake });
+        Windowing::Initialize(arena);
         const int result = Windowing::Run({ config.AppName, host->Events }, RenderThreadMain, host);
         ShutdownProcess();
         EventQueue::Destroy(host->Events);
-        SArena_Release(&arena);
+        SArena_Release(arena);
         return result;
     }
 }

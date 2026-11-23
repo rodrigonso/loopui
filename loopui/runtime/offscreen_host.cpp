@@ -10,8 +10,8 @@ namespace Runtime::Offscreen
 
     struct Host
     {
-        SArena Arena = {};
-        SArena ClipboardArena = {};
+        SArena* Arena = nullptr;
+        SArena* ClipboardArena = nullptr;
         SChar* ClipboardText = nullptr;
         u32 ClipboardLength = 0;
         EventQueue::Queue* Events = nullptr;
@@ -32,8 +32,8 @@ namespace Runtime::Offscreen
         bool SetClipboardText(void* user, const SChar* text, u32 length)
         {
             Host* host = (Host*)user;
-            SArena_Reset(&host->ClipboardArena);
-            host->ClipboardText = (SChar*)SArena_Alloc(&host->ClipboardArena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            SArena_Reset(host->ClipboardArena);
+            host->ClipboardText = SArena_PushArrayNoZero<SChar>(host->ClipboardArena, (size_t)length + 1);
             memcpy(host->ClipboardText, text, (size_t)length * sizeof(SChar));
             host->ClipboardText[length] = 0;
             host->ClipboardLength = length;
@@ -63,12 +63,12 @@ namespace Runtime::Offscreen
     Host* Create(const HostDesc& desc)
     {
         S_FAIL_IF(desc.Size.Width == 0 || desc.Size.Height == 0 || !(desc.Scale > 0), S("An offscreen host needs a size and scale"));
-        SArena arena = SArena_Make();
-        Host* host = SArena_PushAndZeroStruct(&arena, Host);
+        SArena* arena = SArena_Create({ .Name = "offscreen host" });
+        Host* host = SArena_Push<Host>(arena);
         *host = {};
         host->Arena = arena;
-        host->ClipboardArena = SArena_MakeSmall();
-        host->Events = EventQueue::Create(&host->Arena, { host, Clock, Wake });
+        host->ClipboardArena = SArena_Create({ .Name = "clipboard", .Trim = SArenaTrim::Decommit });
+        host->Events = EventQueue::Create(arena, { host, Clock, Wake });
         host->Target = Renderer::CreateTextureTarget();
         host->Size = desc.Size;
         host->Environment.Viewport = Physical(desc.Size, desc.Scale);
@@ -92,9 +92,8 @@ namespace Runtime::Offscreen
         DestroyContext(host->Context);
         EventQueue::Destroy(host->Events);
         Renderer::DestroyTarget(host->Target);
-        SArena_Release(&host->ClipboardArena);
-        SArena arena = host->Arena;
-        SArena_Release(&arena);
+        SArena_Release(host->ClipboardArena);
+        SArena_Release(host->Arena);
     }
 
     EventQueue::Queue* GetEvents(Host* host) { return host->Events; }
