@@ -1,47 +1,78 @@
+<div align="center">
+
 # LoopUI
 
-A desktop app framework for Windows and macOS. Direct3D 11 / DirectWrite and Metal / Core Text
-renderers, an arena-based memory model, an immediate-mode UI toolkit, and native async HTTP.
-It ships as one static library: `LoopUI.lib` on Windows, `libLoopUI.a` on macOS.
+**An agent-first desktop UI framework for Windows and macOS, in C++.**
 
-You write an app by implementing six functions and linking LoopUI. The framework owns the
-native entry point, the window, the render loop and the engine; your code provides configuration
-and per-frame UI.
+Native GPU rendering, arena memory and an immediate-mode toolkit, shipped as one static library,
+with a command-line harness that lets an agent or a script build, drive and test your app.
+
+[![Build](https://github.com/rodrigonso/loopui/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/rodrigonso/loopui/actions/workflows/build.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Platforms: Windows | macOS](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-lightgrey.svg)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)
+
+[Quick start](#quick-start) · [Documentation](#documentation) · [Gallery](examples/Gallery) · [Harness](docs/harness.md) · [Contributing](docs/contributing.md)
+
+</div>
+
+> [!NOTE]
+> LoopUI is pre-1.0 and under active development. APIs can change between commits until the
+> first tagged release; pin a commit if you build on it.
+
+## Why LoopUI
+
+- **Native, no web view.** Direct3D 11 and DirectWrite on Windows, Metal and Core Text on macOS.
+  Text, icons and images use each platform's own stack.
+- **One static library.** `LoopUI.lib` or `libLoopUI.a`. The framework owns the entry point,
+  window, render loop and engine; your app implements six functions.
+- **Immediate-mode UI with flexbox layout.** Build the UI each frame from plain C++ calls, laid
+  out with CSS's flexbox names, defaults and edge orders.
+- **Components that cover a real app.** Buttons, text fields and editors, menus, dialogs and
+  sheets, tabs, lists, tables and trees of up to a million rows, pickers, toasts, split views and
+  more, with light and dark themes, accents, motion and frosted layers.
+- **Built-in services.** Async HTTP (WinHTTP and NSURLSession), background tasks, JSON, files,
+  settings and logging.
+- **Predictable memory.** Arena allocation throughout, with frame arenas for per-frame work.
+- **Agent-drivable.** The `loopui` CLI builds an app, starts it offscreen, sends real input,
+  steps virtual time, queries the UI tree, asserts on state, takes screenshots and counts the work
+  each frame did. The same commands become `.test` files that run in CI.
+- **Crash reports that point at your code.** Faults and failed checks report the line of your
+  app, the phase and element it was building, and the command that led there.
+
+## Requirements
+
+| Platform | Toolchain | Targets |
+|---|---|---|
+| Windows 10/11 | CMake 3.25+, Ninja, standalone LLVM (`clang-cl`, `lld-link`), Windows SDK | x64, ARM64 |
+| macOS 14+ | CMake 3.25+, Ninja, Xcode (AppleClang) | Apple Silicon |
+
+No Visual Studio developer shell or MSBuild is needed on Windows: `tools/build.ps1` finds the
+tools. See [Building](docs/building.md) for details.
 
 ## Quick start
 
-Clone the repository and build the included Gallery:
+Build the framework and run the Gallery, which shows every component in each of its states:
 
 ```powershell
 git clone https://github.com/rodrigonso/loopui.git
 cd loopui
-.\tools\build.ps1 -Architecture x64 -Configuration Debug
+.\tools\build.ps1 -Architecture x64 -Configuration Debug -Test
 .\build\cmake\windows-x64\examples\Gallery\Debug\Gallery.exe
 ```
 
-On an Apple Silicon Mac with the Xcode toolchain, CMake 3.25+ and Ninja:
-
 ```sh
-./tools/build.sh Debug
+./tools/build.sh Debug --test
 open build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app
 ```
 
-`examples/Gallery` is the reference consumer: it implements `App::`, packages an icon and an
-image, and shows every component in each of its states under the theme, accent and size picked
-at its top. [Project layout](docs/writing-an-app.md#project-layout) describes how to lay out a
-larger app.
-
-## Starting an app
-
-With LoopUI built, `loopui new` makes a new app next to it, builds it and runs its tests:
+Then make your own app next to it. `loopui new` creates a git repository with LoopUI pinned as a
+submodule, a small counter app, its tests, build scripts, CI and an `AGENTS.md`, then builds it
+and runs the tests:
 
 ```powershell
 .\build\cmake\windows-x64\harness\Debug\loopui.exe new MyApp --path ..\MyApp
 ```
-
-The app is a git repository with this checkout's commit pinned as the submodule
-`extern/loopui`, a small counter in `src/app.cpp`, its tests in `tests/`, build scripts, CI and an
-`AGENTS.md` that shows an agent how to drive it. See [Making an app](docs/harness.md#making-an-app).
 
 ## A minimal app
 
@@ -70,41 +101,41 @@ void App::End() {}
 void App::Shutdown() {}
 ```
 
-Declare it in CMake. The helper supplies the entry point, the precompiled header, platform app
-metadata and the backend libraries:
+Declare it in CMake. The helper supplies the entry point, precompiled header, platform app
+metadata and backend libraries:
 
 ```cmake
 add_subdirectory(extern/loopui)
-loopui_add_app(MyApp SOURCES src/app.cpp)
+loopui_add_app(MyApp SOURCES src/app.cpp HARNESS)
 ```
 
 [Writing an app](docs/writing-an-app.md) covers the frame lifecycle, hosts, every CMake option
-and the recommended project layout. [Services](docs/services.md) covers HTTP, background tasks,
-JSON, files, settings and logging.
-
-## Building
-
-Windows builds with standalone LLVM (`clang-cl`, `lld-link`), CMake 3.25+, Ninja and the Windows
-SDK, with no developer shell or MSBuild; `tools/build.ps1` finds the tools. macOS builds on Apple
-Silicon with AppleClang through `tools/build.sh`. Pass `-Test` (or `--test`) to run the tests
-after building. Requirements, presets, build verification and releases are in
-[Building](docs/building.md).
+and the recommended project layout.
 
 ## Driving an app from the command line
 
-Apps declared with `HARNESS` can be launched and driven by the `loopui` CLI, so an agent or a
-script can query UI state, send real input, step frames, assert on the result and count the work
-the app did:
+Apps declared with `HARNESS` can be launched and driven by the `loopui` CLI:
 
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui start Gallery
 & $loopui type field "Typed by an agent"
 & $loopui assert field.value == "Typed by an agent"
+& $loopui screenshot
 & $loopui stop
 ```
 
-See [Harness](docs/harness.md) for every command.
+Leave a check behind as a regression test in the app's `tests` directory and run it with
+`loopui test`:
+
+```text
+test "the slider starts at 40"
+click --name Inputs --wait
+assert volume_slider.value == 40
+```
+
+See [Harness](docs/harness.md) for every command, and [AGENTS.md](AGENTS.md) for the workflow
+an agent follows.
 
 ## Documentation
 
@@ -123,7 +154,12 @@ See [Harness](docs/harness.md) for every command.
 | [Harness](docs/harness.md) | The `loopui` CLI: commands, targets, output, and how it drives an app |
 | [Recipes](docs/recipes.md) | Short examples: text, rows, buttons, editors, the AppBar, dialogs, menus |
 | [Architecture](docs/architecture.md) | Repository layout, layering, threading, text rendering |
-| [Contributing](docs/contributing.md) | Tests and code conventions |
+
+## Contributing
+
+Issues and pull requests are welcome. [Contributing](docs/contributing.md) describes the tests
+and code conventions; run `tools/build.ps1 -Test` (or `tools/build.sh --test`) before sending a
+change.
 
 ## License
 
