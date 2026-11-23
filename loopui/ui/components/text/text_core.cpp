@@ -48,6 +48,7 @@ namespace UI::TextCore
 
         RunStorage* MakeStorage(size_t reserve)
         {
+            Internal::CheckThread();
             const bool standard = reserve <= c_pooledStorageReserve;
             SArena arena = standard && g_storagePoolCount ? g_storagePool[--g_storagePoolCount]
                                                           : SArena_MakeWithReserve(standard ? c_pooledStorageReserve : reserve, "text run");
@@ -318,7 +319,9 @@ namespace UI::TextCore
 
     void Internal::ReleaseStorage(RunStorage* storage)
     {
-        if (!storage || --storage->References) return;
+        if (!storage) return;
+        Internal::CheckThread();
+        if (--storage->References) return;
         while (storage->LeasePages) ReleasePage(storage->LeasePages);
         SArena arena = storage->Arena;
         if (g_storagePoolCount < c_storagePoolCapacity && arena.Reserved == c_pooledStorageReserve)
@@ -335,6 +338,24 @@ namespace UI::TextCore
     {
         while (g_storagePoolCount) SArena_Release(&g_storagePool[--g_storagePoolCount]);
     }
+
+#if defined(_DEBUG)
+    namespace
+    {
+        u64 g_textThread = 0;
+    }
+
+    void Internal::CheckThread()
+    {
+        const u64 self = SCurrentThreadId();
+        if (!g_textThread) g_textThread = self;
+        S_FAIL_IF(g_textThread != self, S("Text was used from a second thread. Run storage and the label cache belong to the process and "
+                                         "take no lock, so the thread that first used text keeps it until process shutdown: lay out, "
+                                         "shape and draw text on the UI thread."));
+    }
+
+    void Internal::ForgetThread() { g_textThread = 0; }
+#endif
 
     void Internal::ReleaseRun(Run* run)
     {

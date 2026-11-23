@@ -10,6 +10,7 @@
 #include "loopui/runtime/context.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/text/text_core.h"
 #include "loopui/ui/components/text/text_input.h"
 #include <stdio.h>
 #include <string.h>
@@ -110,6 +111,21 @@ namespace
         UI::Text(S("kept"), kept);
     }
 
+    S_NOINLINE void LayOutElsewhere()
+    {
+        SArena arena = SArena_MakeSmall();
+        UI::TextCore::State* state = UI::TextCore::MakeState(&arena);
+        UI::TextCore::SetText(state, S("elsewhere"), 9);
+        SArenaScope scratch = SArena_Scratch();
+        UI::TextCore::ResolveLayout(state, scratch, 0.0f, nullptr, 14, 0);
+    }
+
+    S_NOINLINE void BuildThenTextElsewhere()
+    {
+        UI::Text(S("here"), SString_Literal(UI::GetArena(), S("here")));
+        if (UI::GetCurrentFrame() >= 2) std::thread(LayOutElsewhere).join();
+    }
+
     S_NOINLINE void RegisterConflicting(SArena*, SArena*, const SChar*)
     {
         const Input::KeyChord chord = Input::PrimaryChord(Input::Keys::Character(u'k'));
@@ -156,6 +172,7 @@ namespace
         if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
         if (!strcmp(how, "released")) return DieBuilding(BuildReleased, directory);
+        if (!strcmp(how, "text_thread")) return DieBuilding(BuildThenTextElsewhere, directory);
         Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
         if (!strcmp(how, "check")) Checked(3);
         else if (!strcmp(how, "bare")) CheckedBare(0);
@@ -201,6 +218,7 @@ namespace
 #if defined(_DEBUG)
         { .How = "release_twice", .Kind = S("fail"), .MessageHas = S("SArena_Release was given an arena that isn't live"),
             .Function = S("ReleaseTwice") },
+        { .How = "text_thread", .Kind = S("fail"), .MessageHas = S("Text was used from a second thread"), .Function = S("LayOutElsewhere") },
 #endif
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },

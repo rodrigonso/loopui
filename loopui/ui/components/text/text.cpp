@@ -24,6 +24,7 @@ namespace UI
 
         void EnsureFrameArrays()
         {
+            TextCore::Internal::CheckThread();
             if (g_frameRuns.Arena) return;
             if (!g_frameTextArena)
             {
@@ -36,6 +37,7 @@ namespace UI
 
         TextCore::State* Labels()
         {
+            TextCore::Internal::CheckThread();
             if (!g_labels)
             {
                 g_labelArena = SArena_MakeWithReserve(sizeof(TextCore::State), "labels");
@@ -247,6 +249,7 @@ namespace UI
 
     void TextInternal::ReleaseFrameResources()
     {
+        TextCore::Internal::CheckThread();
         for (u32 i = 0; i < g_frameRuns.Count; i++)
             TextCore::Internal::ReleaseRun(g_frameRuns.Data[i]);
         for (u32 i = 0; i < g_frameStates.Count; i++)
@@ -259,6 +262,8 @@ namespace UI
 
     void TextInternal::Shutdown()
     {
+        // The process is shutting down after its UI threads: this thread takes text over, then lets go.
+        TextCore::Internal::ForgetThread();
         ReleaseFrameResources();
         TextCore::ReleaseState(g_labels);
         g_labels = nullptr;
@@ -266,6 +271,7 @@ namespace UI
         SArena_Release(g_frameTextArena);
         g_frameTextArena = nullptr;
         TextCore::Internal::ReleaseStoragePool();
+        TextCore::Internal::ForgetThread();
     }
 
     bool TextInternal::SubmitSurfaces(const TextCore::Config& config, u16 modifiers)

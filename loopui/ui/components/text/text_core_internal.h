@@ -143,6 +143,15 @@ namespace UI::TextCore
         void ClearHistory(State* state);
         void TrimRuns(State* state, u32 maxAge, size_t garbageFloor);
         void ReleaseStoragePool();
+        // The run storage pool and the label cache are the process's and take no lock: the thread
+        // that first uses text keeps it until process shutdown hands it on. Debug builds check.
+#if defined(_DEBUG)
+        void CheckThread();
+        void ForgetThread();
+#else
+        inline void CheckThread() {}
+        inline void ForgetThread() {}
+#endif
         PreparedRange* PrepareWhole(Run* run, Renderer::TextOverflow overflow);
         u32 CaretStop(const Layout* layout, u32 index, bool forward, u32 fallback);
     }
