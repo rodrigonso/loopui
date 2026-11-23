@@ -60,6 +60,7 @@ namespace UI::TextCore
         u32 Length = 0;
         u64 Hash = 0;
         u32 LineCount = 0;
+        u32 LinesOrigin = 0; // the text position Lines' starts count from: 0 for fresh, Start once in a layout
         Line* Lines = nullptr;
         f32 ContentWidth = 0.0f;
         ParagraphShape* Shape = nullptr;
@@ -96,7 +97,6 @@ namespace UI::TextCore
         u32 RunGeneration = 0;
         u32 RunFontGeneration = 0;
         u32 RunClock = 0;
-        ArenaPair Wraps = {};
         ArenaPair Metrics = {};
         ParagraphShape* Shapes = nullptr;
         ArenaPair Layouts = {};

@@ -7,8 +7,6 @@ namespace UI::TextCore
 {
     namespace
     {
-        constexpr size_t c_wrapArenaFloor = 256u * 1024u;
-
         SArena* WorkingArena(State* state, SArena* owned, bool reset = false)
         {
             if (state->TransientArena) return state->TransientArena;
@@ -17,7 +15,6 @@ namespace UI::TextCore
             return owned;
         }
 
-        SArena* CurrentHalf(State* state, ArenaPair* pair) { return WorkingArena(state, &pair->Halves[pair->Index]); }
         SArena* NextHalf(State* state, ArenaPair* pair) { return WorkingArena(state, &pair->Halves[pair->Index ^ 1], true); }
 
         // The next half becomes current, and the old one is emptied; with decommit it gives its
@@ -399,7 +396,8 @@ namespace UI::TextCore
             }
         }
 
-        void WrapParagraph(Paragraph* paragraph, SArena* wrapArena, SArena* scratch, f32 wrapWidth, const ParagraphShape& shape, bool breakWords)
+        // Wraps into the arena given: CreateLayout copies the lines into the layout and points the paragraph there.
+        void WrapParagraph(Paragraph* paragraph, SArena* arena, SArena* scratch, f32 wrapWidth, const ParagraphShape& shape, bool breakWords)
         {
             SArenaScope scratchScope(scratch);
             Line inlineLines[8] = {};
@@ -408,23 +406,14 @@ namespace UI::TextCore
                 shape.WrapUnitCount, breakWords);
 
             paragraph->LineCount = lines.Count;
-            paragraph->Lines = (Line*)SArena_Alloc(wrapArena, sizeof(Line) * max(lines.Count, 1u), alignof(Line));
+            paragraph->LinesOrigin = 0;
+            paragraph->Lines = (Line*)SArena_Alloc(arena, sizeof(Line) * max(lines.Count, 1u), alignof(Line));
             paragraph->ContentWidth = 0.0f;
             for (u32 i = 0; i < lines.Count; i++)
             {
                 paragraph->Lines[i] = lines.Data[i];
                 paragraph->ContentWidth = max(paragraph->ContentWidth, lines.Data[i].Width);
             }
-        }
-
-        size_t LiveWrapBytes(const Paragraph* paragraphs, u32 count)
-        {
-            size_t total = 0;
-            for (u32 i = 0; i < count; i++)
-            {
-                total += (size_t)paragraphs[i].LineCount * sizeof(Line);
-            }
-            return total;
         }
 
         template <typename T> T* CloneArray(SArena* arena, const T* source, size_t count)
@@ -501,13 +490,20 @@ namespace UI::TextCore
             u32 written = 0;
             for (u32 i = 0; i < paragraphCount; i++)
             {
-                const Paragraph& paragraph = paragraphs[i];
+                Paragraph& paragraph = paragraphs[i];
+                Line* slice = layout->Lines + written;
                 for (u32 j = 0; j < paragraph.LineCount; j++)
                 {
                     Line line = paragraph.Lines[j];
-                    line.Start += paragraph.Start;
+                    line.Start = line.Start - paragraph.LinesOrigin + paragraph.Start;
                     line.ParagraphIndex = i;
                     layout->Lines[written++] = line;
+                }
+                // The paragraph's lines are kept once, in the layout, where the next layout reuses them.
+                if (paragraph.Lines)
+                {
+                    paragraph.Lines = slice;
+                    paragraph.LinesOrigin = paragraph.Start;
                 }
                 layout->ContentWidth = max(layout->ContentWidth, paragraph.ContentWidth);
             }
@@ -535,7 +531,6 @@ namespace UI::TextCore
             }
 
             SArena* layoutArena = NextHalf(cache, &cache->Layouts);
-            SArena* wrapArena = NextHalf(cache, &cache->Wraps);
 
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
@@ -546,7 +541,7 @@ namespace UI::TextCore
                 paragraphs[i].Length = previous[i].Length;
                 paragraphs[i].Hash = previous[i].Hash;
                 paragraphs[i].Shape = previous[i].Shape;
-                WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *paragraphs[i].Shape, BreaksWords(cache));
+                WrapParagraph(&paragraphs[i], layoutArena, scratch, wrapWidth, *paragraphs[i].Shape, BreaksWords(cache));
             }
 
             Layout* layout = CreateLayout(layoutArena, paragraphs, count, cache->Current->LineHeight, text, cache->FontFamily,
@@ -555,7 +550,6 @@ namespace UI::TextCore
             cache->Paragraphs = paragraphs;
             cache->ParagraphCount = count;
             cache->Current = layout;
-            Flip(&cache->Wraps);
             Flip(&cache->Layouts);
             return true;
         }
@@ -611,25 +605,10 @@ namespace UI::TextCore
                 {
                     if (!sources[i]) continue;
                     paragraphs[i].Lines = sources[i]->Lines;
+                    paragraphs[i].LinesOrigin = sources[i]->LinesOrigin;
                     paragraphs[i].LineCount = sources[i]->LineCount;
                     paragraphs[i].ContentWidth = sources[i]->ContentWidth;
                 }
-            }
-
-            SArena* wrapArena = CurrentHalf(cache, &cache->Wraps);
-            const size_t liveWrapBytes = LiveWrapBytes(paragraphs, count);
-            if (!cache->TransientArena && wrapArena->Used > c_wrapArenaFloor && wrapArena->Used > liveWrapBytes * 4)
-            {
-                SArena* nextWrap = NextHalf(cache, &cache->Wraps);
-                for (u32 i = 0; i < count; i++)
-                {
-                    if (!paragraphs[i].Lines) continue;
-                    Line* moved = (Line*)SArena_Alloc(nextWrap, (size_t)paragraphs[i].LineCount * sizeof(Line), alignof(Line));
-                    memcpy(moved, paragraphs[i].Lines, (size_t)paragraphs[i].LineCount * sizeof(Line));
-                    paragraphs[i].Lines = moved;
-                }
-                Flip(&cache->Wraps);
-                wrapArena = nextWrap;
             }
 
             size_t fullShapeBytes = 0;
@@ -641,7 +620,7 @@ namespace UI::TextCore
             // a large document holds one paragraph's analysis at a time, not all of them.
             u8* analyzedHere = (u8*)SArena_Alloc(scratch, count, alignof(u8));
             memset(analyzedHere, 0, count);
-            const bool scratchIsOwn = scratch != nextMetricArena && scratch != wrapArena && scratch != layoutArena;
+            const bool scratchIsOwn = scratch != nextMetricArena && scratch != layoutArena;
             for (u32 i = 0; i < count; i++)
             {
                 const Paragraph* source = sources[i];
@@ -655,7 +634,7 @@ namespace UI::TextCore
                 {
                     analyzedHere[i] = 1;
                     CloneWrapMetrics(analyzed, nextMetricArena, metricBudget, &shapes[i]);
-                    if (!paragraphs[i].Lines) WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, analyzed, breakWords);
+                    if (!paragraphs[i].Lines) WrapParagraph(&paragraphs[i], layoutArena, scratch, wrapWidth, analyzed, breakWords);
                     RetainFullShape(analyzed.Retained, fullShapeBudget, &shapes[i]);
                 }
                 ReleaseShapes(&analyzed, 1);
@@ -670,7 +649,7 @@ namespace UI::TextCore
                 if (!sourceShape) continue;
                 if (sourceShape->HasMetrics) CloneWrapMetrics(*sourceShape, nextMetricArena, metricBudget, &shapes[i]);
                 if (!paragraphs[i].Lines && sourceShape->HasMetrics)
-                    WrapParagraph(&paragraphs[i], wrapArena, scratch, wrapWidth, *sourceShape, breakWords);
+                    WrapParagraph(&paragraphs[i], layoutArena, scratch, wrapWidth, *sourceShape, breakWords);
                 if (sourceShape->Retained) RetainFullShape(sourceShape->Retained, fullShapeBudget, &shapes[i]);
             }
 
@@ -800,7 +779,6 @@ namespace UI::TextCore
     {
         if (!cache) return;
         ReleaseShapes(cache->Shapes, cache->ParagraphCount);
-        ReleasePair(&cache->Wraps);
         ReleasePair(&cache->Metrics);
         ReleasePair(&cache->Layouts);
         cache->Shapes = nullptr;

@@ -2053,6 +2053,67 @@ namespace
         CHECK(PreparedRangeApp::Done && PreparedRangeApp::Kept);
         Close(app);
     }
+    struct ReusedLinesApp
+    {
+        static inline bool Done = false;
+        static inline bool Matched = false;
+
+        static bool SameLines(const UI::TextCore::Layout* a, const UI::TextCore::Layout* b)
+        {
+            if (!a || !b || a->LineCount != b->LineCount) return false;
+            for (u32 i = 0; i < a->LineCount; i++)
+            {
+                const UI::TextCore::Line& x = a->Lines[i];
+                const UI::TextCore::Line& y = b->Lines[i];
+                if (x.Start != y.Start || x.Length != y.Length || x.ParagraphIndex != y.ParagraphIndex) return false;
+            }
+            return true;
+        }
+
+        static void Build()
+        {
+            if (Done) return;
+            Done = true;
+            SArena arena = SArena_MakeSmall("reused lines");
+            SArenaScope scratch = SArena_Scratch();
+            UI::TextCore::State* kept = UI::TextCore::MakeState(&arena);
+            const SChar* texts[] = {
+                S("first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
+                S("XX first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
+                S("XX first\nsecond one wraps as well, more than once\nthird"),
+                S("XX first\nsecond one wraps as well, more than once\nthird and a new tail that wraps too"),
+                S("first\nsecond one wraps as well, more than once\nthird and a new tail that wraps too"),
+            };
+            Matched = true;
+            for (const SChar* text : texts)
+            {
+                // The kept state rebuilds from its previous layout, reusing unchanged paragraphs' lines.
+                UI::TextCore::SetText(kept, text, SStr_Length(text));
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch, 90.0f, nullptr, 14, 0);
+                UI::TextCore::State* fresh = UI::TextCore::MakeState(&arena);
+                UI::TextCore::SetText(fresh, text, SStr_Length(text));
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch, 90.0f, nullptr, 14, 0);
+                Matched = Matched && expected->LineCount > 3 && SameLines(reused, expected);
+                UI::TextCore::ReleaseState(fresh);
+            }
+            UI::TextCore::ReleaseState(kept);
+            SArena_Release(&arena);
+        }
+    };
+
+    // Paragraphs an edit leaves alone keep their wrapped lines, wherever the edit moves them.
+    void ReusedLinesFollowTheirParagraphs()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = ReusedLinesApp::Build;
+        ReusedLinesApp::Done = false;
+        ReusedLinesApp::Matched = false;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait");
+        CHECK(ReusedLinesApp::Done && ReusedLinesApp::Matched);
+        Close(app);
+    }
     struct TruncatedLabelsApp
     {
         static void Build()
@@ -4767,6 +4828,7 @@ namespace
         { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },
         { "EditorKeepsItsFontAcrossLayouts", EditorKeepsItsFontAcrossLayouts },
         { "PreparedRangeOutlivesItsState", PreparedRangeOutlivesItsState },
+        { "ReusedLinesFollowTheirParagraphs", ReusedLinesFollowTheirParagraphs },
         { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },
