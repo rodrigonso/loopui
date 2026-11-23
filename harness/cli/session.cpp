@@ -218,7 +218,7 @@ namespace Harness::Cli
         g_session.Executable = StringField(&value, S("executable"));
         g_session.Endpoint = StringField(&value, S("endpoint"));
         g_session.DataDirectory = StringField(&value, S("dataDir"));
-        g_session.Pid = pid && Json::IsNumber(pid) ? (u64)pid->NumberValue : 0;
+        g_session.Pid = (u64)Json::AsNumber(pid);
         g_session.Console = console && Json::AsBool(console);
         g_session.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
         if (width && height) g_session.Size = { Json::AsUInt(width), Json::AsUInt(height) };

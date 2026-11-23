@@ -90,11 +90,7 @@ namespace Harness::Automation
             const auto* value = Field(object, name);
             return value && Json::AsBool(value);
         }
-        f64 Number(const Json::Value* object, const SChar* name)
-        {
-            const auto* value = Field(object, name);
-            return value && Json::IsNumber(value) ? value->NumberValue : 0;
-        }
+        f64 Number(const Json::Value* object, const SChar* name) { return Json::AsNumber(Field(object, name)); }
         using Json::Equal;
         bool Named(const Json::Value* value, const SChar* name) { return String(value) && Is(Json::AsString(value), name); }
 

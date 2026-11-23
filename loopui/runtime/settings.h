@@ -23,7 +23,6 @@ namespace Runtime::Settings
     void RequestSaveAfterInitialization();
 
     void RegisterSection(const Section& section);
-    void LoadRegisteredSection(const SChar* name);
     void Save();
 
     void SetAppData(void* data);

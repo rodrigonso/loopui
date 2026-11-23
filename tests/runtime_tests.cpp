@@ -6,6 +6,11 @@
 #include "loopui/runtime/settings.h"
 #include <stdio.h>
 #include <string.h>
+#if S_PLATFORM_WINDOWS
+#include "loopui/win32.h"
+#else
+#include <sys/stat.h>
+#endif
 
 namespace
 {
@@ -67,7 +72,7 @@ namespace
     {
         const Json::Value* object = Json::Get(root, section);
         const Json::Value* value = object ? Json::Get(object, key) : nullptr;
-        return value && Json::IsNumber(value) ? value->NumberValue : -1.0;
+        return Json::AsNumber(value, -1.0);
     }
 
     void Reset()
@@ -87,7 +92,7 @@ namespace
         Counter* counter = (Counter*)data;
         counter->Loads++;
         const Json::Value* count = section ? Json::Get(section, S("count")) : nullptr;
-        if (count && Json::IsNumber(count)) counter->Count = count->NumberValue;
+        counter->Count = Json::AsNumber(count, counter->Count);
     }
 
     Json::Value SaveCounter(SArena* arena, void* data)
@@ -107,7 +112,7 @@ namespace
     void SettingsRegisterLoads()
     {
         Reset();
-        WriteFile(S("config.json"), "{\"version\":1,\"app\":{\"count\":5},\"legacy\":{\"x\":1}}");
+        WriteFile(S("config.json"), "{\"app\":{\"count\":5},\"legacy\":{\"x\":1}}");
         SArena arena = SArena_MakeSmall();
         Start(&arena);
 
@@ -115,18 +120,23 @@ namespace
         Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
         Expect(counter.Count == 5 && counter.Loads == 1, "RegisterSection loads the section");
 
+        Counter other;
+        Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &other });
+        Expect(other.Loads == 0, "a second registration of a name is ignored");
+
         counter.Count = 6;
         Settings::Save();
         Json::Value root = ReadJson(&arena, S("config.json"));
         Expect(NumberAt(&root, S("app"), S("count")) == 6, "Save writes the section");
         Expect(NumberAt(&root, S("legacy"), S("x")) == 1, "Save keeps a section nothing registered");
+        Expect(root.Type == Json::Type::Object && root.ObjectValue.Count == 2, "Save writes only the sections");
         SArena_Release(&arena);
     }
 
     void SettingsSaveBeforeAppRegisters()
     {
         Reset();
-        WriteFile(S("config.json"), "{\"version\":1,\"framework\":{\"count\":1},\"app\":{\"count\":42}}");
+        WriteFile(S("config.json"), "{\"framework\":{\"count\":1},\"app\":{\"count\":42}}");
         SArena arena = SArena_MakeSmall();
         Start(&arena);
 
@@ -147,7 +157,7 @@ namespace
     void SettingsUnreadable()
     {
         Reset();
-        const char* broken = "{\"version\":1,\"app\":{\"count\":";
+        const char* broken = "{\"app\":{\"count\":";
         WriteFile(S("config.json"), broken);
         SArena arena = SArena_MakeSmall();
         Start(&arena);
@@ -201,6 +211,63 @@ namespace
         SArena_Release(&arena);
     }
 
+    void SettingsByteOrderMark()
+    {
+        Reset();
+        WriteFile(S("config.json"), "\xEF\xBB\xBF{\"app\":{\"count\":4}}");
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+        Counter counter;
+        Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
+        Expect(counter.Count == 4, "a file starting with a byte-order mark loads");
+        Expect(!FileSystem::Exists(PathOf(S("config.unreadable.json"))), "a file starting with a byte-order mark isn't set aside");
+        SArena_Release(&arena);
+    }
+
+    // Holds config.json so this process can't read it, as another program can while the app starts;
+    // the hold ends before the app saves, the case where saving would have overwritten it.
+    struct ReadBlock
+    {
+#if S_PLATFORM_WINDOWS
+        HANDLE File = INVALID_HANDLE_VALUE;
+        void Hold(const SChar* path)
+        {
+            File = ::CreateFileW((const wchar_t*)path, GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        }
+        void Release() { ::CloseHandle(File); }
+#else
+        char Path[FileSystem::MaxPathLength * 4] = {};
+        void Hold(const SChar* path)
+        {
+            Path[SStr_ToUtf8(path, SStr_Length(path), Path, sizeof(Path) - 1)] = 0;
+            ::chmod(Path, 0);
+        }
+        void Release() { ::chmod(Path, 0644); }
+#endif
+    };
+
+    void SettingsUnreadableFileIsKept()
+    {
+        Reset();
+        const char* saved = "{\"app\":{\"count\":8}}";
+        WriteFile(S("config.json"), saved);
+        ReadBlock block;
+        block.Hold(PathOf(S("config.json")));
+
+        SArena arena = SArena_MakeSmall();
+        Start(&arena);
+        block.Release();
+        Counter counter;
+        Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
+        counter.Count = 1;
+        Settings::Save();
+
+        Expect(!FileSystem::Exists(PathOf(S("config.unreadable.json"))), "a file that can't be read isn't set aside");
+        const char* after = ReadFile(&arena, S("config.json"));
+        Expect(after && strcmp(after, saved) == 0, "a file that can't be read isn't overwritten");
+        SArena_Release(&arena);
+    }
+
     void FilesReadEmpty()
     {
         Reset();
@@ -214,6 +281,12 @@ namespace
             "a missing file doesn't read");
         WriteFile(S("big.txt"), "12345");
         Expect(!FileSystem::ReadEntireFile(PathOf(S("big.txt")), &arena, &data, &size, 4), "a file over maxBytes doesn't read");
+
+        FileSystem::File open = FileSystem::CreateForWrite(PathOf(S("open.txt")));
+        FileSystem::Write(open, "held", 4);
+        Expect(FileSystem::ReadEntireFile(PathOf(S("open.txt")), &arena, &data, &size, 1024) && size == 4,
+            "a file another handle has open for writing still reads");
+        FileSystem::Close(&open);
         SArena_Release(&arena);
     }
 
@@ -292,6 +365,8 @@ int main(int, char**)
     SettingsUnreadable();
     SettingsTooLarge();
     SettingsEmpty();
+    SettingsByteOrderMark();
+    SettingsUnreadableFileIsKept();
     FilesReadEmpty();
     QueueStall();
     QueueShort();

@@ -147,9 +147,9 @@ namespace
             const Json::Value* opacity = style ? Json::Get(style, S("opacity")) : nullptr;
 
             panel.Open = open && Json::AsBool(open);
-            if (x && Json::IsNumber(x)) panel.X = x->NumberValue;
-            if (y && Json::IsNumber(y)) panel.Y = y->NumberValue;
-            if (opacity && Json::IsNumber(opacity)) panel.Opacity = opacity->NumberValue;
+            panel.X = Json::AsNumber(x, panel.X);
+            panel.Y = Json::AsNumber(y, panel.Y);
+            panel.Opacity = Json::AsNumber(opacity, panel.Opacity);
             return panel;
         }
         return panel;
@@ -3019,7 +3019,7 @@ namespace
 
         const Json::Value* found = Automation::Result(Automation::Run(app->Engine, tab));
         const Json::Value* geometry = found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::Get(&found->ArrayValue.Items[0], S("geometry")) : nullptr;
-        auto Signed = [](const Json::Value* v) { return Json::IsNumber(v) ? (i64)v->NumberValue : 0; };
+        auto Signed = [](const Json::Value* v) { return (i64)Json::AsNumber(v); };
         const i64 left = Signed(Json::Get(Json::Get(geometry, S("border")), S("x"))) + Signed(Json::Get(Json::Get(geometry, S("transform")), S("translateX")));
         CHECK(left + 40 <= listRight);
         auto ColorAt = [&](i64 x, i64 atY)
@@ -3077,8 +3077,8 @@ namespace
             const Json::Value* border = found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::Get(Json::Get(&found->ArrayValue.Items[0], S("geometry")), S("border")) : nullptr;
             const Json::Value* y = Json::Get(border, S("y"));
             const Json::Value* h = Json::Get(border, S("height"));
-            *top = Json::IsNumber(y) ? (i64)y->NumberValue : -1;
-            *bottom = *top + (Json::IsNumber(h) ? (i64)h->NumberValue : 0);
+            *top = (i64)Json::AsNumber(y, -1);
+            *bottom = *top + (i64)Json::AsNumber(h);
         };
         i64 outerTop = 0, outerBottom = 0, innerTop = 0, innerBottom = 0;
         Box(S("query outer --fields geometry.border"), &outerTop, &outerBottom);

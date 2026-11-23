@@ -29,5 +29,9 @@ The first release.
 - Text and glyphs on an app-chosen fill pick black or white by contrast ratio, so text on mid-bright
   fills such as orange or green stays readable.
 - A custom accent's focus ring keeps 3:1 against the window background.
+- A `config.json` that starts with a byte-order mark loads instead of being set aside, and one that
+  can't be read is left alone rather than set aside or overwritten.
+- JSON parsing no longer reserves room in every array and object, which let a small document of
+  empty ones take hundreds of times its size in memory.
 - Word navigation, word deletion and double-click selection in text fields and editors treat
   letters of every script as word characters, not only ASCII ones.

@@ -186,9 +186,9 @@ Everything a parse or a `Make` allocates lives in the arena passed to it, so a d
 long as that arena.
 
 **Parsing** takes UTF-16 text; decode UTF-8 from a file or a server with `SStr_FromUtf8` first. A
-document that is malformed, has anything after its value, or nests deeper than 256 arrays and
-objects gives `Null` with `*outSuccess` false. Pass `outSuccess`: a document that is just `null`
-parses to the same value.
+leading byte-order mark is skipped. A document that is malformed, empty, has anything after its
+value, or nests deeper than 256 arrays and objects gives `Null` with `*outSuccess` false. Pass
+`outSuccess`: a document that is just `null` parses to the same value.
 
 **Reading**:
 
@@ -197,8 +197,9 @@ parses to the same value.
 | `IsNull`, `IsBool`, `IsNumber`, `IsString`, `IsArray`, `IsObject` | Whether the value has that type; false for a null pointer, a missing member |
 | `Get(object, key)` | The member's value, or null when the key is absent, `object` isn't an object or `object` is null |
 | `AsBool(v, fallback)` | The bool, or `fallback` for any other type |
+| `AsNumber(v, fallback)` | The number, or `fallback` (`0` by default) for any other type |
 | `AsUInt(v, fallback)` | The number truncated to a `u32`, or `fallback` for a non-number, NaN, a negative or too large a value |
-| `AsString(v, fallback)` | The string's characters, terminated, or `fallback` (`""` by default) |
+| `AsString(v, fallback)` | The string's characters, terminated, or `fallback` (`""` by default). A string holding `\u0000` reads as terminated there; `StringValue.Length` counts all of it. |
 | `Equal(a, b)` | Deep equality; object members compare regardless of order |
 
 Every reader takes a null pointer, as `Get` returns for a missing member, and gives its fallback,
@@ -235,9 +236,9 @@ never stops the process.
 | `RemoveFile(path)` | Deletes a file; true if it was already gone |
 | `RenameFile(from, to)` | Moves a file, replacing `to` |
 | `Exists(path)` | Whether a file or directory is there |
-| `GetSize(path)` | Its size in bytes, or 0 if it is missing |
+| `GetSize(path)` | Its size in bytes, without opening it, so a file another program holds still reports one; 0 if it is missing or a directory |
 | `ReadInto(path, buffer, capacity)` | Reads up to `capacity` bytes; returns how many |
-| `ReadEntireFile(path, arena, &data, &size, maxBytes)` | The whole file, in the arena, followed by two zero bytes so it can be read as a UTF-8 or UTF-16 string. An empty file reads as 0 bytes. False for a missing file and for one larger than `maxBytes`. |
+| `ReadEntireFile(path, arena, &data, &size, maxBytes)` | The whole file, in the arena, followed by two zero bytes so it can be read as a UTF-8 or UTF-16 string. An empty file reads as 0 bytes. False for a missing file and for one larger than `maxBytes`. Like `ReadInto`, it reads a file another program has open, even for writing. |
 | `WriteEntireFileAtomic(path, data, size)` | Writes `<path>.tmp` and renames it over `path`, so a crash leaves the old file or the new one, never half of one |
 | `CreateForWrite(path)`, `Write(file, data, size)`, `Flush(file)`, `Close(&file)` | A file written in pieces, created or truncated. Check `file.IsValid()`. |
 
@@ -260,25 +261,26 @@ struct Section
 };
 void Runtime::Settings::RegisterSection(const Section& section);
 void Runtime::Settings::Save();
-void Runtime::Settings::LoadRegisteredSection(const SChar* name);
 void Runtime::Settings::RequestSaveAfterInitialization();
 ```
 
 - **`RegisterSection`** calls `Load` straight away with the section as it was saved, or with
   null when the file or the section doesn't exist; the JSON readers' fallbacks give the defaults. Register
-  in `App::Initialize`. A name registered again replaces the earlier callbacks; at most 16
-  sections are registered. `config` is the UI's own (theme, accent, motion).
+  in `App::Initialize`. Each name registers once: a second registration is logged and ignored. At
+  most 16 sections are registered. `config` (theme, accent, motion) and `hotkeys` are the UI's own.
 - **`Save`** asks every section's `Save` for its value and writes the file now, on the calling
   thread, atomically. Nothing saves on its own: call it when a setting changes. Calls made while a
-  `Load` is running are ignored, so loading can use the same setters as the UI.
-- Sections in the file that nothing registered are kept as they were, so an older or newer
-  version of the app doesn't lose them.
-- A file that isn't valid JSON is moved aside as `config.unreadable.json` (then
-  `config.unreadable-2.json`, …) with a warning in the log, and settings start from defaults. If
-  it can't be moved, saving is turned off so it isn't overwritten.
+  `Load` is running are ignored, so loading can use the same setters as the UI. A section's `Save`
+  owns its whole object: a key inside it that `Save` doesn't write is dropped from the file.
+- Sections in the file that nothing has registered yet are kept as they were, so a save made
+  before a section registers doesn't lose it.
+- A file that isn't valid JSON, isn't an object or is over 16 MB is moved aside as
+  `config.unreadable.json` (then `config.unreadable-2.json`, …) with a warning in the log, and
+  settings start from defaults. If it can't be moved, or the file can't be read at all (as when
+  another program holds it), it is left where it is and saving is turned off so it isn't
+  overwritten.
 - **`RequestSaveAfterInitialization`**, from a `Load`, writes the file once `App::Initialize`
   returns, as when a section moved a value to a new name.
-- `LoadRegisteredSection(name)` runs a section's `Load` again with what was read at start.
 
 ```cpp
 struct Prefs { bool Compact = false; u32 Zoom = 100; };

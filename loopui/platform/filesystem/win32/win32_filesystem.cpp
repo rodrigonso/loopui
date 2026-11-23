@@ -82,23 +82,22 @@ u64 FileSystem::GetSize(const SChar* path)
 {
     if (!path) return 0;
 
-    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return 0;
-
-    LARGE_INTEGER size = {};
-    BOOL ok = ::GetFileSizeEx(file, &size);
-    ::CloseHandle(file);
-
-    return (ok && size.QuadPart > 0) ? (u64)size.QuadPart : 0;
+    // Read from the directory entry rather than opening the file, so a file another process holds
+    // open still reports its size.
+    WIN32_FILE_ATTRIBUTE_DATA info = {};
+    if (!::GetFileAttributesExW(ToWide(path), GetFileExInfoStandard, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
+    return ((u64)info.nFileSizeHigh << 32) | info.nFileSizeLow;
 }
+
+// Reads share the file every way, as macOS does, so a file another program has open, even for
+// writing, can still be read.
+constexpr DWORD c_readShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 u64 FileSystem::ReadInto(const SChar* path, void* buffer, u64 capacity)
 {
     if (!path || !buffer || capacity == 0) return 0;
 
-    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, c_readShare, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return 0;
 
     DWORD toRead = capacity > 0xFFFFFFFFull ? 0xFFFFFFFFul : (DWORD)capacity;
@@ -115,7 +114,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     if (outSize) *outSize = 0;
     if (!path || !arena || !outData || !outSize) return false;
 
-    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, c_readShare, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return false;
 
     LARGE_INTEGER fileSize;

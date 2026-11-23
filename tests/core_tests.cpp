@@ -174,6 +174,37 @@ namespace
         Expect(!Json::IsNull(nullptr) && !Json::IsObject(nullptr) && !Json::IsString(nullptr), "a missing value has no type");
     }
 
+    void JsonEdges()
+    {
+        Json::Value value;
+        const SChar bom[] = { 0xFEFF, u'{', u'"', u'a', u'"', u':', u'1', u'}', 0 };
+        bool ok = false;
+        value = Json::Parse(&g_arena, bom, SStr_Length(bom), &ok);
+        Expect(ok && Json::AsUInt(Json::Get(&value, S("a"))) == 1, "a leading byte-order mark is skipped");
+        Expect(!Parse("   ", &value), "a document of only whitespace is rejected");
+
+        Expect(Parse("{\"a\\u0000b\":1,\"a\":2}", &value), "a key holding \\u0000 parses");
+        Expect(Json::AsUInt(Json::Get(&value, S("a"))) == 2, "Get matches the whole key, not a prefix before \\u0000");
+
+        constexpr u32 count = 10000;
+        static char empties[3 * count + 2];
+        u32 n = 0;
+        empties[n++] = '[';
+        for (u32 i = 0; i < count; i++)
+        {
+            empties[n++] = '{';
+            empties[n++] = '}';
+            empties[n++] = ',';
+        }
+        empties[n - 1] = ']';
+        empties[n] = 0;
+        const SChar* wide = Wide(empties);
+        SArena parsed = SArena_Make();
+        Json::Parse(&parsed, wide, n, &ok);
+        Expect(ok && parsed.Used < (size_t)n * 32, "empty objects cost no more than their parent's slots");
+        SArena_Release(&parsed);
+    }
+
     template <typename T> constexpr bool c_literalTakes = requires(SArena* arena, T text) { SString_Literal(arena, text); };
     static_assert(c_literalTakes<const SChar (&)[4]>, "SString_Literal takes an array");
     static_assert(!c_literalTakes<const SChar*>, "SString_Literal must not take a pointer");
@@ -264,6 +295,7 @@ int main(int, char**)
     JsonDepth();
     JsonAsUInt();
     JsonMissingMembers();
+    JsonEdges();
     Strings();
     GrowableStrings();
     Arrays();

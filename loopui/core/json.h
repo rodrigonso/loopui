@@ -84,6 +84,12 @@ namespace Json
         return fallback;
     }
 
+    inline f64 AsNumber(const Value* v, f64 fallback = 0.0)
+    {
+        if (v && v->Type == Type::Number) return v->NumberValue;
+        return fallback;
+    }
+
     inline u32 AsUInt(const Value* v, u32 fallback = 0)
     {
         if (v && v->Type == Type::Number && IsFinite(&v->NumberValue) && v->NumberValue >= 0.0 && v->NumberValue < 4294967296.0)
@@ -97,17 +103,22 @@ namespace Json
         return fallback;
     }
 
+    // The member's value, matching the key's every unit, so a key holding \u0000 isn't matched by its prefix.
+    inline Member* FindMember(const Value* v, const SChar* key, u32 keyLength)
+    {
+        for (u32 i = 0; i < v->ObjectValue.Count; i++)
+        {
+            Member& member = v->ObjectValue.Members[i];
+            if (member.KeyLength == keyLength && memcmp(member.Key, key, keyLength * sizeof(SChar)) == 0) return &member;
+        }
+        return nullptr;
+    }
+
     inline const Value* Get(const Value* v, const SChar* key)
     {
         if (!v || v->Type != Type::Object || !key) return nullptr;
-        for (u32 i = 0; i < v->ObjectValue.Count; i++)
-        {
-            if (SStr_Compare(v->ObjectValue.Members[i].Key, key) == 0)
-            {
-                return &v->ObjectValue.Members[i].Value;
-            }
-        }
-        return nullptr;
+        const Member* member = FindMember(v, key, SStr_Length(key));
+        return member ? &member->Value : nullptr;
     }
 
     inline bool Equal(const Value* a, const Value* b)
@@ -132,7 +143,9 @@ namespace Json
             if (a->ObjectValue.Count != b->ObjectValue.Count) return false;
             for (u32 i = 0; i < a->ObjectValue.Count; i++)
             {
-                if (!Equal(&a->ObjectValue.Members[i].Value, Get(b, a->ObjectValue.Members[i].Key))) return false;
+                const Member& member = a->ObjectValue.Members[i];
+                const Member* other = FindMember(b, member.Key, member.KeyLength);
+                if (!other || !Equal(&member.Value, &other->Value)) return false;
             }
             return true;
         }
@@ -219,13 +232,11 @@ namespace Json
     {
         if (!object || object->Type != Type::Object) return;
 
-        for (u32 i = 0; i < object->ObjectValue.Count; i++)
+        const u32 keyLen = (u32)SStr_Length(key);
+        if (Member* existing = FindMember(object, key, keyLen))
         {
-            if (SStr_Compare(object->ObjectValue.Members[i].Key, key) == 0)
-            {
-                object->ObjectValue.Members[i].Value = value;
-                return;
-            }
+            existing->Value = value;
+            return;
         }
 
         if (object->ObjectValue.Count >= object->ObjectValue.Capacity)
@@ -241,7 +252,6 @@ namespace Json
         }
 
         u32 idx = object->ObjectValue.Count;
-        u32 keyLen = (u32)SStr_Length(key);
         SChar* keyCopy = (SChar*)SArena_Alloc(arena, (keyLen + 1) * sizeof(SChar), alignof(SChar));
         memcpy(keyCopy, key, (keyLen + 1) * sizeof(SChar));
 
@@ -511,8 +521,8 @@ namespace Json
         {
             p.Pos++;
 
-            u32 capacity = 16;
-            Value* items = (Value*)SArena_Alloc(p.Alloc, capacity * sizeof(Value), alignof(Value));
+            u32 capacity = 0;
+            Value* items = nullptr;
             u32 count = 0;
 
             while (!p.Error)
@@ -543,9 +553,9 @@ namespace Json
 
                 if (count >= capacity)
                 {
-                    u32 newCap = capacity * 2;
+                    u32 newCap = capacity ? capacity * 2 : 4;
                     Value* newItems = (Value*)SArena_Alloc(p.Alloc, newCap * sizeof(Value), alignof(Value));
-                    memcpy(newItems, items, count * sizeof(Value));
+                    if (count) memcpy(newItems, items, count * sizeof(Value));
                     items = newItems;
                     capacity = newCap;
                 }
@@ -566,8 +576,8 @@ namespace Json
         {
             p.Pos++;
 
-            u32 capacity = 16;
-            Member* members = (Member*)SArena_Alloc(p.Alloc, capacity * sizeof(Member), alignof(Member));
+            u32 capacity = 0;
+            Member* members = nullptr;
             u32 count = 0;
 
             while (!p.Error)
@@ -618,9 +628,9 @@ namespace Json
 
                 if (count >= capacity)
                 {
-                    u32 newCap = capacity * 2;
+                    u32 newCap = capacity ? capacity * 2 : 4;
                     Member* newMembers = (Member*)SArena_Alloc(p.Alloc, newCap * sizeof(Member), alignof(Member));
-                    memcpy(newMembers, members, count * sizeof(Member));
+                    if (count) memcpy(newMembers, members, count * sizeof(Member));
                     members = newMembers;
                     capacity = newCap;
                 }
@@ -642,7 +652,12 @@ namespace Json
         inline Value ParseValue(Parser& p)
         {
             SkipWhitespace(p);
-            if (p.Pos >= p.Len || p.Error) return MakeNull();
+            if (p.Error) return MakeNull();
+            if (p.Pos >= p.Len)
+            {
+                p.Error = true;
+                return MakeNull();
+            }
 
             SChar c = p.Src[p.Pos];
 
@@ -855,7 +870,7 @@ namespace Json
         Internal::Parser p = {};
         p.Alloc = arena;
         p.Src = json;
-        p.Pos = 0;
+        p.Pos = json[0] == 0xFEFF ? 1 : 0;
         p.Len = length;
         p.Error = false;
 

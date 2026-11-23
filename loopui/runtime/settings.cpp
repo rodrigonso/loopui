@@ -47,20 +47,28 @@ namespace Runtime::Settings
             return FileSystem::JoinPath(appDataDirectory, S("config.json"), settings->Path, FileSystem::MaxPathLength);
         }
 
-        bool ReadJsonFile(SArena* arena, const SChar* path, Json::Value* out)
+        enum class FileState : u8
         {
-            if (!path || !out) return false;
+            Missing,
+            Loaded,
+            Unreadable,
+            Invalid
+        };
+
+        FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
+        {
+            if (!FileSystem::Exists(path)) return FileState::Missing;
 
             byte* rawBytes = nullptr;
             u64 byteCount = 0;
             if (!FileSystem::ReadEntireFile(path, arena, &rawBytes, &byteCount, c_maxSettingsBytes))
             {
-                return false;
+                return FileSystem::GetSize(path) > c_maxSettingsBytes ? FileState::Invalid : FileState::Unreadable;
             }
 
             u32 utf8Length = (u32)byteCount;
             u32 wideLength = SStr_FromUtf8((const char*)rawBytes, utf8Length, nullptr, 0);
-            if (wideLength == 0) return false;
+            if (wideLength == 0) return FileState::Missing;
 
             SChar* wideText = (SChar*)SArena_Alloc(arena, ((u64)wideLength + 1) * sizeof(SChar), alignof(SChar));
             SStr_FromUtf8((const char*)rawBytes, utf8Length, wideText, wideLength);
@@ -68,10 +76,10 @@ namespace Runtime::Settings
 
             bool parseOk = false;
             Json::Value root = Json::Parse(arena, wideText, wideLength, &parseOk);
-            if (!parseOk || !Json::IsObject(&root)) return false;
+            if (!parseOk || !Json::IsObject(&root)) return FileState::Invalid;
 
             *out = root;
-            return true;
+            return FileState::Loaded;
         }
 
         bool WriteJsonFile(SArena* arena, const SChar* path, const Json::Value& root)
@@ -139,17 +147,23 @@ namespace Runtime::Settings
         State* settings = SArena_PushAndZeroStruct(permanentArena, State);
         if (!ResolveSettingsPath(settings, appDataDirectory)) return settings;
 
-        settings->HasLoadedRoot = ReadJsonFile(permanentArena, settings->Path, &settings->LoadedRoot);
-        if (!settings->HasLoadedRoot && FileSystem::Exists(settings->Path) && FileSystem::GetSize(settings->Path) > 0)
+        const FileState state = ReadSettingsFile(permanentArena, settings->Path, &settings->LoadedRoot);
+        settings->HasLoadedRoot = state == FileState::Loaded;
+        if (state == FileState::Unreadable)
+        {
+            Log::Error(S("Settings: '%s' could not be read; settings won't be saved, so it isn't overwritten"), settings->Path);
+            settings->Path[0] = u'\0';
+        }
+        else if (state == FileState::Invalid)
         {
             SChar aside[FileSystem::MaxPathLength];
             if (SetAside(settings->Path, aside, FileSystem::MaxPathLength))
             {
-                Log::Warn(S("Settings: '%s' could not be read; moved it to '%s' and started from defaults"), settings->Path, aside);
+                Log::Warn(S("Settings: '%s' isn't valid settings; moved it to '%s' and started from defaults"), settings->Path, aside);
             }
             else
             {
-                Log::Error(S("Settings: '%s' could not be read or moved aside; settings won't be saved, so it isn't overwritten"),
+                Log::Error(S("Settings: '%s' isn't valid settings and couldn't be moved aside; settings won't be saved, so it isn't overwritten"),
                     settings->Path);
                 settings->Path[0] = u'\0';
             }
@@ -176,14 +190,10 @@ namespace Runtime::Settings
             return;
         }
 
-        for (u32 i = 0; i < g_settings->SectionCount; i++)
+        if (IsRegistered(section.Name))
         {
-            if (SStr_Compare(g_settings->Sections[i].Name, section.Name) == 0)
-            {
-                g_settings->Sections[i] = section;
-                LoadSection(section);
-                return;
-            }
+            Log::Error(S("Settings: section '%s' is already registered; ignoring the second registration"), section.Name);
+            return;
         }
 
         if (g_settings->SectionCount >= c_maxRegisteredSections)
@@ -197,31 +207,12 @@ namespace Runtime::Settings
         LoadSection(section);
     }
 
-    void LoadRegisteredSection(const SChar* name)
-    {
-        if (!name)
-        {
-            Log::Info(S("Settings: cannot load an unnamed section"));
-            return;
-        }
-
-        for (u32 i = 0; i < g_settings->SectionCount; i++)
-        {
-            if (SStr_Compare(g_settings->Sections[i].Name, name) != 0) continue;
-            LoadSection(g_settings->Sections[i]);
-            return;
-        }
-
-        Log::Info(S("Settings: section '%s' is not registered"), name);
-    }
-
     void Save()
     {
         if (SavesSuppressed() || g_settings->Path[0] == u'\0') return;
 
         SArena scratch = SArena_MakeSmall();
-        Json::Value root = Json::MakeObject(&scratch, 1 + g_settings->SectionCount);
-        Json::ObjectSet(&scratch, &root, S("version"), Json::MakeNumber(1.0));
+        Json::Value root = Json::MakeObject(&scratch, g_settings->SectionCount);
 
         for (u32 i = 0; i < g_settings->SectionCount; i++)
         {
@@ -234,7 +225,7 @@ namespace Runtime::Settings
         for (u32 i = 0; loaded && Json::IsObject(loaded) && i < loaded->ObjectValue.Count; i++)
         {
             const Json::Member& member = loaded->ObjectValue.Members[i];
-            if (SStr_Compare(member.Key, S("version")) == 0 || IsRegistered(member.Key)) continue;
+            if (IsRegistered(member.Key)) continue;
             Json::ObjectSet(&scratch, &root, member.Key, member.Value);
         }
 
