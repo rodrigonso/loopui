@@ -332,6 +332,14 @@ namespace
         UI::IdTableSet(&table, 42, 1);
         Expect(UI::IdTableGet(&table, 42) == 1 && !strcmp(table.Name, "test ids"), "and can be used again");
         UI::IdTableRelease(&table);
+
+        SArenaScope scratch = SArena_Scratch();
+        const size_t before = scratch.Arena()->Used;
+        UI::IdTable borrowed = UI::IdTableIn(scratch);
+        for (u64 id = 1; id <= 3000; id++) UI::IdTableSet(&borrowed, id * 7919, 1);
+        found = borrowed.Count == 3000 && borrowed.Capacity >= 4000 && scratch.Arena()->Used > before;
+        for (u64 id = 1; id <= 3000; id++) found = found && UI::IdTableGet(&borrowed, id * 7919) == 1;
+        Expect(found && UI::IdTableGet(&borrowed, 7) == 0, "a table in the caller's arena grows there");
     }
 
     bool Filled(const void* data, size_t bytes, u8 value)

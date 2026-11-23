@@ -56,8 +56,9 @@ namespace UI
     {
         if (!expandState || !nodes || nodeCount <= 0 || !rootIDs || rootCount <= 0) return;
 
-        IdTable roots = { .Name = "tree subtree roots" };
-        IdTable descendants = { .Name = "tree subtree nodes" };
+        SArenaScope scratch = SArena_Scratch();
+        IdTable roots = IdTableIn(scratch, "tree subtree roots");
+        IdTable descendants = IdTableIn(scratch, "tree subtree nodes");
         for (i64 i = 0; i < rootCount; ++i)
         {
             if (rootIDs[i] != 0) IdTableSet(&roots, rootIDs[i], 1);
@@ -73,9 +74,6 @@ namespace UI
             IdTableSet(&descendants, node.ID, 1);
             if (node.HasChildren) ExpandMapSet(expandState, node.ID, expanded);
         }
-
-        IdTableRelease(&descendants);
-        IdTableRelease(&roots);
     }
 
     struct VisibleRow

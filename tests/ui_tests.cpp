@@ -1807,6 +1807,9 @@ namespace
             if (UI::Button(S("expand"), SString_Literal(frame, S("Expand"))).Activated()) UI::TreeView::ExpandAll(Tree);
             if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) UI::TreeView::CollapseAll(Tree);
             if (UI::Button(S("close_two"), SString_Literal(frame, S("Close 2"))).Activated()) UI::TreeView::SetExpanded(Tree, 2, false);
+            static const u64 s_first = 1;
+            if (UI::Button(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated()) UI::TreeView::SetSubtreesExpanded(Tree, Nodes, 5, &s_first, 1, true);
+            if (UI::Button(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated()) UI::TreeView::SetSubtreesExpanded(Tree, Nodes, 5, &s_first, 1, false);
             UI::TreeView::Params params = {};
             params.Nodes = Nodes;
             params.NodeCount = 5;
@@ -1840,6 +1843,11 @@ namespace
         DO(engine, "assert tree.count == 2");
         DO(engine, "click expand --wait");
         DO(engine, "assert tree.count == 5");
+        DO(engine, "click collapse --wait");
+        DO(engine, "click open_first --wait");
+        DO(engine, "assert tree.count == 4");
+        DO(engine, "click close_first --wait");
+        DO(engine, "assert tree.count == 2");
         Close(app);
     }
 

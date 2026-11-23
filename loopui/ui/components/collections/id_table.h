@@ -8,7 +8,7 @@ namespace UI
 {
     // An open-addressing table from a u64 to a nonzero byte, for the sets collections keep: selected
     // rows, expanded nodes. Its arena is created on the first insert and freed by IdTableRelease,
-    // after which the table can be used again.
+    // after which the table can be used again. One made by IdTableIn lives in the caller's arena.
     struct IdTable
     {
         const char* Name = "id table";
@@ -17,6 +17,7 @@ namespace UI
         u32 Capacity = 0;
         u32 Count = 0;
         SArena* Arena = nullptr;
+        bool Borrowed = false; // Arena is the caller's: growth leaves old blocks to it, and nothing is released
     };
 
     namespace IdTableInternal
@@ -48,9 +49,26 @@ namespace UI
             table->Capacity = capacity;
         }
 
-        // Doubles the table, rebuilding it from the start of its arena through scratch.
+        // Doubles the table, rebuilding it from the start of its arena through scratch, or in a borrowed
+        // arena after what it holds.
         inline void Grow(IdTable* table)
         {
+            if (table->Borrowed)
+            {
+                const u64* ids = table->IDs;
+                const u8* values = table->Values;
+                const u32 oldCapacity = table->Capacity;
+                S_FAIL_IF(oldCapacity > UINT32_MAX / 2, S("An id table outgrew its capacity"));
+                Allocate(table, oldCapacity ? oldCapacity * 2 : c_initialCapacity);
+                for (u32 i = 0; i < oldCapacity; i++)
+                {
+                    if (!values[i]) continue;
+                    const u32 slot = Probe(table, ids[i]);
+                    table->IDs[slot] = ids[i];
+                    table->Values[slot] = values[i];
+                }
+                return;
+            }
             if (!table->Arena)
             {
                 table->Arena = SArena_Create({ .Name = table->Name });
@@ -72,6 +90,16 @@ namespace UI
                 table->Values[slot] = values[i];
             }
         }
+    }
+
+    // A table in an arena the caller owns, such as a scratch scope, which frees it: never released.
+    inline IdTable IdTableIn(SArena* arena, const char* name = "id table")
+    {
+        IdTable table = {};
+        table.Name = name;
+        table.Arena = arena;
+        table.Borrowed = true;
+        return table;
     }
 
     inline u8 IdTableGet(const IdTable* table, u64 id)
@@ -125,6 +153,7 @@ namespace UI
 
     inline void IdTableRelease(IdTable* table)
     {
+        S_FAIL_IF(table->Borrowed, S("An id table made with IdTableIn is freed with its arena, not released"));
         SArena_Release(table->Arena);
         const char* name = table->Name;
         *table = {};
