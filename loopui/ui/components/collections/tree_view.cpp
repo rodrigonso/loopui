@@ -491,7 +491,7 @@ namespace UI::TreeView
             {
                 SArena_Release(&state->RowArena);
                 const size_t reserve = rowBytes + ((size_t)64 << 10);
-                state->RowArena = SArena_MakeWithReserve(reserve > ((size_t)1 << 20) ? reserve : ((size_t)1 << 20));
+                state->RowArena = SArena_MakeWithReserve(reserve > ((size_t)1 << 20) ? reserve : ((size_t)1 << 20), "tree rows");
             }
             else
             {

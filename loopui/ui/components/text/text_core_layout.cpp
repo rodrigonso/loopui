@@ -12,7 +12,7 @@ namespace UI::TextCore
         SArena* WorkingArena(State* state, SArena* owned, bool reset = false)
         {
             if (state->TransientArena) return state->TransientArena;
-            if (!owned->Base) *owned = SArena_Make();
+            if (!owned->Base) *owned = SArena_Make("text layout");
             if (reset) SArena_Reset(owned);
             return owned;
         }

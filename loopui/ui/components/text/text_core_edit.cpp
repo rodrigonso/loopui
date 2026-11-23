@@ -17,7 +17,7 @@ namespace UI::TextCore
         void EnsureUndoRecords(State* state)
         {
             if (state->Records) return;
-            state->RecordArena = SArena_MakeWithReserve((size_t)c_undoMax * sizeof(UndoRecord));
+            state->RecordArena = SArena_MakeWithReserve((size_t)c_undoMax * sizeof(UndoRecord), "text undo records");
             state->Records = (UndoRecord*)SArena_Alloc(&state->RecordArena,
                 (size_t)c_undoMax * sizeof(UndoRecord), alignof(UndoRecord));
             memset(state->Records, 0, (size_t)c_undoMax * sizeof(UndoRecord));
@@ -26,7 +26,7 @@ namespace UI::TextCore
         SArena* EnsureUndoArena(State* state, u8 index)
         {
             SArena* arena = &state->UndoArenas[index];
-            if (!arena->Base) *arena = SArena_MakeWithReserve(state->UndoBudgetBytes);
+            if (!arena->Base) *arena = SArena_MakeWithReserve(state->UndoBudgetBytes, "text undo");
             return arena;
         }
 

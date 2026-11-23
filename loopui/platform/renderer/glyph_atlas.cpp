@@ -218,7 +218,7 @@ namespace Renderer::GlyphAtlas
             SArena* arena = &arenas[arenaIndex];
             if (!arena->Base)
             {
-                *arena = SArena_MakeWithReserve((size_t)maximumCapacity * sizeof(T));
+                *arena = SArena_MakeWithReserve((size_t)maximumCapacity * sizeof(T), "glyph atlas");
             }
             else
             {
@@ -738,7 +738,7 @@ namespace Renderer::GlyphAtlas
             if (g_atlas->FrameArena) return g_atlas->FrameArena;
             if (!g_atlas->OutOfFrameArena.Base)
             {
-                g_atlas->OutOfFrameArena = SArena_MakeSmall();
+                g_atlas->OutOfFrameArena = SArena_MakeSmall("glyph atlas");
             }
             return &g_atlas->OutOfFrameArena;
         }

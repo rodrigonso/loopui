@@ -557,24 +557,24 @@ void SArena_CheckNoneLive()
 
 // ---- Arenas made by value.
 
-SArena SArena_Make()
+SArena SArena_Make(const char* name)
 {
-    SArena a = MakeArena(c_defaultReserveSize, nullptr, 0, false);
+    SArena a = MakeArena(c_defaultReserveSize, name, 0, false);
     Register(&a, nullptr);
     return a;
 }
 
-SArena SArena_MakeSmall()
+SArena SArena_MakeSmall(const char* name)
 {
-    SArena a = MakeArena(c_smallReserveSize, nullptr, 0, false);
+    SArena a = MakeArena(c_smallReserveSize, name, 0, false);
     Register(&a, nullptr);
     return a;
 }
 
-SArena SArena_MakeWithReserve(size_t reserveBytes)
+SArena SArena_MakeWithReserve(size_t reserveBytes, const char* name)
 {
     S_FAIL_IF(reserveBytes == 0);
-    SArena a = MakeArena(AlignForward(reserveBytes, c_commitGranularity), nullptr, 0, false);
+    SArena a = MakeArena(AlignForward(reserveBytes, c_commitGranularity), name, 0, false);
     Register(&a, nullptr);
     return a;
 }

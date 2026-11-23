@@ -318,7 +318,7 @@ namespace Http
                 entry->Arena = preservedArena;
                 if (!entry->Arena.Base)
                 {
-                    entry->Arena = SArena_MakeWithReserve(Internal::c_requestArenaReserveBytes);
+                    entry->Arena = SArena_MakeWithReserve(Internal::c_requestArenaReserveBytes, "http request");
                 }
 
                 RequestId requestId = system->NextRequestId++;
@@ -637,7 +637,7 @@ namespace Http
     void Initialize(const SChar* appName)
     {
         S_FAIL_IF(g_httpSystem, S("HTTP is already initialized"));
-        SArena arena = SArena_MakeSmall();
+        SArena arena = SArena_MakeSmall("http");
         HTTPSystem* system = SArena_PushAndZeroStruct(&arena, HTTPSystem);
         system->Arena = arena;
         system->NextRequestId = 1;

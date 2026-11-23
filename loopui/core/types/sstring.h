@@ -105,7 +105,7 @@ namespace SStringInternal
     inline SString MakeGrowableInOwnedArena(SArena* owned, u32 initialCapacity, size_t reserveBytes)
     {
         S_FAIL_IF(!owned || owned->Base);
-        *owned = SArena_MakeWithReserve(reserveBytes);
+        *owned = SArena_MakeWithReserve(reserveBytes, "string");
         return MakeGrowableIn(owned, initialCapacity);
     }
 }

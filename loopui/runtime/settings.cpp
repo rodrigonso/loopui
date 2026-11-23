@@ -85,7 +85,7 @@ namespace Runtime::Settings
         FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
         {
             if (!FileSystem::Exists(path)) return FileState::Missing;
-            SArena scratch = SArena_MakeWithReserve(c_maxSettingsBytes * 4);
+            SArena scratch = SArena_MakeWithReserve(c_maxSettingsBytes * 4, "settings file");
             const FileState state = ParseSettingsFile(arena, &scratch, path, out);
             SArena_Release(&scratch);
             return state;
@@ -220,7 +220,7 @@ namespace Runtime::Settings
     {
         if (SavesSuppressed() || g_settings->Path[0] == u'\0') return;
 
-        SArena scratch = SArena_MakeSmall();
+        SArena scratch = SArena_MakeSmall("settings save");
         Json::Value root = Json::MakeObject(&scratch, g_settings->SectionCount);
 
         for (u32 i = 0; i < g_settings->SectionCount; i++)

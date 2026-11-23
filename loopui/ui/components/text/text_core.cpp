@@ -36,7 +36,7 @@ namespace UI::TextCore
         // reservation, not the commit, is what many of them cost.
         RunStorage* MakeStorage()
         {
-            SArena arena = g_storagePoolCount ? g_storagePool[--g_storagePoolCount] : SArena_Make();
+            SArena arena = g_storagePoolCount ? g_storagePool[--g_storagePoolCount] : SArena_Make("text run");
             RunStorage* storage = SArena_PushAndZeroStruct(&arena, RunStorage);
             storage->Arena = arena;
             return storage;
@@ -215,7 +215,7 @@ namespace UI::TextCore
             else
             {
                 const size_t bytes = sizeof(LeasePage) + blockSize;
-                arena = SArena_MakeWithReserve(bytes > c_leasePageBytes ? bytes : c_leasePageBytes);
+                arena = SArena_MakeWithReserve(bytes > c_leasePageBytes ? bytes : c_leasePageBytes, "text lease");
             }
             page = SArena_PushAndZeroStruct(&arena, LeasePage);
             page->Arena = arena;
@@ -670,7 +670,7 @@ namespace UI::TextCore
                 }
                 else
                 {
-                    replacementArena = SArena_MakeWithReserve(ContentStorageBytes(length));
+                    replacementArena = SArena_MakeWithReserve(ContentStorageBytes(length), "text content");
                     replacement = SString_Make(&replacementArena, length + 1, source, length);
                 }
             }
@@ -708,7 +708,7 @@ namespace UI::TextCore
             state->Buffer = SString_MakeEmpty(state->TransientArena, 1);
         else
         {
-            state->ContentArena = SArena_MakeWithReserve(ContentStorageBytes(0));
+            state->ContentArena = SArena_MakeWithReserve(ContentStorageBytes(0), "text content");
             state->Buffer = SString_MakeEmpty(&state->ContentArena, 1);
         }
     }
@@ -764,7 +764,7 @@ namespace UI::TextCore
                 if (state->ContentArena.Reserved < bytes)
                 {
                     if (state->ContentArena.Base) SArena_Release(&state->ContentArena);
-                    state->ContentArena = SArena_MakeWithReserve(bytes);
+                    state->ContentArena = SArena_MakeWithReserve(bytes, "text content");
                 }
                 arena = &state->ContentArena;
                 SArena_Reset(arena);

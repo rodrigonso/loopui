@@ -175,7 +175,7 @@ namespace UI::TableView
         if (itemCount <= state->RowCapacity && state->RowIDs) return;
         i64 capacity = max(state->RowCapacity * 2, max(itemCount, (i64)64));
         SArena_Release(&state->RowArena);
-        state->RowArena = SArena_MakeWithReserve((size_t)capacity * (sizeof(u64) + sizeof(u8)) + 64);
+        state->RowArena = SArena_MakeWithReserve((size_t)capacity * (sizeof(u64) + sizeof(u8)) + 64, "table rows");
         state->RowIDs = (u64*)SArena_Alloc(&state->RowArena, sizeof(u64) * capacity, alignof(u64));
         state->RowSelectable = (u8*)SArena_Alloc(&state->RowArena, sizeof(u8) * capacity, alignof(u8));
         state->RowCapacity = capacity;

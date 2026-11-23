@@ -223,8 +223,8 @@ namespace Renderer
         {
             g_frameState = SArena_PushAndZeroStruct(permanentArena, FrameState);
             g_frameState->PermanentArena = permanentArena;
-            g_frameState->FrameArena = SArena_MakeSmall();
-            g_frameState->PathScratchArena = SArena_Make();
+            g_frameState->FrameArena = SArena_MakeSmall("draw frame");
+            g_frameState->PathScratchArena = SArena_Make("path scratch");
             g_frameState->DpiScale = 1.0f;
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->CurrentOpacity = 1.0f;

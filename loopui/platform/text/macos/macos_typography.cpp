@@ -99,7 +99,7 @@ namespace
             return result;
         }
 
-        result.Storage = SArena_MakeSmall();
+        result.Storage = SArena_MakeSmall("font list");
         result.Items =
             (Text::Typography::FontFamily*)SArena_Alloc(&result.Storage, (size_t)itemBytes, alignof(Text::Typography::FontFamily));
 

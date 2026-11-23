@@ -26,7 +26,7 @@ namespace UI
         void EnsureFrameArrays()
         {
             if (g_frameRuns.Arena) return;
-            if (!g_frameTextArena.Base) g_frameTextArena = SArena_MakeSmall();
+            if (!g_frameTextArena.Base) g_frameTextArena = SArena_MakeSmall("frame text");
             g_frameStates = SArray_Make<TextCore::State*>(&g_frameTextArena);
             g_frameRuns = SArray_Make<TextCore::Run*>(&g_frameTextArena);
         }
@@ -35,7 +35,7 @@ namespace UI
         {
             if (!g_labels)
             {
-                g_labelArena = SArena_MakeWithReserve(sizeof(TextCore::State));
+                g_labelArena = SArena_MakeWithReserve(sizeof(TextCore::State), "labels");
                 g_labels = TextCore::MakeState(&g_labelArena);
             }
             return g_labels;

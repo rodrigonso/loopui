@@ -218,11 +218,11 @@ u32 SArena_LiveCount(); // Untracked arenas aren't counted.
 void SArena_ForEachLive(void (*visit)(const SArenaStats& stats, void* user), void* user);
 void SArena_CheckNoneLive(); // Fails, naming them, when tracked arenas are still live.
 
-// ---- Older forms, made by value. They are tracked, unnamed.
+// ---- Older forms, made by value. They are tracked; name them so a leak report can say which.
 
-SArena SArena_Make();      // 4 GB
-SArena SArena_MakeSmall(); // 64 MB
-SArena SArena_MakeWithReserve(size_t reserveBytes);
+SArena SArena_Make(const char* name = nullptr);      // 4 GB
+SArena SArena_MakeSmall(const char* name = nullptr); // 64 MB
+SArena SArena_MakeWithReserve(size_t reserveBytes, const char* name = nullptr);
 
 void SArena_GuardResets(SArena* a, const char* what);
 void SArena_Restore(SArena* a, size_t pos);

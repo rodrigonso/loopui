@@ -181,7 +181,7 @@ namespace Renderer::Text
         if (normalized.Length > (c_shapeCacheBudget - 4096) / perUnit) return ShapeUncached(normalized, arena, outText);
         const size_t estimatedBytes = (size_t)normalized.Length * perUnit + (size_t)normalized.SpanCount * sizeof(StyleSpan) + 4096;
 
-        if (!g_shapeCache.Arena.Base) g_shapeCache.Arena = SArena_MakeSmall();
+        if (!g_shapeCache.Arena.Base) g_shapeCache.Arena = SArena_MakeSmall("shape cache");
         if (g_shapeCache.Count == c_shapeCacheCapacity || g_shapeCache.Arena.Used + estimatedBytes > c_shapeCacheBudget)
         {
             if (!g_shapeCache.ResetPending)

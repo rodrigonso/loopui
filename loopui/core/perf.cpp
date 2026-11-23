@@ -17,15 +17,15 @@ namespace
     struct State
     {
         bool Initialized = false;
-        SArena EntryArena = {};
+        SArena* EntryArena = nullptr;
         ElementCounts* Entries = nullptr;
         u32 Count = 0;
         bool Truncated = false;
-        SArena IndexArenas[2] = {};
+        SArena* IndexArenas[2] = {};
         u32 IndexArena = 0;
         u32* Index = nullptr;
         u32 IndexCapacity = 0;
-        SArena IdArena = {};
+        SArena* IdArena = nullptr;
 
         u64 FrameArenaPeak = 0;
 
@@ -66,7 +66,7 @@ namespace
     void BuildIndex(u32 capacity)
     {
         g_state.IndexArena ^= 1;
-        SArena* arena = &g_state.IndexArenas[g_state.IndexArena];
+        SArena* arena = g_state.IndexArenas[g_state.IndexArena];
         SArena_Reset(arena);
         g_state.Index = (u32*)SArena_Alloc(arena, sizeof(u32) * capacity, alignof(u32));
         memset(g_state.Index, 0, sizeof(u32) * capacity);
@@ -78,10 +78,11 @@ namespace
     {
         if (g_state.Initialized) return;
         g_state.Initialized = true;
-        for (SArena* arena : { &g_state.EntryArena, &g_state.IndexArenas[0], &g_state.IndexArenas[1], &g_state.IdArena })
+        // They last the process, so they are left out of the live-arena check.
+        for (SArena** arena : { &g_state.EntryArena, &g_state.IndexArenas[0], &g_state.IndexArenas[1], &g_state.IdArena })
         {
-            *arena = SArena_Make();
-            Perf::ExcludeArena(arena);
+            *arena = SArena_Create({ .Name = "perf", .Flags = SArenaFlag::Untracked });
+            Perf::ExcludeArena(*arena);
         }
         BuildIndex(c_initialIndexCapacity);
     }
@@ -90,7 +91,7 @@ namespace
     {
         if (!id) return nullptr;
         u32 length = SStr_Length(id);
-        SChar* copy = (SChar*)SArena_Alloc(&g_state.IdArena, sizeof(SChar) * (length + 1), alignof(SChar));
+        SChar* copy = (SChar*)SArena_Alloc(g_state.IdArena, sizeof(SChar) * (length + 1), alignof(SChar));
         SStr_CopyRaw(copy, id, length);
         copy[length] = 0;
         return copy;
@@ -113,7 +114,7 @@ namespace
             BuildIndex(g_state.IndexCapacity * 2);
             indexSlot = Probe(key);
         }
-        ElementCounts* entry = (ElementCounts*)SArena_Alloc(&g_state.EntryArena, sizeof(ElementCounts), alignof(ElementCounts));
+        ElementCounts* entry = (ElementCounts*)SArena_Alloc(g_state.EntryArena, sizeof(ElementCounts), alignof(ElementCounts));
         if (g_state.Count == 0) g_state.Entries = entry;
         S_FAIL_IF(entry != g_state.Entries + g_state.Count);
         *entry = { key, CopyId(id), {} };
@@ -165,8 +166,8 @@ void Perf::Reset()
     memset(Internal::g_counters, 0, sizeof(Internal::g_counters));
     Internal::g_scope = NoElement;
 
-    SArena_Reset(&g_state.IdArena);
-    SArena_Reset(&g_state.EntryArena);
+    SArena_Reset(g_state.IdArena);
+    SArena_Reset(g_state.EntryArena);
     memset(g_state.Index, 0, sizeof(u32) * g_state.IndexCapacity);
     g_state.Count = 0;
     g_state.Truncated = false;

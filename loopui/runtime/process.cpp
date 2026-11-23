@@ -24,7 +24,8 @@ namespace Runtime
     void InitializeProcess(const ProcessDesc& desc)
     {
         S_FAIL_IF(g_process, S("The process is already initialized"));
-        SArena* arena = SArena_Create({ .Name = "process" });
+        // Released last, after the check for arenas left live, so it isn't counted itself.
+        SArena* arena = SArena_Create({ .Name = "process", .Flags = SArenaFlag::Untracked });
         g_process = SArena_Push<ProcessState>(arena);
         g_process->Arena = arena;
         g_process->Graphics = desc.Graphics;
