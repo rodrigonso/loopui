@@ -84,6 +84,12 @@ namespace UI::TextCore
         u8 Coalescable : 1;
     };
     static_assert(sizeof(UndoRecord) == 64);
+    // Two arenas that take turns: the next layout is built in one while the current one is read.
+    struct ArenaPair
+    {
+        SArena Halves[2] = {};
+        u8 Index = 0; // the current half
+    };
     struct State
     {
         Config Configuration = {};
@@ -94,25 +100,21 @@ namespace UI::TextCore
         u32 RunGeneration = 0;
         u32 RunFontGeneration = 0;
         u32 RunClock = 0;
-        SArena WrapArenas[2] = {};
-        u8 WrapArenaIndex = 0;
-        SArena MetricArenas[2] = {};
-        u8 MetricArenaIndex = 0;
+        ArenaPair Wraps = {};
+        ArenaPair Metrics = {};
         ParagraphShape* Shapes = nullptr;
-        SArena LayoutArenas[2] = {};
-        u8 LayoutArenaIndex = 0;
+        ArenaPair Layouts = {};
         Layout* Current = nullptr;
         Paragraph* Paragraphs = nullptr;
         u32 ParagraphCount = 0;
         u32 TextRevision = 0;
         u32 PaintedFrame = 0;
         f32 WrapWidth = 0.0f;
-        const SChar* FontFamily = nullptr;
+        const SChar* FontFamily = nullptr; // the current layout's copy
         u16 FontSize = 0;
         u16 StyleFlags = 0;
         u32 MetricsGeneration = 0;
         SArena ContentArena = {};
-        SArena FontArena = {};
         SString Buffer = {};
         UndoRecord* Records = nullptr;
         SArena RecordArena = {};

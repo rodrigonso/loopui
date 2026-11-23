@@ -1971,6 +1971,48 @@ namespace
         Close(app);
     }
 
+    struct FontEditorApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline bool Narrow = false;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState(permanentArena);
+            Narrow = false;
+            const SChar* text = S("A paragraph long enough to wrap differently at two widths, in a font the editor names.\nAnd a second one.");
+            UI::TextEditor::SetText(Editor, text, SStr_Length(text));
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            if (UI::Button(S("narrow"), SString_Literal(UI::GetArena(), S("Narrow"))).Activated()) Narrow = !Narrow;
+            UI::TextEditor::Build(S("editor"), Editor,
+                UI::TextEditor::Options{}.Width(UI::SizePixels(Narrow ? 160 : 400)).Height(UI::SizePixels(300)).FontFamily(S("Consolas")));
+        }
+    };
+
+    // A text state keeps its font's name in the current layout's memory: settled, it lays out
+    // nothing again, and a width change rewraps without asking for shapes.
+    void EditorKeepsItsFontAcrossLayouts()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = FontEditorApp::Initialize;
+        config.Build = FontEditorApp::Build;
+        config.Shutdown = FontEditorApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "perf text.requests == 0");
+        DO(app->Engine, "click narrow --wait");
+        DO(app->Engine, "click narrow --wait");
+        DO(app->Engine, "perf text.requests == 0");
+        Close(app);
+    }
     struct TruncatedLabelsApp
     {
         static void Build()
@@ -4683,6 +4725,7 @@ namespace
         { "TreeDropsColumns", TreeDropsColumns },
         { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
         { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },
+        { "EditorKeepsItsFontAcrossLayouts", EditorKeepsItsFontAcrossLayouts },
         { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },

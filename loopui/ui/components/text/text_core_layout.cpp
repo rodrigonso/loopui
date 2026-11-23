@@ -17,6 +17,26 @@ namespace UI::TextCore
             return owned;
         }
 
+        SArena* CurrentHalf(State* state, ArenaPair* pair) { return WorkingArena(state, &pair->Halves[pair->Index]); }
+        SArena* NextHalf(State* state, ArenaPair* pair) { return WorkingArena(state, &pair->Halves[pair->Index ^ 1], true); }
+
+        // The next half becomes current, and the old one is emptied; with decommit it gives its
+        // pages back too.
+        void Flip(ArenaPair* pair, bool decommit = false)
+        {
+            SArena* old = &pair->Halves[pair->Index];
+            pair->Index ^= 1;
+            if (!old->Base) return;
+            if (decommit) SArena_ResetAndDecommit(old);
+            else SArena_Reset(old);
+        }
+
+        void ReleasePair(ArenaPair* pair)
+        {
+            for (SArena& half : pair->Halves) SArena_Release(&half);
+            pair->Index = 0;
+        }
+
         struct Candidate
         {
             u32 VisibleEnd;
@@ -469,7 +489,13 @@ namespace UI::TextCore
             layout->LineCount = lineCount;
             layout->Text = text;
             layout->TextLength = paragraphCount ? paragraphs[paragraphCount - 1].Start + paragraphs[paragraphCount - 1].Length : 0;
-            layout->FontFamily = fontFamily;
+            if (fontFamily)
+            {
+                const size_t bytes = (SStr_Length(fontFamily) + 1) * sizeof(SChar);
+                SChar* copy = (SChar*)SArena_Alloc(arena, bytes, alignof(SChar));
+                memcpy(copy, fontFamily, bytes);
+                layout->FontFamily = copy;
+            }
             layout->FontSize = fontSize;
             layout->StyleFlags = styleFlags;
             u32 written = 0;
@@ -508,13 +534,8 @@ namespace UI::TextCore
                 if (!previous[i].Shape || !previous[i].Shape->HasMetrics) return false;
             }
 
-            const u8 oldLayoutIndex = cache->LayoutArenaIndex;
-            const u8 nextLayoutIndex = oldLayoutIndex ^ 1;
-            SArena* layoutArena = WorkingArena(cache, &cache->LayoutArenas[nextLayoutIndex], true);
-
-            const u8 oldWrapIndex = cache->WrapArenaIndex;
-            const u8 nextWrapIndex = oldWrapIndex ^ 1;
-            SArena* wrapArena = WorkingArena(cache, &cache->WrapArenas[nextWrapIndex], true);
+            SArena* layoutArena = NextHalf(cache, &cache->Layouts);
+            SArena* wrapArena = NextHalf(cache, &cache->Wraps);
 
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
@@ -534,13 +555,8 @@ namespace UI::TextCore
             cache->Paragraphs = paragraphs;
             cache->ParagraphCount = count;
             cache->Current = layout;
-            cache->LayoutArenaIndex = nextLayoutIndex;
-            cache->WrapArenaIndex = nextWrapIndex;
-
-            SArena* oldWrapArena = &cache->WrapArenas[oldWrapIndex];
-            if (oldWrapArena->Base) SArena_Reset(oldWrapArena);
-            SArena* oldLayoutArena = &cache->LayoutArenas[oldLayoutIndex];
-            if (oldLayoutArena->Base) SArena_Reset(oldLayoutArena);
+            Flip(&cache->Wraps);
+            Flip(&cache->Layouts);
             return true;
         }
 
@@ -556,17 +572,13 @@ namespace UI::TextCore
             Paragraph* previous = shapeUsable ? ownedPrevious : nullptr;
             const u32 previousCount = shapeUsable ? ownedPreviousCount : 0;
 
-            const u8 oldLayoutIndex = cache->LayoutArenaIndex;
-            const u8 nextLayoutIndex = cache->LayoutArenaIndex ^ 1;
-            SArena* layoutArena = WorkingArena(cache, &cache->LayoutArenas[nextLayoutIndex], true);
+            SArena* layoutArena = NextHalf(cache, &cache->Layouts);
 
             const u32 count = CountParagraphs(text, length);
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
 
-            const u8 oldMetricIndex = cache->MetricArenaIndex;
-            const u8 nextMetricIndex = oldMetricIndex ^ 1;
-            SArena* nextMetricArena = WorkingArena(cache, &cache->MetricArenas[nextMetricIndex], true);
+            SArena* nextMetricArena = NextHalf(cache, &cache->Metrics);
             ParagraphShape* shapes =
                 (ParagraphShape*)SArena_Alloc(nextMetricArena, (size_t)count * sizeof(ParagraphShape), alignof(ParagraphShape));
             memset(shapes, 0, (size_t)count * sizeof(ParagraphShape));
@@ -604,12 +616,11 @@ namespace UI::TextCore
                 }
             }
 
-            SArena* wrapArena = WorkingArena(cache, &cache->WrapArenas[cache->WrapArenaIndex]);
+            SArena* wrapArena = CurrentHalf(cache, &cache->Wraps);
             const size_t liveWrapBytes = LiveWrapBytes(paragraphs, count);
             if (!cache->TransientArena && wrapArena->Used > c_wrapArenaFloor && wrapArena->Used > liveWrapBytes * 4)
             {
-                const u8 nextWrapIndex = cache->WrapArenaIndex ^ 1;
-                SArena* nextWrap = WorkingArena(cache, &cache->WrapArenas[nextWrapIndex], true);
+                SArena* nextWrap = NextHalf(cache, &cache->Wraps);
                 for (u32 i = 0; i < count; i++)
                 {
                     if (!paragraphs[i].Lines) continue;
@@ -617,8 +628,7 @@ namespace UI::TextCore
                     memcpy(moved, paragraphs[i].Lines, (size_t)paragraphs[i].LineCount * sizeof(Line));
                     paragraphs[i].Lines = moved;
                 }
-                SArena_Reset(wrapArena);
-                cache->WrapArenaIndex = nextWrapIndex;
+                Flip(&cache->Wraps);
                 wrapArena = nextWrap;
             }
 
@@ -671,17 +681,12 @@ namespace UI::TextCore
             cache->ParagraphCount = count;
             cache->Shapes = shapes;
             cache->Current = layout;
-            cache->LayoutArenaIndex = nextLayoutIndex;
-            cache->MetricArenaIndex = nextMetricIndex;
 
             ReleaseShapes(ownedPreviousShapes, ownedPreviousCount);
 
-            SArena* oldMetricArena = &cache->MetricArenas[oldMetricIndex];
-            if (oldMetricArena->Base) SArena_ResetAndDecommit(oldMetricArena);
+            Flip(&cache->Metrics, true);
             if (!cache->TransientArena) SArena_Trim(nextMetricArena, nextMetricArena->Used);
-
-            SArena* oldLayoutArena = &cache->LayoutArenas[oldLayoutIndex];
-            if (oldLayoutArena->Base) SArena_Reset(oldLayoutArena);
+            Flip(&cache->Layouts);
         }
     }
 
@@ -705,19 +710,6 @@ namespace UI::TextCore
 
         if (sameText && sameShape && sameWrap) return cache->Current;
 
-        if (!sameFont)
-        {
-            SArena* arena = WorkingArena(cache, &cache->FontArena, true);
-            if (fontFamily)
-            {
-                const size_t bytes = (SStr_Length(fontFamily) + 1) * sizeof(SChar);
-                SChar* copy = (SChar*)SArena_Alloc(arena, bytes, alignof(SChar));
-                memcpy(copy, fontFamily, bytes);
-                cache->FontFamily = copy;
-            }
-            else cache->FontFamily = nullptr;
-        }
-        fontFamily = cache->FontFamily;
         SArenaScope scratchScope(scratch);
         const bool widthOnly = sameText && sameShape && !sameWrap;
         const bool rewrapped = widthOnly && RewrapWidth(cache, scratch, text, length, wrapWidth);
@@ -730,7 +722,7 @@ namespace UI::TextCore
         cache->TextRevision = revision;
         cache->LayoutInvalid = false;
         cache->WrapWidth = wrapWidth;
-        cache->FontFamily = fontFamily;
+        cache->FontFamily = cache->Current->FontFamily;
         cache->FontSize = fontSize;
         cache->StyleFlags = styleFlags;
         cache->MetricsGeneration = metricsGeneration;
@@ -808,14 +800,12 @@ namespace UI::TextCore
     {
         if (!cache) return;
         ReleaseShapes(cache->Shapes, cache->ParagraphCount);
-        for (auto& arena : cache->WrapArenas)
-            if (arena.Base) SArena_Release(&arena);
-        for (auto& arena : cache->MetricArenas)
-            if (arena.Base) SArena_Release(&arena);
-        for (auto& arena : cache->LayoutArenas)
-            if (arena.Base) SArena_Release(&arena);
+        ReleasePair(&cache->Wraps);
+        ReleasePair(&cache->Metrics);
+        ReleasePair(&cache->Layouts);
         cache->Shapes = nullptr;
         cache->Current = nullptr;
+        cache->FontFamily = nullptr;
         cache->Paragraphs = nullptr;
         cache->ParagraphCount = 0;
     }

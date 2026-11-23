@@ -960,10 +960,8 @@ namespace UI::TextCore
             stats.RunCount += run->Ellipsis ? 2 : 1;
             addStorage(run->Storage);
         }
-        for (const auto& arena : state->MetricArenas) addArena(arena);
-        for (const auto& arena : state->WrapArenas) addArena(arena);
-        for (const auto& arena : state->LayoutArenas) addArena(arena);
-        addArena(state->FontArena);
+        for (const ArenaPair* pair : { &state->Metrics, &state->Wraps, &state->Layouts })
+            for (const SArena& half : pair->Halves) addArena(half);
         if (state->Configuration.Interaction != Mode::Editable)
             addArena(state->ContentArena);
         return stats;
@@ -991,7 +989,6 @@ namespace UI::TextCore
         ClearRuns(state);
         Internal::ReleaseLayoutStorage(state);
         if (state->ContentArena.Base) SArena_Release(&state->ContentArena);
-        if (state->FontArena.Base) SArena_Release(&state->FontArena);
         if (state->RecordArena.Base) SArena_Release(&state->RecordArena);
         for (SArena& arena : state->UndoArenas)
             if (arena.Base) SArena_Release(&arena);
