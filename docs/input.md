@@ -41,10 +41,16 @@ still reach it, as `tabindex="-1"` does on the web: a tab strip uses it so that 
 is a Tab stop. Runtime state is exclusively `KeyboardFocusState::None`, `Hot` or `Active`, exposed
 by `ElementResult::IsKeyboardHot()` and `IsKeyboardActive()`.
 
-Enter or Space invokes a hot-only control. An activatable control instead becomes active and owns
-keyboard input until Escape returns it to hot or Tab moves focus. Tabbing to another activatable
-control activates it immediately. Clicking a focusable control, or one of its descendants, focuses
-it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for programmatic focus.
+Enter or Space invokes a hot-only control, and keypad Enter works as Enter. An activatable control
+instead becomes active and owns keyboard input until Escape returns it to hot or Tab moves focus.
+Tabbing to another activatable control activates it immediately. Clicking a focusable control, or
+one of its descendants, focuses it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for
+programmatic focus.
+
+An element's result holds one keyboard operation a frame: a caret move, an edit, a submit, a cancel
+or a run of typed text. Keys that arrive faster than frames, as on a slow frame or with a held key,
+are held back and applied in order over the next frames, so none is dropped and typing, Backspace
+and typing again lands as typed.
 
 A newly entered root focuses its first focusable child, which for a modal is usually a header
 close button rather than the action the dialog is asking about. `Modal::SetDefaultFocus(state, id)`

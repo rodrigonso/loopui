@@ -347,45 +347,21 @@ Input::Key Input::Internal::TranslateKeyCode(const NativeKey& nativeKey)
         return FromCode(nativeKey.IsExtended ? Input::KeyCode::AltRight : Input::KeyCode::AltLeft);
     case VK_RETURN:
         return FromCode(nativeKey.IsExtended ? Input::KeyCode::NumpadEnter : Input::KeyCode::Enter);
-    case VK_INSERT:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad0);
-        break;
-    case VK_END:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad1);
-        break;
-    case VK_DOWN:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad2);
-        break;
-    case VK_NEXT:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad3);
-        break;
-    case VK_LEFT:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad4);
-        break;
+    // With NumLock off, the keypad's keys arrive as the navigation keys they're marked with (not
+    // extended, unlike the dedicated ones). They mean those keys, as in every Windows app, so they
+    // fall through to the mapping below; only the 5, which has no navigation meaning, stays a numpad key.
     case VK_CLEAR:
         if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad5);
         break;
-    case VK_RIGHT:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad6);
-        break;
-    case VK_HOME:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad7);
-        break;
-    case VK_UP:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad8);
-        break;
-    case VK_PRIOR:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::Numpad9);
-        break;
-    case VK_DELETE:
-        if (!nativeKey.IsExtended) return FromCode(Input::KeyCode::NumpadDecimal);
-        break;
     }
 
-    if (virtualKey >= VK_NUMPAD0 && virtualKey <= VK_NUMPAD9)
+    // The keypad's scan codes resolve to its navigation keys whatever NumLock says, so a digit is
+    // told apart by the virtual key Windows reported.
+    if (nativeKey.VirtualKey >= VK_NUMPAD0 && nativeKey.VirtualKey <= VK_NUMPAD9)
     {
-        return FromCode((Input::KeyCode)((u16)Input::KeyCode::Numpad0 + (virtualKey - VK_NUMPAD0)));
+        return FromCode((Input::KeyCode)((u16)Input::KeyCode::Numpad0 + (nativeKey.VirtualKey - VK_NUMPAD0)));
     }
+    if (nativeKey.VirtualKey == VK_DECIMAL) return FromCode(Input::KeyCode::NumpadDecimal);
     if (virtualKey >= VK_F1 && virtualKey <= VK_F24)
     {
         return FromCode((Input::KeyCode)((u16)Input::KeyCode::F1 + (virtualKey - VK_F1)));

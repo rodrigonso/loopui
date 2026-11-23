@@ -8,6 +8,7 @@
 #include <string.h>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
+#include "loopui/platform/input/win32/win32_input_internal.h"
 #else
 #include <sys/stat.h>
 #endif
@@ -348,6 +349,27 @@ namespace
         Expect(moves == 50, "a short queue keeps every move");
         SArena_Release(&arena);
     }
+
+#if S_PLATFORM_WINDOWS
+    Input::Key TranslateKeypad(UINT virtualKey, u16 scanCode, bool extended)
+    {
+        return Input::Internal::TranslateKeyCode({ (u16)virtualKey, scanCode, extended });
+    }
+
+    // The keypad's scan codes are its navigation keys' whatever NumLock says, so its digits are told
+    // apart by the virtual key Windows reports, and the dedicated navigation keys by being extended.
+    void KeypadKeys()
+    {
+        Expect(TranslateKeypad(VK_NUMPAD4, 0x4B, false) == Input::Key::FromCode(Input::KeyCode::Numpad4), "NumLock on: keypad 4 is Numpad4");
+        Expect(TranslateKeypad(VK_DECIMAL, 0x53, false) == Input::Key::FromCode(Input::KeyCode::NumpadDecimal), "NumLock on: keypad . is NumpadDecimal");
+        Expect(TranslateKeypad(VK_LEFT, 0x4B, false) == Input::Keys::ArrowLeft, "NumLock off: keypad 4 is Left");
+        Expect(TranslateKeypad(VK_HOME, 0x47, false) == Input::Keys::Home, "NumLock off: keypad 7 is Home");
+        Expect(TranslateKeypad(VK_DELETE, 0x53, false) == Input::Keys::Delete, "NumLock off: keypad . is Delete");
+        Expect(TranslateKeypad(VK_CLEAR, 0x4C, false) == Input::Key::FromCode(Input::KeyCode::Numpad5), "NumLock off: keypad 5 stays Numpad5");
+        Expect(TranslateKeypad(VK_LEFT, 0x4B, true) == Input::Keys::ArrowLeft, "the dedicated Left key is Left");
+        Expect(TranslateKeypad(VK_RETURN, 0x1C, true) == Input::Key::FromCode(Input::KeyCode::NumpadEnter), "keypad Enter is NumpadEnter");
+    }
+#endif
 }
 
 int main(int, char**)
@@ -370,6 +392,9 @@ int main(int, char**)
     FilesReadEmpty();
     QueueStall();
     QueueShort();
+#if S_PLATFORM_WINDOWS
+    KeypadKeys();
+#endif
 
     Harness::Platform::RemoveTree(g_directory);
     printf("%s Runtime: %d of %d checks failed\n", g_failed ? "FAIL" : "pass", g_failed, g_count);

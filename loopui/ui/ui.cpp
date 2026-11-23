@@ -253,6 +253,10 @@ namespace UI
         Point32 PressPositionHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
 
         EventQueue Events = {};
+        // Keyboard events an element held back for the next frame, as it takes one operation a frame.
+        static constexpr u32 MAX_DEFERRED_EVENTS = 256;
+        Event DeferredEvents[MAX_DEFERRED_EVENTS] = {};
+        u32 DeferredEventCount = 0;
         SSparseSet<Element> ElementPool;
         SArena DataArena = {};
         ElementDataPool* DataPools = nullptr;
@@ -1593,6 +1597,10 @@ namespace UI
         g_Context->FrostEnabled = Settings::IsFrostedLayersEnabled();
 
         QueueClear(&g_Context->Events);
+        // Events held back last frame come first, ahead of anything that arrived since.
+        const u32 deferredCount = g_Context->DeferredEventCount;
+        g_Context->DeferredEventCount = 0;
+        for (u32 i = 0; i < deferredCount; i++) PushEvent(g_Context->DeferredEvents[i]);
         g_Context->HotID = 0;
         g_Context->FrameCursor = Cursor::Arrow;
         for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
@@ -2029,6 +2037,14 @@ namespace UI
             }
             return true;
         }
+
+        void DeferEvent(Event* evt)
+        {
+            Context* ctx = g_Context;
+            if (ctx->DeferredEventCount < Context::MAX_DEFERRED_EVENTS) ctx->DeferredEvents[ctx->DeferredEventCount++] = *evt;
+            ConsumeEvent(evt);
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        }
     }
 
     ElementResult ResultFromElement(Element* element)
@@ -2201,19 +2217,34 @@ namespace UI
                 textRun = SString_MakeEmpty(GetArena(), textCapacity + 1);
             }
 
+            // An element takes one keyboard operation a frame, a run of typed text counting as one,
+            // because its result has one slot of each kind. What it would take after that is held
+            // back for the next frame, in order, so keys that arrive faster than frames are neither
+            // dropped nor reordered (typing x, Backspace, y still deletes x).
+            bool tookOperation = false;
+            bool tookText = false;
+            bool deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (keyboardActive && evt->Kind == EventKind::Key && evt->IsText)
                 {
-                    ConsumeEvent(evt);
+                    if (deferring) DeferEvent(evt);
+                    else ConsumeEvent(evt);
                     continue;
                 }
 
                 if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0)
                 {
+                    if (deferring || (tookOperation && !tookText))
+                    {
+                        deferring = true;
+                        DeferEvent(evt);
+                        continue;
+                    }
                     SChar units[2];
                     u32 unitCount = SChar_EncodeUtf16(evt->CodePoint, units);
                     SStringInternal::AppendCounted(textRun, units, unitCount);
+                    tookOperation = tookText = true;
                     ConsumeEvent(evt);
                     continue;
                 }
@@ -2222,8 +2253,21 @@ namespace UI
                 if (evt->ActionScope != Input::ActionScope::ActiveElement) continue;
 
                 const Input::ActionSemantics& semantics = evt->Semantics;
+                const bool navigates = keyboardActive && semantics.Kind == Input::Semantic::Navigate;
+                const bool edits = keyboardActive && semantics.Kind == Input::Semantic::Edit;
+                const bool submits = keyboardActive && activates && semantics.Kind == Input::Semantic::Accept;
+                const bool cancels = semantics.Kind == Input::Semantic::Cancel;
+                if (!navigates && !edits && !submits && !cancels) continue;
 
-                if (keyboardActive && semantics.Kind == Input::Semantic::Navigate && !result.Navigate.Valid)
+                if (deferring || tookOperation)
+                {
+                    deferring = true;
+                    DeferEvent(evt);
+                    continue;
+                }
+                tookOperation = true;
+
+                if (navigates)
                 {
                     result.Navigate = {
                         true,
@@ -2232,11 +2276,8 @@ namespace UI
                         semantics.DeltaY,
                         (evt->Modifiers & ::Input::Modifier::Shift) != 0,
                     };
-                    ConsumeEvent(evt);
-                    continue;
                 }
-
-                if (keyboardActive && semantics.Kind == Input::Semantic::Edit && !result.Edit.Valid)
+                else if (edits)
                 {
                     result.Edit = {
                         true,
@@ -2244,23 +2285,17 @@ namespace UI
                         semantics.DeltaUnit,
                         semantics.DeltaX,
                     };
-                    ConsumeEvent(evt);
-                    continue;
                 }
-
-                if (keyboardActive && activates && semantics.Kind == Input::Semantic::Accept && !result.Submitted)
+                else if (submits)
                 {
                     result.Submitted = true;
                     result.SubmitModifiers = evt->Modifiers;
-                    ConsumeEvent(evt);
-                    continue;
                 }
-
-                if (semantics.Kind == Input::Semantic::Cancel && !result.Cancelled)
+                else
                 {
                     result.Cancelled = true;
-                    ConsumeEvent(evt);
                 }
+                ConsumeEvent(evt);
             }
 
             result.Text = textRun;

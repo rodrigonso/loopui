@@ -38,5 +38,14 @@ The first release.
   `RegisterAction`.
 - A binding to an uppercase letter, which never fired, is rejected.
 - Presses of an app shortcut that arrive in the same frame each fire, instead of merging into one.
+- Keys that arrive faster than frames are applied in order instead of being dropped: three arrow
+  presses in one frame move the caret three times, and typing, Backspace and typing again in one
+  frame deletes the right character.
+- Keypad Enter confirms and activates like Enter.
+- Windows: keypad digits and `.` with NumLock on no longer also move the caret or delete, and with
+  NumLock off the keypad's arrows, Home, End, Page Up/Down, Insert and Delete work as those keys.
+- Windows: a press or drag no longer stays stuck when the system takes the mouse capture away.
+- Windows: leaving the window with the pointer clears hover, so a button or tooltip doesn't stay
+  highlighted until the pointer comes back.
 - Word navigation, word deletion and double-click selection in text fields and editors treat
   letters of every script as word characters, not only ASCII ones.

@@ -843,6 +843,54 @@ namespace
         FileSystem::RemoveFile(config);
     }
 
+    void KeyBursts()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "type name abc");
+        DO(app->Engine, "wait");
+        Runtime::EventQueue::Queue* queue = Runtime::Offscreen::GetEvents(app->Host);
+        for (u32 i = 0; i < 3; i++) Runtime::EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert name.caret == 0");
+
+        DO(app->Engine, "key end --wait");
+        Runtime::EventQueue::PostText(queue, u'x');
+        Runtime::EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        Runtime::EventQueue::PostText(queue, u'y');
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert name.value == abcy");
+
+        for (u32 i = 0; i < 2; i++) Runtime::EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert name.value == ab");
+        DO(app->Engine, "assert name.state.keyboardFocus == active");
+        Close(app);
+    }
+
+    void NumpadEnterConfirms()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "click increment --wait");
+        DO(app->Engine, "assert count.text == 1");
+        DO(app->Engine, "key enter --wait");
+        DO(app->Engine, "assert count.text == 2");
+        DO(app->Engine, "key numpad-enter --wait");
+        DO(app->Engine, "assert count.text == 3");
+        Close(app);
+    }
+
+    void PointerLeavesWindow()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "hover increment --wait");
+        DO(app->Engine, "assert increment.state.hot == true");
+        // What the Windows host posts when the pointer leaves the window.
+        Runtime::EventQueue::PostPointerMove(Runtime::Offscreen::GetEvents(app->Host), -32768, -32768);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert increment.state.hot == false");
+        Close(app);
+    }
+
     void TextOnContrast()
     {
         const Color black = Color(0, 0, 0, 255);
@@ -4339,6 +4387,9 @@ namespace
         { "AccentedOverride", AccentedOverride },
         { "InvalidAppThemes", InvalidAppThemes },
         { "TextOnContrast", TextOnContrast },
+        { "KeyBursts", KeyBursts },
+        { "NumpadEnterConfirms", NumpadEnterConfirms },
+        { "PointerLeavesWindow", PointerLeavesWindow },
         { "HotkeyRebinding", HotkeyRebinding },
         { "HotkeyCapture", HotkeyCapture },
         { "HotkeyDispatch", HotkeyDispatch },

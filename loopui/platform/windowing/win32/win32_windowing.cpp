@@ -49,6 +49,9 @@ namespace
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
+        // Set while this window releases its own mouse capture, so WM_CAPTURECHANGED can tell that
+        // from capture being taken away mid-press.
+        bool ReleasingCapture = false;
         // Written by the window thread on a settings change, read by the render thread.
         u32 SystemThemeDark = 1;
         u32 ReducedMotion = 0;
@@ -59,6 +62,8 @@ namespace
     };
 
     State* g_state = nullptr;
+    // Far enough outside that scaling to logical pixels can't bring it back onto the window.
+    constexpr i32 c_pointerOutside = -32768;
     HWND CreateMainWindow();
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -210,6 +215,14 @@ namespace
         if (index >= 0) g_state->PressedKeys[index] = {};
     }
 
+    void ReleaseOwnCapture(HWND hwnd)
+    {
+        if (::GetCapture() != hwnd) return;
+        g_state->ReleasingCapture = true;
+        ::ReleaseCapture();
+        g_state->ReleasingCapture = false;
+    }
+
     void ResetTrackedInput(HWND hwnd)
     {
         if (!g_state->HasInputFocus) return;
@@ -218,7 +231,7 @@ namespace
         g_state->PendingHighSurrogate = 0;
         ClearPressedKeys();
 
-        if (::GetCapture() == hwnd) ::ReleaseCapture();
+        ReleaseOwnCapture(hwnd);
 
         Runtime::EventQueue::PostInputReset(Events());
     }
@@ -447,10 +460,7 @@ namespace
         else
         {
             constexpr WPARAM supportedButtons = MK_LBUTTON | MK_MBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
-            if ((buttonState & supportedButtons) == 0 && ::GetCapture() == hwnd)
-            {
-                ::ReleaseCapture();
-            }
+            if ((buttonState & supportedButtons) == 0) ReleaseOwnCapture(hwnd);
         }
 
         Runtime::EventQueue::PostPointerButton(Events(), button, isDown, Input::Internal::QueryNativeModifiers());
@@ -487,6 +497,13 @@ namespace
         case WM_KILLFOCUS:
         {
             ResetTrackedInput(hwnd);
+            return 0;
+        }
+        case WM_CAPTURECHANGED:
+        {
+            // Capture taken away while a button is held (a system dialog, another window) means no
+            // button-up will come: reset, so no press or drag is left stuck.
+            if (!g_state->ReleasingCapture && (HWND)lParam != hwnd) Runtime::EventQueue::PostInputReset(Events());
             return 0;
         }
         case WM_NCCALCSIZE:
@@ -580,7 +597,12 @@ namespace
             return 0;
         }
         case WM_NCMOUSELEAVE:
+        case WM_MOUSELEAVE:
         {
+            // The pointer left the window (or moved between its client and frame, when the next move
+            // puts it back). Report it far outside, so nothing stays hovered, unless a held button
+            // keeps it captured for a drag.
+            if (::GetCapture() != hwnd) Runtime::EventQueue::PostPointerMove(Events(), c_pointerOutside, c_pointerOutside);
             RequestFrame();
             return 0;
         }

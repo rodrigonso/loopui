@@ -71,7 +71,11 @@ namespace UI::Input::Builtins
         h.Undo = Platform(Ids::Undo, S("Undo"), Edit(EditOp::Undo));
         h.Redo = Platform(Ids::Redo, S("Redo"), Edit(EditOp::Redo));
 
-        h.Accept = Portable(Ids::Accept, S("Confirm"), ::Input::Keys::Enter, { Semantic::Accept });
+        static constexpr Binding c_acceptDefaults[] = {
+            Plain(::Input::Keys::Enter),
+            Plain(::Input::Key::FromCode(::Input::KeyCode::NumpadEnter)),
+        };
+        h.Accept = RegisterAction(Ids::Accept, Builtin(S("Confirm"), ActionScope::ActiveElement, { Semantic::Accept }).Defaults(c_acceptDefaults));
         h.Cancel = Portable(Ids::Cancel, S("Cancel"), ::Input::Keys::Escape, { Semantic::Cancel });
 
         constexpr u16 c_tabForbidden = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
