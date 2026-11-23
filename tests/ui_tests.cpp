@@ -5,6 +5,7 @@
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/runtime/offscreen_host.h"
+#include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/process.h"
 #include "loopui/runtime/runtime.h"
 #include "loopui/ui/components/accordion.h"
@@ -38,6 +39,7 @@
 #include "loopui/ui/components/toast.h"
 #include "loopui/ui/components/toolbar.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/settings.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -309,6 +311,53 @@ namespace
             config.Initialize = Initialize;
             config.Build = Build;
             config.Shutdown = Shutdown;
+            return config;
+        }
+    };
+
+    struct HotkeyApp
+    {
+        static inline bool s_withLater = false;
+        static inline bool s_disableFindFirst = false;
+        static inline UI::Input::ActionHandle s_save = {}, s_find = {}, s_later = {};
+        static inline u32 s_saves = 0, s_finds = 0, s_laters = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            s_saves = s_finds = s_laters = 0;
+            s_save = UI::Input::RegisterAction(S("hk.save"), UI::Input::ActionOptions{}.Label(S("Save")).Default(Input::PrimaryChord(Input::Keys::Character(u'j'))));
+            s_find = UI::Input::RegisterAction(S("hk.find"), UI::Input::ActionOptions{}.Label(S("Find")).Default(Input::PrimaryChord(Input::Keys::Character(u'k'))));
+            s_later = s_withLater ? UI::Input::RegisterAction(S("hk.later"),
+                                        UI::Input::ActionOptions{}.Label(S("Added later")).Default(Input::PrimaryChord(Input::Keys::Character(u'm'))))
+                                  : UI::Input::ActionHandle{};
+        }
+
+        static void Count(const SChar* id, u32 value)
+        {
+            SChar text[16];
+            SStr_Format(text, S("%u"), value);
+            UI::Text(id, SString_FromCStr(UI::GetArena(), text));
+        }
+
+        static void Build()
+        {
+            if (UI::Input::Use(s_save)) ++s_saves;
+            if (s_disableFindFirst) UI::Input::Use(s_find, UI::Input::UseOptions{}.Enabled(false));
+            if (UI::Input::Use(s_find)) ++s_finds;
+            if (s_later && UI::Input::Use(s_later)) ++s_laters;
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            Count(S("saves"), s_saves);
+            Count(S("finds"), s_finds);
+            Count(S("laters"), s_laters);
+            UI::EndContainer();
+        }
+
+        static Runtime::Config Config()
+        {
+            Runtime::Config config = {};
+            config.AppName = S("LoopUIUiTests");
+            config.Initialize = Initialize;
+            config.Build = Build;
             return config;
         }
     };
@@ -631,6 +680,167 @@ namespace
         CHECK(!UI::Theme::FindRegistered(S("Unnamed")) && !UI::Theme::FindRegistered(S("NoFont")));
         CHECK(UI::Theme::FindRegistered(S("Light"))->FontSize == UI::Theme::GetBuiltInLight().FontSize);
         Close(app);
+    }
+
+    Input::KeyChord Primary(SChar c) { return Input::PrimaryChord(Input::Keys::Character(c)); }
+
+    bool BoundTo(UI::Input::ActionHandle action, Input::KeyChord chord)
+    {
+        const UI::Input::BindingView bindings = UI::Input::GetBindings(action);
+        return bindings.Count == 1 && bindings.Items[0].Chord == chord;
+    }
+
+    void HotkeyRebinding()
+    {
+        Session* app = OpenApp(HotkeyApp::Config());
+        DO(app->Engine, "key Primary+j --wait");
+        DO(app->Engine, "assert saves.text == 1");
+
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'l')).Applied());
+        DO(app->Engine, "key Primary+j --wait");
+        DO(app->Engine, "key Primary+l --wait");
+        DO(app->Engine, "assert saves.text == 2");
+
+        const UI::Input::BindingChangeResult taken = UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'k'));
+        CHECK(taken.Status == UI::Input::BindingChangeStatus::Conflict && taken.Conflict.ExistingHandle == HotkeyApp::s_find);
+        CHECK(SStr_Compare(taken.Conflict.ExistingActionId, S("hk.find")) == 0 && BoundTo(HotkeyApp::s_save, Primary(u'l')));
+        const UI::Input::BindingChangeResult builtin = UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'c'));
+        CHECK(builtin.Status == UI::Input::BindingChangeStatus::Conflict && SStr_Compare(builtin.Conflict.ExistingActionId, S("edit.copy")) == 0);
+
+        const Input::KeyChord twice[] = { Primary(u'l'), Primary(u'l') };
+        CHECK(UI::Input::SetBindings(HotkeyApp::s_save, twice).Status == UI::Input::BindingChangeStatus::DuplicateBinding);
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'L')).Status == UI::Input::BindingChangeStatus::InvalidBinding);
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, { Input::Key::FromCode(Input::KeyCode::ShiftLeft), 0 }).Status
+              == UI::Input::BindingChangeStatus::InvalidBinding);
+        CHECK(UI::Input::SetBinding(UI::Input::Builtins::Get().Copy, Primary(u'l')).Status == UI::Input::BindingChangeStatus::Locked);
+        CHECK(!UI::Input::BeginCapture(UI::Input::Builtins::Get().Copy));
+
+        CHECK(UI::Input::ClearBindings(HotkeyApp::s_save).Applied() && UI::Input::GetBindings(HotkeyApp::s_save).Count == 0);
+        DO(app->Engine, "key Primary+l --wait");
+        DO(app->Engine, "assert saves.text == 2");
+        CHECK(UI::Input::ResetBindings(HotkeyApp::s_save).Applied() && BoundTo(HotkeyApp::s_save, Primary(u'j')));
+
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_find, Primary(u'm')).Applied());
+        UI::Input::ResetAllBindings();
+        CHECK(BoundTo(HotkeyApp::s_find, Primary(u'k')));
+        Close(app);
+    }
+
+    void HotkeyCapture()
+    {
+        Session* app = OpenApp(HotkeyApp::Config());
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        DO(app->Engine, "key Primary+l --wait");
+        UI::Input::CaptureResult result = UI::Input::GetCaptureResult();
+        CHECK(result.State == UI::Input::CaptureState::Applied && result.Chord == Primary(u'l') && BoundTo(HotkeyApp::s_save, Primary(u'l')));
+        DO(app->Engine, "assert saves.text == 0");
+
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        DO(app->Engine, "key escape --wait");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled && BoundTo(HotkeyApp::s_save, Primary(u'l')));
+
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        DO(app->Engine, "key Primary+k --wait");
+        result = UI::Input::GetCaptureResult();
+        CHECK(result.State == UI::Input::CaptureState::Rejected && result.Change.Status == UI::Input::BindingChangeStatus::Conflict);
+        CHECK(BoundTo(HotkeyApp::s_save, Primary(u'l')));
+
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        UI::Input::CancelCapture();
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled);
+
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save, UI::Input::CaptureOptions{}.Slot(1)));
+        DO(app->Engine, "key Primary+m --wait");
+        UI::Input::BindingView bindings = UI::Input::GetBindings(HotkeyApp::s_save);
+        CHECK(bindings.Count == 2 && bindings.Items[0].Chord == Primary(u'l') && bindings.Items[1].Chord == Primary(u'm'));
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save, UI::Input::CaptureOptions{}.Slot(0)));
+        DO(app->Engine, "key Primary+u --wait");
+        bindings = UI::Input::GetBindings(HotkeyApp::s_save);
+        CHECK(bindings.Count == 2 && bindings.Items[0].Chord == Primary(u'u') && bindings.Items[1].Chord == Primary(u'm'));
+        CHECK(!UI::Input::BeginCapture(HotkeyApp::s_save, UI::Input::CaptureOptions{}.Slot(3)));
+        Close(app);
+    }
+
+    void HotkeyDispatch()
+    {
+        Session* app = OpenApp(HotkeyApp::Config());
+        DO(app->Engine, "wait --frames 1");
+        Runtime::EventQueue::Queue* queue = Runtime::Offscreen::GetEvents(app->Host);
+        const u16 primary = Input::GetPrimaryModifier();
+        for (u32 i = 0; i < 3; i++)
+        {
+            Runtime::EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            Runtime::EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+        }
+        DO(app->Engine, "wait --frames 6");
+        DO(app->Engine, "assert saves.text == 3");
+
+        HotkeyApp::s_disableFindFirst = true;
+        DO(app->Engine, "key Primary+k --wait");
+        DO(app->Engine, "assert finds.text == 1");
+        HotkeyApp::s_disableFindFirst = false;
+        Close(app);
+    }
+
+    void HotkeyPersistence()
+    {
+        const SChar* directory = S("ui-test-hotkey-data");
+        SChar config[FileSystem::MaxPathLength] = {};
+        FileSystem::MakeDirectory(directory);
+        FileSystem::JoinPath(directory, S("config.json"), config, FileSystem::MaxPathLength);
+        FileSystem::RemoveFile(config);
+        HotkeyApp::s_withLater = false;
+
+        Session* app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'l')).Applied());
+        CHECK(UI::Input::ClearBindings(HotkeyApp::s_find).Applied());
+        Close(app);
+
+        app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
+        CHECK(BoundTo(HotkeyApp::s_save, Primary(u'l')) && UI::Input::GetBindings(HotkeyApp::s_find).Count == 0);
+        DO(app->Engine, "key Primary+l --wait");
+        DO(app->Engine, "assert saves.text == 1");
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'm')).Applied());
+        Close(app);
+
+        // An update adds an action whose default the user has already given to another one.
+        HotkeyApp::s_withLater = true;
+        app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
+        CHECK(BoundTo(HotkeyApp::s_save, Primary(u'm')) && UI::Input::GetBindings(HotkeyApp::s_later).Count == 0);
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'l')).Applied());
+        Close(app);
+
+        app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
+        CHECK(BoundTo(HotkeyApp::s_later, Primary(u'm')));
+        Close(app);
+        HotkeyApp::s_withLater = false;
+
+        const char* uppercase = "{\"hotkeys\":{\"hk.save\":[{\"character\":\"L\",\"modifiers\":[\"primary\"]}]}}";
+        FileSystem::WriteEntireFileAtomic(config, uppercase, strlen(uppercase));
+        app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
+        CHECK(BoundTo(HotkeyApp::s_save, Primary(u'j')));
+        Close(app);
+
+        const char* stale = "{\"hotkeys\":{\"hk.gone\":[{\"character\":\"g\",\"modifiers\":[\"primary\"]}]}}";
+        FileSystem::WriteEntireFileAtomic(config, stale, strlen(stale));
+        app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
+        CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'l')).Applied());
+        Close(app);
+        SArena arena = SArena_MakeSmall();
+        byte* bytes = nullptr;
+        u64 size = 0;
+        Json::Value root = {};
+        if (FileSystem::ReadEntireFile(config, &arena, &bytes, &size, 1 << 20))
+        {
+            SChar* text = (SChar*)SArena_Alloc(&arena, (size + 1) * sizeof(SChar), alignof(SChar));
+            const u32 units = SStr_FromUtf8((const char*)bytes, (u32)size, text, (u32)size);
+            root = Json::Parse(&arena, text, units);
+        }
+        const Json::Value* hotkeys = Json::Get(&root, S("hotkeys"));
+        CHECK(Json::IsArray(Json::Get(hotkeys, S("hk.save"))) && !Json::Get(hotkeys, S("hk.gone")));
+        SArena_Release(&arena);
+        FileSystem::RemoveFile(config);
     }
 
     void TextOnContrast()
@@ -4129,6 +4339,10 @@ namespace
         { "AccentedOverride", AccentedOverride },
         { "InvalidAppThemes", InvalidAppThemes },
         { "TextOnContrast", TextOnContrast },
+        { "HotkeyRebinding", HotkeyRebinding },
+        { "HotkeyCapture", HotkeyCapture },
+        { "HotkeyDispatch", HotkeyDispatch },
+        { "HotkeyPersistence", HotkeyPersistence },
         { "ManualClock", ManualClock },
         { "AnimationFollowsFrameTime", AnimationFollowsFrameTime },
         { "QueryDepth", QueryDepth },

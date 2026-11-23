@@ -325,7 +325,21 @@ namespace UI::Input
         BindingChangeResult Change = {};
     };
 
-    bool BeginCapture(ActionHandle handle);
+    struct CaptureOptions
+    {
+        static constexpr u32 AllBindings = 0xffffffffu;
+        u32 _Slot = AllBindings;
+
+        // The captured chord replaces the action's binding at this index, or is added when the index
+        // is the action's binding count. Without a slot it replaces all of them.
+        CaptureOptions& Slot(u32 index)
+        {
+            _Slot = index;
+            return *this;
+        }
+    };
+
+    bool BeginCapture(ActionHandle handle, const CaptureOptions& options = {});
     void CancelCapture();
     CaptureResult GetCaptureResult();
 }

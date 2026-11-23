@@ -466,6 +466,8 @@ u32 Input::GetDoubleClickTimeMs()
     return result;
 }
 
+u32 Input::Internal::LowercaseCharacter(u32 scalar) { return LowercaseScalar(scalar); }
+
 u32 Input::Internal::GetPlatformBindings(const PlatformBinding** outBindings)
 {
     namespace Ids = Input::Internal::ActionIds;

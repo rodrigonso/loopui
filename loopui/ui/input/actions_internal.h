@@ -31,10 +31,6 @@ namespace UI::Input::Internal
 
     void BeginFrame();
 
-    bool Matches(const Binding& binding, ::Input::Key key, u16 modifiers, u16 consumedModifiers);
-
-    ActionHandle Resolve(::Input::Key key, u16 modifiers, u16 consumedModifiers, ::Input::KeyPhase phase);
-
     ActionHandle ResolveFrameAction(::Input::Key key, u16 modifiers, u16 consumedModifiers, ::Input::KeyPhase phase);
 
     ActionHandle ResolveEligibleGlobal(::Input::Key key, u16 modifiers, u16 consumedModifiers, ::Input::KeyPhase phase);

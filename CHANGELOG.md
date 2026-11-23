@@ -33,5 +33,10 @@ The first release.
   can't be read is left alone rather than set aside or overwritten.
 - JSON parsing no longer reserves room in every array and object, which let a small document of
   empty ones take hundreds of times its size in memory.
+- A saved shortcut can no longer stop an app from starting: an action added in an update whose
+  default the user had given to another action starts without that default, instead of failing
+  `RegisterAction`.
+- A binding to an uppercase letter, which never fired, is rejected.
+- Presses of an app shortcut that arrive in the same frame each fire, instead of merging into one.
 - Word navigation, word deletion and double-click selection in text fields and editors treat
   letters of every script as word characters, not only ASCII ones.

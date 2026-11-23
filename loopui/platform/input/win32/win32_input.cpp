@@ -512,6 +512,8 @@ Input::ScrollDelta Input::Internal::TranslateWheelDelta(i32 nativeDelta, bool ho
 
 u32 Input::GetDoubleClickTimeMs() { return ::GetDoubleClickTime(); }
 
+u32 Input::Internal::LowercaseCharacter(u32 scalar) { return LowercaseScalar(scalar); }
+
 u32 Input::Internal::GetPlatformBindings(const PlatformBinding** outBindings)
 {
     namespace Ids = Input::Internal::ActionIds;

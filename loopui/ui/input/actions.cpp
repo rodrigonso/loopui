@@ -33,7 +33,11 @@ namespace UI::Input
             KeyboardReservation Reservation = KeyboardReservation::Always;
 
             u32 LastUseFrame = 0;
-            u32 FiredFrame = 0;
+            // Presses dispatch has seen but Use hasn't reported yet: one is reported a frame, starting
+            // on PendingFrame, so presses within one frame aren't merged.
+            u32 PendingFires = 0;
+            u32 PendingFrame = 0;
+            u32 FiringFrame = 0;
             bool Locked = false;
             bool Enabled = false;
             bool HasOverride = false;
@@ -52,6 +56,7 @@ namespace UI::Input
         bool CatalogClosed = false;
 
         CaptureResult Capture = {};
+        u32 CaptureSlot = CaptureOptions::AllBindings;
     };
 
     namespace
@@ -130,6 +135,11 @@ namespace UI::Input
             }
         }
 
+        bool IsUppercaseCharacter(::Input::Key key)
+        {
+            return key.IsCharacter() && ::Input::Internal::LowercaseCharacter(key.AsCharacter()) != key.AsCharacter();
+        }
+
         bool IsValidChord(::Input::KeyChord chord)
         {
             constexpr u16 c_knownModifiers = ::Input::Modifier::Shift | ::Input::Modifier::Control | ::Input::Modifier::Alt
@@ -139,8 +149,8 @@ namespace UI::Input
                 (chord.Modifiers & ::Input::Modifier::Primary)
                 && (((primaryMask & ::Input::Modifier::Control) && (chord.Modifiers & ::Input::Modifier::Control))
                     || ((primaryMask & ::Input::Modifier::Super) && (chord.Modifiers & ::Input::Modifier::Super)));
-            return ::Input::IsValidKey(chord.Key) && !IsModifierKey(chord.Key) && (chord.Modifiers & ~c_knownModifiers) == 0
-                   && !duplicatesPrimary;
+            return ::Input::IsValidKey(chord.Key) && !IsModifierKey(chord.Key) && !IsUppercaseCharacter(chord.Key)
+                   && (chord.Modifiers & ~c_knownModifiers) == 0 && !duplicatesPrimary;
         }
 
         bool IsValidBinding(const Binding& binding) { return IsValidChord(binding.Chord); }
@@ -480,23 +490,17 @@ namespace UI::Input
             return nullptr;
         }
 
+        // The section maps each rebound action's id to its chords: { "notes.save": [ { "character": "s", ... } ] }.
         void LoadSettings(const Json::Value* section, void*)
         {
-            if (!section || !Json::IsObject(section)) return;
-            const Json::Value* version = Json::Get(section, S("version"));
-            if (!version || !Json::IsNumber(version) || version->NumberValue != 2.0)
+            if (!section) return;
+            if (!Json::IsObject(section))
             {
-                Log::Error(S("Input: unsupported settings version; using defaults"));
+                Log::Error(S("Input: invalid hotkeys section; using defaults"));
                 RequestRepairSave();
                 return;
             }
-            const Json::Value* bindings = Json::Get(section, S("bindings"));
-            if (!bindings || !Json::IsObject(bindings))
-            {
-                Log::Error(S("Input: invalid bindings object; using defaults"));
-                RequestRepairSave();
-                return;
-            }
+            const Json::Value* bindings = section;
 
             for (u32 memberIndex = 0; memberIndex < bindings->ObjectValue.Count; memberIndex++)
             {
@@ -549,11 +553,11 @@ namespace UI::Input
                 if (g_state->Actions.Data[i].HasOverride) overrideCount++;
             }
 
-            Json::Value root = Json::MakeObject(arena, 2);
-            Json::ObjectSet(arena, &root, S("version"), Json::MakeNumber(2));
-            Json::Value bindings = Json::MakeObject(arena, max(1u, overrideCount));
+            Json::Value bindings = Json::MakeObject(arena, overrideCount);
 
-            for (u32 i = 0; i < g_state->PendingOverrides.Count; i++)
+            // Until registration closes, a saved rebind may belong to an action the app hasn't
+            // registered yet, so it is kept; after that, one nothing registered is dropped.
+            for (u32 i = 0; !g_state->CatalogClosed && i < g_state->PendingOverrides.Count; i++)
             {
                 const PendingOverride& pending = g_state->PendingOverrides.Data[i];
                 if (pending.Malformed || FindActionById(pending.Id)) continue;
@@ -577,27 +581,28 @@ namespace UI::Input
                 Json::ObjectSet(arena, &bindings, action.Id, list);
             }
 
-            Json::ObjectSet(arena, &root, S("bindings"), bindings);
-            return root;
+            return bindings;
         }
 
-        void ApplyPendingOverride(Action& action)
+        // Applies the saved bindings for a newly registered action. False when there are none to
+        // apply, or they can't be: saved data never stops the app, it falls back to the defaults.
+        bool ApplyPendingOverride(Action& action)
         {
             PendingOverride* pending = FindPending(action.Id);
-            if (!pending) return;
+            if (!pending) return false;
 
             if (action.Locked)
             {
                 Log::Error(S("Input: '%s' cannot be rebound; discarding persisted override"), action.Id);
                 RequestRepairSave();
-                return;
+                return false;
             }
 
             if (pending->Malformed)
             {
                 Log::Error(S("Input: discarded malformed bindings for '%s'"), action.Id);
                 RequestRepairSave();
-                return;
+                return false;
             }
 
             SArray<Binding> converted = SArray_Make<Binding>(g_state->Arena, max(1u, pending->Bindings.Count));
@@ -607,21 +612,51 @@ namespace UI::Input
             }
 
             BindingChangeResult result = ValidateChange(action, converted.Data, converted.Count);
-            if (result.Applied())
-            {
-                ReplaceBindings(action, converted.Data, converted.Count);
-            }
-            else
+            if (!result.Applied())
             {
                 Log::Error(S("Input: override for '%s' conflicts with '%s'; using defaults"), action.Id, result.Conflict.ExistingActionId);
                 RequestRepairSave();
-                BindingChangeResult defaultResult = ValidateChange(action, action.Defaults, action.DefaultCount);
-                if (!defaultResult.Applied())
-                {
-                    FailRegistration(action.Id, S("its default shortcut conflicts"), &defaultResult.Conflict.Chord,
-                        defaultResult.Conflict.ExistingActionId);
-                }
+                return false;
             }
+            ReplaceBindings(action, converted.Data, converted.Count);
+            return true;
+        }
+
+        // Gives a newly registered action its defaults, less any another action holds. Defaults never
+        // clash with each other (RegisterAction checks), so what holds one is a user's rebind, and the
+        // user's choice wins. The action isn't marked as overridden, so the default returns at the next
+        // launch once nothing holds it.
+        void ApplyDefaults(Action& action)
+        {
+            SArray<Binding> kept = SArray_Make<Binding>(g_state->Arena, max(1u, action.DefaultCount));
+            for (u32 i = 0; i < action.DefaultCount; i++)
+            {
+                const BindingChangeResult result = ValidateChange(action, &action.Defaults[i], 1);
+                if (result.Applied())
+                {
+                    SArray_Push(&kept, action.Defaults[i]);
+                    continue;
+                }
+                SChar described[64];
+                DescribeChord(action.Defaults[i].Chord, described, 64);
+                Log::Warn(S("Input: '%s' leaves its default %s unbound; '%s' was rebound to it"), action.Id, described,
+                    result.Conflict.ExistingActionId);
+            }
+            ReplaceBindings(action, kept.Data, kept.Count);
+            action.HasOverride = false;
+        }
+
+        constexpr u32 c_maxBindings = 8;
+
+        BindingChangeResult ApplyBindings(Action* action, const Binding* bindings, u32 count)
+        {
+            BindingChangeResult result = ValidateChange(*action, bindings, count);
+            if (!result.Applied()) return result;
+
+            ReplaceBindings(*action, bindings, count);
+            PersistNow();
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            return result;
         }
 
         BindingChangeResult ApplyChords(ActionHandle handle, ChordView bindings)
@@ -629,13 +664,7 @@ namespace UI::Input
             Action* action = GetAction(handle);
             if (!action) return { BindingChangeStatus::UnknownAction };
             if (action->Locked) return { BindingChangeStatus::Locked };
-            if (bindings.Count > 0 && !bindings.Items)
-            {
-                return { BindingChangeStatus::InvalidBinding };
-            }
-
-            constexpr u32 c_maxBindings = 8;
-            if (bindings.Count > c_maxBindings)
+            if ((bindings.Count > 0 && !bindings.Items) || bindings.Count > c_maxBindings)
             {
                 return { BindingChangeStatus::InvalidBinding };
             }
@@ -645,14 +674,23 @@ namespace UI::Input
             {
                 converted[i] = Binding{ bindings.Items[i] };
             }
+            return ApplyBindings(action, converted, bindings.Count);
+        }
 
-            BindingChangeResult result = ValidateChange(*action, converted, bindings.Count);
-            if (!result.Applied()) return result;
+        // Puts a captured chord in the slot the capture asked for, keeping the action's other bindings.
+        BindingChangeResult ApplyCapturedChord(ActionHandle handle, u32 slot, ::Input::KeyChord chord)
+        {
+            Action* action = GetAction(handle);
+            if (!action || slot == CaptureOptions::AllBindings) return SetBinding(handle, chord);
+            if (action->Locked) return { BindingChangeStatus::Locked };
 
-            ReplaceBindings(*action, converted, bindings.Count);
-            PersistNow();
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
-            return result;
+            Binding bindings[c_maxBindings] = {};
+            u32 count = min(action->Bindings.Count, c_maxBindings);
+            for (u32 i = 0; i < count; i++) bindings[i] = action->Bindings.Data[i];
+            if (slot < count) bindings[slot] = Binding{ chord };
+            else if (count < c_maxBindings) bindings[count++] = Binding{ chord };
+            else return { BindingChangeStatus::InvalidBinding };
+            return ApplyBindings(action, bindings, count);
         }
     }
 
@@ -699,6 +737,8 @@ namespace UI::Input
         if (defaultCount > 0 && !defaultItems) FailRegistration(id, S("it has a default count but no default bindings"));
         for (u32 i = 0; i < defaultCount; i++)
         {
+            if (IsUppercaseCharacter(defaultItems[i].Chord.Key))
+                FailRegistration(id, S("a default binding uses an uppercase letter; bind the lowercase letter with Shift"), &defaultItems[i].Chord);
             if (!IsValidBinding(defaultItems[i])) FailRegistration(id, S("a default binding isn't a valid chord"), &defaultItems[i].Chord);
         }
         if (HasDuplicateBindings(defaultItems, defaultCount)) FailRegistration(id, S("it lists the same default binding twice"));
@@ -727,15 +767,7 @@ namespace UI::Input
             }
         }
         action.Bindings = SArray_Make<Binding>(g_state->Arena, max(1u, action.DefaultCount));
-        ReplaceBindings(action, action.Defaults, action.DefaultCount);
-
-        BindingChangeResult defaultValidation = ValidateChange(action, action.Bindings.Data, action.Bindings.Count);
-        if (!defaultValidation.Applied())
-        {
-            FailRegistration(id, S("its default shortcut conflicts"), &defaultValidation.Conflict.Chord, defaultValidation.Conflict.ExistingActionId);
-        }
-
-        ApplyPendingOverride(action);
+        if (!ApplyPendingOverride(action)) ApplyDefaults(action);
         SArray_Push(&g_state->Actions, action);
         return MakeHandle(g_state->Actions.Count - 1);
     }
@@ -746,13 +778,28 @@ namespace UI::Input
         if (!action) return false;
 
         const u32 frame = g_state->CurrentFrame;
-        const bool fired = frame != 0 && action->FiredFrame == frame;
         if (action->LastUseFrame != frame)
         {
             action->LastUseFrame = frame;
             action->Enabled = options._Enabled;
+            if (action->PendingFires > 0 && action->PendingFrame == frame)
+            {
+                action->FiringFrame = frame;
+                action->PendingFrame = frame + 1;
+                if (--action->PendingFires > 0) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            }
+            else if (action->PendingFrame < frame)
+            {
+                // A press is reported only on the frame it is due: one whose frame went by without a
+                // Use is dropped rather than fired late.
+                action->PendingFires = 0;
+            }
         }
-        return fired;
+        else
+        {
+            action->Enabled = action->Enabled || options._Enabled;
+        }
+        return frame != 0 && action->FiringFrame == frame;
     }
 
     BindingChangeResult SetBindings(ActionHandle handle, ChordView bindings) { return ApplyChords(handle, bindings); }
@@ -766,13 +813,7 @@ namespace UI::Input
         Action* action = GetAction(handle);
         if (!action) return { BindingChangeStatus::UnknownAction };
         if (action->Locked) return { BindingChangeStatus::Locked };
-        BindingChangeResult result = ValidateChange(*action, action->Defaults, action->DefaultCount);
-        if (!result.Applied()) return result;
-
-        ReplaceBindings(*action, action->Defaults, action->DefaultCount);
-        PersistNow();
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
-        return result;
+        return ApplyBindings(action, action->Defaults, action->DefaultCount);
     }
 
     void ResetAllBindings()
@@ -847,15 +888,18 @@ namespace UI::Input
         return g_state->Actions.Count;
     }
 
-    bool BeginCapture(ActionHandle handle)
+    bool BeginCapture(ActionHandle handle, const CaptureOptions& options)
     {
         const Action* action = GetAction(handle);
         if (!action) return false;
         if (action->Locked) return false;
+        const u32 slot = options._Slot;
+        if (slot != CaptureOptions::AllBindings && (slot > action->Bindings.Count || slot >= c_maxBindings)) return false;
         g_state->Capture = {};
         g_state->Capture.State = CaptureState::Waiting;
         g_state->Capture.Handle = handle;
         g_state->Capture.ActionId = action->Id;
+        g_state->CaptureSlot = slot;
         Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         return true;
     }
@@ -968,11 +1012,6 @@ namespace UI::Input
             return best;
         }
 
-        ActionHandle Resolve(::Input::Key key, u16 modifiers, u16 consumedModifiers, ::Input::KeyPhase phase)
-        {
-            return ResolveFiltered(key, modifiers, consumedModifiers, phase, true, true, false);
-        }
-
         ActionHandle ResolveFrameAction(::Input::Key key, u16 modifiers, u16 consumedModifiers, ::Input::KeyPhase phase)
         {
             return ResolveFiltered(key, modifiers, consumedModifiers, phase, true, false, false);
@@ -1007,7 +1046,7 @@ namespace UI::Input
                 key,
                 CollapsePrimary((u16)(modifiers & ~consumedModifiers)),
             };
-            const BindingChangeResult change = SetBinding(g_state->Capture.Handle, chord);
+            const BindingChangeResult change = ApplyCapturedChord(g_state->Capture.Handle, g_state->CaptureSlot, chord);
             g_state->Capture.Chord = chord;
             g_state->Capture.Change = change;
             g_state->Capture.State = change.Applied() ? CaptureState::Applied : CaptureState::Rejected;
@@ -1017,7 +1056,14 @@ namespace UI::Input
         void MarkFired(ActionHandle handle)
         {
             Action* action = GetAction(handle);
-            if (action) action->FiredFrame = g_state->CurrentFrame + 1;
+            if (!action) return;
+            // Dispatch runs after Build, so a press reported due this frame that Use didn't take is stale.
+            if (action->PendingFires == 0 || action->PendingFrame <= g_state->CurrentFrame)
+            {
+                action->PendingFires = 0;
+                action->PendingFrame = g_state->CurrentFrame + 1;
+            }
+            action->PendingFires++;
         }
     }
 }

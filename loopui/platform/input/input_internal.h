@@ -57,6 +57,9 @@ namespace Input::Internal
 
     u32 GetPlatformBindings(const PlatformBinding** outBindings);
 
+    // The scalar's lowercase form, as key events report a cased letter: lowercase, with Shift.
+    u32 LowercaseCharacter(u32 scalar);
+
     namespace Clipboard
     {
         bool SetText(const SChar* text, u32 length);

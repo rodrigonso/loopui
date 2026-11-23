@@ -100,7 +100,9 @@ if (UI::Input::Use(openSettingsAction))
 `PrimaryChord` uses `Ctrl` on Windows and Command on macOS. Printable bindings store the logical
 Unicode character produced by the active layout, not a US key position. A binding to `z` therefore
 follows `z` across QWERTY, AZERTY and Dvorak layouts. Cased characters are lowercase plus a
-separate Shift modifier, while layout-required Shift is consumed for symbols: a binding to `1`
+separate Shift modifier, so a binding to an uppercase letter is rejected (`RegisterAction` fails,
+`SetBindings` returns `InvalidBinding`): bind `z` with Shift instead of `Z`. Layout-required Shift
+is consumed for symbols: a binding to `1`
 still follows `1` onto the shifted AZERTY number row. Non-printable keys use
 `Input::KeyCode`; pointer buttons are not keyboard keys.
 
@@ -116,7 +118,9 @@ a split view or a list to its ends.
 
 They are **locked**: enumerated by `GetActions` and reserving their chords against the rest of the
 catalog, but not rebindable. `SetBindings`, `ClearBindings` and `ResetBindings` on one return
-`BindingChangeStatus::Locked`, and `BeginCapture` refuses.
+`BindingChangeStatus::Locked`, and `BeginCapture` refuses. Four are rebindable like an app's own:
+`nav.releaseKeyboardCapture` (F6), `item.reorderPrevious` and `item.reorderNext` (Alt+Up and
+Alt+Down) and `nav.focusMenuBar`.
 
 `UI::Tabs::BeginBar`/`EndBar` consume the tab actions only in the active keyboard-navigation scope,
 and the nearest nested tab set to keyboard focus wins. On Windows that includes `Ctrl+Tab`,
@@ -177,23 +181,32 @@ active, which is how the same key moves focus in one context and the caret in an
 | **Resolution** | Keys enter the frame unresolved. One pass at the top of the build matches each against the catalog and rewrites it into an action carrying its handle, scope and declared semantics. An action event does not carry the key that produced it. |
 | **Precedence** | The scope ladder, run in order. `Input` reports only whether a key produced text; what a key *means* is decided by the catalog, once, where focus is known. |
 | **Eligibility** | Global app actions are fallbacks. Register them once, then call `Use` on every frame where each action should be eligible to fire. Framework-scoped actions are consumed by their owning UI component instead. |
-| **Suppression** | A modal is a focus boundary, not an input sink: it scopes focus navigation and `NavRoot` actions, and a `Global` action behind it stays eligible. Withdraw it for the frame with `UseOptions::Enabled`, or stop building the component that calls `Use` at all. |
+| **Suppression** | A modal is a focus boundary, not an input sink: it scopes focus navigation and `NavRoot` actions, and a `Global` action behind it stays eligible. Withdraw it for the frame with `UseOptions::Enabled`, or stop building the component that calls `Use` at all. When several places call `Use` on one action in a frame, it is eligible if any of them enables it. |
 | **Uniqueness** | Bindings are globally unique across the catalog, built-ins included. Registering or rebinding onto a chord another action already owns is rejected; UI position and current eligibility do not create exceptions. |
 | **Repeat** | App actions fire once by default. Register with `.AllowRepeat()` only when holding the shortcut should repeat it. Built-ins repeat. |
 | **Bindings** | An action has any number of alternate chords. `GetBindings`, `GetDefaultBindings` and `GetBindingLabel` read the effective catalog state used for dispatch by `ActionHandle`. |
-| **Persistence** | `SetBindings`, `ClearBindings`, `ResetBindings` and `ResetAllBindings` persist through LoopUI's versioned `hotkeys` settings section. Locked actions never write an override. |
+| **Persistence** | `SetBindings`, `ClearBindings`, `ResetBindings` and `ResetAllBindings` persist through LoopUI's `hotkeys` settings section, which maps each rebound action's id to its chords. Locked actions never write an override, and a saved rebind for an id nothing registers is dropped once `App::Initialize` returns. |
+
+Saved bindings never stop an app from starting. A saved set that is malformed, or collides with
+the catalog, is dropped for the action's defaults. A default that a user has since rebound another
+action to is left unbound, with a warning in the log, and comes back at a later launch once
+nothing holds it. Only defaults that collide with each other fail `RegisterAction`.
 
 `SetBindings` validates the whole replacement before saving. A collision anywhere in the catalog
 returns `BindingChangeStatus::Conflict` with the existing action handle, id and chord. It never
 silently unbinds the existing action.
 
 `BeginCapture` consumes the next eligible chord before normal dispatch; `GetCaptureResult` reports
-whether it was applied, cancelled with Escape, or rejected by validation. `GetActions` enumerates
+whether it was applied, cancelled with Escape, or rejected by validation. By default the captured
+chord replaces all of the action's bindings; `CaptureOptions{}.Slot(i)` replaces only binding `i`,
+or adds one when `i` is the action's binding count. `GetActions` enumerates
 the complete catalog, including each action's handle, scope, lock state and persistence id, for a
 shortcut settings UI.
 
 Global dispatch occurs after every widget has had the chance to consume input, so `Use` reports a
-press on the following frame. The runtime debug overlay is a normal catalog action under
+press on the following frame. Presses that arrive in the same frame aren't merged: `Use` reports
+one each frame until they are all reported, and drops any left when a frame goes by without a
+`Use` call. The runtime debug overlay is a normal catalog action under
 `runtime.toggleDebugOverlay` and can be rebound through the same API.
 
 Scroll events carry floating-point X/Y deltas with an explicit `Input::ScrollUnit`. `Line` input
