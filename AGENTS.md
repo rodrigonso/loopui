@@ -62,6 +62,10 @@ needs: `.\tools\build.ps1 -Architecture x64 -Configuration Debug`, with every ap
 - **Viewport size.** `start --size 1024x768` sets the app's size in logical pixels (`dev`
   keeps it; the default is 1280x800); `resize W H` changes it while running. Check layouts at the
   sizes users will have.
+- **System settings.** `start --theme light --scale 1.5` starts the app with a light system theme
+  and a 150% display scale (`dev` keeps them; the defaults are dark and 1). `prefer theme light`,
+  `prefer scale 2` and `prefer motion reduced` change them while it runs, and `prefer` alone
+  reports them, with `dark`: the theme the app shows. Check both themes and a high scale.
 
 ### Scripts
 
@@ -181,6 +185,7 @@ target with `--type` or `--path`.
 | `wait <condition>` | Step frames until a condition holds: `wait dialog`, `wait toast missing`, `wait count.text >= 3`. Same conditions as `assert`. |
 | `wait --frames 60` | Step exactly N frames of virtual time (default 16.667 ms each; `--delta-us` changes it). |
 | `resize W H` | Resize the app's viewport to W×H logical pixels. Add `--wait` to settle. |
+| `prefer theme light\|dark`, `prefer scale N`, `prefer motion full\|reduced` | Change a system setting while the app runs; `prefer` alone reports them. The result's `dark` is the theme the app shows. |
 | `screenshot [target] [--out PATH]` | Save the last frame as a PNG and return its `path`. With a target, crop to its border box. |
 | `screenshot [target] --reference PNG` | Instead count the pixels that differ from a reference image (a whole-frame screenshot, or one cropped to the target). Returns `differentPixels`, `ratio`, `bounds`, and a `diffPath` image with the differences in red. `--tolerance N` ignores small channel differences. |
 | `ink [target]` | Get the logical `bounds` of what is drawn inside the target's content box, against its `background`. Use it to check alignment and centring. |

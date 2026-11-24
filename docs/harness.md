@@ -50,7 +50,7 @@ loopui <command> [arguments] [--session NAME]
 
 | Command | Does |
 |---|---|
-| `start <app\|path> [--console] [--data-dir DIR] [--size WxH] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` is a name from `loopui-apps.json`, or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default) and scale 1. `--reduced-motion` reports the platform's reduce-motion setting as on, so every change lands in the frame it happens. `--console` opens a console window that follows the session's activity (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
+| `start <app\|path> [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` is a name from `loopui-apps.json`, or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--console` opens a console window that follows the session's activity (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `dev [app] [--script FILE] [--watch]` and `start`'s options | Stops the app, builds it, starts it again and runs the script: the app brought up to date with its source. See [Edit, build, look](#edit-build-look). |
 | `test <app> [file\|dir ...] [--only TEXT] [--no-build]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. See [Tests](#tests). |
@@ -61,6 +61,7 @@ loopui <command> [arguments] [--session NAME]
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `watch [--tail N]` | Prints the last N commands (default 10) run in the session, then each new one as it runs, until stopped. For a person: it never returns on its own. |
 | `resize W H` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
+| `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `theme`, `scale`, `motion`, and `dark`, the theme the app shows. An app that follows the system switches theme; one set to its own theme keeps it, and `dark` says which it shows. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` and `dev` take them as options. LoopUI has no text-size or locale setting to vary. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
 | `query [target] [--depth N] [--fields a,b.c]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
@@ -156,7 +157,8 @@ After changing code, one command brings the running app up to date:
 target and nothing else, starts the app and runs the script. The app is new, so what it held in
 memory is gone: the script is how it gets back to the screen being worked on, a few `click` and
 `type` lines that `run` would take. What the app saved survives, because an app the session
-has run before keeps its data directory, `--size`, `--reduced-motion` and `--console`; give an
+has run before keeps its data directory, `--size`, `--scale`, `--theme`, `--reduced-motion` and
+`--console`; give an
 option to change it. Without a name, `dev` builds the app the session last ran. It takes an
 app's name, not a path: an app started from a path has no build to bring up to date.
 
@@ -196,8 +198,8 @@ assert volume_slider.value == 100
 
 A test is a `test "name"` line and the commands under it, up to the next one; the lines are the
 ones `run` takes, except `start` and `stop`, since the runner starts and stops each test's app.
-`--size WxH` and `--reduced-motion` start that test's app as `start`'s options
-do. A file with no `test` line is one test, named after the file. A relative `--out` or
+`--size WxH`, `--scale N`, `--theme light|dark` and `--reduced-motion` start that test's app as
+`start`'s options do. A file with no `test` line is one test, named after the file. A relative `--out` or
 `--reference` path is relative to the test file, so a reference image can sit beside it.
 
 ```powershell

@@ -51,9 +51,11 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        OSession, ODataDir, OSize, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath, OptionCount
+        OSession, ODataDir, OSize, OScale, OTheme, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
+        OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
+    constexpr u32 c_launchOptions = Bit(OSize) | Bit(OScale) | Bit(OTheme) | Bit(OReducedMotion);
     constexpr u32 c_maxPositionals = 256;
     extern const SChar* g_values[OptionCount];
     extern const SChar* g_positionals[c_maxPositionals];
@@ -74,6 +76,24 @@ namespace Harness::Cli
     void Perform(const Platform::Arguments& arguments, bool script);
     int Execute(const Platform::Arguments& arguments, u32 line);
 
+    enum class ThemeChoice : u8
+    {
+        Unset,
+        Light,
+        Dark,
+    };
+
+    // The viewport and system settings an app starts with. Unset fields take the app's defaults:
+    // 1280x800, scale 1, dark, full motion.
+    struct LaunchOptions
+    {
+        Size32 Size = {};
+        f32 Scale = 0;
+        ThemeChoice Theme = ThemeChoice::Unset;
+        bool ReducedMotion = false;
+    };
+    bool ParseLaunchOptions(LaunchOptions* options);
+
     struct Session
     {
         const SChar* Name = S("default");
@@ -85,8 +105,7 @@ namespace Harness::Cli
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
         bool Console = false;
-        Size32 Size = {};
-        bool ReducedMotion = false;
+        LaunchOptions Launch = {};
     };
     extern Session g_session;
     extern bool g_openConsole;
@@ -101,7 +120,7 @@ namespace Harness::Cli
     void Disconnect();
     void DetailError(const Json::Value* error);
     Json::Value StopApp();
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, Size32 size, bool reducedMotion);
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, const LaunchOptions& launch);
     void Start();
     void Stop();
     void Status();

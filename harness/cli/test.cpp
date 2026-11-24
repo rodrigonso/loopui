@@ -17,8 +17,7 @@ namespace Harness::Cli
             const SChar* Name = nullptr;
             const SChar* File = nullptr;
             Step Header = {};
-            Size32 Size = {};
-            bool ReducedMotion = false;
+            LaunchOptions Launch = {};
             const Step* Setup = nullptr;
             u32 SetupCount = 0;
             const Step* Body = nullptr;
@@ -59,13 +58,27 @@ namespace Harness::Cli
             if (arguments.Count < 3 || !arguments.Values[2][0] || (arguments.Values[2][0] == u'-' && arguments.Values[2][1] == u'-'))
                 return InvalidTest(file, line, S("A test line names its test: test \"name\"."));
             test->Name = arguments.Values[2];
+            LaunchOptions& launch = test->Launch;
             for (u32 i = 3; i < arguments.Count; ++i)
             {
                 const SChar* option = arguments.Values[i];
-                if (Is(option, S("--reduced-motion"))) test->ReducedMotion = true;
-                else if (!Is(option, S("--size"))) return InvalidTest(file, line, S("A test line takes only --size WxH and --reduced-motion."));
-                else if (++i == arguments.Count || !Automation::ParseSize(arguments.Values[i], &test->Size))
-                    return InvalidTest(file, line, c_sizeMessage);
+                if (Is(option, S("--reduced-motion")))
+                {
+                    launch.ReducedMotion = true;
+                    continue;
+                }
+                const bool size = Is(option, S("--size")), scale = Is(option, S("--scale")), theme = Is(option, S("--theme"));
+                if (!size && !scale && !theme)
+                    return InvalidTest(file, line, S("A test line takes only --size WxH, --scale N, --theme light|dark and --reduced-motion."));
+                const SChar* value = ++i < arguments.Count ? arguments.Values[i] : nullptr;
+                bool light = false;
+                if (size && !(value && Automation::ParseSize(value, &launch.Size))) return InvalidTest(file, line, c_sizeMessage);
+                if (scale && !(value && Automation::ParseScale(value, &launch.Scale))) return InvalidTest(file, line, Automation::c_scaleMessage);
+                if (theme)
+                {
+                    if (!value || !Automation::ParseTheme(value, &light)) return InvalidTest(file, line, Automation::c_themeMessage);
+                    launch.Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
+                }
             }
             return true;
         }
@@ -224,7 +237,7 @@ namespace Harness::Cli
             Reset();
             SChar dataDirectory[c_maxPath] = {};
             if (!TempPath(g_session.Name, S(""), dataDirectory)) FailTransport(S("launch_failed"));
-            else if (LoadSession()) StartApp(app, executable, dataDirectory, false, test.Size, test.ReducedMotion);
+            else if (LoadSession()) StartApp(app, executable, dataDirectory, false, test.Launch);
             Record(test.Header.Arguments, g_session.Name);
             if (g_error) fail(&test.Header);
             for (u32 i = 0; ok && i < test.SetupCount + test.BodyCount; ++i)

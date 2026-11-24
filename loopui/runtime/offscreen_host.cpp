@@ -127,5 +127,11 @@ namespace Runtime::Offscreen
 
     f32 GetScale(Host* host) { return host->Environment.Scale; }
 
+    void SetSystemDark(Host* host, bool dark) { host->Environment.SystemDark = dark; }
+
+    void SetReducedMotion(Host* host, bool reduced) { host->Environment.ReducedMotion = reduced; }
+
+    const Environment& GetEnvironment(Host* host) { return host->Environment; }
+
     Renderer::FramePixels ReadFrame(Host* host, Rect32 region, SArena* arena) { return Renderer::ReadTarget(host->Target, region, arena); }
 }

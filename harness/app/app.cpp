@@ -19,13 +19,20 @@ namespace Harness
     {
         using Platform::Result;
 
+        struct LaunchOptions
+        {
+            Size32 Size = {};
+            f32 Scale = 0;
+            bool Light = false;
+            bool ReducedMotion = false;
+        };
+
         struct Server
         {
             Runtime::Config App = {};
             SChar DataDirectory[FileSystem::MaxPathLength] = {};
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
-            Size32 Size = {};
-            bool ReducedMotion = false;
+            LaunchOptions Launch = {};
             int ExitCode = 0;
 
             Runtime::Offscreen::Host* Host = nullptr;
@@ -141,8 +148,10 @@ namespace Harness
             Runtime::Offscreen::HostDesc desc = {};
             desc.App = &server->App;
             desc.AppDataDirectory = server->DataDirectory;
-            if (server->Size.Width) desc.Size = server->Size;
-            desc.ReducedMotion = server->ReducedMotion;
+            if (server->Launch.Size.Width) desc.Size = server->Launch.Size;
+            if (server->Launch.Scale) desc.Scale = server->Launch.Scale;
+            desc.SystemDark = !server->Launch.Light;
+            desc.ReducedMotion = server->Launch.ReducedMotion;
             server->Host = Runtime::Offscreen::Create(desc);
 
             server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
@@ -168,14 +177,13 @@ namespace Harness
             return server->ExitCode;
         }
 
-        int RunHarness(const SChar* endpoint, const SChar* dataDirectory, Size32 size, bool reducedMotion)
+        int RunHarness(const SChar* endpoint, const SChar* dataDirectory, const LaunchOptions& launch)
         {
             SArena arena = SArena_Make();
             Server* server = SArena_PushAndZeroStruct(&arena, Server);
             *server = {};
             server->App = Runtime::MakeAppConfig();
-            server->Size = size;
-            server->ReducedMotion = reducedMotion;
+            server->Launch = launch;
             if (!Platform::FullPath(dataDirectory, server->DataDirectory, FileSystem::MaxPathLength)
                 || !FileSystem::MakeDirectory(server->DataDirectory)
                 || !FileSystem::JoinPath(server->DataDirectory, S("screenshots"), server->ImageDirectory, FileSystem::MaxPathLength))
@@ -218,24 +226,31 @@ namespace Harness
         {
             const SChar* endpoint = nullptr;
             const SChar* directory = nullptr;
-            Size32 size = {};
-            bool reducedMotion = false;
+            LaunchOptions launch = {};
+            bool theme = false;
             bool valid = arguments.Count > 2;
             if (valid) endpoint = arguments.Values[2];
             for (u32 i = 3; valid && i < arguments.Count; ++i)
             {
-                if (Is(arguments.Values[i], S("--data-dir")) && !directory && i + 1 < arguments.Count)
+                const SChar* argument = arguments.Values[i];
+                const bool hasValue = i + 1 < arguments.Count;
+                if (Is(argument, S("--data-dir")) && !directory && hasValue)
                     directory = arguments.Values[++i];
-                else if (Is(arguments.Values[i], S("--size")) && !size.Width && i + 1 < arguments.Count)
-                    valid = Automation::ParseSize(arguments.Values[++i], &size);
-                else if (Is(arguments.Values[i], S("--reduced-motion")) && !reducedMotion)
-                    reducedMotion = true;
+                else if (Is(argument, S("--size")) && !launch.Size.Width && hasValue)
+                    valid = Automation::ParseSize(arguments.Values[++i], &launch.Size);
+                else if (Is(argument, S("--scale")) && !launch.Scale && hasValue)
+                    valid = Automation::ParseScale(arguments.Values[++i], &launch.Scale);
+                else if (Is(argument, S("--theme")) && !theme && hasValue)
+                    valid = theme = Automation::ParseTheme(arguments.Values[++i], &launch.Light);
+                else if (Is(argument, S("--reduced-motion")) && !launch.ReducedMotion)
+                    launch.ReducedMotion = true;
                 else valid = false;
             }
-            if (valid && directory && directory[0]) result = RunHarness(endpoint, directory, size, reducedMotion);
+            if (valid && directory && directory[0]) result = RunHarness(endpoint, directory, launch);
             else
             {
-                Platform::WriteError("usage: App --harness ENDPOINT --data-dir DIRECTORY [--size WxH] [--reduced-motion]\n");
+                Platform::WriteError("usage: App --harness ENDPOINT --data-dir DIRECTORY [--size WxH] [--scale N] [--theme light|dark] "
+                                     "[--reduced-motion]\n");
                 result = 2;
             }
         }

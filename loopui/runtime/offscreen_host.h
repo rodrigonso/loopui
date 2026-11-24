@@ -31,5 +31,10 @@ namespace Runtime::Offscreen
     Size32 GetSize(Host* host);
     f32 GetScale(Host* host);
 
+    // The OS settings the app sees from the next frame, as when a person changes them.
+    void SetSystemDark(Host* host, bool dark);
+    void SetReducedMotion(Host* host, bool reduced);
+    const Environment& GetEnvironment(Host* host);
+
     Renderer::FramePixels ReadFrame(Host* host, Rect32 region, SArena* arena);
 }

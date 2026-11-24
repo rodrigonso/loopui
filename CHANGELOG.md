@@ -21,6 +21,8 @@ The first release.
   the app template.
 - Versions: `project(LoopUI VERSION ...)`, `loopui version`, and `loopui upgrade`, which moves an
   app's `extern/loopui` to a release.
+- `loopui prefer` and `start`/`dev`/test-line `--theme` and `--scale` options vary the system theme,
+  display scale and reduced motion an app sees under the harness.
 - The app template's CI checks out LoopUI as a public submodule, and its Dependabot configuration
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and

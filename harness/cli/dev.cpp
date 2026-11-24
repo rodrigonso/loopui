@@ -27,9 +27,8 @@ namespace Harness::Cli
             const SChar* App = nullptr;
             const SChar* Script = nullptr;
             const SChar* DataDirectory = nullptr;
-            Size32 Size = {};
             bool Console = false;
-            bool ReducedMotion = false;
+            LaunchOptions Launch = {};
         };
 
         int DevCycle(const Platform::Arguments& arguments, const DevOptions& options, Sources* sources)
@@ -54,14 +53,22 @@ namespace Harness::Cli
                 const bool same = g_session.Exists && Is(g_session.Executable, executable);
                 const SChar* dataDirectory = options.DataDirectory ? options.DataDirectory
                     : same && g_session.DataDirectory[0] ? g_session.DataDirectory : nullptr;
-                const Size32 size = options.Size.Width || !same ? options.Size : g_session.Size;
+                // What the command line doesn't set, the same app keeps from its last start.
+                LaunchOptions launch = options.Launch;
+                const LaunchOptions& kept = g_session.Launch;
+                if (same)
+                {
+                    if (!launch.Size.Width) launch.Size = kept.Size;
+                    if (!launch.Scale) launch.Scale = kept.Scale;
+                    if (launch.Theme == ThemeChoice::Unset) launch.Theme = kept.Theme;
+                    launch.ReducedMotion = launch.ReducedMotion || kept.ReducedMotion;
+                }
                 const bool console = options.Console || (same && g_session.Console);
-                const bool reducedMotion = options.ReducedMotion || (same && g_session.ReducedMotion);
                 g_openConsole = console;
                 StopApp();
                 g_frame = 0;
                 u32 elapsedMs = 0;
-                if (Build(manifest, name, executable, &elapsedMs) && StartApp(name, executable, dataDirectory, console, size, reducedMotion))
+                if (Build(manifest, name, executable, &elapsedMs) && StartApp(name, executable, dataDirectory, console, launch))
                 {
                     Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
                     AddCompilerWarnings(&g_result);
@@ -79,9 +86,8 @@ namespace Harness::Cli
     {
         Reset();
         DevOptions options;
-        bool valid = Parse(arguments,
-            Bit(OSession) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OSize) | Bit(OConsole) | Bit(OReducedMotion), 0, 1);
-        if (valid && Has(OSize) && !Automation::ParseSize(g_values[OSize], &options.Size)) valid = Invalid(c_sizeMessage);
+        bool valid = Parse(arguments, Bit(OSession) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1);
+        if (valid) valid = ParseLaunchOptions(&options.Launch);
         if (valid && Has(OScript) && Is(g_values[OScript], S("-")))
             valid = Invalid(S("--script takes a file: dev runs the script after every build."));
         if (!valid) return Usage();
@@ -90,7 +96,6 @@ namespace Harness::Cli
         options.Script = g_values[OScript];
         options.DataDirectory = g_values[ODataDir];
         options.Console = Has(OConsole);
-        options.ReducedMotion = Has(OReducedMotion);
         const bool watch = Has(OWatch);
         static Sources s_sources;
         for (;;)

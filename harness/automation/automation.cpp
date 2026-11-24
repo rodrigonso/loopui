@@ -1220,6 +1220,29 @@ namespace Harness::Automation
             Set(&g->Result, S("height"), Json::MakeNumber(Number(Root(), S("height"))));
         }
 
+        void PreferCommand(const Command& c)
+        {
+            Runtime::Offscreen::Host* host = g->Host;
+            if (c.Preference != Preference::None)
+            {
+                switch (c.Preference)
+                {
+                case Preference::Theme: Runtime::Offscreen::SetSystemDark(host, !c.Light); break;
+                case Preference::Scale: Runtime::Offscreen::Resize(host, Runtime::Offscreen::GetSize(host), c.Scale); break;
+                case Preference::Motion: Runtime::Offscreen::SetReducedMotion(host, c.Reduced); break;
+                default: break;
+                }
+                if (!Step() || !SettleWindow() || !Settle(c)) return;
+            }
+            const Runtime::Environment& environment = Runtime::Offscreen::GetEnvironment(host);
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("theme"), Text(environment.SystemDark ? S("dark") : S("light")));
+            Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
+            Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
+            // The theme the app shows, which differs from the system's when the app picks its own.
+            Set(&g->Result, S("dark"), Json::MakeBool(Runtime::Offscreen::GetLastOutput(host).Dark));
+        }
+
         bool ImagePath(const SChar* out, const SChar* prefix, SChar* path)
         {
             if (out)
@@ -1805,6 +1828,7 @@ namespace Harness::Automation
             case Verb::Wait: WaitCommand(c); break;
             case Verb::Assert: AssertCommand(c); break;
             case Verb::Perf: PerfCommand(c); break;
+            case Verb::Prefer: PreferCommand(c); break;
             }
         }
 

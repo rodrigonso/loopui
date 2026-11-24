@@ -1143,6 +1143,41 @@ namespace
         Close(app);
     }
 
+    void Prefer()
+    {
+        Session* app = Open<0>();
+        auto text = [](const Json::Value* result, const SChar* name, const SChar* expected)
+        {
+            const Json::Value* value = result ? Json::Get(result, name) : nullptr;
+            return value && Json::IsString(value) && !SStr_Compare(Json::AsString(value), expected);
+        };
+        const Json::Value* result = Automation::Result(DO(app->Engine, "prefer"));
+        CHECK(text(result, S("theme"), S("dark")) && text(result, S("motion"), S("reduced")) && Json::AsNumber(Json::Get(result, S("scale"))) == 1);
+        CHECK(Json::AsBool(Json::Get(result, S("dark"))));
+
+        result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
+        CHECK(text(result, S("theme"), S("light")) && !Json::AsBool(Json::Get(result, S("dark"))));
+        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).Dark);
+
+        DO(app->Engine, "resize 320 200");
+        result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
+        CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
+        SArena pixels = SArena_Make();
+        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
+        CHECK(frame.Width == 480 && frame.Height == 300);
+        SArena_Release(&pixels);
+
+        result = Automation::Result(DO(app->Engine, "prefer motion full"));
+        CHECK(text(result, S("motion"), S("full")) && !Runtime::Offscreen::GetEnvironment(app->Host).ReducedMotion);
+
+        FAILS(app->Engine, "prefer scale 0.75", "invalid_arguments");
+        FAILS(app->Engine, "prefer scale 1.255", "invalid_arguments");
+        FAILS(app->Engine, "prefer scale 2.", "invalid_arguments");
+        FAILS(app->Engine, "prefer theme", "invalid_arguments");
+        FAILS(app->Engine, "prefer motion slow", "invalid_arguments");
+        Close(app);
+    }
+
     void ListKeepsViewportWhileAway()
     {
         Session* app = OpenApp(ListApp::Config());
@@ -4878,6 +4913,7 @@ namespace
         { "TargetErrors", TargetErrors },
         { "WaitReportsSettling", WaitReportsSettling },
         { "Resize", Resize },
+        { "Prefer", Prefer },
         { "ListKeepsViewportWhileAway", ListKeepsViewportWhileAway },
         { "ListMaxScrollBeforeLayout", ListMaxScrollBeforeLayout },
         { "OffscreenHasNoWindow", OffscreenHasNoWindow },

@@ -23,6 +23,16 @@ namespace Harness::Automation
         Wait,
         Assert,
         Perf,
+        Prefer,
+    };
+
+    // A system setting `prefer` changes in the running app, as a person would in the OS's settings.
+    enum class Preference : u8
+    {
+        None,
+        Theme,
+        Scale,
+        Motion,
     };
 
     struct PerfElementCounter
@@ -81,12 +91,22 @@ namespace Harness::Automation
         bool Reset = false;
         u32 Top = 5;
         u32 By = 2;
+        Automation::Preference Preference = Automation::Preference::None;
+        bool Light = false;
+        bool Reduced = false;
+        f32 Scale = 1.0f;
     };
 
     bool Parse(SArena* arena, const SChar* const* words, u32 count, Command* command, Json::Value* error);
 
     bool ParseInteger(const SChar* text, i64 low, i64 high, i64* result);
     bool ParseSize(const SChar* text, Size32* size);
+    // A display scale from 1 to 4 with up to two decimals: 1, 1.25, 1.5, 2.
+    bool ParseScale(const SChar* text, f32* scale);
+    // light or dark.
+    bool ParseTheme(const SChar* text, bool* light);
+    constexpr const SChar* c_scaleMessage = S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
+    constexpr const SChar* c_themeMessage = S("--theme takes light or dark.");
 
     bool IsCommand(const SChar* name);
     bool TakesValue(const SChar* option);

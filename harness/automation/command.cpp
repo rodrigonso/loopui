@@ -298,6 +298,33 @@ namespace Harness::Automation
                 return true;
             }
 
+            bool Prefer()
+            {
+                if (PositionalCount == 0) return true;
+                constexpr const SChar* usage = S("prefer takes theme light|dark, scale N (1 to 4) or motion full|reduced.");
+                if (PositionalCount != 2) return Invalid(usage);
+                const SChar* name = Positionals[0];
+                const SChar* value = Positionals[1];
+                if (Is(name, S("theme")))
+                {
+                    Out->Preference = Preference::Theme;
+                    return ParseTheme(value, &Out->Light) || Invalid(S("prefer theme takes light or dark."));
+                }
+                if (Is(name, S("scale")))
+                {
+                    Out->Preference = Preference::Scale;
+                    return ParseScale(value, &Out->Scale) || Invalid(S("prefer scale takes a display scale from 1 to 4, such as 1.5 for 150%."));
+                }
+                if (Is(name, S("motion")))
+                {
+                    Out->Preference = Preference::Motion;
+                    if (Is(value, S("reduced"))) Out->Reduced = true;
+                    else if (!Is(value, S("full"))) return Invalid(S("prefer motion takes full or reduced."));
+                    return true;
+                }
+                return Invalid(usage);
+            }
+
             bool Query()
             {
                 if (!OptionalTarget()) return false;
@@ -529,6 +556,7 @@ namespace Harness::Automation
                 c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
             { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
             { S("perf"), Verb::Perf, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
+            { S("prefer"), Verb::Prefer, &Parser::Prefer, c_frame | Bit(OWait), 0, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -584,6 +612,38 @@ namespace Harness::Automation
         i64 w = 0, h = 0;
         if (!ParseInteger(width, 1, 16384, &w) || !ParseInteger(text + split + 1, 1, 16384, &h)) return false;
         *size = { (u32)w, (u32)h };
+        return true;
+    }
+
+    bool ParseScale(const SChar* text, f32* scale)
+    {
+        // Hundredths, so 1.25 is exact and nothing finer than a real display scale gets through.
+        u32 hundredths = 0, i = 0, decimals = 0;
+        bool point = false;
+        if (!text || !text[0]) return false;
+        for (; text[i]; ++i)
+        {
+            const SChar c = text[i];
+            if (c == u'.' && !point && i > 0) point = true;
+            else if (c >= u'0' && c <= u'9' && i < 8 && (!point || decimals < 2))
+            {
+                hundredths = hundredths * 10 + (u32)(c - u'0');
+                if (point) ++decimals;
+            }
+            else return false;
+        }
+        if (text[i - 1] == u'.') return false;
+        for (; decimals < 2; ++decimals) hundredths *= 10;
+        if (hundredths < 100 || hundredths > 400) return false;
+        *scale = hundredths / 100.0f;
+        return true;
+    }
+
+    bool ParseTheme(const SChar* text, bool* light)
+    {
+        if (Is(text, S("light"))) *light = true;
+        else if (Is(text, S("dark"))) *light = false;
+        else return false;
         return true;
     }
 

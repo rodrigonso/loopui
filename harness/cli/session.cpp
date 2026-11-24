@@ -21,14 +21,17 @@ namespace Harness::Cli
             Set(&info, S("endpoint"), Text(g_session.Endpoint));
             Set(&info, S("dataDir"), Text(g_session.DataDirectory));
             Set(&info, S("console"), Json::MakeBool(g_session.Console));
-            Set(&info, S("reducedMotion"), Json::MakeBool(g_session.ReducedMotion));
-            if (g_session.Size.Width)
+            const LaunchOptions& launch = g_session.Launch;
+            Set(&info, S("reducedMotion"), Json::MakeBool(launch.ReducedMotion));
+            if (launch.Size.Width)
             {
                 auto size = Object();
-                Set(&size, S("width"), Json::MakeNumber(g_session.Size.Width));
-                Set(&size, S("height"), Json::MakeNumber(g_session.Size.Height));
+                Set(&size, S("width"), Json::MakeNumber(launch.Size.Width));
+                Set(&size, S("height"), Json::MakeNumber(launch.Size.Height));
                 Set(&info, S("size"), size);
             }
+            if (launch.Scale) Set(&info, S("scale"), Json::MakeNumber(launch.Scale));
+            if (launch.Theme != ThemeChoice::Unset) Set(&info, S("theme"), Text(launch.Theme == ThemeChoice::Light ? S("light") : S("dark")));
             return info;
         }
 
@@ -210,6 +213,7 @@ namespace Harness::Cli
         const auto* pid = Field(&value, S("pid"));
         const auto* console = Field(&value, S("console"));
         const auto* reducedMotion = Field(&value, S("reducedMotion"));
+        const auto* scale = Field(&value, S("scale"));
         const auto* dimensions = Field(&value, S("size"));
         const auto* width = Field(dimensions, S("width"));
         const auto* height = Field(dimensions, S("height"));
@@ -220,8 +224,16 @@ namespace Harness::Cli
         g_session.DataDirectory = StringField(&value, S("dataDir"));
         g_session.Pid = (u64)Json::AsNumber(pid);
         g_session.Console = console && Json::AsBool(console);
-        g_session.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
-        if (width && height) g_session.Size = { Json::AsUInt(width), Json::AsUInt(height) };
+        LaunchOptions& launch = g_session.Launch;
+        launch.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
+        if (width && height) launch.Size = { Json::AsUInt(width), Json::AsUInt(height) };
+        if (scale)
+        {
+            const f32 value = (f32)Json::AsNumber(scale);
+            launch.Scale = value >= 1 && value <= 4 ? value : 0;
+        }
+        bool light = false;
+        if (Automation::ParseTheme(StringField(&value, S("theme")), &light)) launch.Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
         return true;
     }
 
@@ -349,10 +361,10 @@ namespace Harness::Cli
         return result;
     }
 
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, Size32 size, bool reducedMotion)
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, const LaunchOptions& launch)
     {
         StopApp();
-        SChar directory[c_maxPath], endpoint[32], output[c_maxPath], dimensions[32];
+        SChar directory[c_maxPath], endpoint[32], output[c_maxPath], dimensions[32], scale[16];
         if (dataDirectory)
         {
             if (!Platform::FullPath(dataDirectory, directory, c_maxPath)) return Invalid(S("The data directory is not a valid path."));
@@ -365,15 +377,26 @@ namespace Harness::Cli
             return FailTransport(S("launch_failed"));
         }
         SStr_Format(endpoint, S("loopui-%016llx"), (unsigned long long)Random());
-        const SChar* arguments[8] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
+        const SChar* arguments[12] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
         u32 count = 5;
-        if (size.Width)
+        if (launch.Size.Width)
         {
-            SStr_Format(dimensions, S("%ux%u"), size.Width, size.Height);
+            SStr_Format(dimensions, S("%ux%u"), launch.Size.Width, launch.Size.Height);
             arguments[count++] = S("--size");
             arguments[count++] = dimensions;
         }
-        if (reducedMotion) arguments[count++] = S("--reduced-motion");
+        if (launch.Scale)
+        {
+            SStr_Format(scale, S("%.2f"), launch.Scale);
+            arguments[count++] = S("--scale");
+            arguments[count++] = scale;
+        }
+        if (launch.Theme != ThemeChoice::Unset)
+        {
+            arguments[count++] = S("--theme");
+            arguments[count++] = launch.Theme == ThemeChoice::Light ? S("light") : S("dark");
+        }
+        if (launch.ReducedMotion) arguments[count++] = S("--reduced-motion");
         Platform::Process process;
         if (!Platform::Launch(arguments, count, output, &process))
         {
@@ -386,8 +409,7 @@ namespace Harness::Cli
         g_session.DataDirectory = Text(directory).StringValue.Chars;
         g_session.Pid = process.Id;
         g_session.Console = console;
-        g_session.Size = size;
-        g_session.ReducedMotion = reducedMotion;
+        g_session.Launch = launch;
         bool ok = SaveSession();
         const u64 deadline = Time::GetTickCountUs() + (u64)c_replyTimeoutMs * 1000;
         while (ok && !Connect(endpoint, 250))
@@ -417,19 +439,29 @@ namespace Harness::Cli
         return ok;
     }
 
+    bool ParseLaunchOptions(LaunchOptions* options)
+    {
+        bool light = false;
+        if (Has(OSize) && !Automation::ParseSize(g_values[OSize], &options->Size)) return Invalid(c_sizeMessage);
+        if (Has(OScale) && !Automation::ParseScale(g_values[OScale], &options->Scale)) return Invalid(Automation::c_scaleMessage);
+        if (Has(OTheme))
+        {
+            if (!Automation::ParseTheme(g_values[OTheme], &light)) return Invalid(Automation::c_themeMessage);
+            options->Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
+        }
+        options->ReducedMotion = Has(OReducedMotion);
+        return true;
+    }
+
     void Start()
     {
         SChar executable[c_maxPath];
         const SChar* app = nullptr;
-        Size32 size = {};
-        if (Has(OSize) && !Automation::ParseSize(g_values[OSize], &size))
-        {
-            Invalid(c_sizeMessage);
-            return;
-        }
+        LaunchOptions launch;
+        if (!ParseLaunchOptions(&launch)) return;
         g_openConsole = Has(OConsole);
         if (LoadSession() && ResolveApp(g_positionals[0], executable, &app) && CheckBuilt(executable))
-            StartApp(app, executable, g_values[ODataDir], Has(OConsole), size, Has(OReducedMotion));
+            StartApp(app, executable, g_values[ODataDir], Has(OConsole), launch);
     }
 
     void Stop()
