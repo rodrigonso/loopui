@@ -7,7 +7,8 @@ namespace Harness::Cli
     namespace
     {
         constexpr Automation::OptionInfo c_options[OptionCount] = {
-            { S("--session"), true }, { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true }, { S("--theme"), true },
+            { S("--session"), true }, { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
+            { S("--theme"), true }, { S("--clock"), true },
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
         };
@@ -55,17 +56,20 @@ namespace Harness::Cli
             "usage: loopui <command> [arguments] [--session NAME]\n"
             "\n"
             "Session\n"
-            "  start <app|path> [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light|dark] [--reduced-motion]\n"
-            "                                                Launch an app under the harness, offscreen at WxH\n"
+            "  start <app|path> [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light|dark] [--clock TIME]\n"
+            "        [--reduced-motion]                      Launch an app under the harness, offscreen at WxH\n"
             "                                                logical pixels (1280x800 by default). --console opens\n"
             "                                                a window that shows each command as it runs.\n"
             "                                                --scale, --theme and --reduced-motion set the display\n"
             "                                                scale (1 by default), the system theme (dark) and\n"
             "                                                motion the app sees, as prefer does while it runs.\n"
+            "                                                --clock sets its local time, 2026-01-15T09:30, which\n"
+            "                                                then moves with frame time.\n"
             "                                                An app older than its sources fails with stale_build.\n"
             "  stop                                          Quit the app.\n"
             "  dev [app] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
-            "      [--theme light|dark] [--reduced-motion]   Build the app, start it again with the data and\n"
+            "      [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
+            "                                                Build the app, start it again with the data and\n"
             "                                                options it had and run a script. --watch repeats\n"
             "                                                this whenever a source file changes, for a person:\n"
             "                                                it never returns.\n"
@@ -76,6 +80,8 @@ namespace Harness::Cli
             "  prefer [theme light|dark | scale N | motion full|reduced]\n"
             "                                                Change a system setting while the app runs, or\n"
             "                                                report them all; dark is the theme the app shows.\n"
+            "  clock [set TIME]                              The app's local time, or set it: clock set\n"
+            "                                                2026-01-15T09:30. It moves with frame time.\n"
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
             "Test\n"
             "  test <app> [file|dir ...] [--only TEXT] [--no-build]\n"

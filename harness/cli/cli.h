@@ -51,11 +51,11 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        OSession, ODataDir, OSize, OScale, OTheme, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
+        OSession, ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
-    constexpr u32 c_launchOptions = Bit(OSize) | Bit(OScale) | Bit(OTheme) | Bit(OReducedMotion);
+    constexpr u32 c_launchOptions = Bit(OSize) | Bit(OScale) | Bit(OTheme) | Bit(OClock) | Bit(OReducedMotion);
     constexpr u32 c_maxPositionals = 256;
     extern const SChar* g_values[OptionCount];
     extern const SChar* g_positionals[c_maxPositionals];
@@ -84,12 +84,14 @@ namespace Harness::Cli
     };
 
     // The viewport and system settings an app starts with. Unset fields take the app's defaults:
-    // 1280x800, scale 1, dark, full motion.
+    // 1280x800, scale 1, dark, full motion, the system's time.
     struct LaunchOptions
     {
         Size32 Size = {};
         f32 Scale = 0;
         ThemeChoice Theme = ThemeChoice::Unset;
+        // The local time the app starts at, as --clock takes it, or null for the system's.
+        const SChar* Clock = nullptr;
         bool ReducedMotion = false;
     };
     bool ParseLaunchOptions(LaunchOptions* options);

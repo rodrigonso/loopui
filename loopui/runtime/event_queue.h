@@ -42,6 +42,9 @@ namespace Runtime::EventQueue
         void* User = nullptr;
         u64 (*Clock)(void* user) = nullptr;
         void (*Wake)(void* user) = nullptr;
+        // The clock is virtual time that only moves as frames run, as under the harness, so
+        // delayed and periodic tasks wait on it rather than on real time.
+        bool VirtualTime = false;
     };
 
     // The queue takes its storage from an arena of its own, as it grows on whichever thread posts.
@@ -50,6 +53,10 @@ namespace Runtime::EventQueue
     void Destroy(Queue* queue);
 
     Queue* Current();
+
+    // The queue's clock, in microseconds.
+    u64 Now(Queue* queue);
+    bool HasVirtualTime(Queue* queue);
 
     // Any thread. The queue grows while the context's thread is busy; this returns false only
     // when 65536 events are already waiting, as when that thread has stopped running frames.

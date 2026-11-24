@@ -25,6 +25,7 @@ namespace Harness
             f32 Scale = 0;
             bool Light = false;
             bool ReducedMotion = false;
+            Time::DateTime Clock = {};
         };
 
         struct Server
@@ -152,6 +153,7 @@ namespace Harness
             if (server->Launch.Scale) desc.Scale = server->Launch.Scale;
             desc.SystemDark = !server->Launch.Light;
             desc.ReducedMotion = server->Launch.ReducedMotion;
+            desc.Clock = server->Launch.Clock;
             server->Host = Runtime::Offscreen::Create(desc);
 
             server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
@@ -242,6 +244,8 @@ namespace Harness
                     valid = Automation::ParseScale(arguments.Values[++i], &launch.Scale);
                 else if (Is(argument, S("--theme")) && !theme && hasValue)
                     valid = theme = Automation::ParseTheme(arguments.Values[++i], &launch.Light);
+                else if (Is(argument, S("--clock")) && !launch.Clock.Year && hasValue)
+                    valid = Automation::ParseClock(arguments.Values[++i], &launch.Clock);
                 else if (Is(argument, S("--reduced-motion")) && !launch.ReducedMotion)
                     launch.ReducedMotion = true;
                 else valid = false;
@@ -250,7 +254,7 @@ namespace Harness
             else
             {
                 Platform::WriteError("usage: App --harness ENDPOINT --data-dir DIRECTORY [--size WxH] [--scale N] [--theme light|dark] "
-                                     "[--reduced-motion]\n");
+                                     "[--clock YYYY-MM-DDTHH:MM] [--reduced-motion]\n");
                 result = 2;
             }
         }

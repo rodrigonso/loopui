@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 
-#include "loopui/platform/tasks/tasks.h"
+#include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
 
@@ -391,16 +391,12 @@ namespace Tasks
         }
     }
 
-    Handle Submit(Fn work, CompletionFn done, void* context) { return SubmitInternal(work, done, context, 0, 0); }
-
-    Handle SubmitDelayed(Fn work, CompletionFn done, void* context, u32 delayMs) { return SubmitInternal(work, done, context, delayMs, 0); }
-
-    Handle SubmitPeriodic(Fn work, CompletionFn done, void* context, u32 periodMs)
+    Handle Backend::Submit(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
     {
-        return SubmitInternal(work, done, context, periodMs, periodMs);
+        return SubmitInternal(work, done, context, delayMs, periodMs);
     }
 
-    void Cancel(Handle handle)
+    void Backend::Cancel(Handle handle)
     {
         TaskSystem* system = g_taskSystem;
         if (!system || handle.Index >= c_maxEntries) return;
@@ -451,7 +447,7 @@ namespace Tasks
         ReleaseNative(nativeToRelease);
     }
 
-    u32 InFlight(Runtime::EventQueue::Queue* queue)
+    u32 Backend::InFlight(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* system = g_taskSystem;
         if (!system) return 0;
@@ -466,7 +462,7 @@ namespace Tasks
     }
 
     // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
-    void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Backend::ReleaseQueue(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* system = g_taskSystem;
         if (!system) return;
@@ -480,7 +476,7 @@ namespace Tasks
             SLockRelease(&system->Lock);
             if (!owned) continue;
 
-            Cancel(handle);
+            Backend::Cancel(handle);
             // A task that cancelled itself may still be running, and frees itself when it returns.
             [native cancel];
             [native waitForCancellation];

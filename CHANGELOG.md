@@ -23,6 +23,9 @@ The first release.
   app's `extern/loopui` to a release.
 - `loopui prefer` and `start`/`dev`/test-line `--theme` and `--scale` options vary the system theme,
   display scale and reduced motion an app sees under the harness.
+- Under the harness, delayed and periodic tasks and the local clock (`Time::GetLocalDateTime`,
+  `UI::Today`) follow frame time: `loopui clock` and `--clock` set the date, and `wait` skips
+  idle time to the next delayed task.
 - The app template's CI checks out LoopUI as a public submodule, and its Dependabot configuration
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and

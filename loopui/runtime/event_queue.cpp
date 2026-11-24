@@ -83,10 +83,14 @@ namespace Runtime::EventQueue
         *queue = {};
     }
 
+    u64 Now(Queue* queue) { return queue->Desc.Clock(queue->Desc.User); }
+
+    bool HasVirtualTime(Queue* queue) { return queue->Desc.VirtualTime; }
+
     bool Post(Queue* queue, const Event& event)
     {
         Event stamped = event;
-        stamped.TimestampUs = queue->Desc.Clock(queue->Desc.User);
+        stamped.TimestampUs = Now(queue);
 
         SLockAcquire(&queue->Lock);
         bool posted = true;

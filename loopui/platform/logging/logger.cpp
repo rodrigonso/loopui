@@ -126,7 +126,7 @@ void Log::Initialize(const SChar* appName, const SChar* appDataDirectory)
         FileSystem::Write(g_logFile, bom, sizeof(bom));
     }
 
-    Time::DateTime now = Time::GetLocalDateTime();
+    Time::DateTime now = Time::Internal::GetSystemLocalDateTime();
     Info("Logger initialized %04d-%02d-%02d %02d:%02d:%02d", now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second);
 }
 

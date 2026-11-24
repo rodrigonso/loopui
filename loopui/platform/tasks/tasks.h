@@ -39,6 +39,9 @@ namespace Tasks
 
     bool IsCanceled();
 
+    // Tasks still to finish whose completions go to the queue: running, or waiting on a platform
+    // timer. Periodic tasks don't count. A delayed task on a queue with virtual time counts once
+    // it is due; until then Internal::Waiting counts it.
     u32 InFlight(Runtime::EventQueue::Queue* queue);
 
     void Initialize(SArena* permanentArena);
@@ -47,6 +50,11 @@ namespace Tasks
 
     namespace Internal
     {
+        // Starts the queue's delayed and periodic tasks that are due on its virtual clock. Each frame.
+        void Advance(Runtime::EventQueue::Queue* queue);
+        // The queue's delayed tasks waiting on its virtual clock, and when the next of its delayed or
+        // periodic tasks is due.
+        u32 Waiting(Runtime::EventQueue::Queue* queue, u64* nextDueUs);
         void ReleaseQueue(Runtime::EventQueue::Queue* queue);
     }
 }

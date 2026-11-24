@@ -250,6 +250,7 @@ namespace Runtime
         context->HasFrameTime = true;
         context->FrameReasons = 0;
         if (context->HasDeadline && context->DeadlineUs <= input.TimeUs) context->HasDeadline = false;
+        Tasks::Internal::Advance(context->Events);
 
         const bool systemAppearanceChanged = context->Env.SystemDark != input.Environment.SystemDark;
         context->Env = input.Environment;

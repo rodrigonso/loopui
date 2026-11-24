@@ -68,12 +68,20 @@ namespace Harness::Cli
                     continue;
                 }
                 const bool size = Is(option, S("--size")), scale = Is(option, S("--scale")), theme = Is(option, S("--theme"));
-                if (!size && !scale && !theme)
-                    return InvalidTest(file, line, S("A test line takes only --size WxH, --scale N, --theme light|dark and --reduced-motion."));
+                const bool clock = Is(option, S("--clock"));
+                if (!size && !scale && !theme && !clock)
+                    return InvalidTest(file, line,
+                        S("A test line takes only --size WxH, --scale N, --theme light|dark, --clock TIME and --reduced-motion."));
                 const SChar* value = ++i < arguments.Count ? arguments.Values[i] : nullptr;
                 bool light = false;
+                Time::DateTime time;
                 if (size && !(value && Automation::ParseSize(value, &launch.Size))) return InvalidTest(file, line, c_sizeMessage);
                 if (scale && !(value && Automation::ParseScale(value, &launch.Scale))) return InvalidTest(file, line, Automation::c_scaleMessage);
+                if (clock)
+                {
+                    if (!value || !Automation::ParseClock(value, &time)) return InvalidTest(file, line, Automation::c_clockMessage);
+                    launch.Clock = value;
+                }
                 if (theme)
                 {
                     if (!value || !Automation::ParseTheme(value, &light)) return InvalidTest(file, line, Automation::c_themeMessage);

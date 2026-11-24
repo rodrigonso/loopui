@@ -20,8 +20,17 @@ namespace Runtime::Offscreen
         Environment Environment = {};
         Size32 Size = {};
         u64 TimeUs = c_startTimeUs;
+        // The local time, in Time::Internal::ToLocalMs's milliseconds, when TimeUs was c_startTimeUs.
+        i64 ClockBaseMs = 0;
         FrameOutput Last = {};
     };
+
+    namespace
+    {
+        i64 LocalMs(const Host* host) { return host->ClockBaseMs + (i64)((host->TimeUs - c_startTimeUs) / 1000); }
+
+        void PublishClock(const Host* host) { Time::Internal::SetLocalClock(LocalMs(host)); }
+    }
 
     namespace
     {
@@ -68,7 +77,7 @@ namespace Runtime::Offscreen
         *host = {};
         host->Arena = arena;
         host->ClipboardArena = SArena_Create({ .Name = "clipboard", .Trim = SArenaTrim::Decommit });
-        host->Events = EventQueue::Create(arena, { host, Clock, Wake });
+        host->Events = EventQueue::Create(arena, { .User = host, .Clock = Clock, .Wake = Wake, .VirtualTime = true });
         host->Target = Renderer::CreateTextureTarget();
         host->Size = desc.Size;
         host->Environment.Viewport = Physical(desc.Size, desc.Scale);
@@ -76,6 +85,8 @@ namespace Runtime::Offscreen
         host->Environment.SystemDark = desc.SystemDark;
         host->Environment.ReducedMotion = desc.ReducedMotion;
         host->Environment.Automated = true;
+        host->ClockBaseMs = Time::Internal::ToLocalMs(desc.Clock.Year ? desc.Clock : Time::Internal::GetSystemLocalDateTime());
+        PublishClock(host);
 
         ContextDesc context = {};
         context.App = desc.App;
@@ -94,6 +105,7 @@ namespace Runtime::Offscreen
         Renderer::DestroyTarget(host->Target);
         SArena_Release(host->ClipboardArena);
         SArena_Release(host->Arena);
+        Time::Internal::ClearLocalClock();
     }
 
     EventQueue::Queue* GetEvents(Host* host) { return host->Events; }
@@ -104,6 +116,7 @@ namespace Runtime::Offscreen
     {
         if (host->Last.ShutdownRequested) return host->Last;
         host->TimeUs += deltaUs;
+        PublishClock(host);
         FrameInput input = {};
         input.TimeUs = host->TimeUs;
         input.DeltaUs = deltaUs;
@@ -132,6 +145,14 @@ namespace Runtime::Offscreen
     void SetReducedMotion(Host* host, bool reduced) { host->Environment.ReducedMotion = reduced; }
 
     const Environment& GetEnvironment(Host* host) { return host->Environment; }
+
+    void SetClock(Host* host, const Time::DateTime& time)
+    {
+        host->ClockBaseMs = Time::Internal::ToLocalMs(time) - (i64)((host->TimeUs - c_startTimeUs) / 1000);
+        PublishClock(host);
+    }
+
+    Time::DateTime GetClock(Host* host) { return Time::Internal::FromLocalMs(LocalMs(host)); }
 
     Renderer::FramePixels ReadFrame(Host* host, Rect32 region, SArena* arena) { return Renderer::ReadTarget(host->Target, region, arena); }
 }

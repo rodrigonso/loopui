@@ -114,7 +114,8 @@ set(LOOPUI_CORE_SOURCES
     loopui/platform/crash/crash.cpp
     loopui/platform/icons/icons.cpp
     loopui/platform/input/input.cpp
-    loopui/platform/logging/logger.cpp)
+    loopui/platform/logging/logger.cpp
+    loopui/platform/tasks/tasks.cpp)
 
 set(LOOPUI_RUNTIME_SOURCES
     loopui/runtime/context.cpp
@@ -330,6 +331,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/runtime/runtime.h
     loopui/runtime/settings.h
     loopui/platform/tasks/tasks.h
+    loopui/platform/tasks/tasks_internal.h
     loopui/platform/text/text.h
     loopui/ui/settings.h
     loopui/ui/input/actions.h

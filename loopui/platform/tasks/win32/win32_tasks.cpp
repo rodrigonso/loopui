@@ -1,5 +1,5 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/tasks/tasks.h"
+#include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
 
@@ -264,22 +264,12 @@ namespace Tasks
         }
     }
 
-    Handle Submit(Fn work, CompletionFn done, void* context)
+    Handle Backend::Submit(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
     {
-        return SubmitInternal(work, done, context, 0, 0);
+        return SubmitInternal(work, done, context, delayMs, periodMs);
     }
 
-    Handle SubmitDelayed(Fn work, CompletionFn done, void* context, u32 delayMs)
-    {
-        return SubmitInternal(work, done, context, delayMs, 0);
-    }
-
-    Handle SubmitPeriodic(Fn work, CompletionFn done, void* context, u32 periodMs)
-    {
-        return SubmitInternal(work, done, context, periodMs, periodMs);
-    }
-
-    void Cancel(Handle h)
+    void Backend::Cancel(Handle h)
     {
         TaskSystem* sys = g_taskSystem;
         if (!sys) return;
@@ -327,7 +317,7 @@ namespace Tasks
         FreeEntry(sys, h.Index);
     }
 
-    u32 InFlight(Runtime::EventQueue::Queue* queue)
+    u32 Backend::InFlight(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* sys = g_taskSystem;
         if (!sys) return 0;
@@ -340,7 +330,7 @@ namespace Tasks
     }
 
     // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
-    void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Backend::ReleaseQueue(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* sys = g_taskSystem;
         if (!sys) return;
@@ -349,7 +339,7 @@ namespace Tasks
             Entry* e = &sys->Entries[idx];
             if (e->Completions != queue) continue;
             const Handle handle = { idx, e->Generation };
-            Cancel(handle);
+            Backend::Cancel(handle);
             // A task that cancelled itself may still be running, and frees itself when it returns.
             if (e->Generation == handle.Generation && e->Timer) ::WaitForThreadpoolTimerCallbacks(e->Timer, TRUE);
             if (e->Generation == handle.Generation && ::InterlockedCompareExchange(&e->State, 0, 0) == ES_Canceled) FreeEntry(sys, idx);

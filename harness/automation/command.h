@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/json.h"
+#include "loopui/core/time.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/input/input.h"
 
@@ -24,6 +25,7 @@ namespace Harness::Automation
         Assert,
         Perf,
         Prefer,
+        Clock,
     };
 
     // A system setting `prefer` changes in the running app, as a person would in the OS's settings.
@@ -95,6 +97,8 @@ namespace Harness::Automation
         bool Light = false;
         bool Reduced = false;
         f32 Scale = 1.0f;
+        bool SetClock = false;
+        Time::DateTime Clock = {};
     };
 
     bool Parse(SArena* arena, const SChar* const* words, u32 count, Command* command, Json::Value* error);
@@ -105,8 +109,11 @@ namespace Harness::Automation
     bool ParseScale(const SChar* text, f32* scale);
     // light or dark.
     bool ParseTheme(const SChar* text, bool* light);
+    // A local date and time from 1970 to 9999: 2026-01-15T09:30, with :SS optional, or a date alone for midnight.
+    bool ParseClock(const SChar* text, Time::DateTime* time);
     constexpr const SChar* c_scaleMessage = S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
     constexpr const SChar* c_themeMessage = S("--theme takes light or dark.");
+    constexpr const SChar* c_clockMessage = S("--clock takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15.");
 
     bool IsCommand(const SChar* name);
     bool TakesValue(const SChar* option);

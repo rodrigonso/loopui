@@ -100,6 +100,8 @@ namespace Harness::Automation
             bool Events = false;
             u32 Tasks = 0;
             u32 Requests = 0;
+            u32 Timers = 0;
+            u64 NextTimerUs = UINT64_MAX;
         };
         Report Current()
         {
@@ -109,6 +111,7 @@ namespace Harness::Automation
             report.Events = !Runtime::EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
             report.Requests = Http::InFlight(events);
+            report.Timers = Tasks::Internal::Waiting(events, &report.NextTimerUs);
             return report;
         }
 
@@ -885,7 +888,7 @@ namespace Harness::Automation
 
         Json::Value Busy(const Report& report)
         {
-            auto reasons = Json::MakeArray(&g->Arena, 7);
+            auto reasons = Json::MakeArray(&g->Arena, 8);
             auto reason = [&](bool present, const SChar* name)
             {
                 if (present) Json::ArrayPush(&g->Arena, &reasons, Text(name));
@@ -897,6 +900,7 @@ namespace Harness::Automation
             reason(report.Events, S("events"));
             reason(report.Tasks, S("tasks"));
             reason(report.Requests, S("requests"));
+            reason(report.Timers, S("timers"));
             return reasons;
         }
 
@@ -912,7 +916,7 @@ namespace Harness::Automation
                 {
                     if (!Condition(condition, &matches)) return Waited::Failed;
                 }
-                else matches = !report.Reasons && !report.Events && !background;
+                else matches = !report.Reasons && !report.Events && !background && !report.Timers;
                 *frames = i;
                 if (matches) return Waited::Done;
                 if (i == maxFrames || Time::GetTickCountUs() >= deadline)
@@ -920,13 +924,18 @@ namespace Harness::Automation
                     *busy = report;
                     return Waited::TimedOut;
                 }
-                if (!report.Reasons && !report.Events && background)
+                const bool idle = !report.Reasons && !report.Events;
+                if (idle && background)
                 {
                     Platform::Pause(1);
                     continue;
                 }
                 if (background) Platform::Pause(16);
-                if (!Step()) return Waited::Failed;
+                // Nothing moves until a delayed task is due, so skip straight to it.
+                u64 deltaUs = DefaultFrameDeltaUs;
+                const u64 nowUs = Runtime::EventQueue::Now(Runtime::Offscreen::GetEvents(g->Host));
+                if (idle && report.NextTimerUs != UINT64_MAX && report.NextTimerUs > nowUs + deltaUs) deltaUs = report.NextTimerUs - nowUs;
+                if (!Step(deltaUs)) return Waited::Failed;
                 ++i;
             }
         }
@@ -1241,6 +1250,21 @@ namespace Harness::Automation
             Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
             // The theme the app shows, which differs from the system's when the app picks its own.
             Set(&g->Result, S("dark"), Json::MakeBool(Runtime::Offscreen::GetLastOutput(host).Dark));
+        }
+
+        void ClockCommand(const Command& c)
+        {
+            if (c.SetClock)
+            {
+                Runtime::Offscreen::SetClock(g->Host, c.Clock);
+                if (!Step() || !Settle(c)) return;
+            }
+            const Time::DateTime now = Runtime::Offscreen::GetClock(g->Host);
+            SChar text[32];
+            SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
+                now.Milliseconds);
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("now"), Text(text));
         }
 
         bool ImagePath(const SChar* out, const SChar* prefix, SChar* path)
@@ -1829,6 +1853,7 @@ namespace Harness::Automation
             case Verb::Assert: AssertCommand(c); break;
             case Verb::Perf: PerfCommand(c); break;
             case Verb::Prefer: PreferCommand(c); break;
+            case Verb::Clock: ClockCommand(c); break;
             }
         }
 

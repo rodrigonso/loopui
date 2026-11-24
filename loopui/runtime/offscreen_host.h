@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/core/time.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/renderer/renderer.h"
@@ -16,6 +17,9 @@ namespace Runtime::Offscreen
         f32 Scale = 1.0f;
         bool SystemDark = true;
         bool ReducedMotion = false;
+        // The local time the app sees at its first frame, which then moves with frame time. Year 0
+        // takes the system's time. The clock is the process's: one host at a time sets it.
+        Time::DateTime Clock = {};
     };
 
     Host* Create(const HostDesc& desc);
@@ -35,6 +39,10 @@ namespace Runtime::Offscreen
     void SetSystemDark(Host* host, bool dark);
     void SetReducedMotion(Host* host, bool reduced);
     const Environment& GetEnvironment(Host* host);
+
+    // The app's local time: Time::GetLocalDateTime. Setting it moves it there; it keeps moving with frame time.
+    void SetClock(Host* host, const Time::DateTime& time);
+    Time::DateTime GetClock(Host* host);
 
     Renderer::FramePixels ReadFrame(Host* host, Rect32 region, SArena* arena);
 }

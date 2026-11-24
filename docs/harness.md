@@ -50,7 +50,7 @@ loopui <command> [arguments] [--session NAME]
 
 | Command | Does |
 |---|---|
-| `start <app\|path> [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` is a name from `loopui-apps.json`, or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--console` opens a console window that follows the session's activity (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
+| `start <app\|path> [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` is a name from `loopui-apps.json`, or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `dev [app] [--script FILE] [--watch]` and `start`'s options | Stops the app, builds it, starts it again and runs the script: the app brought up to date with its source. See [Edit, build, look](#edit-build-look). |
 | `test <app> [file\|dir ...] [--only TEXT] [--no-build]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. See [Tests](#tests). |
@@ -62,6 +62,7 @@ loopui <command> [arguments] [--session NAME]
 | `watch [--tail N]` | Prints the last N commands (default 10) run in the session, then each new one as it runs, until stopped. For a person: it never returns on its own. |
 | `resize W H` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `theme`, `scale`, `motion`, and `dark`, the theme the app shows. An app that follows the system switches theme; one set to its own theme keeps it, and `dark` says which it shows. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` and `dev` take them as options. LoopUI has no text-size or locale setting to vary. |
+| `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
 | `query [target] [--depth N] [--fields a,b.c]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
@@ -157,7 +158,7 @@ After changing code, one command brings the running app up to date:
 target and nothing else, starts the app and runs the script. The app is new, so what it held in
 memory is gone: the script is how it gets back to the screen being worked on, a few `click` and
 `type` lines that `run` would take. What the app saved survives, because an app the session
-has run before keeps its data directory, `--size`, `--scale`, `--theme`, `--reduced-motion` and
+has run before keeps its data directory, `--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion` and
 `--console`; give an
 option to change it. Without a name, `dev` builds the app the session last ran. It takes an
 app's name, not a path: an app started from a path has no build to bring up to date.
@@ -198,7 +199,7 @@ assert volume_slider.value == 100
 
 A test is a `test "name"` line and the commands under it, up to the next one; the lines are the
 ones `run` takes, except `start` and `stop`, since the runner starts and stops each test's app.
-`--size WxH`, `--scale N`, `--theme light|dark` and `--reduced-motion` start that test's app as
+`--size WxH`, `--scale N`, `--theme light|dark`, `--clock TIME` and `--reduced-motion` start that test's app as
 `start`'s options do. A file with no `test` line is one test, named after the file. A relative `--out` or
 `--reference` path is relative to the test file, so a reference image can sit beside it.
 
@@ -519,12 +520,15 @@ lines, and disconnects. Both ends encode and decode lines with `harness/protocol
 
 **Settling.** A `wait` without a condition steps until the app settles: the last frame asked
 for no successor, the event queue is empty, and no one-shot task or HTTP request the app started
-is in flight.
+is in flight or waiting.
 Timed renders such as the caret blink do not count as activity, and neither do periodic tasks.
 While only tasks or requests are outstanding, the clock holds still: the engine waits for their
-completions without stepping, bounded by `--timeout-ms`. A `wait` that runs out fails with
+completions without stepping, bounded by `--timeout-ms`. Delayed and periodic tasks run on frame
+time, not the platform's timers: one due in 5 s starts after 300 frames, and when the app has
+nothing else to do, `wait` steps straight to it in one frame (reason `timers` while it waits). A
+`wait` that runs out fails with
 `settle_timeout` and lists the busy `reasons`; after an action's `--wait`, the same reasons come
-back in its result with `settled: false`. Settling does not wait out scheduled timers (for
+back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
 example a tooltip's hover delay); step past them with `wait --frames` instead. An animation that
 never ends, such as a spinner, keeps the app from settling, so the Gallery's Controls page never
 does: wait on a condition there, or start the app with `--reduced-motion`.
@@ -562,9 +566,11 @@ Beyond the element tree, the snapshot root carries the routing state these check
 `hot`, `active`, `focusState`, and `pointer` with its logical position, `buttons`, and the
 `hover`, `press` and `scroll` targets the router resolved during the frame.
 
-The harness controls input and time; it only reads what the app rendered. Tasks, HTTP and the
-file system still run for real: this is controlled frame execution, **not deterministic replay
-of external I/O**. It needs native fonts and the native GPU renderer (a software device will do),
+The harness controls input and time; it only reads what the app rendered. Frame time drives
+animations, delayed and periodic tasks, and the local clock (`Time::GetLocalDateTime`, which
+`UI::Today` reads): it starts at the system's time, or at `--clock`, and `clock set` moves it.
+Task work, HTTP and the file system still run for real: this is controlled frame execution,
+**not deterministic replay of external I/O**. It needs native fonts and the native GPU renderer (a software device will do),
 but no desktop window. It counts the app's work (see [Perf](#perf)), but is not a profiler: it
 reports frame times without sampling where they go.
 

@@ -61,6 +61,7 @@ namespace Harness::Cli
                     if (!launch.Size.Width) launch.Size = kept.Size;
                     if (!launch.Scale) launch.Scale = kept.Scale;
                     if (launch.Theme == ThemeChoice::Unset) launch.Theme = kept.Theme;
+                    if (!launch.Clock) launch.Clock = kept.Clock;
                     launch.ReducedMotion = launch.ReducedMotion || kept.ReducedMotion;
                 }
                 const bool console = options.Console || (same && g_session.Console);

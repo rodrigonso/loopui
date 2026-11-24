@@ -186,6 +186,7 @@ target with `--type` or `--path`.
 | `wait --frames 60` | Step exactly N frames of virtual time (default 16.667 ms each; `--delta-us` changes it). |
 | `resize W H` | Resize the app's viewport to W×H logical pixels. Add `--wait` to settle. |
 | `prefer theme light\|dark`, `prefer scale N`, `prefer motion full\|reduced` | Change a system setting while the app runs; `prefer` alone reports them. The result's `dark` is the theme the app shows. |
+| `clock`, `clock set 2026-01-15T09:30` | Report or set the app's local time, which then moves with frame time. |
 | `screenshot [target] [--out PATH]` | Save the last frame as a PNG and return its `path`. With a target, crop to its border box. |
 | `screenshot [target] --reference PNG` | Instead count the pixels that differ from a reference image (a whole-frame screenshot, or one cropped to the target). Returns `differentPixels`, `ratio`, `bounds`, and a `diffPath` image with the differences in red. `--tolerance N` ignores small channel differences. |
 | `ink [target]` | Get the logical `bounds` of what is drawn inside the target's content box, against its `background`. Use it to check alignment and centring. |
@@ -246,9 +247,14 @@ commands.
   the Gallery's Controls and Feedback pages, `--wait` steps 600 frames and returns
   `settled: false` (reason `animation`), and a plain `wait` fails with `settle_timeout`. Wait on a
   condition there (`wait dialog`), or `start` with `--reduced-motion`.
-- **Use `wait --frames` for timers.** A settle doesn't count scheduled timers, so it won't wait out a
+- **Use `wait --frames` for the UI's timers.** A settle doesn't count them, so it won't wait out a
   delay (for example a tooltip's hover delay). Step past the delay instead: 60 frames is
   about 1 s.
+- **Delayed tasks and the clock run on frame time.** A `Tasks::SubmitDelayed` of 5 s fires after
+  300 frames, and when nothing else is happening a plain `wait` skips straight to it (reason
+  `timers` while it waits). `Time::GetLocalDateTime` and `UI::Today` read a clock that starts at
+  the system's time, or at `start --clock 2026-01-15T09:30`; `clock` reports it and
+  `clock set 2026-12-31T23:59:30` moves it, to test dates without waiting for them.
 - **`--frame N` guards against acting on a stale view.** Add it to a command and it fails with
   `stale_frame` if the UI has moved on since you looked.
 
@@ -319,5 +325,5 @@ The app is stopped after a crash. Fix the code and `dev` again.
   a `screenshot`.
 - **Letting the user follow along.** `start --console` opens a console window that shows each
   command you run, and its result, as it happens. Pass it when the user wants to watch you work. Never run `loopui watch` yourself: it does not return.
-- **Background work isn't replayed.** Tasks, HTTP and the file system run for real; only input
-  and frame time are controlled.
+- **Background work isn't replayed.** Task work, HTTP and the file system run for real; input,
+  frame time, task delays and the local clock are controlled.

@@ -149,7 +149,8 @@ u32 Tasks::InFlight(Runtime::EventQueue::Queue* queue);
 `work(context)` runs on a pool thread; `done(context)` runs afterwards on the context's thread,
 in a frame. Either may be null. A delayed task waits `delayMs` before it starts. A periodic task
 runs every `periodMs`, but the next run is scheduled only after `done` returns, so a run and a
-completion never overlap.
+completion never overlap. Under the harness, delays and periods count frame time rather than real
+time, so a test steps through a 5 s delay in 300 frames, or in one when nothing else is happening.
 
 - **`context` must outlive the completion** for a one-shot task, and the `Cancel` call for a
   periodic one. Pass permanent or heap-like storage, never a frame-arena pointer or a local.

@@ -32,6 +32,7 @@ namespace Harness::Cli
             }
             if (launch.Scale) Set(&info, S("scale"), Json::MakeNumber(launch.Scale));
             if (launch.Theme != ThemeChoice::Unset) Set(&info, S("theme"), Text(launch.Theme == ThemeChoice::Light ? S("light") : S("dark")));
+            if (launch.Clock) Set(&info, S("clock"), Text(launch.Clock));
             return info;
         }
 
@@ -234,6 +235,9 @@ namespace Harness::Cli
         }
         bool light = false;
         if (Automation::ParseTheme(StringField(&value, S("theme")), &light)) launch.Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
+        Time::DateTime clock;
+        const SChar* clockText = StringField(&value, S("clock"));
+        if (Automation::ParseClock(clockText, &clock)) launch.Clock = clockText;
         return true;
     }
 
@@ -377,7 +381,7 @@ namespace Harness::Cli
             return FailTransport(S("launch_failed"));
         }
         SStr_Format(endpoint, S("loopui-%016llx"), (unsigned long long)Random());
-        const SChar* arguments[12] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
+        const SChar* arguments[14] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
         u32 count = 5;
         if (launch.Size.Width)
         {
@@ -395,6 +399,11 @@ namespace Harness::Cli
         {
             arguments[count++] = S("--theme");
             arguments[count++] = launch.Theme == ThemeChoice::Light ? S("light") : S("dark");
+        }
+        if (launch.Clock)
+        {
+            arguments[count++] = S("--clock");
+            arguments[count++] = launch.Clock;
         }
         if (launch.ReducedMotion) arguments[count++] = S("--reduced-motion");
         Platform::Process process;
@@ -448,6 +457,12 @@ namespace Harness::Cli
         {
             if (!Automation::ParseTheme(g_values[OTheme], &light)) return Invalid(Automation::c_themeMessage);
             options->Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
+        }
+        Time::DateTime clock;
+        if (Has(OClock))
+        {
+            if (!Automation::ParseClock(g_values[OClock], &clock)) return Invalid(Automation::c_clockMessage);
+            options->Clock = g_values[OClock];
         }
         options->ReducedMotion = Has(OReducedMotion);
         return true;

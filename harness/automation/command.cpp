@@ -325,6 +325,16 @@ namespace Harness::Automation
                 return Invalid(usage);
             }
 
+            bool Clock()
+            {
+                if (PositionalCount == 0) return true;
+                if (PositionalCount != 2 || !Is(Positionals[0], S("set")))
+                    return Invalid(S("clock takes nothing, to report the app's local time, or set and a time: clock set 2026-01-15T09:30."));
+                Out->SetClock = true;
+                return ParseClock(Positionals[1], &Out->Clock)
+                    || Invalid(S("clock set takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15."));
+            }
+
             bool Query()
             {
                 if (!OptionalTarget()) return false;
@@ -557,6 +567,7 @@ namespace Harness::Automation
             { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
             { S("perf"), Verb::Perf, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
             { S("prefer"), Verb::Prefer, &Parser::Prefer, c_frame | Bit(OWait), 0, 2 },
+            { S("clock"), Verb::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -644,6 +655,34 @@ namespace Harness::Automation
         if (Is(text, S("light"))) *light = true;
         else if (Is(text, S("dark"))) *light = false;
         else return false;
+        return true;
+    }
+
+    bool ParseClock(const SChar* text, Time::DateTime* time)
+    {
+        // Fixed-width fields: YYYY-MM-DD, then THH:MM and :SS.
+        auto digits = [&](u32 at, u32 count, u32* value)
+        {
+            *value = 0;
+            for (u32 i = at; i < at + count; ++i)
+            {
+                if (text[i] < u'0' || text[i] > u'9') return false;
+                *value = *value * 10 + (u32)(text[i] - u'0');
+            }
+            return true;
+        };
+        if (!text) return false;
+        const u32 length = SStr_Length(text);
+        if (length != 10 && length != 16 && length != 19) return false;
+        u32 year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+        if (!digits(0, 4, &year) || text[4] != u'-' || !digits(5, 2, &month) || text[7] != u'-' || !digits(8, 2, &day)) return false;
+        if (length >= 16 && (text[10] != u'T' || !digits(11, 2, &hour) || text[13] != u':' || !digits(14, 2, &minute))) return false;
+        if (length == 19 && (text[16] != u':' || !digits(17, 2, &second))) return false;
+        constexpr u8 c_days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        if (year < 1970 || month < 1 || month > 12 || day < 1 || day > c_days[month - 1] + (u32)(month == 2 && leap)) return false;
+        if (hour > 23 || minute > 59 || second > 59) return false;
+        *time = { (u16)year, (u16)month, (u16)day, (u16)hour, (u16)minute, (u16)second, 0 };
         return true;
     }
 
