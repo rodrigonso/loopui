@@ -39,8 +39,10 @@ needs: `.\tools\build.ps1 -Architecture x64 -Configuration Debug`, with every ap
 
 - **`dev` is the edit loop.** It builds only the app's target, in about two seconds for a
   one-file change to the Gallery, and prints `buildMs`. A failed build prints `build_failed` with
-  the compiler's output and leaves the app stopped: fix the code and `dev` again. A build that
-  succeeds with warnings lists them in `compilerWarnings` (and `test` in its summary): the
+  `compilerErrors`, each with its `file`, `line`, `column`, `message` and the compiler's `notes`,
+  and leaves the app stopped: fix the code and `dev` again. A build that
+  succeeds with warnings lists them in `compilerWarnings` (and `test` in its summary), shaped
+  the same with the `flag` that enables each: the
   warnings in what it rebuilt, each once. Treat them as bugs: a warning such as
   `-Wsizeof-pointer-div` or `-Wformat` is often a mistake that runs without crashing. The app
   starts afresh, so in-memory state is gone; what it saved to its data directory is kept.
@@ -135,7 +137,7 @@ Each call prints one JSON line and sets its exit code:
 |---|---|---|
 | `0` | `{"ok":true,"frame":N,"result":...}` | Continue. |
 | `1` | `{"ok":false,"frame":N,"error":{"code":"..."}}`: the app rejected the command or a check failed. | Read the code (see below). The app is still running. |
-| `2` | CLI, session or transport error: `invalid_arguments`, `unknown_property`, `not_running`, `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `build_failed`, ... | `app_exited` means the app crashed or quit: the error includes its exit code, its `crash` if it crashed, and the tails of its log and output. `build_failed` includes the end of the build's output, and `stale_build` the source file that changed. Fix the cause, then `dev` again. `unknown_property` means the path is wrong, not the UI: use its `suggestion`. |
+| `2` | CLI, session or transport error: `invalid_arguments`, `unknown_property`, `not_running`, `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `build_failed`, ... | `app_exited` means the app crashed or quit: the error includes its exit code, its `crash` if it crashed, and the tails of its log and output. `build_failed` includes the compiler's errors as `compilerErrors` (`file`, `line`, `message`), or the end of the build's output when there are none, and `stale_build` the source file that changed. Fix the cause, then `dev` again. `unknown_property` means the path is wrong, not the UI: use its `suggestion`. |
 
 A `timeout` doesn't undo anything: the action may already have taken effect. Query before
 retrying.

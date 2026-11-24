@@ -154,7 +154,9 @@ namespace Harness::Cli
     void FindSources(const Manifest& manifest, const SChar* app, Sources* sources);
     Platform::Tree Scan(const Sources& sources);
     bool CheckBuilt(const SChar* executable);
-    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, u32* elapsedMs);
+    // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
+    // warnings, with paths relative to root.
+    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs);
     bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs);
     void AddCompilerWarnings(Json::Value* result);
 

@@ -206,7 +206,7 @@ namespace Harness::Cli
             const SChar* arguments[] = { S("/bin/sh"), script, configuration, S("--test") };
     #endif
             u32 elapsedMs = 0;
-            if (!RunBuild(arguments, sizeof(arguments) / sizeof(arguments[0]), output, &elapsedMs))
+            if (!RunBuild(arguments, sizeof(arguments) / sizeof(arguments[0]), output, destination, &elapsedMs))
             {
                 Detail(S("path"), Text(destination));
                 return false;

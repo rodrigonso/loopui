@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
+#include "harness/diagnostics.h"
 #include "loopui/core/time.h"
 
 namespace Harness::Cli
@@ -23,49 +24,31 @@ namespace Harness::Cli
         }
 
         SChar g_lastBuildOutput[c_maxPath] = {};
+        SChar g_lastBuildRoot[c_maxPath] = {};
 
-        bool HasWarning(const char* line, u32 length)
+        constexpr u32 c_shownDiagnostics = 20;
+
+        bool ReadBuildDiagnostics(const SChar* output, const SChar* root, BuildDiagnostics* diagnostics)
         {
-            static const char c_marker[] = ": warning:";
-            constexpr u32 c_markerLength = sizeof(c_marker) - 1;
-            for (u32 i = 0; i + c_markerLength <= length; ++i)
-                if (!memcmp(line + i, c_marker, c_markerLength)) return true;
-            return false;
+            char* bytes = nullptr;
+            u32 length = 0;
+            if (!Platform::ReadTail(output, 4u << 20, &g_arena, &bytes, &length)) return false;
+            *diagnostics = ReadDiagnostics(&g_arena, bytes, length, root, c_shownDiagnostics);
+            return true;
+        }
+
+        void AddWarnings(const BuildDiagnostics& diagnostics, Json::Value* result)
+        {
+            if (!diagnostics.WarningCount) return;
+            Set(result, S("compilerWarnings"), diagnostics.Warnings);
+            Set(result, S("compilerWarningCount"), Json::MakeNumber(diagnostics.WarningCount));
         }
     }
 
     void AddCompilerWarnings(Json::Value* result)
     {
-        constexpr u32 c_shown = 20;
-        if (!g_lastBuildOutput[0]) return;
-        char* bytes = nullptr;
-        u32 length = 0;
-        if (!Platform::ReadTail(g_lastBuildOutput, 4u << 20, &g_arena, &bytes, &length)) return;
-        auto warnings = Json::MakeArray(&g_arena, 8);
-        u32 count = 0;
-        for (u32 start = 0; start < length;)
-        {
-            u32 stop = start;
-            while (stop < length && bytes[stop] != '\n') ++stop;
-            u32 end = stop;
-            if (end > start && bytes[end - 1] == '\r') --end;
-            if (HasWarning(bytes + start, end - start))
-            {
-                const Json::Value text = Text(bytes + start, end - start);
-                bool seen = false;
-                for (u32 i = 0; i < warnings.ArrayValue.Count && !seen; ++i)
-                    seen = !SStr_Compare(Json::AsString(&warnings.ArrayValue.Items[i]), Json::AsString(&text));
-                if (!seen)
-                {
-                    ++count;
-                    if (warnings.ArrayValue.Count < c_shown) Json::ArrayPush(&g_arena, &warnings, Shorten(Json::AsString(&text), 300));
-                }
-            }
-            start = stop + 1;
-        }
-        if (!count) return;
-        Set(result, S("compilerWarnings"), warnings);
-        Set(result, S("compilerWarningCount"), Json::MakeNumber(count));
+        BuildDiagnostics diagnostics;
+        if (g_lastBuildOutput[0] && ReadBuildDiagnostics(g_lastBuildOutput, g_lastBuildRoot, &diagnostics)) AddWarnings(diagnostics, result);
     }
 
     Manifest LoadManifest()
@@ -184,7 +167,7 @@ namespace Harness::Cli
         return true;
     }
 
-    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, u32* elapsedMs)
+    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs)
     {
         constexpr u32 c_buildTimeoutMs = 30 * 60 * 1000;
         FileSystem::RemoveFile(output);
@@ -204,8 +187,21 @@ namespace Harness::Cli
         if (exited == Result::Success && code == 0) return true;
         if (exited == Result::Success) Detail(S("exitCode"), Json::MakeNumber(code));
         else Detail(S("message"), Text(S("The build did not finish in 30 minutes.")));
+        BuildDiagnostics diagnostics;
+        const bool read = ReadBuildDiagnostics(output, root, &diagnostics);
+        if (read && diagnostics.ErrorCount)
+        {
+            Detail(S("compilerErrors"), diagnostics.Errors);
+            Detail(S("compilerErrorCount"), Json::MakeNumber(diagnostics.ErrorCount));
+        }
+        if (read && diagnostics.WarningCount)
+        {
+            Detail(S("compilerWarnings"), diagnostics.Warnings);
+            Detail(S("compilerWarningCount"), Json::MakeNumber(diagnostics.WarningCount));
+        }
         Detail(S("outputPath"), Text(output));
-        Detail(S("output"), BuildOutput(output));
+        // Without a diagnostic to point at, as when CMake or the build script fails, the end of the output says what happened.
+        if (!read || !diagnostics.ErrorCount) Detail(S("output"), BuildOutput(output));
         return FailTransport(S("build_failed"));
     }
 
@@ -227,8 +223,9 @@ namespace Harness::Cli
         arguments[words] = app;
         const u64 buildStarted = Platform::FileTimeNow();
         g_lastBuildOutput[0] = 0;
-        if (!RunBuild(arguments, words + 1, output, elapsedMs)) return false;
+        if (!RunBuild(arguments, words + 1, output, manifest.Root, elapsedMs)) return false;
         SStr_Copy(g_lastBuildOutput, output);
+        SStr_Copy(g_lastBuildRoot, manifest.Root);
         if (Platform::ModifiedTime(executable) < buildStarted) Platform::SetModifiedTime(executable, buildStarted);
         return true;
     }

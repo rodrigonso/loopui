@@ -164,11 +164,18 @@ option to change it. Without a name, `dev` builds the app the session last ran. 
 app's name, not a path: an app started from a path has no build to bring up to date.
 
 It prints what `start` prints, with `buildMs`, the time the build took, and, when the build
-printed warnings, `compilerWarnings` (up to 20 lines, each warning once) and `compilerWarningCount`.
+printed warnings, `compilerWarnings` (up to 20, each once) and `compilerWarningCount`.
 Those are the warnings in what the build recompiled. Then it prints one line for
 each line of the script; its exit code is the worst of them. A build that fails prints
-`build_failed` with the build's `exitCode`, the end of its `output` and the `outputPath` of all
-of it, and leaves the app stopped. For the Gallery, a change to one of its files takes about
+`build_failed` with the build's `exitCode`, its `compilerErrors` (up to 20, each once) and
+`compilerErrorCount`, its warnings, and the `outputPath` of all it printed, and leaves the app
+stopped. Each error or warning is an object: `file` (relative to the checkout when it is in it),
+`line`, `column` and `message`, with the `flag` that enables a warning (`-Wunused-variable`) or
+the tool's `code` (`C2065`, `LNK2019`), the compiler's `notes` (each with its own `file`, `line`
+and `message`), and for a linker error, the `tool` and the lines of `detail` it printed. A
+linker error takes its `file` and `line` from where the symbol was referenced, when the linker
+says. A failure with no error to point at, as when CMake or the build script fails, gives the
+end of the `output` instead. For the Gallery, a change to one of its files takes about
 two seconds from the command to the app running again.
 
 `dev --watch` does the same and then waits: whenever a file changes in the app's source

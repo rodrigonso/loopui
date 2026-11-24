@@ -12,20 +12,6 @@ namespace Harness
         constexpr u32 c_maxFrames = 64;
         constexpr u32 c_shownFrames = 24;
 
-        SChar Folded(SChar c) { return c == u'\\' ? u'/' : SChar_ToLowerAscii(c); }
-
-        bool Under(const SChar* path, const SChar* directory, const SChar** rest)
-        {
-            if (!path || !directory || !directory[0]) return false;
-            u32 i = 0;
-            for (; directory[i]; ++i)
-                if (Folded(path[i]) != Folded(directory[i])) return false;
-            const bool closed = i && Folded(directory[i - 1]) == u'/';
-            if (!closed && Folded(path[i]) != u'/') return false;
-            if (rest) *rest = path + i + (closed ? 0 : 1);
-            return true;
-        }
-
         bool ParseHex(const SChar* text, u64* value)
         {
             if (!text || text[0] != u'0' || text[1] != u'x' || !text[2]) return false;

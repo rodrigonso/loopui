@@ -26,6 +26,9 @@ The first release.
 - Under the harness, delayed and periodic tasks and the local clock (`Time::GetLocalDateTime`,
   `UI::Today`) follow frame time: `loopui clock` and `--clock` set the date, and `wait` skips
   idle time to the next delayed task.
+- A failed build's `build_failed` lists `compilerErrors`, and a build's `compilerWarnings` are
+  objects: `file`, `line`, `column`, `message`, and the warning's `flag` or the tool's `code`,
+  with the compiler's `notes`, for clang, MSVC, GCC, the linkers and CMake.
 - The app template's CI checks out LoopUI as a public submodule, and its Dependabot configuration
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and

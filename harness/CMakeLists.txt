@@ -11,7 +11,7 @@ set_source_files_properties(${_harness_platform} PROPERTIES SKIP_PRECOMPILE_HEAD
 
 # The automation engine that drives an app in an offscreen host, the wire protocol, the reader of
 # crash reports, and the operating-system services the harness and the CLI share. C++ tests link it to drive apps the way the CLI does.
-add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp protocol.cpp ${_harness_platform})
+add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp diagnostics.cpp protocol.cpp ${_harness_platform})
 add_library(LoopUI::Automation ALIAS LoopUIAutomation)
 target_link_libraries(LoopUIAutomation PUBLIC LoopUI::LoopUI)
 target_precompile_headers(LoopUIAutomation PRIVATE "${_loopui_root}/loopui/pch.h")
