@@ -419,7 +419,8 @@ function(loopui_add_app target)
     endif()
 
     # A harness app's entry point is the harness's, which runs the app in a window unless the
-    # loopui CLI launched it.
+    # loopui CLI launched it. Release builds, the ones that ship, take LoopUIEntry and leave the
+    # harness out, unless LOOPUI_RELEASE_HARNESS puts it in.
     set(_arguments SOURCES ${ARG_SOURCES})
     if(ARG_HEADLESS)
         list(APPEND _arguments ENTRY LoopUIHeadlessEntry)
@@ -436,8 +437,40 @@ function(loopui_add_app target)
     endif()
     _loopui_add_executable(${target} ${_arguments})
     if(ARG_HARNESS)
-        target_link_libraries(${target} PRIVATE LoopUI::Harness)
+        if(LOOPUI_RELEASE_HARNESS)
+            target_link_libraries(${target} PRIVATE LoopUI::Harness)
+        else()
+            target_sources(${target} PRIVATE "$<$<CONFIG:Release>:$<TARGET_OBJECTS:LoopUIEntry>>")
+            target_link_libraries(${target} PRIVATE "$<$<NOT:$<CONFIG:Release>>:LoopUI::Harness>")
+        endif()
         set_property(GLOBAL APPEND PROPERTY LOOPUI_HARNESS_APPS ${target})
+    endif()
+endfunction()
+
+# Registers a CTest test that runs the loopui CLI with COMMAND's arguments, such as
+# `test MyApp --session ctest`, in the configurations whose HARNESS apps have the harness: all
+# but Release, unless LOOPUI_RELEASE_HARNESS. PROPERTIES are set on the test.
+function(loopui_add_harness_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "COMMAND;PROPERTIES")
+    if(NOT ARG_COMMAND)
+        message(FATAL_ERROR "loopui_add_harness_test(${name}) requires COMMAND.")
+    endif()
+    set(_restrict "")
+    if(NOT LOOPUI_RELEASE_HARNESS)
+        if(CMAKE_CONFIGURATION_TYPES)
+            set(_configurations ${CMAKE_CONFIGURATION_TYPES})
+            list(REMOVE_ITEM _configurations Release)
+            if(NOT _configurations)
+                return()
+            endif()
+            set(_restrict CONFIGURATIONS ${_configurations})
+        elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+            return()
+        endif()
+    endif()
+    add_test(NAME ${name} ${_restrict} COMMAND LoopUICli ${ARG_COMMAND})
+    if(ARG_PROPERTIES)
+        set_tests_properties(${name} PROPERTIES ${ARG_PROPERTIES})
     endif()
 endfunction()
 

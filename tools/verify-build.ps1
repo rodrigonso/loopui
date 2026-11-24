@@ -187,6 +187,10 @@ if ($Configuration -eq 'Release') {
             throw "The Release linker command does not contain exactly one $option option."
         }
     }
+    $releaseHarness = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_RELEASE_HARNESS:BOOL=ON$' -Quiet
+    if (-not $releaseHarness -and $linkerCommand -match '(?i)LoopUIHarness|LoopUIAutomation') {
+        throw 'The Release Gallery links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON.'
+    }
 } else {
     foreach ($command in $compilerCommands) {
         if ((Get-CommandOptionCount $command '/EHsc') -ne 1 -or

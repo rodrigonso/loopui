@@ -618,6 +618,8 @@ target_compile_definitions(LoopUIHeadlessEntry PRIVATE LOOPUI_HEADLESS_ENTRY=1)
 target_precompile_headers(LoopUIHeadlessEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHeadlessEntry)
 
+option(LOOPUI_RELEASE_HARNESS
+    "Link the harness into Release builds of HARNESS apps, so the loopui CLI can drive them" OFF)
 include(cmake/LoopUIApp.cmake)
 add_subdirectory(harness)
 option(LOOPUI_BUILD_EXAMPLES "Build the LoopUI example applications" ${PROJECT_IS_TOP_LEVEL})

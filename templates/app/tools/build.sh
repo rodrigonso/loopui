@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the app with LoopUI's build script: tools/build.sh [Debug|Release] [--configure-only | --test]
+# Builds the app with LoopUI's build script:
+# tools/build.sh [Debug|Release] [--configure-only | --test] [--release-harness]
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

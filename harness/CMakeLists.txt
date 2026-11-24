@@ -59,24 +59,35 @@ function(_loopui_write_app_manifest)
     get_property(_apps GLOBAL PROPERTY LOOPUI_HARNESS_APPS)
     get_property(_directory GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR)
     get_property(_root GLOBAL PROPERTY LOOPUI_HARNESS_ROOT)
+    # Whether this configuration's HARNESS apps have the harness: see loopui_add_app.
+    if(LOOPUI_RELEASE_HARNESS)
+        set(_harness true)
+    else()
+        set(_harness "$<IF:$<CONFIG:Release>,false,true>")
+    endif()
     set(_entries "")
     foreach(_app IN LISTS _apps)
         if(_entries)
             string(APPEND _entries ",")
         endif()
         string(APPEND _entries
-            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\"}")
+            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}}")
     endforeach()
 
     # The CLI appends the app's target name. Windows builds through the wrapper, which finds the
-    # SDK and the standard library the compiler and linker read from the environment.
+    # SDK and the standard library the compiler and linker read from the environment, and which
+    # sets LOOPUI_RELEASE_HARNESS on every run: the CLI's builds keep the tree's choice.
     set(_build "")
     if(WIN32)
         find_program(LOOPUI_POWERSHELL NAMES pwsh powershell)
         if(LOOPUI_POWERSHELL)
             set(_build "${LOOPUI_POWERSHELL}" -NoProfile -File "${_root}/tools/build.ps1"
                 -Architecture "${LOOPUI_ARCH}" -Configuration "$<CONFIG>"
-                -SourceDirectory "${CMAKE_SOURCE_DIR}" -Target)
+                -SourceDirectory "${CMAKE_SOURCE_DIR}")
+            if(LOOPUI_RELEASE_HARNESS)
+                list(APPEND _build -ReleaseHarness)
+            endif()
+            list(APPEND _build -Target)
         endif()
     else()
         set(_build "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config "$<CONFIG>" --target)

@@ -43,6 +43,17 @@ namespace Harness::Cli
             Set(result, S("compilerWarnings"), diagnostics.Warnings);
             Set(result, S("compilerWarningCount"), Json::MakeNumber(diagnostics.WarningCount));
         }
+
+        bool CheckHarness(const Json::Value& app, const SChar* executable)
+        {
+            const auto* harness = Field(&app, S("harness"));
+            if (!Json::IsBool(harness) || Json::AsBool(harness)) return true;
+            Detail(S("executable"), Text(executable));
+            Detail(S("message"),
+                Text(S("Release builds leave the harness out of apps, so they ship without it. Drive the Debug build, or build "
+                       "with tools/build.ps1 -ReleaseHarness (tools/build.sh Release --release-harness) to drive Release.")));
+            return FailTransport(S("harness_disabled"));
+        }
     }
 
     void AddCompilerWarnings(Json::Value* result)
@@ -84,6 +95,7 @@ namespace Harness::Cli
             SStr_Copy(executable, c_maxPath, Json::AsString(path));
             *name = member.Key;
             if (sources) *sources = StringField(&member.Value, S("sources"));
+            if (!CheckHarness(member.Value, executable)) return false;
             if (!built || FileSystem::Exists(executable)) return true;
             Detail(S("executable"), Text(executable));
             Detail(S("message"), Text(S("The app has not been built.")));
@@ -150,6 +162,7 @@ namespace Harness::Cli
             const auto* path = Field(&member.Value, S("executable"));
             if (!String(path) || !Platform::FullPath(Json::AsString(path), candidate, c_maxPath) || SStr_CompareIgnoreCaseAscii(candidate, full))
                 continue;
+            if (!CheckHarness(member.Value, full)) return false;
             static Sources s_sources;
             FindSources(manifest, StringField(&member.Value, S("sources")), &s_sources);
             const Platform::Tree tree = Scan(s_sources);

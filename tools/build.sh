@@ -2,19 +2,24 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--source-dir DIR]" >&2
+    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--release-harness] [--source-dir DIR]" >&2
     exit 2
 }
 
 configuration=Debug
 configure_only=0
 run_tests=0
+# Links the harness into Release builds of HARNESS apps, so the loopui CLI can drive them.
+# Release builds leave it out otherwise, so they ship without it. Every run sets the choice for
+# the build tree: a run without the option takes the harness back out.
+release_harness=OFF
 source_dir=
 while [ $# -gt 0 ]; do
     case "$1" in
         Debug|Release) configuration=$1 ;;
         --configure-only) configure_only=1 ;;
         --test) run_tests=1 ;;
+        --release-harness) release_harness=ON ;;
         # An app that consumes LoopUI, with presets that match LoopUI's.
         --source-dir) [ $# -gt 1 ] || usage; source_dir=$2; shift ;;
         -h|--help) usage ;;
@@ -54,9 +59,11 @@ build_preset="macos-arm64-$(printf '%s' "$configuration" | tr '[:upper:]' '[:low
 
 cd "$repo_root"
 # A configured tree regenerates itself during the build when a CMake file changes, so
-# configuring again would only add time to every build.
-if [ "$configure_only" -eq 1 ] || [ ! -f "build/cmake/$preset/build-$configuration.ninja" ]; then
-    cmake --preset "$preset" "-DCMAKE_MAKE_PROGRAM=$(command -v ninja)"
+# configuring again would only add time to every build, unless the Release harness choice changed.
+cached_release_harness=$(sed -n 's/^LOOPUI_RELEASE_HARNESS:BOOL=//p' "build/cmake/$preset/CMakeCache.txt" 2>/dev/null || true)
+if [ "$configure_only" -eq 1 ] || [ ! -f "build/cmake/$preset/build-$configuration.ninja" ] ||
+    [ "$cached_release_harness" != "$release_harness" ]; then
+    cmake --preset "$preset" "-DCMAKE_MAKE_PROGRAM=$(command -v ninja)" "-DLOOPUI_RELEASE_HARNESS=$release_harness"
 fi
 if [ "$configure_only" -eq 0 ]; then
     cmake --build --preset "$build_preset"

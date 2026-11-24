@@ -221,6 +221,12 @@ if [ "$configuration" = Release ]; then
     if printf '%s\n' "$commands" | grep -- '-flto=thin' >/dev/null; then
         fail "a Release command still enables ThinLTO"
     fi
+    if ! grep '^LOOPUI_RELEASE_HARNESS:BOOL=ON$' "$cache" >/dev/null &&
+        printf '%s\n' "$commands" |
+            grep 'Gallery\.app/Contents/MacOS/Gallery' |
+            grep -E 'LoopUIHarness|LoopUIAutomation' >/dev/null; then
+        fail "the Release Gallery links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON"
+    fi
 else
     if printf '%s\n' "$commands" | grep -- '-flto=' >/dev/null; then
         fail "Debug commands unexpectedly enable LTO"

@@ -53,6 +53,10 @@ needs: `.\tools\build.ps1 -Architecture x64 -Configuration Debug`, with every ap
   don't count, and a `tools/build` run that finds nothing to rebuild doesn't clear it; `dev` and
   `test` do. `start` also takes a path to an
   executable, which it doesn't check.
+- **Release builds leave the harness out**, so the Release CLI fails with `harness_disabled`.
+  Drive Debug, or, to measure or test a Release build, build it with
+  `.\tools\build.ps1 -Configuration Release -ReleaseHarness` (`./tools/build.sh Release
+  --release-harness`). A build run without the switch takes the harness back out.
 - **Data is disposable.** Commands perform real actions: they save, rename and delete data.
   `start` gives the app a fresh temporary data directory, never the user's real one. Pass
   `--data-dir` only to reuse a directory on purpose. The app's log, its stdout/stderr and
@@ -137,7 +141,7 @@ Each call prints one JSON line and sets its exit code:
 |---|---|---|
 | `0` | `{"ok":true,"frame":N,"result":...}` | Continue. |
 | `1` | `{"ok":false,"frame":N,"error":{"code":"..."}}`: the app rejected the command or a check failed. | Read the code (see below). The app is still running. |
-| `2` | CLI, session or transport error: `invalid_arguments`, `unknown_property`, `not_running`, `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `build_failed`, ... | `app_exited` means the app crashed or quit: the error includes its exit code, its `crash` if it crashed, and the tails of its log and output. `build_failed` includes the compiler's errors as `compilerErrors` (`file`, `line`, `message`), or the end of the build's output when there are none, and `stale_build` the source file that changed. Fix the cause, then `dev` again. `unknown_property` means the path is wrong, not the UI: use its `suggestion`. |
+| `2` | CLI, session or transport error: `invalid_arguments`, `unknown_property`, `not_running`, `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, ... | `app_exited` means the app crashed or quit: the error includes its exit code, its `crash` if it crashed, and the tails of its log and output. `build_failed` includes the compiler's errors as `compilerErrors` (`file`, `line`, `message`), or the end of the build's output when there are none, and `stale_build` the source file that changed. Fix the cause, then `dev` again. `unknown_property` means the path is wrong, not the UI: use its `suggestion`. |
 
 A `timeout` doesn't undo anything: the action may already have taken effect. Query before
 retrying.

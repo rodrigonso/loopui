@@ -10,7 +10,8 @@ loopui_add_app(MyApp HARNESS SOURCES src/app.cpp)
 ```
 
 `HARNESS` swaps the framework's `LoopUIEntry` for the harness entry point and links
-`LoopUI::Harness`. Launched normally, the app runs in its window exactly as before. The build also produces
+`LoopUI::Harness`. Launched normally, the app runs in its window exactly as before. Release builds
+leave the harness out: see [Release builds](#release-builds). The build also produces
 the `loopui` CLI (`build/cmake/<preset>/harness/<Config>/loopui.exe`, also in an app that adds
 LoopUI as a subdirectory) and, next to it,
 `loopui-apps.json`, which gives each `HARNESS` app's executable and source directory by its
@@ -286,6 +287,35 @@ with `build_failed` and keeps the app, at the `path` it names. Any earlier failu
 `git_failed` with the git `command`, its `output` and a `message`, as when LoopUI is not a git
 checkout or git is not on the PATH, and `copy_failed` when a file cannot be written.
 
+## Release builds
+
+Release builds, the ones that ship, leave the harness out of `HARNESS` apps: they take
+`LoopUIEntry`, as an app without the flag does, and link no automation code. Only Debug builds
+can be driven, and the Release CLI reports `harness_disabled` for an app without the harness.
+
+To drive a Release build, to measure it or to test what ships, build with the harness in:
+
+```powershell
+.\tools\build.ps1 -Configuration Release -ReleaseHarness
+& .\build\cmake\windows-x64\harness\Release\loopui.exe dev Gallery
+```
+
+```sh
+./tools/build.sh Release --release-harness
+```
+
+The switch sets the CMake option `LOOPUI_RELEASE_HARNESS` for the build tree, and `loopui dev`
+and `loopui test` keep it. A build script run without the switch takes the harness back out,
+so build what you ship without it. `tools/verify-build` fails if the Release Gallery links the
+harness while the option is off.
+
+An app registers its `.test` files with CTest through `loopui_add_harness_test`, which leaves
+them out of the configurations without the harness:
+
+```cmake
+loopui_add_harness_test(MyAppTests COMMAND test MyApp --session ctest PROPERTIES TIMEOUT 300)
+```
+
 ## Upgrading LoopUI
 
 LoopUI is released as `vX.Y.Z` tags, listed with their changes in
@@ -463,7 +493,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`, `loopui_missing`, `not_a_submodule`, `loopui_modified`, `no_release`, `unknown_release`. |
+| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`, `loopui_missing`, `not_a_submodule`, `loopui_modified`, `no_release`, `unknown_release`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and

@@ -18,7 +18,12 @@ param(
 
     # Builds everything that can be built after an error, so that one run shows every error: for
     # a change that touches many files.
-    [switch]$KeepGoing
+    [switch]$KeepGoing,
+
+    # Links the harness into Release builds of HARNESS apps, so the loopui CLI can drive them.
+    # Release builds leave it out otherwise, so they ship without it. Every run sets the choice
+    # for the build tree: a run without this switch takes the harness back out.
+    [switch]$ReleaseHarness
 )
 
 $ErrorActionPreference = 'Stop'
@@ -199,14 +204,20 @@ function Stop-OnFailure {
 }
 
 # A configured tree regenerates itself during the build when a CMake file changes, so
-# configuring again would only add time to every build.
+# configuring again would only add time to every build, unless the Release harness choice changed.
 $buildFile = Join-Path $sourceRoot "build/cmake/$configurePreset/build-$Configuration.ninja"
 $configured = Test-Path -LiteralPath $buildFile -PathType Leaf
+$releaseHarnessValue = if ($ReleaseHarness) { 'ON' } else { 'OFF' }
+$cachePath = Join-Path $sourceRoot "build/cmake/$configurePreset/CMakeCache.txt"
+$cachedReleaseHarness = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
+    $match = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_RELEASE_HARNESS:BOOL=(.*)$' | Select-Object -First 1
+    if ($match) { $match.Matches[0].Groups[1].Value }
+}
 
 Push-Location $sourceRoot
 try {
-    if ($ConfigureOnly -or -not $configured) {
-        & $cmake --preset $configurePreset "-DCMAKE_MAKE_PROGRAM=$ninja"
+    if ($ConfigureOnly -or -not $configured -or $cachedReleaseHarness -ne $releaseHarnessValue) {
+        & $cmake --preset $configurePreset "-DCMAKE_MAKE_PROGRAM=$ninja" "-DLOOPUI_RELEASE_HARNESS=$releaseHarnessValue"
         Stop-OnFailure 'CMake configure'
     }
 

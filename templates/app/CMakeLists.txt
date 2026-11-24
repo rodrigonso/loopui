@@ -6,7 +6,8 @@ project(__APP_NAME__ LANGUAGES CXX)
 # header, loopui_add_app() and the loopui CLI.
 add_subdirectory(extern/loopui)
 
-# HARNESS lets the loopui CLI launch the app and drive it: see AGENTS.md.
+# HARNESS lets the loopui CLI launch the app and drive it: see AGENTS.md. Release builds leave
+# the harness out unless built with tools/build -ReleaseHarness.
 loopui_add_app(__APP_NAME__
     HARNESS
     SOURCES
@@ -14,5 +15,4 @@ loopui_add_app(__APP_NAME__
 
 # loopui test builds the app, which is up to date by now, and runs every .test file in tests/.
 enable_testing()
-add_test(NAME __APP_NAME__Tests COMMAND LoopUICli test __APP_NAME__ --session ctest)
-set_tests_properties(__APP_NAME__Tests PROPERTIES TIMEOUT 300)
+loopui_add_harness_test(__APP_NAME__Tests COMMAND test __APP_NAME__ --session ctest PROPERTIES TIMEOUT 300)

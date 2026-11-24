@@ -23,6 +23,10 @@ The first release.
   app's `extern/loopui` to a release.
 - `loopui prefer` and `start`/`dev`/test-line `--theme` and `--scale` options vary the system theme,
   display scale and reduced motion an app sees under the harness.
+- Release builds leave the harness out of `HARNESS` apps, so they ship without it.
+  `tools/build -ReleaseHarness` (CMake option `LOOPUI_RELEASE_HARNESS`) puts it in, so agents can
+  drive Release, and `loopui_add_harness_test` registers an app's `loopui test` with CTest for
+  the configurations that have the harness. The CLI reports `harness_disabled` for an app without it.
 - Under the harness, delayed and periodic tasks and the local clock (`Time::GetLocalDateTime`,
   `UI::Today`) follow frame time: `loopui clock` and `--clock` set the date, and `wait` skips
   idle time to the next delayed task.

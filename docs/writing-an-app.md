@@ -176,13 +176,16 @@ Start from `cmake/windows/LoopUIApp.manifest` and add to it: a replacement that 
 device-independent pixels and reports the Windows 10 feature level.
 
 The `HARNESS` flag opts the app into the [harness](harness.md), so agents can drive it from a CLI.
-`HEADLESS` runs the app with no window, renderer or UI, for a background process such as a
-service core; the two cannot be combined.
+Release builds leave the harness out unless built with `tools/build -ReleaseHarness`
+([Release builds](harness.md#release-builds)). `HEADLESS` runs the app with no window, renderer
+or UI, for a background process such as a service core; the two cannot be combined.
 
 `loopui_add_test(Target SOURCES ...)` builds a test program with its own `main`, the way an app
 is built so the renderer finds its resources, links `LoopUI::Automation` and registers it with
 CTest. See [tests](contributing.md#tests). A `HARNESS` app's end-to-end tests are `.test` files
 in a `tests` directory next to its `CMakeLists.txt`, run by [`loopui test`](harness.md#tests).
+`loopui_add_harness_test(Name COMMAND test MyApp --session ctest [PROPERTIES ...])` registers
+them with CTest for the configurations that have the harness.
 
 The consuming build must use LoopUI's Windows LLVM toolchain contract or the macOS
 AppleClang / arm64 / macOS 14.0 contract. Installation and `find_package` are not provided.

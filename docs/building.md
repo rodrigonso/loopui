@@ -15,6 +15,11 @@ change to an app. `-KeepGoing` builds everything it can after an error, so that 
 every error: for a change that touches many files. A step that fails ends the script with that
 step's exit code.
 
+Release builds of `HARNESS` apps leave the [harness](harness.md#release-builds) out, so they
+ship without it. `-ReleaseHarness` (`--release-harness`) puts it in, so agents can drive a
+Release build. Each run sets the choice for the build tree, so a run without the switch takes
+the harness back out.
+
 The Windows wrapper builds with CMake, Ninja Multi-Config, `clang-cl`, `lld-link`, `llvm-lib`
 and `llvm-rc`. It discovers the installed tools, Windows SDK and target-specific Microsoft
 STL/UCRT libraries without invoking MSBuild, `cl.exe`, `link.exe`, `lib.exe`, `rc.exe`,

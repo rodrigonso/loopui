@@ -115,7 +115,9 @@ and the recommended project layout.
 
 ## Driving an app from the command line
 
-Apps declared with `HARNESS` can be launched and driven by the `loopui` CLI:
+Apps declared with `HARNESS` can be launched and driven by the `loopui` CLI. Release builds leave
+the harness out, so shipped apps don't carry it, unless
+[you opt in](docs/harness.md#release-builds):
 
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'

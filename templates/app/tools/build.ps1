@@ -13,7 +13,11 @@ param(
     [string[]]$Target,
 
     # Runs the tests with CTest after building.
-    [switch]$Test
+    [switch]$Test,
+
+    # Links the harness into Release builds, so the loopui CLI can drive them; see LoopUI's
+    # tools/build.ps1.
+    [switch]$ReleaseHarness
 )
 
 $ErrorActionPreference = 'Stop'
