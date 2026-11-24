@@ -642,13 +642,24 @@ namespace
         Close(app);
     }
 
+    // A fresh data directory under the system's temporary directory, for a test that persists
+    // settings. The test removes it, with everything in it, with Harness::Platform::RemoveTree.
+    bool MakeDataDirectory(const SChar* name, SChar* directory, SChar* config)
+    {
+        SChar temp[FileSystem::MaxPathLength], unique[96];
+        SStr_Format(unique, S("loopui-ui-tests-%s-%llu"), name, (unsigned long long)Harness::Platform::CurrentProcessID());
+        const bool made = Harness::Platform::TempDirectory(temp, FileSystem::MaxPathLength)
+            && FileSystem::JoinPath(temp, unique, directory, FileSystem::MaxPathLength)
+            && (!FileSystem::Exists(directory) || Harness::Platform::RemoveTree(directory)) && FileSystem::MakeDirectory(directory)
+            && FileSystem::JoinPath(directory, S("config.json"), config, FileSystem::MaxPathLength);
+        CHECK(made);
+        return made;
+    }
+
     void CustomAccent()
     {
-        const SChar* directory = S("ui-test-accent-data");
-        SChar config[FileSystem::MaxPathLength] = {};
-        FileSystem::MakeDirectory(directory);
-        FileSystem::JoinPath(directory, S("config.json"), config, FileSystem::MaxPathLength);
-        FileSystem::RemoveFile(config);
+        SChar directory[FileSystem::MaxPathLength] = {}, config[FileSystem::MaxPathLength] = {};
+        if (!MakeDataDirectory(S("accent"), directory, config)) return;
 
         const Color custom = Color(0x3366cc);
         Session* app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
@@ -678,7 +689,7 @@ namespace
         CHECK(!UI::Settings::GetCustomAccent());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         Close(app);
-        FileSystem::RemoveFile(config);
+        Harness::Platform::RemoveTree(directory);
     }
 
     void AccentedOverride()
@@ -741,11 +752,8 @@ namespace
 
     void TypographyOverride()
     {
-        const SChar* directory = S("ui-test-typography-data");
-        SChar config[FileSystem::MaxPathLength] = {};
-        FileSystem::MakeDirectory(directory);
-        FileSystem::JoinPath(directory, S("config.json"), config, FileSystem::MaxPathLength);
-        FileSystem::RemoveFile(config);
+        SChar directory[FileSystem::MaxPathLength] = {}, config[FileSystem::MaxPathLength] = {};
+        if (!MakeDataDirectory(S("typography"), directory, config)) return;
 
         Session* app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
         DO(app->Engine, "wait --frames 1");
@@ -765,7 +773,7 @@ namespace
         CHECK(UI::Theme::FontSize() == UI::Theme::GetBuiltInLight().FontSize);
         CHECK(SStr_Compare(UI::Theme::FontFamily(), UI::Theme::GetBuiltInLight().FontFamily) == 0);
         Close(app);
-        FileSystem::RemoveFile(config);
+        Harness::Platform::RemoveTree(directory);
     }
 
     Input::KeyChord Primary(SChar c) { return Input::PrimaryChord(Input::Keys::Character(c)); }
@@ -871,11 +879,8 @@ namespace
 
     void HotkeyPersistence()
     {
-        const SChar* directory = S("ui-test-hotkey-data");
-        SChar config[FileSystem::MaxPathLength] = {};
-        FileSystem::MakeDirectory(directory);
-        FileSystem::JoinPath(directory, S("config.json"), config, FileSystem::MaxPathLength);
-        FileSystem::RemoveFile(config);
+        SChar directory[FileSystem::MaxPathLength] = {}, config[FileSystem::MaxPathLength] = {};
+        if (!MakeDataDirectory(S("hotkey"), directory, config)) return;
         HotkeyApp::s_withLater = false;
 
         Session* app = OpenApp(HotkeyApp::Config(), { 640, 480 }, true, directory);
@@ -926,7 +931,7 @@ namespace
         const Json::Value* hotkeys = Json::Get(&root, S("hotkeys"));
         CHECK(Json::IsArray(Json::Get(hotkeys, S("hk.save"))) && !Json::Get(hotkeys, S("hk.gone")));
         SArena_Release(&arena);
-        FileSystem::RemoveFile(config);
+        Harness::Platform::RemoveTree(directory);
     }
 
     void KeyBursts()
