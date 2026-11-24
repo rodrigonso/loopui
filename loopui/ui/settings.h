@@ -41,6 +41,13 @@ namespace UI::Settings
     // Whether the active theme follows the accent, so an accent picker can disable itself when it doesn't.
     bool IsAccentApplied();
 
+    // Replaces every theme's UI font family and base font size, which every Em and Sp scales from.
+    // An empty family or a size of 0 keeps the theme's own. False for a family too long or a size
+    // outside 8 to 48.
+    bool SetTypography(const SChar* fontFamily, u32 fontSize);
+    const SChar* GetFontFamilyOverride();
+    u32 GetFontSizeOverride();
+
     void SetMotionPreference(MotionPreference preference);
     MotionPreference GetMotionPreference();
     bool IsMotionReduced();

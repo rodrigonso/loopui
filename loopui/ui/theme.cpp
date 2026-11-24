@@ -177,6 +177,8 @@ namespace UI::Theme
         Definition Active = {};
         Accent Accent = DefaultAccent;
         Opt<Color> CustomAccent = {};
+        SChar FontFamilyOverride[MAX_FONT_FAMILY_NAME] = {};
+        u32 FontSizeOverride = 0;
         RegisteredTheme* Registered = nullptr;
         u32 RegisteredCount = 0;
         u32 RegisteredCapacity = 0;
@@ -362,6 +364,8 @@ namespace UI::Theme
                     ? CustomAccentColors(active.Appearance, *g_theme->CustomAccent)
                     : PresetAccent(active.Appearance, g_theme->Accent));
             }
+            if (g_theme->FontFamilyOverride[0] != u'\0') SStr_Copy(active.FontFamily, g_theme->FontFamilyOverride);
+            if (g_theme->FontSizeOverride > 0) active.FontSize = g_theme->FontSizeOverride;
             Present(active);
         }
     }
@@ -370,6 +374,13 @@ namespace UI::Theme
     {
         g_theme->Accent = accent < Accent::Count ? accent : DefaultAccent;
         g_theme->CustomAccent = custom;
+    }
+
+    void Internal::SetTypography(const SChar* fontFamily, u32 fontSize)
+    {
+        if (fontFamily && SStr_Length(fontFamily) < MAX_FONT_FAMILY_NAME) SStr_Copy(g_theme->FontFamilyOverride, fontFamily);
+        else g_theme->FontFamilyOverride[0] = u'\0';
+        g_theme->FontSizeOverride = fontSize;
     }
 
     bool Internal::IsAccentApplied() { return g_theme->Active.FollowsAccent; }

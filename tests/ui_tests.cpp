@@ -684,6 +684,35 @@ namespace
         Close(app);
     }
 
+    void TypographyOverride()
+    {
+        const SChar* directory = S("ui-test-typography-data");
+        SChar config[FileSystem::MaxPathLength] = {};
+        FileSystem::MakeDirectory(directory);
+        FileSystem::JoinPath(directory, S("config.json"), config, FileSystem::MaxPathLength);
+        FileSystem::RemoveFile(config);
+
+        Session* app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Settings::SetTypography(S("Georgia"), 18));
+        CHECK(!UI::Settings::SetTypography(S(""), 200));
+        UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Light);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Theme::FontSize() == 18);
+        CHECK(SStr_Compare(UI::Theme::FontFamily(), S("Georgia")) == 0);
+        Close(app);
+
+        app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Settings::GetFontSizeOverride() == 18);
+        CHECK(UI::Theme::FontSize() == 18);
+        CHECK(UI::Settings::SetTypography(S(""), 0));
+        CHECK(UI::Theme::FontSize() == UI::Theme::GetBuiltInLight().FontSize);
+        CHECK(SStr_Compare(UI::Theme::FontFamily(), UI::Theme::GetBuiltInLight().FontFamily) == 0);
+        Close(app);
+        FileSystem::RemoveFile(config);
+    }
+
     Input::KeyChord Primary(SChar c) { return Input::PrimaryChord(Input::Keys::Character(c)); }
 
     bool BoundTo(UI::Input::ActionHandle action, Input::KeyChord chord)
@@ -4822,6 +4851,7 @@ namespace
         { "CustomAccent", CustomAccent },
         { "AccentedOverride", AccentedOverride },
         { "InvalidAppThemes", InvalidAppThemes },
+        { "TypographyOverride", TypographyOverride },
         { "TextOnContrast", TextOnContrast },
         { "KeyBursts", KeyBursts },
         { "NumpadEnterConfirms", NumpadEnterConfirms },

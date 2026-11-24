@@ -23,6 +23,8 @@ The first release.
   app's `extern/loopui` to a release.
 - The app template's CI checks out LoopUI as a public submodule, and its Dependabot configuration
   proposes each new LoopUI release.
+- `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and
+  saves them with the other appearance settings.
 
 ### Fixed
 

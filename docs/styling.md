@@ -445,7 +445,10 @@ lifetime model.
 `GetThemeOptionCount` / `GetThemeOptionId` / `GetThemeOptionLabel` /
 `GetSelectedThemeOptionIndex` build a picker, and `SetThemeId` applies and saves a selection.
 `SetThemeMode` is shorthand for the `System`, `Dark` and `Light` IDs, and `IsEffectiveThemeDark`
-says which appearance the selection resolved to.
+says which appearance the selection resolved to. `SetTypography(fontFamily, fontSize)` replaces
+every theme's UI family and base font size, which `Em` and `Sp` scale from, so it scales the whole
+UI; an empty family or a size of 0 keeps the theme's own, and `GetFontFamilyOverride` and
+`GetFontSizeOverride` read the choice back.
 
 ## Motion
 
