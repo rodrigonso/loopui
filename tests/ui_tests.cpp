@@ -1,6 +1,7 @@
 #include "tests/test_common.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/runtime/offscreen_host.h"
@@ -404,6 +405,77 @@ namespace
             Count(S("finds"), s_finds);
             Count(S("laters"), s_laters);
             UI::EndContainer();
+        }
+
+        static Runtime::Config Config()
+        {
+            Runtime::Config config = {};
+            config.AppName = S("LoopUIUiTests");
+            config.Initialize = Initialize;
+            config.Build = Build;
+            return config;
+        }
+    };
+
+    // Drags from other apps: a zone that takes them, a smaller one inside it, and a dialog over both.
+    struct DropApp
+    {
+        struct State
+        {
+            UI::Modal::State* Dialog = nullptr;
+            SChar Last[512] = {};
+            u32 Drops = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_PushAndZeroStruct(permanentArena, State);
+            *g = {};
+            g->Dialog = UI::Modal::MakeState(permanentArena);
+        }
+
+        // What landed where: "zone files 2 C:/a.png", the first of each list.
+        static void Record(const SChar* where, const UI::ElementResult& result)
+        {
+            const Input::DropPayload* payload = UI::GetDropPayload(result.Box->ID);
+            if (!result.Dropped() || !payload) return;
+            ++g->Drops;
+            if (payload->Has(Input::DropKind::Files)) SStr_Format(g->Last, S("%s files %u %s"), where, payload->FileCount, payload->Files[0]);
+            else if (payload->Has(Input::DropKind::Urls)) SStr_Format(g->Last, S("%s url %s"), where, payload->Urls[0]);
+            else if (payload->Has(Input::DropKind::Text)) SStr_Format(g->Last, S("%s text %s"), where, payload->Text);
+            else SStr_Format(g->Last, S("%s kinds %u"), where, payload->Kinds);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            const UI::ElementOptions fill = UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill());
+            UI::BeginContainer(S("root"), UI::ElementOptions(fill).Padding(UI::Padding(16)).Gap(8));
+            {
+                UI::BeginContainer(S("zone"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Padding(UI::Padding(16)).Gap(8).Droppable());
+                {
+                    UI::Button(S("zone_button"), SString_Literal(frame, S("Inside")));
+                    UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(60)).Droppable());
+                    UI::Text(S("inner_label"), SString_Literal(frame, S("Inner")));
+                    const UI::ElementResult inner = UI::EndContainer();
+                    Record(S("inner"), inner);
+                    if (inner.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("inner")));
+                }
+                const UI::ElementResult zone = UI::EndContainer();
+                Record(S("zone"), zone);
+                if (zone.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("zone")));
+                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                UI::Text(S("plain"), SString_Literal(frame, S("Not a drop target")));
+                UI::Text(S("last"), SString_FromCStr(frame, g->Last));
+                const UI::DropState drop = UI::GetDropState();
+                SChar dragging[64] = {};
+                if (drop.Active) SStr_Format(dragging, S("kinds %u files %u"), drop.Summary.Kinds, drop.Summary.FileCount);
+                UI::Text(S("dragging"), SString_FromCStr(frame, dragging));
+            }
+            UI::EndContainer();
+            if (UI::Modal::IsOpen(g->Dialog))
+                UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
         static Runtime::Config Config()
@@ -939,6 +1011,30 @@ namespace
         Runtime::EventQueue::PostPointerMove(Runtime::Offscreen::GetEvents(app->Host), -32768, -32768);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
+        Close(app);
+    }
+
+    // What a window host posts: the drag comes and goes through the event queue, in device pixels.
+    void DropThroughTheEventQueue()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        DO(app->Engine, "wait");
+        Input::DropPayload* payload = Input::Internal::Drop::Create();
+        CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
+        Runtime::EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert zone.state.dropTarget == true");
+        Runtime::EventQueue::PostDropMove(events, 500, 400);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert zone.state.dropTarget == false");
+        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).DropAccepted);
+        Runtime::EventQueue::PostDropMove(events, 60, 60);
+        Runtime::EventQueue::PostDrop(events, 60, 60, payload);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
+        // A drop left in the queue is released with it.
+        Runtime::EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
 
@@ -4881,6 +4977,7 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "PointerLeavesWindow", PointerLeavesWindow },
+        { "DropThroughTheEventQueue", DropThroughTheEventQueue },
         { "HotkeyRebinding", HotkeyRebinding },
         { "HotkeyCapture", HotkeyCapture },
         { "HotkeyDispatch", HotkeyDispatch },

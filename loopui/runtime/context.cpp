@@ -5,6 +5,7 @@
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/ui/debug_overlay.h"
@@ -74,6 +75,7 @@ namespace Runtime
                 if (context->Headless)
                 {
                     if (evt.Kind == EventQueue::EventKind::Call) evt.Fn(evt.Data);
+                    Input::Internal::Drop::Release(evt.DropPayload);
                     continue;
                 }
 
@@ -146,6 +148,23 @@ namespace Runtime
                 case EventQueue::EventKind::Call:
                 {
                     evt.Fn(evt.Data);
+                    break;
+                }
+                case EventQueue::EventKind::DropEnter:
+                case EventQueue::EventKind::DropMove:
+                case EventQueue::EventKind::DropLeave:
+                case EventQueue::EventKind::Drop:
+                {
+                    UI::Event dropEvent = {};
+                    dropEvent.Kind = evt.Kind == EventQueue::EventKind::DropEnter  ? UI::EventKind::DropEnter
+                                   : evt.Kind == EventQueue::EventKind::DropMove   ? UI::EventKind::DropMove
+                                   : evt.Kind == EventQueue::EventKind::DropLeave  ? UI::EventKind::DropLeave
+                                                                                   : UI::EventKind::Drop;
+                    dropEvent.Position = evt.PointerPosition;
+                    dropEvent.TimestampUs = evt.TimestampUs;
+                    dropEvent.DropSummary = evt.DropSummary;
+                    dropEvent.DropPayload = evt.DropPayload;
+                    UI::PushEvent(dropEvent);
                     break;
                 }
                 }
@@ -312,6 +331,9 @@ namespace Runtime
         output.Cursor = UI::GetFrameCursor();
         output.Dark = UI::Settings::IsEffectiveThemeDark();
         output.DragAreas = UI::Internal::GetDragAreas(&output.DragAreaCount);
+        const UI::Internal::DropAnswer drop = UI::Internal::GetDropAnswer();
+        output.DropAccepted = drop.Accepted;
+        output.DropEventsRead = drop.EventsRead;
         return FinishOutput(context, output);
     }
 

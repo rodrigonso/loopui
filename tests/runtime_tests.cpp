@@ -514,8 +514,12 @@ namespace
         Expect(summary.Has(Input::DropKind::Files) && summary.Has(Input::DropKind::VirtualFiles) && summary.Has(Input::DropKind::Image)
                 && summary.FileCount == Input::MaxDropFiles && summary.VirtualFileCount == 1,
             "a summary counts what the payload holds");
-        Drop::Release(payload);
-        Expect(SArena_LiveCount() == live, "a payload's memory goes with it");
+
+        // A drop still in the queue goes with it.
+        Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
+        Queue::PostDrop(queue, 1, 2, payload);
+        Queue::Destroy(queue);
+        Expect(SArena_LiveCount() == live, "a queue releases the drops left in it");
         SArena_Release(&arena);
     }
 

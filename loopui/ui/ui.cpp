@@ -14,6 +14,7 @@
 #include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/input/router.h"
 #include "loopui/platform/icons/icons_internal.h"
+#include "loopui/platform/input/drop_internal.h"
 
 namespace UI
 {
@@ -164,6 +165,24 @@ namespace UI
 
         FrameContext* FrameContext = nullptr;
         DragState DragState = {};
+
+        // A drag from another app, and the drop that landed this frame.
+        struct
+        {
+            bool Active = false;
+            Point32 Position = {};
+            ::Input::DropSummary Summary = {};
+            ElementID TargetID = 0;
+            // What a click at the drag's position would reach, which TargetID holds when there is one.
+            ElementID HitID = 0;
+            ElementID DroppedID = 0;
+            ::Input::DropPayload* Payload = nullptr;
+            u32 EventsRead = 0;
+        } Drop;
+        // The payloads that arrived this frame, released when the next one begins.
+        static constexpr u32 MAX_FRAME_DROPS = 4;
+        ::Input::DropPayload* FrameDrops[MAX_FRAME_DROPS] = {};
+        u32 FrameDropCount = 0;
 
         Element* RootElement = nullptr;
         Element* CurrentParent = nullptr;
@@ -764,6 +783,85 @@ namespace UI
             }
 
             if (drag.Cancelled) CancelDrag(drag.SourceID);
+        }
+
+        // The Droppable element a drop at the position would land on: the nearest one holding the
+        // element a click there would reach, so an overlay or a modal's scrim keeps it from what is
+        // behind.
+        Element* FindDropTarget(Point32 position, Element** outHit = nullptr)
+        {
+            Element* root = g_Context->RootElement;
+            if (outHit) *outHit = nullptr;
+            if (!root) return nullptr;
+            const bool inAppBarControl = IsInAppBarControlArea(position);
+            Element* hit = nullptr;
+            TraverseHitOrder(root, position,
+                [&](Element* element, u16)
+                {
+                    if (element == root || !PointerTargetCandidate(element) || !PointHitsElement(element, position)) return true;
+                    if (ShouldDeferToAppBarControl(element, inAppBarControl)) return true;
+                    hit = element;
+                    return false;
+                });
+            if (outHit) *outHit = hit;
+            for (Element* element = hit; element && element != root; element = VisualParentOf(element))
+            {
+                if (element->Behavior.Droppable && !element->Behavior.Disabled && PointHitsElement(element, position)) return element;
+            }
+            return nullptr;
+        }
+
+        void ReleaseFrameDrops()
+        {
+            Context* ctx = g_Context;
+            for (u32 i = 0; i < ctx->FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->FrameDrops[i]);
+            ctx->FrameDropCount = 0;
+            ctx->Drop.Payload = nullptr;
+            ctx->Drop.DroppedID = 0;
+        }
+
+        void ResolveDropInput()
+        {
+            auto& drop = g_Context->Drop;
+            const ElementID previousTarget = drop.TargetID;
+            for (Event* evt = nullptr; NextEvent(&evt);)
+            {
+                switch (evt->Kind)
+                {
+                case EventKind::DropEnter:
+                    drop.Active = true;
+                    drop.Summary = evt->DropSummary;
+                    drop.Position = evt->Position;
+                    break;
+                case EventKind::DropMove:
+                    drop.Position = evt->Position;
+                    break;
+                case EventKind::DropLeave:
+                    drop.Active = false;
+                    break;
+                case EventKind::Drop:
+                {
+                    drop.Active = false;
+                    drop.Position = evt->Position;
+                    Element* target = evt->DropPayload ? FindDropTarget(evt->Position) : nullptr;
+                    drop.DroppedID = target ? target->ID : ElementID{};
+                    drop.Payload = target ? evt->DropPayload : nullptr;
+                    break;
+                }
+                default:
+                    continue;
+                }
+                drop.EventsRead++;
+                ConsumeEvent(evt);
+            }
+
+            if (!drop.Active) drop.Summary = {};
+            Element* hit = nullptr;
+            Element* target = drop.Active ? FindDropTarget(drop.Position, &hit) : nullptr;
+            drop.TargetID = target ? target->ID : ElementID{};
+            drop.HitID = hit ? hit->ID : ElementID{};
+            // The highlight follows, and so does what the app makes of a drop.
+            if (drop.TargetID != previousTarget || drop.DroppedID.IsValid()) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         }
 
         Element* ResolveParentKeyboardNavRoot(Element* element)
@@ -1546,6 +1644,8 @@ namespace UI
         {
             ReleaseElementData(element);
         });
+        for (u32 i = 0; i < context->FrameDropCount; ++i) ::Input::Internal::Drop::Release(context->FrameDrops[i]);
+        context->FrameDropCount = 0;
         g_Context = previous == context ? nullptr : previous;
         for (ElementDataPool* pool = context->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
         context->DataPools = nullptr;
@@ -1568,6 +1668,12 @@ namespace UI
     {
         *outCount = g_Context->AppBarDragAreaCount;
         return g_Context->AppBarDragAreas;
+    }
+
+    Internal::DropAnswer Internal::GetDropAnswer()
+    {
+        const auto& drop = g_Context->Drop;
+        return { drop.Active && drop.TargetID.IsValid(), drop.EventsRead };
     }
 
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
@@ -1610,6 +1716,7 @@ namespace UI
 
         for (Context::MouseEdges& edges : g_Context->Mouse) edges.Pressed = false;
         BeginDragFrame();
+        ReleaseFrameDrops();
 
         g_Context->FloatingStackDepth = 0;
         g_Context->FloatingRootClaimID = 0;
@@ -1629,6 +1736,7 @@ namespace UI
 
         RoutePointerInput();
         ResolveDragInput();
+        ResolveDropInput();
         g_Context->CancelledNavRootID = 0;
         ProcessKeyboardNavFocus();
         g_Context->UnconsumedEventMask = 0;
@@ -1933,6 +2041,7 @@ namespace UI
             }
         }
 
+        element->State.IsDropTarget = ctx->Drop.TargetID == elementId && element->Behavior.Droppable;
         element->Style.Cursor = options.Style.Cursor.Or(Cursor::Arrow);
         if (ctx->DragState.SourceID == element->ID && (!element->Behavior.Draggable || !element->Behavior.MouseClickable || element->Behavior.Disabled))
         {
@@ -2071,6 +2180,8 @@ namespace UI
             if (ctx->DragState.Started) result.Flags |= DragStarted;
             if (ctx->DragState.Released || ctx->DragState.Cancelled) result.Flags |= DragEnded;
         }
+        if (ctx->Drop.TargetID.IsValid() && ctx->Drop.TargetID == element->ID) result.Flags |= DropHovering;
+        if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
 
         const auto& elFlags = element->Behavior;
         const auto& elInternalFlags = element->Internal;
@@ -2635,6 +2746,22 @@ namespace UI
             e->Position = ctx->MousePosition;
         }
 
+        if (evt.Kind == EventKind::DropEnter || evt.Kind == EventKind::DropMove || evt.Kind == EventKind::Drop)
+        {
+            const f32 scale = ctx->FrameContext->Scale;
+            e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
+        }
+
+        if (evt.DropPayload)
+        {
+            if (ctx->FrameDropCount < Context::MAX_FRAME_DROPS) ctx->FrameDrops[ctx->FrameDropCount++] = evt.DropPayload;
+            else
+            {
+                ::Input::Internal::Drop::Release(evt.DropPayload);
+                e->DropPayload = nullptr;
+            }
+        }
+
         bool stampsPointerPosition = evt.Kind == EventKind::Scroll || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None);
         if (stampsPointerPosition)
         {
@@ -2899,6 +3026,18 @@ namespace UI
             }
         }
         Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+    }
+
+    DropState GetDropState()
+    {
+        const auto& drop = g_Context->Drop;
+        return { drop.Active, drop.Position, drop.Summary, LiveID(drop.TargetID) };
+    }
+
+    const ::Input::DropPayload* GetDropPayload(ElementID id)
+    {
+        const auto& drop = g_Context->Drop;
+        return id.IsValid() && drop.DroppedID == id ? drop.Payload : nullptr;
     }
 
     DragState GetDragState(ElementID id)
@@ -3263,6 +3402,7 @@ namespace UI
             Json::Value result = Json::MakeObject(arena, 3);
             SetFlag(arena, &result, S("hot"), state.IsHot);
             SetFlag(arena, &result, S("active"), state.IsActive);
+            SetFlag(arena, &result, S("dropTarget"), state.IsDropTarget);
             SetName(arena, &result, S("keyboardFocus"), c_focusNames, (u32)state.KeyboardFocus);
             return result;
         }
@@ -3466,6 +3606,30 @@ namespace UI
         }
     }
 
+    namespace
+    {
+        // The drag from another app over the window, or null.
+        Json::Value CaptureDrop(SArena* arena)
+        {
+            const auto& drop = g_Context->Drop;
+            if (!drop.Active) return Json::MakeNull();
+            Json::Value result = Json::MakeObject(arena, 8);
+            Json::ObjectSet(arena, &result, S("x"), Json::MakeNumber(drop.Position.X));
+            Json::ObjectSet(arena, &result, S("y"), Json::MakeNumber(drop.Position.Y));
+            constexpr const SChar* c_kindNames[] = { S("files"), S("virtualFiles"), S("urls"), S("text"), S("html"), S("image") };
+            static_assert(::Input::DropKind::Files == 1 && ::Input::DropKind::Image == 1 << 5, "Kind names follow the kinds' bits");
+            Json::Value kinds = Json::MakeArray(arena, 6);
+            for (u32 i = 0; i < 6; ++i)
+                if (drop.Summary.Kinds & (1u << i)) Json::ArrayPush(arena, &kinds, Json::MakeString(arena, c_kindNames[i]));
+            Json::ObjectSet(arena, &result, S("kinds"), kinds);
+            Json::ObjectSet(arena, &result, S("fileCount"), Json::MakeNumber(drop.Summary.FileCount));
+            Json::ObjectSet(arena, &result, S("virtualFileCount"), Json::MakeNumber(drop.Summary.VirtualFileCount));
+            Json::ObjectSet(arena, &result, S("target"), CaptureID(arena, drop.TargetID));
+            Json::ObjectSet(arena, &result, S("hit"), CaptureID(arena, drop.HitID));
+            return result;
+        }
+    }
+
     FrameSnapshot CaptureFrame(SArena* destination)
     {
         S_FAIL_IF(!g_Context || !destination || destination == g_Context->FrameContext->Arena,
@@ -3498,6 +3662,7 @@ namespace UI
         Json::ObjectSet(destination, &pointer, S("press"), CaptureID(destination, g_Context->PressTargetID));
         Json::ObjectSet(destination, &pointer, S("scroll"), CaptureID(destination, g_Context->ScrollTargetID));
         Json::ObjectSet(destination, &snapshot.Root, S("pointer"), pointer);
+        Json::ObjectSet(destination, &snapshot.Root, S("drop"), CaptureDrop(destination));
 
         const u32 capacity = SSparseSet_Count(&g_Context->ElementPool);
         auto* captured = (CapturedElement*)SArena_Alloc(destination, (size_t)capacity * sizeof(CapturedElement), alignof(CapturedElement));

@@ -6,6 +6,7 @@
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/sstring.h"
+#include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/core/json.h"
@@ -164,6 +165,8 @@ namespace UI
         u8 IsActive : 1 = false;
         u8 KeyboardFocusInitialized : 1 = false;
         u8 ParentKeyboardFocusSuspended : 1 = false;
+        // The element a drag from another app would drop on, were it released now.
+        u8 IsDropTarget : 1 = false;
 
         inline bool IsKeyboardHot() const { return KeyboardFocus == KeyboardFocusState::Hot; }
         inline bool IsKeyboardActive() const { return KeyboardFocus == KeyboardFocusState::Active; }
@@ -251,6 +254,10 @@ namespace UI
         Key,
         Action,
         InputReset,
+        DropEnter,
+        DropMove,
+        DropLeave,
+        Drop,
     };
 
     struct Event
@@ -275,6 +282,9 @@ namespace UI
         u32 CodePoint = 0;
         u64 TimestampUs = 0;
         ElementID TargetID = 0;
+        ::Input::DropSummary DropSummary = {};
+        // A Drop's payload, which the UI releases when the next frame begins.
+        ::Input::DropPayload* DropPayload = nullptr;
 
         Event* Next = nullptr;
         Event* Prev = nullptr;
@@ -322,6 +332,11 @@ namespace UI
         DragStarted = (1 << 27),
         DragEnded = (1 << 28),
 
+        // A drag from another app is over this Droppable element, which would take it if released.
+        DropHovering = (1 << 29),
+        // A drag from another app was dropped on this element this frame: GetDropPayload has it.
+        Dropped = (1 << 30),
+
         Activating = LeftPressed | KeyboardPressed,
         Activated = LeftClicked | KeyboardPressed,
     };
@@ -368,6 +383,8 @@ namespace UI
         inline bool IsKeyboardActive() const { return KeyboardFocus == KeyboardFocusState::Active; }
         inline bool DragStarted() const { return !!(Flags & ElementResultFlag::DragStarted); }
         inline bool DragEnded() const { return !!(Flags & ElementResultFlag::DragEnded); }
+        inline bool DropHovering() const { return !!(Flags & ElementResultFlag::DropHovering); }
+        inline bool Dropped() const { return !!(Flags & ElementResultFlag::Dropped); }
     };
 
     struct KeyboardFocusInfo
@@ -709,6 +726,14 @@ namespace UI
         void CheckBalanced(const SChar* builder);
         void CompleteRegistration();
         const Rect32* GetDragAreas(u32* outCount);
+        // Whether a drag from another app is over an element that would take it, as of this frame,
+        // and how many of the drag's events the UI has read in all, which says where the answer is for.
+        struct DropAnswer
+        {
+            bool Accepted = false;
+            u32 EventsRead = 0;
+        };
+        DropAnswer GetDropAnswer();
         void ShutdownProcess();
     }
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
@@ -855,6 +880,24 @@ namespace UI
     DragState GetDragState(ElementID id = 0);
     void CancelDrag(ElementID id);
     void SetDragStartValue(ElementID id, f32 value);
+
+    // A drag from another app over the window: files from a file manager, links, text or an image
+    // from a browser. A Droppable element takes it: the deepest one under the pointer, unless an
+    // overlay or a modal is in the way, as it is for a click.
+    struct DropState
+    {
+        bool Active = false;
+        // Logical pixels, in window space.
+        Point32 Position = {};
+        // What the drag offers; its data is read only when it is dropped.
+        ::Input::DropSummary Summary = {};
+        // The element that would take it if released now, or none.
+        ElementID TargetID = 0;
+    };
+    DropState GetDropState();
+    // What was dropped on the element this frame, or null. It lasts until the next frame begins, as
+    // frame memory does: copy what must last.
+    const ::Input::DropPayload* GetDropPayload(ElementID id);
 
     SArena* GetArena();
     SArena* GetPermanentArena();
