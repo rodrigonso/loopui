@@ -2,6 +2,7 @@
 #include "loopui/core/json.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/settings.h"
 #include <stdio.h>
@@ -368,6 +369,156 @@ namespace
         SArena_Release(&arena);
     }
 
+    namespace Drop = Input::Internal::Drop;
+
+    // An "HTML Format" clip as Windows apps write it: a header of 10 digit byte offsets, then the HTML.
+    u32 MakeHtmlClip(char* out, u32 capacity, const char* sourceUrl, const char* before, const char* fragment, const char* after)
+    {
+        const char* format = "Version:0.9\r\nStartHTML:%010u\r\nEndHTML:%010u\r\nStartFragment:%010u\r\nEndFragment:%010u\r\n%s%s%s";
+        char source[256] = {};
+        if (sourceUrl) snprintf(source, sizeof(source), "SourceURL:%s\r\n", sourceUrl);
+        const u32 header = (u32)snprintf(nullptr, 0, format, 0u, 0u, 0u, 0u, source, "", "");
+        const u32 start = header + (u32)strlen(before);
+        const u32 end = start + (u32)strlen(fragment);
+        const u32 total = end + (u32)strlen(after);
+        snprintf(out, capacity, format, header, total, start, end, source, "", "");
+        snprintf(out + header, capacity - header, "%s%s%s", before, fragment, after);
+        return total;
+    }
+
+    bool SameText(const char* data, u32 start, u32 end, const char* expected)
+    {
+        return end - start == strlen(expected) && !memcmp(data + start, expected, end - start);
+    }
+
+    void DropHtmlClips()
+    {
+        char clip[1024];
+        Drop::HtmlClip parsed;
+        u32 size = MakeHtmlClip(clip, sizeof(clip), "https://example.com/page", "<html><body><!--StartFragment-->",
+            "<img src=\"https://example.com/cat.png\">", "<!--EndFragment--></body></html>");
+        Expect(Drop::ParseHtmlClip(clip, size, &parsed), "an HTML clip parses");
+        Expect(SameText(clip, parsed.FragmentStart, parsed.FragmentEnd, "<img src=\"https://example.com/cat.png\">"), "the clip's fragment is its offsets'");
+        Expect(SameText(clip, parsed.SourceUrlStart, parsed.SourceUrlEnd, "https://example.com/page"), "the clip's SourceURL is read");
+
+        size = MakeHtmlClip(clip, sizeof(clip), nullptr, "<html><body>", "<b>bold</b>", "</body></html>");
+        clip[size] = 0;
+        Expect(Drop::ParseHtmlClip(clip, size + 1, &parsed) && SameText(clip, parsed.FragmentStart, parsed.FragmentEnd, "<b>bold</b>"),
+            "a clip without a SourceURL keeps its fragment");
+        Expect(parsed.SourceUrlStart == parsed.SourceUrlEnd, "a missing SourceURL is empty");
+
+        const char* markers = "Version:0.9\r\nStartHTML:-1\r\nEndHTML:-1\r\n<html><!--StartFragment-->hi<!--EndFragment--></html>";
+        Expect(Drop::ParseHtmlClip(markers, (u32)strlen(markers), &parsed) && SameText(markers, parsed.FragmentStart, parsed.FragmentEnd, "hi"),
+            "without offsets the comments mark the fragment");
+
+        const char* broken = "Version:0.9\r\nStartFragment:0000009999\r\nEndFragment:0000009999\r\n<html>no markers</html>";
+        Expect(!Drop::ParseHtmlClip(broken, (u32)strlen(broken), &parsed), "offsets past the end and no markers fail");
+        Expect(!Drop::ParseHtmlClip("plain text", 10, &parsed), "text with no header fails");
+    }
+
+    void PutLittle32(byte* at, u32 value)
+    {
+        for (u32 i = 0; i < 4; ++i) at[i] = (byte)(value >> (8 * i));
+    }
+
+    // A DIB's header: its size, the image's size and depth, its compression and colours used.
+    void PutDibHeader(byte* dib, u32 headerSize, i32 width, i32 height, u16 bitCount, u32 compression)
+    {
+        memset(dib, 0, headerSize);
+        PutLittle32(dib, headerSize);
+        PutLittle32(dib + 4, (u32)width);
+        PutLittle32(dib + 8, (u32)height);
+        dib[12] = 1;
+        dib[14] = (byte)bitCount;
+        PutLittle32(dib + 16, compression);
+    }
+
+    void DropBitmaps()
+    {
+        SArena arena = SArena_MakeSmall();
+        u32 width = 0, height = 0;
+        byte* pixels = nullptr;
+
+        // 24 bit, bottom-up, each row padded to four bytes: the bottom row comes first.
+        byte rgb[40 + 8 * 2] = {};
+        PutDibHeader(rgb, 40, 2, 2, 24, 0);
+        const byte rows[16] = { 1, 2, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0 };
+        memcpy(rgb + 40, rows, sizeof(rows));
+        Expect(Drop::DecodeDib(&arena, rgb, sizeof(rgb), &width, &height, &pixels) && width == 2 && height == 2, "a 24 bit DIB decodes");
+        const byte expected[16] = { 7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255 };
+        Expect(pixels && !memcmp(pixels, expected, sizeof(expected)), "a bottom-up DIB comes out top-down, opaque, in BGRA");
+
+        // 32 bit with no alpha, as most apps write CF_DIB: opaque.
+        byte plain[40 + 4] = {};
+        PutDibHeader(plain, 40, 1, -1, 32, 0);
+        PutLittle32(plain + 40, 0x00112233);
+        Expect(Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels) && pixels[0] == 0x33 && pixels[2] == 0x11 && pixels[3] == 255,
+            "a 32 bit DIB whose alpha is all zero is opaque");
+
+        // A V5 header with bit fields keeps its alpha.
+        byte fields[124 + 4] = {};
+        PutDibHeader(fields, 124, 1, 1, 32, 3);
+        PutLittle32(fields + 40, 0x00FF0000);
+        PutLittle32(fields + 44, 0x0000FF00);
+        PutLittle32(fields + 48, 0x000000FF);
+        PutLittle32(fields + 52, 0xFF000000);
+        PutLittle32(fields + 124, 0x80405060);
+        Expect(Drop::DecodeDib(&arena, fields, sizeof(fields), &width, &height, &pixels) && pixels[0] == 0x60 && pixels[1] == 0x50
+                && pixels[2] == 0x40 && pixels[3] == 0x80,
+            "a V5 DIB's masks place each channel and keep alpha");
+
+        // An info header with bit fields keeps its three masks after it; these swap red and blue.
+        byte swapped[40 + 12 + 4] = {};
+        PutDibHeader(swapped, 40, 1, 1, 32, 3);
+        PutLittle32(swapped + 40, 0x000000FF);
+        PutLittle32(swapped + 44, 0x0000FF00);
+        PutLittle32(swapped + 48, 0x00FF0000);
+        PutLittle32(swapped + 52, 0x00AABBCC);
+        Expect(Drop::DecodeDib(&arena, swapped, sizeof(swapped), &width, &height, &pixels) && pixels[0] == 0xAA && pixels[2] == 0xCC,
+            "an info header's masks follow it");
+
+        Expect(!Drop::DecodeDib(&arena, rgb, 50, &width, &height, &pixels), "a DIB cut short fails");
+        PutDibHeader(plain, 40, 1, 1, 8, 0);
+        Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a palette DIB is not read");
+        SArena_Release(&arena);
+    }
+
+    void DropPayloads()
+    {
+        SArena arena = SArena_MakeSmall();
+        const SChar* source = Input::FindHtmlImageSource(&arena, S("<p>An <IMG alt=\"cat\" SRC='https://a.com/c.png?w=1&amp;h=2'></p>"));
+        Expect(source && !SStr_Compare(source, S("https://a.com/c.png?w=1&h=2")), "an img's src is found and its references decoded");
+        source = Input::FindHtmlImageSource(&arena, S("<imgx src=a.png><img data-src=b.png src = c.png>"));
+        Expect(source && !SStr_Compare(source, S("c.png")), "only an img's own src counts");
+        Expect(!Input::FindHtmlImageSource(&arena, S("<a href=x.png>no image</a>")), "HTML with no img has no source");
+
+        const byte png[24] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 1, 0, 0, 0, 0, 64 };
+        u32 width = 0, height = 0;
+        Expect(Drop::ReadPngSize(png, sizeof(png), &width, &height) && width == 256 && height == 64, "a PNG's size comes from its header");
+
+        const u32 live = SArena_LiveCount();
+        Input::DropPayload* payload = Drop::Create();
+        Expect(Drop::SetImagePng(payload, png, sizeof(png)) && payload->Image.Width == 256, "a payload takes a PNG");
+        Input::DropPayload* other = Drop::Create();
+        Expect(!Drop::SetImagePng(other, (const byte*)"GIF89a not a png at all.", 24) && !other->Kinds, "a payload refuses what isn't a PNG");
+        Drop::Release(other);
+        for (u32 i = 0; i <= Input::MaxDropFiles; ++i) Drop::AddFile(payload, S("C:/f.png"), 8);
+        Expect(payload->FileCount == Input::MaxDropFiles && payload->Truncated, "files past the cap are left out");
+        Drop::AddUrl(payload, S("https://a.com"), 13);
+        Drop::AddUrl(payload, S("https://a.com"), 13);
+        Expect(payload->UrlCount == 1, "a URL offered twice is kept once");
+        byte* bytes = nullptr;
+        Expect(!Drop::AddVirtualFile(payload, S("huge.bin"), 8, Input::MaxDropBytes, &bytes) && !bytes, "a file past the byte cap is left out");
+        Expect(Drop::AddVirtualFile(payload, S("small.txt"), 9, 3, &bytes) && bytes, "a small virtual file has room");
+        const Input::DropSummary summary = Drop::Summarize(payload);
+        Expect(summary.Has(Input::DropKind::Files) && summary.Has(Input::DropKind::VirtualFiles) && summary.Has(Input::DropKind::Image)
+                && summary.FileCount == Input::MaxDropFiles && summary.VirtualFileCount == 1,
+            "a summary counts what the payload holds");
+        Drop::Release(payload);
+        Expect(SArena_LiveCount() == live, "a payload's memory goes with it");
+        SArena_Release(&arena);
+    }
+
 #if S_PLATFORM_WINDOWS
     Input::Key TranslateKeypad(UINT virtualKey, u16 scanCode, bool extended)
     {
@@ -408,6 +559,9 @@ void RunRuntimeTests()
     QueueStall();
     QueueShort();
     ImageRowsTopDown();
+    DropHtmlClips();
+    DropBitmaps();
+    DropPayloads();
 #if S_PLATFORM_WINDOWS
     KeypadKeys();
 #endif
