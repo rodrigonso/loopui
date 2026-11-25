@@ -573,15 +573,17 @@ namespace Harness::Cli
             }
             if (!Automation::TakesValue(word) || i + 1 == arguments.Count) continue;
             const SChar* value = arguments.Values[++i];
-            if ((Is(word, S("--out")) || Is(word, S("--reference"))) && value[0])
+            if (Automation::TakesPath(word) && value[0])
             {
-                SChar path[c_maxPath];
-                if (!Platform::FullPath(value, path, c_maxPath))
+                const SChar* paths = Automation::ResolvePaths(&g_arena, word, value,
+                    [](const SChar* path, SChar* absolute, u32 capacity, void*) { return Platform::FullPath(path, absolute, capacity); }, nullptr);
+                if (!paths)
                 {
-                    Invalid(Is(word, S("--out")) ? S("--out is not a valid path.") : S("--reference is not a valid path."));
+                    Detail(S("option"), Text(word));
+                    Invalid(S("The option's value is not a valid path."));
                     return;
                 }
-                value = Text(path).StringValue.Chars;
+                value = paths;
             }
             words[count++] = value;
         }

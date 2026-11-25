@@ -1014,6 +1014,76 @@ namespace
         Close(app);
     }
 
+    // A drop lands on the deepest Droppable element holding what a click there would reach.
+    void DropsLandOnTheDeepestTarget()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "drop inner --files C:/photos/a.png,C:/photos/b.png");
+        DO(engine, "assert last.text == \"inner files 2 C:/photos/a.png\"");
+        DO(engine, "drop zone_button --url https://example.com/cat.png");
+        DO(engine, "assert last.text == \"zone url https://example.com/cat.png\"");
+        DO(engine, "drop inner_label --plain hello");
+        DO(engine, "assert last.text == \"inner text hello\"");
+        DO(engine, "drop zone --offset 4,190 --plain corner");
+        DO(engine, "assert last.text == \"zone text corner\"");
+        FAILS(engine, "drop plain --plain nowhere", "not_drop_target");
+        FAILS(engine, "drop open_dialog --plain nowhere", "not_drop_target");
+        FAILS(engine, "drop zone", "invalid_arguments");
+        CHECK(DropApp::g->Drops == 4);
+        // The payload lives for the frame it lands in.
+        const u32 live = SArena_LiveCount();
+        DO(engine, "drop zone --plain again");
+        DO(engine, "wait --frames 2");
+        CHECK(SArena_LiveCount() == live);
+        Close(app);
+    }
+
+    // While a drag is over the window the target knows, and leaving or dropping elsewhere clears it.
+    void DropHoverFollowsTheDrag()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "drop inner --files C:/a.png --hold");
+        DO(engine, "assert hovering.text == inner");
+        DO(engine, "assert inner.state.dropTarget == true");
+        DO(engine, "assert zone.state.dropTarget == false");
+        DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAccepted);
+        DO(engine, "drop zone --offset 4,190 --hold");
+        DO(engine, "assert hovering.text == zone");
+        FAILS(engine, "drop plain", "not_drop_target");
+        DO(engine, "assert hovering missing");
+        DO(engine, "assert dragging.text == \"\"");
+        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).DropAccepted);
+        DO(engine, "drop inner --plain held --hold");
+        DO(engine, "drop --leave");
+        DO(engine, "assert hovering missing");
+        DO(engine, "assert inner.state.dropTarget == false");
+        DO(engine, "assert last.text == \"\"");
+        DO(engine, "drop inner --plain held --hold");
+        DO(engine, "drop zone --offset 4,190");
+        DO(engine, "assert last.text == \"zone text held\"");
+        DO(engine, "assert hovering missing");
+        Close(app);
+    }
+
+    // A modal's scrim is in the way of a drop as it is of a click.
+    void DropBlockedByModal()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click open_dialog --wait");
+        const Json::Value& reply = FAILS(engine, "drop zone --plain behind", "blocked_target");
+        const Json::Value* error = Json::Get(&reply, S("error"));
+        CHECK(error && Json::Get(error, S("blockedBy")));
+        DO(engine, "assert hovering missing");
+        DO(engine, "key escape --wait");
+        DO(engine, "drop zone --plain front");
+        DO(engine, "assert last.text == \"zone text front\"");
+        Close(app);
+    }
+
     // What a window host posts: the drag comes and goes through the event queue, in device pixels.
     void DropThroughTheEventQueue()
     {
@@ -4977,6 +5047,9 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "PointerLeavesWindow", PointerLeavesWindow },
+        { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
+        { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },
+        { "DropBlockedByModal", DropBlockedByModal },
         { "DropThroughTheEventQueue", DropThroughTheEventQueue },
         { "HotkeyRebinding", HotkeyRebinding },
         { "HotkeyCapture", HotkeyCapture },

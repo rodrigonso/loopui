@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "harness/automation/command.h"
 #include "harness/common.h"
+#include "loopui/platform/filesystem/filesystem.h"
 
 namespace Harness::Automation
 {
@@ -10,7 +11,7 @@ namespace Harness::Automation
         {
             OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
-            OAction,
+            OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -20,12 +21,15 @@ namespace Harness::Automation
             { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
             { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
             { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
-            { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true },
+            { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true }, { S("--files"), true },
+            { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
+            { S("--hold"), false }, { S("--leave"), false },
         };
-        static_assert(OptionCount <= 32, "Options are bits of a u32.");
-        constexpr u32 Bit(Option option) { return 1u << option; }
-        constexpr u32 c_frame = Bit(OFrame);
-        constexpr u32 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText) | Bit(OIn);
+        static_assert(OptionCount <= 64, "Options are bits of a u64.");
+        constexpr u64 Bit(Option option) { return 1ull << option; }
+        constexpr u64 c_frame = Bit(OFrame);
+        constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
+        constexpr u64 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText) | Bit(OIn);
         constexpr const SChar* c_operators[] = { S("=="), S("!="), S("<"), S("<="), S(">"), S(">="), S("contains") };
         bool IsOperator(const SChar* word)
         {
@@ -57,7 +61,7 @@ namespace Harness::Automation
             }
 
             bool Has(Option option) const { return Values[option] != nullptr; }
-            bool HasAny(u32 options) const
+            bool HasAny(u64 options) const
             {
                 for (u32 o = 0; o < OptionCount; ++o)
                     if ((options & Bit((Option)o)) && Values[o]) return true;
@@ -65,7 +69,7 @@ namespace Harness::Automation
             }
             const SChar* Value(Option option) const { return Values[option]; }
 
-            bool Arguments(const SChar* const* words, u32 count, u32 allowed, u32 minPositionals, u32 maxPositionals)
+            bool Arguments(const SChar* const* words, u32 count, u64 allowed, u32 minPositionals, u32 maxPositionals)
             {
                 ArgumentSlots slots = { Values, Positionals, 4 };
                 const bool read = ReadArguments(words + 1, count - 1, c_options, OptionCount, allowed, minPositionals, maxPositionals, &slots);
@@ -420,6 +424,23 @@ namespace Harness::Automation
                 return true;
             }
 
+            bool Drop()
+            {
+                Out->Leave = Has(OLeave);
+                if (Out->Leave)
+                    return (!PositionalCount && !HasAny(c_target | c_payload | Bit(OHold) | Bit(OOffset)))
+                        || Invalid(S("drop --leave carries the held drag away, so it takes nothing else."));
+                if (!RequiredTarget() || !AimOffset()) return false;
+                Out->Files = Value(OFiles);
+                Out->VirtualFiles = Value(OVirtual);
+                Out->Url = Value(OUrl);
+                Out->PlainText = Value(OPlain);
+                Out->Html = Value(OHtml);
+                Out->ImagePath = Value(OImage);
+                Out->Hold = Has(OHold);
+                return true;
+            }
+
             bool Type()
             {
                 Out->Text = Positionals[PositionalCount - 1];
@@ -554,7 +575,7 @@ namespace Harness::Automation
             const SChar* Name;
             Automation::Verb Verb;
             bool (Parser::*Parse)();
-            u32 Options;
+            u64 Options;
             u32 MinPositionals;
             u32 MaxPositionals;
         };
@@ -568,6 +589,7 @@ namespace Harness::Automation
                 c_frame | c_target | Bit(OWait) | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
             { S("hover"), Verb::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
             { S("drag"), Verb::Drag, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("drop"), Verb::Drop, &Parser::Drop, c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
             { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
             { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
             { S("scroll"), Verb::Scroll, &Parser::Scroll, c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY), 0, 1 },
@@ -715,12 +737,44 @@ namespace Harness::Automation
         return false;
     }
 
+    bool TakesPath(const SChar* option)
+    {
+        return Is(option, S("--out")) || Is(option, S("--reference")) || Is(option, S("--files")) || Is(option, S("--virtual"))
+            || Is(option, S("--image"));
+    }
+
+    const SChar* ResolvePaths(SArena* arena, const SChar* option, const SChar* value,
+        bool (*resolve)(const SChar* path, SChar* absolute, u32 capacity, void* user), void* user)
+    {
+        constexpr u32 c_capacity = FileSystem::MaxPathLength;
+        const bool list = Is(option, S("--files")) || Is(option, S("--virtual"));
+        const u32 length = SStr_Length(value);
+        u32 parts = 1;
+        for (u32 i = 0; list && i < length; ++i) parts += value[i] == u',';
+        auto* joined = (SChar*)SArena_Alloc(arena, ((size_t)parts * c_capacity + 1) * sizeof(SChar), alignof(SChar));
+        u32 used = 0;
+        for (u32 start = 0; start <= length;)
+        {
+            u32 end = start;
+            while (end < length && !(list && value[end] == u',')) ++end;
+            SChar path[c_capacity], absolute[c_capacity];
+            if (end == start || end - start >= c_capacity) return nullptr;
+            SStr_CopyCounted(path, c_capacity, value + start, end - start);
+            if (!resolve(path, absolute, c_capacity, user)) return nullptr;
+            if (used) joined[used++] = u',';
+            used += SStr_Copy(joined + used, c_capacity, absolute);
+            start = end + 1;
+        }
+        joined[used] = 0;
+        return joined;
+    }
+
     bool IsFatal(const SChar* code)
     {
         return Is(code, S("invalid_arguments")) || Is(code, S("unknown_property")) || Is(code, S("unknown_action")) || Is(code, S("app_closed"));
     }
 
-    bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u32 allowed,
+    bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u64 allowed,
         u32 minPositionals, u32 maxPositionals, ArgumentSlots* slots)
     {
         auto problem = [&](const SChar* message, const SChar* option = nullptr)
@@ -747,7 +801,7 @@ namespace Harness::Automation
             u32 option = optionCount;
             for (u32 o = 0; o < optionCount; ++o)
                 if (Is(word, options[o].Name)) option = o;
-            if (option == optionCount || !(allowed & (1u << option))) return problem(S("This command does not take that option."), word);
+            if (option == optionCount || !(allowed & (1ull << option))) return problem(S("This command does not take that option."), word);
             if (slots->Values[option]) return problem(S("An option was given twice."));
             if (!options[option].TakesValue) slots->Values[option] = S("");
             else if (++i < count && words[i][0]) slots->Values[option] = words[i];

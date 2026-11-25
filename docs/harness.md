@@ -77,6 +77,7 @@ loopui <command> [arguments] [--session NAME]
 | `click <target> [--button B] [--count N] [--modifiers A+B]` | Aims the pointer, confirms routing, presses and releases a button (left by default; `right`, `middle`). `--count 2` is a double-click and `3` a triple-click, the presses a frame apart. |
 | `hover <target>` | Rests the pointer on the target and steps until the hover lands, without pressing anything. |
 | `drag <target> --to <id> \| --by DX,DY [--modifiers A+B]` | Presses the left button on the target, moves in steps to the centre of the `--to` element or by `DX,DY` logical pixels, rests a frame and releases. Returns `{"from":{x,y},"to":{x,y}}`. |
+| `drop <target> [--files P,P] [--virtual P,P] [--url URL] [--plain TEXT] [--html HTML] [--image PNG] [--hold]` | Drags what another app would offer in over the window, to the target, and drops it: file paths, virtual files (a file's name and bytes, as a browser offers an image), a URL, plain text, HTML, a PNG image, or several at once as a browser does. Returns the element that took it as `target`, `at`, and the `kinds` it carried. `--hold` leaves the drag over the target, to check its highlight; a later `drop` moves it on, dropping what it holds unless given something new, and `drop --leave` carries it away. See [Drops from other apps](#drops-from-other-apps). |
 | `type [id] <text>` | Clicks the id to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
 | `key <chord>` | Presses and releases a key: `enter`, `escape`, `arrow-down`, `a`, `A`, `+`, `Primary+s`, `Shift+Tab`. |
 | `key --action <id> [--modifiers M]` | Presses the chord an action is bound to on this platform, such as `edit.deleteWordPrevious` (Ctrl+Backspace on Windows, Option+Backspace on macOS); `--modifiers Shift` extends a selection. The result gives the `chord`. |
@@ -89,10 +90,10 @@ loopui <command> [arguments] [--session NAME]
 | `perf [target] <count> <op> <number>` | Checks one count, once, without stepping: `perf text.shaped == 0`. |
 | `perf --reset` | Starts counting again from zero, and returns how many `frames` it had counted. |
 
-`click`, `hover` and `drag` take `--offset X,Y`, a point in the target's hit area from its top-left,
+`click`, `hover`, `drag` and `drop` take `--offset X,Y`, a point in the target's hit area from its top-left,
 instead of its centre: to double-click a word in a wide field, or grab a row by its edge.
 
-`click`, `hover`, `drag`, `type`, `key`, `scroll`, `pointer` and `resize` accept `--wait`, which settles after the
+`click`, `hover`, `drag`, `drop`, `type`, `key`, `scroll`, `pointer` and `resize` accept `--wait`, which settles after the
 action. Use it after anything that animates (opening a modal, smooth scrolling) instead of
 guessing a frame count. The result then says whether the app got there:
 `{"settled":true,"frames":N}`, or `{"settled":false,"frames":600,"reasons":[...]}` when it was
@@ -528,6 +529,46 @@ A frame with no name appears as `module+0xoffset`: the module has no debugging i
 it. Names need the `.pdb` beside the executable on Windows, which every build writes, and the
 `.dSYM` or the build's object files on macOS.
 
+## Drops from other apps
+
+`drop` plays the part of another app dragging something in: a file manager's files, a browser's
+link or image, a selection of text or HTML. It posts what a native backend does into the host's
+queue: the drag entering at the target, then the drop with its payload, which the app reads with
+`UI::GetDropPayload` on the element that takes it (see [Dropping from other apps](input.md#dropping-from-other-apps)).
+
+```text
+drop library --files photos/cat.png,photos/dog.png
+drop library --url https://example.com/cat.png --html "<img src=https://example.com/cat.png>" --image cat.png
+drop collection_row:3 --virtual cat.png
+drop sidebar --plain "Some text"
+```
+
+| Option | The drag carries |
+|---|---|
+| `--files P,P` | File paths, as a file manager offers. They needn't exist: only the paths are dropped. |
+| `--virtual P,P` | Virtual files: each file's name and bytes, read now, as a browser offers a dragged image. |
+| `--url URL` | A URL. |
+| `--plain TEXT` | Plain text. (`--text` is a target option.) |
+| `--html HTML` | An HTML fragment, without a source URL. |
+| `--image PNG` | An image, from a PNG file (`invalid_image` when it isn't one). |
+
+Paths are separated by `,`, so a path that holds a comma can't be given. A file that can't be
+read fails with `unreadable_file` and its `path`.
+
+To check what the app shows while a drag is over it, hold it there:
+
+```text
+drop library --files cat.png --hold
+assert library.state.dropTarget == true
+drop sidebar --hold          # moves the held drag on; it still carries cat.png
+drop --leave                 # carries it away; nothing is dropped
+assert library.state.dropTarget == false
+```
+
+A held drag stays until a `drop` without `--hold` drops it, a refused `drop` or `drop --leave`
+carries it away, or a `drop` with something new to carry replaces it. `state.dropTarget` is true on
+the one element that would take the drag.
+
 ## How it drives the app
 
 Under the CLI, the app runs in an [offscreen host](writing-an-app.md#hosts-and-the-runtime-context), and an
@@ -549,7 +590,7 @@ lines, and disconnects. Both ends encode and decode lines with `harness/protocol
 
 | Message | Reply |
 |---|---|
-| `{"args":["click","save","--wait"]}` | Runs one command and replies as the CLI prints it: `{"ok":true,"frame":N,"result":...}` or `{"ok":false,"frame":N,"error":{"code":"...",...}}`. The CLI removes `--session` and makes `--out` and `--reference` paths absolute first. |
+| `{"args":["click","save","--wait"]}` | Runs one command and replies as the CLI prints it: `{"ok":true,"frame":N,"result":...}` or `{"ok":false,"frame":N,"error":{"code":"...",...}}`. The CLI removes `--session` and makes the paths of `--out`, `--reference`, `--files`, `--virtual` and `--image` absolute first: from the working directory, or in a `.test` file from the file's directory. |
 | `{"quit":true}` | Asks the app to quit, as its close button would, and replies `{"ok":true}`. |
 
 **Settling.** A `wait` without a condition steps until the app settles: the last frame asked
@@ -591,6 +632,12 @@ does: wait on a condition there, or start the app with `--reduced-motion`.
   `to` hit areas. A person would have missed it too: reserve the space for content that arrives
   late.
 
+- `drop` checks where the drag would land rather than where a click would. The element that
+  takes it must be the target, inside it, or hold it, as a drop zone holds its label: a drag
+  aimed at an element that isn't Droppable and isn't inside one fails with `not_drop_target`, and
+  one whose Droppable element something covers, such as a modal's scrim, with `blocked_target`.
+  Either way the drag is carried away, as a person would after seeing the OS refuse it.
+
 Typing checks for an editable, focused input (`not_text_target`, `read_only_target`,
 `focus_failed`) and stops with `focus_changed` if focus moves mid-text. Text is limited to 8192
 UTF-16 units and delivered in batches. Complete raw pointer sequences before targeted clicks or
@@ -598,7 +645,10 @@ scrolls (`pointer_busy`).
 
 Beyond the element tree, the snapshot root carries the routing state these checks use: `focus`,
 `hot`, `active`, `focusState`, and `pointer` with its logical position, `buttons`, and the
-`hover`, `press` and `scroll` targets the router resolved during the frame.
+`hover`, `press` and `scroll` targets the router resolved during the frame. While a drag from
+another app is over the window, `drop` holds its logical position, the `kinds` it offers and
+its `fileCount` and `virtualFileCount`, the `target` that would take it and the `hit` a click
+there would reach; otherwise it is null.
 
 The harness controls input and time; it only reads what the app rendered. Frame time drives
 animations, delayed and periodic tasks, and the local clock (`Time::GetLocalDateTime`, which

@@ -106,11 +106,18 @@ namespace Harness::Cli
                 if (Is(word, S("--"))) break;
                 if (!Automation::TakesValue(word)) continue;
                 const SChar* value = arguments.Values[++i];
-                const bool absolute = value[0] == u'/' || value[0] == u'\\' || (value[0] && value[1] == u':');
-                SChar joined[c_maxPath], full[c_maxPath];
-                if ((Is(word, S("--out")) || Is(word, S("--reference"))) && value[0] && !absolute
-                    && FileSystem::JoinPath(directory, value, joined, c_maxPath) && Platform::FullPath(joined, full, c_maxPath))
-                    arguments.Values[i] = Keep(full);
+                if (!Automation::TakesPath(word) || !value[0]) continue;
+                // Relative paths are the test file's.
+                const SChar* paths = Automation::ResolvePaths(&g_arena, word, value,
+                    [](const SChar* path, SChar* absolute, u32 capacity, void* user)
+                    {
+                        const bool rooted = path[0] == u'/' || path[0] == u'\\' || (path[0] && path[1] == u':');
+                        SChar joined[c_maxPath];
+                        if (rooted) return Platform::FullPath(path, absolute, capacity);
+                        return FileSystem::JoinPath((const SChar*)user, path, joined, c_maxPath) && Platform::FullPath(joined, absolute, capacity);
+                    },
+                    (void*)directory);
+                if (paths) arguments.Values[i] = Keep(paths);
             }
             Automation::Command command;
             Json::Value error;
