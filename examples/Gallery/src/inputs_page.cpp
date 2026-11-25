@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "gallery.h"
+#include "loopui/ui/components/image.h"
 #include "loopui/ui/components/radio_group.h"
 #include "loopui/ui/components/slider.h"
 #include "loopui/ui/components/text/number_field.h"
@@ -10,8 +11,27 @@ namespace Gallery
 {
     namespace
     {
+        constexpr u32 c_shownFiles = 4;
+
+        // What the last drop from another app carried, copied out of its frame.
+        struct Dropped
+        {
+            SChar Kinds[96] = {};
+            SChar Files[c_shownFiles][260] = {};
+            u32 FileCount = 0;
+            SChar VirtualFiles[c_shownFiles][160] = {};
+            u32 VirtualFileCount = 0;
+            SChar Url[260] = {};
+            SChar Text[160] = {};
+            SChar HtmlImage[260] = {};
+            SChar Image[64] = {};
+        };
+
         struct State
         {
+            Dropped LastDrop = {};
+            ::Image::Handle DroppedImage = {};
+            bool DropHovering = false;
             f32 Volume = 40.0f;
             f32 Opacity = 0.5f;
             f32 Rating = 3.0f;
@@ -147,6 +167,129 @@ namespace Gallery
             EndSection();
         }
 
+        // Copies text that may be long, ending it with an ellipsis when it doesn't fit.
+        template <u32 N> void Keep(SChar (&into)[N], const SChar* text)
+        {
+            into[0] = 0;
+            if (!text) return;
+            const u32 length = SStr_Length(text);
+            SStr_CopyCounted(into, N, text, length < N - 1 ? length : N - 2);
+            if (length >= N - 1) SStr_Append(into, S("\u2026"));
+        }
+
+        void KeepDrop(const Input::DropPayload& payload)
+        {
+            Dropped& dropped = g->LastDrop;
+            dropped = {};
+            constexpr const SChar* c_kinds[] = { S("files"), S("virtual files"), S("links"), S("text"), S("HTML"), S("an image") };
+            for (u32 i = 0; i < 6; i++)
+            {
+                if (!payload.Has(1u << i)) continue;
+                if (dropped.Kinds[0]) SStr_Append(dropped.Kinds, S(", "));
+                SStr_Append(dropped.Kinds, c_kinds[i]);
+            }
+            if (payload.Truncated) SStr_Append(dropped.Kinds, S(" (some left out)"));
+            dropped.FileCount = payload.FileCount;
+            for (u32 i = 0; i < payload.FileCount && i < c_shownFiles; i++) Keep(dropped.Files[i], payload.Files[i]);
+            dropped.VirtualFileCount = payload.VirtualFileCount;
+            for (u32 i = 0; i < payload.VirtualFileCount && i < c_shownFiles; i++)
+            {
+                const Input::DropVirtualFile& file = payload.VirtualFiles[i];
+                SStr_Format(dropped.VirtualFiles[i], S("%s, %llu bytes"), file.Name, (unsigned long long)file.Size);
+            }
+            if (payload.UrlCount) Keep(dropped.Url, payload.Urls[0]);
+            Keep(dropped.Text, payload.Text);
+            // A browser's dragged image comes with its HTML, which holds the image's address.
+            Keep(dropped.HtmlImage, Input::FindHtmlImageSource(UI::GetArena(), payload.Html));
+            ::Image::Release(&g->DroppedImage);
+            if (payload.Has(Input::DropKind::Image))
+            {
+                SStr_Format(dropped.Image, S("%u \u00d7 %u PNG, %u bytes"), payload.Image.Width, payload.Image.Height, payload.Image.PngSize);
+                const ::Image::LoadResult loaded = ::Image::LoadFromMemory(payload.Image.Png, payload.Image.PngSize);
+                if (loaded.Succeeded()) g->DroppedImage = loaded.Image;
+            }
+        }
+
+        const SChar* DragDescription(const Input::DropSummary& summary)
+        {
+            SChar* text = (SChar*)SArena_Alloc(UI::GetArena(), 64 * sizeof(SChar), alignof(SChar));
+            const u32 files = summary.FileCount + summary.VirtualFileCount;
+            if (files) SStr_Format(text, 64, S("Release to drop %u file%s"), files, files == 1 ? S("") : S("s"));
+            else if (summary.Has(Input::DropKind::Image)) SStr_Copy(text, 64, S("Release to drop the image"));
+            else if (summary.Has(Input::DropKind::Urls)) SStr_Copy(text, 64, S("Release to drop the link"));
+            else SStr_Copy(text, 64, S("Release to drop the text"));
+            return text;
+        }
+
+        // A label and the value, whose element has the id.
+        void Line(u32* line, const SChar* id, const SChar* label, const SChar* text)
+        {
+            if (!text[0]) return;
+            UI::BeginContainer(UI::KeyedID(S("line"), (*line)++), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
+            UI::Text(S("label"), Label(label), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).FlexShrink(0));
+            UI::Text(id, Label(text), UI::TextOptions{}.TextOverflow(Renderer::TextOverflow::Ellipsis));
+            UI::EndContainer();
+        }
+
+        void DropZone()
+        {
+            BeginSection(S("drop_section"), S("Dropping from other apps"));
+            const bool hovering = g->DropHovering;
+            const UI::DropState drag = UI::GetDropState();
+            UI::BeginContainer(S("drop_zone"), UI::ElementOptions{}
+                                                   .Width(UI::SizeFill())
+                                                   .Height(UI::SizePixels(UI::Sp(120)))
+                                                   .Column()
+                                                   .AlignItems(UI::AlignItems::Center)
+                                                   .JustifyContent(UI::JustifyContent::Center)
+                                                   .Gap(UI::Sp(UI::Theme::Spacing::XS))
+                                                   .Border(UI::Border(1))
+                                                   .BorderRadius(UI::BorderRadius(UI::Sp(8)))
+                                                   .BorderColor(UI::Theme::GetColor(hovering ? UI::Theme::ColorToken::Accent : UI::Theme::ColorToken::BorderStrong))
+                                                   .BackgroundColor(UI::Theme::GetColor(hovering ? UI::Theme::ColorToken::AccentSubtle : UI::Theme::ColorToken::Surface))
+                                                   .Droppable());
+            {
+                const SChar* status = hovering ? DragDescription(drag.Summary)
+                                    : drag.Active ? S("Bring it here")
+                                                  : S("Drop files, a link, text or an image from another app");
+                UI::Text(S("drop_status"), Label(status), UI::TextOptions{}.Bold(hovering));
+                UI::Text(S("drop_hint"), Label(S("Files from a file manager, or a link or an image from a browser")),
+                    UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
+            }
+            const UI::ElementResult zone = UI::EndContainer();
+            // The zone takes its look from the frame before; the UI runs another frame when it changes.
+            g->DropHovering = zone.DropHovering();
+            if (const Input::DropPayload* payload = zone.Dropped() ? UI::GetDropPayload(zone.Box->ID) : nullptr) KeepDrop(*payload);
+
+            const Dropped& dropped = g->LastDrop;
+            if (dropped.Kinds[0])
+            {
+                UI::BeginContainer(S("dropped"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::XS)));
+                u32 line = 0;
+                Line(&line, S("drop_kinds"), S("Dropped"), dropped.Kinds);
+                for (u32 i = 0; i < dropped.FileCount && i < c_shownFiles; i++) Line(&line, UI::KeyedID(S("drop_file"), i), S("File"), dropped.Files[i]);
+                if (dropped.FileCount > c_shownFiles)
+                {
+                    SChar more[32];
+                    SStr_Format(more, S("%u more"), dropped.FileCount - c_shownFiles);
+                    Line(&line, S("drop_more_files"), S("And"), more);
+                }
+                for (u32 i = 0; i < dropped.VirtualFileCount && i < c_shownFiles; i++)
+                    Line(&line, UI::KeyedID(S("drop_virtual"), i), S("Virtual file"), dropped.VirtualFiles[i]);
+                Line(&line, S("drop_url"), S("Link"), dropped.Url);
+                Line(&line, S("drop_text"), S("Text"), dropped.Text);
+                Line(&line, S("drop_html_image"), S("HTML image"), dropped.HtmlImage);
+                Line(&line, S("drop_image"), S("Image"), dropped.Image);
+                if (::Image::IsValid(g->DroppedImage))
+                {
+                    const UI::Size side = UI::SizePixels(UI::Sp(96));
+                    UI::Image(S("drop_thumbnail"), g->DroppedImage, UI::ImageOptions{}.Width(side).Height(side).Fit(UI::ImageFit::Contain));
+                }
+                UI::EndContainer();
+            }
+            EndSection();
+        }
+
         void Initialize(SArena* permanentArena)
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
@@ -178,6 +321,7 @@ namespace Gallery
             NumberFields();
             PasswordFields();
             TextAreas();
+            DropZone();
         }
 
         void BuildLayers() {}
