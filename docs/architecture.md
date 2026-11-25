@@ -167,7 +167,10 @@ context only through its event queue.
 - **Window host** (`runtime/window_host.cpp`): the platform thread (`win32_windowing.cpp`,
   `macos_windowing.mm`) owns the window and its message pump, and posts input into the context's
   queue. A render thread of the host's own creates the context and runs every frame, so a modal
-  resize or move loop on the platform thread never stalls drawing.
+  resize or move loop on the platform thread never stalls drawing. A drag from another app is
+  asked about on the platform thread, which answers with what the UI found in its last frame
+  (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
+  move; a drop's data is read there while the OS lends it, and posted with the drop.
 - **Headless host** (`runtime/headless_host.cpp`): the calling thread runs frames, at most one
   every 4 ms, so chained frame requests and chatty worker wakes cannot spin a core.
 - **Offscreen host** (`runtime/offscreen_host.cpp`): the caller's thread runs one frame per `Step`.
