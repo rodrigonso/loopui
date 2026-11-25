@@ -5,6 +5,8 @@
 
 #include <pthread.h>
 
+#include "loopui/core/time.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
@@ -43,6 +45,12 @@ namespace
         u32 SystemDark = 1;
         u32 ReducedMotion = 0;
         u32 DestroyScheduled = 0;
+        // Whether the UI's last frame would take the drag from another app over the window, and
+        // the drop events the window has posted and the UI has read, with a signal as it answers.
+        u32 DropAccepted = 0;
+        u32 DropPosted = 0;
+        u32 DropRead = 0;
+        SEvent DropAnswered = {};
     };
 
     State* g_state = nullptr;
@@ -65,6 +73,11 @@ namespace
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event);
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber);
     bool IsRegisteredDragPoint(Point32 point);
+    Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info);
+    void PostedDropEvent();
+    NSDragOperation DropOperation(id<NSDraggingInfo> info);
+    Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard);
+    Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard);
 
     void OnMainThreadSync(dispatch_block_t block)
     {
@@ -99,6 +112,8 @@ namespace
 @implementation LoopUIMetalView
 {
     NSTrackingArea* _trackingArea;
+    BOOL _dragInside;
+    Point32 _lastDragPoint;
     Input::Key _pressedKeys[128];
     u16 _pressedConsumedModifiers[128];
 }
@@ -343,6 +358,52 @@ namespace
     const u16 modifiers =
         Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
     Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers, consumedModifiers);
+}
+
+// Drops from other apps. AppKit asks on the main thread, and the UI answers for its last frame;
+// it keeps asking while a drag rests, so the answer catches up.
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
+{
+    _dragInside = YES;
+    _lastDragPoint = BackingPointForDrag(self, sender);
+    Runtime::EventQueue::PostDropEnter(Events(), _lastDragPoint.X, _lastDragPoint.Y, SummarizePasteboard(sender.draggingPasteboard));
+    PostedDropEvent();
+    return DropOperation(sender);
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
+{
+    const Point32 point = BackingPointForDrag(self, sender);
+    if (point.X != _lastDragPoint.X || point.Y != _lastDragPoint.Y)
+    {
+        Runtime::EventQueue::PostDropMove(Events(), point.X, point.Y);
+        PostedDropEvent();
+    }
+    _lastDragPoint = point;
+    return DropOperation(sender);
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender
+{
+    (void)sender;
+    if (!_dragInside) return;
+    _dragInside = NO;
+    Runtime::EventQueue::PostDropLeave(Events());
+    PostedDropEvent();
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
+{
+    _dragInside = NO;
+    const Point32 point = BackingPointForDrag(self, sender);
+    Runtime::EventQueue::PostDrop(Events(), point.X, point.Y, ReadPasteboard(sender.draggingPasteboard));
+    PostedDropEvent();
+    return YES;
+}
+
+- (void)draggingEnded:(id<NSDraggingInfo>)sender
+{
+    [self draggingExited:sender];
 }
 
 - (void)resetInputState
@@ -819,6 +880,97 @@ namespace
         SLockRelease(&registry->Lock);
     }
 
+    Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info)
+    {
+        NSPoint point = [view convertPoint:info.draggingLocation fromView:nil];
+        f32 scale = BackingScaleForView(view);
+        return {
+            (i32)std::lround(point.x * scale),
+            (i32)std::lround(point.y * scale),
+        };
+    }
+
+    void PostedDropEvent() { g_state->DropPosted++; }
+
+    // A copy, or a link where the source allows only that; never a move, which would have the
+    // source delete what it gave. The answer is the UI's for where the drag is now, waited for a
+    // moment: a drag let go just after it reaches an element would be refused on an older one. A
+    // UI that is busy answers late rather than holding the drag up.
+    NSDragOperation DropOperation(id<NSDraggingInfo> info)
+    {
+        constexpr u64 c_patienceUs = 40000;
+        const u64 start = Time::GetTickCountUs();
+        while ((i32)(g_state->DropPosted - SAtomicLoad(&g_state->DropRead)) > 0)
+        {
+            const u64 waited = Time::GetTickCountUs() - start;
+            if (waited >= c_patienceUs) break;
+            SEventWaitFor(&g_state->DropAnswered, (u32)((c_patienceUs - waited + 999) / 1000));
+        }
+        if (!SAtomicLoad(&g_state->DropAccepted)) return NSDragOperationNone;
+        const NSDragOperation allowed = info.draggingSourceOperationMask;
+        if (allowed & NSDragOperationCopy) return NSDragOperationCopy;
+        if (allowed & NSDragOperationLink) return NSDragOperationLink;
+        if (allowed & NSDragOperationGeneric) return NSDragOperationGeneric;
+        return NSDragOperationNone;
+    }
+
+    // Files and links alike: a file manager's are file URLs.
+    NSArray<NSURL*>* ReadUrls(NSPasteboard* pasteboard)
+    {
+        NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[ NSURL.class ] options:@{}];
+        return urls ? urls : @[];
+    }
+
+    Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard)
+    {
+        Input::DropSummary summary = {};
+        for (NSURL* url in ReadUrls(pasteboard))
+        {
+            if (url.isFileURL) summary.FileCount++;
+            else summary.Kinds |= Input::DropKind::Urls;
+        }
+        if (summary.FileCount) summary.Kinds |= Input::DropKind::Files;
+        if ([pasteboard availableTypeFromArray:@[ NSPasteboardTypeString ]]) summary.Kinds |= Input::DropKind::Text;
+        if ([pasteboard availableTypeFromArray:@[ NSPasteboardTypeHTML ]]) summary.Kinds |= Input::DropKind::Html;
+        if ([pasteboard availableTypeFromArray:@[ NSPasteboardTypePNG, NSPasteboardTypeTIFF ]]) summary.Kinds |= Input::DropKind::Image;
+        return summary;
+    }
+
+    // The string's UTF-16, for a moment, in scratch memory.
+    template <typename Use> void WithCharacters(NSString* string, Use&& use)
+    {
+        if (!string.length || string.length >= UINT32_MAX) return;
+        SArenaScope scratch = SArena_Scratch();
+        const u32 length = (u32)string.length;
+        SChar* characters = SArena_PushArrayNoZero<SChar>(scratch, length);
+        [string getCharacters:(unichar*)characters range:NSMakeRange(0, length)];
+        use(characters, length);
+    }
+
+    // Read while the drop's pasteboard is still the drag's.
+    Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard)
+    {
+        namespace Drop = Input::Internal::Drop;
+        Input::DropPayload* payload = Drop::Create();
+        for (NSURL* url in ReadUrls(pasteboard))
+        {
+            if (url.isFileURL) WithCharacters(url.path, [&](const SChar* path, u32 length) { Drop::AddFile(payload, path, length); });
+            else WithCharacters(url.absoluteString, [&](const SChar* text, u32 length) { Drop::AddUrl(payload, text, length); });
+        }
+        WithCharacters([pasteboard stringForType:NSPasteboardTypeString], [&](const SChar* text, u32 length) { Drop::SetText(payload, text, length); });
+        WithCharacters([pasteboard stringForType:NSPasteboardTypeHTML], [&](const SChar* html, u32 length) { Drop::SetHtml(payload, html, length, nullptr, 0); });
+
+        NSData* png = [pasteboard dataForType:NSPasteboardTypePNG];
+        if (!png)
+        {
+            NSData* tiff = [pasteboard dataForType:NSPasteboardTypeTIFF];
+            NSBitmapImageRep* bitmap = tiff ? [NSBitmapImageRep imageRepWithData:tiff] : nil;
+            png = bitmap ? [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
+        }
+        if (png && png.length <= UINT32_MAX) Drop::SetImagePng(payload, (const byte*)png.bytes, (u32)png.length);
+        return payload;
+    }
+
     bool IsRegisteredDragPoint(Point32 point)
     {
         bool found = false;
@@ -854,6 +1006,7 @@ namespace
     void DestroyWindowOnMain()
     {
         NSWindow* window = MainWindow();
+        [MetalView() unregisterDraggedTypes];
         if (window)
         {
             window.delegate = nil;
@@ -903,6 +1056,10 @@ namespace
         LoopUIMetalView* metalView = [[LoopUIMetalView alloc] initWithFrame:window.contentView.bounds];
         if (!metalView) return nil;
         window.contentView = metalView;
+        [metalView registerForDraggedTypes:@[
+            NSPasteboardTypeFileURL, NSPasteboardTypeURL, NSPasteboardTypeString, NSPasteboardTypeHTML, NSPasteboardTypePNG,
+            NSPasteboardTypeTIFF
+        ]];
 
         NSButton* zoom = [window standardWindowButton:NSWindowZoomButton];
         zoom.target = window;
@@ -1116,8 +1273,11 @@ void Windowing::SetCursor(Cursor cursor)
 
 Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
 
-// The macOS window takes no drops from other apps yet.
-void Windowing::SetDropAccepted(bool, u32) {}
+void Windowing::SetDropAccepted(bool accepted, u32 eventsRead)
+{
+    SAtomicStore(&g_state->DropAccepted, accepted ? 1u : 0u);
+    if (SAtomicExchange(&g_state->DropRead, eventsRead) != eventsRead) SEventSignal(&g_state->DropAnswered);
+}
 
 void* Windowing::Internal::GetMetalLayer(Handle window)
 {
