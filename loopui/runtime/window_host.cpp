@@ -97,6 +97,7 @@ namespace Runtime
                 if (last.ShutdownRequested) break;
 
                 Windowing::SetCursor(last.Cursor);
+                Windowing::SetDropAccepted(last.DropAccepted, last.DropEventsRead);
                 Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
                 if (!appearanceApplied || last.Dark != dark)
                 {

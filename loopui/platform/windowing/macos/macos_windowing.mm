@@ -1116,6 +1116,9 @@ void Windowing::SetCursor(Cursor cursor)
 
 Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
 
+// The macOS window takes no drops from other apps yet.
+void Windowing::SetDropAccepted(bool, u32) {}
+
 void* Windowing::Internal::GetMetalLayer(Handle window)
 {
     if (window != Windowing::GetMainWindow()) return nullptr;

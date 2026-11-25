@@ -73,4 +73,10 @@ namespace Windowing
 
     void SetCursor(Cursor cursor);
     Cursor GetCursor();
+
+    // Any thread. Whether a drag from another app over the window would be taken where it is, as
+    // the UI found in its last frame, having read eventsRead of the drop events the window posted:
+    // the window shows the OS's drop feedback from it, and waits a moment for the answer for where
+    // the drag is now.
+    void SetDropAccepted(bool accepted, u32 eventsRead);
 }

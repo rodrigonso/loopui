@@ -225,6 +225,7 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/image/wic/wic_image.cpp
     loopui/platform/icons/win32/win32_icons.cpp
     loopui/platform/input/win32/win32_input.cpp
+    loopui/platform/windowing/win32/win32_drop.cpp
     loopui/platform/windowing/win32/win32_windowing.cpp
     loopui/platform/tasks/win32/win32_tasks.cpp
     loopui/platform/memory/win32/win32_memory.cpp

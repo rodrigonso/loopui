@@ -9,7 +9,9 @@
 #include <string.h>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
+#include <shlobj.h>
 #include "loopui/platform/input/win32/win32_input_internal.h"
+#include "loopui/platform/windowing/win32/win32_windowing_internal.h"
 #else
 #include <sys/stat.h>
 #endif
@@ -542,6 +544,107 @@ namespace
         Expect(TranslateKeypad(VK_LEFT, 0x4B, true) == Input::Keys::ArrowLeft, "the dedicated Left key is Left");
         Expect(TranslateKeypad(VK_RETURN, 0x1C, true) == Input::Key::FromCode(Input::KeyCode::NumpadEnter), "keypad Enter is NumpadEnter");
     }
+
+    void SetData(IDataObject* data, const wchar_t* formatName, CLIPFORMAT format, const void* bytes, size_t size, LONG index = -1)
+    {
+        if (formatName) format = (CLIPFORMAT)::RegisterClipboardFormatW(formatName);
+        HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, size);
+        memcpy(::GlobalLock(memory), bytes, size);
+        ::GlobalUnlock(memory);
+        FORMATETC query = { format, nullptr, DVASPECT_CONTENT, index, TYMED_HGLOBAL };
+        STGMEDIUM medium = {};
+        medium.tymed = TYMED_HGLOBAL;
+        medium.hGlobal = memory;
+        if (data->SetData(&query, &medium, TRUE) != S_OK) ::GlobalFree(memory);
+    }
+
+    void SetStream(IDataObject* data, const wchar_t* formatName, const void* bytes, u32 size, LONG index = -1)
+    {
+        FORMATETC query = { (CLIPFORMAT)::RegisterClipboardFormatW(formatName), nullptr, DVASPECT_CONTENT, index, TYMED_ISTREAM };
+        STGMEDIUM medium = {};
+        medium.tymed = TYMED_ISTREAM;
+        HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, size);
+        memcpy(::GlobalLock(memory), bytes, size);
+        ::GlobalUnlock(memory);
+        ::CreateStreamOnHGlobal(memory, TRUE, &medium.pstm);
+        if (data->SetData(&query, &medium, TRUE) != S_OK) medium.pstm->Release();
+    }
+
+    void SetVirtualFile(IDataObject* data, const wchar_t* name, u32 size)
+    {
+        FILEGROUPDESCRIPTORW group = {};
+        group.cItems = 1;
+        group.fgd[0].dwFlags = FD_FILESIZE;
+        group.fgd[0].nFileSizeLow = size;
+        wcscpy_s(group.fgd[0].cFileName, name);
+        SetData(data, CFSTR_FILEDESCRIPTORW, 0, &group, sizeof(group));
+    }
+
+    // What Explorer and browsers offer, in the formats they use, read as a drop reads them.
+    void DropDataObjects()
+    {
+        const HRESULT ole = ::OleInitialize(nullptr);
+        const u32 live = SArena_LiveCount();
+
+        // A file manager's paths, a link, text, HTML and a bitmap, all at once.
+        IDataObject* data = nullptr;
+        ::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data));
+        const wchar_t c_paths[] = L"C:\\photos\\cat.png\0D:\\dog.jpg\0";
+        byte drop[sizeof(DROPFILES) + sizeof(c_paths) + sizeof(wchar_t)] = {};
+        ((DROPFILES*)drop)->pFiles = sizeof(DROPFILES);
+        ((DROPFILES*)drop)->fWide = TRUE;
+        memcpy(drop + sizeof(DROPFILES), c_paths, sizeof(c_paths));
+        SetData(data, nullptr, CF_HDROP, drop, sizeof(drop));
+        SetData(data, CFSTR_INETURLW, 0, L"https://example.com/cat.png\r\n", 30 * sizeof(wchar_t));
+        SetData(data, nullptr, CF_UNICODETEXT, L"dragged text", 13 * sizeof(wchar_t));
+        char clip[512];
+        const u32 clipSize = MakeHtmlClip(clip, sizeof(clip), "https://example.com/", "<html><body><!--StartFragment-->",
+            "<img src=\"https://example.com/caf\xC3\xA9.png\">", "<!--EndFragment--></body></html>");
+        SetData(data, L"HTML Format", 0, clip, clipSize);
+        byte dib[40 + 4] = {};
+        PutDibHeader(dib, 40, 1, 1, 32, 0);
+        PutLittle32(dib + 40, 0x00102030);
+        SetData(data, nullptr, CF_DIB, dib, sizeof(dib));
+
+        const Input::DropSummary summary = Windowing::Internal::SummarizeDropData(data);
+        Expect(summary.FileCount == 2 && summary.Has(Input::DropKind::Urls) && summary.Has(Input::DropKind::Text) && summary.Has(Input::DropKind::Html)
+                && summary.Has(Input::DropKind::Image) && !summary.Has(Input::DropKind::VirtualFiles),
+            "a drag's summary names what it offers");
+        Input::DropPayload* payload = Windowing::Internal::ReadDropData(data);
+        Expect(payload->FileCount == 2 && !SStr_Compare(payload->Files[0], S("C:\\photos\\cat.png")) && !SStr_Compare(payload->Files[1], S("D:\\dog.jpg")),
+            "a file manager's paths are read");
+        Expect(payload->UrlCount == 1 && !SStr_Compare(payload->Urls[0], S("https://example.com/cat.png")), "a link is read, without its line break");
+        Expect(payload->Text && !SStr_Compare(payload->Text, S("dragged text")), "text is read");
+        Expect(payload->Html && !SStr_Compare(payload->Html, S("<img src=\"https://example.com/caf\u00e9.png\">"))
+                && payload->HtmlSourceUrl && !SStr_Compare(payload->HtmlSourceUrl, S("https://example.com/")),
+            "HTML's fragment and source are read from UTF-8");
+        u32 width = 0, height = 0;
+        Expect(payload->Has(Input::DropKind::Image) && Drop::ReadPngSize(payload->Image.Png, payload->Image.PngSize, &width, &height) && width == 1
+                && height == 1,
+            "a bitmap is encoded as PNG");
+        Drop::Release(payload);
+        data->Release();
+
+        // A browser's image: a virtual file whose contents come as a stream, and its PNG.
+        ::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data));
+        const byte c_contents[] = { 'G', 'I', 'F', '8', '9', 'a', 1, 2, 3 };
+        SetVirtualFile(data, L"cat.gif", sizeof(c_contents));
+        SetStream(data, CFSTR_FILECONTENTS, c_contents, sizeof(c_contents), 0);
+        const byte png[24] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 7, 0, 0, 0, 9 };
+        SetStream(data, L"PNG", png, sizeof(png));
+        SetData(data, L"text/x-moz-url", 0, L"https://example.com/cat.gif\nA cat", 34 * sizeof(wchar_t));
+        payload = Windowing::Internal::ReadDropData(data);
+        Expect(payload->VirtualFileCount == 1 && !SStr_Compare(payload->VirtualFiles[0].Name, S("cat.gif"))
+                && payload->VirtualFiles[0].Size == sizeof(c_contents) && !memcmp(payload->VirtualFiles[0].Bytes, c_contents, sizeof(c_contents)),
+            "a virtual file's name and streamed bytes are read");
+        Expect(payload->Image.Width == 7 && payload->Image.Height == 9, "a PNG offered as such is kept as it is");
+        Expect(payload->UrlCount == 1 && !SStr_Compare(payload->Urls[0], S("https://example.com/cat.gif")), "Firefox's URL is its first line");
+        Drop::Release(payload);
+        data->Release();
+
+        Expect(SArena_LiveCount() == live, "reading a drag leaves no memory behind");
+        if (SUCCEEDED(ole)) ::OleUninitialize();
+    }
 #endif
 }
 
@@ -568,6 +671,7 @@ void RunRuntimeTests()
     DropPayloads();
 #if S_PLATFORM_WINDOWS
     KeypadKeys();
+    DropDataObjects();
 #endif
     g_tempDir = nullptr;
 }
