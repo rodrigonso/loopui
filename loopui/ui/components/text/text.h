@@ -6,6 +6,7 @@
 namespace UI::TextCore
 {
     struct State;
+    struct Run;
     struct PreparedRange;
 }
 
@@ -25,6 +26,7 @@ namespace UI
             u16 StyleFlags = 0;
             Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
             Renderer::TextOverflow Overflow = Renderer::TextOverflow::Hidden;
+            TextCore::Run* LabelRun = nullptr;
             TextCore::PreparedRange* Prepared = nullptr;
             TextCore::State* Lines = nullptr;
             TextWrap Wrapping = TextWrap::Wrap;

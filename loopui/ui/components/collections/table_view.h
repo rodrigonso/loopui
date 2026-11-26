@@ -38,6 +38,9 @@ namespace UI::TableView
         i64 ItemCount = 0;
         const u64* RowIDs = nullptr;
         const u8* RowSelectable = nullptr;
+        // Non-zero: change it whenever RowIDs or RowSelectable change, and the table skips
+        // comparing every row each build while it, the pointers and the count stay the same.
+        u64 RowsRevision = 0;
         f32 RowHeight = 0.0f;
         Column* Columns = nullptr;
         u32 ColumnCount = 0;

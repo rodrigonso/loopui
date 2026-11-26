@@ -2,7 +2,12 @@
 #include "loopui/platform/crash/crash.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#if S_PLATFORM_WINDOWS
 #include <stdio.h>
+#else
+#include <errno.h>
+#include <unistd.h>
+#endif
 
 namespace Crash
 {
@@ -375,14 +380,26 @@ namespace Crash
         }
         if (!written)
         {
+#if S_PLATFORM_WINDOWS
             fwrite(out.Data, 1, out.Length, stderr);
             fflush(stderr);
+#else
+            u32 offset = 0;
+            while (offset < out.Length)
+            {
+                const ssize_t n = ::write(STDERR_FILENO, out.Data + offset, out.Length - offset);
+                if (n > 0) offset += (u32)n;
+                else if (errno != EINTR) break;
+            }
+#endif
         }
 
         Writer summary = { g_summary, sizeof(g_summary) };
+        Raw(summary, "[ERROR] ");
         Summarize(summary, fault);
+        Put(summary, '\n');
         summary.Data[summary.Length] = 0;
-        Log::Error("%s", summary.Data);
+        Log::Internal::WriteCrash(summary.Data, summary.Length);
     }
 
     S_NOINLINE void Internal::Die(Fault& fault)

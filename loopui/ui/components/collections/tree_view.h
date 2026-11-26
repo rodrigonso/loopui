@@ -34,7 +34,7 @@ namespace UI::TreeView
     void Navigate(State* state, const Input::NavigateInfo& nav);
     // Opens the node's ancestors, puts the cursor on it (selecting only it, with `select`), and scrolls
     // its row into view once it is built, within the next few builds. Ancestors come from the nodes
-    // the last build was given.
+    // the build is given.
     void RevealNode(State* state, u64 nodeID, bool select = true);
 
     bool IsExpanded(const State* state, u64 nodeID);

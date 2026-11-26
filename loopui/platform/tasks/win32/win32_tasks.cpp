@@ -15,7 +15,8 @@ namespace Tasks
             ES_Armed = 1,
             ES_Running = 2,
             ES_Pending = 3,
-            ES_Canceled = 4,
+            ES_Completing = 4,
+            ES_Canceled = 5,
         };
 
         struct Entry
@@ -41,33 +42,20 @@ namespace Tasks
         TaskSystem* g_taskSystem = nullptr;
 
         thread_local u32 tls_currentEntryIndex = UINT32_MAX;
+        thread_local u32 tls_currentGeneration = 0;
         thread_local bool tls_canceledItself = false;
 
-        u32 AllocateEntry(TaskSystem* sys)
+        bool IsShuttingDown(TaskSystem* sys) { return !sys || ::InterlockedCompareExchange(&sys->ShuttingDown, 0, 0) != 0; }
+
+        u32 AllocateEntryLocked(TaskSystem* sys)
         {
-            ::AcquireSRWLockExclusive(&sys->Lock);
-            if (sys->FreeCount == 0)
-            {
-                ::ReleaseSRWLockExclusive(&sys->Lock);
-                return UINT32_MAX;
-            }
+            if (sys->FreeCount == 0) return UINT32_MAX;
             sys->FreeCount--;
-            u32 idx = sys->FreeList[sys->FreeCount];
-            ::ReleaseSRWLockExclusive(&sys->Lock);
-            return idx;
+            return sys->FreeList[sys->FreeCount];
         }
 
-        void ReleaseEntry(TaskSystem* sys, u32 idx)
-        {
-            ::AcquireSRWLockExclusive(&sys->Lock);
-            sys->FreeList[sys->FreeCount] = idx;
-            sys->FreeCount++;
-            ::ReleaseSRWLockExclusive(&sys->Lock);
-        }
-
-        // Caller must have already moved the entry to ES_Canceled, or know no callback
-        // can race. Bumping Generation makes any late Cancel on a stale handle a no-op.
-        void FreeEntry(TaskSystem* sys, u32 idx)
+        // Caller holds sys->Lock and has ensured no callback or completion still owns this entry.
+        void FreeEntryLocked(TaskSystem* sys, u32 idx)
         {
             Entry* e = &sys->Entries[idx];
             e->Generation++;
@@ -77,7 +65,8 @@ namespace Tasks
             e->Completions = nullptr;
             e->PeriodMs = 0;
             ::InterlockedExchange(&e->State, ES_Free);
-            ReleaseEntry(sys, idx);
+            sys->FreeList[sys->FreeCount] = idx;
+            sys->FreeCount++;
         }
 
         FILETIME RelativeFileTime(u32 delayMs)
@@ -98,38 +87,61 @@ namespace Tasks
         {
             u32 idx = (u32)(uintptr_t)context;
             TaskSystem* sys = g_taskSystem;
+            if (!sys || idx >= c_maxEntries) return;
+
+            Fn workFn = nullptr;
+            void* ctx = nullptr;
+            Runtime::EventQueue::Queue* completions = nullptr;
+            u32 gen = 0;
+
+            ::AcquireSRWLockExclusive(&sys->Lock);
             Entry* e = &sys->Entries[idx];
+            if (!IsShuttingDown(sys) && e->State == ES_Armed)
+            {
+                ::InterlockedExchange(&e->State, ES_Running);
+                workFn = e->Work;
+                ctx = e->Context;
+                completions = e->Completions;
+                gen = e->Generation;
+            }
+            ::ReleaseSRWLockExclusive(&sys->Lock);
 
-            LONG prev = ::InterlockedCompareExchange(&e->State, ES_Running, ES_Armed);
-            if (prev != ES_Armed) return;
-
-            Fn workFn = e->Work;
-            void* ctx = e->Context;
-            Runtime::EventQueue::Queue* completions = e->Completions;
-            u32 gen = e->Generation;
+            if (!completions) return;
 
             bool canceledItself = false;
             if (workFn)
             {
                 tls_currentEntryIndex = idx;
+                tls_currentGeneration = gen;
                 tls_canceledItself = false;
                 workFn(ctx);
                 canceledItself = tls_canceledItself;
                 tls_currentEntryIndex = UINT32_MAX;
+                tls_currentGeneration = 0;
                 tls_canceledItself = false;
             }
 
-            if (::InterlockedCompareExchange(&sys->ShuttingDown, 0, 0) != 0) return;
-
-            LONG postWork = ::InterlockedCompareExchange(&e->State, ES_Pending, ES_Running);
-            if (postWork == ES_Canceled && canceledItself)
+            bool postCompletion = false;
+            ::AcquireSRWLockExclusive(&sys->Lock);
+            e = &sys->Entries[idx];
+            if (e->Generation == gen)
             {
-                FreeEntry(sys, idx);
-                return;
+                if (!IsShuttingDown(sys) && e->State == ES_Running)
+                {
+                    ::InterlockedExchange(&e->State, ES_Pending);
+                    postCompletion = true;
+                }
+                else if (e->State == ES_Canceled && canceledItself)
+                {
+                    FreeEntryLocked(sys, idx);
+                }
             }
-            if (postWork != ES_Running) return;
+            ::ReleaseSRWLockExclusive(&sys->Lock);
 
-            Runtime::EventQueue::Call(completions, Complete, PackCompletion(idx, gen));
+            if (postCompletion)
+            {
+                Runtime::EventQueue::Call(completions, Complete, PackCompletion(idx, gen));
+            }
         }
 
         Handle SubmitInternal(Fn work, CompletionFn done, void* context, u32 firstFireMs, u32 periodMs)
@@ -139,25 +151,29 @@ namespace Tasks
             Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
             S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
 
-            if (::InterlockedCompareExchange(&sys->ShuttingDown, 0, 0) != 0)
+            ::AcquireSRWLockExclusive(&sys->Lock);
+            if (IsShuttingDown(sys))
             {
+                ::ReleaseSRWLockExclusive(&sys->Lock);
                 return InvalidHandle;
             }
 
-            u32 idx = AllocateEntry(sys);
+            u32 idx = AllocateEntryLocked(sys);
             if (idx == UINT32_MAX)
             {
+                ::ReleaseSRWLockExclusive(&sys->Lock);
                 return InvalidHandle;
             }
 
             Entry* e = &sys->Entries[idx];
-
             if (e->Timer == nullptr)
             {
                 e->Timer = ::CreateThreadpoolTimer(TimerCallback, (PVOID)(uintptr_t)idx, nullptr);
                 if (e->Timer == nullptr)
                 {
-                    ReleaseEntry(sys, idx);
+                    sys->FreeList[sys->FreeCount] = idx;
+                    sys->FreeCount++;
+                    ::ReleaseSRWLockExclusive(&sys->Lock);
                     return InvalidHandle;
                 }
             }
@@ -167,12 +183,14 @@ namespace Tasks
             e->Context = context;
             e->Completions = completions;
             e->PeriodMs = periodMs;
+            const u32 generation = e->Generation;
             ::InterlockedExchange(&e->State, ES_Armed);
 
             FILETIME ft = RelativeFileTime(firstFireMs);
             ::SetThreadpoolTimer(e->Timer, &ft, 0, 0);
+            ::ReleaseSRWLockExclusive(&sys->Lock);
 
-            Handle h = { idx, e->Generation };
+            Handle h = { idx, generation };
             return h;
         }
     }
@@ -202,18 +220,33 @@ namespace Tasks
 
         BeginShutdown();
 
+        PTP_TIMER timers[c_maxEntries] = {};
+        u32 timerCount = 0;
+
+        ::AcquireSRWLockExclusive(&sys->Lock);
         for (u32 i = 0; i < c_maxEntries; i++)
         {
             Entry* e = &sys->Entries[i];
-            if (e->Timer == nullptr) continue;
-
-            LONG state = ::InterlockedCompareExchange(&e->State, 0, 0);
-            if (state != ES_Free)
+            if (e->State != ES_Free)
             {
                 ::InterlockedExchange(&e->State, ES_Canceled);
-                ::SetThreadpoolTimer(e->Timer, nullptr, 0, 0);
+            }
+            if (e->Timer != nullptr)
+            {
+                timers[timerCount++] = e->Timer;
+                e->Timer = nullptr;
             }
         }
+        ::ReleaseSRWLockExclusive(&sys->Lock);
+
+        for (u32 i = 0; i < timerCount; i++)
+        {
+            ::SetThreadpoolTimer(timers[i], nullptr, 0, 0);
+            ::WaitForThreadpoolTimerCallbacks(timers[i], TRUE);
+            ::CloseThreadpoolTimer(timers[i]);
+        }
+
+        g_taskSystem = nullptr;
     }
 
     namespace
@@ -223,44 +256,63 @@ namespace Tasks
             TaskSystem* sys = g_taskSystem;
             const u32 idx = (u32)((uintptr_t)data >> 32);
             const u32 generation = (u32)(uintptr_t)data;
-            S_FAIL_IF(idx >= c_maxEntries);
+            if (!sys || idx >= c_maxEntries) return;
 
+            CompletionFn doneFn = nullptr;
+            void* ctx = nullptr;
+            u32 periodMs = 0;
+
+            ::AcquireSRWLockExclusive(&sys->Lock);
             Entry* e = &sys->Entries[idx];
-
             if (e->Generation != generation)
             {
+                ::ReleaseSRWLockExclusive(&sys->Lock);
                 return;
             }
 
-            LONG state = ::InterlockedCompareExchange(&e->State, 0, 0);
-            if (state == ES_Canceled)
+            if (e->State == ES_Canceled)
             {
-                FreeEntry(sys, idx);
+                FreeEntryLocked(sys, idx);
+                ::ReleaseSRWLockExclusive(&sys->Lock);
                 return;
             }
 
-            CompletionFn doneFn = e->Completion;
-            void* ctx = e->Context;
-            u32 periodMs = e->PeriodMs;
-            PTP_TIMER timer = e->Timer;
+            if (e->State != ES_Pending)
+            {
+                ::ReleaseSRWLockExclusive(&sys->Lock);
+                return;
+            }
+
+            ::InterlockedExchange(&e->State, ES_Completing);
+            doneFn = e->Completion;
+            ctx = e->Context;
+            periodMs = e->PeriodMs;
+            ::ReleaseSRWLockExclusive(&sys->Lock);
 
             if (doneFn)
             {
                 doneFn(ctx);
             }
 
-            if (periodMs > 0)
+            ::AcquireSRWLockExclusive(&sys->Lock);
+            e = &sys->Entries[idx];
+            if (e->Generation != generation)
             {
-                LONG cas = ::InterlockedCompareExchange(&e->State, ES_Armed, ES_Pending);
-                if (cas == ES_Pending)
-                {
-                    FILETIME ft = RelativeFileTime(periodMs);
-                    ::SetThreadpoolTimer(timer, &ft, 0, 0);
-                    return;
-                }
+                ::ReleaseSRWLockExclusive(&sys->Lock);
+                return;
             }
 
-            FreeEntry(sys, idx);
+            if (e->State == ES_Completing && periodMs > 0 && !IsShuttingDown(sys) && e->Timer != nullptr)
+            {
+                ::InterlockedExchange(&e->State, ES_Armed);
+                FILETIME ft = RelativeFileTime(periodMs);
+                ::SetThreadpoolTimer(e->Timer, &ft, 0, 0);
+                ::ReleaseSRWLockExclusive(&sys->Lock);
+                return;
+            }
+
+            FreeEntryLocked(sys, idx);
+            ::ReleaseSRWLockExclusive(&sys->Lock);
         }
     }
 
@@ -272,49 +324,52 @@ namespace Tasks
     void Backend::Cancel(Handle h)
     {
         TaskSystem* sys = g_taskSystem;
-        if (!sys) return;
-        if (h.Index >= c_maxEntries) return;
+        if (!sys || h.Index >= c_maxEntries) return;
 
+        PTP_TIMER timer = nullptr;
+        EntryState priorState = ES_Free;
+        bool selfCancel = false;
+
+        ::AcquireSRWLockExclusive(&sys->Lock);
         Entry* e = &sys->Entries[h.Index];
-
-        if (e->Generation != h.Generation) return;
-
-        LONG priorState = ::InterlockedExchange(&e->State, ES_Canceled);
-
-        if (priorState == ES_Free)
+        if (e->Generation != h.Generation || e->State == ES_Free || e->State == ES_Canceled)
         {
-            // Raced Complete's free, or a stale handle. Put it back.
-            ::InterlockedExchange(&e->State, ES_Free);
+            ::ReleaseSRWLockExclusive(&sys->Lock);
             return;
         }
 
-        if (priorState == ES_Canceled)
+        priorState = (EntryState)e->State;
+        ::InterlockedExchange(&e->State, ES_Canceled);
+        timer = e->Timer;
+        selfCancel = tls_currentEntryIndex == h.Index && tls_currentGeneration == h.Generation;
+        if (selfCancel)
         {
-            return;
-        }
-
-        PTP_TIMER timer = e->Timer;
-        if (tls_currentEntryIndex == h.Index)
-        {
-            // Called from the task's own work, which can't wait for itself: the timer callback frees
-            // the entry once the work returns.
-            if (timer != nullptr) ::SetThreadpoolTimer(timer, nullptr, 0, 0);
             tls_canceledItself = true;
-            return;
         }
+        ::ReleaseSRWLockExclusive(&sys->Lock);
+
         if (timer != nullptr)
         {
             ::SetThreadpoolTimer(timer, nullptr, 0, 0);
-            // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
-            ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
+            if (!selfCancel)
+            {
+                // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
+                ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
+            }
         }
 
-        if (priorState == ES_Pending)
+        if (selfCancel || priorState == ES_Pending || priorState == ES_Completing)
         {
             return;
         }
 
-        FreeEntry(sys, h.Index);
+        ::AcquireSRWLockExclusive(&sys->Lock);
+        e = &sys->Entries[h.Index];
+        if (e->Generation == h.Generation && e->State == ES_Canceled)
+        {
+            FreeEntryLocked(sys, h.Index);
+        }
+        ::ReleaseSRWLockExclusive(&sys->Lock);
     }
 
     u32 Backend::InFlight(Runtime::EventQueue::Queue* queue)
@@ -322,10 +377,12 @@ namespace Tasks
         TaskSystem* sys = g_taskSystem;
         if (!sys) return 0;
         u32 count = 0;
+        ::AcquireSRWLockShared(&sys->Lock);
         for (const Entry& e : sys->Entries)
         {
-            if (e.Completions == queue && e.PeriodMs == 0 && ::InterlockedCompareExchange((volatile LONG*)&e.State, 0, 0) != ES_Free) count++;
+            if (e.Completions == queue && e.PeriodMs == 0 && e.State != ES_Free) count++;
         }
+        ::ReleaseSRWLockShared(&sys->Lock);
         return count;
     }
 
@@ -336,20 +393,36 @@ namespace Tasks
         if (!sys) return;
         for (u32 idx = 0; idx < c_maxEntries; idx++)
         {
+            Handle handle = InvalidHandle;
+            PTP_TIMER timer = nullptr;
+
+            ::AcquireSRWLockExclusive(&sys->Lock);
             Entry* e = &sys->Entries[idx];
-            if (e->Completions != queue) continue;
-            const Handle handle = { idx, e->Generation };
+            if (e->State != ES_Free && e->Completions == queue)
+            {
+                handle = { idx, e->Generation };
+                timer = e->Timer;
+            }
+            ::ReleaseSRWLockExclusive(&sys->Lock);
+
+            if (!IsValid(handle)) continue;
+
             Backend::Cancel(handle);
             // A task that cancelled itself may still be running, and frees itself when it returns.
-            if (e->Generation == handle.Generation && e->Timer) ::WaitForThreadpoolTimerCallbacks(e->Timer, TRUE);
-            if (e->Generation == handle.Generation && ::InterlockedCompareExchange(&e->State, 0, 0) == ES_Canceled) FreeEntry(sys, idx);
+            if (timer != nullptr) ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
+
+            ::AcquireSRWLockExclusive(&sys->Lock);
+            e = &sys->Entries[idx];
+            if (e->Generation == handle.Generation && e->State == ES_Canceled) FreeEntryLocked(sys, idx);
+            ::ReleaseSRWLockExclusive(&sys->Lock);
         }
     }
 
     bool IsCanceled()
     {
+        TaskSystem* sys = g_taskSystem;
         u32 idx = tls_currentEntryIndex;
-        if (idx >= c_maxEntries) return false;
-        return ::InterlockedCompareExchange(&g_taskSystem->Entries[idx].State, 0, 0) == ES_Canceled;
+        if (!sys || idx >= c_maxEntries) return false;
+        return ::InterlockedCompareExchange(&sys->Entries[idx].State, 0, 0) == ES_Canceled;
     }
 }

@@ -835,9 +835,10 @@ namespace Renderer
         g_rendererState->Timings.WaitMs = 0.0f;
 
         Internal::BeginRecording(size);
+        if (target) target->HasCompletedFrame = false;
+        if (size.Width == 0 || size.Height == 0) return;
 
         g_rendererState->CurrentTarget = target;
-        target->HasCompletedFrame = false;
         const bool window = target->NativeWindow != nullptr;
         if (!target->Buffers[0].Texture)
         {
@@ -899,6 +900,11 @@ namespace Renderer
 
     void EndFrame()
     {
+        if (!g_rendererState || !g_rendererState->CurrentTarget)
+        {
+            Internal::DiscardRecordedFrame();
+            return;
+        }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
         ID3D11DeviceContext* ctx = deviceResources->Context;
         Target* target = g_rendererState->CurrentTarget;
@@ -964,11 +970,15 @@ namespace Renderer
 
     void CancelFrame()
     {
-        if (!g_rendererState || !g_rendererState->CurrentTarget) return;
+        if (!g_rendererState) return;
+        if (!g_rendererState->CurrentTarget)
+        {
+            Internal::DiscardRecordedFrame();
+            return;
+        }
 
         GlyphAtlas::EndFrame();
-        ReleaseRetainedTextures();
-        SArena_Reset(g_frameState->PathScratchArena);
+        Internal::DiscardRecordedFrame();
         g_rendererState->CurrentTarget = nullptr;
     }
 

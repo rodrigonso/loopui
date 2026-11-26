@@ -1125,7 +1125,11 @@ namespace Renderer
 
         // Metal refuses a blit once the render encoder is live. The frame protocol closes the
         // atlas before that happens, so this returning false means the protocol was violated.
-        bool BeginUploads() { return MetalOwner().RenderEncoder == nil; }
+        bool BeginUploads()
+        {
+            LoopUIMetalOwner* owner = MetalOwner();
+            return owner && owner.CommandBuffer != nil && owner.RenderEncoder == nil;
+        }
 
         void EndUploads() {}
 

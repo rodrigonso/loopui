@@ -381,5 +381,6 @@ namespace Renderer
         void InitializeFrameState(SArena* permanentArena);
         void ShutdownFrameState();
         void BeginRecording(Size32 viewportSize);
+        void DiscardRecordedFrame();
     }
 }

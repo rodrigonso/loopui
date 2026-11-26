@@ -28,6 +28,9 @@ namespace UI::TableView
         u64 CheckedSelectedRowID = 0;
         u64 CheckedAnchorRowID = 0;
         u64 CheckedDragAnchorRowID = 0;
+        const u64* SyncedRowIDs = nullptr;
+        const u8* SyncedRowSelectable = nullptr;
+        u64 SyncedRowsRevision = 0;
 
         u8 HasRowIDs : 1 = false;
         u8 HasRowSelectable : 1 = false;
@@ -67,6 +70,9 @@ namespace UI::TableView
         state->RowSelectable = nullptr;
         state->ItemCount = 0;
         state->RowsChecked = false;
+        state->SyncedRowIDs = nullptr;
+        state->SyncedRowSelectable = nullptr;
+        state->SyncedRowsRevision = 0;
     }
 
     static i64 FindRowIndex(const State* state, u64 rowID)
@@ -187,47 +193,57 @@ namespace UI::TableView
     }
 
 
-    static void TableViewSyncRows(State* state, const u64* rowIDs, const u8* rowSelectable, i64 itemCount, SArena* scratch)
+    static void TableViewSyncRows(State* state, const u64* rowIDs, const u8* rowSelectable, i64 itemCount, u64 rowsRevision, SArena* scratch)
     {
         itemCount = max(itemCount, (i64)0);
-        EnsureRowCapacity(state, itemCount);
+        const bool revisionUnchanged = rowsRevision != 0 && rowsRevision == state->SyncedRowsRevision && itemCount == state->ItemCount
+            && rowIDs == state->SyncedRowIDs && rowSelectable == state->SyncedRowSelectable && state->RowIDs != nullptr;
+        bool changed = false;
+        if (revisionUnchanged) goto reset_built;
 
-        bool rewrite = itemCount != state->ItemCount;
-        bool changed = rewrite || (rowIDs != nullptr) != state->HasRowIDs ||
-            (rowSelectable != nullptr) != state->HasRowSelectable;
-        if (rowIDs)
+        EnsureRowCapacity(state, itemCount);
         {
-            if (changed || memcmp(state->RowIDs, rowIDs, sizeof(u64) * itemCount) != 0)
+            const bool rewrite = itemCount != state->ItemCount;
+            changed = rewrite || (rowIDs != nullptr) != state->HasRowIDs || (rowSelectable != nullptr) != state->HasRowSelectable;
+            if (rowIDs)
             {
-                memcpy(state->RowIDs, rowIDs, sizeof(u64) * itemCount);
+                if (changed || memcmp(state->RowIDs, rowIDs, sizeof(u64) * itemCount) != 0)
+                {
+                    memcpy(state->RowIDs, rowIDs, sizeof(u64) * itemCount);
+                    changed = true;
+                }
+            }
+            else if (changed)
+            {
+                memset(state->RowIDs, 0, sizeof(u64) * itemCount);
+            }
+            else if (state->BuiltFirst < state->BuiltEnd)
+            {
+                memset(state->RowIDs + state->BuiltFirst, 0, sizeof(u64) * (state->BuiltEnd - state->BuiltFirst));
                 changed = true;
             }
-        }
-        else if (changed)
-        {
-            memset(state->RowIDs, 0, sizeof(u64) * itemCount);
-        }
-        else if (state->BuiltFirst < state->BuiltEnd)
-        {
-            memset(state->RowIDs + state->BuiltFirst, 0, sizeof(u64) * (state->BuiltEnd - state->BuiltFirst));
-            changed = true;
-        }
-        if (rowSelectable)
-        {
-            if (rewrite || !state->HasRowSelectable || memcmp(state->RowSelectable, rowSelectable, itemCount) != 0)
+            if (rowSelectable)
             {
-                memcpy(state->RowSelectable, rowSelectable, itemCount);
-                changed = true;
+                if (rewrite || !state->HasRowSelectable || memcmp(state->RowSelectable, rowSelectable, itemCount) != 0)
+                {
+                    memcpy(state->RowSelectable, rowSelectable, itemCount);
+                    changed = true;
+                }
             }
-        }
-        else if (rewrite || state->HasRowSelectable)
-        {
-            memset(state->RowSelectable, 1, itemCount);
+            else if (rewrite || state->HasRowSelectable)
+            {
+                memset(state->RowSelectable, 1, itemCount);
+            }
         }
 
         state->ItemCount = itemCount;
         state->HasRowIDs = rowIDs != nullptr;
         state->HasRowSelectable = rowSelectable != nullptr;
+        state->SyncedRowIDs = rowIDs;
+        state->SyncedRowSelectable = rowSelectable;
+        state->SyncedRowsRevision = rowsRevision;
+
+    reset_built:
         state->BuiltFirst = 0;
         state->BuiltEnd = 0;
 
@@ -356,7 +372,7 @@ namespace UI::TableView
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
 
-        TableViewSyncRows(state, params.RowIDs, params.RowSelectable, params.ItemCount, frameArena);
+        TableViewSyncRows(state, params.RowIDs, params.RowSelectable, params.ItemCount, params.RowsRevision, frameArena);
         state->FitHeight = (outer.Layout.Height.Kind == SizeKind::Fit);
 
         f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
