@@ -119,10 +119,11 @@ namespace UI::SplitView
 
     void ReleaseState(State* state) { (void)state; }
 
-    f32 GetPosition(const State* state) { return state->Available > 0.0f ? state->Position : -1.0f; }
+    f32 GetPosition(const State* state) { return (state && state->Available > 0.0f) ? state->Position : -1.0f; }
 
     void SetPosition(State* state, f32 position)
     {
+        if (!state) return;
         state->Position = max(0.0f, position);
         if (state->Available > 0.0f) state->Fraction = state->Position / state->Available;
     }

@@ -132,6 +132,7 @@ namespace UI::ScrollCore
         if (from.Idx == to.Idx) return to.Off - from.Off;
         if (from.Idx > to.Idx) return -Distance(metrics, to, from);
         if (metrics.Stride > 0.0f) return (f32)(to.Idx - from.Idx) * metrics.Stride + to.Off - from.Off;
+        if (metrics.RowStart) return metrics.RowStart(to.Idx, metrics.Context) - metrics.RowStart(from.Idx, metrics.Context) + to.Off - from.Off;
 
         f32 distance = -from.Off;
         for (i64 row = from.Idx; row < to.Idx; row++) distance += RowExtentAt(metrics, row);

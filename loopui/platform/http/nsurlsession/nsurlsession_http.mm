@@ -867,7 +867,7 @@ namespace Http
             for (u32 i = 0; i < entry->RequestHeaderCount; i++)
             {
                 StoredHeader* header = &entry->RequestHeaders[i];
-                [request setValue:NSStringFromSChar(header->Value) forHTTPHeaderField:NSStringFromSChar(header->Name)];
+                [request addValue:NSStringFromSChar(header->Value) forHTTPHeaderField:NSStringFromSChar(header->Name)];
             }
 
             if (entry->RequestBodyLength > 0)

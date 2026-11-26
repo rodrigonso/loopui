@@ -717,7 +717,7 @@ namespace Http
         g_httpSystem = system;
 
         SChar userAgent[128];
-        SStr_Format(userAgent, S("%s/1.0"), appName);
+        SStr_Format(userAgent, S("%s/1.0"), appName && appName[0] ? appName : S("LoopUI"));
 
         // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
         system->Session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,

@@ -227,10 +227,10 @@ void SPool_Free(SPool* pool, void* slot)
     Use use(pool);
     const size_t offset = (size_t)((u8*)slot - pool->Slabs);
     const u32 index = (u32)(offset / pool->SlabBytes);
-    Slab& slab = pool->Records[index];
 #if defined(_DEBUG)
     const size_t within = offset % pool->SlabBytes;
-    if ((u8*)slot < pool->Slabs || index >= pool->SlabCount || within % pool->SlotSize || within >= (size_t)slab.Bumped * pool->SlotSize)
+    if ((u8*)slot < pool->Slabs || index >= pool->SlabCount || within % pool->SlotSize
+        || within >= (size_t)pool->Records[index].Bumped * pool->SlotSize)
     {
         FailPool(pool, S("SPool_Free was given memory that isn't one of its slots"));
     }
@@ -242,6 +242,7 @@ void SPool_Free(SPool* pool, void* slot)
     }
     memset(slot, 0xCD, pool->SlotSize);
 #endif
+    Slab& slab = pool->Records[index];
     memcpy(slot, &slab.Free, sizeof(void*));
     slab.Free = slot;
     slab.Live--;

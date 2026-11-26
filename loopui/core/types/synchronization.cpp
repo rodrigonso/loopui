@@ -41,11 +41,12 @@ namespace
 
     std::mutex g_timedEventMutex;
     std::condition_variable g_timedEventCondition;
+    std::atomic<u32> g_timedWaiters{ 0 };
 
     bool ConsumeEventSignal(std::atomic_ref<u32>& state)
     {
         u32 expected = c_signaled;
-        return state.compare_exchange_strong(expected, c_unsignaled, std::memory_order_acquire, std::memory_order_relaxed);
+        return state.compare_exchange_strong(expected, c_unsignaled, std::memory_order_seq_cst, std::memory_order_seq_cst);
     }
 }
 
@@ -74,12 +75,13 @@ void SLockRelease(SLock* lock)
 void SEventSignal(SEvent* event)
 {
     std::atomic_ref<u32> state(event->Opaque);
+    state.store(c_signaled, std::memory_order_seq_cst);
+    state.notify_one();
+    if (g_timedWaiters.load(std::memory_order_seq_cst) != 0)
     {
         std::lock_guard lock(g_timedEventMutex);
-        state.store(c_signaled, std::memory_order_release);
+        g_timedEventCondition.notify_all();
     }
-    state.notify_one();
-    g_timedEventCondition.notify_all();
 }
 
 void SEventWait(SEvent* event)
@@ -96,17 +98,28 @@ void SEventWait(SEvent* event)
 bool SEventWaitFor(SEvent* event, u32 timeoutMs)
 {
     std::atomic_ref<u32> state(event->Opaque);
+    if (ConsumeEventSignal(state)) return true;
+
     std::unique_lock lock(g_timedEventMutex);
+    g_timedWaiters.fetch_add(1, std::memory_order_seq_cst);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 
+    bool signaled = false;
     for (;;)
     {
-        if (ConsumeEventSignal(state)) return true;
+        if (ConsumeEventSignal(state))
+        {
+            signaled = true;
+            break;
+        }
         if (g_timedEventCondition.wait_until(lock, deadline) == std::cv_status::timeout)
         {
-            return ConsumeEventSignal(state);
+            signaled = ConsumeEventSignal(state);
+            break;
         }
     }
+    g_timedWaiters.fetch_sub(1, std::memory_order_relaxed);
+    return signaled;
 }
 
 u64 SCurrentThreadId()

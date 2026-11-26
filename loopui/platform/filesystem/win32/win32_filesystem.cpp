@@ -2,9 +2,25 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/core/types/arena.h"
 
+namespace
+{
+    bool IsSinglePathComponent(const SChar* name)
+    {
+        if (!name || name[0] == u'\0') return false;
+        if (SStr_Compare(name, S(".")) == 0 || SStr_Compare(name, S("..")) == 0) return false;
+        for (const SChar* p = name; *p; ++p)
+        {
+            if (*p == u'/' || *p == u'\\' || *p == u':') return false;
+        }
+        return true;
+    }
+
+    u32 g_atomicTempCounter = 0;
+}
+
 bool FileSystem::ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u32 capacity)
 {
-    if (!appName || !outPath || capacity == 0) return false;
+    if (!IsSinglePathComponent(appName) || !outPath || capacity == 0) return false;
 
     wchar_t appDataPath[FileSystem::MaxPathLength];
     DWORD len = ::GetEnvironmentVariableW(L"APPDATA", appDataPath, FileSystem::MaxPathLength);
@@ -12,8 +28,7 @@ bool FileSystem::ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u
 
     if (swprintf_s(ToWide(outPath), capacity, L"%s\\%s", appDataPath, ToWide(appName)) < 0) return false;
 
-    ::CreateDirectoryW(ToWide(outPath), nullptr);
-    return true;
+    return MakeDirectory(outPath);
 }
 
 bool FileSystem::MakeDirectory(const SChar* path)
@@ -142,21 +157,30 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
 
 bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
-    if (!path || !data) return false;
+    if (!path || (size > 0 && !data)) return false;
 
-    wchar_t tempPath[FileSystem::MaxPathLength + 8];
-    if (swprintf_s(tempPath, L"%s.tmp", ToWide(path)) < 0) return false;
+    const u32 seq = SAtomicFetchAdd(&g_atomicTempCounter, 1);
+    wchar_t tempPath[FileSystem::MaxPathLength + 32];
+    if (swprintf_s(tempPath, L"%s.%lu.%u.tmp", ToWide(path), ::GetCurrentProcessId(), seq) < 0) return false;
 
     HANDLE file = ::CreateFileW(tempPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return false;
 
-    DWORD written = 0;
-    DWORD bytesToWrite = (DWORD)size;
-    BOOL ok = ::WriteFile(file, data, bytesToWrite, &written, nullptr);
-    if (ok && written == bytesToWrite) ok = ::FlushFileBuffers(file);
+    const byte* cursor = (const byte*)data;
+    u64 remaining = size;
+    BOOL ok = TRUE;
+    while (ok && remaining > 0)
+    {
+        const DWORD chunk = remaining > 0x7FFFFFFFu ? 0x7FFFFFFFu : (DWORD)remaining;
+        DWORD written = 0;
+        ok = ::WriteFile(file, cursor, chunk, &written, nullptr) && written == chunk;
+        cursor += written;
+        remaining -= written;
+    }
+    if (ok) ok = ::FlushFileBuffers(file);
     ::CloseHandle(file);
 
-    if (!ok || written != bytesToWrite)
+    if (!ok)
     {
         ::DeleteFileW(tempPath);
         return false;

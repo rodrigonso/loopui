@@ -832,8 +832,13 @@ namespace
         {
             u32 dpi = HIWORD(wParam);
             SAtomicStore(&g_state->DPI, dpi > 0 ? dpi : 96);
+            if (const RECT* suggested = (const RECT*)lParam)
+            {
+                ::SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                    suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
             RequestFrame();
-            break;
+            return 0;
         }
         case WM_DISPLAYCHANGE:
         {

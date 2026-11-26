@@ -165,7 +165,10 @@ namespace UI::FlyoutCore
 
     State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
 
-    void ReleaseState(State* state) { (void)state; }
+    void ReleaseState(State* state)
+    {
+        if (state) OverlayInternal::Reset(state);
+    }
 
     bool IsOpen(const State* state) { return state && state->IsOpen; }
 

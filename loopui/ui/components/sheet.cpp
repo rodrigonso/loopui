@@ -104,7 +104,10 @@ namespace UI::Sheet
         return state;
     }
 
-    void ReleaseState(State* state) { (void)state; }
+    void ReleaseState(State* state)
+    {
+        if (state) OverlayInternal::Reset(state);
+    }
 
     bool IsOpen(const State* state) { return state && state->IsOpen; }
 

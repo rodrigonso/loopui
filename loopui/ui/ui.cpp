@@ -1581,12 +1581,14 @@ namespace UI
         g_Context->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
 
         f32 dt = Runtime::GetFrameDeltaMs() / 1000.0f;
-        g_Context->AnimRate = Settings::IsMotionReduced() ? 1.0f : 1.0f - powf(2.0f, -60.0f * dt);
+        const f32 rawRate = (dt > 0.0f && isfinite(dt)) ? 1.0f - powf(2.0f, -60.0f * dt) : 0.0f;
+        g_Context->AnimRate = Settings::IsMotionReduced() ? 1.0f : max(0.0f, min(rawRate, 1.0f));
 
-        g_Context->FrameContext->Scale = scale;
+        const f32 safeScale = (scale > 0.0f && isfinite(scale)) ? scale : 1.0f;
+        g_Context->FrameContext->Scale = safeScale;
         g_Context->FrameContext->WindowSize = {
-            (u32)(windowSize.Width / scale),
-            (u32)(windowSize.Height / scale),
+            (u32)(windowSize.Width / safeScale),
+            (u32)(windowSize.Height / safeScale),
         };
 
         g_Context->FrostEnabled = Settings::IsFrostedLayersEnabled();

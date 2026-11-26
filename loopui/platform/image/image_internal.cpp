@@ -643,9 +643,16 @@ namespace Image
                 return false;
             }
 
-            record->Pixels = decoded.Pixels;
-            record->PixelByteCount = decoded.PixelByteCount;
-            record->Stride = decoded.Stride;
+            if (record->Pixels)
+            {
+                FreeBuffer((void**)&decoded.Pixels);
+            }
+            else
+            {
+                record->Pixels = decoded.Pixels;
+                record->PixelByteCount = decoded.PixelByteCount;
+                record->Stride = decoded.Stride;
+            }
             outView->Pixels = record->Pixels;
             outView->Width = record->Info.Width;
             outView->Height = record->Info.Height;

@@ -1189,9 +1189,18 @@ namespace Renderer
                 }
                 if (!commandBuffer || owner.RenderEncoder) return false;
 
-                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+                id<MTLBlitCommandEncoder> blit = standalone ? [commandBuffer blitCommandEncoder] : owner.UploadEncoder;
+                if (!blit && !standalone)
+                {
+                    blit = [commandBuffer blitCommandEncoder];
+                    if (blit)
+                    {
+                        blit.label = @"LoopUI glyph atlas uploads";
+                        owner.UploadEncoder = blit;
+                    }
+                }
                 if (!blit) return false;
-                blit.label = @"LoopUI glyph atlas upload";
+                if (standalone) blit.label = @"LoopUI glyph atlas upload";
                 [blit copyFromBuffer:staging
                            sourceOffset:offset
                       sourceBytesPerRow:stagingBytesPerRow
@@ -1201,8 +1210,11 @@ namespace Renderer
                        destinationSlice:0
                        destinationLevel:0
                       destinationOrigin:MTLOriginMake(x, y, 0)];
-                [blit endEncoding];
-                if (standalone) [commandBuffer commit];
+                if (standalone)
+                {
+                    [blit endEncoding];
+                    [commandBuffer commit];
+                }
                 return true;
             }
         }

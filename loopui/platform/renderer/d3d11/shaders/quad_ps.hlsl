@@ -125,9 +125,11 @@ O main(P p)
         float grayscale = CorrectGrayscaleCoverage(glyph.a, p.color.rgb);
         float3 weights = lerp(grayscale.xxx, corrected, saturate(ClearTypeLevel)) * (p.color.a * clipCoverage);
 
+        float alpha = max(weights.r, max(weights.g, weights.b));
+
         O output;
-        output.color = float4(p.color.rgb * weights, clipCoverage);
-        output.weights = float4(weights, clipCoverage);
+        output.color = float4(p.color.rgb * weights, alpha);
+        output.weights = float4(weights, alpha);
         return output;
     }
 

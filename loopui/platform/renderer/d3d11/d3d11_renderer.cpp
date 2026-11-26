@@ -787,6 +787,7 @@ namespace Renderer
     {
         if (!g_rendererState) return;
 
+        CancelFrame();
         Text::ClearCache();
         ShutdownGlyphAtlas();
         ReleaseImageResources();

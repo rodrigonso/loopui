@@ -149,9 +149,15 @@ namespace UI
             const f32 ends[2] = { range.Min, range.Max };
             for (f32 low : ends)
             {
+                if (!isRange)
+                {
+                    const SString label = FormatLabel(low, low, false, decimals);
+                    width = max(width, Renderer::MeasureString(label, nullptr, fontSize).Width);
+                    continue;
+                }
                 for (f32 high : ends)
                 {
-                    const SString label = FormatLabel(low, high, isRange, decimals);
+                    const SString label = FormatLabel(low, high, true, decimals);
                     width = max(width, Renderer::MeasureString(label, nullptr, fontSize).Width);
                 }
             }

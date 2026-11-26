@@ -147,6 +147,11 @@ namespace Json
                 const Member* other = FindMember(b, member.Key, member.KeyLength);
                 if (!other || !Equal(&member.Value, &other->Value)) return false;
             }
+            for (u32 i = 0; i < b->ObjectValue.Count; i++)
+            {
+                const Member& member = b->ObjectValue.Members[i];
+                if (!FindMember(a, member.Key, member.KeyLength)) return false;
+            }
             return true;
         }
         return false;
@@ -344,6 +349,11 @@ namespace Json
             u32 strLen = 0;
             while (p.Pos < p.Len && p.Src[p.Pos] != u'"')
             {
+                if (p.Src[p.Pos] < 0x20)
+                {
+                    p.Error = true;
+                    return MakeNull();
+                }
                 if (p.Src[p.Pos] == u'\\')
                 {
                     p.Pos++;
@@ -514,6 +524,11 @@ namespace Json
             Value result = {};
             result.Type = Type::Number;
             result.NumberValue = ParseDouble(text);
+            if (!std::isfinite(result.NumberValue))
+            {
+                p.Error = true;
+                return MakeNull();
+            }
             return result;
         }
 

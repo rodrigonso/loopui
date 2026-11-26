@@ -467,7 +467,8 @@ namespace UI::ColorPicker
         Color BuildPresets(State* state, Color picked, const Options& options, u16 width, ComponentSize size)
         {
             const u16 gap = Sp(Theme::Spacing::XS);
-            const u16 extent = (u16)(Sp(DesignControlHeight(size)) - Sp(Theme::Spacing::M));
+            const i32 rawExtent = (i32)Sp(DesignControlHeight(size)) - (i32)Sp(Theme::Spacing::M);
+            const u16 extent = (u16)max(1, rawExtent);
             const u32 perRow = max(1u, (u32)((width + gap) / (extent + gap)));
             const u16 radius = SquareCornerRadius((f32)extent);
             u32 tabStop = 0;

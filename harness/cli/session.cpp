@@ -71,6 +71,7 @@ namespace Harness::Cli
 
         bool ReadLine(SArena* arena, const char** line, u32* length, u32 timeoutMs)
         {
+            constexpr u32 c_maxReplyBytes = 32u * 1024u * 1024u;
             const u64 deadline = Time::GetTickCountUs() + (u64)timeoutMs * 1000;
             char* start = nullptr;
             u32 total = 0;
@@ -82,6 +83,11 @@ namespace Harness::Cli
                 const auto read = remaining ? Platform::ReadSome(g_connection, s_buffer, sizeof(s_buffer), &count, remaining)
                                             : Result::Timeout;
                 if (read != Result::Success) return Lost(read);
+                if (count > c_maxReplyBytes - total)
+                {
+                    Disconnect();
+                    return FailTransport(S("reply_too_large"));
+                }
                 auto* chunk = (char*)SArena_Alloc(arena, count, 1);
                 if (!start) start = chunk;
                 memcpy(chunk, s_buffer, count);

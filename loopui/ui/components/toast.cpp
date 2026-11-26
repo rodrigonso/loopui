@@ -286,6 +286,7 @@ namespace UI::Toast
 
     Result Build(const SChar* id, State* state, const Options& options)
     {
+        if (!state) return {};
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const Size32 window = GetWindowSize();
         const u16 inset = Sp(Theme::Spacing::XL);

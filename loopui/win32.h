@@ -47,6 +47,10 @@ namespace Win32
     {
         T* Ptr = nullptr;
 
+        ComObject() = default;
+        ComObject(const ComObject&) = delete;
+        ComObject& operator=(const ComObject&) = delete;
+
         ~ComObject()
         {
             if (Ptr) Ptr->Release();
@@ -85,6 +89,9 @@ namespace Win32
                 Ready = true;
             }
         }
+
+        ComApartment(const ComApartment&) = delete;
+        ComApartment& operator=(const ComApartment&) = delete;
 
         ~ComApartment()
         {
