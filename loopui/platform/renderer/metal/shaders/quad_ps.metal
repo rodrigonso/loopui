@@ -32,41 +32,16 @@ static float LoopUIEllipseDistance(float2 position, float2 semiAxes)
     return (k1 - 1.0) * k1 / k2;
 }
 
-static float LoopUILightOnDarkContrast(float enhancedContrast, float3 color)
-{
-    return enhancedContrast * saturate(dot(color, float3(0.30, 0.59, 0.11) * -4.0) + 3.0);
-}
-
-static float LoopUIColorIntensity(float3 color) { return dot(color, float3(0.25, 0.50, 0.25)); }
-
-static float LoopUIEnhanceContrast(float alpha, float contrast) { return alpha * (contrast + 1.0) / (alpha * contrast + 1.0); }
-
-static float LoopUIApplyAlphaCorrection(float alpha, float foreground, constant LoopUIQuadUniforms& uniforms)
-{
-    return alpha
-           + alpha * (1.0 - alpha)
-                 * ((uniforms.GammaRatios[0] * foreground + uniforms.GammaRatios[1]) * alpha
-                     + (uniforms.GammaRatios[2] * foreground + uniforms.GammaRatios[3]));
-}
-
-static float LoopUICorrectGrayscaleCoverage(float coverage, float3 foreground, constant LoopUIQuadUniforms& uniforms)
-{
-    const float contrast = LoopUILightOnDarkContrast(uniforms.GrayscaleEnhancedContrast, foreground);
-    const float contrasted = LoopUIEnhanceContrast(coverage, contrast);
-    return LoopUIApplyAlphaCorrection(contrasted, LoopUIColorIntensity(foreground), uniforms);
-}
-
 // The premultiplied colour of the quad before clipping.
 static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> primaryTexture, texture2d<float> glyphTexture,
     texture2d<float> backdropTexture, texture2d<float> noiseTexture, sampler pointClamp, sampler linearClamp, sampler pointRepeat,
-    sampler imageLinear, constant LoopUIQuadUniforms& uniforms)
+    sampler imageLinear)
 {
     const uint shadingType = input.Flags & LoopUIShadingTypeMask;
 
     if (shadingType == LoopUIShadingTypeGlyphGrayscale)
     {
-        const float coverage =
-            LoopUICorrectGrayscaleCoverage(glyphTexture.sample(pointClamp, input.RectUV).r, input.Color.rgb, uniforms);
+        const float coverage = glyphTexture.sample(pointClamp, input.RectUV).r;
         const float alpha = coverage * input.Color.a;
         return float4(input.Color.rgb * alpha, alpha);
     }
@@ -204,10 +179,9 @@ fragment float4 loopui_quad_fragment(LoopUIQuadFragmentInput input [[stage_in]],
     texture2d<float> glyphTexture [[texture(LoopUITextureIndexGlyph)]], sampler pointClamp [[sampler(LoopUISamplerIndexPointClamp)]],
     sampler linearClamp [[sampler(LoopUISamplerIndexLinearClamp)]], sampler pointRepeat [[sampler(LoopUISamplerIndexPointRepeat)]],
     sampler imageLinear [[sampler(LoopUISamplerIndexImageLinear)]],
-    constant LoopUIQuadUniforms& uniforms [[buffer(LoopUIBufferIndexUniforms)]],
     const device LoopUIClip* clips [[buffer(LoopUIBufferIndexClips)]])
 {
     const float4 color = LoopUIShadeQuad(input, primaryTexture, glyphTexture, backdropTexture, noiseTexture, pointClamp, linearClamp,
-        pointRepeat, imageLinear, uniforms);
+        pointRepeat, imageLinear);
     return color * LoopUIClipCoverage(input.Position.xy, input.ClipMask, clips);
 }

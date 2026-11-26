@@ -736,7 +736,6 @@ namespace Renderer
             bound = BoundPipeline::None;
             [encoder setVertexBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
-            [encoder setFragmentBytes:&quadUniforms length:sizeof(quadUniforms) atIndex:LoopUIBufferIndexUniforms];
             [encoder setFragmentSamplerState:owner.PointClampSampler atIndex:LoopUISamplerIndexPointClamp];
             [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexLinearClamp];
             [encoder setFragmentSamplerState:owner.PointRepeatSampler atIndex:LoopUISamplerIndexPointRepeat];
