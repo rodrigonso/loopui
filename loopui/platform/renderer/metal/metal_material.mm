@@ -30,9 +30,9 @@ namespace Renderer
             return pipeline;
         }
 
-        id<MTLTexture> CreateMaterialTexture(u32 width, u32 height, NSString* label)
+        id<MTLTexture> CreateMaterialTexture(u32 width, u32 height, MTLPixelFormat format, NSString* label)
         {
-            MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+            MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
                                                                                                   width:width
                                                                                                  height:height
                                                                                               mipmapped:NO];
@@ -65,7 +65,9 @@ namespace Renderer
                 const u32 allocationWidth = fullAction == ResizeAction::Shrink ? requiredWidth : max(requiredWidth, resources.FullWidth);
                 const u32 allocationHeight =
                     fullAction == ResizeAction::Shrink ? requiredHeight : max(requiredHeight, resources.FullHeight);
-                owner.MaterialFullTexture = CreateMaterialTexture(allocationWidth, allocationHeight, @"LoopUI material source");
+                // The copy of the drawable keeps its format, so the blit can fill it.
+                owner.MaterialFullTexture =
+                    CreateMaterialTexture(allocationWidth, allocationHeight, MTLPixelFormatBGRA8Unorm, @"LoopUI material source");
                 resources.FullWidth = allocationWidth;
                 resources.FullHeight = allocationHeight;
             }
@@ -79,8 +81,11 @@ namespace Renderer
             {
                 const u32 allocationWidth = downAction == ResizeAction::Shrink ? downWidth : max(downWidth, resources.DownWidth);
                 const u32 allocationHeight = downAction == ResizeAction::Shrink ? downHeight : max(downHeight, resources.DownHeight);
-                owner.MaterialDownTexture = CreateMaterialTexture(allocationWidth, allocationHeight, @"LoopUI material blur ping");
-                owner.MaterialOutputTexture = CreateMaterialTexture(allocationWidth, allocationHeight, @"LoopUI material blur output");
+                // Half floats, as on D3D11: 8-bit passes band a dark backdrop.
+                owner.MaterialDownTexture =
+                    CreateMaterialTexture(allocationWidth, allocationHeight, MTLPixelFormatRGBA16Float, @"LoopUI material blur ping");
+                owner.MaterialOutputTexture =
+                    CreateMaterialTexture(allocationWidth, allocationHeight, MTLPixelFormatRGBA16Float, @"LoopUI material blur output");
                 resources.DownWidth = allocationWidth;
                 resources.DownHeight = allocationHeight;
             }

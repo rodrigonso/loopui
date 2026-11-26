@@ -131,7 +131,9 @@ namespace Renderer
                 texDesc.Height = allocDownH;
                 texDesc.MipLevels = 1;
                 texDesc.ArraySize = 1;
-                texDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                // Half floats: eight blur passes and the compose would each round a dark backdrop
+                // to a handful of 8-bit levels, which shows as bands.
+                texDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
                 texDesc.SampleDesc.Count = 1;
                 texDesc.Usage = D3D11_USAGE_DEFAULT;
                 texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;

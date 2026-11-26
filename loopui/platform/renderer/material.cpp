@@ -43,14 +43,15 @@ namespace Renderer
         f32 g = pass.TintColor.G / 255.0f;
         f32 b = pass.TintColor.B / 255.0f;
 
-        f32 luminosityL = 0.5f * (max(max(r, g), b) + min(min(r, g), b));
+        // W3C luminosity, as the compose shaders' blend modes measure it.
+        f32 tintLuminosity = 0.3f * r + 0.59f * g + 0.11f * b;
 
         LoopUIComposeParams params = {};
         params.TintR = r;
         params.TintG = g;
         params.TintB = b;
         params.EffectiveTintOpacity = tintAlpha;
-        params.LuminosityL = luminosityL;
+        params.TintLuminosity = tintLuminosity;
         params.LuminosityOpacity = pass.LuminosityOpacity;
         params.SaturationBoost = pass.SaturationBoost;
         params.TextureW = (i32)plan.DownWidth;

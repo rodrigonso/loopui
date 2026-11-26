@@ -167,7 +167,7 @@ struct LoopUIComposeParams
     float TintG;
     float TintB;
     float EffectiveTintOpacity;
-    float LuminosityL;
+    float TintLuminosity;
     float LuminosityOpacity;
     float SaturationBoost;
     float _Pad0;
