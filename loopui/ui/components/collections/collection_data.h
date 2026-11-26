@@ -6,7 +6,7 @@ namespace UI::Collections
     inline Json::Value CaptureKey(SArena* arena, u64 key)
     {
         SChar text[21] = {};
-        SStr_Format(text, S("%llu"), (unsigned long long)key);
+        SStr_Format(text, LOOPUI_S("%llu"), (unsigned long long)key);
         return Json::MakeString(arena, text);
     }
 
@@ -22,17 +22,17 @@ namespace UI::Collections
     inline Json::Value CaptureView(const ViewData& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
-        Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber((f64)data.Count));
-        Json::ObjectSet(arena, &value, S("firstVisibleRow"), Json::MakeNumber((f64)data.FirstVisibleRow));
-        Json::ObjectSet(arena, &value, S("lastVisibleRow"), Json::MakeNumber((f64)data.LastVisibleRow));
-        Json::ObjectSet(arena, &value, S("cursorKey"), data.CursorKey ? CaptureKey(arena, data.CursorKey) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("selectionCount"), Json::MakeNumber((f64)data.SelectionCount));
+        Json::ObjectSet(arena, &value, LOOPUI_S("count"), Json::MakeNumber((f64)data.Count));
+        Json::ObjectSet(arena, &value, LOOPUI_S("firstVisibleRow"), Json::MakeNumber((f64)data.FirstVisibleRow));
+        Json::ObjectSet(arena, &value, LOOPUI_S("lastVisibleRow"), Json::MakeNumber((f64)data.LastVisibleRow));
+        Json::ObjectSet(arena, &value, LOOPUI_S("cursorKey"), data.CursorKey ? CaptureKey(arena, data.CursorKey) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, LOOPUI_S("selectionCount"), Json::MakeNumber((f64)data.SelectionCount));
         return value;
     }
 
     struct RowResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("collectionRow");
+        static constexpr const SChar* TypeName = LOOPUI_S("collectionRow");
         struct Data
         {
             u64 Key = 0;
@@ -44,11 +44,11 @@ namespace UI::Collections
         static Json::Value CaptureData(const Data& data, SArena* arena)
         {
             Json::Value value = Json::MakeObject(arena, 5);
-            Json::ObjectSet(arena, &value, S("key"), CaptureKey(arena, data.Key));
-            Json::ObjectSet(arena, &value, S("index"), Json::MakeNumber((f64)data.Index));
-            Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
-            Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
-            Json::ObjectSet(arena, &value, S("depth"), Json::MakeNumber(data.Depth));
+            Json::ObjectSet(arena, &value, LOOPUI_S("key"), CaptureKey(arena, data.Key));
+            Json::ObjectSet(arena, &value, LOOPUI_S("index"), Json::MakeNumber((f64)data.Index));
+            Json::ObjectSet(arena, &value, LOOPUI_S("selected"), Json::MakeBool(data.Selected));
+            Json::ObjectSet(arena, &value, LOOPUI_S("expanded"), Json::MakeBool(data.Expanded));
+            Json::ObjectSet(arena, &value, LOOPUI_S("depth"), Json::MakeNumber(data.Depth));
             return value;
         }
     };

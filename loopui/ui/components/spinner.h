@@ -55,7 +55,7 @@ namespace UI
 
     struct SpinnerResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("spinner");
+        static constexpr const SChar* TypeName = LOOPUI_S("spinner");
         struct Data
         {
             f32 Thickness = 0.0f;

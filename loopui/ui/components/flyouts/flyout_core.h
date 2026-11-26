@@ -75,7 +75,7 @@ namespace UI::FlyoutCore
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("flyout");
+        static constexpr const SChar* TypeName = LOOPUI_S("flyout");
         struct Data
         {
             bool Open = false;

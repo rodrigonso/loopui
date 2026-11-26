@@ -70,7 +70,7 @@ namespace UI::SplitView
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("splitView");
+        static constexpr const SChar* TypeName = LOOPUI_S("splitView");
         struct Data
         {
             f32 Position = 0.0f;
@@ -86,7 +86,7 @@ namespace UI::SplitView
 
     struct HandleResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("splitViewHandle");
+        static constexpr const SChar* TypeName = LOOPUI_S("splitViewHandle");
         struct Data
         {
             bool Vertical = false;

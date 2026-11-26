@@ -5,7 +5,7 @@ namespace UI
 {
     struct ContainerResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("container");
+        static constexpr const SChar* TypeName = LOOPUI_S("container");
     };
     Element& BeginContainer(const SChar* id, const ElementOptions& options = {},
         const ElementType& type = ElementTypeOf<ContainerResult>);

@@ -20,28 +20,28 @@ namespace Image::Internal
         return options.MaxDecodedBytes ? options.MaxDecodedBytes : c_defaultMaxDecodedBytes;
     }
 
-    byte* AllocateBuffer(u64 byteCount);
+    u8* AllocateBuffer(u64 byteCount);
     void FreeBuffer(void** buffer);
 
     bool ValidateDimensions(u32 width, u32 height, const Image::LoadOptions& options, u32* outStride, u32* outByteCount,
         Image::Error* outError);
 
-    bool ApplyOrientation(byte** pixels, u32* width, u32* height, u32* stride, u32 byteCount, u16 orientation);
+    bool ApplyOrientation(u8** pixels, u32* width, u32* height, u32* stride, u32 byteCount, u16 orientation);
 
     struct DecodedImage
     {
-        byte* Pixels = nullptr;
+        u8* Pixels = nullptr;
         u32 PixelByteCount = 0;
         u32 Stride = 0;
         Image::Info Info = {};
     };
 
-    bool DecodeEncodedImage(const byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options, DecodedImage* outImage,
+    bool DecodeEncodedImage(const u8* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options, DecodedImage* outImage,
         Image::Error* outError, Image::PlatformError* outPlatform);
 
     struct PixelView
     {
-        const byte* Pixels = nullptr;
+        const u8* Pixels = nullptr;
         u32 Width = 0;
         u32 Height = 0;
         u32 Stride = 0;

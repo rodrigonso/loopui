@@ -231,10 +231,10 @@ namespace Input
 
     inline const SChar* GetKeyChordDisplayName(SArena* arena, KeyChord chord)
     {
-        if (!IsValidKey(chord.Key)) return S("None");
+        if (!IsValidKey(chord.Key)) return LOOPUI_S("None");
 
         const SChar* keyName = GetKeyDisplayName(chord.Key);
-        if (!keyName) return S("?");
+        if (!keyName) return LOOPUI_S("?");
 
         constexpr u32 c_capacity = 96;
         SString result = SString_MakeEmpty(arena, c_capacity);

@@ -63,7 +63,7 @@ namespace UI::NumberField
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("numberField");
+        static constexpr const SChar* TypeName = LOOPUI_S("numberField");
         struct Data
         {
             f64 Value = 0.0;

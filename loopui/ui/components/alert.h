@@ -83,7 +83,7 @@ namespace UI
 
     struct AlertResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("alert");
+        static constexpr const SChar* TypeName = LOOPUI_S("alert");
         struct Data
         {
             SString Title = {};

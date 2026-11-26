@@ -20,7 +20,7 @@ namespace FileSystem
     bool Exists(const SChar* path);
     u64 GetSize(const SChar* path);
     u64 ReadInto(const SChar* path, void* buffer, u64 capacity);
-    bool ReadEntireFile(const SChar* path, SArena* arena, byte** outData, u64* outSize, u64 maxBytes);
+    bool ReadEntireFile(const SChar* path, SArena* arena, u8** outData, u64* outSize, u64 maxBytes);
     bool WriteEntireFileAtomic(const SChar* path, const void* data, u64 size);
 
     struct File

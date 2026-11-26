@@ -51,7 +51,7 @@ namespace UI
 
     struct CardResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("card");
+        static constexpr const SChar* TypeName = LOOPUI_S("card");
         struct Data
         {
             CardVariant Variant = CardVariant::Outlined;
@@ -65,7 +65,7 @@ namespace UI
 
     struct CardHeaderResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("cardHeader");
+        static constexpr const SChar* TypeName = LOOPUI_S("cardHeader");
         struct Data
         {
             SString Title = {};

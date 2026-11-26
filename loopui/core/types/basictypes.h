@@ -8,14 +8,25 @@ using i32 = int32_t;
 using u8 = uint8_t;
 using f32 = float;
 using f64 = double;
-using byte = uint8_t;
 using i64 = int64_t;
 using i16 = int16_t;
 using i8 = int8_t;
 
-constexpr f32 PI = 3.14159265f;
-constexpr f32 TWO_PI = 6.28318530f;
-constexpr f32 HALF_PI = 1.57079632f;
+namespace LoopUI
+{
+    inline constexpr f32 PI = 3.14159265f;
+    inline constexpr f32 TWO_PI = 6.28318530f;
+    inline constexpr f32 HALF_PI = 1.57079632f;
+}
+
+// Consumers embedding LoopUI alongside `using namespace std;` or custom `S`/`PI`/`min`/`max`
+// identifiers can define LOOPUI_NO_SHORT_NAMES before including LoopUI headers.
+#ifndef LOOPUI_NO_SHORT_NAMES
+using byte = uint8_t;
+inline constexpr f32 PI = LoopUI::PI;
+inline constexpr f32 TWO_PI = LoopUI::TWO_PI;
+inline constexpr f32 HALF_PI = LoopUI::HALF_PI;
+#endif
 
 inline constexpr u32 MAX_FONT_FAMILY_NAME = 32;
 

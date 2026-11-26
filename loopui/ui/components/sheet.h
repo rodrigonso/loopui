@@ -57,7 +57,7 @@ namespace UI::Sheet
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("sheet");
+        static constexpr const SChar* TypeName = LOOPUI_S("sheet");
         struct Data
         {
             bool Open = false;

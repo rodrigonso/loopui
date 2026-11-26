@@ -113,8 +113,8 @@ namespace UI::Theme
         Color Colors[(u8)ColorToken::Count] = {};
 
         u32 FontSize = 14;
-        SChar FontFamily[MAX_FONT_FAMILY_NAME] = S("system-ui");
-        SChar MonoFontFamily[MAX_FONT_FAMILY_NAME] = S("monospace");
+        SChar FontFamily[MAX_FONT_FAMILY_NAME] = LOOPUI_S("system-ui");
+        SChar MonoFontFamily[MAX_FONT_FAMILY_NAME] = LOOPUI_S("monospace");
 
         Radii Radii = {};
 

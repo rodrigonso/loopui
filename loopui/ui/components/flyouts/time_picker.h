@@ -86,7 +86,7 @@ namespace UI::TimePicker
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("timePicker");
+        static constexpr const SChar* TypeName = LOOPUI_S("timePicker");
         struct Data
         {
             TimeOfDay Value = {};
@@ -102,7 +102,7 @@ namespace UI::TimePicker
 
     struct ColumnResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("timePickerColumn");
+        static constexpr const SChar* TypeName = LOOPUI_S("timePickerColumn");
         struct Data
         {
             SString Value = {};

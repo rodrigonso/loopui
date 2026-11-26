@@ -32,7 +32,7 @@ namespace UI
 
     struct ToolbarResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("toolbar");
+        static constexpr const SChar* TypeName = LOOPUI_S("toolbar");
         struct Data
         {
             bool Framed = false;
@@ -62,7 +62,7 @@ namespace UI
 
     struct StatusBarResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("statusBar");
+        static constexpr const SChar* TypeName = LOOPUI_S("statusBar");
     };
 
     Element& BeginStatusBar(const SChar* id, const StatusBarOptions& options = {});
@@ -83,7 +83,7 @@ namespace UI
 
     struct StatusBarItemResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("statusBarItem");
+        static constexpr const SChar* TypeName = LOOPUI_S("statusBarItem");
         struct Data
         {
             SString Label = {};

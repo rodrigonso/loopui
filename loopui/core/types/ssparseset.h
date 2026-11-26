@@ -121,7 +121,7 @@ namespace SSparseSetInternal
         {
             S_FAIL_IF(!SArena_Extend(set->ValuesArena, set->Values, sizeof(TValue) * (size_t)oldDenseCapacity,
                           sizeof(TValue) * (size_t)newDenseCapacity),
-                S("An owned sparse set outgrew its reservation"));
+                LOOPUI_S("An owned sparse set outgrew its reservation"));
         }
         else
         {

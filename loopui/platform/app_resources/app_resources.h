@@ -16,7 +16,7 @@ namespace AppResources
 
     struct View
     {
-        const byte* Data = nullptr;
+        const u8* Data = nullptr;
         u64 Size = 0;
         void* BackendState = nullptr;
     };

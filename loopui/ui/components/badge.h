@@ -60,7 +60,7 @@ namespace UI
 
     struct BadgeResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("badge");
+        static constexpr const SChar* TypeName = LOOPUI_S("badge");
         struct Data
         {
             SString Label = {};
@@ -71,7 +71,7 @@ namespace UI
 
     struct HotKeyBadgeResult : BadgeResult
     {
-        static constexpr const SChar* TypeName = S("hotKeyBadge");
+        static constexpr const SChar* TypeName = LOOPUI_S("hotKeyBadge");
     };
 
     BadgeResult Badge(const SChar* id, SString label, const BadgeOptions& options = {});

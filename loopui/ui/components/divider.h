@@ -36,7 +36,7 @@ namespace UI
 
     struct DividerResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("divider");
+        static constexpr const SChar* TypeName = LOOPUI_S("divider");
     };
 
     u16 DividerThickness();

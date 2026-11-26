@@ -14,7 +14,7 @@ namespace UI
 {
     struct TextResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("text");
+        static constexpr const SChar* TypeName = LOOPUI_S("text");
         struct Data
         {
             Renderer::InlineMetrics Metrics = {};

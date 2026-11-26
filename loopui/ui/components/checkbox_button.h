@@ -59,7 +59,7 @@ namespace UI
 
     struct CheckboxButtonResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("checkboxButton");
+        static constexpr const SChar* TypeName = LOOPUI_S("checkboxButton");
         struct Data
         {
             Color CheckedColor = {};

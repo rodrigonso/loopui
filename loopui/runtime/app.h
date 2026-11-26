@@ -9,7 +9,7 @@ namespace Runtime
 {
     struct Config
     {
-        const SChar* AppName = S("App");
+        const SChar* AppName = LOOPUI_S("App");
         const SChar* AppDataDirectory = nullptr;
         const SChar* LogName = nullptr;
 

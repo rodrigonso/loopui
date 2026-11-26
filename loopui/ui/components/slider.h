@@ -94,7 +94,7 @@ namespace UI
 
     struct SliderResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("slider");
+        static constexpr const SChar* TypeName = LOOPUI_S("slider");
         struct Data
         {
             f32 Value = 0.0f;
@@ -113,7 +113,7 @@ namespace UI
 
     struct SliderThumbResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("sliderThumb");
+        static constexpr const SChar* TypeName = LOOPUI_S("sliderThumb");
         struct Data
         {
             f32 Value = 0.0f;
@@ -123,7 +123,7 @@ namespace UI
 
     struct RangeSliderResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("rangeSlider");
+        static constexpr const SChar* TypeName = LOOPUI_S("rangeSlider");
         struct Data
         {
             f32 Low = 0.0f;

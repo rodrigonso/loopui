@@ -104,7 +104,7 @@ namespace UI::TreeView
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("treeView");
+        static constexpr const SChar* TypeName = LOOPUI_S("treeView");
         using Data = Collections::ViewData;
         static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
 

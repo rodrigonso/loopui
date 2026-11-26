@@ -117,7 +117,7 @@ namespace UI
 
         auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
         {
-            const u16 inset = max(edgeA, edgeB);
+            const u16 inset = LoopUI::Max(edgeA, edgeB);
             return radius > inset ? (u16)(radius - inset) : (u16)0;
         };
 
@@ -168,7 +168,7 @@ namespace UI
     {
         SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, anchor);
         if (constraints.MinContent) return { (u32)metrics.LineBox.Width, (u32)metrics.LineBox.Height };
-        return { min((u32)metrics.LineBox.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
+        return { LoopUI::Min((u32)metrics.LineBox.Width, constraints.MaxWidth), LoopUI::Min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
     }
 
     inline BaselineAnchor BaselineAnchorOf(Renderer::TextAlign align)
@@ -321,7 +321,7 @@ namespace UI
 
     template <typename T> inline T MakeResult(const ElementResult& base, const Element* root)
     {
-        S_FAIL_IF(!root || !root->Is<T>(), S("Component result does not match its root type"));
+        S_FAIL_IF(!root || !root->Is<T>(), LOOPUI_S("Component result does not match its root type"));
         T result = {};
         static_cast<ElementResult&>(result) = base;
         return result;

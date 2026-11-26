@@ -40,7 +40,7 @@ namespace UI
 
     struct AppBarResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("appBar");
+        static constexpr const SChar* TypeName = LOOPUI_S("appBar");
         struct Data
         {
             SString Title = {};

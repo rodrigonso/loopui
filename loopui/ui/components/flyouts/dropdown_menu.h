@@ -69,7 +69,7 @@ namespace UI::DropdownMenu
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("dropdownMenu");
+        static constexpr const SChar* TypeName = LOOPUI_S("dropdownMenu");
         struct Data
         {
             bool Open = false;
@@ -156,7 +156,7 @@ namespace UI::DropdownMenu
 
     struct ItemResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("dropdownMenuItem");
+        static constexpr const SChar* TypeName = LOOPUI_S("dropdownMenuItem");
         struct Data
         {
             SString Label = {};

@@ -71,7 +71,7 @@ namespace UI::TextEditor
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("textEditor");
+        static constexpr const SChar* TypeName = LOOPUI_S("textEditor");
         struct Data
         {
             const TextCore::State* Content = nullptr;

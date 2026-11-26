@@ -84,7 +84,7 @@ namespace UI::CommandPalette
 
     struct Result
     {
-        static constexpr const SChar* TypeName = S("commandPalette");
+        static constexpr const SChar* TypeName = LOOPUI_S("commandPalette");
         struct Data
         {
             SString Filter = {};

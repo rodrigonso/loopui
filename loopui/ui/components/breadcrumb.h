@@ -25,7 +25,7 @@ namespace UI
 
     struct BreadcrumbResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("breadcrumb");
+        static constexpr const SChar* TypeName = LOOPUI_S("breadcrumb");
         struct Data
         {
             u32 Count = 0;
@@ -37,7 +37,7 @@ namespace UI
 
     struct BreadcrumbItemResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("breadcrumbItem");
+        static constexpr const SChar* TypeName = LOOPUI_S("breadcrumbItem");
         struct Data
         {
             SString Label = {};

@@ -32,7 +32,7 @@ namespace UI
 
     struct RadioItemResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("radioItem");
+        static constexpr const SChar* TypeName = LOOPUI_S("radioItem");
         struct Data
         {
             SString Label = {};
@@ -49,7 +49,7 @@ namespace UI
 
     struct RadioGroupResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("radioGroup");
+        static constexpr const SChar* TypeName = LOOPUI_S("radioGroup");
         struct Data
         {
             SString Value = {};

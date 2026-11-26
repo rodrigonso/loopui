@@ -66,7 +66,7 @@ namespace UI
 
     struct ProgressBarResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("progressBar");
+        static constexpr const SChar* TypeName = LOOPUI_S("progressBar");
         struct Data
         {
             f32 Value = 0.0f;
@@ -80,7 +80,7 @@ namespace UI
 
     struct ProgressRingResult : ProgressBarResult
     {
-        static constexpr const SChar* TypeName = S("progressRing");
+        static constexpr const SChar* TypeName = LOOPUI_S("progressRing");
     };
 
     ProgressBarResult ProgressBar(const SChar* id, f32 value, const ProgressOptions& options = {});

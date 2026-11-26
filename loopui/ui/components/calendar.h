@@ -88,7 +88,7 @@ namespace UI::Calendar
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("calendar");
+        static constexpr const SChar* TypeName = LOOPUI_S("calendar");
         struct Data
         {
             Date Month = {};
@@ -104,7 +104,7 @@ namespace UI::Calendar
 
     struct DayResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("calendarDay");
+        static constexpr const SChar* TypeName = LOOPUI_S("calendarDay");
         struct Data
         {
             SString Label = {};
@@ -119,7 +119,7 @@ namespace UI::Calendar
 
     struct GridResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("calendarGrid");
+        static constexpr const SChar* TypeName = LOOPUI_S("calendarGrid");
         struct Data
         {
             Date Month = {};

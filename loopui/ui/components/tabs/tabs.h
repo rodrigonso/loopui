@@ -26,7 +26,7 @@ namespace UI::Tabs
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("tabs");
+        static constexpr const SChar* TypeName = LOOPUI_S("tabs");
         struct Data
         {
             u32 Count = 0;
@@ -48,7 +48,7 @@ namespace UI::Tabs
 
     struct TabResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("tab");
+        static constexpr const SChar* TypeName = LOOPUI_S("tab");
         struct Data
         {
             AnimFloat OffsetAnim = {};

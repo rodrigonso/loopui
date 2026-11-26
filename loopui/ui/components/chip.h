@@ -39,7 +39,7 @@ namespace UI
 
     struct ChipResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("chip");
+        static constexpr const SChar* TypeName = LOOPUI_S("chip");
         struct Data
         {
             SString Label = {};

@@ -18,7 +18,7 @@ namespace UI
 
     struct LinkResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("link");
+        static constexpr const SChar* TypeName = LOOPUI_S("link");
         struct Data
         {
             SString Label = {};

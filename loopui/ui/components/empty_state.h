@@ -44,7 +44,7 @@ namespace UI
 
     struct EmptyStateResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("emptyState");
+        static constexpr const SChar* TypeName = LOOPUI_S("emptyState");
         struct Data
         {
             SString Title = {};

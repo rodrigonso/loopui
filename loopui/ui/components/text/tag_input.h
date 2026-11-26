@@ -33,7 +33,7 @@ namespace UI::TagInput
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("tagInput");
+        static constexpr const SChar* TypeName = LOOPUI_S("tagInput");
         struct Data
         {
             const SString* Tags = nullptr;

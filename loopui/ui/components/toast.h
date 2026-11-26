@@ -55,7 +55,7 @@ namespace UI::Toast
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("toastHost");
+        static constexpr const SChar* TypeName = LOOPUI_S("toastHost");
         struct Data
         {
             u32 Count = 0;
@@ -67,7 +67,7 @@ namespace UI::Toast
 
     struct ItemResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("toast");
+        static constexpr const SChar* TypeName = LOOPUI_S("toast");
         struct Data
         {
             SString Title = {};

@@ -24,7 +24,7 @@ namespace UI::ComboBox
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("comboBox");
+        static constexpr const SChar* TypeName = LOOPUI_S("comboBox");
         struct Data
         {
             i64 SelectedIndex = -1;

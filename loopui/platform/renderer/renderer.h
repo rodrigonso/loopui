@@ -19,7 +19,7 @@ namespace Renderer
         u32 Width = 0;
         u32 Height = 0;
         u32 Stride = 0;
-        byte* Pixels = nullptr;
+        u8* Pixels = nullptr;
     };
 
     struct Target;

@@ -44,7 +44,7 @@ namespace UI
 
     struct SegmentedButtonResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("segmentedButton");
+        static constexpr const SChar* TypeName = LOOPUI_S("segmentedButton");
         struct Data
         {
             SegmentedButtonItem* Items = nullptr;
