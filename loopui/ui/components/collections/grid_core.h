@@ -75,14 +75,14 @@ namespace UI::GridCore
 
     struct OverlayResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("gridOverlay");
+        static constexpr const SChar* TypeName = LOOPUI_S("gridOverlay");
         struct Data { State* Grid = nullptr; };
         static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
     };
 
     struct CellResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("gridCell");
+        static constexpr const SChar* TypeName = LOOPUI_S("gridCell");
         struct Data
         {
             i32 ColumnIndex = -1;
@@ -92,9 +92,9 @@ namespace UI::GridCore
         static Json::Value CaptureData(const Data& data, SArena* arena)
         {
             Json::Value value = Json::MakeObject(arena, 3);
-            Json::ObjectSet(arena, &value, S("columnIndex"), Json::MakeNumber(data.ColumnIndex));
-            Json::ObjectSet(arena, &value, S("columnKey"), Json::MakeNumber(data.ColumnKey));
-            Json::ObjectSet(arena, &value, S("header"), Json::MakeBool(data.Header));
+            Json::ObjectSet(arena, &value, LOOPUI_S("columnIndex"), Json::MakeNumber(data.ColumnIndex));
+            Json::ObjectSet(arena, &value, LOOPUI_S("columnKey"), Json::MakeNumber(data.ColumnKey));
+            Json::ObjectSet(arena, &value, LOOPUI_S("header"), Json::MakeBool(data.Header));
             return value;
         }
     };

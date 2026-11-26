@@ -51,7 +51,7 @@ namespace UI
 
     struct ToggleResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("toggle");
+        static constexpr const SChar* TypeName = LOOPUI_S("toggle");
         struct Data
         {
             Color OnColor = {};

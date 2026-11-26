@@ -5,7 +5,7 @@ namespace Runtime
 {
     struct ProcessDesc
     {
-        const SChar* AppName = S("App");
+        const SChar* AppName = LOOPUI_S("App");
         const SChar* LogName = nullptr;
         const SChar* LogDirectory = nullptr;
         bool Graphics = true;

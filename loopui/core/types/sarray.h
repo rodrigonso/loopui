@@ -29,7 +29,7 @@ namespace SArrayInternal
             minCapacity = arr->Capacity + 1;
         }
 
-        u32 newCapacity = max(arr->Capacity, 1u);
+        u32 newCapacity = LoopUI::Max(arr->Capacity, 1u);
         while (newCapacity < minCapacity)
         {
             if (newCapacity > UINT32_MAX / 2)
@@ -43,7 +43,7 @@ namespace SArrayInternal
         ::SArena* arena = arr->OwnedArena ? arr->OwnedArena : arr->Arena;
         if (!SArena_Extend(arena, arr->Data, sizeof(T) * (size_t)arr->Capacity, sizeof(T) * (size_t)newCapacity))
         {
-            S_FAIL_IF(arr->OwnedArena, S("An owned array outgrew its reservation"));
+            S_FAIL_IF(arr->OwnedArena, LOOPUI_S("An owned array outgrew its reservation"));
             T* newData = SArena_PushArrayNoZero<T>(arena, newCapacity);
             if (arr->Count > 0) memcpy(newData, arr->Data, sizeof(T) * arr->Count);
             arr->Data = newData;

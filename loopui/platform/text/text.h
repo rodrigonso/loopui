@@ -13,8 +13,8 @@ namespace Text
             Monospace,
         };
 
-        inline constexpr const SChar* SystemUIFamilyToken = S("system-ui");
-        inline constexpr const SChar* MonospaceFamilyToken = S("monospace");
+        inline constexpr const SChar* SystemUIFamilyToken = LOOPUI_S("system-ui");
+        inline constexpr const SChar* MonospaceFamilyToken = LOOPUI_S("monospace");
 
         const SChar* FamilyName(FontRole role);
 

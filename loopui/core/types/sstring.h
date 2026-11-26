@@ -173,7 +173,7 @@ inline bool SString_IsEmpty(SString str) { return str.Data == nullptr || str.Dat
 
 inline u32 SString_Length(SString str) { return str.Data->Length; }
 
-inline SChar* SString_Cstr(SString str) { return SString_IsEmpty(str) ? (SChar*)S("") : str.Data->Base; }
+inline SChar* SString_Cstr(SString str) { return SString_IsEmpty(str) ? (SChar*)LOOPUI_S("") : str.Data->Base; }
 
 inline void SString_InsertChar(SString str, u32 offset, SChar c)
 {

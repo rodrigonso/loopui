@@ -85,7 +85,7 @@ namespace UI::DatePicker
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("datePicker");
+        static constexpr const SChar* TypeName = LOOPUI_S("datePicker");
         struct Data
         {
             Date Value = {};

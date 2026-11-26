@@ -120,7 +120,7 @@ namespace UI::Accordion
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("accordion");
+        static constexpr const SChar* TypeName = LOOPUI_S("accordion");
         struct Data
         {
             u32 ItemCount = 0;
@@ -135,7 +135,7 @@ namespace UI::Accordion
 
     struct HeaderResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("accordionHeader");
+        static constexpr const SChar* TypeName = LOOPUI_S("accordionHeader");
         struct Data
         {
             SString Title = {};
@@ -147,7 +147,7 @@ namespace UI::Accordion
 
     struct ItemResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("accordionItem");
+        static constexpr const SChar* TypeName = LOOPUI_S("accordionItem");
         struct Data
         {
             u64 Key = 0;

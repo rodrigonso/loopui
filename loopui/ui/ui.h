@@ -329,7 +329,7 @@ namespace UI
     struct ElementResult
     {
         struct Data {};
-        static constexpr const SChar* TypeName = S("element");
+        static constexpr const SChar* TypeName = LOOPUI_S("element");
         static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
         Element* Box = nullptr;
         u32 Flags = 0;

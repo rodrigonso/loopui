@@ -58,7 +58,7 @@ namespace UI
                 const u64* ids = table->IDs;
                 const u8* values = table->Values;
                 const u32 oldCapacity = table->Capacity;
-                S_FAIL_IF(oldCapacity > UINT32_MAX / 2, S("An id table outgrew its capacity"));
+                S_FAIL_IF(oldCapacity > UINT32_MAX / 2, LOOPUI_S("An id table outgrew its capacity"));
                 Allocate(table, oldCapacity ? oldCapacity * 2 : c_initialCapacity);
                 for (u32 i = 0; i < oldCapacity; i++)
                 {
@@ -76,7 +76,7 @@ namespace UI
                 return;
             }
             const u32 oldCapacity = table->Capacity;
-            S_FAIL_IF(oldCapacity > UINT32_MAX / 2, S("An id table outgrew its capacity"));
+            S_FAIL_IF(oldCapacity > UINT32_MAX / 2, LOOPUI_S("An id table outgrew its capacity"));
             SArenaScope scratch = SArena_Scratch();
             const u64* ids = SArena_PushCopy<u64>(scratch, table->IDs, oldCapacity);
             const u8* values = SArena_PushCopy<u8>(scratch, table->Values, oldCapacity);
@@ -153,7 +153,7 @@ namespace UI
 
     inline void IdTableRelease(IdTable* table)
     {
-        S_FAIL_IF(table->Borrowed, S("An id table made with IdTableIn is freed with its arena, not released"));
+        S_FAIL_IF(table->Borrowed, LOOPUI_S("An id table made with IdTableIn is freed with its arena, not released"));
         SArena_Release(table->Arena);
         const char* name = table->Name;
         *table = {};

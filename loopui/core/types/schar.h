@@ -5,7 +5,10 @@
 
 using SChar = char16_t;
 
-#define S(str) u##str
+#define LOOPUI_S(str) u##str
+#if !defined(LOOPUI_NO_SHORT_NAMES) && !defined(S)
+#define S(str) LOOPUI_S(str)
+#endif
 
 u32 SStr_Length(const SChar* str);
 

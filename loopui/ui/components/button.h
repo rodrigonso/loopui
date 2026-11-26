@@ -120,7 +120,7 @@ namespace UI
 
     struct ButtonResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("button");
+        static constexpr const SChar* TypeName = LOOPUI_S("button");
         struct Data
         {
             SString Label = {};
@@ -133,7 +133,7 @@ namespace UI
 
     struct IconButtonResult : ButtonResult
     {
-        static constexpr const SChar* TypeName = S("iconButton");
+        static constexpr const SChar* TypeName = LOOPUI_S("iconButton");
     };
 
     ButtonResult Button(const SChar* id, SString label, const ButtonOptions& options = {});

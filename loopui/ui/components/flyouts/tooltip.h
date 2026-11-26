@@ -47,7 +47,7 @@ namespace UI
 
     struct TooltipResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("tooltip");
+        static constexpr const SChar* TypeName = LOOPUI_S("tooltip");
         struct Data
         {
             SString Text = {};

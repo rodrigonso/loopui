@@ -24,7 +24,7 @@ namespace UI
 
     struct IconResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("icon");
+        static constexpr const SChar* TypeName = LOOPUI_S("icon");
         struct Data
         {
             Icons::Icon Icon = {};

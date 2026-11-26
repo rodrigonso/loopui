@@ -121,7 +121,7 @@ namespace UI::TextInput
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("textInput");
+        static constexpr const SChar* TypeName = LOOPUI_S("textInput");
         struct Data
         {
             const TextCore::State* Content = nullptr;

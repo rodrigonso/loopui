@@ -22,7 +22,7 @@ namespace Win32
     [[noreturn]] inline void FailHresult(HRESULT hr, const char* expression, const char* file, int line)
     {
         SChar message[32];
-        SStr_Format(message, S("HRESULT 0x%08X"), (u32)hr);
+        SStr_Format(message, LOOPUI_S("HRESULT 0x%08X"), (u32)hr);
         Crash::Fail(message, expression, file, line);
     }
 }

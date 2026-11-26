@@ -185,8 +185,8 @@ namespace Renderer
         if (!IsTranslationOnly(g_frameState->CurrentTransform)) return false;
         f32 physicalA = (logicalA + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
         f32 physicalB = (logicalB + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
-        const f32 left = min(physicalA, physicalB);
-        const f32 right = max(physicalA, physicalB);
+        const f32 left = LoopUI::Min(physicalA, physicalB);
+        const f32 right = LoopUI::Max(physicalA, physicalB);
         return left >= (f32)clip.ScissorRect.Left && right <= (f32)clip.ScissorRect.Right;
     }
 
@@ -365,7 +365,7 @@ namespace Renderer
         return ResizeAction::None;
     }
 
-    inline u32 ShrinkCapacity(u32 required, u32 minCapacity) { return max(required * 2, minCapacity); }
+    inline u32 ShrinkCapacity(u32 required, u32 minCapacity) { return LoopUI::Max(required * 2, minCapacity); }
 
     u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity);
 

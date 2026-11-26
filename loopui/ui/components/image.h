@@ -72,7 +72,7 @@ namespace UI
 
     struct ImageResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("image");
+        static constexpr const SChar* TypeName = LOOPUI_S("image");
         struct Data
         {
             ::Image::Handle Image = {};

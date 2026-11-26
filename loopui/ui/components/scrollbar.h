@@ -24,7 +24,7 @@ namespace UI
 
     struct ScrollbarResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("scrollbar");
+        static constexpr const SChar* TypeName = LOOPUI_S("scrollbar");
         struct Data
         {
             ScrollbarParams Params = {};

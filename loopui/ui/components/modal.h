@@ -80,7 +80,7 @@ namespace UI::Modal
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("modal");
+        static constexpr const SChar* TypeName = LOOPUI_S("modal");
         struct Data
         {
             bool Open = false;

@@ -26,7 +26,7 @@ namespace UI::MenuBar
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("menuBar");
+        static constexpr const SChar* TypeName = LOOPUI_S("menuBar");
         struct Data
         {
             i32 Count = 0;

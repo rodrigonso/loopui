@@ -18,13 +18,13 @@ namespace Http::Internal
     {
         switch (error)
         {
-        case Error::None: return S("None");
-        case Error::Transport: return S("Transport");
-        case Error::InvalidResponse: return S("InvalidResponse");
-        case Error::HttpStatus: return S("HttpStatus");
-        case Error::Cancelled: return S("Cancelled");
+        case Error::None: return LOOPUI_S("None");
+        case Error::Transport: return LOOPUI_S("Transport");
+        case Error::InvalidResponse: return LOOPUI_S("InvalidResponse");
+        case Error::HttpStatus: return LOOPUI_S("HttpStatus");
+        case Error::Cancelled: return LOOPUI_S("Cancelled");
         }
-        return S("Unknown");
+        return LOOPUI_S("Unknown");
     }
 
     // Logs a failed request by its URL up to the query or fragment, which often carry keys and
@@ -36,21 +36,21 @@ namespace Http::Internal
 
         SChar shown[256] = {};
         u32 length = 0;
-        for (const SChar* c = url ? url : S("(unknown)"); *c && *c != u'?' && *c != u'#' && length + 1 < 256; c++) shown[length++] = *c;
+        for (const SChar* c = url ? url : LOOPUI_S("(unknown)"); *c && *c != u'?' && *c != u'#' && length + 1 < 256; c++) shown[length++] = *c;
         shown[length] = 0;
 
         if (response.Error == Error::HttpStatus)
         {
-            Log::Info(S("HTTP %u from %s"), response.StatusCode, shown);
+            Log::Info(LOOPUI_S("HTTP %u from %s"), response.StatusCode, shown);
             return;
         }
 
         if (response.Platform.Domain && response.Platform.Code != 0)
         {
-            Log::Warn(S("HTTP request to %s failed: %s (%s %lld%hs%hs)"), shown, ErrorName(response.Error), response.Platform.Domain,
+            Log::Warn(LOOPUI_S("HTTP request to %s failed: %s (%s %lld%hs%hs)"), shown, ErrorName(response.Error), response.Platform.Domain,
                 (long long)response.Platform.Code, nativeDescription ? ", " : "", nativeDescription ? nativeDescription : "");
             return;
         }
-        Log::Warn(S("HTTP request to %s failed: %s"), shown, ErrorName(response.Error));
+        Log::Warn(LOOPUI_S("HTTP request to %s failed: %s"), shown, ErrorName(response.Error));
     }
 }

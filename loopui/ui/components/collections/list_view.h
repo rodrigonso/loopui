@@ -74,7 +74,7 @@ namespace UI::ListView
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("listView");
+        static constexpr const SChar* TypeName = LOOPUI_S("listView");
         using Data = Collections::ViewData;
         static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
         i64 ActivatedIndex = -1;

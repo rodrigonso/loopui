@@ -32,7 +32,7 @@ namespace UI::Popover
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("popover");
+        static constexpr const SChar* TypeName = LOOPUI_S("popover");
         struct Data
         {
             bool Open = false;

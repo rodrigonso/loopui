@@ -105,9 +105,9 @@ namespace Image
         u32 Width = 0;
         u32 Height = 0;
         u32 Stride = 0;
-        byte* Data = nullptr;
+        u8* Data = nullptr;
     };
 
-    bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, byte** outData, u32* outSize);
+    bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, u8** outData, u32* outSize);
     bool DecodePixels(SArena* arena, const void* encodedBytes, u32 encodedByteCount, Pixels* outPixels);
 }

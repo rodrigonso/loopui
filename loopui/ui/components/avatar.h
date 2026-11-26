@@ -55,7 +55,7 @@ namespace UI
 
     struct AvatarResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("avatar");
+        static constexpr const SChar* TypeName = LOOPUI_S("avatar");
         struct Data
         {
             SString Name = {};

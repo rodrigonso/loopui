@@ -7,24 +7,20 @@
 #include <mutex>
 #include <thread>
 
-#if !defined(__clang__) && !defined(__GNUC__)
-#error "LoopUI requires compiler-provided atomic builtins."
-#endif
+static_assert(std::atomic_ref<u32>::is_always_lock_free, "u32 atomics must be lock-free");
 
-static_assert(__atomic_always_lock_free(sizeof(u32), nullptr), "u32 atomics must be lock-free");
+u32 SAtomicLoad(const u32* value) { return std::atomic_ref<u32>(*const_cast<u32*>(value)).load(std::memory_order_seq_cst); }
 
-u32 SAtomicLoad(const u32* value) { return __atomic_load_n(value, __ATOMIC_SEQ_CST); }
+void SAtomicStore(u32* value, u32 desired) { std::atomic_ref<u32>(*value).store(desired, std::memory_order_seq_cst); }
 
-void SAtomicStore(u32* value, u32 desired) { __atomic_store_n(value, desired, __ATOMIC_SEQ_CST); }
-
-u32 SAtomicExchange(u32* value, u32 desired) { return __atomic_exchange_n(value, desired, __ATOMIC_SEQ_CST); }
+u32 SAtomicExchange(u32* value, u32 desired) { return std::atomic_ref<u32>(*value).exchange(desired, std::memory_order_seq_cst); }
 
 bool SAtomicCompareExchange(u32* value, u32 expected, u32 desired)
 {
-    return __atomic_compare_exchange_n(value, &expected, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    return std::atomic_ref<u32>(*value).compare_exchange_strong(expected, desired, std::memory_order_seq_cst, std::memory_order_seq_cst);
 }
 
-u32 SAtomicFetchAdd(u32* value, u32 addend) { return __atomic_fetch_add(value, addend, __ATOMIC_SEQ_CST); }
+u32 SAtomicFetchAdd(u32* value, u32 addend) { return std::atomic_ref<u32>(*value).fetch_add(addend, std::memory_order_seq_cst); }
 
 namespace
 {

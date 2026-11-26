@@ -46,7 +46,7 @@ namespace UI
 
     struct GridResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("grid");
+        static constexpr const SChar* TypeName = LOOPUI_S("grid");
         struct Data
         {
             u16 MinColWidth = 0;

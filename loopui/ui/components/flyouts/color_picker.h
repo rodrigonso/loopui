@@ -77,7 +77,7 @@ namespace UI::ColorPicker
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("colorPicker");
+        static constexpr const SChar* TypeName = LOOPUI_S("colorPicker");
         struct Data
         {
             Color Value = {};
@@ -93,7 +93,7 @@ namespace UI::ColorPicker
 
     struct AreaResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("colorArea");
+        static constexpr const SChar* TypeName = LOOPUI_S("colorArea");
         struct Data
         {
             Hsv Value = {};
@@ -103,7 +103,7 @@ namespace UI::ColorPicker
 
     struct SliderResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("colorSlider");
+        static constexpr const SChar* TypeName = LOOPUI_S("colorSlider");
         struct Data
         {
             f32 Value = 0.0f;
@@ -116,7 +116,7 @@ namespace UI::ColorPicker
 
     struct SwatchResult : ElementResult
     {
-        static constexpr const SChar* TypeName = S("colorSwatch");
+        static constexpr const SChar* TypeName = LOOPUI_S("colorSwatch");
         struct Data
         {
             Color Value = {};

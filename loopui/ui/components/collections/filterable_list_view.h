@@ -18,7 +18,7 @@ namespace UI::FilterableListView
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("filterableListView");
+        static constexpr const SChar* TypeName = LOOPUI_S("filterableListView");
         struct Data
         {
             SString Filter = {};

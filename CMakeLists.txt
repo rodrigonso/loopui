@@ -103,6 +103,7 @@ endfunction()
 
 set(LOOPUI_CORE_SOURCES
     loopui/layering_check.cpp
+    loopui/core/json.cpp
     loopui/core/perf.cpp
     loopui/core/time.cpp
     loopui/core/types/arena.cpp
@@ -599,7 +600,7 @@ if(LOOPUI_BUILD_HEADER_CHECKS)
     set_target_properties(LoopUIHeaderChecks PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
     target_include_directories(LoopUIHeaderChecks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_features(LoopUIHeaderChecks PRIVATE cxx_std_20)
-    target_compile_definitions(LoopUIHeaderChecks PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
+    target_compile_definitions(LoopUIHeaderChecks PRIVATE LOOPUI_NO_SHORT_NAMES "$<$<CONFIG:Debug>:_DEBUG>")
     if(WIN32)
         target_compile_definitions(LoopUIHeaderChecks PRIVATE UNICODE _UNICODE)
     endif()

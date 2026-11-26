@@ -7,7 +7,9 @@ for their corresponding ownership and storage needs.
 ## Strings
 
 LoopUI uses **`SChar`** — `char16_t`, UTF-16 — as its character type, not `wchar_t`. Write
-literals with the **`S("...")`** macro:
+literals with the **`S("...")`** macro (or **`LOOPUI_S("...")`** if you define
+`LOOPUI_NO_SHORT_NAMES` to keep the global namespace free of `S`, `byte`, `PI`, `min`, `max`,
+and `clamp` when embedding LoopUI alongside `using namespace std;`):
 
 ```cpp
 config.AppName = S("MyApp");

@@ -58,7 +58,7 @@ namespace UI::ListCore
 
     struct Result : ElementResult
     {
-        static constexpr const SChar* TypeName = S("listViewport");
+        static constexpr const SChar* TypeName = LOOPUI_S("listViewport");
         using Data = Collections::ViewData;
         static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
     };
