@@ -212,6 +212,7 @@ namespace Renderer
         u32 result = currentCapacity > 0 ? currentCapacity : initialCapacity;
         while (result < requiredCapacity)
         {
+            if (result > UINT32_MAX / 2) return requiredCapacity;
             result *= 2;
         }
         return result;
@@ -241,6 +242,7 @@ namespace Renderer
         void ShutdownFrameState()
         {
             if (!g_frameState) return;
+            ReleaseRetainedTextures();
             DrawList& dl = g_frameState->DrawList;
             SArray_ReleaseOwned(&dl.Instances);
             SArray_ReleaseOwned(&dl.Clips);

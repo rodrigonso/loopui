@@ -9,7 +9,7 @@ namespace UI::VirtualizationCore
     {
         SArena* Arena = nullptr;
 
-        f32* Tree = nullptr;
+        f64* Tree = nullptr;
         f32* Extents = nullptr;
 
         i64 ItemCount = 0;
@@ -28,15 +28,27 @@ namespace UI::VirtualizationCore
 
         f32 SanitizeExtent(f32 extent) { return (extent > 0.0f && isfinite(extent)) ? extent : 0.0f; }
 
-        void BITAdd(State* state, i64 index, f32 delta)
+        void BITAdd(State* state, i64 index, f64 delta)
         {
             for (i64 i = index + 1; i <= state->Capacity; i += i & (-i)) state->Tree[i] += delta;
         }
 
-        f32 BITPrefixSum(const State* state, i64 count)
+        void RebuildTree(State* state)
+        {
+            if (state->Capacity <= 0) return;
+            memset(state->Tree, 0, sizeof(f64) * (size_t)(state->Capacity + 1));
+            for (i64 i = 1; i <= state->HighWater; i++) state->Tree[i] += (f64)state->Extents[i - 1];
+            for (i64 i = 1; i <= state->Capacity; i++)
+            {
+                const i64 parent = i + (i & (-i));
+                if (parent <= state->Capacity) state->Tree[parent] += state->Tree[i];
+            }
+        }
+
+        f64 BITPrefixSum(const State* state, i64 count)
         {
             count = max(0LL, min(count, state->ItemCount));
-            f32 sum = 0.0f;
+            f64 sum = 0.0;
             for (i64 i = count; i > 0; i -= i & (-i)) sum += state->Tree[i];
             return sum;
         }
@@ -49,18 +61,11 @@ namespace UI::VirtualizationCore
             const i64 newCapacity = NextPowerOfTwo(max(16LL, needed));
             SArena* grown = SArena_Create({ .Name = "list extents" });
             f32* newExtents = SArena_PushArray<f32>(grown, (size_t)newCapacity);
-            f32* newTree = SArena_PushArray<f32>(grown, (size_t)newCapacity + 1);
+            f64* newTree = SArena_PushArray<f64>(grown, (size_t)newCapacity + 1);
 
             if (state->HighWater > 0)
             {
                 memcpy(newExtents, state->Extents, sizeof(f32) * (size_t)state->HighWater);
-
-                for (i64 i = 1; i <= state->HighWater; i++) newTree[i] += newExtents[i - 1];
-                for (i64 i = 1; i <= newCapacity; i++)
-                {
-                    const i64 parent = i + (i & (-i));
-                    if (parent <= newCapacity) newTree[parent] += newTree[i];
-                }
             }
 
             SArena_Release(state->Arena);
@@ -68,6 +73,7 @@ namespace UI::VirtualizationCore
             state->Extents = newExtents;
             state->Tree = newTree;
             state->Capacity = newCapacity;
+            if (state->HighWater > 0) RebuildTree(state);
         }
 
         f32 GetExtent(const State* state, i64 index)
@@ -96,7 +102,29 @@ namespace UI::VirtualizationCore
         if (!state) return;
         itemCount = max(0LL, itemCount);
 
-        if (itemCount > state->HighWater)
+        if (itemCount < state->HighWater)
+        {
+            const i64 removed = state->HighWater - itemCount;
+            if (removed > state->Capacity / 4)
+            {
+                memset(state->Extents + itemCount, 0, sizeof(f32) * (size_t)removed);
+                state->HighWater = itemCount;
+                RebuildTree(state);
+            }
+            else
+            {
+                for (i64 index = itemCount; index < state->HighWater; index++)
+                {
+                    if (state->Extents[index] != 0.0f)
+                    {
+                        BITAdd(state, index, -(f64)state->Extents[index]);
+                        state->Extents[index] = 0.0f;
+                    }
+                }
+                state->HighWater = itemCount;
+            }
+        }
+        else if (itemCount > state->HighWater)
         {
             EnsureCapacity(state, itemCount);
 
@@ -104,7 +132,7 @@ namespace UI::VirtualizationCore
             for (i64 index = state->HighWater; index < itemCount; index++)
             {
                 state->Extents[index] = clampedDefault;
-                if (clampedDefault != 0.0f) BITAdd(state, index, clampedDefault);
+                if (clampedDefault != 0.0f) BITAdd(state, index, (f64)clampedDefault);
             }
             state->HighWater = itemCount;
         }
@@ -117,25 +145,25 @@ namespace UI::VirtualizationCore
         if (!state || index < 0 || index >= state->ItemCount) return;
 
         const f32 clamped = SanitizeExtent(extent);
-        const f32 delta = clamped - state->Extents[index];
-        if (delta == 0.0f) return;
+        const f64 delta = (f64)clamped - (f64)state->Extents[index];
+        if (delta == 0.0) return;
         BITAdd(state, index, delta);
         state->Extents[index] = clamped;
     }
 
-    f32 ItemStart(const State* state, i64 index) { return state ? BITPrefixSum(state, index) : 0.0f; }
+    f32 ItemStart(const State* state, i64 index) { return state ? (f32)BITPrefixSum(state, index) : 0.0f; }
 
-    f32 ContentExtent(const State* state) { return state ? BITPrefixSum(state, state->ItemCount) : 0.0f; }
+    f32 ContentExtent(const State* state) { return state ? (f32)BITPrefixSum(state, state->ItemCount) : 0.0f; }
 
     i64 ItemAtPixel(const State* state, f32 pixel)
     {
         if (!state || state->ItemCount <= 0) return 0;
 
         const i64 n = state->ItemCount;
-        const f32 target = max(0.0f, pixel);
+        const f64 target = max(0.0f, pixel);
 
         i64 pos = 0;
-        f32 remaining = target;
+        f64 remaining = target;
         i64 step = 1;
         while (step * 2 <= n) step *= 2;
         for (; step > 0; step >>= 1)

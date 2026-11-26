@@ -45,6 +45,7 @@
 @property(nonatomic, strong) id<CAMetalDrawable> Drawable;
 @property(nonatomic, strong) id<MTLTexture> Target;
 @property(nonatomic, strong) id<MTLCommandBuffer> CommandBuffer;
+@property(nonatomic, strong) id<MTLBlitCommandEncoder> UploadEncoder;
 @property(nonatomic, strong) id<MTLRenderCommandEncoder> RenderEncoder;
 
 @property(nonatomic, strong) id<MTLRenderPipelineState> QuadPipeline;

@@ -551,6 +551,11 @@ namespace Renderer
             LoopUIMetalOwner* owner = MetalOwner();
 
             GlyphAtlas::EndFrame();
+            if (owner.UploadEncoder)
+            {
+                [owner.UploadEncoder endEncoding];
+                owner.UploadEncoder = nil;
+            }
 
             const Size32 size = g_frameState->CurrentFrameSize;
             CountFrameDraws();
@@ -603,6 +608,11 @@ namespace Renderer
             LoopUIMetalOwner* owner = MetalOwner();
 
             GlyphAtlas::EndFrame();
+            if (owner.UploadEncoder)
+            {
+                [owner.UploadEncoder endEncoding];
+                owner.UploadEncoder = nil;
+            }
             if (owner.RenderEncoder) [owner.RenderEncoder endEncoding];
             ReleaseRetainedTextures();
             owner.RenderEncoder = nil;

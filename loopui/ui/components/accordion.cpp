@@ -150,10 +150,11 @@ namespace UI::Accordion
         state->KeyCapacity = 0;
     }
 
-    bool IsExpanded(const State* state, u64 key) { return FindKey(state, key) >= 0; }
+    bool IsExpanded(const State* state, u64 key) { return state && FindKey(state, key) >= 0; }
 
     void SetExpanded(State* state, u64 key, bool expanded)
     {
+        if (!state) return;
         if (!expanded)
         {
             RemoveKey(state, key);

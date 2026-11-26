@@ -55,10 +55,15 @@ namespace
             u32 writeAt = totalLen > suffixLen ? totalLen - suffixLen : 0;
             memcpy(buffer + writeAt, TruncatedSuffix, suffixLen);
             totalLen = writeAt + suffixLen;
+            buffer[totalLen] = '\0';
         }
         else if (totalLen > 0 && buffer[totalLen - 1] != '\n')
         {
             buffer[totalLen++] = '\n';
+            buffer[totalLen] = '\0';
+        }
+        else
+        {
             buffer[totalLen] = '\0';
         }
 
@@ -90,8 +95,8 @@ namespace
         if (!truncated && totalLen > 0 && buffer[totalLen - 1] != '\n')
         {
             buffer[totalLen++] = '\n';
-            buffer[totalLen] = '\0';
         }
+        buffer[totalLen] = '\0';
 
         WriteToLog(buffer, totalLen);
     }
@@ -102,7 +107,7 @@ void Log::Initialize(const SChar* appName, const SChar* appDataDirectory)
     if (!appDataDirectory || appDataDirectory[0] == u'\0') return;
 
     SChar lowerName[128];
-    SStr_Copy(lowerName, appName);
+    SStr_Copy(lowerName, appName && appName[0] ? appName : S("app"));
     SStr_ToLowerAscii(lowerName);
 
     constexpr u32 c_fileNameCapacity = 160;
@@ -134,11 +139,13 @@ void Log::Shutdown()
 {
     Info("Logger shutting down");
 
+    SLockAcquire(&g_logLock);
     if (g_logFile.IsValid())
     {
         FileSystem::Flush(g_logFile);
         FileSystem::Close(&g_logFile);
     }
+    SLockRelease(&g_logLock);
 }
 
 void Log::Info(const char* fmt, ...)

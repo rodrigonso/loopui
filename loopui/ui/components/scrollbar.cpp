@@ -30,7 +30,7 @@ namespace UI
 
         u32 TrackExtent(Rect32 track, bool isHorizontal)
         {
-            return isHorizontal ? (u32)(track.Right - track.Left) : (u32)(track.Bottom - track.Top);
+            return (u32)max(0, isHorizontal ? (track.Right - track.Left) : (track.Bottom - track.Top));
         }
 
         u16 TrackEndInset(u16 clipRadius, u16 padding) { return clipRadius > padding ? (u16)(clipRadius - padding) : (u16)0; }

@@ -44,7 +44,7 @@ namespace UI
 
             const u64 now = Runtime::GetFrameTimeUs();
             const f32 elapsedMs = now > a->StartUs ? (f32)(now - a->StartUs) / 1000.0f : 0.0f;
-            if (elapsedMs >= a->Duration)
+            if (!(a->Duration > 0.0f) || elapsedMs >= a->Duration)
             {
                 a->Value = a->Target;
                 a->Finished = true;
@@ -60,7 +60,7 @@ namespace UI
         {
             const f32 ms = Motion::Duration(durationMs);
             Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-            if (ms <= 0.0f)
+            if (!(ms > 0.0f) || !isfinite(ms))
             {
                 Place(a, target);
                 return;
@@ -91,7 +91,11 @@ namespace UI
 
     f32 Motion::Duration(f32 durationMs) { return Settings::IsMotionReduced() ? 0.0f : durationMs; }
 
-    f32 Animate(AnimFloat* a, f32 target, f32 durationMs, Easing easing) { return AnimateTo(a, target, durationMs, easing); }
+    f32 Animate(AnimFloat* a, f32 target, f32 durationMs, Easing easing)
+    {
+        if (!isfinite(target)) return a->Initialized ? a->Value : 0.0f;
+        return AnimateTo(a, target, durationMs, easing);
+    }
 
     Color Animate(AnimColor* a, Color target, f32 durationMs, Easing easing) { return AnimateTo(a, target, durationMs, easing); }
 

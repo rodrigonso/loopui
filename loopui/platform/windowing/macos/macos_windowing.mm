@@ -200,7 +200,12 @@ namespace
 
 - (void)mouseExited:(NSEvent*)event
 {
-    PushMouseMove(self, event);
+    (void)event;
+    if (([NSEvent pressedMouseButtons] & 7u) == 0)
+    {
+        Runtime::EventQueue::PostPointerMove(Events(), -32768, -32768);
+        RequestFrame();
+    }
 }
 
 - (void)mouseMoved:(NSEvent*)event

@@ -147,7 +147,7 @@ namespace
 
     struct Conversion
     {
-        SFormatArg Wanted[3];
+        SFormatArg Wanted[4];
         u32 WantedCount;
         const char* What;
     };
@@ -331,7 +331,7 @@ namespace
                 }
                 else if (conversion == u'p')
                 {
-                    if (!take({{SFormatArg::Pointer, SFormatArg::WideString, SFormatArg::NarrowString}, 3, what})) break;
+                    if (!take({{SFormatArg::Pointer, SFormatArg::WideString, SFormatArg::NarrowString, SFormatArg::Null}, 4, what})) break;
                     written = snprintf(narrow, sizeof(narrow), spec, va_arg(args, void*));
                 }
                 else if (isInteger && isWide)

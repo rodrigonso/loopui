@@ -496,6 +496,11 @@ namespace UI::TextEditor
             {
                 ScrollCore::SnapToPixels(metrics, &state->Scroll, scrollbarResult.ScrollPixels);
             }
+            const ScrollCore::Pt pt = ScrollPt(state);
+            renderData->Frame.ScrollLine = (u32)max(0LL, pt.Idx);
+            renderData->Frame.ScrollOffsetY = pt.Off;
+            state->FrameViewport.FirstVisibleLine = renderData->Frame.ScrollLine;
+            state->FrameViewport.ScrollOffsetY = renderData->Frame.ScrollOffsetY;
         }
 
         state->_FrameOuter = &outer;

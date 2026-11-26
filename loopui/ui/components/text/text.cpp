@@ -382,7 +382,7 @@ namespace UI
         else if (result.MouseDoubleClicked(MouseButton::Left))
             TextCore::SelectWordAt(edit, hitTest());
         else if (result.Flags & LeftPressed)
-            TextCore::PlaceCursor(edit, hitTest(), false);
+            TextCore::PlaceCursor(edit, hitTest(), (result.Modifiers & ::Input::Modifier::Shift) != 0);
 
         if ((result.Flags & LeftDragging) && !(result.Flags & LeftPressed))
             TextCore::PlaceCursor(edit, hitTest(), true);

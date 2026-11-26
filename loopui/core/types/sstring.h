@@ -71,7 +71,7 @@ inline void SString_EnsureRoom(SString str, u32 additional)
         S_FAIL_IF(!SString_Reserve(str, data->Length + additional + 1));
         return;
     }
-    S_FAIL_IF(data->Length + additional >= data->Capacity);
+    S_FAIL_IF(additional >= data->Capacity || data->Length >= data->Capacity - additional);
 }
 
 namespace SStringInternal
@@ -112,6 +112,7 @@ namespace SStringInternal
 
 inline SString SString_MakeEmpty(SArena* arena, u32 capacity)
 {
+    if (capacity == 0) capacity = 1;
     SString result;
     result.Data = (SStringData*)SArena_Alloc(arena, sizeof(SStringData) + sizeof(SChar) * capacity, alignof(SStringData));
     result.Data->OwnedArena = nullptr;
