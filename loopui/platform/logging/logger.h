@@ -30,6 +30,8 @@ namespace Log
         }
 
         void DebugOutput(const char* utf8Text);
+        // Lock-free, async-signal-safe write used by crash reporting.
+        void WriteCrash(const char* text, u32 length);
     }
 
     template <typename... Args> inline void Info(const SChar* fmt, Args... args) { Internal::Write(Internal::Level::Info, fmt, args...); }

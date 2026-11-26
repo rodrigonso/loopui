@@ -34,6 +34,7 @@
 #include "loopui/ui/components/modal.h"
 #include "loopui/ui/components/sheet.h"
 #include "loopui/ui/components/tabs/tabs.h"
+#include "loopui/ui/components/text/number_field.h"
 #include "loopui/ui/components/text/tag_input.h"
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/text/text_editor.h"
@@ -5084,6 +5085,100 @@ namespace
         Close(app);
     }
 
+    struct ReleaseBlockerApp
+    {
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::NumberField::State* NanField = nullptr;
+        static inline UI::NumberField::State* HugeField = nullptr;
+        static inline bool Cyclic = false;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Tree = UI::TreeView::MakeState(permanentArena);
+            NanField = UI::NumberField::MakeState(permanentArena);
+            HugeField = UI::NumberField::MakeState(permanentArena);
+            Cyclic = false;
+        }
+
+        static void Shutdown()
+        {
+            UI::TreeView::ReleaseState(Tree);
+            UI::NumberField::ReleaseState(NanField);
+            UI::NumberField::ReleaseState(HugeField);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(UI::Sp(8)));
+            {
+                if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
+                if (UI::Button(S("reveal_cycle"), SString_Literal(frame, S("Cycle"))).Activated())
+                {
+                    Cyclic = true;
+                    UI::TreeView::RevealNode(Tree, 10);
+                }
+
+                // Allocated in the frame arena so a stale pointer from the previous frame would fault.
+                auto* nodes = (UI::TreeView::Node*)SArena_Alloc(frame, sizeof(UI::TreeView::Node) * 5, alignof(UI::TreeView::Node));
+                nodes[0] = { 1, 0, true };
+                nodes[1] = { 2, 1, true };
+                nodes[2] = { 3, 2, false };
+                nodes[3] = { 10, Cyclic ? 11ull : 0ull, true };
+                nodes[4] = { 11, Cyclic ? 10ull : 0ull, true };
+
+                UI::TreeView::Params params = {};
+                params.Nodes = nodes;
+                params.NodeCount = 5;
+                UI::TreeView::BeginBuild(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)));
+                for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
+                {
+                    UI::TreeView::BeginRow(Tree);
+                    SChar label[24];
+                    SStr_Format(label, S("Node %llu"), (unsigned long long)UI::TreeView::RowNodeID(Tree, row));
+                    UI::Text(S("label"), SString_FromCStr(frame, label));
+                    UI::TreeView::EndRow(Tree);
+                }
+                UI::TreeView::EndBuild(Tree);
+
+                UI::NumberField::Build(S("nan_num"), NanField, (f64)NAN, UI::NumberField::Options{}.Min(5.0).Max(20.0));
+                UI::NumberField::Build(S("huge_num"), HugeField, 1e100, UI::NumberField::Options{}.Decimals(2));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void ReleaseBlockerRegressions()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ReleaseBlockerApp::Initialize;
+        config.Shutdown = ReleaseBlockerApp::Shutdown;
+        config.Build = ReleaseBlockerApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+
+        // NumberField sanitizes NaN and huge values without looping or truncating.
+        DO(engine, "assert nan_num.value == 5");
+        DO(engine, "assert huge_num.value == 1000000000000000");
+
+        // RevealNode works with frame-arena nodes and terminates on cyclic parent chains.
+        DO(engine, "assert __row:3 missing");
+        DO(engine, "click reveal --wait");
+        DO(engine, "assert __row:3");
+        CHECK(UI::TreeView::IsExpanded(ReleaseBlockerApp::Tree, 1) && UI::TreeView::IsExpanded(ReleaseBlockerApp::Tree, 2));
+        DO(engine, "click reveal_cycle --wait");
+
+        // Zero-size frames (as when a window is minimized) must not crash the renderer.
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 0, 0 }, 1.0f, Color{ 0, 0, 0, 255 });
+        Renderer::EndFrame();
+        Renderer::DestroyTarget(target);
+
+        Close(app);
+    }
+
     struct Test
     {
         const char* Name;
@@ -5186,6 +5281,7 @@ namespace
         { "CollectionTypeAhead", CollectionTypeAhead },
         { "CustomScrollbar", CustomScrollbar },
         { "Collections", Collections },
+        { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "PerfCounts", PerfCounts },
     };
 }

@@ -30,6 +30,8 @@ namespace UI::TextCore
         Renderer::InlineMetrics WholeMetrics = {};
         PreparedRange* Whole = nullptr; // in the run's storage, for as long as the run
         u8 HasWholeMetrics : 1 = false;
+        u8 HasBreakOpportunity : 1 = false;
+        u8 HasTrailingSpace : 1 = false;
     };
     struct PreparedRange
     {

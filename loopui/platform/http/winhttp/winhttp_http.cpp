@@ -52,6 +52,8 @@ namespace Http
 
             HINTERNET ConnectionHandle;
             HINTERNET RequestHandle;
+            u32 CallbackDepth;
+            bool CloseRequested;
             bool RequestHandleClosed;
 
             volatile LONG CompletionPosted;
@@ -282,17 +284,35 @@ namespace Http
             return nullptr;
         }
 
-        Entry* FindEntryForCallback(RequestId requestId, HINTERNET requestHandle)
+        Entry* FindEntryForRequestHandle_LockHeld(HINTERNET requestHandle)
+        {
+            HTTPSystem* system = g_httpSystem;
+            for (u32 i = 0; i < c_maxRequestSlots; i++)
+            {
+                if (system->Entries[i].Public.Id != InvalidRequestId && system->Entries[i].RequestHandle == requestHandle)
+                {
+                    return &system->Entries[i];
+                }
+            }
+            return nullptr;
+        }
+
+        Entry* AcquireEntryForCallback(RequestId requestId, HINTERNET requestHandle)
         {
             HTTPSystem* system = g_httpSystem;
             if (!system) return nullptr;
-            ::AcquireSRWLockShared(&system->Lock);
+            ::AcquireSRWLockExclusive(&system->Lock);
             Entry* entry = FindEntryForId_LockHeld(requestId);
-            if (entry && entry->RequestHandle != requestHandle)
+            if (!entry || entry->RequestHandle != requestHandle || entry->RequestHandleClosed || entry->CloseRequested
+                || entry->CompletionPosted != 0)
             {
                 entry = nullptr;
             }
-            ::ReleaseSRWLockShared(&system->Lock);
+            else
+            {
+                entry->CallbackDepth++;
+            }
+            ::ReleaseSRWLockExclusive(&system->Lock);
             return entry;
         }
 
@@ -444,28 +464,36 @@ namespace Http
             }
         }
 
-        bool ClaimCompletion(Entry* entry, bool setError, Error error = Error::None, u32 nativeCode = 0)
+        HINTERNET TakeRequestHandleForClose_LockHeld(Entry* entry)
+        {
+            if (!entry->RequestHandle || entry->RequestHandleClosed || entry->CallbackDepth != 0) return nullptr;
+            entry->RequestHandleClosed = true;
+            return entry->RequestHandle;
+        }
+
+        bool ClaimCompletion_LockHeld(Entry* entry, bool setError, Error error = Error::None, u32 nativeCode = 0)
+        {
+            if (entry->Public.Id == InvalidRequestId || entry->CompletionPosted != 0) return false;
+            if (setError && entry->Public.Error != Error::Cancelled)
+            {
+                entry->Public.Error = error;
+                entry->Public.Platform.Domain = nativeCode != 0 ? S("win32") : nullptr;
+                entry->Public.Platform.Code = (i64)nativeCode;
+            }
+            ::InterlockedExchange(&entry->CompletionPosted, 1);
+            // A read that ended in an error or a cancel leaves its write open; nothing more comes.
+            if (SArena_IsWriting(&entry->Arena)) SArena_EndWrite(&entry->Arena, 0);
+            return true;
+        }
+
+        bool ClaimCompletion(Entry* entry, bool setError, Error error = Error::None, u32 nativeCode = 0, bool deferQueue = false)
         {
             HTTPSystem* system = g_httpSystem;
-            bool claimed = false;
-
             ::AcquireSRWLockExclusive(&system->Lock);
-            if (entry->Public.Id != InvalidRequestId && entry->CompletionPosted == 0)
-            {
-                if (setError && entry->Public.Error != Error::Cancelled)
-                {
-                    entry->Public.Error = error;
-                    entry->Public.Platform.Domain = nativeCode != 0 ? S("win32") : nullptr;
-                    entry->Public.Platform.Code = (i64)nativeCode;
-                }
-                ::InterlockedExchange(&entry->CompletionPosted, 1);
-                // A read that ended in an error or a cancel leaves its write open; nothing more comes.
-                if (SArena_IsWriting(&entry->Arena)) SArena_EndWrite(&entry->Arena, 0);
-                claimed = true;
-            }
+            const bool claimed = ClaimCompletion_LockHeld(entry, setError, error, nativeCode);
             ::ReleaseSRWLockExclusive(&system->Lock);
 
-            if (claimed)
+            if (claimed && !deferQueue)
             {
                 QueueClaimedCompletion(entry);
             }
@@ -499,6 +527,9 @@ namespace Http
             entry->Public.Id = InvalidRequestId;
             entry->RequestHandle = nullptr;
             entry->ConnectionHandle = nullptr;
+            entry->CallbackDepth = 0;
+            entry->CloseRequested = false;
+            entry->RequestHandleClosed = true;
             SArena_ResetAndDecommit(&entry->Arena);
             if (system->EntriesInUse > 0) system->EntriesInUse--;
             ::ReleaseSRWLockExclusive(&system->Lock);
@@ -507,77 +538,75 @@ namespace Http
             if (connectionHandle) ::WinHttpCloseHandle(connectionHandle);
         }
 
-        void OnSendRequestComplete(Entry* entry)
+        bool OnSendRequestComplete(Entry* entry, HINTERNET requestHandle)
         {
-            if (IsCompletionPosted(entry)) return;
-            if (!::WinHttpReceiveResponse(entry->RequestHandle, nullptr))
+            if (IsCompletionPosted(entry)) return false;
+            if (!::WinHttpReceiveResponse(requestHandle, nullptr))
             {
-                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+                return ClaimCompletion(entry, true, Error::Transport, ::GetLastError(), true);
             }
+            return false;
         }
 
-        void OnHeadersAvailable(Entry* entry)
+        bool OnHeadersAvailable(Entry* entry, HINTERNET requestHandle)
         {
-            if (IsCompletionPosted(entry)) return;
+            if (IsCompletionPosted(entry)) return false;
 
             DWORD statusCode = 0;
             DWORD size = sizeof(statusCode);
-            if (!::WinHttpQueryHeaders(entry->RequestHandle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            if (!::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                     WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &size, WINHTTP_NO_HEADER_INDEX))
             {
-                ClaimCompletion(entry, true, Error::InvalidResponse, ::GetLastError());
-                return;
+                return ClaimCompletion(entry, true, Error::InvalidResponse, ::GetLastError(), true);
             }
 
             SetHttpStatus(entry, statusCode);
-            if (IsCompletionPosted(entry)) return;
+            if (IsCompletionPosted(entry)) return false;
 
-            if (!::WinHttpQueryDataAvailable(entry->RequestHandle, nullptr))
+            if (!::WinHttpQueryDataAvailable(requestHandle, nullptr))
             {
-                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+                return ClaimCompletion(entry, true, Error::Transport, ::GetLastError(), true);
             }
+            return false;
         }
 
-        void OnDataAvailable(Entry* entry, const DWORD* availableBytes)
+        bool OnDataAvailable(Entry* entry, HINTERNET requestHandle, const DWORD* availableBytes)
         {
-            if (IsCompletionPosted(entry)) return;
+            if (IsCompletionPosted(entry)) return false;
             if (!availableBytes)
             {
-                ClaimCompletion(entry, true, Error::InvalidResponse);
-                return;
+                return ClaimCompletion(entry, true, Error::InvalidResponse, 0, true);
             }
 
             const DWORD bytesAvailable = *availableBytes;
             if (bytesAvailable == 0)
             {
-                ClaimCompletion(entry, false);
-                return;
+                return ClaimCompletion(entry, false, Error::None, 0, true);
             }
 
             const u64 bodyRoom = c_maxResponseBodyBytes - entry->Public.BodyLengthBytes;
             if (bytesAvailable > bodyRoom)
             {
-                ClaimCompletion(entry, true, Error::InvalidResponse, ERROR_FILE_TOO_LARGE);
-                return;
+                return ClaimCompletion(entry, true, Error::InvalidResponse, ERROR_FILE_TOO_LARGE, true);
             }
 
             const SArenaTail tail = SArena_BeginWrite(&entry->Arena, bytesAvailable);
             const u64 room = tail.Available < bodyRoom ? tail.Available : bodyRoom;
             const DWORD readBytes = room < 0xFFFFFFFFu ? (DWORD)room : 0xFFFFFFFFu;
 
-            if (!::WinHttpReadData(entry->RequestHandle, tail.Data, readBytes, nullptr))
+            if (!::WinHttpReadData(requestHandle, tail.Data, readBytes, nullptr))
             {
-                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+                return ClaimCompletion(entry, true, Error::Transport, ::GetLastError(), true);
             }
+            return false;
         }
 
-        void OnReadComplete(Entry* entry, u32 bytesRead)
+        bool OnReadComplete(Entry* entry, HINTERNET requestHandle, u32 bytesRead)
         {
-            if (IsCompletionPosted(entry)) return;
+            if (IsCompletionPosted(entry)) return false;
             if (bytesRead == 0)
             {
-                ClaimCompletion(entry, false);
-                return;
+                return ClaimCompletion(entry, false, Error::None, 0, true);
             }
 
             if (!entry->Public.Body)
@@ -587,16 +616,46 @@ namespace Http
             entry->Public.BodyLengthBytes += bytesRead;
             SArena_EndWrite(&entry->Arena, bytesRead);
 
-            if (!::WinHttpQueryDataAvailable(entry->RequestHandle, nullptr))
+            if (!::WinHttpQueryDataAvailable(requestHandle, nullptr))
             {
-                ClaimCompletion(entry, true, Error::Transport, ::GetLastError());
+                return ClaimCompletion(entry, true, Error::Transport, ::GetLastError(), true);
             }
+            return false;
         }
 
-        void OnRequestError(Entry* entry, const WINHTTP_ASYNC_RESULT* result)
+        bool OnRequestError(Entry* entry, const WINHTTP_ASYNC_RESULT* result)
         {
             const u32 nativeCode = result ? result->dwError : 0;
-            ClaimCompletion(entry, true, Error::Transport, nativeCode);
+            return ClaimCompletion(entry, true, Error::Transport, nativeCode, true);
+        }
+
+        void OnHandleClosing(HINTERNET handle)
+        {
+            HTTPSystem* system = g_httpSystem;
+            Entry* entryToComplete = nullptr;
+            Entry* entryToRelease = nullptr;
+
+            if (system && !IsShuttingDown())
+            {
+                ::AcquireSRWLockExclusive(&system->Lock);
+                Entry* entry = FindEntryForRequestHandle_LockHeld(handle);
+                if (entry)
+                {
+                    entry->RequestHandle = nullptr;
+                    entry->RequestHandleClosed = true;
+                    if ((entry->Abandoned || entry->CloseRequested || entry->Public.Error == Error::Cancelled)
+                        && ClaimCompletion_LockHeld(entry, true, Error::Cancelled))
+                    {
+                        if (entry->Abandoned) entryToRelease = entry;
+                        else entryToComplete = entry;
+                    }
+                }
+                ::ReleaseSRWLockExclusive(&system->Lock);
+            }
+
+            if (entryToRelease) ReleaseEntry(entryToRelease);
+            else if (entryToComplete) QueueClaimedCompletion(entryToComplete);
+            DropOutstanding();
         }
 
         void CALLBACK WinHTTPCallback(HINTERNET requestHandle, DWORD_PTR context, DWORD status, LPVOID statusInformation,
@@ -605,32 +664,42 @@ namespace Http
             // The last callback a connection or request handle gets; the session's own has been removed.
             if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING)
             {
-                DropOutstanding();
+                OnHandleClosing(requestHandle);
                 return;
             }
 
             const RequestId requestId = (RequestId)context;
-            Entry* entry = FindEntryForCallback(requestId, requestHandle);
+            Entry* entry = AcquireEntryForCallback(requestId, requestHandle);
             if (!entry) return;
 
+            bool claimedCompletion = false;
             switch (status)
             {
             case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-                OnSendRequestComplete(entry);
+                claimedCompletion = OnSendRequestComplete(entry, requestHandle);
                 break;
             case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
-                OnHeadersAvailable(entry);
+                claimedCompletion = OnHeadersAvailable(entry, requestHandle);
                 break;
             case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
-                OnDataAvailable(entry, (const DWORD*)statusInformation);
+                claimedCompletion = OnDataAvailable(entry, requestHandle, (const DWORD*)statusInformation);
                 break;
             case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
-                OnReadComplete(entry, statusInformationLength);
+                claimedCompletion = OnReadComplete(entry, requestHandle, statusInformationLength);
                 break;
             case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
-                OnRequestError(entry, (const WINHTTP_ASYNC_RESULT*)statusInformation);
+                claimedCompletion = OnRequestError(entry, (const WINHTTP_ASYNC_RESULT*)statusInformation);
                 break;
             }
+
+            HTTPSystem* system = g_httpSystem;
+            ::AcquireSRWLockExclusive(&system->Lock);
+            if (entry->CallbackDepth > 0) entry->CallbackDepth--;
+            HINTERNET handleToClose = entry->CloseRequested ? TakeRequestHandleForClose_LockHeld(entry) : nullptr;
+            ::ReleaseSRWLockExclusive(&system->Lock);
+
+            if (handleToClose) ::WinHttpCloseHandle(handleToClose);
+            if (claimedCompletion) QueueClaimedCompletion(entry);
         }
     }
 
@@ -754,20 +823,27 @@ namespace Http
         if (!system) return;
 
         HINTERNET requestHandle = nullptr;
+        Entry* claimNow = nullptr;
         ::AcquireSRWLockExclusive(&system->Lock);
         Entry* entry = FindEntryForId_LockHeld(requestId);
-        if (entry && entry->CompletionPosted == 0 && !entry->RequestHandleClosed)
+        if (entry && entry->CompletionPosted == 0)
         {
             entry->Public.Error = Error::Cancelled;
             entry->Public.Platform = {};
-            requestHandle = entry->RequestHandle;
-            entry->RequestHandleClosed = requestHandle != nullptr;
+            entry->CloseRequested = true;
+            requestHandle = TakeRequestHandleForClose_LockHeld(entry);
+            // No request handle to produce HANDLE_CLOSING: complete cancellation directly.
+            if (!requestHandle && !entry->RequestHandleClosed && !entry->RequestHandle) claimNow = entry;
         }
         ::ReleaseSRWLockExclusive(&system->Lock);
 
         if (requestHandle)
         {
             ::WinHttpCloseHandle(requestHandle);
+        }
+        else if (claimNow)
+        {
+            ClaimCompletion(claimNow, true, Error::Cancelled);
         }
     }
 
@@ -859,10 +935,13 @@ namespace Http
         for (Entry& entry : system->Entries)
         {
             if (entry.Public.Id == InvalidRequestId) continue;
-            if (entry.RequestHandle && !entry.RequestHandleClosed) handles[handleCount++] = entry.RequestHandle;
-            if (entry.ConnectionHandle) handles[handleCount++] = entry.ConnectionHandle;
-            entry.RequestHandleClosed = true;
-            entry.ConnectionHandle = nullptr;
+            entry.CloseRequested = true;
+            if (HINTERNET req = TakeRequestHandleForClose_LockHeld(&entry)) handles[handleCount++] = req;
+            if (entry.ConnectionHandle)
+            {
+                handles[handleCount++] = entry.ConnectionHandle;
+                entry.ConnectionHandle = nullptr;
+            }
         }
         ::ReleaseSRWLockExclusive(&system->Lock);
         for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
@@ -914,11 +993,11 @@ namespace Http
             if (entry.Public.Id == InvalidRequestId || entry.Completions != queue) continue;
             entry.Abandoned = true;
             if (entry.EventQueued) queued[queuedCount++] = &entry;
-            else if (entry.CompletionPosted == 0 && !entry.RequestHandleClosed && entry.RequestHandle)
+            else if (entry.CompletionPosted == 0)
             {
                 entry.Public.Error = Error::Cancelled;
-                handles[handleCount++] = entry.RequestHandle;
-                entry.RequestHandleClosed = true;
+                entry.CloseRequested = true;
+                if (HINTERNET req = TakeRequestHandleForClose_LockHeld(&entry)) handles[handleCount++] = req;
             }
         }
         ::ReleaseSRWLockExclusive(&system->Lock);

@@ -1021,19 +1021,43 @@ namespace UI
 
         S_FORCEINLINE bool ConstraintIndefinite(const Constraints& c, u8 axis) { return axis == 0 ? c.IndefiniteWidth : c.IndefiniteHeight; }
 
-        bool ReusableAt(const MeasureEntry& entry, const Constraints& c)
+        bool DependsOnDefiniteSize(const LayoutNode* node)
+        {
+            for (u8 axis = 0; axis < 2; ++axis)
+            {
+                const SizeKind kind = SizeSpec(node, axis).Kind;
+                if (kind == SizeKind::Fill || kind == SizeKind::Percent) return true;
+                if (MinSpec(node, axis).Kind == SizeKind::Percent || MaxSpec(node, axis).Kind == SizeKind::Percent) return true;
+            }
+            return false;
+        }
+
+        bool ReusableAt(const LayoutNode* element, const MeasureEntry& entry, const Constraints& c, bool sizeIndependent)
         {
             if (entry.Key.MinContent != c.MinContent) return false;
             for (u8 axis = 0; axis < 2; ++axis)
             {
                 if (ConstraintBasis(entry.Key, axis) != ConstraintBasis(c, axis)) return false;
                 if (ConstraintMin(entry.Key, axis) == ConstraintMin(c, axis) && ConstraintMax(entry.Key, axis) == ConstraintMax(c, axis)
-                    && ConstraintIndefinite(entry.Key, axis) == ConstraintIndefinite(c, axis))
+                    && (sizeIndependent || ConstraintIndefinite(entry.Key, axis) == ConstraintIndefinite(c, axis)))
                 {
                     continue;
                 }
                 const u32 size = SizeAxis(entry.Size, axis);
-                if (!ConstraintTight(c, axis) || ConstraintMax(c, axis) != size || ConstraintMax(entry.Key, axis) < size) return false;
+                if (ConstraintTight(c, axis) && ConstraintMax(c, axis) == size && ConstraintMax(entry.Key, axis) >= size)
+                {
+                    continue;
+                }
+                if (sizeIndependent && ConstraintMin(c, axis) >= ConstraintMin(entry.Key, axis)
+                    && ConstraintMin(c, axis) <= size && size <= ConstraintMax(c, axis))
+                {
+                    const u32 maxContentOuter = SizeAxis(entry.MaxContentSize, axis) + FrameSum(element, axis);
+                    if (ConstraintMax(entry.Key, axis) >= maxContentOuter && ConstraintMax(c, axis) >= maxContentOuter)
+                    {
+                        continue;
+                    }
+                }
+                return false;
             }
             return true;
         }
@@ -1048,23 +1072,33 @@ namespace UI
             Perf::Count(Perf::Counter::LayoutCached);
         }
 
+        S_NOINLINE bool TryReuseCached(LayoutNode* element, MeasureCache& cache, const Constraints& c)
+        {
+            const bool sizeIndependent = !DependsOnDefiniteSize(element);
+            for (u8 i = 0; i < cache.Count; ++i)
+            {
+                if (!ReusableAt(element, cache.Entries[i], c, sizeIndependent)) continue;
+                UseEntry(element, cache, i);
+                return true;
+            }
+            return false;
+        }
+
         Size32 MeasureElement(LayoutNode* element, Constraints offer)
         {
             const Constraints c = CanonicalOffer(element, offer);
             MeasureCache& cache = g_pass.Caches[element->MeasureIndex];
-            for (u8 i = 0; i < cache.Count; ++i)
-            {
-                if (!ConstraintsEqual(cache.Entries[i].Key, c)) continue;
-                UseEntry(element, cache, i);
-                return cache.Entries[i].Size;
-            }
-            if (!cache.SizeSensitive)
+            if (cache.Count > 0)
             {
                 for (u8 i = 0; i < cache.Count; ++i)
                 {
-                    if (!ReusableAt(cache.Entries[i], c)) continue;
+                    if (!ConstraintsEqual(cache.Entries[i].Key, c)) continue;
                     UseEntry(element, cache, i);
                     return cache.Entries[i].Size;
+                }
+                if (!cache.SizeSensitive && TryReuseCached(element, cache, c))
+                {
+                    return element->Geometry.DesiredSize;
                 }
             }
 
@@ -1075,17 +1109,6 @@ namespace UI
             if (cache.Count < kMeasureEntries) cache.Count++;
             cache.Live = cache.Last = slot;
             return result;
-        }
-
-        bool DependsOnDefiniteSize(const LayoutNode* node)
-        {
-            for (u8 axis = 0; axis < 2; ++axis)
-            {
-                const SizeKind kind = SizeSpec(node, axis).Kind;
-                if (kind == SizeKind::Fill || kind == SizeKind::Percent) return true;
-                if (MinSpec(node, axis).Kind == SizeKind::Percent || MaxSpec(node, axis).Kind == SizeKind::Percent) return true;
-            }
-            return false;
         }
 
         bool MarkSizeSensitive(LayoutNode* node)

@@ -67,7 +67,7 @@ namespace UI
             data->MetricsResolved = true;
 
             TextCore::Run* run = nullptr;
-            if (!UsesLineLayout(data) && data->String.Data && data->String.Data->Length)
+            if (!data->HasHardBreak && data->String.Data && data->String.Data->Length)
             {
                 run = TextCore::Retain(Labels(), { data->String.Data->Base, data->String.Data->Length,
                     data->FontFamily, data->FontSize, data->StyleFlags, nullptr, 0 });
@@ -83,10 +83,23 @@ namespace UI
                 run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
                 run->WholeMetrics.Natural.Width = run->WholeMetrics.LineBox.Width =
                     (u16)min(ceilf(TextCore::Measure(*run, 0, run->Request.Length)), (f32)UINT16_MAX);
+                bool hasBreak = false;
+                for (u32 i = 0; i < run->Request.Length; ++i)
+                {
+                    const SChar ch = run->Request.Text[i];
+                    if (ch == u' ' || ch == u'\t' || ch == u'-' || ch == u'/' || ch >= 0x2000)
+                    {
+                        hasBreak = true;
+                        break;
+                    }
+                }
+                run->HasBreakOpportunity = hasBreak;
+                const SChar last = run->Request.Length ? run->Request.Text[run->Request.Length - 1] : 0;
+                run->HasTrailingSpace = last == u' ' || last == u'\t';
                 run->HasWholeMetrics = true;
             }
             data->Metrics = run->WholeMetrics;
-            data->Prepared = TextCore::Internal::PrepareWhole(run, data->Overflow);
+            data->LabelRun = run;
 
             TextCore::Internal::AddRef(run);
             EnsureFrameArrays();
@@ -109,7 +122,6 @@ namespace UI
             data->Overflow = options.Text.Overflow.Or(from.Overflow).Or(Renderer::TextOverflow::Hidden);
             data->Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap);
             data->HasHardBreak = ContainsNewline(frameString);
-            if (!UsesLineLayout(data)) FaceMetrics(data);
         }
 
         const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth)
@@ -146,6 +158,13 @@ namespace UI
             }
         }
 
+        bool FitsSingleLine(const TextResult::Data* data, const Renderer::InlineMetrics& metrics, u32 maxWidth, bool minContent)
+        {
+            if (data->HasHardBreak || data->Lines) return false;
+            if (data->LabelRun && (data->LabelRun->HasTrailingSpace || (minContent && data->LabelRun->HasBreakOpportunity))) return false;
+            return maxWidth == SizeUnbounded || metrics.Natural.Width <= maxWidth;
+        }
+
         void RenderText(Element* element)
         {
             DefaultRenderBackground(element);
@@ -153,10 +172,24 @@ namespace UI
             const Rect32& content = element->Geometry.ContentRect;
             if (!UsesLineLayout(d)) return TextInternal::DrawLabel(d, content);
 
-            const u32 lineHeight = FaceMetrics(d).LineBox.Height;
+            const Renderer::InlineMetrics& face = FaceMetrics(d);
+            const u32 lineHeight = face.LineBox.Height;
             if (lineHeight == 0) return;
 
             const i32 contentWidth = max(0, content.Right - content.Left);
+            if (FitsSingleLine(d, face, (u32)contentWidth, false))
+            {
+                const auto overflow = d->Wrapping == TextWrap::Wrap && d->Overflow == Renderer::TextOverflow::Ellipsis
+                    ? Renderer::TextOverflow::Hidden : d->Overflow;
+                d->Truncated = d->Overflow != Renderer::TextOverflow::Visible && (i32)lineHeight > max(0, content.Bottom - content.Top);
+                if (d->LabelRun)
+                {
+                    if (!d->Prepared) d->Prepared = TextCore::Internal::PrepareWhole(d->LabelRun, overflow);
+                    TextCore::Draw(d->Prepared, content, d->TextColor, d->Align, overflow);
+                }
+                return;
+            }
+
             const f32 wrapWidth = d->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
             const TextCore::Layout* layout = ResolveLines(d, wrapWidth);
             if (!layout || layout->LineCount == 0) return;
@@ -220,6 +253,13 @@ namespace UI
             if (!UsesLineLayout(data)) return TextInternal::MeasureLabel(node, data, constraints);
 
             const Renderer::InlineMetrics& metrics = FaceMetrics(data);
+            if (FitsSingleLine(data, metrics, constraints.MaxWidth, constraints.MinContent))
+            {
+                SetContentMaxSize(node, { metrics.Natural.Width, metrics.LineBox.Height });
+                SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, BaselineAnchorOf(data->Align));
+                return { min((u32)metrics.Natural.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
+            }
+
             const f32 wrapWidth = WrapWidthFor(data, constraints);
             const TextCore::Layout* layout = ResolveLines(data, wrapWidth);
             SetContentMaxSize(node, { (u32)ceilf(TextCore::UnwrappedContentWidth(layout)), layout->ParagraphCount * metrics.LineBox.Height });
@@ -246,7 +286,12 @@ namespace UI
 
     void TextInternal::DrawLabel(TextResult::Data* data, const Rect32& rect)
     {
-        data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)FaceMetrics(data).Natural.Width > max(0, rect.Right - rect.Left);
+        const Renderer::InlineMetrics& metrics = FaceMetrics(data);
+        data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)metrics.Natural.Width > max(0, rect.Right - rect.Left);
+        if (data->LabelRun && !data->Prepared)
+        {
+            data->Prepared = TextCore::Internal::PrepareWhole(data->LabelRun, data->Overflow);
+        }
         TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, data->Overflow);
     }
 

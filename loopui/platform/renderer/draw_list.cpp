@@ -231,6 +231,13 @@ namespace Renderer
             DrawListInit();
         }
 
+        void DiscardRecordedFrame()
+        {
+            if (!g_frameState) return;
+            ReleaseRetainedTextures();
+            SArena_Reset(g_frameState->PathScratchArena);
+        }
+
         void ShutdownFrameState()
         {
             if (!g_frameState) return;

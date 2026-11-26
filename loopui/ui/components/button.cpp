@@ -67,6 +67,41 @@ namespace UI
             TextInternal::DrawLabel(&label, { x, y, x + w, y + h });
             label.Truncated = w > cw;
         }
+        Element& BeginButtonWithPaint(const SChar* id, const ButtonOptions& options, const ElementType& type, const Chrome::Paint& paint)
+        {
+            ComponentSize size = EffectiveComponentSize(options._Size);
+            ComponentMetrics metrics = GetComponentMetrics(size);
+
+            ElementOptions defaults = ElementOptions{}
+                                          .Width(SizeFit())
+                                          .Height(SizeFit())
+                                          .Padding(metrics.Insets)
+                                          .Gap(metrics.Gap)
+                                          .Border(ControlBorder())
+                                          .BorderColor(paint.Outline)
+                                          .Row()
+                                          .JustifyContent(JustifyContent::Center)
+                                          .AlignItems(AlignItems::Center)
+                                          .BorderRadius(BorderRadius(ControlCornerRadius(size)))
+                                          .KeyboardFocusable();
+
+            if (!options._Square && !options.Layout.Height.Set)
+            {
+                defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
+            }
+
+            ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+
+            co.Style.BackgroundColor = paint.Fill;
+            co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
+            co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
+            co.Style.Cursor = Cursor::Hand;
+
+            Element& element = BeginContainer(id, co, type);
+            if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { {}, options._Variant, {} };
+            if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { {}, options._Variant, {} };
+            return element;
+        }
     }
 
     Json::Value ButtonResult::CaptureData(const Data& data, SArena* arena)
@@ -82,39 +117,7 @@ namespace UI
 
     Element& BeginButton(const SChar* id, const ButtonOptions& options, const ElementType& type)
     {
-        ComponentSize size = EffectiveComponentSize(options._Size);
-        ComponentMetrics metrics = GetComponentMetrics(size);
-        const Chrome::Paint paint = ResolvePaint(options);
-
-        ElementOptions defaults = ElementOptions{}
-                                      .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .Padding(metrics.Insets)
-                                      .Gap(metrics.Gap)
-                                      .Border(ControlBorder())
-                                      .BorderColor(paint.Outline)
-                                      .Row()
-                                      .JustifyContent(JustifyContent::Center)
-                                      .AlignItems(AlignItems::Center)
-                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)))
-                                      .KeyboardFocusable();
-
-        if (!options._Square && !options.Layout.Height.Set)
-        {
-            defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
-        }
-
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
-
-        co.Style.BackgroundColor = paint.Fill;
-        co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
-        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
-        co.Style.Cursor = Cursor::Hand;
-
-        Element& element = BeginContainer(id, co, type);
-        if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { {}, options._Variant, {} };
-        if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { {}, options._Variant, {} };
-        return element;
+        return BeginButtonWithPaint(id, options, type, ResolvePaint(options));
     }
 
     ElementResult EndButton() { return EndContainer(); }
@@ -123,12 +126,13 @@ namespace UI
     {
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         const Opt<::Input::KeyChord> shortcut = ResolveShortcut(options);
+        const Chrome::Paint paint = ResolvePaint(options);
 
-        Element& button = BeginButton(id, options);
+        Element& button = BeginButtonWithPaint(id, options, ElementTypeOf<ButtonResult>, paint);
         ButtonResult::Data& data = button.DataAs<ButtonResult>();
         data.Label = CopyFrameString(label);
 
-        const Color partColor = options.Text.FontColor.Or(ResolvePaint(options).Content);
+        const Color partColor = options.Text.FontColor.Or(paint.Content);
         TextOptions textOpts = TextOptions::Of(options, options._Label);
         textOpts.Text.FontColor = options._Label.Text.FontColor.Or(partColor);
         textOpts.Text.FontSize = options._Label.Text.FontSize.Or(fontSize);

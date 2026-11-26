@@ -469,28 +469,23 @@ namespace Renderer
             S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
             S_FAIL_IF(g_rendererState->FrameActive, S("A frame is already being recorded"));
             g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
-
-            const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
-            LoopUIMetalOwner* owner = MetalOwner();
-            u64 waitStart = Time::GetHighResTicks();
-            dispatch_semaphore_wait(owner.FrameSemaphore, DISPATCH_TIME_FOREVER);
-            g_rendererState->WaitMs = (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
+            g_rendererState->WaitMs = 0.0f;
 
             g_rendererState->CurrentClearColor = clearColor;
             g_rendererState->RenderPassStarted = false;
             target->HasCompletedFrame = false;
 
             Internal::BeginRecording(size);
-            ApplyShrinkSignals();
-
-            PrepareTextFrame();
-            CollectReleasedImageResources();
-
             if (size.Width == 0 || size.Height == 0)
             {
-                dispatch_semaphore_signal(owner.FrameSemaphore);
                 return;
             }
+
+            const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
+            LoopUIMetalOwner* owner = MetalOwner();
+            u64 waitStart = Time::GetHighResTicks();
+            dispatch_semaphore_wait(owner.FrameSemaphore, DISPATCH_TIME_FOREVER);
+            g_rendererState->WaitMs = (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
 
             if (target->NativeWindow)
             {
@@ -533,6 +528,11 @@ namespace Renderer
                 return;
             }
             owner.CommandBuffer.label = @"LoopUI frame";
+
+            ApplyShrinkSignals();
+            PrepareTextFrame();
+            CollectReleasedImageResources();
+
             g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
             g_rendererState->CurrentTarget = target;
             g_rendererState->FrameActive = true;
@@ -543,7 +543,11 @@ namespace Renderer
     {
         @autoreleasepool
         {
-            if (!g_rendererState || !g_rendererState->FrameActive) return;
+            if (!g_rendererState || !g_rendererState->FrameActive)
+            {
+                Internal::DiscardRecordedFrame();
+                return;
+            }
             LoopUIMetalOwner* owner = MetalOwner();
 
             GlyphAtlas::EndFrame();
@@ -591,7 +595,11 @@ namespace Renderer
     {
         @autoreleasepool
         {
-            if (!g_rendererState || !g_rendererState->FrameActive) return;
+            if (!g_rendererState || !g_rendererState->FrameActive)
+            {
+                Internal::DiscardRecordedFrame();
+                return;
+            }
             LoopUIMetalOwner* owner = MetalOwner();
 
             GlyphAtlas::EndFrame();

@@ -33,13 +33,20 @@ static void SleepMs(u32 ms) { usleep(ms * 1000); }
 namespace
 {
     constexpr u32 c_bodyBytes = 300000;
+    constexpr u32 c_cancelRounds = 10;
 
     struct State
     {
         Socket Listener = c_noSocket;
         Socket Held = c_noSocket;
+        Socket CancelSockets[c_cancelRounds] = {};
+        u32 CancelSocketsCount = 0;
         u16 Port = 0;
         Http::RequestId Body = Http::InvalidRequestId;
+        Http::RequestId CancelId = Http::InvalidRequestId;
+        u32 CancelsStarted = 0;
+        u32 CancelsCompleted = 0;
+        bool CancelsAllCancelled = true;
         Http::RequestId Hang = Http::InvalidRequestId;
         u32 Frames = 0;
         bool Served = false;
@@ -128,6 +135,12 @@ namespace
         g.BodyIntact = intact;
     }
 
+    void CancelArrived(Http::Response* response)
+    {
+        ++g.CancelsCompleted;
+        if (response->Error != Http::Error::Cancelled) g.CancelsAllCancelled = false;
+    }
+
     void HangResponded(Http::Response*) { g.HangResponded = true; }
 
     Http::RequestId Get(const SChar* path, Http::ResponseFn responded)
@@ -153,10 +166,32 @@ namespace
                 Serve(s);
             }
         }
-        if (g.BodyChecked && g.Hang == Http::InvalidRequestId) g.Hang = Get(S("/hang"), HangResponded);
+        // Cancel more requests than the 8 request slots: every cancellation must invoke its callback
+        // and return its slot instead of leaking it.
+        if (g.BodyChecked && g.CancelsCompleted < c_cancelRounds)
+        {
+            if (g.CancelId == Http::InvalidRequestId && g.CancelsStarted == g.CancelsCompleted)
+            {
+                g.CancelId = Get(S("/cancel"), CancelArrived);
+                if (g.CancelId != Http::InvalidRequestId) ++g.CancelsStarted;
+            }
+            if (g.CancelId != Http::InvalidRequestId)
+            {
+                const Socket s = accept(g.Listener, nullptr, nullptr);
+                if (s != c_noSocket)
+                {
+                    if (g.CancelSocketsCount < c_cancelRounds) g.CancelSockets[g.CancelSocketsCount++] = s;
+                    else CloseSocket(s);
+                    Http::Cancel(g.CancelId);
+                    g.CancelId = Http::InvalidRequestId;
+                }
+            }
+        }
+        if (g.BodyChecked && g.CancelsCompleted == c_cancelRounds && g.Hang == Http::InvalidRequestId)
+            g.Hang = Get(S("/hang"), HangResponded);
         if (g.Hang != Http::InvalidRequestId && g.Held == c_noSocket) g.Held = accept(g.Listener, nullptr, nullptr);
 
-        // The second request has reached the server, which won't answer: shut down with it in flight.
+        // The final request has reached the server, which won't answer: shut down with it in flight.
         if (g.Held != c_noSocket || g.Frames > 5000) Runtime::RequestShutdown();
         else Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
     }
@@ -178,15 +213,19 @@ int main(int, char**)
 
     // The server goes away after shutdown. The platform's callbacks for the dropped connection
     // must find nothing of HTTP's left to touch.
+    for (u32 i = 0; i < g.CancelSocketsCount; i++) CloseSocket(g.CancelSockets[i]);
     if (g.Held != c_noSocket) CloseSocket(g.Held);
     CloseSocket(g.Listener);
     SleepMs(500);
 
     const bool bodyPassed = g.BodyChecked && g.BodyIntact;
+    const bool cancelPassed = g.CancelsStarted == c_cancelRounds && g.CancelsCompleted == c_cancelRounds && g.CancelsAllCancelled;
     const bool shutdownPassed = g.Hang != Http::InvalidRequestId && g.Held != c_noSocket && !g.HangResponded;
     printf("%s Http: a %u-byte body arrives whole (checked %d, intact %d)\n", bodyPassed ? "pass" : "FAIL", c_bodyBytes, g.BodyChecked,
         g.BodyIntact);
+    printf("%s Http: %u cancelled requests complete and release slots (started %u, completed %u, cancelled %d)\n",
+        cancelPassed ? "pass" : "FAIL", c_cancelRounds, g.CancelsStarted, g.CancelsCompleted, g.CancelsAllCancelled);
     printf("%s Http: shutdown with a request in flight (result %d, started %d, connected %d, responded %d)\n",
         shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Hang != Http::InvalidRequestId, g.Held != c_noSocket, g.HangResponded);
-    return result == 0 && bodyPassed && shutdownPassed ? 0 : 1;
+    return result == 0 && bodyPassed && cancelPassed && shutdownPassed ? 0 : 1;
 }

@@ -292,27 +292,37 @@ namespace Tasks
 
         BeginShutdown();
 
-        LoopUITaskNative* natives[c_maxEntries] = {};
+        void* natives[c_maxEntries] = {};
         u32 nativeCount = 0;
 
         SLockAcquire(&system->Lock);
         for (u32 i = 0; i < c_maxEntries; i++)
         {
             Entry* entry = &system->Entries[i];
-            if (entry->State == ES_Free || entry->State == ES_Canceled) continue;
-
-            entry->State = ES_Canceled;
+            if (entry->State != ES_Free)
+            {
+                entry->State = ES_Canceled;
+            }
             if (entry->Native)
             {
-                natives[nativeCount++] = (__bridge LoopUITaskNative*)entry->Native;
+                natives[nativeCount++] = entry->Native;
+                entry->Native = nullptr;
             }
         }
         SLockRelease(&system->Lock);
 
         for (u32 i = 0; i < nativeCount; i++)
         {
-            [natives[i] cancel];
+            LoopUITaskNative* native = (__bridge LoopUITaskNative*)natives[i];
+            [native cancel];
         }
+        for (u32 i = 0; i < nativeCount; i++)
+        {
+            LoopUITaskNative* native = (__bridge_transfer LoopUITaskNative*)natives[i];
+            [native waitForCancellation];
+        }
+
+        g_taskSystem = nullptr;
     }
 
     namespace

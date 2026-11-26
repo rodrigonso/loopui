@@ -165,6 +165,16 @@ void Log::Error(const char* fmt, ...)
     va_end(args);
 }
 
+void Log::Internal::WriteCrash(const char* text, u32 length)
+{
+    if (!text || length == 0) return;
+    if (g_logFile.IsValid())
+    {
+        FileSystem::Write(g_logFile, text, length);
+        FileSystem::Flush(g_logFile);
+    }
+}
+
 void Log::Internal::WriteChecked(Level level, const SChar* fmt, const SFormatArg* types, u32 typeCount, ...)
 {
     const char* prefix = level == Level::Error ? "[ERROR] " : level == Level::Warn ? "[WARN] " : "[INFO] ";

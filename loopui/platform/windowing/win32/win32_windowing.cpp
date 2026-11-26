@@ -23,9 +23,13 @@ namespace
     constexpr u32 c_maxAppBarDragAreas = 16;
     constexpr u32 c_maxPressedNativeKeys = 64;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
+    constexpr UINT c_msgDestroyWindow = WM_APP;
+    constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
+    constexpr UINT c_msgShowAndFocus = WM_APP + 2;
 
     struct RegionRegistry
     {
+        SLock Lock = {};
         Rect32 Regions[c_maxAppBarDragAreas] = {};
         u32 Count = 0;
     };
@@ -41,11 +45,12 @@ namespace
     struct State
     {
         Windowing::Handle MainWindow = {};
+        SLock MetricsLock = {};
         Size32 ClientSize = {};
         u32 DPI = 96;
         u32 CurrentCursor = 0;
         RegionRegistry AppBarDragAreas = {};
-        bool IsDarkTheme = true;
+        u32 IsDarkTheme = 1;
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
@@ -107,29 +112,38 @@ namespace
         return !animate;
     }
 
-    void RegistryClear(RegionRegistry* registry) { SAtomicStore(&registry->Count, 0); }
-
-    void RegistryAdd(RegionRegistry* registry, Rect32 region)
+    void RegistrySet(RegionRegistry* registry, const Rect32* areas, u32 count)
     {
-        u32 count = SAtomicLoad(&registry->Count);
-        if (count >= c_maxAppBarDragAreas) return;
-
-        registry->Regions[count] = region;
-        SAtomicStore(&registry->Count, count + 1);
+        const u32 clamped = areas ? min(count, c_maxAppBarDragAreas) : 0;
+        SLockAcquire(&registry->Lock);
+        for (u32 i = 0; i < clamped; i++) registry->Regions[i] = areas[i];
+        registry->Count = clamped;
+        SLockRelease(&registry->Lock);
     }
 
     bool RegistryContains(RegionRegistry* registry, Point32 point)
     {
-        u32 count = SAtomicLoad(&registry->Count);
+        SLockAcquire(&registry->Lock);
+        const u32 count = registry->Count;
+        bool found = false;
         for (u32 i = 0; i < count; i++)
         {
             const Rect32& region = registry->Regions[i];
             if (point.X >= region.Left && point.X < region.Right && point.Y >= region.Top && point.Y < region.Bottom)
             {
-                return true;
+                found = true;
+                break;
             }
         }
-        return false;
+        SLockRelease(&registry->Lock);
+        return found;
+    }
+
+    void SetClientSize(Size32 size)
+    {
+        SLockAcquire(&g_state->MetricsLock);
+        g_state->ClientSize = size;
+        SLockRelease(&g_state->MetricsLock);
     }
 
     bool IsTextRenderingSettingChange(WPARAM action)
@@ -281,7 +295,7 @@ namespace
     void ApplyCurrentAppearance(HWND hwnd)
     {
         EnableCustomFrame(hwnd);
-        ApplyDarkMode(hwnd, g_state->IsDarkTheme);
+        ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
     }
 }
 
@@ -289,16 +303,23 @@ void Windowing::Initialize(SArena* permanentArena)
 {
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
     g_state = SArena_PushAndZeroStruct(permanentArena, State);
-    g_state->DPI = 96;
+    SAtomicStore(&g_state->DPI, 96);
+    SAtomicStore(&g_state->IsDarkTheme, 1);
     g_state->SystemThemeDark = ReadSystemThemeDark() ? 1 : 0;
     g_state->ReducedMotion = ReadReducedMotion() ? 1 : 0;
 }
 
 Windowing::Handle Windowing::GetMainWindow() { return g_state ? g_state->MainWindow : Windowing::Handle{}; }
 
-Size32 Windowing::GetClientSize() { return g_state->ClientSize; }
+Size32 Windowing::GetClientSize()
+{
+    SLockAcquire(&g_state->MetricsLock);
+    const Size32 size = g_state->ClientSize;
+    SLockRelease(&g_state->MetricsLock);
+    return size;
+}
 
-f32 Windowing::GetScaleFactor() { return DpiToScale(g_state->DPI); }
+f32 Windowing::GetScaleFactor() { return DpiToScale(SAtomicLoad(&g_state->DPI)); }
 
 bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemThemeDark) != 0; }
 
@@ -308,10 +329,10 @@ Windowing::AppBarMetrics Windowing::GetAppBarMetrics() { return {}; }
 
 void Windowing::RefreshAppearance(bool isDarkTheme)
 {
-    g_state->IsDarkTheme = isDarkTheme;
+    SAtomicStore(&g_state->IsDarkTheme, isDarkTheme ? 1u : 0u);
 
     HWND hwnd = (HWND)g_state->MainWindow.Value;
-    if (hwnd) ApplyCurrentAppearance(hwnd);
+    if (hwnd) ::PostMessageW(hwnd, c_msgRefreshAppearance, 0, 0);
 }
 
 void Windowing::Minimize(Handle window)
@@ -335,10 +356,8 @@ void Windowing::Close(Handle window)
 void Windowing::Destroy(Handle window)
 {
     if (!window.IsValid()) return;
-    // WM_APP tells the message pump the render thread has finished tearing down, so
-    // it can DestroyWindow and leave the loop. Posted rather than sent because the
-    // caller is the render thread, not the UI thread.
-    ::PostMessageW((HWND)window.Value, WM_APP, 0, 0);
+    // Posted rather than sent because the caller is the render thread, not the UI thread.
+    ::PostMessageW((HWND)window.Value, c_msgDestroyWindow, 0, 0);
 }
 
 bool Windowing::IsMaximized(Handle window)
@@ -350,15 +369,10 @@ bool Windowing::IsMaximized(Handle window)
 void Windowing::ShowAndFocus(Handle window)
 {
     if (!window.IsValid()) return;
-    ::ShowWindow((HWND)window.Value, SW_SHOW);
-    ::SetForegroundWindow((HWND)window.Value);
+    ::PostMessageW((HWND)window.Value, c_msgShowAndFocus, 0, 0);
 }
 
-void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count)
-{
-    RegistryClear(&g_state->AppBarDragAreas);
-    for (u32 i = 0; i < count; i++) RegistryAdd(&g_state->AppBarDragAreas, areas[i]);
-}
+void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { RegistrySet(&g_state->AppBarDragAreas, areas, count); }
 
 void Windowing::SetCursor(Cursor cursor) { SAtomicStore(&g_state->CurrentCursor, (u32)cursor); }
 
@@ -391,7 +405,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     ::SetThreadDescription(renderThread, ToWide(threadDesc));
 
     MSG msg = {};
-    while (::GetMessageW(&msg, 0, 0, 0))
+    while (::GetMessageW(&msg, 0, 0, 0) > 0)
     {
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
@@ -443,8 +457,8 @@ namespace
         RECT clientRect = {};
         ::GetClientRect(hwnd, &clientRect);
         g_state->MainWindow = { hwnd };
-        g_state->ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
-        g_state->DPI = ::GetDpiForWindow(hwnd);
+        SetClientSize({ (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) });
+        SAtomicStore(&g_state->DPI, ::GetDpiForWindow(hwnd));
         Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
         ApplyCurrentAppearance(hwnd);
 
@@ -611,9 +625,20 @@ namespace
             Runtime::EventQueue::Call(Events(), RequestShutdown, nullptr);
             return 0;
         }
-        case WM_APP:
+        case c_msgDestroyWindow:
         {
             ::DestroyWindow(hwnd);
+            return 0;
+        }
+        case c_msgRefreshAppearance:
+        {
+            ApplyCurrentAppearance(hwnd);
+            return 0;
+        }
+        case c_msgShowAndFocus:
+        {
+            ::ShowWindow(hwnd, SW_SHOW);
+            ::SetForegroundWindow(hwnd);
             return 0;
         }
         case WM_DESTROY:
@@ -628,7 +653,7 @@ namespace
 
             u32 w = rect->right - rect->left;
             u32 h = rect->bottom - rect->top;
-            g_state->ClientSize = { w, h };
+            SetClientSize({ w, h });
             RequestFrame();
             break;
         }
@@ -640,7 +665,7 @@ namespace
             GetClientRect(hwnd, &clientRect);
             u32 w = clientRect.right - clientRect.left;
             u32 h = clientRect.bottom - clientRect.top;
-            g_state->ClientSize = { w, h };
+            SetClientSize({ w, h });
             RequestFrame();
             return 0;
         }
@@ -806,7 +831,7 @@ namespace
         case WM_DPICHANGED:
         {
             u32 dpi = HIWORD(wParam);
-            g_state->DPI = dpi > 0 ? dpi : 96;
+            SAtomicStore(&g_state->DPI, dpi > 0 ? dpi : 96);
             RequestFrame();
             break;
         }

@@ -85,8 +85,21 @@ namespace UI::NumberField
             return digits;
         }
 
+        f64 SanitizeValue(f64 value, f64 lo, f64 hi)
+        {
+            if (!isfinite(value))
+            {
+                if (isnan(value)) return (lo <= 0.0 && hi >= 0.0) ? 0.0 : lo;
+                return value < 0.0 ? lo : hi;
+            }
+            if (value < -c_limit) return -c_limit;
+            if (value > c_limit) return c_limit;
+            return value + 0.0;
+        }
+
         f64 Normalize(f64 value, f64 lo, f64 hi, u8 decimals)
         {
+            if (!isfinite(value)) return SanitizeValue(value, lo, hi);
             const f64 scale = Pow10(decimals);
             if (value > -c_limit && value < c_limit) value = round(value * scale) / scale;
             if (value < lo) value = lo;
@@ -132,18 +145,20 @@ namespace UI::NumberField
             }
             if (!digits) return false;
             const f64 value = whole + fraction / scale;
+            if (!isfinite(value)) return false;
             *out = negative ? -value : value;
             return true;
         }
 
         void ShowValue(State* state, f64 value, u8 decimals)
         {
+            const f64 clamped = SanitizeValue(value, -c_limit, c_limit);
             SChar format[8];
             SStr_Format(format, S("%%.%uf"), (u32)decimals);
             SChar text[48];
-            const u32 length = SStr_Format(text, 48, format, value + 0.0);
+            const u32 length = SStr_Format(text, 48, format, clamped);
             TextInput::SetText(state->Field, text, length);
-            state->Shown = value;
+            state->Shown = clamped;
             state->ShownDecimals = decimals;
             state->HasShown = true;
         }
@@ -171,16 +186,18 @@ namespace UI::NumberField
 
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        const f64 lo = options._Min.Set && options._Min.Value > -c_limit ? options._Min.Value : -c_limit;
-        f64 hi = options._Max.Set && options._Max.Value < c_limit ? options._Max.Value : c_limit;
+        const f64 lo = options._Min.Set && isfinite(options._Min.Value) ? fmax(-c_limit, fmin(options._Min.Value, c_limit)) : -c_limit;
+        f64 hi = options._Max.Set && isfinite(options._Max.Value) ? fmax(-c_limit, fmin(options._Max.Value, c_limit)) : c_limit;
         if (hi < lo) hi = lo;
-        const f64 step = options._Step > 0.0 ? options._Step : 1.0;
+        const f64 step = isfinite(options._Step) && options._Step > 0.0 && options._Step <= c_limit ? options._Step : 1.0;
+        const f64 pageStep = isfinite(options._PageStep) && options._PageStep > 0.0 && options._PageStep <= c_limit ? options._PageStep : step * 10.0;
         const u8 decimals = (u8)max(min((u32)options._Decimals, (u32)c_maxDecimals), (u32)StepDecimals(step));
         const bool disabled = options.Behavior.Disabled.Or(false);
+        const f64 safeValue = SanitizeValue(value, lo, hi);
 
-        if (!state->Dirty && (!state->HasShown || value != state->Shown || decimals != state->ShownDecimals))
+        if (!state->Dirty && (!state->HasShown || safeValue != state->Shown || decimals != state->ShownDecimals))
         {
-            ShowValue(state, value, decimals);
+            ShowValue(state, safeValue, decimals);
             if (TextInput::IsFocused(state->Field)) TextInput::RequestFocus(state->Field, false);
         }
 
@@ -188,11 +205,11 @@ namespace UI::NumberField
         Padding fieldPadding = ComponentPadding(size);
         fieldPadding.Top = fieldPadding.Right = fieldPadding.Bottom = fit.FieldPadV;
 
-        state->_FrameValue = value;
+        state->_FrameValue = safeValue;
         state->_FrameMin = lo;
         state->_FrameMax = hi;
         state->_FrameStep = step;
-        state->_FramePageStep = options._PageStep > 0.0 ? options._PageStep : step * 10.0;
+        state->_FramePageStep = pageStep;
         state->_FrameStepperPadding = fit.Button;
         state->_FrameFontSize = fontSize;
         state->_FrameDecimals = decimals;

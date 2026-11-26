@@ -22,6 +22,9 @@ namespace UI::TreeView
         // The last node the user opened or closed since EndBuild last reported one.
         u64 ToggledNodeID = 0;
         u8 ToggledExpanded : 1 = false;
+        // Deferred ancestor expansion for RevealNode called outside BeginBuild..EndBuild.
+        u64 PendingRevealNodeID = 0;
+        u8 PendingRevealBuilds = 0;
 
         Element* _FrameOuter = nullptr;
         Params _FrameParams = {};
@@ -101,9 +104,14 @@ namespace UI::TreeView
         GridCore::ReleaseState(state->GridState);
         ExpandMapRelease(&state->ExpandState);
         SArray_ReleaseOwned(&state->Rows);
+        state->_FrameParams = {};
         state->_FrameVisibleRows = nullptr;
         state->_FrameVisibleRowCount = 0;
+        state->FlattenedNodes = nullptr;
+        state->FlattenedNodeCount = 0;
         state->FlattenedNodesRevision = 0;
+        state->PendingRevealNodeID = 0;
+        state->PendingRevealBuilds = 0;
     }
 
     u64 GetCursorNodeID(const State* state) { return state ? state->Sel.Cursor : 0; }
@@ -358,6 +366,24 @@ namespace UI::TreeView
 
             return false;
         }
+        bool ExpandAncestors(State* state, const Params& params, u64 nodeID)
+        {
+            if (!params.Nodes || params.NodeCount <= 0 || nodeID == 0) return false;
+            const i64 index = FindNodeIndexForID(params, nodeID);
+            if (index < 0) return false;
+            u64 parentID = params.Nodes[index].ParentID;
+            for (i64 hops = 0; parentID != 0 && hops < params.NodeCount; ++hops)
+            {
+                if (parentID == nodeID) break;
+                ExpandMapSet(&state->ExpandState, parentID, true);
+                const i64 parent = FindNodeIndexForID(params, parentID);
+                if (parent < 0) break;
+                const u64 nextParent = params.Nodes[parent].ParentID;
+                if (nextParent == parentID) break;
+                parentID = nextParent;
+            }
+            return true;
+        }
     }
 
     void Navigate(State* state, const Input::NavigateInfo& nav) { TreeViewNavigate(state, nav); }
@@ -365,13 +391,15 @@ namespace UI::TreeView
     void RevealNode(State* state, u64 nodeID, bool select)
     {
         if (!state || nodeID == 0) return;
-        const Params& params = state->_FrameParams;
-        const i64 index = FindNodeIndexForID(params, nodeID);
-        for (u64 parentID = index >= 0 ? params.Nodes[index].ParentID : 0; parentID != 0;)
+        if (state->_FrameOuter && ExpandAncestors(state, state->_FrameParams, nodeID))
         {
-            ExpandMapSet(&state->ExpandState, parentID, true);
-            const i64 parent = FindNodeIndexForID(params, parentID);
-            parentID = parent >= 0 ? params.Nodes[parent].ParentID : 0;
+            state->PendingRevealNodeID = 0;
+            state->PendingRevealBuilds = 0;
+        }
+        else
+        {
+            state->PendingRevealNodeID = nodeID;
+            state->PendingRevealBuilds = 4;
         }
         if (select) SelectOnlyNode(state, nodeID);
         else state->Sel.Cursor = nodeID;
@@ -474,6 +502,19 @@ namespace UI::TreeView
         state->_FrameOuter = &outer;
         state->_FrameBodyStarted = false;
         state->_FrameBodyWrapped = false;
+
+        if (state->PendingRevealNodeID != 0)
+        {
+            if (ExpandAncestors(state, params, state->PendingRevealNodeID) || state->PendingRevealBuilds <= 1)
+            {
+                state->PendingRevealNodeID = 0;
+                state->PendingRevealBuilds = 0;
+            }
+            else
+            {
+                --state->PendingRevealBuilds;
+            }
+        }
 
         f32 indentWidth = params.IndentWidth;
         if (indentWidth <= 0.0f) indentWidth = (f32)Theme::Sp(Theme::Spacing::S);
@@ -749,6 +790,13 @@ namespace UI::TreeView
         state->_FrameOuter->DataAs<Result>() = { state->_FrameVisibleRowCount, FirstVisibleRow(state), LastVisibleRow(state),
             state->Sel.Cursor, SelectionCount(state) };
         Result result = MakeResult<Result>(coreResult, state->_FrameOuter);
+        state->_FrameOuter = nullptr;
+        state->_FrameParams.Nodes = nullptr;
+        state->_FrameParams.NodeCount = 0;
+        state->_FrameParams.Columns = nullptr;
+        state->_FrameParams.ColumnCount = 0;
+        state->_FrameParams.LabelAt = nullptr;
+        state->_FrameParams.LabelContext = nullptr;
         if (state->ToggledNodeID != 0)
         {
             result.Toggled = true;

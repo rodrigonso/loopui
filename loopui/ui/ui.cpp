@@ -228,6 +228,8 @@ namespace UI
         ElementID PressTargetID = 0;
         ElementID ScrollTargetID = 0;
         u8 PointerRoutingValid : 1 = false;
+        u32 UnconsumedEventMask = 0;
+        u16 FrameModifiers = 0;
 
         static constexpr u32 MAX_APP_BAR_CONTROL_AREAS = 16;
         Rect32 AppBarControlAreas[MAX_APP_BAR_CONTROL_AREAS] = {};
@@ -490,24 +492,6 @@ namespace UI
             return true;
         }
 
-        template <typename Func> bool TraverseHitOrder(Element* root, Func&& visitor, u16 depth = 0)
-        {
-            if (root == nullptr) return true;
-
-            auto descend = [&](Element* child) { return TraverseHitOrder(child, visitor, (u16)(depth + 1)); };
-            if (DefersScrollExemptChildren(root))
-            {
-                if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Exempt, descend)) return false;
-                if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Scrolled, descend)) return false;
-            }
-            else if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::All, descend))
-            {
-                return false;
-            }
-
-            return visitor(root, depth);
-        }
-
         S_FORCEINLINE bool PointerTargetCandidate(Element* element)
         {
             return element->Behavior.MouseClickable || element->Behavior.Hoverable || element->Behavior.Draggable || element->Behavior.Droppable
@@ -517,6 +501,29 @@ namespace UI
         {
             const Transform32 scroll = element->Geometry.CumulativeScrollTransform;
             return TransformRect(rect, { .TranslateX = -scroll.TranslateX, .TranslateY = -scroll.TranslateY });
+        }
+
+        template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor, u16 depth = 0)
+        {
+            if (root == nullptr) return true;
+
+            const bool insideChildren = !root->Internal.ClipChildren
+                || PointInRect(position, WindowRect(root, RectIntersection(root->Geometry.PaddingRect, root->Geometry.ClipRect)));
+            if (insideChildren)
+            {
+                auto descend = [&](Element* child) { return TraverseHitOrder(child, position, visitor, (u16)(depth + 1)); };
+                if (DefersScrollExemptChildren(root))
+                {
+                    if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Exempt, descend)) return false;
+                    if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Scrolled, descend)) return false;
+                }
+                else if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::All, descend))
+                {
+                    return false;
+                }
+            }
+
+            return visitor(root, depth);
         }
         S_FORCEINLINE Rect32 HitRect(const Element* element)
         {
@@ -580,7 +587,7 @@ namespace UI
             Element* root = g_Context->RootElement;
             bool mouseInAppBarControl = IsInAppBarControlArea(position);
 
-            TraverseHitOrder(root,
+            TraverseHitOrder(root, position,
                 [&](Element* element, u16)
                 {
                     if (element == root) return true;
@@ -1609,6 +1616,8 @@ namespace UI
         g_Context->HoverTarget = nullptr;
         g_Context->PressTargetID = 0;
         g_Context->ScrollTargetID = 0;
+        g_Context->UnconsumedEventMask = 0;
+        g_Context->FrameModifiers = 0;
     }
 
     void Build()
@@ -1620,6 +1629,13 @@ namespace UI
         ResolveDragInput();
         g_Context->CancelledNavRootID = 0;
         ProcessKeyboardNavFocus();
+        g_Context->UnconsumedEventMask = 0;
+        g_Context->FrameModifiers = 0;
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            g_Context->UnconsumedEventMask |= (1u << (u8)evt->Kind);
+            g_Context->FrameModifiers |= evt->Modifiers;
+        }
         g_Context->AppBarControlAreaCount = 0;
         g_Context->AppBarDragAreaCount = 0;
 
@@ -2096,6 +2112,19 @@ namespace UI
         bool canConsumeEvents = isClickable || elInternalFlags.Scrollable || keyboardFocus != KeyboardFocusState::None;
         if (!canConsumeEvents) goto post_events;
 
+        {
+            u32 wantedEvents = (1u << (u8)EventKind::InputReset);
+            if (isClickable) wantedEvents |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
+            if (elInternalFlags.Scrollable) wantedEvents |= (1u << (u8)EventKind::Scroll);
+            if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
+                wantedEvents |= (1u << (u8)EventKind::Action);
+            if ((ctx->UnconsumedEventMask & wantedEvents) == 0)
+            {
+                result.Modifiers |= ctx->FrameModifiers;
+                goto keyboard_events;
+            }
+        }
+
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             bool taken = false;
@@ -2187,7 +2216,9 @@ namespace UI
             if (taken) ConsumeEvent(evt);
         }
 
-        if (keyboardFocus != KeyboardFocusState::None)
+    keyboard_events:
+        if (keyboardFocus != KeyboardFocusState::None
+            && (ctx->UnconsumedEventMask & ((1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action))) != 0)
         {
             const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
             SString textRun = {};
@@ -2630,6 +2661,8 @@ namespace UI
         }
 
         QueuePush(&ctx->Events, e);
+        ctx->UnconsumedEventMask |= (1u << (u8)e->Kind);
+        ctx->FrameModifiers |= e->Modifiers;
     }
 
     static_assert(RightPressed == (LeftPressed << 2));

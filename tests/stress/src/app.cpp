@@ -182,6 +182,7 @@ namespace App
                 UI::TableView::Params table = {};
                 table.ItemCount = g->Rows;
                 table.RowIDs = g->TableIDs;
+                table.RowsRevision = 1;
                 table.Columns = g->Columns;
                 table.ColumnCount = 3;
                 table.MultiSelect = true;
