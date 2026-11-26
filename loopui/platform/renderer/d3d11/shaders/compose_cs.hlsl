@@ -1,6 +1,6 @@
 // ── Compose compute shader ──────────────────────────────────────
-// Matches WinUI 3 AcrylicBrush effect chain:
-//   1. Saturation boost (×1.25) on blurred backdrop
+// Matches WinUI 3 AcrylicBrush effect chain, with an optional saturation step first:
+//   1. Saturation boost on blurred backdrop (MaterialStyle::SaturationBoost; 1 = none, as WinUI)
 //   2. Luminosity blend: backdrop hue and chroma, luminosity color's luminosity
 //   3. Color blend: tint hue and chroma, layer-1 luminosity
 // The blends are the W3C non-separable modes Direct2D's BlendEffect uses (SetLum/ClipColor).
@@ -16,7 +16,7 @@ cbuffer ComposeParams : register(b0)
     float4 TintColor;        // rgb = tint [0,1], a = tint opacity
     float TintLuminosity;    // the tint's W3C luminosity
     float LuminosityOpacity; // resolved by Renderer::DrawMaterial
-    float SaturationBoost;   // 1.25
+    float SaturationBoost;   // 1 = none
     int2 TextureSize;
     int2 _pad;
 };
@@ -45,7 +45,7 @@ float3 SetLum(float3 c, float l) { return ClipColor(c + (l - Lum(c))); }
     int2 coord = int2(id.xy);
     float3 blurred = InputTexture[coord].rgb;
 
-    // Saturation boost on blurred backdrop (WinUI sc_saturation = 1.25), around its luminosity.
+    // Optional saturation boost on the blurred backdrop, around its luminosity.
     float3 boosted = saturate(lerp(Lum(blurred).xxx, blurred, SaturationBoost));
 
     // Step 1: Luminosity blend (fg = luminosity color, bg = boosted backdrop).

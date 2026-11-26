@@ -472,7 +472,7 @@ Windows are opaque: the frame clears to `ColorToken::Background`. Floating layer
 menus, the command palette and modals — mark their surface `Frost()`. By default that draws their
 background colour like any solid element; `UI::Settings::SetFrostedLayers(true)` (persisted as
 `frostedLayers`) draws the theme's `FrostMaterial` instead, a blur of what lies beneath tinted with
-the theme. The built-in themes follow WinUI's acrylic recipe, but clearer: a light tint
-(`TintOpacity`) over half the backdrop's lightness (`LuminosityOpacity`) and a 20 DIP blur
-(`BlurSigma`), so what lies beneath shows through. A fill on a frosted surface is capped at
-`Theme::MaxOverlayOpacity` so the frost shows through it.
+the theme. The built-in themes use WinUI's `AcrylicInAppFillColorDefaultBrush`: a light tint
+(`TintOpacity`) over the tint's lightness (`LuminosityOpacity`, 0.96 dark and 0.85 light), so what
+lies beneath shows through as colour rather than contrast, and a 30 DIP blur (`BlurSigma`). A fill
+on a frosted surface is capped at `Theme::MaxOverlayOpacity` so the frost shows through it.

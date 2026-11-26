@@ -66,7 +66,7 @@ alpha shown, so they sit on any surface.
 | `Pressed` | white α18 | black α14 | Overlay while pressed |
 | `Selection` | white α24 | black α16 | Selected rows, the active segment |
 | `FocusRing` | the accent | the accent | Keyboard focus; kept at 3:1 against `Background` |
-| `Scrim` | black α140 | black α82 | Behind a dialog |
+| `Scrim` | black α77 | black α77 | Behind a dialog |
 | `ControlTrack` | white α40 | black α36 | A switch's off track |
 | `ControlThumb` | `#a9a9b0` | `#71717a` | A switch's thumb on the off track |
 

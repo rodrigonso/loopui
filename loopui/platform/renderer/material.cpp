@@ -6,16 +6,55 @@
 
 namespace Renderer
 {
+    namespace
+    {
+        // Pass i of the Kawase blur averages four bilinear taps at (i * scale + 0.5) texels on each
+        // diagonal, adding (i * scale + 0.5)^2 + 0.25 to the variance along each axis.
+        f32 KawaseVariance(u32 iterations, f32 scale)
+        {
+            f32 variance = 0.0f;
+            for (u32 i = 0; i < iterations; i++)
+            {
+                const f32 offset = (f32)i * scale + 0.5f;
+                variance += offset * offset + 0.25f;
+            }
+            return variance;
+        }
+    }
+
     BlurPlan ComputeBlurPlan(u32 sourceWidth, u32 sourceHeight, f32 blurSigma)
     {
         BlurPlan plan = {};
         plan.DownWidth = (sourceWidth + 3) / 4;
         plan.DownHeight = (sourceHeight + 3) / 4;
 
-        f32 sigmaQuarterResolution = blurSigma * 0.25f;
-        u32 iterations = (u32)max(4.0f, min(8.0f, roundf(sigmaQuarterResolution * 0.7f)));
-        if (iterations & 1) iterations++;
+        // The passes ping-pong and the compose reads the ping texture, so the count is even. Take the
+        // count whose plain offsets come nearest the requested variance, then stretch or shrink the
+        // offsets to meet it, so the blur follows the sigma and the display scale.
+        const f32 sigmaQuarterResolution = blurSigma * 0.25f;
+        const f32 targetVariance = max(KawaseVariance(2, 0.0f), sigmaQuarterResolution * sigmaQuarterResolution);
+        u32 iterations = 2;
+        f32 bestError = FLT_MAX;
+        for (u32 n = 2; n <= 12; n += 2)
+        {
+            const f32 error = fabsf(logf(KawaseVariance(n, 1.0f) / targetVariance));
+            if (error < bestError)
+            {
+                bestError = error;
+                iterations = n;
+            }
+        }
         plan.Iterations = iterations;
+
+        // Solve KawaseVariance(n, s) = target: a s^2 + b s + c = 0.
+        f32 a = 0.0f, b = 0.0f;
+        for (u32 i = 0; i < iterations; i++)
+        {
+            a += (f32)(i * i);
+            b += (f32)i;
+        }
+        const f32 c = KawaseVariance(iterations, 0.0f) - targetVariance;
+        plan.OffsetScale = max(0.0f, (-b + sqrtf(max(0.0f, b * b - 4.0f * a * c))) / (2.0f * a));
 
         return plan;
     }
@@ -30,7 +69,7 @@ namespace Renderer
         params.TexelH = 1.0f / (f32)allocH;
         params.TextureW = (i32)plan.DownWidth;
         params.TextureH = (i32)plan.DownHeight;
-        params.Offset = (f32)iteration;
+        params.Offset = (f32)iteration * plan.OffsetScale;
         params.ContentUVMaxX = ((f32)plan.DownWidth - 0.5f) / (f32)allocW;
         params.ContentUVMaxY = ((f32)plan.DownHeight - 0.5f) / (f32)allocH;
         return params;

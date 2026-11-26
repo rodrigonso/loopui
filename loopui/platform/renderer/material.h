@@ -11,6 +11,7 @@ namespace Renderer
         u32 DownWidth;
         u32 DownHeight;
         u32 Iterations;
+        f32 OffsetScale; // pass i taps at i * OffsetScale texels, fitting the blur to the requested sigma
     };
 
     BlurPlan ComputeBlurPlan(u32 sourceWidth, u32 sourceHeight, f32 blurSigma);

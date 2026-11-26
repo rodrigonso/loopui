@@ -111,7 +111,7 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::Hover] = Color(255, 255, 255, 12);
             t.Colors[(u8)ColorToken::Pressed] = Color(255, 255, 255, 18);
             t.Colors[(u8)ColorToken::Selection] = Color(255, 255, 255, 24);
-            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 140);
+            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 77); // WinUI's SmokeFillColorDefault
             t.Colors[(u8)ColorToken::ControlTrack] = Color(255, 255, 255, 40);
             t.Colors[(u8)ColorToken::ControlThumb] = Color(0xa9a9b0);
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
@@ -121,7 +121,8 @@ namespace UI::Theme
             SStr_Copy(t.MonoFontFamily, Text::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 56), 8.0f, 0.0f, 2.0f, 0.0f };
             t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 64), 16.0f, 0.0f, 4.0f, -2.0f };
-            t.FrostMaterial = { .TintColor = Color(0x2c2c30), .TintOpacity = 0.15f, .LuminosityOpacity = 0.5f, .BlurSigma = 20.0f };
+            // WinUI's AcrylicInAppFillColorDefaultBrush.
+            t.FrostMaterial = { .TintColor = Color(0x2c2c2c), .TintOpacity = 0.15f, .LuminosityOpacity = 0.96f, .BlurSigma = 30.0f };
             return t;
         }
 
@@ -148,7 +149,7 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::Hover] = Color(0, 0, 0, 9);
             t.Colors[(u8)ColorToken::Pressed] = Color(0, 0, 0, 14);
             t.Colors[(u8)ColorToken::Selection] = Color(0, 0, 0, 16);
-            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 82);
+            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 77); // WinUI's SmokeFillColorDefault
             t.Colors[(u8)ColorToken::ControlTrack] = Color(0, 0, 0, 36);
             t.Colors[(u8)ColorToken::ControlThumb] = Color(0x71717a);
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
@@ -158,7 +159,8 @@ namespace UI::Theme
             SStr_Copy(t.MonoFontFamily, Text::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 16), 6.0f, 0.0f, 2.0f, 0.0f };
             t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 24), 16.0f, 0.0f, 4.0f, -4.0f };
-            t.FrostMaterial = { .TintColor = Color(0xffffff), .TintOpacity = 0.0f, .LuminosityOpacity = 0.5f, .BlurSigma = 20.0f };
+            // WinUI's AcrylicInAppFillColorDefaultBrush.
+            t.FrostMaterial = { .TintColor = Color(0xfcfcfc), .TintOpacity = 0.0f, .LuminosityOpacity = 0.85f, .BlurSigma = 30.0f };
             return t;
         }
 

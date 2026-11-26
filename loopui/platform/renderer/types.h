@@ -18,7 +18,7 @@ namespace Renderer
         f32 TintOpacity = 0.5f;
         Opt<f32> LuminosityOpacity;
         f32 BlurSigma = 30.0f;
-        f32 SaturationBoost = 1.25f;
+        f32 SaturationBoost = 1.0f;
         f32 NoiseStrength = 0.02f;
         f32 MaxOverlayOpacity = 0.65f;
     };
