@@ -107,7 +107,8 @@ The harness reports the same names: `query --fields layout` shows `flexDirection
   frame. Shared looks are functions that return options, and colours come from the theme
   (`UI::Theme::GetColor`).
 - **Scrollbars overlay the content** and take no space, as `scrollbar-gutter` never needs to
-  reserve any.
+  reserve any. As in CSS, the bar sits just inside the border, over the padding, which doesn't
+  move it.
 - **Gradient angles start from the left.** `GradientStyle::AngleDegrees` of 0 runs left to right
   and 90 top to bottom, where CSS's `90deg` runs left to right and `180deg` top to bottom. As in
   CSS, the angle is in pixels and the gradient line is long enough for the far corners to take

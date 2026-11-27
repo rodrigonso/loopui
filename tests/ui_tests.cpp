@@ -4934,6 +4934,36 @@ namespace
         Close(app);
     }
 
+    struct PaddedScrollbarApp
+    {
+        static inline u16 Inset = 0;
+
+        static void Build()
+        {
+            Inset = UI::Sp(UI::c_scrollbarOverlayInsetDesign);
+            UI::BeginContainer(S("padded"),
+                UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Column().Padding(UI::Padding(20)).Overflow(UI::Overflow::Scroll));
+            for (u32 i = 0; i < 20; i++) UI::Text(UI::KeyedID(S("entry"), i), SString_Literal(UI::GetArena(), S("Entry")));
+            UI::EndContainer();
+        }
+    };
+
+    void ScrollbarIgnoresPadding()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = PaddedScrollbarApp::Build;
+        Session* app = OpenApp(config);
+        DO(app->Engine, "wait --frames 2");
+        auto Border = [&](const SChar* line, const SChar* field) { return QueryNumber(app->Engine, line, { S("geometry"), S("border"), field }); };
+        const SChar* box = S("query padded --fields geometry.border");
+        const SChar* bar = S("query --type scrollbar --in padded --fields geometry.border");
+        CHECK(Border(bar, S("y")) == Border(box, S("y")));
+        CHECK(Border(bar, S("height")) == Border(box, S("height")));
+        CHECK(Border(bar, S("x")) + Border(bar, S("width")) + PaddedScrollbarApp::Inset == Border(box, S("x")) + Border(box, S("width")));
+        Close(app);
+    }
+
     void MenuTypeAhead()
     {
         Session* app = Open<0>();
@@ -5280,6 +5310,7 @@ namespace
         { "OverlaysStack", OverlaysStack },
         { "CollectionTypeAhead", CollectionTypeAhead },
         { "CustomScrollbar", CustomScrollbar },
+        { "ScrollbarIgnoresPadding", ScrollbarIgnoresPadding },
         { "Collections", Collections },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "PerfCounts", PerfCounts },

@@ -300,10 +300,13 @@ not change, and the expansion runs over `Motion::Hover`. A container that overfl
 a bar on each axis, `__scrollbar` down the right edge and `__hscrollbar` along the bottom, each
 stopping short of the corner the other one occupies.
 
+As in CSS, the bar sits against the padding box, just inside the border, so it runs over the
+padding rather than beside it, and padding never moves it.
+
 Inside a rounded parent the **track** stops short of the corners. A clipping element masks its
 children to the curve it paints, so a track that ran corner to corner would have its ends carved
-away by that mask. The track therefore stops where the parent's edge stops being straight — by the
-parent's inner clip radius, less whatever padding already holds the bar off it. Only the track
+away by that mask. The track therefore stops where the parent's edge stops being straight, by the
+parent's inner clip radius. Only the track
 shrinks: the element stays full length, so a press anywhere along the edge still pages the view,
 and paint, hit-testing and dragging all read the same rect.
 
