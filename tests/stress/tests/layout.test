@@ -22,12 +22,3 @@ assert tree.count == 1000000
 assert list.count == 1000000
 wait --frames 2
 perf elements.live <= 500
-
-test "page up in a table lands on the first visible row, as in a list" --reduced-motion
-click lists:1 --wait
-click --type collectionRow --in table --text "Row 0" --wait
-key page-down --wait
-key page-down --wait
-key page-up --wait
-assert table.firstVisibleRow == 20
-assert table.cursorKey == 21

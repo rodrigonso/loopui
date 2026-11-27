@@ -1124,6 +1124,12 @@ namespace
         CHECK(IsText(ErrorDetail(field, S("suggestion")), S("style")));
         CHECK(IsText(ErrorDetail(FAILS(app->Engine, "assert root.stlye == 1", "unknown_property"), S("suggestion")), S("style")));
         FAILS(app->Engine, "assert increment.geometry.border.x.y == 1", "unknown_property");
+
+        const Json::Value& action = FAILS(app->Engine, "key --action edit.undoo", "unknown_action");
+        CHECK(IsText(ErrorDetail(action, S("action")), S("edit.undoo")));
+        CHECK(Automation::IsFatal(S("unknown_action")));
+        FAILS(app->Engine, "key enter --action edit.undo", "invalid_arguments");
+        FAILS(app->Engine, "key enter --modifiers Shift", "invalid_arguments");
         Close(app);
     }
 
@@ -3448,12 +3454,12 @@ namespace
         CHECK(wheeled > 0 && wheeled != UINT64_MAX);
 
         DO(engine, "click notes");
-        DO(engine, "key Primary+end --wait");
+        DO(engine, "key --action edit.moveDocumentEnd --wait");
         const u64 content = QueryNumber(engine, scroll, { S("data"), S("contentExtent") });
         const u64 viewport = QueryNumber(engine, scroll, { S("data"), S("viewportExtent") });
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == content - viewport);
 
-        DO(engine, "key Primary+home --wait");
+        DO(engine, "key --action edit.moveDocumentStart --wait");
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
         Close(app);
     }
@@ -4473,6 +4479,29 @@ namespace
         Close(app);
     }
 
+    // How many rows fit depends on the platform's font metrics, so the check compares the cursor
+    // with the first visible row rather than with fixed numbers.
+    void TablePageUpLandsOnFirstVisibleRow()
+    {
+        using App = CollectionsTestApp<81>;
+        Session* app = App::Open();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "click __row:5001 --wait");
+        DO(engine, "key page-down --wait");
+        DO(engine, "key page-down --wait");
+        DO(engine, "key page-up --wait");
+        const u64 first = QueryNumber(engine, S("query table --fields data.firstVisibleRow"), { S("data"), S("firstVisibleRow") });
+        CHECK(first > 0 && first < (u64)App::c_tableRows);
+        if (first < (u64)App::c_tableRows)
+        {
+            SChar line[64];
+            SStr_Format(line, S("assert table.cursorKey == %llu"), (unsigned long long)App::g->TableIDs[first]);
+            Do(engine, line, __LINE__);
+        }
+        Close(app);
+    }
+
     struct ListRevisionApp
     {
         static inline UI::ListView::State* List = nullptr;
@@ -5312,6 +5341,7 @@ namespace
         { "CustomScrollbar", CustomScrollbar },
         { "ScrollbarIgnoresPadding", ScrollbarIgnoresPadding },
         { "Collections", Collections },
+        { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "PerfCounts", PerfCounts },
     };

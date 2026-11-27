@@ -23,6 +23,8 @@ The first release.
   app's `extern/loopui` to a release.
 - `loopui prefer` and `start`/`dev`/test-line `--theme` and `--scale` options vary the system theme,
   display scale and reduced motion an app sees under the harness.
+- `loopui key --action <id>` presses the chord an action is bound to on the running platform, so
+  a test of editing shortcuts that differ between Windows and macOS runs on both.
 - Release builds leave the harness out of `HARNESS` apps, so they ship without it.
   `tools/build -ReleaseHarness` (CMake option `LOOPUI_RELEASE_HARNESS`) puts it in, so agents can
   drive Release, and `loopui_add_harness_test` registers an app's `loopui test` with CTest for
