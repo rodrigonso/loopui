@@ -104,8 +104,8 @@ namespace
         return true;
     }
 
-    // Reads the request's headers, then answers with a body of a known pattern and closes.
-    void Serve(Socket s)
+    // Reads a request's headers, so the client has sent the request on this connection.
+    void ReadRequest(Socket s)
     {
         SetBlocking(s, true);
         char request[4096];
@@ -118,6 +118,12 @@ namespace
             request[have] = 0;
             if (strstr(request, "\r\n\r\n")) break;
         }
+    }
+
+    // Reads the request's headers, then answers with a body of a known pattern and closes.
+    void Serve(Socket s)
+    {
+        ReadRequest(s);
         char header[160];
         const int headerLength =
             snprintf(header, sizeof(header), "HTTP/1.1 200 OK\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", c_bodyBytes);
@@ -180,6 +186,10 @@ namespace
                 const Socket s = accept(g.Listener, nullptr, nullptr);
                 if (s != c_noSocket)
                 {
+                    // Cancel only once the request has arrived. A connection cancelled before the
+                    // request is sent stays idle, and WinHTTP would reuse it for the next request,
+                    // which then never reaches accept.
+                    ReadRequest(s);
                     if (g.CancelSocketsCount < c_cancelRounds) g.CancelSockets[g.CancelSocketsCount++] = s;
                     else CloseSocket(s);
                     Http::Cancel(g.CancelId);
