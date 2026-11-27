@@ -2,6 +2,7 @@
 #include "harness/platform.h"
 #include "loopui/core/json.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/image/image.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/settings.h"
 #include <stdio.h>
@@ -352,6 +353,27 @@ namespace
         SArena_Release(&arena);
     }
 
+    // A decoded image's first row is its top row on every platform; macOS once stored it upside down.
+    void ImageRowsTopDown()
+    {
+        // BGRA: the top row is red, the bottom row blue.
+        const u8 pixels[] = { 0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255 };
+        SArena arena = SArena_MakeSmall();
+        u8* png = nullptr;
+        u32 size = 0;
+        Image::Pixels decoded = {};
+        const bool ok = Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &png, &size)
+            && Image::DecodePixels(&arena, png, size, &decoded) && decoded.Width == 2 && decoded.Height == 2;
+        Expect(ok, "a 2x2 image encodes and decodes");
+        if (ok)
+        {
+            const u8* top = decoded.Data;
+            const u8* bottom = decoded.Data + decoded.Stride;
+            Expect(top[2] > 200 && top[0] < 50 && bottom[0] > 200 && bottom[2] < 50, "a decoded image's first row is its top row");
+        }
+        SArena_Release(&arena);
+    }
+
 #if S_PLATFORM_WINDOWS
     Input::Key TranslateKeypad(UINT virtualKey, u16 scanCode, bool extended)
     {
@@ -394,6 +416,7 @@ int main(int, char**)
     FilesReadEmpty();
     QueueStall();
     QueueShort();
+    ImageRowsTopDown();
 #if S_PLATFORM_WINDOWS
     KeypadKeys();
 #endif

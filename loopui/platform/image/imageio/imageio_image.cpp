@@ -349,9 +349,9 @@ namespace Image
                 return false;
             }
 
+            // A bitmap context's memory holds rows top first when an image is drawn with the default
+            // transform, as Image's pixels are: flipping the transform would store it upside down.
             ::CGContextSetBlendMode(context, kCGBlendModeCopy);
-            ::CGContextTranslateCTM(context, 0.0, (CGFloat)height);
-            ::CGContextScaleCTM(context, 1.0, -1.0);
             ::CGContextDrawImage(context, CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height), drawImage);
             ::CGContextRelease(context);
             if (unmanagedImage) ::CGImageRelease(unmanagedImage);
