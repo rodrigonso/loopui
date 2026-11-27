@@ -249,6 +249,9 @@ namespace Renderer
             DrawListPushGlyph(entry->PageHandle, positionX, positionY, entry->X, entry->Y, entry->Width, entry->Height, packedColor, flags, cpuCull);
         }
 
+        // Draws the symbol at physicalSize points into a bitmap of one pixel per point. Asking AppKit
+        // for a CGImage without a context instead renders at the main screen's backing scale, which
+        // doubled every icon on a Retina display: physicalSize already includes the scale.
         CGImageRef CopySystemSymbolImageOnMainThread(NSString* name, f32 physicalSize)
         {
             __block CGImageRef result = nullptr;
@@ -265,9 +268,33 @@ namespace Renderer
                     if (!image) return;
 
                     const NSSize imageSize = image.size;
-                    NSRect proposed =
-                        NSMakeRect(0.0, 0.0, std::max<CGFloat>(1.0, imageSize.width), std::max<CGFloat>(1.0, imageSize.height));
-                    CGImageRef borrowed = [image CGImageForProposedRect:&proposed context:nil hints:nil];
+                    const NSInteger pixelsWide = (NSInteger)ceil(std::max<CGFloat>(1.0, imageSize.width));
+                    const NSInteger pixelsHigh = (NSInteger)ceil(std::max<CGFloat>(1.0, imageSize.height));
+                    NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                                                                                       pixelsWide:pixelsWide
+                                                                                       pixelsHigh:pixelsHigh
+                                                                                    bitsPerSample:8
+                                                                                  samplesPerPixel:4
+                                                                                         hasAlpha:YES
+                                                                                         isPlanar:NO
+                                                                                   colorSpaceName:NSDeviceRGBColorSpace
+                                                                                      bytesPerRow:0
+                                                                                     bitsPerPixel:0];
+                    if (!bitmap) return;
+                    bitmap.size = NSMakeSize((CGFloat)pixelsWide, (CGFloat)pixelsHigh);
+                    NSGraphicsContext* context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+                    if (!context) return;
+
+                    [NSGraphicsContext saveGraphicsState];
+                    [NSGraphicsContext setCurrentContext:context];
+                    [image drawInRect:NSMakeRect(0.0, 0.0, imageSize.width, imageSize.height)
+                             fromRect:NSZeroRect
+                            operation:NSCompositingOperationSourceOver
+                             fraction:1.0];
+                    [context flushGraphics];
+                    [NSGraphicsContext restoreGraphicsState];
+
+                    CGImageRef borrowed = bitmap.CGImage;
                     if (borrowed) result = CGImageRetain(borrowed);
                 }
             };
