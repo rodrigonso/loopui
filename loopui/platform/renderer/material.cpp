@@ -4,6 +4,8 @@
 #include "loopui/core/utils.h"
 #include "loopui/platform/renderer/renderer.h"
 
+#include <float.h>
+
 namespace Renderer
 {
     BlurPlan ComputeBlurPlan(u32 sourceWidth, u32 sourceHeight, f32 blurSigma)
