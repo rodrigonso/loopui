@@ -26,6 +26,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          choco upgrade llvm --version=22.1.8 --allow-downgrade -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version
+
       - name: Check the tag against the version and changelog
         if: github.ref_type == 'tag'
         shell: pwsh
@@ -78,6 +86,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          choco upgrade llvm --version=22.1.8 --allow-downgrade -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version
 
       - name: Build
         shell: pwsh

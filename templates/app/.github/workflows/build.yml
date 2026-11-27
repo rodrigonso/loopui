@@ -24,6 +24,15 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
+      # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
+      - name: Install LLVM
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco upgrade llvm --version=22.1.8 --allow-downgrade -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version
+
       - name: Build and test
         if: runner.os == 'Windows'
         shell: pwsh
