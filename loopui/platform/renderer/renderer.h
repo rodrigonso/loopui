@@ -83,4 +83,8 @@ namespace Renderer
 
     void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
     void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
+    // Fills destination with the image repeated edge to edge, one copy every tileWidth by tileHeight
+    // pixels, one of them with its top left at origin: a pattern in a single draw however many times
+    // it repeats. Pixels are sampled nearest, so draw it at its own size for crisp edges.
+    void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint = Color(255, 255, 255, 255));
 }

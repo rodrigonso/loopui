@@ -371,6 +371,25 @@ namespace Renderer
         }
     }
 
+    void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint)
+    {
+        Image::Info info = {};
+        TextureHandle texture = GetImageTexture(image, &info);
+        if (!texture || info.Width == 0 || info.Height == 0 || tileWidth <= 0.0f || tileHeight <= 0.0f) return;
+
+        const f32 width = destination.Right - destination.Left, height = destination.Bottom - destination.Top;
+        if (width <= 0.0f || height <= 0.0f) return;
+
+        DrawInstance* inst = EmitRect(destination.Left, destination.Top, width, height, tint, ShadingType::Textured, {}, texture);
+        if (!inst) return;
+        // Coordinates past 0..1 wrap: the quad covers as many tiles as fit, from where the origin puts them.
+        inst->TexX = (destination.Left - originX) / tileWidth;
+        inst->TexY = (destination.Top - originY) / tileHeight;
+        inst->TexW = width / tileWidth;
+        inst->TexH = height / tileHeight;
+        inst->Flags |= LoopUIDrawFlagImageRepeat;
+    }
+
     void FillRect(Rect32 position, Color color, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
     {
         if (color.A == 0) return;
