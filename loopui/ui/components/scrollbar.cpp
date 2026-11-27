@@ -33,8 +33,6 @@ namespace UI
             return (u32)max(0, isHorizontal ? (track.Right - track.Left) : (track.Bottom - track.Top));
         }
 
-        u16 TrackEndInset(u16 clipRadius, u16 padding) { return clipRadius > padding ? (u16)(clipRadius - padding) : (u16)0; }
-
         Rect32 TrackRect(const Element* bar, bool isHorizontal)
         {
             Rect32 track = bar->Geometry.BorderRect;
@@ -43,18 +41,17 @@ namespace UI
             if (!parent || !parent->Internal.ClipChildren) return track;
 
             const Corners clip = InnerClipRadii(parent);
-            const Edges pad = parent->Layout.Padding;
 
             if (isHorizontal)
             {
-                track.Left += TrackEndInset(clip.BottomLeft, pad.Left);
-                track.Right -= TrackEndInset(clip.BottomRight, pad.Right);
+                track.Left += clip.BottomLeft;
+                track.Right -= clip.BottomRight;
                 if (track.Right < track.Left) track.Right = track.Left;
             }
             else
             {
-                track.Top += TrackEndInset(clip.TopRight, pad.Top);
-                track.Bottom -= TrackEndInset(clip.BottomRight, pad.Bottom);
+                track.Top += clip.TopRight;
+                track.Bottom -= clip.BottomRight;
                 if (track.Bottom < track.Top) track.Bottom = track.Top;
             }
 
@@ -141,29 +138,29 @@ namespace UI
             }
         }
 
+        // As in CSS, the bar sits against the padding box, just inside the border: padding never moves it.
         ElementOptions ScrollbarOptions(bool isHorizontal, bool crossBar = false)
         {
-            const Element* parent = GetCurrentParent();
-            const Edges pad = parent ? parent->Layout.Padding : Edges{};
             ElementOptions options = ElementOptions{}.Hoverable().Clickable().SuppressInteractionOverlays();
 
             const u16 thickness = Sp(c_scrollbarWidthDesign);
             const u16 inset = Sp(c_scrollbarOverlayInsetDesign);
+            const i16 corner = crossBar ? (i16)(thickness + inset) : (i16)0;
 
             Inset offset = {};
             if (isHorizontal)
             {
-                offset.Left = (i16)pad.Left;
-                offset.Right = (i16)(pad.Right + (crossBar ? thickness + inset : 0));
+                offset.Left = 0;
+                offset.Right = corner;
                 offset.Top = InsetAuto;
-                offset.Bottom = (i16)(inset + pad.Bottom);
+                offset.Bottom = (i16)inset;
             }
             else
             {
                 offset.Left = InsetAuto;
-                offset.Right = (i16)(inset + pad.Right);
-                offset.Top = (i16)pad.Top;
-                offset.Bottom = (i16)(pad.Bottom + (crossBar ? thickness + inset : 0));
+                offset.Right = (i16)inset;
+                offset.Top = 0;
+                offset.Bottom = corner;
             }
 
             return options.Position(Position::Absolute)
