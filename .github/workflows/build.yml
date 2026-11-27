@@ -73,6 +73,20 @@ jobs:
       - name: Verify
         run: ./tools/verify-build.sh Debug
 
+      # A Gallery to try on a Mac, from every run.
+      - name: Package the Gallery
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app dist/Gallery-macos-arm64-debug.zip
+
+      - name: Upload the Gallery
+        uses: actions/upload-artifact@v7
+        with:
+          name: gallery-macos-arm64-debug
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/Gallery-macos-arm64-debug.zip
+
   windows-release:
     name: Windows ${{ matrix.architecture }} Release
     if: github.event_name == 'push'
