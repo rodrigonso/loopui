@@ -32,7 +32,8 @@ aggressive optimization, dead-code/data folding and LLVM full LTO.
 **Requirements**
 
 - CMake 3.25+ and Ninja
-- Standalone LLVM with `clang-cl`, `lld-link`, `llvm-lib` and `llvm-rc`
+- Standalone LLVM with `clang-cl`, `lld-link`, `llvm-lib` and `llvm-rc`, new enough for the
+  installed STL: STL 14.52 (Visual Studio 18) and later need Clang 22. CI installs LLVM 22.1.8.
 - Windows 10/11 SDK with `Presentation.h` and `fxc`
 - MSVC-compatible STL/vcruntime headers and x64/ARM64 libraries
 
