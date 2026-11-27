@@ -4,6 +4,8 @@
 #include "loopui/core/utils.h"
 #include "loopui/platform/renderer/renderer.h"
 
+#include <float.h>
+
 namespace Renderer
 {
     namespace
