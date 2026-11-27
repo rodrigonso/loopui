@@ -69,6 +69,8 @@ namespace Harness::Automation
         const SChar* Text = nullptr;
         Input::Key Key = {};
         u16 Modifiers = 0;
+        // key --action: press the chord the action is bound to here, plus Modifiers.
+        const SChar* ActionId = nullptr;
         PointerAction Action = PointerAction::Move;
         Input::PointerButton Button = Input::PointerButton::Left;
         u32 Count = 1;

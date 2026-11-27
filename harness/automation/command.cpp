@@ -10,6 +10,7 @@ namespace Harness::Automation
         {
             OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
+            OAction,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -19,7 +20,7 @@ namespace Harness::Automation
             { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
             { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
             { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
-            { S("--offset"), true }, { S("--text"), true }, { S("--in"), true },
+            { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true },
         };
         static_assert(OptionCount <= 32, "Options are bits of a u32.");
         constexpr u32 Bit(Option option) { return 1u << option; }
@@ -427,6 +428,15 @@ namespace Harness::Automation
 
             bool Key()
             {
+                if (Has(OAction))
+                {
+                    if (PositionalCount) return Invalid(S("Give a key or --action, not both."));
+                    Out->ActionId = Value(OAction);
+                    return !Has(OModifiers) || Modifiers(Value(OModifiers), SStr_Length(Value(OModifiers)), &Out->Modifiers)
+                        || Invalid(S("--modifiers takes names joined by '+', such as Shift or Primary+Alt."), S("--modifiers"));
+                }
+                if (!PositionalCount) return Invalid(S("key needs a key, such as enter or Primary+s, or --action with an action's id."));
+                if (Has(OModifiers)) return Invalid(S("Put the modifiers in the chord, such as Primary+Shift+p; --modifiers goes with --action."));
                 if (Chord(Positionals[0], &Out->Key, &Out->Modifiers)) return true;
                 return Invalid(S("The key is a name such as enter, tab, escape, arrow-down or page-up, or one character, with "
                                  "optional modifiers such as Primary+Shift+p."));
@@ -559,7 +569,7 @@ namespace Harness::Automation
             { S("hover"), Verb::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
             { S("drag"), Verb::Drag, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
             { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
-            { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait), 1, 1 },
+            { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
             { S("scroll"), Verb::Scroll, &Parser::Scroll, c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY), 0, 1 },
             { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 3, 3 },
             { S("wait"), Verb::Wait, &Parser::Wait,
@@ -707,7 +717,7 @@ namespace Harness::Automation
 
     bool IsFatal(const SChar* code)
     {
-        return Is(code, S("invalid_arguments")) || Is(code, S("unknown_property")) || Is(code, S("app_closed"));
+        return Is(code, S("invalid_arguments")) || Is(code, S("unknown_property")) || Is(code, S("unknown_action")) || Is(code, S("app_closed"));
     }
 
     bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u32 allowed,

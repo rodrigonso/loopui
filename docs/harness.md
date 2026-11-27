@@ -75,6 +75,7 @@ loopui <command> [arguments] [--session NAME]
 | `drag <target> --to <id> \| --by DX,DY [--modifiers A+B]` | Presses the left button on the target, moves in steps to the centre of the `--to` element or by `DX,DY` logical pixels, rests a frame and releases. Returns `{"from":{x,y},"to":{x,y}}`. |
 | `type [id] <text>` | Clicks the id to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
 | `key <chord>` | Presses and releases a key: `enter`, `escape`, `arrow-down`, `a`, `A`, `+`, `Primary+s`, `Shift+Tab`. |
+| `key --action <id> [--modifiers M]` | Presses the chord an action is bound to on this platform, such as `edit.deleteWordPrevious` (Ctrl+Backspace on Windows, Option+Backspace on macOS); `--modifiers Shift` extends a selection. The result gives the `chord`. |
 | `scroll <target> [--x N] [--y N]` | Scrolls by pixel deltas, positive right and down. |
 | `pointer <move\|down\|up> X Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
 | `wait [condition] [--max-frames N] [--timeout-ms N]` | Steps until the condition holds, or with none until the app settles. Returns `{"frames":N}`. |
@@ -101,6 +102,16 @@ symbol such as `+` or `?` implies it; Shift on a symbol gives its shifted symbol
 `+`. A key that produces text, including `space` and the numpad digits and operators, also types
 it, as a native text event would, unless Control, Alt or Super is held. Shortcuts take a
 lowercase letter: `Primary+S` is `Primary+Shift+s`.
+
+Text editing shortcuts differ between platforms beyond `Primary`: deleting a word is
+Ctrl+Backspace on Windows and Option+Backspace on macOS, and the end of a document is Ctrl+End
+on Windows and Cmd+Down on macOS. A test meant for both presses the action instead, with
+`key --action edit.deleteWordPrevious`, which sends the action's first binding, including one
+the user rebound. The built-in editing actions are `edit.moveWordPrevious`, `edit.moveWordNext`,
+`edit.moveLineStart`, `edit.moveLineEnd`, `edit.moveDocumentStart`, `edit.moveDocumentEnd`,
+`edit.deleteWordPrevious` and `edit.deleteWordNext`, among others; an unknown id fails with
+`unknown_action` (exit 2) listing the `available` ones, and an action with no binding with
+`unbound_action`.
 
 **Scripts.** A `run` script has one command per line, without the `loopui` prefix. Arguments
 are separated by spaces; `"..."` quotes with the escapes `\"`, `\\`, `\n` and `\t`, and `'...'`
@@ -493,7 +504,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`, `loopui_missing`, `not_a_submodule`, `loopui_modified`, `no_release`, `unknown_release`. |
+| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`, `loopui_missing`, `not_a_submodule`, `loopui_modified`, `no_release`, `unknown_release`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and

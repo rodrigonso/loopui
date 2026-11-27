@@ -117,6 +117,7 @@ namespace Harness::Cli
             "  rather than its centre.\n"
             "  type [id] <text>                              Types into the id, or the focused input.\n"
             "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
+            "  key --action <id> [--modifiers Shift]         Press what the action is bound to here, e.g. edit.deleteWordPrevious.\n"
             "  scroll <target> [--x N] [--y N]\n"
             "  pointer <move|down|up> X Y [--button left|right|middle] [--modifiers A+B]\n"
             "                                                Raw input at a position, for any other gesture.\n"

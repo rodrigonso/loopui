@@ -16,6 +16,7 @@
 #include "loopui/runtime/runtime.h"
 #include "loopui/ui/components/text/text_editor.h"
 #include "loopui/ui/components/text/text_input.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include <algorithm>
 #include <math.h>
@@ -1168,7 +1169,39 @@ namespace Harness::Automation
 
         void KeyCommand(const Command& c)
         {
-            if (Key(c.Key, c.Modifiers)) Settle(c);
+            if (!c.ActionId)
+            {
+                if (Key(c.Key, c.Modifiers)) Settle(c);
+                return;
+            }
+            UI::Input::ActionInfo* actions = nullptr;
+            const u32 count = UI::Input::GetActions(&g->Arena, &actions);
+            const UI::Input::ActionInfo* action = nullptr;
+            for (u32 i = 0; i < count && !action; ++i)
+                if (actions[i].Id && Is(actions[i].Id, c.ActionId)) action = &actions[i];
+            if (!action)
+            {
+                Json::Value available = Json::MakeArray(&g->Arena, count);
+                for (u32 i = 0; i < count; ++i)
+                    if (actions[i].Id) Json::ArrayPush(&g->Arena, &available, Text(actions[i].Id));
+                Detail(S("action"), Text(c.ActionId));
+                Detail(S("available"), available);
+                FailFatal(S("unknown_action"));
+                return;
+            }
+            if (!action->Bindings.Count)
+            {
+                Detail(S("action"), Text(c.ActionId));
+                Fail(S("unbound_action"));
+                return;
+            }
+            const Input::KeyChord chord = action->Bindings.Items[0].Chord;
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(&g->Arena, chord)));
+            // Stored chords may say Primary; a key event carries the physical modifier.
+            u16 modifiers = (u16)(chord.Modifiers | c.Modifiers);
+            if (modifiers & Input::Modifier::Primary) modifiers = (u16)((modifiers & ~Input::Modifier::Primary) | Input::GetPrimaryModifier());
+            if (Key(chord.Key, modifiers)) Settle(c);
         }
 
         void ScrollCommand(const Command& c)

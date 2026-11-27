@@ -48,27 +48,27 @@ click field --offset 20,10 --count 2 --wait
 assert field.selectionStart == 0
 assert field.selectionEnd == 6
 key end
-key Primary+backspace
+key --action edit.deleteWordPrevious
 assert field.value == "привет "
 key Primary+a
 type "naïve test"
 key home
-key Primary+Shift+arrow-right
+key --action edit.moveWordNext --modifiers Shift
 key backspace
 assert field.value == "test"
 key Primary+a
 type "你好，世界"
-key Primary+backspace
+key --action edit.deleteWordPrevious
 assert field.value == "你好，"
 # Supplementary-plane letters and ZWNJ-joined words stay whole.
 key Primary+a
 type "ab 𠀀𠀁 cd"
-key Primary+backspace
-key Primary+backspace
+key --action edit.deleteWordPrevious
+key --action edit.deleteWordPrevious
 assert field.value == "ab "
 key Primary+a
 type "سلام می‌روم"
-key Primary+backspace
+key --action edit.deleteWordPrevious
 assert field.value == "سلام "
 
 test "inputs" --reduced-motion
