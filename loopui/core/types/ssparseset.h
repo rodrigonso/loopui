@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/arena.h"
+#include "loopui/core/utils.h"
 #include "loopui/core/compiler.h"
 
 #include <string.h>
