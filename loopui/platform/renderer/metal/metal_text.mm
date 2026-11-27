@@ -249,6 +249,11 @@ namespace Renderer
             DrawListPushGlyph(entry->PageHandle, positionX, positionY, entry->X, entry->Y, entry->Width, entry->Height, packedColor, flags, cpuCull);
         }
 
+        // Transparent pixels around each symbol in the atlas, so sampling never reaches a neighbour.
+        // They are not part of the symbol's size.
+        constexpr u32 c_symbolPadding = 2;
+        f32 SymbolContentExtent(u16 rasterExtent) { return (f32)(rasterExtent > 2u * c_symbolPadding ? rasterExtent - 2u * c_symbolPadding : 0u); }
+
         // Draws the symbol at physicalSize points into a bitmap of one pixel per point. Asking AppKit
         // for a CGImage without a context instead renders at the main screen's backing scale, which
         // doubled every icon on a Retina display: physicalSize already includes the scale.
@@ -1030,15 +1035,16 @@ namespace Renderer
                 const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireSymbol(symbol.SystemName, PhysicalSize64ForLogicalSize(size));
                 if (!entry) return;
                 const f32 dpi = g_frameState->DpiScale;
-                const f32 width = entry->Width / dpi;
-                const f32 height = entry->Height / dpi;
+                const f32 width = SymbolContentExtent(entry->Width) / dpi;
+                const f32 height = SymbolContentExtent(entry->Height) / dpi;
                 f32 x = (f32)rect.Left;
                 f32 y = (f32)rect.Top;
                 if (horizontal == 1) x = rect.Left + ((f32)(rect.Right - rect.Left) - width) * 0.5f;
                 else if (horizontal == 2) x = rect.Right - width;
                 if (vertical == 1) y = rect.Top + ((f32)(rect.Bottom - rect.Top) - height) * 0.5f;
                 else if (vertical == 2) y = rect.Bottom - height;
-                RecordSystemSymbol(entry, x, y, color);
+                const f32 padding = (f32)c_symbolPadding / dpi;
+                RecordSystemSymbol(entry, x - padding, y - padding, color);
                 return;
             }
 
@@ -1103,8 +1109,8 @@ namespace Renderer
                 GlyphAtlas::Metrics metrics = {};
                 if (!GlyphAtlas::GetSymbolMetrics(symbol.SystemName, PhysicalSize64ForLogicalSize(size), &metrics)) return {};
                 const f32 dpi = g_frameState->DpiScale;
-                natural.Width = TextPolicy::SaturateDimension(metrics.Width / dpi);
-                natural.Height = TextPolicy::SaturateDimension(metrics.Height / dpi);
+                natural.Width = TextPolicy::SaturateDimension(SymbolContentExtent(metrics.Width) / dpi);
+                natural.Height = TextPolicy::SaturateDimension(SymbolContentExtent(metrics.Height) / dpi);
             }
             else
             {
@@ -1383,15 +1389,15 @@ namespace Renderer
 
                 const u32 contentWidth = (u32)CGImageGetWidth(cgImage);
                 const u32 contentHeight = (u32)CGImageGetHeight(cgImage);
-                if (contentWidth == 0 || contentHeight == 0 || contentWidth > GlyphAtlas::c_pageDimension - 4u
-                    || contentHeight > GlyphAtlas::c_pageDimension - 4u)
+                if (contentWidth == 0 || contentHeight == 0 || contentWidth > GlyphAtlas::c_pageDimension - 2u * c_symbolPadding
+                    || contentHeight > GlyphAtlas::c_pageDimension - 2u * c_symbolPadding)
                 {
                     CGImageRelease(cgImage);
                     return false;
                 }
 
-                const u32 width = contentWidth + 4;
-                const u32 height = contentHeight + 4;
+                const u32 width = contentWidth + 2u * c_symbolPadding;
+                const u32 height = contentHeight + 2u * c_symbolPadding;
                 u8* pixels = (u8*)SArena_Alloc(arena, (size_t)width * height, 16);
                 memset(pixels, 0, (size_t)width * height);
                 CGContextRef context = CreateTopDownGrayscaleContext(pixels, width, height, width);
@@ -1401,7 +1407,7 @@ namespace Renderer
                     return false;
                 }
 
-                const CGRect destination = CGRectMake(2.0, 2.0, contentWidth, contentHeight);
+                const CGRect destination = CGRectMake(c_symbolPadding, c_symbolPadding, contentWidth, contentHeight);
                 CGContextSaveGState(context);
                 CGContextClipToMask(context, destination, cgImage);
                 CGContextSetGrayFillColor(context, 1.0, 1.0);
