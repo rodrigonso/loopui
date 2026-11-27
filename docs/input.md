@@ -213,7 +213,9 @@ Global dispatch occurs after every widget has had the chance to consume input, s
 press on the following frame. Presses that arrive in the same frame aren't merged: `Use` reports
 one each frame until they are all reported, and drops any left when a frame goes by without a
 `Use` call. The runtime debug overlay is a normal catalog action under
-`runtime.toggleDebugOverlay` and can be rebound through the same API.
+`runtime.toggleDebugOverlay`, bound by default to Primary+Alt+` (Ctrl+Alt+` on Windows,
+Cmd+Option+` on macOS, where Cmd+` belongs to the system's window switching), and can be rebound
+through the same API.
 
 Scroll events carry floating-point X/Y deltas with an explicit `Input::ScrollUnit`. `Line` input
 uses LoopUI's UI-owned wheel step and easing; `Pixel` input is applied directly so touchpad

@@ -1090,9 +1090,9 @@ namespace
     {
         Session* app = Open<0>();
         DO(app->Engine, "assert __debug_overlay missing");
-        DO(app->Engine, "key Primary+`");
+        DO(app->Engine, "key Primary+Alt+`");
         DO(app->Engine, "assert __debug_overlay");
-        DO(app->Engine, "key Primary+`");
+        DO(app->Engine, "key Primary+Alt+`");
         DO(app->Engine, "assert __debug_overlay missing");
         Close(app);
     }
@@ -1188,7 +1188,7 @@ namespace
         Session* app = Open<0>();
         const Json::Value* result = Automation::Result(DO(app->Engine, "key Primary+i --wait"));
         CHECK(result && Json::AsBool(Json::Get(result, S("settled"))));
-        DO(app->Engine, "key Primary+`");
+        DO(app->Engine, "key Primary+Alt+`");
         result = Automation::Result(DO(app->Engine, "key Primary+i --wait"));
         const Json::Value* reasons = result ? Json::Get(result, S("reasons")) : nullptr;
         CHECK(result && !Json::AsBool(Json::Get(result, S("settled"))) && reasons && Json::IsArray(reasons) && reasons->ArrayValue.Count);
@@ -5118,6 +5118,42 @@ namespace
         }
     };
 
+    struct IconScaleApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Start).Padding(UI::Padding(20)).FontSize(16));
+            UI::Icon(S("glyph"), Icons::Icon(Icons::Id::Save));
+            UI::EndContainer();
+        }
+    };
+
+    // An icon is as large in logical pixels at every display scale. macOS once drew SF Symbols at
+    // the main screen's backing scale as well, which doubled them on a Retina display.
+    void IconSizeIgnoresDisplayScale()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = IconScaleApp::Build;
+        Session* app = OpenApp(config);
+        DO(app->Engine, "wait --frames 2");
+        auto Measure = [&](u64* boxWidth, u64* inkWidth)
+        {
+            *boxWidth = QueryNumber(app->Engine, S("query glyph --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            const Json::Value* ink = Automation::Result(Automation::Run(app->Engine, S("ink glyph")));
+            *inkWidth = Json::AsUInt(Json::Get(Json::Get(ink, S("bounds")), S("width")), 0);
+        };
+        u64 box1 = 0, ink1 = 0, box2 = 0, ink2 = 0;
+        Measure(&box1, &ink1);
+        DO(app->Engine, "prefer scale 2 --wait");
+        Measure(&box2, &ink2);
+        CHECK(box1 > 0 && box1 <= 24 && ink1 > 0 && ink1 <= 24);
+        CHECK(box2 + 1 >= box1 && box2 <= box1 + 1);
+        CHECK(ink2 + 1 >= ink1 && ink2 <= ink1 + 1);
+        Close(app);
+    }
+
     void AgentTrialFixes()
     {
         Runtime::Config config = {};
@@ -5278,6 +5314,7 @@ namespace
         { "Enhancements", Enhancements },
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
         { "AgentTrialFixes", AgentTrialFixes },
+        { "IconSizeIgnoresDisplayScale", IconSizeIgnoresDisplayScale },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },
         { "DebugOverlayToggles", DebugOverlayToggles },

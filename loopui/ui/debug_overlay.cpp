@@ -60,7 +60,7 @@ namespace UI::Internal::DebugOverlay
             Input::ActionOptions{}
                 .Label(S("Toggle debug overlay"))
                 .Description(S("Show or hide LoopUI runtime diagnostics"))
-                .Default(::Input::PrimaryChord(::Input::Keys::Character(u'`'))));
+                .Default(::Input::PrimaryChord(::Input::Keys::Character(u'`'), ::Input::Modifier::Alt)));
         return state;
     }
 

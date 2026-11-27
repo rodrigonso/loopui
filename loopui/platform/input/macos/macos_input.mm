@@ -395,13 +395,21 @@ Input::Key Input::Internal::TranslateEventKey(NSEvent* event, u16* outConsumedMo
     }
 
     const NSEventModifierFlags nativeFlags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-    const NSEventModifierFlags characterFlags = CharacterModifierFlags(nativeFlags);
-    NSString* translated = [event charactersByApplyingModifiers:characterFlags];
-    u32 scalar = DecodeSingleBindableScalar(translated);
+    NSEventModifierFlags characterFlags = CharacterModifierFlags(nativeFlags);
+    u32 scalar = DecodeSingleBindableScalar([event charactersByApplyingModifiers:characterFlags]);
+    // Option on a dead key, such as ` or e on a US layout, gives no character. Name the key by what
+    // it types without Option and leave Option to the chord, so Cmd+Option+` still matches.
+    u16 characterModifiers = Input::Modifier::Shift | Input::Modifier::Alt;
+    if (scalar == 0 && (characterFlags & NSEventModifierFlagOption))
+    {
+        characterFlags &= ~NSEventModifierFlagOption;
+        scalar = DecodeSingleBindableScalar([event charactersByApplyingModifiers:characterFlags]);
+        characterModifiers = Input::Modifier::Shift;
+    }
     if (scalar == 0) return {};
     scalar = LowercaseScalar(scalar);
 
-    const u16 relevantModifiers = TranslateModifierFlags((u64)nativeFlags) & (Input::Modifier::Shift | Input::Modifier::Alt);
+    const u16 relevantModifiers = TranslateModifierFlags((u64)nativeFlags) & characterModifiers;
     const NSEventModifierFlags requiredNativeFlags = nativeFlags & NSEventModifierFlagCapsLock;
 
     u16 bestConsumed = 0;
