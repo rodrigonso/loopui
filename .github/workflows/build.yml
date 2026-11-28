@@ -132,6 +132,8 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $buildRoot 'Release/LoopUI.lib') -Destination $packageRoot
           Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.exe') -Destination $packageRoot
           Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.pdb') -Destination $packageRoot
+          Copy-Item -LiteralPath 'LICENSE' -Destination $packageRoot
+          Copy-Item -LiteralPath 'NOTICE' -Destination $packageRoot
 
           @(
             "Commit: $env:GITHUB_SHA"
@@ -183,6 +185,7 @@ jobs:
           ditto "$app" "$package_root/Gallery.app"
           ditto "$app.dSYM" "$package_root/Gallery.app.dSYM"
           cp "$build_root/Release/libLoopUI.a" "$package_root/"
+          cp LICENSE NOTICE "$package_root/"
           {
             printf 'Commit: %s\n' "$GITHUB_SHA"
             printf 'Platform: macOS\n'
@@ -252,7 +255,9 @@ jobs:
 
           [GitHub Actions run ${GITHUB_RUN_NUMBER}](${run_url})
 
-          The release contains Windows x64/ARM64 and Apple Silicon macOS Release packages. Each package includes native debug symbols; the macOS package contains \`Gallery.app\`, \`Gallery.app.dSYM\`, and \`libLoopUI.a\`.
+          The release contains Windows x64/ARM64 and Apple Silicon macOS Release packages. Each package includes native debug symbols, \`LICENSE\`, and \`NOTICE\`; the macOS package contains \`Gallery.app\`, \`Gallery.app.dSYM\`, and \`libLoopUI.a\`.
+
+          The macOS \`Gallery.app\` is unsigned and not notarized. If Gatekeeper blocks opening a downloaded copy, clear the quarantine attribute (\`xattr -dr com.apple.quarantine Gallery.app\`) or build from source.
           EOF
 
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
