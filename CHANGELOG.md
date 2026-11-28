@@ -10,6 +10,8 @@ moves; see [Upgrading LoopUI](docs/harness.md#upgrading-loopui).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-27
+
 The first release.
 
 ### Added

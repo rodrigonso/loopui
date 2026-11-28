@@ -19,7 +19,8 @@ with a command-line harness that lets an agent or a script build, drive and test
 > [!NOTE]
 > LoopUI is pre-1.0 and under active development. Minor releases can change APIs; each release's
 > changes are in the [changelog](CHANGELOG.md). Apps pin a release and move with
-> [`loopui upgrade`](docs/harness.md#upgrading-loopui).
+> [`loopui upgrade`](docs/harness.md#upgrading-loopui). Native screen-reader accessibility and
+> IME/preedit composition are not yet implemented.
 
 ## Why LoopUI
 

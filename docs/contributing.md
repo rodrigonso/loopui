@@ -7,9 +7,12 @@
 | Test | Covers |
 |---|---|
 | `LoopUIUiTests` (`tests/ui_tests.cpp`) | Interaction tests: small apps in offscreen hosts, driven by the automation engine — clicks and actions, typing and the host clipboard, modals, reduced motion, the debug overlay, the manual clock, task completions, background work per context and on teardown, resizing, contexts running side by side and one after another, and random input. Hosts run with reduced motion unless a test is about motion. |
-| `LoopUIOptionsTests` (`tests/options_tests.cpp`) | Every option a component offers does something: see [Options](ui.md#options-do-something). |
-| `LoopUICrashTests` (`tests/crash_tests.cpp`) | Crash reports: the program runs itself once for each way of dying, and reads what the copy left as the `loopui` CLI does. |
 | `LoopUIHeadlessTests` (`tests/headless_tests.cpp`) | The headless host: frames that run as task completions come back, and shutdown. |
+| `LoopUIHttpTests` (`tests/http_tests.cpp`) | Async HTTP against a local loopback server: large responses, repeated headers, request cancellation and teardown with requests in flight. |
+| `LoopUICrashTests` (`tests/crash_tests.cpp`) | Crash reports: the program runs itself once for each way of dying, and reads what the copy left as the `loopui` CLI does. |
+| `LoopUIOptionsTests` (`tests/options_tests.cpp`) | Every option a component offers does something: see [Options](ui.md#options-do-something). |
+| `LoopUICoreTests` (`tests/core_tests.cpp`) | Core data structures and algorithms: JSON, strings, arrays, sparse sets, arenas, pools, colours, flex layout and flyout placement. |
+| `LoopUIRuntimeTests` (`tests/runtime_tests.cpp`) | Runtime and platform services: settings loading/saving, file I/O, the event queue, PNG encode/decode and Windows keypad translation. |
 | `LoopUIGalleryTests` (`examples/Gallery/tests`) | `loopui test Gallery`: the CLI building the Gallery and driving it through every component in both themes, its popups and dialogs opened and closed, at full and reduced motion, each test in a fresh app that must quit cleanly. See [Tests](harness.md#tests). |
 | `LoopUIStressTests` (`tests/stress/tests`) | `loopui test Stress`: budgets for the layout work of thousands of cards with deeply nested groups, so a change that lays elements out again and again fails here, and a list, table and tree of up to a million rows that must build only the rows in view. The app (`tests/stress`) is built with the tests; its toolbar picks the number of cards and the depth, the collections and their row count, or 30,000 of one kind of element (`kind:1` to `kind:5`: element, text, container, icon, button), for measuring by hand with `loopui perf`. |
 | `LoopUITemplateTests` (`templates/app/tests`) | The app template [`loopui new`](harness.md#making-an-app) copies, built as `LoopUITemplateApp` and run through its own tests, so a framework change that breaks new apps fails here. |
