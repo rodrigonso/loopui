@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 
 - **SDK distribution model:** Standalone prebuilt `loopui` CLI archives (`loopui-cli-<os>-<arch>.zip`),
