@@ -167,11 +167,9 @@ an agent follows.
 | [Building UI](docs/ui.md) | Components, element identity and state, the box model, scrollbars, images |
 | [Input](docs/input.md) | Wheel routing, keyboard focus, actions and hotkeys |
 | [Components](docs/components.md) | Inputs, overlays, layout, feedback and pickers: what each one does and how to call it |
-| [Styling](docs/styling.md) | Control metrics, component chrome, icons and typography, themes, motion, frosted layers |
-| [Design language](docs/design.md) | The rules behind colour, shape, spacing, type and motion |
-| [Harness](docs/harness.md) | The `loopui` CLI: commands, targets, output, and how it drives an app |
-| [Recipes](docs/recipes.md) | Short examples: text, rows, buttons, editors, the AppBar, dialogs, menus |
-| [Architecture](docs/architecture.md) | Repository layout, layering, threading, text rendering |
+| [Styling](docs/styling.md) | Design rules, colour/accent tokens, metrics, chrome, typography, themes, motion, frosted layers |
+| [Harness](docs/harness.md) | The `loopui` CLI: commands, targets, output, SDK management and how it drives an app |
+| [Architecture](docs/architecture.md) | Repository layout, layering, crash reports, threading, text rendering |
 
 ## Contributing
 

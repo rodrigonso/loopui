@@ -35,11 +35,5 @@ loopui stop                         # always, including after a failure
 
 ## Reference
 
-Read the pinned SDK's guides directly with `loopui docs`:
-
-- `loopui docs` — list all available guides and their directory in the SDK.
-- `loopui docs harness` — full CLI command reference, targeting, timing and error codes.
-- `loopui docs css` — flexbox layout and style options mapped from CSS.
-- `loopui docs writing-an-app` — the `App::` lifecycle, CMake options and project layout.
-- `loopui docs components` — every built-in UI component and its options.
-- `loopui docs services` — HTTP, background tasks, JSON, files, settings and logging.
+Run `loopui docs` to list all guides in the pinned SDK and `loopui docs <topic>` (for example
+`harness`, `css`, `components`, `services`, `styling`, `writing-an-app`) to read one directly.

@@ -346,39 +346,5 @@ forms (`Log::Info("...")`) are plain unchecked `printf`.
 
 ## Strings and arrays
 
-[Language and memory](language-and-memory.md) covers `SChar`, `S("...")` and the arenas. These
-are the calls on the types the services hand back.
-
-**`SString`** is a handle to an arena-allocated, editable string. Copying an `SString` copies the
-handle, not the characters, so every copy sees every edit.
-
-| Call | Does |
-|---|---|
-| `SString_MakeEmpty(arena, capacity)` | A fixed-capacity string in `arena`. Growing it past `capacity` stops the process. |
-| `SString_Make(arena, capacity, chars, length)`, `SString_FromCStr(arena, text)`, `SString_Literal(arena, S("..."))` | The same, holding text from the start |
-| `SString_MakeGrowable(initialCapacity)` | A string that grows as needed, in an arena of its own; its characters never move. Free it with `SString_Release`. |
-| `SString_Cstr(s)`, `SString_Length(s)`, `SString_IsEmpty(s)` | The terminated characters, their count, and whether there are none |
-| `SString_InsertChar`, `SString_InsertRange(s, offset, text, length)`, `SString_RemoveRange(s, start, end)`, `SString_Clear(s)` | Edits in place. Append with `SString_InsertRange(s, SString_Length(s), …)`. |
-
-**`SArray<T>`** is a handle to an arena-allocated array with `Data`, `Count` and `Capacity`.
-`SArray_Push` and `SArray_PushEmpty` may grow it by moving its items to a bigger block, **so a
-copy of the handle, or a pointer into `Data`, taken before a push may be stale after it.** Pass a pointer to
-the one handle instead.
-
-| Call | Does |
-|---|---|
-| `SArray_Make<T>(arena, capacity)` | An array in `arena`. It grows in place while it is the last thing allocated there; otherwise a growth moves it, leaving the old block in the arena until the arena resets. |
-| `SArray_MakeOwned<T>(capacity, name)` | An array in an arena of its own: it grows in place and never moves, `SArray_ShrinkOwned` gives memory back, and `SArray_ReleaseOwned` frees it |
-| `SArray_Push(&a, item)`, `SArray_PushEmpty(&a)`, `SArray_Pop(&a)` | Add at the end (returns the new item) and remove from it |
-| `SArray_Get(&a, i)`, `SArray_Last(&a)` | A pointer to an item, or null when out of range or empty |
-| `SArray_RemoveAt(&a, i)`, `SArray_SwapRemove(&a, i)` | Remove keeping order by moving the later items down; or in constant time by moving the last item into the hole |
-| `SArray_Shift(&a, from, to)`, `SArray_Clear(&a)` | Move one item, empty |
-| `SArray_Reserve(&a, capacity)` | Grow once, up front |
-| `SArray_Sort(data, count, less)` | Sort in place with `less(a, b)` |
-
-**`SStr_*`** works on borrowed, terminated `SChar` buffers. Those that write return the length
-they wrote, and their array forms take the capacity from the array: `SStr_Length`, `SStr_Compare`,
-`SStr_CompareIgnoreCaseAscii`, `SStr_Copy`, `SStr_Append`, `SStr_Format`, `SStr_ToLowerAscii`.
-`SStr_FromUtf8(utf8, bytes, out, capacity)` and `SStr_ToUtf8(text, length, out, capacity)` convert
-without terminating; pass a null `out` to get the length first, and note both return 0 when the
-result doesn't fit.
+See [Language and memory](language-and-memory.md) for `SChar`, `S("...")`, `SString`, `SArray<T>`,
+`SStr_*` formatting/UTF-8 helpers, and arena rules.
