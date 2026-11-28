@@ -62,25 +62,48 @@ namespace Harness::Cli
         if (g_lastBuildOutput[0] && ReadBuildDiagnostics(g_lastBuildOutput, g_lastBuildRoot, &diagnostics)) AddWarnings(diagnostics, result);
     }
 
+    namespace
+    {
+        Manifest LoadManifestFile(const SChar* path)
+        {
+            Manifest manifest;
+            byte* data = nullptr;
+            u64 size = 0;
+            Json::Value value;
+            if (!path || !path[0] || !FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20)
+                || !Protocol::Decode(&g_arena, (const char*)data, (u32)size, &value))
+                return manifest;
+            if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
+            if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
+            if (const auto* sources = Field(&value, S("sources"))) manifest.Sources = *sources;
+            manifest.BinaryDirectory = StringField(&value, S("binaryDir"));
+            manifest.Root = StringField(&value, S("root"));
+            return manifest;
+        }
+    }
+
+    Manifest LoadSelfManifest()
+    {
+        SChar self[c_maxPath], directory[c_maxPath], path[c_maxPath];
+        if (!Platform::ExecutablePath(self, c_maxPath)) return {};
+        ParentDirectory(self, directory);
+        if (!FileSystem::JoinPath(directory, S("loopui-apps.json"), path, c_maxPath)) return {};
+        return LoadManifestFile(path);
+    }
+
     Manifest LoadManifest()
     {
-        Manifest manifest;
-        SChar self[c_maxPath], directory[c_maxPath], path[c_maxPath];
-        if (!Platform::ExecutablePath(self, c_maxPath)) return manifest;
-        ParentDirectory(self, directory);
-        byte* data = nullptr;
-        u64 size = 0;
-        Json::Value value;
-        if (!FileSystem::JoinPath(directory, S("loopui-apps.json"), path, c_maxPath)
-            || !FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20)
-            || !Protocol::Decode(&g_arena, (const char*)data, (u32)size, &value))
-            return manifest;
-        if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
-        if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
-        if (const auto* sources = Field(&value, S("sources"))) manifest.Sources = *sources;
-        manifest.BinaryDirectory = StringField(&value, S("binaryDir"));
-        manifest.Root = StringField(&value, S("root"));
-        return manifest;
+        Project project;
+        if (FindProject(&project))
+        {
+            SChar path[c_maxPath];
+            if (ProjectManifestPath(project, S("Debug"), nullptr, path, c_maxPath) && FileSystem::Exists(path))
+                return LoadManifestFile(path);
+            if (ProjectManifestPath(project, S("Release"), nullptr, path, c_maxPath) && FileSystem::Exists(path))
+                return LoadManifestFile(path);
+            return {};
+        }
+        return LoadSelfManifest();
     }
 
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources)

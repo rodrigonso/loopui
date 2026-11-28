@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <mach-o/dyld.h>
+#include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
 #include <spawn.h>
 #include <unistd.h>
@@ -511,6 +512,114 @@ namespace Harness::Platform
     {
         char path[PATH_MAX];
         return Utf8(directory, path, sizeof(path)) && RemoveTreeAt(path);
+    }
+
+    bool GetEnv(const SChar* name, SChar* out, u32 capacity)
+    {
+        if (!name || !out || !capacity) return false;
+        char key[256];
+        if (!Utf8(name, key, sizeof(key))) return false;
+        const char* value = getenv(key);
+        if (!value || !value[0])
+        {
+            out[0] = 0;
+            return false;
+        }
+        return FromUtf8(value, out, capacity);
+    }
+
+    bool CurrentDirectory(SChar* out, u32 capacity)
+    {
+        if (!out || !capacity) return false;
+        char cwd[PATH_MAX];
+        if (!getcwd(cwd, sizeof(cwd)))
+        {
+            out[0] = 0;
+            return false;
+        }
+        return FromUtf8(cwd, out, capacity);
+    }
+
+    bool HomeDirectory(SChar* out, u32 capacity)
+    {
+        if (!out || !capacity) return false;
+        if (GetEnv(S("LOOPUI_HOME"), out, capacity)) return true;
+        SChar home[PATH_MAX];
+        if (!GetEnv(S("HOME"), home, PATH_MAX)) return false;
+        return SStr_Format(out, capacity, S("%s/.loopui"), home) < capacity;
+    }
+
+    bool ListSubdirectories(const SChar* directory, SArena* arena, const SChar*** names, u32* count)
+    {
+        *names = nullptr;
+        *count = 0;
+        char dirPath[PATH_MAX];
+        if (!Utf8(directory, dirPath, sizeof(dirPath))) return false;
+        DIR* dir = opendir(dirPath);
+        if (!dir) return false;
+        u32 capacity = 0;
+        while (struct dirent* entry = readdir(dir))
+        {
+            if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+            char full[PATH_MAX];
+            if (snprintf(full, sizeof(full), "%s/%s", dirPath, entry->d_name) >= (int)sizeof(full)) continue;
+            struct stat info = {};
+            if (stat(full, &info) || !S_ISDIR(info.st_mode)) continue;
+            if (*count == capacity)
+            {
+                capacity = capacity ? capacity * 2 : 8;
+                auto** grown = (const SChar**)SArena_Alloc(arena, (size_t)capacity * sizeof(SChar*), alignof(SChar*));
+                if (*count) memcpy(grown, *names, (size_t)*count * sizeof(SChar*));
+                *names = grown;
+            }
+            const u32 bytes = (u32)strlen(entry->d_name);
+            const u32 units = SStr_FromUtf8(entry->d_name, bytes, nullptr, 0);
+            auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)units + 1) * sizeof(SChar), alignof(SChar));
+            SStr_FromUtf8(entry->d_name, bytes, copy, units);
+            copy[units] = 0;
+            (*names)[(*count)++] = copy;
+        }
+        closedir(dir);
+        return true;
+    }
+
+    bool RenameDirectory(const SChar* from, const SChar* to)
+    {
+        char src[PATH_MAX], dst[PATH_MAX];
+        return Utf8(from, src, sizeof(src)) && Utf8(to, dst, sizeof(dst)) && !rename(src, dst);
+    }
+
+    bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity)
+    {
+        if (!path || !hexOut || capacity < 65) return false;
+        hexOut[0] = 0;
+        char name[PATH_MAX];
+        if (!Utf8(path, name, sizeof(name))) return false;
+        const int fd = open(name, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        CC_SHA256_CTX ctx;
+        CC_SHA256_Init(&ctx);
+        u8 buffer[65536];
+        bool ok = true;
+        for (;;)
+        {
+            const ssize_t n = read(fd, buffer, sizeof(buffer));
+            if (n > 0) CC_SHA256_Update(&ctx, buffer, (CC_LONG)n);
+            else if (n == 0) break;
+            else if (errno != EINTR) { ok = false; break; }
+        }
+        close(fd);
+        if (!ok) return false;
+        u8 digest[CC_SHA256_DIGEST_LENGTH] = {};
+        CC_SHA256_Final(digest, &ctx);
+        constexpr SChar c_hex[] = S("0123456789abcdef");
+        for (u32 i = 0; i < CC_SHA256_DIGEST_LENGTH; ++i)
+        {
+            hexOut[i * 2] = c_hex[digest[i] >> 4];
+            hexOut[i * 2 + 1] = c_hex[digest[i] & 0xF];
+        }
+        hexOut[64] = 0;
+        return true;
     }
 
     void ScanTree(const SChar* directory, const SChar* skip, Tree* tree)

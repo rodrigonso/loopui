@@ -5,10 +5,34 @@ Notable changes to LoopUI, by release. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor release (0.x.0) can change APIs;
 a patch release (0.x.y) only fixes bugs.
 
-Apps pin a release with `loopui upgrade` and follow the `stable` branch, which each release
-moves; see [Upgrading LoopUI](docs/harness.md#upgrading-loopui).
+Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`; see
+[Upgrading LoopUI](docs/harness.md#upgrading-loopui).
 
 ## [Unreleased]
+
+### Added
+
+- **SDK distribution model:** Standalone prebuilt `loopui` CLI archives (`loopui-cli-<os>-<arch>.zip`),
+  versioned source SDK archives (`LoopUI-<ver>-src.tar.gz` verified by `SHA256SUMS.txt`), and
+  one-line installers (`tools/install.ps1`, `tools/install.sh`).
+- New CLI commands: `loopui build`, `loopui sdk [list|install|remove|path]`, `loopui docs [topic]`,
+  and `loopui doctor`.
+- Dedicated `loopui.json` project manifest: `loopui dev`, `loopui test`, `loopui start` and
+  `loopui build` discover the project from the working directory, isolate sessions per project root,
+  and auto-install the pinned SDK under `LOOPUI_HOME`.
+
+### Changed
+
+- Slimmed down `templates/app` to `loopui.json`, a minimal `CMakeLists.txt`, `src/`, `tests/`,
+  `AGENTS.md` and CI — removing the `extern/loopui` git submodule, `CMakePresets.json`, copied
+  `tools/build.*` wrappers and the `stable` branch.
+- `loopui new` and `loopui upgrade` now pin and upgrade SDK releases in `loopui.json` instead of
+  managing git submodules.
+
+### Fixed
+
+- `loopui version` now reports `LoopUI_VERSION` from `CMakeLists.txt` instead of an empty string.
+- `tools/build.sh` now supports `--target`, `--keep-going`, and `--cli`, matching `tools/build.ps1`.
 
 ## [0.1.0] - 2026-11-27
 

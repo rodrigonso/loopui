@@ -11,6 +11,7 @@ namespace Harness::Cli
             { S("--theme"), true }, { S("--clock"), true },
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
+            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false }, { S("--target"), true },
         };
 
         bool TakesValue(const SChar* name)
@@ -40,7 +41,7 @@ namespace Harness::Cli
             u32 MaxPositionals;
         };
         constexpr Command c_commands[] = {
-            { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 1, 1 },
+            { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1 },
             { S("stop"), Stop, Bit(OSession), 0, 0 },
             { S("status"), Status, Bit(OSession), 0, 0 },
             { S("logs"), Logs, Bit(OSession) | Bit(OTail), 0, 0 },
@@ -84,20 +85,24 @@ namespace Harness::Cli
             "                                                2026-01-15T09:30. It moves with frame time.\n"
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
             "Test\n"
-            "  test <app> [file|dir ...] [--only TEXT] [--no-build]\n"
+            "  test [app] [file|dir ...] [--only TEXT] [--no-build]\n"
             "                                                Build the app and run its .test files, from its\n"
             "                                                tests directory unless named, each test in a fresh\n"
-            "                                                app with fresh data. --only runs the tests whose\n"
-            "                                                names contain TEXT. The session is test by default.\n"
-            "Create\n"
-            "  new <Name> [--path DIR] [--no-build]          Make an app from LoopUI's template in DIR, or\n"
-            "                                                ./Name: a git repository with this LoopUI checkout's\n"
-            "                                                commit as the submodule extern/loopui. Then build\n"
-            "                                                it and run its tests, unless --no-build.\n"
-            "  upgrade [version]                             Move the app's extern/loopui to a LoopUI release,\n"
-            "                                                the newest unless named, and stage it. Then build\n"
-            "                                                with tools/build -Test. Use the app's own CLI.\n"
-            "  version                                       The version of LoopUI this CLI was built from.\n"
+            "                                                app with fresh data. In an SDK app with loopui.json,\n"
+            "                                                app defaults to the project's app.\n"
+            "Project & SDK\n"
+            "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
+            "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
+            "                                                pinned to the SDK in loopui.json, then build and test it.\n"
+            "  build [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--target T] [--keep-going] [--sdk VER|PATH]\n"
+            "                                                Ensure the app's pinned SDK is installed and build the app.\n"
+            "  upgrade [version]                             Install a LoopUI SDK release (newest unless named) and\n"
+            "                                                update loopui.json with its version and SHA-256.\n"
+            "  sdk [list | install [ver] | remove <ver> | path [ver]]\n"
+            "                                                Manage installed LoopUI SDKs under LOOPUI_HOME.\n"
+            "  docs [topic] [--sdk VER|PATH]                 List documentation guides or read a guide from the SDK.\n"
+            "  doctor                                        Check the local toolchain and installed SDKs.\n"
+            "  version                                       Report the CLI version, home directory and active SDK.\n"
             "Observe\n"
             "  query [target] [--depth N] [--fields a,b.c]   The UI tree, or the elements a target matches\n"
             "                                                and their descendants to --depth (0 by default).\n"
@@ -296,8 +301,9 @@ namespace Harness::Cli
 
     bool Standalone(const SChar* name)
     {
-        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("dev")) || Is(name, S("test")) || Is(name, S("new"))
-            || Is(name, S("upgrade")) || Is(name, S("version")) || Is(name, S("--version"));
+        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("build")) || Is(name, S("dev")) || Is(name, S("test"))
+            || Is(name, S("new")) || Is(name, S("upgrade")) || Is(name, S("sdk")) || Is(name, S("docs")) || Is(name, S("doctor"))
+            || Is(name, S("version")) || Is(name, S("--version"));
     }
     bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
 
@@ -386,6 +392,16 @@ namespace Harness::Cli
         if (!Parse(arguments, 0, 0, 0)) return Usage();
         g_result = Object();
         Set(&g_result, S("version"), Text(c_version));
+        SChar home[c_maxPath] = {};
+        if (Platform::HomeDirectory(home, c_maxPath)) Set(&g_result, S("home"), Text(home));
+        Project project;
+        if (FindProject(&project))
+        {
+            auto sdk = Object();
+            if (project.SdkVersion[0]) Set(&sdk, S("version"), Text(project.SdkVersion));
+            if (project.SdkPath[0]) Set(&sdk, S("path"), Text(project.SdkPath));
+            Set(&g_result, S("sdk"), sdk);
+        }
         return Emit(0);
     }
 }
@@ -403,10 +419,14 @@ int main(int argc, char** argv)
         return 0;
     }
     if (Is(name, S("run"))) return RunScript(arguments);
+    if (Is(name, S("build"))) return BuildCmd(arguments);
     if (Is(name, S("dev"))) return Dev(arguments);
     if (Is(name, S("test"))) return Test(arguments);
     if (Is(name, S("new"))) return New(arguments);
     if (Is(name, S("upgrade"))) return Upgrade(arguments);
+    if (Is(name, S("sdk"))) return Sdk(arguments);
+    if (Is(name, S("docs"))) return Docs(arguments);
+    if (Is(name, S("doctor"))) return Doctor(arguments);
     if (Is(name, S("version")) || Is(name, S("--version"))) return Version(arguments);
     if (Is(name, S("watch"))) return Watch(arguments);
     const int code = Execute(arguments, 0);

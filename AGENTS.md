@@ -122,16 +122,17 @@ and `command`, the `error`, a `screenshot` and the kept `dataDir`; the last line
 in a file (`invalid_test`) fail before any app starts. On Windows the build fails while another
 session runs the same app, so `loopui stop` it first. CTest runs the Gallery's tests.
 
-### New apps
+### New apps and the SDK
 
-`loopui new Name [--path DIR]` makes a harness-ready app from `templates/app`: a git repository
-with this checkout's commit pinned as `extern/loopui`, a counter, its tests and an `AGENTS.md`.
-It builds the app, runs its tests, and returns the app's own CLI as `cli`. Its `warnings` say when
-a clone could not fetch the pinned commit, as when LoopUI has unpushed or uncommitted work, and
-when the commit is not a `vX.Y.Z` release. In an app, `loopui upgrade [version]` moves
-`extern/loopui` to a release and stages it; then build with `tools/build -Test`. When
-changing the template, `loopui test LoopUITemplateApp templates/app/tests` tests it. A change
-worth noting for users goes under `## [Unreleased]` in `CHANGELOG.md`.
+`loopui new Name [--path DIR] [--sdk VER|PATH]` makes a harness-ready app from `templates/app`:
+a minimal git repository with `loopui.json` pinning the SDK version and SHA-256 (or local path
+during framework development), a counter, its tests and an `AGENTS.md`. It builds the app and
+runs its tests. In an app, `loopui build` builds using the pinned SDK, `loopui docs [topic]` reads
+the SDK's guides, `loopui doctor` checks the toolchain, `loopui sdk` manages installed SDKs under
+`LOOPUI_HOME`, and `loopui upgrade [version]` installs a newer release and updates `loopui.json`;
+then run `loopui test`. When changing the template,
+`loopui test LoopUITemplateApp templates/app/tests` tests it. A change worth noting for users goes
+under `## [Unreleased]` in `CHANGELOG.md`.
 
 ### Reading results
 
@@ -203,11 +204,15 @@ target with `--type` or `--path`.
 | `logs [--tail N]` | Read the end of the app's log and captured output. |
 | `watch` | Not for agents: it never returns. It follows the session's commands for a person. |
 | `status` | See whether the session's app is running, and its data directory. |
+| `build [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--target T]` | Ensure the app's pinned SDK from `loopui.json` is installed and build the app. |
 | `dev [app] [--script FILE]` | Build the app, then start it with the same data and run a script. Takes `start`'s options. |
-| `test <app> [file\|dir ...] [--only TEXT] [--no-build]` | Build the app and run its `.test` files, each test in a fresh app. See [Tests](#tests). |
-| `new <Name> [--path DIR] [--no-build]` | Make a new app from the template, build it and run its tests. See [New apps](#new-apps). |
-| `upgrade [version]` | In an app, move `extern/loopui` to a LoopUI release (the newest unless named) and stage it; then build with `tools/build -Test`. |
-| `version` | Report the LoopUI version the CLI was built from. |
+| `test [app] [file\|dir ...] [--only TEXT] [--no-build]` | Build the app and run its `.test` files, each test in a fresh app. See [Tests](#tests). |
+| `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Make a new app from the template with `loopui.json`, build it and run its tests. See [New apps and the SDK](#new-apps-and-the-sdk). |
+| `upgrade [version]` | In an app, install a LoopUI SDK release (the newest unless named) and update `loopui.json`; then run `loopui test`. |
+| `sdk [list \| install [ver] \| remove <ver> \| path [ver]]` | Manage installed source SDKs under `LOOPUI_HOME`. |
+| `docs [topic]` | List or read guides from the active SDK's `docs/` directory. |
+| `doctor` | Check the local toolchain and installed SDKs. |
+| `version` | Report the CLI version, `LOOPUI_HOME` and active app's SDK. |
 
 **Snapshots omit default values**, to stay small. `assert` and `wait` read a missing property as
 its real default for the element's type, so `behavior.disabled == false`, `style.opacity == 1`
@@ -314,7 +319,7 @@ about the UI, not as a harness bug to work around.
   after Build returns. Look at what the app did in that frame (`after`, `element`): released a
   component's state (`ReleaseState`), released or reset an arena (`SArena_Release`), or freed
   something a component still holds. Only when nothing your code did can explain it is it a
-  framework bug: report it with the `crash` and leave `extern/loopui` alone.
+  the framework bug: report it with the `crash` and leave the SDK alone.
 
 The app is stopped after a crash. Fix the code and `dev` again.
 

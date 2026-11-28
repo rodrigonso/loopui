@@ -1,5 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/win32.h"
+#include <bcrypt.h>
 #include <sddl.h>
 #include <shellapi.h>
 #include "harness/platform.h"
@@ -528,6 +529,116 @@ namespace Harness::Platform
             else DeleteFileW((LPCWSTR)path);
         });
         return RemoveDirectoryW((LPCWSTR)directory) != FALSE;
+    }
+
+    bool GetEnv(const SChar* name, SChar* out, u32 capacity)
+    {
+        if (!name || !out || !capacity) return false;
+        const DWORD length = GetEnvironmentVariableW((LPCWSTR)name, (LPWSTR)out, capacity);
+        if (!length || length >= capacity)
+        {
+            out[0] = 0;
+            return false;
+        }
+        return true;
+    }
+
+    bool CurrentDirectory(SChar* out, u32 capacity)
+    {
+        if (!out || !capacity) return false;
+        const DWORD length = GetCurrentDirectoryW(capacity, (LPWSTR)out);
+        if (!length || length >= capacity)
+        {
+            out[0] = 0;
+            return false;
+        }
+        return true;
+    }
+
+    bool HomeDirectory(SChar* out, u32 capacity)
+    {
+        if (!out || !capacity) return false;
+        if (GetEnv(S("LOOPUI_HOME"), out, capacity)) return true;
+        SChar base[1024];
+        if (!GetEnv(S("LOCALAPPDATA"), base, 1024)) return false;
+        return SStr_Format(out, capacity, S("%s\\loopui"), base) < capacity;
+    }
+
+    bool ListSubdirectories(const SChar* directory, SArena* arena, const SChar*** names, u32* count)
+    {
+        *names = nullptr;
+        *count = 0;
+        SChar pattern[1024];
+        if (SStr_Format(pattern, S("%s\\*"), directory) >= 1024) return false;
+        WIN32_FIND_DATAW entry = {};
+        HANDLE search = FindFirstFileW((LPCWSTR)pattern, &entry);
+        if (search == INVALID_HANDLE_VALUE) return false;
+        u32 capacity = 0;
+        do
+        {
+            const bool dot = entry.cFileName[0] == L'.' && (!entry.cFileName[1] || (entry.cFileName[1] == L'.' && !entry.cFileName[2]));
+            if (dot || !(entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            if (*count == capacity)
+            {
+                capacity = capacity ? capacity * 2 : 8;
+                auto** grown = (const SChar**)SArena_Alloc(arena, (size_t)capacity * sizeof(SChar*), alignof(SChar*));
+                if (*count) memcpy(grown, *names, (size_t)*count * sizeof(SChar*));
+                *names = grown;
+            }
+            const u32 len = (u32)wcslen(entry.cFileName);
+            auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
+            memcpy(copy, entry.cFileName, ((size_t)len + 1) * sizeof(SChar));
+            (*names)[(*count)++] = copy;
+        } while (FindNextFileW(search, &entry));
+        FindClose(search);
+        return true;
+    }
+
+    bool RenameDirectory(const SChar* from, const SChar* to)
+    {
+        return MoveFileExW((LPCWSTR)from, (LPCWSTR)to, MOVEFILE_REPLACE_EXISTING) != FALSE;
+    }
+
+    bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity)
+    {
+        if (!path || !hexOut || capacity < 65) return false;
+        hexOut[0] = 0;
+        HANDLE file = CreateFileW((LPCWSTR)path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+
+        BCRYPT_ALG_HANDLE alg = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0)
+        {
+            if (BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) >= 0)
+            {
+                u8 buffer[65536];
+                DWORD read = 0;
+                ok = true;
+                while (ok && ReadFile(file, buffer, sizeof(buffer), &read, nullptr) && read > 0)
+                {
+                    if (BCryptHashData(hash, buffer, read, 0) < 0) ok = false;
+                }
+                u8 digest[32] = {};
+                if (ok && BCryptFinishHash(hash, digest, sizeof(digest), 0) >= 0)
+                {
+                    constexpr SChar c_hex[] = S("0123456789abcdef");
+                    for (u32 i = 0; i < 32; ++i)
+                    {
+                        hexOut[i * 2] = c_hex[digest[i] >> 4];
+                        hexOut[i * 2 + 1] = c_hex[digest[i] & 0xF];
+                    }
+                    hexOut[64] = 0;
+                }
+                else ok = false;
+                BCryptDestroyHash(hash);
+            }
+            BCryptCloseAlgorithmProvider(alg, 0);
+        }
+        CloseHandle(file);
+        return ok;
     }
 
     void ScanTree(const SChar* directory, const SChar* skip, Tree* tree) { AddToTree(directory, skip, tree); }
