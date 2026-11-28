@@ -1,5 +1,4 @@
-#include "loopui/pch.h"
-#include "harness/platform.h"
+#include "tests/test_common.h"
 #include "loopui/core/json.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/image/image.h"
@@ -18,26 +17,16 @@ namespace
 {
     namespace Settings = Runtime::Settings;
     namespace Queue = Runtime::EventQueue;
+    using LoopTest::Expect;
 
-    int g_failed = 0;
-    int g_count = 0;
-
-    void Expect(bool condition, const char* what)
-    {
-        ++g_count;
-        if (condition) return;
-        ++g_failed;
-        printf("FAIL %s\n", what);
-    }
-
-    SChar g_directory[FileSystem::MaxPathLength];
+    const LoopTest::TempDir* g_tempDir = nullptr;
 
     const SChar* PathOf(const SChar* name)
     {
         static SChar s_paths[4][FileSystem::MaxPathLength];
         static u32 s_next = 0;
         SChar* path = s_paths[s_next++ % 4];
-        FileSystem::JoinPath(g_directory, name, path, FileSystem::MaxPathLength);
+        g_tempDir->Join(name, path, FileSystem::MaxPathLength);
         return path;
     }
 
@@ -77,11 +66,7 @@ namespace
         return Json::AsNumber(value, -1.0);
     }
 
-    void Reset()
-    {
-        Harness::Platform::RemoveTree(g_directory);
-        FileSystem::MakeDirectory(g_directory);
-    }
+    void Reset() { g_tempDir->Reset(); }
 
     struct Counter
     {
@@ -106,7 +91,7 @@ namespace
 
     Settings::Internal::State* Start(SArena* arena)
     {
-        Settings::Internal::State* state = Settings::Internal::Create(arena, g_directory);
+        Settings::Internal::State* state = Settings::Internal::Create(arena, g_tempDir->Path);
         Settings::Internal::Bind(state);
         return state;
     }
@@ -405,15 +390,12 @@ namespace
 #endif
 }
 
-int main(int, char**)
+void RunRuntimeTests()
 {
-    SChar temp[FileSystem::MaxPathLength], name[64];
-    SStr_Format(name, S("loopui-runtime-tests-%llu"), (unsigned long long)Harness::Platform::CurrentProcessID());
-    if (!Harness::Platform::TempDirectory(temp, FileSystem::MaxPathLength) || !FileSystem::JoinPath(temp, name, g_directory, FileSystem::MaxPathLength))
-    {
-        printf("FAIL could not make a directory for the settings\n");
-        return 1;
-    }
+    LoopTest::TempDir dir(S("runtime"));
+    Expect(dir.Ready, "make a directory for the settings");
+    if (!dir.Ready) return;
+    g_tempDir = &dir;
 
     SettingsRegisterLoads();
     SettingsSaveBeforeAppRegisters();
@@ -429,8 +411,5 @@ int main(int, char**)
 #if S_PLATFORM_WINDOWS
     KeypadKeys();
 #endif
-
-    Harness::Platform::RemoveTree(g_directory);
-    printf("%s Runtime: %d of %d checks failed\n", g_failed ? "FAIL" : "pass", g_failed, g_count);
-    return g_failed ? 1 : 0;
+    g_tempDir = nullptr;
 }

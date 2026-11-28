@@ -1,17 +1,12 @@
 # The Overlays page's menus: a menu bar with submenus, a long scrolling menu and a context menu.
 click --name Overlays --wait
 
-test "opening from the keyboard puts the cursor on the first row" --reduced-motion
+test "keyboard navigation opens on the first row, skips disabled rows, wraps and closes on Tab" --reduced-motion
 click file --wait
 assert file_menu.cursorIndex == -1
 key escape --wait
 key enter --wait
 assert file_menu.cursorIndex == 0
-
-test "the arrows skip disabled rows and wrap" --reduced-motion
-click file --wait
-key escape --wait
-key enter --wait
 key arrow-down
 key arrow-down
 key arrow-down --wait
@@ -22,6 +17,9 @@ key arrow-down --wait
 assert file_menu.cursorIndex == 0
 key arrow-up --wait
 assert file_menu.cursorIndex == 5
+key tab --wait
+assert file_menu.open == false
+assert file.state.keyboardFocus != none
 
 test "Space activates the cursored row, but not partway through typing a label" --reduced-motion
 click file --wait
@@ -58,12 +56,6 @@ click context_area --button right --wait
 assert context_menu.open == true
 click c_copy --wait
 assert menu_event.text == "Picked Copy"
-
-test "Tab closes the menu and returns to its trigger" --reduced-motion
-click file --wait
-key tab --wait
-assert file_menu.open == false
-assert file.state.keyboardFocus != none
 
 test "a submenu opens after the hover delay without redrawing meanwhile" --reduced-motion
 click file --wait

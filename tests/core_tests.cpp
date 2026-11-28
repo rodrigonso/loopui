@@ -1,8 +1,10 @@
-#include "loopui/pch.h"
+#include "tests/test_common.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
+#include "loopui/ui/components/calendar.h"
 #include "loopui/ui/components/collections/id_table.h"
+#include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
 #include "loopui/ui/layout.h"
 #include <math.h>
@@ -12,26 +14,10 @@
 
 namespace
 {
+    using LoopTest::Expect;
     SArena g_arena = {};
-    int g_failed = 0;
-    int g_count = 0;
 
-    void Expect(bool condition, const char* what)
-    {
-        ++g_count;
-        if (condition) return;
-        ++g_failed;
-        printf("FAIL %s\n", what);
-    }
-
-    const SChar* Wide(const char* text)
-    {
-        const u32 length = (u32)strlen(text);
-        auto* wide = (SChar*)SArena_Alloc(&g_arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
-        for (u32 i = 0; i < length; i++) wide[i] = (SChar)(u8)text[i];
-        wide[length] = 0;
-        return wide;
-    }
+    const SChar* Wide(const char* text) { return LoopTest::Wide(&g_arena, text); }
 
     bool Parse(const char* text, Json::Value* out)
     {
@@ -546,7 +532,68 @@ namespace
         static_assert(Color::Rgb(0x336699) == Color(0x33, 0x66, 0x99, 0xFF), "Color::Rgb reads RRGGBB");
         static_assert(Color::Rgba(0xFF000080) == Color(0xFF, 0x00, 0x00, 0x80), "Color::Rgba reads RRGGBBAA, alpha last");
         static_assert(Color::Rgba(0x00FF00FF) == Color(0x00, 0xFF, 0x00, 0xFF), "Color::Rgba keeps a leading zero red");
-        Expect(true, "colour hex order (checked at compile time)");
+
+        const Color black = Color(0, 0, 0, 255);
+        const Color white = Color(255, 255, 255, 255);
+        Expect(UI::Theme::TextOn(Color(0xf97316)) == black, "TextOn orange picks black");
+        Expect(UI::Theme::TextOn(Color(0x22c55e)) == black, "TextOn green picks black");
+        Expect(UI::Theme::TextOn(Color(0x60a5fa)) == black, "TextOn sky picks black");
+        Expect(UI::Theme::TextOn(Color(0x2563eb)) == white, "TextOn blue picks white");
+        Expect(UI::Theme::TextOn(Color(0xdc2626)) == white, "TextOn red picks white");
+
+        bool exact = true;
+        for (u32 r = 0; r < 256; r += 15)
+            for (u32 g = 0; g < 256; g += 15)
+                for (u32 b = 0; b < 256; b += 15)
+                {
+                    const Color color((u8)r, (u8)g, (u8)b, 200);
+                    exact &= UI::HsvToRgb(UI::RgbToHsv(color), 200) == color;
+                }
+        Expect(exact, "RGB <-> HSV round-trips");
+        const UI::Hsv blue = UI::RgbToHsv(Color(0, 0, 255));
+        Expect(blue.H > 239.9f && blue.H < 240.1f && blue.S == 1.0f && blue.V == 1.0f, "blue HSV");
+        Expect(UI::RgbToHsv(Color(128, 128, 128)).S == 0.0f, "gray has zero saturation");
+        Expect(UI::HsvToRgb({ 120.0f, 1.0f, 1.0f }) == Color(0, 255, 0), "120 deg is green");
+        Expect(UI::HsvToRgb({ 360.0f, 1.0f, 1.0f }) == Color(255, 0, 0), "360 deg wraps to red");
+        Expect(UI::HsvToRgb({ -60.0f, 1.0f, 1.0f }) == Color(255, 0, 255), "-60 deg wraps to magenta");
+
+        Color parsed = {};
+        Expect(UI::ParseColorHex(S(" #1A2b3C "), 9, &parsed) && parsed == Color(0x1A, 0x2B, 0x3C, 255), "ParseColorHex trims and parses #RRGGBB");
+        Expect(UI::ParseColorHex(S("f0a8"), 4, &parsed) && parsed == Color(0xFF, 0x00, 0xAA, 0x88), "ParseColorHex parses RGBA shorthand");
+        Expect(!UI::ParseColorHex(S("#12345"), 6, &parsed) && !UI::ParseColorHex(S("#12345g"), 7, &parsed), "ParseColorHex rejects invalid hex");
+        SChar text[16];
+        UI::FormatColorHex(Color(0x1A, 0x2B, 0x3C, 0x80), true, text, 16);
+        Expect(SStr_Compare(text, S("#1A2B3C80")) == 0, "FormatColorHex formats #RRGGBBAA");
+    }
+
+    void DateMaths()
+    {
+        Expect(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600), "leap years");
+        Expect(!UI::IsLeapYear(1900) && !UI::IsLeapYear(2023) && !UI::IsLeapYear(2100), "non-leap years");
+        Expect(UI::DaysInMonth(2024, 2) == 29 && UI::DaysInMonth(2023, 2) == 28 && UI::DaysInMonth(2024, 4) == 30, "days in month");
+        Expect(UI::DaysInMonth(2024, 12) == 31 && UI::DaysInMonth(2024, 13) == 0, "December and out-of-range month");
+        Expect(UI::IsValid({ 2024, 2, 29 }) && !UI::IsValid({ 2023, 2, 29 }) && !UI::IsValid({ 2024, 0, 1 }), "date validity");
+        Expect(UI::DayOfWeek({ 2024, 5, 17 }) == UI::Weekday::Friday, "2024-05-17 is Friday");
+        Expect(UI::DayOfWeek({ 2000, 1, 1 }) == UI::Weekday::Saturday, "2000-01-01 is Saturday");
+        Expect(UI::DayOfWeek({ 1970, 1, 1 }) == UI::Weekday::Thursday, "1970-01-01 is Thursday");
+        Expect(UI::DayOfWeek({ 1582, 10, 15 }) == UI::Weekday::Friday, "1582-10-15 is Friday");
+        Expect((UI::AddMonths({ 2024, 1, 31 }, 1) == UI::Date{ 2024, 2, 29 }), "AddMonths clamps to leap Feb");
+        Expect((UI::AddMonths({ 2023, 1, 31 }, 1) == UI::Date{ 2023, 2, 28 }), "AddMonths clamps to common Feb");
+        Expect((UI::AddMonths({ 2024, 11, 30 }, 3) == UI::Date{ 2025, 2, 28 }), "AddMonths crosses year");
+        Expect((UI::AddMonths({ 2024, 3, 15 }, -14) == UI::Date{ 2023, 1, 15 }), "AddMonths negative");
+        Expect((UI::AddDays({ 2023, 12, 31 }, 1) == UI::Date{ 2024, 1, 1 }), "AddDays next year");
+        Expect((UI::AddDays({ 2024, 3, 1 }, -1) == UI::Date{ 2024, 2, 29 }), "AddDays leap day back");
+        Expect((UI::AddDays({ 2024, 1, 1 }, 366) == UI::Date{ 2025, 1, 1 }), "AddDays leap year");
+        Expect(UI::Compare({ 2024, 5, 17 }, { 2024, 6, 1 }) < 0 && UI::Compare({ 2024, 5, 17 }, { 2024, 5, 17 }) == 0, "date compare");
+
+        SChar text[32];
+        UI::FormatDateIso({ 2024, 5, 7 }, text, 32);
+        Expect(SStr_Compare(text, S("2024-05-07")) == 0, "FormatDateIso");
+        UI::FormatDateLong({ 2024, 5, 7 }, text, 32);
+        Expect(SStr_Compare(text, S("May 7, 2024")) == 0, "FormatDateLong");
+        UI::Date parsed = {};
+        Expect((UI::ParseDateIso(S("2024-02-29"), 10, &parsed) && parsed == UI::Date{ 2024, 2, 29 }), "ParseDateIso leap day");
+        Expect(!UI::ParseDateIso(S("2023-02-29"), 10, &parsed) && !UI::ParseDateIso(S("2024-5-17"), 9, &parsed), "ParseDateIso rejects invalid");
     }
 
     Size32 MeasureTwoBillion(UI::LayoutNode*, UI::Constraints) { return { 2147483648u, 20u }; }
@@ -624,10 +671,11 @@ namespace
     }
 }
 
-int main(int, char**)
+void RunCoreTests()
 {
     g_arena = SArena_Make();
     Colors();
+    DateMaths();
     LayoutHardening();
     FlyoutPlacementClamping();
     JsonNumbers();
@@ -650,6 +698,5 @@ int main(int, char**)
 #if !defined(_DEBUG)
     ReleaseFormatMarkers();
 #endif
-    printf("%s Core: %d of %d checks failed\n", g_failed ? "FAIL" : "pass", g_failed, g_count);
-    return g_failed ? 1 : 0;
+    SArena_Release(&g_arena);
 }

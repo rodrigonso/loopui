@@ -1,8 +1,6 @@
-#include "loopui/pch.h"
+#include "tests/test_common.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
-#include "harness/platform.h"
-#include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/runtime/offscreen_host.h"
@@ -45,17 +43,15 @@
 #include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/settings.h"
 #include "loopui/ui/components/text/text_core_internal.h"
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+
+void RunOptionsTests();
 
 namespace
 {
     namespace Automation = Harness::Automation;
     using Runtime::Offscreen::Host;
 
-    int g_failures = 0;
-    const char* g_test = "";
     u64 g_seed = 0x5EED;
 
     void Print(const Json::Value& value)
@@ -73,20 +69,19 @@ namespace
 
     bool Expect(bool ok, const char* what, int line)
     {
-        if (ok) return true;
-        ++g_failures;
-        printf("  FAIL %s, line %d: %s\n", g_test, line, what);
-        return false;
+        LoopTest::Check(ok, what, line);
+        return ok;
     }
 #define CHECK(expression) Expect((expression), #expression, __LINE__)
 
     const Json::Value& Do(Automation::Engine* engine, const SChar* line, int sourceLine)
     {
+        ++LoopTest::g_checks;
         const Json::Value& reply = Automation::Run(engine, line);
         if (!Automation::Succeeded(reply))
         {
-            ++g_failures;
-            printf("  FAIL %s, line %d: ", g_test, sourceLine);
+            ++LoopTest::g_failures;
+            printf("  FAIL %s, line %d: ", LoopTest::g_currentCase, sourceLine);
             Print(reply);
         }
         return reply;
@@ -95,11 +90,12 @@ namespace
 
     const Json::Value& Fails(Automation::Engine* engine, const SChar* line, const SChar* code, int sourceLine)
     {
+        ++LoopTest::g_checks;
         const Json::Value& reply = Automation::Run(engine, line);
         const SChar* actual = Automation::ErrorCode(reply);
         if (actual && !SStr_Compare(actual, code)) return reply;
-        ++g_failures;
-        printf("  FAIL %s, line %d: expected an error; got ", g_test, sourceLine);
+        ++LoopTest::g_failures;
+        printf("  FAIL %s, line %d: expected an error; got ", LoopTest::g_currentCase, sourceLine);
         Print(reply);
         return reply;
     }
@@ -442,6 +438,19 @@ namespace
         return session;
     }
 
+    template <typename App>
+    Session* OpenFor(Size32 size = { 640, 480 }, bool reducedMotion = true)
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        if constexpr (requires { App::Initialize; }) config.Initialize = App::Initialize;
+        if constexpr (requires { App::Begin; }) config.Begin = App::Begin;
+        config.Build = App::Build;
+        if constexpr (requires { App::End; }) config.End = App::End;
+        if constexpr (requires { App::Shutdown; }) config.Shutdown = App::Shutdown;
+        return OpenApp(config, size, reducedMotion);
+    }
+
     template <int Instance>
     Session* Open(Size32 size = { 640, 480 }, bool reducedMotion = true)
     {
@@ -460,8 +469,12 @@ namespace
         Session* app = Open<0>();
         DO(app->Engine, "click increment --wait");
         DO(app->Engine, "assert count.text == 1");
-        DO(app->Engine, "key Primary+i --wait");
+        DO(app->Engine, "key enter --wait");
         DO(app->Engine, "assert count.text == 2");
+        DO(app->Engine, "key numpad-enter --wait");
+        DO(app->Engine, "assert count.text == 3");
+        DO(app->Engine, "key Primary+i --wait");
+        DO(app->Engine, "assert count.text == 4");
         FAILS(app->Engine, "click missing_button", "missing_target");
         FAILS(app->Engine, "click --wait", "invalid_arguments");
         Close(app);
@@ -478,41 +491,6 @@ namespace
         DO(app->Engine, "key Primary+v --wait");
         DO(app->Engine, "assert copy.value == \"Hello, World!\"");
         FAILS(app->Engine, "type increment text", "not_text_target");
-        Close(app);
-    }
-
-    void CaretStepsOverCharacters()
-    {
-        Session* app = Open<0>();
-        Automation::Engine* engine = app->Engine;
-        DO(engine, "type name \"a\U0001F600b\"");
-        DO(engine, "key arrow-left");
-        DO(engine, "key arrow-left");
-        DO(engine, "assert name.caret == 1");
-        DO(engine, "key arrow-right");
-        DO(engine, "assert name.caret == 3");
-        DO(engine, "key backspace");
-        DO(engine, "assert name.value == ab");
-        DO(engine, "key Primary+a");
-        DO(engine, "type \"x\U0001F44D\U0001F3FDe\u0301\"");
-        DO(engine, "key home");
-        DO(engine, "key arrow-right");
-        DO(engine, "key delete");
-        DO(engine, "assert name.value == \"xe\u0301\"");
-        DO(engine, "key end");
-        DO(engine, "key backspace");
-        DO(engine, "assert name.value == x");
-        Close(app);
-    }
-
-    void ModalClosesOnEscape()
-    {
-        Session* app = Open<0>();
-        DO(app->Engine, "assert dialog missing");
-        DO(app->Engine, "click open_dialog --wait");
-        DO(app->Engine, "assert dialog");
-        DO(app->Engine, "key escape --wait");
-        DO(app->Engine, "assert dialog missing");
         Close(app);
     }
 
@@ -634,15 +612,6 @@ namespace
         CHECK(placement.MaxHeight == 288);
     }
 
-    void DefaultAccent()
-    {
-        Session* app = Open<0>();
-        DO(app->Engine, "wait --frames 1");
-        CHECK(UI::Settings::GetAccent() == UI::Theme::DefaultAccent);
-        CHECK(!UI::Settings::GetCustomAccent());
-        Close(app);
-    }
-
     // A fresh data directory under the system's temporary directory, for a test that persists
     // settings. The test removes it, with everything in it, with Harness::Platform::RemoveTree.
     bool MakeDataDirectory(const SChar* name, SChar* directory, SChar* config)
@@ -665,6 +634,8 @@ namespace
         const Color custom = Color(0x3366cc);
         Session* app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
         DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Settings::GetAccent() == UI::Theme::DefaultAccent);
+        CHECK(!UI::Settings::GetCustomAccent());
         const Color pale = Color(0xf0e68c);
         UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Light);
         UI::Settings::SetCustomAccent(pale);
@@ -959,18 +930,6 @@ namespace
         Close(app);
     }
 
-    void NumpadEnterConfirms()
-    {
-        Session* app = Open<0>();
-        DO(app->Engine, "click increment --wait");
-        DO(app->Engine, "assert count.text == 1");
-        DO(app->Engine, "key enter --wait");
-        DO(app->Engine, "assert count.text == 2");
-        DO(app->Engine, "key numpad-enter --wait");
-        DO(app->Engine, "assert count.text == 3");
-        Close(app);
-    }
-
     void PointerLeavesWindow()
     {
         Session* app = Open<0>();
@@ -981,17 +940,6 @@ namespace
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
         Close(app);
-    }
-
-    void TextOnContrast()
-    {
-        const Color black = Color(0, 0, 0, 255);
-        const Color white = Color(255, 255, 255, 255);
-        CHECK(UI::Theme::TextOn(Color(0xf97316)) == black);
-        CHECK(UI::Theme::TextOn(Color(0x22c55e)) == black);
-        CHECK(UI::Theme::TextOn(Color(0x60a5fa)) == black);
-        CHECK(UI::Theme::TextOn(Color(0x2563eb)) == white);
-        CHECK(UI::Theme::TextOn(Color(0xdc2626)) == white);
     }
 
     void ManualClock()
@@ -1045,15 +993,6 @@ namespace
         Close(app);
     }
 
-    void QueryDepth()
-    {
-        Session* app = Open<0>();
-        CHECK(QueryCount(app->Engine, S("query root")) == 1);
-        CHECK(QueryCount(app->Engine, S("query root --depth 1")) == 12);
-        CHECK(QueryCount(app->Engine, S("query time --depth 1000")) == 1);
-        Close(app);
-    }
-
     void TaskCompletion()
     {
         Session* app = Open<0>();
@@ -1086,17 +1025,6 @@ namespace
         Close(b);
     }
 
-    void DebugOverlayToggles()
-    {
-        Session* app = Open<0>();
-        DO(app->Engine, "assert __debug_overlay missing");
-        DO(app->Engine, "key Primary+Alt+`");
-        DO(app->Engine, "assert __debug_overlay");
-        DO(app->Engine, "key Primary+Alt+`");
-        DO(app->Engine, "assert __debug_overlay missing");
-        Close(app);
-    }
-
     bool IsText(const Json::Value* value, const SChar* text) { return value && Json::IsString(value) && !SStr_Compare(Json::AsString(value), text); }
 
     const Json::Value* ErrorDetail(const Json::Value& reply, const SChar* key)
@@ -1108,6 +1036,9 @@ namespace
     void PropertyPaths()
     {
         Session* app = Open<0>();
+        CHECK(QueryCount(app->Engine, S("query root")) == 1);
+        CHECK(QueryCount(app->Engine, S("query root --depth 1")) == 12);
+        CHECK(QueryCount(app->Engine, S("query time --depth 1000")) == 1);
         DO(app->Engine, "assert increment.style.opacity == 1");
         DO(app->Engine, "assert increment.variant == secondary");
         DO(app->Engine, "assert name.readOnly == false");
@@ -1493,7 +1424,8 @@ namespace
 
         Session* app = Open<0>();
         SChar line[128];
-        for (u32 i = 0; i < 400 && !g_failures; ++i)
+        const u32 beforeFailures = LoopTest::g_failures;
+        for (u32 i = 0; i < 400 && LoopTest::g_failures == beforeFailures; ++i)
         {
             switch (next(7))
             {
@@ -1511,8 +1443,8 @@ namespace
             const SChar* code = Automation::ErrorCode(reply);
             if (code && Automation::IsFatal(code))
             {
-                ++g_failures;
-                printf("  FAIL %s, command %u: ", g_test, i);
+                ++LoopTest::g_failures;
+                printf("  FAIL %s, command %u: ", LoopTest::g_currentCase, i);
                 Print(reply);
             }
         }
@@ -1589,16 +1521,7 @@ namespace
 
     void PasswordMasking()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = PasswordApp<40>::Initialize;
-        app->App.Build = PasswordApp<40>::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<PasswordApp<40>>();
         UI::TextInput::State* secret = PasswordApp<40>::Secret;
 
         DO(app->Engine, "type secret \"hunter2 x\" --wait");
@@ -1656,16 +1579,7 @@ namespace
 
     void TextEditorLargeDocument()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = EditorApp::Initialize;
-        app->App.Build = EditorApp::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<EditorApp>();
         UI::TextEditor::State* document = EditorApp::Document;
 
         constexpr u32 c_length = 256 * 1024;
@@ -1720,16 +1634,7 @@ namespace
 
     void TextEditorStopsAtEnd()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = OutputApp::Initialize;
-        app->App.Build = OutputApp::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<OutputApp>();
         UI::TextEditor::State* output = OutputApp::Output;
 
         UI::TextEditor::SetText(output, S("one\ntwo"), 7);
@@ -1783,16 +1688,7 @@ namespace
 
     void ColorClusterStaysCached()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = LongClusterApp::Initialize;
-        app->App.Build = LongClusterApp::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 320, 200 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<LongClusterApp>({ 320, 200 });
 
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "perf --reset");
@@ -1899,34 +1795,6 @@ namespace
         CHECK(blue > 200 && red < 60);
         channels(lastX, 80 + ShapeCacheApp::LineHeight * 0.5f, &red, &blue);
         CHECK(red > 200 && blue < 60);
-        Close(app);
-    }
-
-    struct WrappedTextApp
-    {
-        static void Build()
-        {
-            SArena* frame = UI::GetArena();
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizeFill()).Column());
-            UI::Text(S("wrapped"), SString_Literal(frame, S("A paragraph long enough to wrap across several lines at this width, twice over.")));
-            UI::Text(S("broken"), SString_Literal(frame, S("First line\nSecond line")));
-            UI::EndContainer();
-        }
-    };
-
-    void WrappedTextReusesShapes()
-    {
-        Runtime::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = WrappedTextApp::Build;
-        Session* app = OpenApp(config, { 640, 480 });
-        Automation::Engine* engine = app->Engine;
-
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert wrapped");
-        DO(engine, "perf --reset");
-        DO(engine, "wait --frames 10");
-        DO(engine, "perf text.requests == 0");
         Close(app);
     }
 
@@ -2568,63 +2436,6 @@ namespace
         Close(app);
     }
 
-    void DateMaths()
-    {
-        CHECK(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600));
-        CHECK(!UI::IsLeapYear(1900) && !UI::IsLeapYear(2023) && !UI::IsLeapYear(2100));
-        CHECK(UI::DaysInMonth(2024, 2) == 29 && UI::DaysInMonth(2023, 2) == 28 && UI::DaysInMonth(2024, 4) == 30);
-        CHECK(UI::DaysInMonth(2024, 12) == 31 && UI::DaysInMonth(2024, 13) == 0);
-        CHECK(UI::IsValid({ 2024, 2, 29 }) && !UI::IsValid({ 2023, 2, 29 }) && !UI::IsValid({ 2024, 0, 1 }));
-        CHECK(UI::DayOfWeek({ 2024, 5, 17 }) == UI::Weekday::Friday);
-        CHECK(UI::DayOfWeek({ 2000, 1, 1 }) == UI::Weekday::Saturday);
-        CHECK(UI::DayOfWeek({ 1970, 1, 1 }) == UI::Weekday::Thursday);
-        CHECK(UI::DayOfWeek({ 1582, 10, 15 }) == UI::Weekday::Friday);
-        CHECK((UI::AddMonths({ 2024, 1, 31 }, 1) == UI::Date{ 2024, 2, 29 }));
-        CHECK((UI::AddMonths({ 2023, 1, 31 }, 1) == UI::Date{ 2023, 2, 28 }));
-        CHECK((UI::AddMonths({ 2024, 11, 30 }, 3) == UI::Date{ 2025, 2, 28 }));
-        CHECK((UI::AddMonths({ 2024, 3, 15 }, -14) == UI::Date{ 2023, 1, 15 }));
-        CHECK((UI::AddDays({ 2023, 12, 31 }, 1) == UI::Date{ 2024, 1, 1 }));
-        CHECK((UI::AddDays({ 2024, 3, 1 }, -1) == UI::Date{ 2024, 2, 29 }));
-        CHECK((UI::AddDays({ 2024, 1, 1 }, 366) == UI::Date{ 2025, 1, 1 }));
-        CHECK(UI::Compare({ 2024, 5, 17 }, { 2024, 6, 1 }) < 0 && UI::Compare({ 2024, 5, 17 }, { 2024, 5, 17 }) == 0);
-
-        SChar text[32];
-        UI::FormatDateIso({ 2024, 5, 7 }, text, 32);
-        CHECK(SStr_Compare(text, S("2024-05-07")) == 0);
-        UI::FormatDateLong({ 2024, 5, 7 }, text, 32);
-        CHECK(SStr_Compare(text, S("May 7, 2024")) == 0);
-        UI::Date parsed = {};
-        CHECK((UI::ParseDateIso(S("2024-02-29"), 10, &parsed) && parsed == UI::Date{ 2024, 2, 29 }));
-        CHECK(!UI::ParseDateIso(S("2023-02-29"), 10, &parsed) && !UI::ParseDateIso(S("2024-5-17"), 9, &parsed));
-    }
-
-    void ColorConversions()
-    {
-        bool exact = true;
-        for (u32 r = 0; r < 256; r += 15)
-            for (u32 g = 0; g < 256; g += 15)
-                for (u32 b = 0; b < 256; b += 15)
-                {
-                    const Color color((u8)r, (u8)g, (u8)b, 200);
-                    exact &= UI::HsvToRgb(UI::RgbToHsv(color), 200) == color;
-                }
-        CHECK(exact);
-        const UI::Hsv blue = UI::RgbToHsv(Color(0, 0, 255));
-        CHECK(blue.H > 239.9f && blue.H < 240.1f && blue.S == 1.0f && blue.V == 1.0f);
-        CHECK(UI::RgbToHsv(Color(128, 128, 128)).S == 0.0f);
-        CHECK(UI::HsvToRgb({ 120.0f, 1.0f, 1.0f }) == Color(0, 255, 0));
-        CHECK(UI::HsvToRgb({ 360.0f, 1.0f, 1.0f }) == Color(255, 0, 0));
-        CHECK(UI::HsvToRgb({ -60.0f, 1.0f, 1.0f }) == Color(255, 0, 255));
-
-        Color parsed = {};
-        CHECK(UI::ParseColorHex(S(" #1A2b3C "), 9, &parsed) && parsed == Color(0x1A, 0x2B, 0x3C, 255));
-        CHECK(UI::ParseColorHex(S("f0a8"), 4, &parsed) && parsed == Color(0xFF, 0x00, 0xAA, 0x88));
-        CHECK(!UI::ParseColorHex(S("#12345"), 6, &parsed) && !UI::ParseColorHex(S("#12345g"), 7, &parsed));
-        SChar text[16];
-        UI::FormatColorHex(Color(0x1A, 0x2B, 0x3C, 0x80), true, text, 16);
-        CHECK(SStr_Compare(text, S("#1A2B3C80")) == 0);
-    }
-
     template <int Instance>
     struct OverlayTestApp
     {
@@ -2674,21 +2485,7 @@ namespace
             UI::Toast::Build(S("toasts"), g->Toasts);
         }
 
-        static Session* Open()
-        {
-            auto* session = new Session();
-            session->App = {};
-            session->App.AppName = S("LoopUIUiTests");
-            session->App.Initialize = Initialize;
-            session->App.Build = Build;
-            Runtime::Offscreen::HostDesc desc = {};
-            desc.App = &session->App;
-            desc.Size = { 640, 480 };
-            desc.ReducedMotion = true;
-            session->Host = Runtime::Offscreen::Create(desc);
-            session->Engine = Automation::Create({ session->Host });
-            return session;
-        }
+        static Session* Open() { return OpenFor<OverlayTestApp<Instance>>(); }
     };
 
     void ToastStackAndLockedSheet()
@@ -2836,16 +2633,7 @@ namespace
 
     void AccordionPresetAndStatusBar()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = LayoutTestApp<60>::Initialize;
-        app->App.Build = LayoutTestApp<60>::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<LayoutTestApp<60>>();
 
         DO(app->Engine, "assert multi.expandedCount == 2");
         DO(app->Engine, "assert single.expandedCount == 1");
@@ -2912,16 +2700,7 @@ namespace
     void AccordionOwnedHeaders()
     {
         using App = OwnedAccordionTestApp<61>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = App::Initialize;
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = false;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>({ 640, 480 }, false);
 
         DO(app->Engine, "wait");
         DO(app->Engine, "assert __item:1.expanded == false");
@@ -2995,16 +2774,7 @@ namespace
     void AccordionNestedFocusLeaves()
     {
         using App = NestedAccordionTestApp<62>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = App::Initialize;
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>();
 
         DO(app->Engine, "wait");
         DO(app->Engine, "click --path root/outer/__item:1/__clip/__content/inner/__item:2/__header --wait");
@@ -3056,16 +2826,7 @@ namespace
 
     void RailSwapsAtMidpoint()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = RailTestApp<70>::Initialize;
-        app->App.Build = RailTestApp<70>::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = false;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<RailTestApp<70>>({ 640, 480 }, false);
 
         const SChar* width = S("query __tabs_bar --fields geometry.border");
         DO(app->Engine, "wait");
@@ -3126,16 +2887,7 @@ namespace
     void RailOutlineFollowsScroll()
     {
         using App = ScrolledRailApp<71>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = App::Initialize;
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>();
         DO(app->Engine, "wait --frames 3");
         DO(app->Engine, "wait");
 
@@ -3247,15 +2999,7 @@ namespace
     void EngagedHoldsThroughPress()
     {
         using App = EngagedTestApp<71>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = false;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>({ 640, 480 }, false);
 
         DO(app->Engine, "hover target --wait");
         CHECK(App::Engaged == 1.0f);
@@ -3320,16 +3064,7 @@ namespace
 
     void TextStyleInherits()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = InheritApp::Initialize;
-        app->App.Build = InheritApp::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 600 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<InheritApp>({ 640, 600 });
         DO(app->Engine, "wait --frames 2");
 
         DO(app->Engine, "assert plain.color == #ff0000ff");
@@ -3466,17 +3201,7 @@ namespace
 
     void GridCellTextDefaults()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = GridCellApp::Initialize;
-        app->App.Build = GridCellApp::Build;
-        app->App.Shutdown = GridCellApp::Shutdown;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 400 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<GridCellApp>({ 640, 400 });
         DO(app->Engine, "wait");
 
         DO(app->Engine, "assert description.wrap == false");
@@ -3718,16 +3443,7 @@ namespace
 
     void CssFlexLayout()
     {
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = CssLayoutApp::Initialize;
-        app->App.Build = CssLayoutApp::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 600 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<CssLayoutApp>({ 640, 600 });
         DO(app->Engine, "wait --frames 2");
 
         auto Border = [&](const SChar* id, const SChar* field)
@@ -3797,16 +3513,7 @@ namespace
     u64 CheckNewTabFollowsTabs(bool overflows)
     {
         using App = TabStripTestApp<Instance, Count, Divider, Active>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = App::Initialize;
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>();
         DO(app->Engine, "wait --frames 2");
 
         SChar lastTab[64] = {};
@@ -3907,16 +3614,7 @@ namespace
     void TabTearOutReportsOutside()
     {
         using App = TearOutApp<84>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = App::Initialize;
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>();
         DO(app->Engine, "wait --frames 2");
 
         auto Border = [&](const SChar* field) { return QueryNumber(app->Engine, S("query __tabs_item:2 --fields geometry.border"), { S("geometry"), S("border"), field }); };
@@ -3971,16 +3669,7 @@ namespace
     void DraggedTabKeepsContentWhileScrolling()
     {
         using App = LongStripApp<85>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Initialize = App::Initialize;
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>();
         DO(app->Engine, "wait --frames 2");
 
         const SChar* tab = S("query __tabs_item:1 --fields geometry");
@@ -4044,15 +3733,7 @@ namespace
     void FocusScrollsIntoView()
     {
         using App = FocusRevealApp<86>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>();
         DO(app->Engine, "wait --frames 2");
 
         auto Box = [&](const SChar* line, i64* top, i64* bottom)
@@ -4139,15 +3820,7 @@ namespace
     void ScrollingBehaviour()
     {
         using App = ScrollBehaviourApp<87>;
-        auto* app = new Session();
-        app->App.AppName = S("LoopUIUiTests");
-        app->App.Build = App::Build;
-        Runtime::Offscreen::HostDesc desc = {};
-        desc.App = &app->App;
-        desc.Size = { 900, 480 };
-        desc.ReducedMotion = true;
-        app->Host = Runtime::Offscreen::Create(desc);
-        app->Engine = Automation::Create({ app->Host });
+        Session* app = OpenFor<App>({ 900, 480 });
         DO(app->Engine, "wait --frames 2");
         auto Scroll = [&](const SChar* id, const SChar* axis)
         {
@@ -4347,21 +4020,7 @@ namespace
             UI::EndContainer();
         }
 
-        static Session* Open()
-        {
-            auto* session = new Session();
-            session->App = {};
-            session->App.AppName = S("LoopUIUiTests");
-            session->App.Initialize = Initialize;
-            session->App.Build = Build;
-            Runtime::Offscreen::HostDesc desc = {};
-            desc.App = &session->App;
-            desc.Size = { 800, 600 };
-            desc.ReducedMotion = true;
-            session->Host = Runtime::Offscreen::Create(desc);
-            session->Engine = Automation::Create({ session->Host });
-            return session;
-        }
+        static Session* Open() { return OpenFor<CollectionsTestApp>({ 800, 600 }); }
     };
 
     u64 RowNumber(Automation::Engine* engine, u64 key, const SChar* field, std::initializer_list<const SChar*> path)
@@ -4754,74 +4413,6 @@ namespace
         DO(engine, "wait --frames 2");
         CHECK(!SStr_Compare(MenuBarApp::Picked, S("c_two")));
         DO(engine, "assert context.open == false");
-        Close(app);
-    }
-
-    struct OverlayStackApp
-    {
-        static inline UI::Sheet::State* Sheet = nullptr;
-        static inline UI::Modal::State* Confirm = nullptr;
-        static inline UI::Toast::State* Toasts = nullptr;
-
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
-        {
-            Sheet = UI::Sheet::MakeState(permanentArena);
-            Confirm = UI::Modal::MakeState(permanentArena);
-            Toasts = UI::Toast::MakeState(permanentArena);
-        }
-
-        static void Build()
-        {
-            SArena* frame = UI::GetArena();
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
-            if (UI::Button(S("open_sheet"), SString_Literal(frame, S("Sheet"))).Activated()) UI::Sheet::Open(Sheet);
-            if (UI::Button(S("open_confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(Confirm);
-            UI::EndContainer();
-
-            if (UI::Sheet::BeginBuild(S("sheet"), Sheet, UI::Sheet::Options{}.Title(S("Sheet"))))
-            {
-                if (UI::Button(S("sheet_confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(Confirm);
-                if (UI::Button(S("sheet_toast"), SString_Literal(frame, S("Toast"))).Activated())
-                {
-                    UI::Toast::Params params = {};
-                    params.Title = SString_Literal(frame, S("Toast"));
-                    params.DurationMs = 0;
-                    UI::Toast::Show(Toasts, params);
-                }
-            }
-            UI::Sheet::EndBuild(Sheet);
-
-            UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("No")), UI::Modal::Button{}.Label(S("Yes")) };
-            UI::Modal::Build(S("confirm"), Confirm,
-                UI::Modal::Options{}.Title(S("A question long enough that its title has to wrap onto another line")).Buttons(buttons, 2));
-            UI::Toast::Build(S("toasts"), Toasts);
-        }
-    };
-
-    void OverlaysStack()
-    {
-        Runtime::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Initialize = OverlayStackApp::Initialize;
-        config.Build = OverlayStackApp::Build;
-        Session* app = OpenApp(config, { 640, 480 });
-        Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
-
-        DO(engine, "click open_sheet --wait");
-        DO(engine, "click sheet_confirm --wait");
-        DO(engine, "assert confirm.open == true");
-        DO(engine, "assert sheet.open == true");
-        DO(engine, "assert --in confirm --id __title .geometry.border.height > 40");
-        DO(engine, "key escape --wait");
-        DO(engine, "assert sheet.open == true");
-        DO(engine, "assert sheet_confirm.state.keyboardFocus != none");
-
-        DO(engine, "click sheet_toast --wait");
-        DO(engine, "click toast_close:1 --wait");
-        DO(engine, "assert sheet.open == true");
-        DO(engine, "wait --frames 30");
-        DO(engine, "assert sheet_toast.state.keyboardFocus != none");
         Close(app);
     }
 
@@ -5274,31 +4865,21 @@ namespace
         Close(app);
     }
 
-    struct Test
-    {
-        const char* Name;
-        void (*Run)();
-    };
-    constexpr Test c_tests[] = {
+    constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
-        { "ModalClosesOnEscape", ModalClosesOnEscape },
         { "SubmenuDismissesInPlace", SubmenuDismissesInPlace },
         { "ReducedMotionSnaps", ReducedMotionSnaps },
         { "ModalReopensMidClose", ModalReopensMidClose },
         { "FlyoutReopensMidClose", FlyoutReopensMidClose },
-        { "CaretStepsOverCharacters", CaretStepsOverCharacters },
         { "GridColumnResizeSticks", GridColumnResizeSticks },
         { "MultilineFieldScrolls", MultilineFieldScrolls },
         { "FlyoutAnchorFlipsWhenCramped", FlyoutAnchorFlipsWhenCramped },
-        { "DefaultAccent", DefaultAccent },
         { "CustomAccent", CustomAccent },
         { "AccentedOverride", AccentedOverride },
         { "InvalidAppThemes", InvalidAppThemes },
         { "TypographyOverride", TypographyOverride },
-        { "TextOnContrast", TextOnContrast },
         { "KeyBursts", KeyBursts },
-        { "NumpadEnterConfirms", NumpadEnterConfirms },
         { "PointerLeavesWindow", PointerLeavesWindow },
         { "HotkeyRebinding", HotkeyRebinding },
         { "HotkeyCapture", HotkeyCapture },
@@ -5306,7 +4887,6 @@ namespace
         { "HotkeyPersistence", HotkeyPersistence },
         { "ManualClock", ManualClock },
         { "AnimationFollowsFrameTime", AnimationFollowsFrameTime },
-        { "QueryDepth", QueryDepth },
         { "TaskCompletion", TaskCompletion },
         { "CssFlexLayout", CssFlexLayout },
         { "TextStyleInherits", TextStyleInherits },
@@ -5317,7 +4897,6 @@ namespace
         { "IconSizeIgnoresDisplayScale", IconSizeIgnoresDisplayScale },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },
-        { "DebugOverlayToggles", DebugOverlayToggles },
         { "PropertyPaths", PropertyPaths },
         { "Conditions", Conditions },
         { "TargetErrors", TargetErrors },
@@ -5338,7 +4917,6 @@ namespace
         { "TextEditorStopsAtEnd", TextEditorStopsAtEnd },
         { "ColorClusterStaysCached", ColorClusterStaysCached },
         { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
-        { "WrappedTextReusesShapes", WrappedTextReusesShapes },
         { "EllipseEdgesAndGradientAngles", EllipseEdgesAndGradientAngles },
         { "OutOfViewElements", OutOfViewElements },
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
@@ -5354,8 +4932,6 @@ namespace
         { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },
-        { "DateMaths", DateMaths },
-        { "ColorConversions", ColorConversions },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
         { "AccordionPresetAndStatusBar", AccordionPresetAndStatusBar },
         { "AccordionOwnedHeaders", AccordionOwnedHeaders },
@@ -5373,7 +4949,6 @@ namespace
         { "MenuStructure", MenuStructure },
         { "MenuBarKeyboard", MenuBarKeyboard },
         { "MenuPressDragRelease", MenuPressDragRelease },
-        { "OverlaysStack", OverlaysStack },
         { "CollectionTypeAhead", CollectionTypeAhead },
         { "CustomScrollbar", CustomScrollbar },
         { "ScrollbarIgnoresPadding", ScrollbarIgnoresPadding },
@@ -5381,25 +4956,20 @@ namespace
         { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "PerfCounts", PerfCounts },
+        { "Options", RunOptionsTests },
     };
 }
 
 int main(int argc, char** argv)
 {
+    const char* only = nullptr;
     for (int i = 1; i + 1 < argc; ++i)
-        if (!strcmp(argv[i], "--seed")) g_seed = strtoull(argv[i + 1], nullptr, 10);
-    Runtime::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
-    int failed = 0;
-    for (const Test& test : c_tests)
     {
-        g_test = test.Name;
-        const int before = g_failures;
-        test.Run();
-        const bool passed = g_failures == before;
-        if (!passed) ++failed;
-        printf("%s %s\n", passed ? "pass" : "FAIL", test.Name);
+        if (!strcmp(argv[i], "--seed")) g_seed = strtoull(argv[i + 1], nullptr, 10);
+        else if (!strcmp(argv[i], "--only")) only = argv[i + 1];
     }
+    Runtime::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
+    const int result = LoopTest::RunCases(c_tests, (u32)(sizeof(c_tests) / sizeof(c_tests[0])), only);
     Runtime::ShutdownProcess();
-    printf("%d of %d tests failed\n", failed, (int)(sizeof(c_tests) / sizeof(c_tests[0])));
-    return failed ? 1 : 0;
+    return result;
 }

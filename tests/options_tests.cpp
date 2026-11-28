@@ -1,4 +1,4 @@
-#include "loopui/pch.h"
+#include "tests/test_common.h"
 #include "loopui/runtime/offscreen_host.h"
 #include "loopui/runtime/process.h"
 #include "loopui/ui/components/alert.h"
@@ -558,9 +558,8 @@ namespace
     }
 }
 
-int main(int, char**)
+void RunOptionsTests()
 {
-    Runtime::InitializeProcess({ S("LoopUIOptionsTests"), nullptr, nullptr, true });
     SArena arena = SArena_Make();
     Runtime::Config config = {};
     config.AppName = S("LoopUIOptionsTests");
@@ -578,7 +577,6 @@ int main(int, char**)
         desc.ReducedMotion = true;
         Runtime::Offscreen::Host* host = Runtime::Offscreen::Create(desc);
 
-        printf("%s:", component.Name);
         for (u32 option = 0; option < OptionCount; ++option)
         {
             SArena_Reset(&arena);
@@ -590,13 +588,11 @@ int main(int, char**)
             const bool exempt = Exempt(component.Name, c_optionNames[option]);
             if (does && !exempt) continue;
             if (!does && exempt) continue;
-            printf(does ? " %s(exempt-but-works)" : " %s", c_optionNames[option]);
+            printf("  FAIL Options: %s.%s %s\n", component.Name, c_optionNames[option], does ? "(exempt-but-works)" : "(does nothing)");
             ++(does ? stale : inert);
         }
-        printf("\n");
         Runtime::Offscreen::Destroy(host);
     }
-    Runtime::ShutdownProcess();
-    printf("%u options do nothing, and %u exemptions are out of date\n", inert, stale);
-    return inert || stale ? 1 : 0;
+    SArena_Release(&arena);
+    LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");
 }

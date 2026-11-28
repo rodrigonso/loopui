@@ -1,6 +1,6 @@
 click --name Collections --wait
 
-test "the command palette drills into a page and runs its entry" --reduced-motion --size 1280x1000
+test "palette, filterable list, reorderable notes and sortable table" --reduced-motion --size 1280x1000
 click open_palette --wait
 type "the"
 key enter --wait
@@ -8,17 +8,14 @@ assert __cp_content.page == 1
 key enter --wait
 assert collections_event.text == "Theme: Dark"
 
-test "the filterable list picks the row" --reduced-motion
 click --text Canada --in countries --wait
 key enter --wait
 assert collections_event.text == "Picked Canada"
 
-test "Alt+Down moves a note" --reduced-motion
 click --text "Book ideas" --in notes --wait
 key Alt+arrow-down --wait
 assert collections_event.text == "Moved Book ideas"
 
-test "sorting by size brings the smallest file to the top" --reduced-motion
 assert --type collectionRow --text file_108.png --in files missing
 click --text Size --in files --wait
 assert --type collectionRow --text file_108.png --in files

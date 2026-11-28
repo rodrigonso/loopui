@@ -207,8 +207,9 @@ namespace
     }
 }
 
-int main(int, char**)
+int RunHttpTests(const SChar* dataDir)
 {
+    g = {};
     if (!Listen())
     {
         printf("FAIL Http: could not listen on loopback\n");
@@ -217,7 +218,7 @@ int main(int, char**)
 
     Runtime::Config config = {};
     config.AppName = S("LoopUIHttpTests");
-    config.AppDataDirectory = S("http-test-data");
+    config.AppDataDirectory = dataDir;
     config.Begin = Begin;
     const int result = Runtime::RunHeadless(config);
 

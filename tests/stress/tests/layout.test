@@ -20,5 +20,6 @@ assert tree.count == 1000
 click rows:1000000 --wait
 assert tree.count == 1000000
 assert list.count == 1000000
+assert table.count == 1000000
 wait --frames 2
 perf elements.live <= 500

@@ -18,22 +18,7 @@ key a --wait
 key enter --wait
 assert picker.selectedLabel == Apple
 
-test "the colour picker's hex field applies on Tab and reverts on Escape" --reduced-motion
-click --name Pickers --wait
-click color_presets --wait
-click __hex --wait
-key Primary+a
-type "#00FF00"
-key tab --wait
-assert color_presets.value == "#00ff00ff"
-click __hex --wait
-key Primary+a
-type "#FF0000"
-key escape --wait
-assert color_presets.value == "#00ff00ff"
-assert __hex.value == "#00FF00"
-
-test "the presets are one Tab stop, and Escape closes from them" --reduced-motion
+test "the colour picker previews live, applies hex, handles presets and reverts on Escape" --reduced-motion
 click --name Pickers --wait
 click color_presets --wait
 assert __area.state.keyboardFocus != none
@@ -50,7 +35,36 @@ assert __preset:6.state.keyboardFocus == hot
 key escape --wait
 assert color_presets.expanded == false
 
-test "a time picker applies edits live, commits on Enter and reverts on Escape or a click outside" --reduced-motion
+click color_presets --wait
+click __preset:0 --wait
+assert color_presets.value == "#e5484dff"
+key escape --wait
+assert color_presets.value == "#0090ffff"
+click color_presets --wait
+click __preset:0 --wait
+pointer move 1200 750
+pointer down 1200 750
+pointer up 1200 750
+wait
+assert color_presets.expanded == false
+assert color_presets.value == "#e5484dff"
+
+click color_presets --wait
+click __hex --wait
+key Primary+a
+type "#00FF00"
+key tab --wait
+assert color_presets.value == "#00ff00ff"
+click __hex --wait
+key Primary+a
+type "#FF0000"
+key escape --wait
+assert color_presets.value == "#00ff00ff"
+assert __hex.value == "#00FF00"
+key escape --wait
+assert color_presets.expanded == false
+
+test "time and date pickers edit live, commit, revert and clear" --reduced-motion
 click --name Pickers --wait
 click time_24 --wait
 key arrow-down --wait
@@ -71,24 +85,6 @@ key arrow-down --wait
 key enter --wait
 assert time_24.value == "15:30"
 
-test "a colour picker previews live, reverts on Escape and keeps the colour on a click outside" --reduced-motion
-click --name Pickers --wait
-click color_presets --wait
-click __preset:0 --wait
-assert color_presets.value == "#e5484dff"
-key escape --wait
-assert color_presets.value == "#0090ffff"
-click color_presets --wait
-click __preset:0 --wait
-pointer move 1200 750
-pointer down 1200 750
-pointer up 1200 750
-wait
-assert color_presets.expanded == false
-assert color_presets.value == "#e5484dff"
-
-test "an empty time picker shows its placeholder, takes a time, and Delete clears it" --reduced-motion
-click --name Pickers --wait
 assert time_empty.name == "Pick a time"
 assert time_empty.value == null
 click time_empty --wait

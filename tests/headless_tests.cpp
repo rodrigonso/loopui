@@ -125,11 +125,12 @@ namespace
     }
 }
 
-int main(int, char**)
+int RunHeadlessTests(const SChar* dataDir)
 {
+    g = {};
     Runtime::Config config = {};
     config.AppName = S("LoopUIHeadlessTests");
-    config.AppDataDirectory = S("headless-test-data");
+    config.AppDataDirectory = dataDir;
     config.Initialize = Initialize;
     config.Begin = Begin;
     config.Shutdown = Shutdown;

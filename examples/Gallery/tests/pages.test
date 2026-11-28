@@ -70,6 +70,25 @@ key Primary+a
 type "سلام می‌روم"
 key --action edit.deleteWordPrevious
 assert field.value == "سلام "
+# Caret and deletion step over surrogate pairs, emoji modifiers and combining marks as grapheme clusters.
+key Primary+a
+type "a😀b"
+key arrow-left
+key arrow-left
+assert field.caret == 1
+key arrow-right
+assert field.caret == 3
+key backspace
+assert field.value == ab
+key Primary+a
+type "x👍🏽é"
+key home
+key arrow-right
+key delete
+assert field.value == "xé"
+key end
+key backspace
+assert field.value == x
 
 test "inputs" --reduced-motion
 click --name Inputs --wait
