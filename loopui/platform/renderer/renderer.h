@@ -83,5 +83,34 @@ namespace Renderer
 
     void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
     void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
+    // Draws the image with its tone and colour adjusted, as Image::ApplyAdjustments would change its
+    // pixels, before the tint.
+    void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling, Color tint, const Image::Adjustments& adjustments);
     void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint = Color(255, 255, 255, 255));
+
+    // A rectangle of an image as a picture editor turns and crops it: the image turned clockwise by Angle
+    // (radians), then cropped to Width by Height about (CenterX, CenterY), a point of the image. All are
+    // in the image's pixels; Width and Height run along the turned picture's sides. FlipX mirrors what it
+    // shows left to right.
+    struct ImageRegion
+    {
+        f32 CenterX = 0.0f;
+        f32 CenterY = 0.0f;
+        f32 Width = 0.0f;
+        f32 Height = 0.0f;
+        f32 Angle = 0.0f;
+        bool FlipX = false;
+
+        constexpr bool operator==(const ImageRegion&) const = default;
+    };
+
+    // All of an image, as it is.
+    ImageRegion WholeImage(f32 width, f32 height);
+    // Part of what a region shows, given in its own frame (0 to Width across, 0 to Height down, after any
+    // flip), as a region of the image: a crop within the crop, as fitting it into a box needs.
+    ImageRegion PartOf(const ImageRegion& region, Rect32f part);
+    // Draws a region of the image into destination. Where the region reaches past the image's edges, as a
+    // turned one can, nothing is drawn there.
+    void DrawImageRegion(Image::Handle image, Rect32f destination, const ImageRegion& region, Image::Sampling sampling = Image::Sampling::Linear,
+        Color tint = Color(255, 255, 255, 255), const Image::Adjustments& adjustments = {});
 }

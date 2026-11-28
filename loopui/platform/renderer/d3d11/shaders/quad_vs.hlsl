@@ -23,6 +23,7 @@ struct V
     float iBorder : INST_BORDER;
     uint iFlags : INST_FLAGS;
     uint iClip : INST_CLIP;
+    float2 iTexSkew : INST_TEXSKEW;
 };
 struct P
 {
@@ -46,7 +47,7 @@ P main(V v)
     float2 sp = v.iPos + v.pos * v.iSize;
     o.pos = float4(sp / ViewportDim * float2(2, -2) + float2(-1, 1), 0, 1);
     o.clipDist = LoopUIClipDistances(sp, v.iClip);
-    o.rectUV = v.iTex + v.pos * v.iTexSz;
+    o.rectUV = v.iTex + v.pos * v.iTexSz + v.pos.yx * v.iTexSkew;
     o.localPos = v.pos * v.iSize;
     o.color = Unpack(v.iColor);
     o.color2 = Unpack(v.iColor2);

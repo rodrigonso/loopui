@@ -50,6 +50,7 @@ namespace Renderer
             inst->CornerRadii[3] = min((f32)radii.BottomLeft * scale, limit);
             inst->BorderThickness = 0;
             inst->Flags = (u32)type;
+            inst->TexSkewX = inst->TexSkewY = 0;
         }
 
         DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii = {}, TextureHandle texture = nullptr)
@@ -334,6 +335,21 @@ namespace Renderer
 
     }
 
+    namespace
+    {
+        void SetAdjustments(DrawInstance* inst, const Image::Adjustments& adjustments)
+        {
+            if (Image::IsIdentity(adjustments)) return;
+            // A textured quad has no corners or border of its own, so they carry the adjustments.
+            inst->Flags |= LoopUIDrawFlagImageAdjust;
+            inst->CornerRadii[0] = adjustments.Black;
+            inst->CornerRadii[1] = adjustments.White;
+            inst->CornerRadii[2] = 1.0f / fmaxf(adjustments.Midtones, 0.01f);
+            inst->CornerRadii[3] = adjustments.Contrast;
+            inst->BorderThickness = adjustments.Saturation;
+        }
+    }
+
     void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling, Color tint)
     {
         Image::Info info = {};
@@ -343,6 +359,11 @@ namespace Renderer
     }
 
     void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling, Color tint)
+    {
+        DrawImage(image, destination, source, sampling, tint, Image::Adjustments{});
+    }
+
+    void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling, Color tint, const Image::Adjustments& adjustments)
     {
         Image::Info info = {};
         TextureHandle texture = GetImageTexture(image, &info);
@@ -369,6 +390,69 @@ namespace Renderer
         {
             inst->Flags |= LoopUIDrawFlagImageLinear;
         }
+        SetAdjustments(inst, adjustments);
+    }
+
+    ImageRegion WholeImage(f32 width, f32 height) { return { width * 0.5f, height * 0.5f, width, height, 0.0f, false }; }
+
+    ImageRegion PartOf(const ImageRegion& region, Rect32f part)
+    {
+        // The part's centre from the region's, in the region's frame, and so in the image: the region's
+        // frame is the image turned by Angle, after any flip.
+        f32 dx = (part.Left + part.Right) * 0.5f - region.Width * 0.5f;
+        const f32 dy = (part.Top + part.Bottom) * 0.5f - region.Height * 0.5f;
+        if (region.FlipX) dx = -dx;
+        const f32 c = cosf(region.Angle), s = sinf(region.Angle);
+        ImageRegion out = region;
+        out.CenterX = region.CenterX + c * dx + s * dy;
+        out.CenterY = region.CenterY - s * dx + c * dy;
+        out.Width = part.Right - part.Left;
+        out.Height = part.Bottom - part.Top;
+        return out;
+    }
+
+    void DrawImageRegion(Image::Handle image, Rect32f destination, const ImageRegion& region, Image::Sampling sampling, Color tint, const Image::Adjustments& adjustments)
+    {
+        Image::Info info = {};
+        TextureHandle texture = GetImageTexture(image, &info);
+        if (!texture || info.Width == 0 || info.Height == 0 || region.Width <= 0.0f || region.Height <= 0.0f) return;
+        const f32 width = destination.Right - destination.Left, height = destination.Bottom - destination.Top;
+        if (width <= 0.0f || height <= 0.0f) return;
+
+        DrawInstance* inst = EmitRect(destination.Left, destination.Top, width, height, tint, ShadingType::Textured, {}, texture);
+        if (!inst) return;
+        // The image's pixels across the quad, along its width (u) and down its height (v): the region's
+        // sides, turned back by its angle into the image.
+        const f32 c = cosf(region.Angle), s = sinf(region.Angle);
+        f32 ux = c * region.Width, uy = -s * region.Width;
+        const f32 vx = s * region.Height, vy = c * region.Height;
+        f32 ox = region.CenterX - 0.5f * (ux + vx), oy = region.CenterY - 0.5f * (uy + vy);
+        if (region.FlipX)
+        {
+            ox += ux;
+            oy += uy;
+            ux = -ux;
+            uy = -uy;
+        }
+        const f32 tw = (f32)info.Width, th = (f32)info.Height;
+        inst->TexX = ox / tw;
+        inst->TexY = oy / th;
+        inst->TexW = ux / tw;
+        inst->TexH = vy / th;
+        inst->TexSkewX = vx / tw;
+        inst->TexSkewY = uy / th;
+        if (sampling == Image::Sampling::Linear) inst->Flags |= LoopUIDrawFlagImageLinear;
+        // Only a region that reaches past the image needs its edge: one inside it draws as DrawImage does.
+        constexpr f32 c_slack = 0.01f;
+        bool inside = true;
+        for (u32 corner = 0; corner < 4; ++corner)
+        {
+            const f32 x = ox + ((corner & 1) ? ux : 0.0f) + ((corner & 2) ? vx : 0.0f);
+            const f32 y = oy + ((corner & 1) ? uy : 0.0f) + ((corner & 2) ? vy : 0.0f);
+            inside = inside && x >= -c_slack && y >= -c_slack && x <= tw + c_slack && y <= th + c_slack;
+        }
+        if (!inside) inst->Flags |= LoopUIDrawFlagImageBounded;
+        SetAdjustments(inst, adjustments);
     }
 
     void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint)

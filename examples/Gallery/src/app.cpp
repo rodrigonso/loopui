@@ -222,6 +222,20 @@ namespace App
                 UI::Image(S("logo_faded"), g->Logo, UI::ImageOptions{}.Width(side).Height(side).Opacity(0.6f));
                 UI::Image(S("logo_cover"), g->Logo,
                     UI::ImageOptions{}.Width(UI::SizePixels(UI::Sp(96))).Height(side).Fit(UI::ImageFit::Cover).BorderRadius(UI::BorderRadius(UI::Sp(8))));
+                UI::Image(S("logo_greyscale"), g->Logo, UI::ImageOptions{}.Width(side).Height(side).Adjustments({ .Saturation = 0.0f }));
+                UI::Image(S("logo_levels"), g->Logo,
+                    UI::ImageOptions{}.Width(side).Height(side).Adjustments({ .Black = 0.25f, .White = 0.75f, .Midtones = 1.5f, .Contrast = 1.25f }));
+                Image::Info info = {};
+                if (Image::GetInfo(g->Logo, &info))
+                {
+                    // A quarter turn, and a slight tilt whose turned corners fall outside the picture.
+                    const f32 w = (f32)info.Width, h = (f32)info.Height;
+                    const Renderer::ImageRegion turned = { w * 0.5f, h * 0.5f, h, w, 1.5707964f, false };
+                    UI::Image(S("logo_turned"), g->Logo, UI::ImageOptions{}.Width(side).Height(side).Region(turned));
+                    const f32 tilt = 0.5f;
+                    const Renderer::ImageRegion tilted = { w * 0.5f, h * 0.5f, w * cosf(tilt) + h * sinf(tilt), w * sinf(tilt) + h * cosf(tilt), tilt, true };
+                    UI::Image(S("logo_tilted"), g->Logo, UI::ImageOptions{}.Width(side).Height(side).Region(tilted));
+                }
             }
             UI::EndContainer();
             EndSection();

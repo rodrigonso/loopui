@@ -114,4 +114,23 @@ namespace Image
 
     bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, u8** outData, u32* outSize);
     bool DecodePixels(SArena* arena, const void* encodedBytes, u32 encodedByteCount, Pixels* outPixels);
+
+    // Tone and colour changes made as an image is drawn, on its encoded (sRGB) values, in this
+    // order: levels, contrast, saturation. The defaults leave the image as it is.
+    struct Adjustments
+    {
+        f32 Black = 0.0f;      // the input level that becomes black, 0 to 1
+        f32 White = 1.0f;      // the input level that becomes white, above Black
+        f32 Midtones = 1.0f;   // the gamma between them: above 1 brightens, below 1 darkens
+        f32 Contrast = 1.0f;   // scales about middle grey: 0 is flat grey, 2 doubles it
+        f32 Saturation = 1.0f; // 0 is greyscale, 2 doubles it
+
+        constexpr bool operator==(const Adjustments&) const = default;
+    };
+
+    constexpr bool IsIdentity(const Adjustments& adjustments) { return adjustments == Adjustments{}; }
+
+    // Makes the same changes to pixels in memory as the renderer makes when it draws them, to save
+    // what is shown. Premultiplied formats keep their alpha.
+    void ApplyAdjustments(const Adjustments& adjustments, u32 width, u32 height, u32 stride, void* pixels, PixelFormat format);
 }

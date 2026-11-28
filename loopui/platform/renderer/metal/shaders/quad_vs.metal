@@ -26,7 +26,8 @@ vertex LoopUIQuadVertexOutput loopui_quad_vertex(uint vertexID [[vertex_id]], ui
     output.ClipDistance[1] = clipDistances.y;
     output.ClipDistance[2] = clipDistances.z;
     output.ClipDistance[3] = clipDistances.w;
-    output.RectUV = float2(instance.TexX, instance.TexY) + unitPosition * float2(instance.TexW, instance.TexH);
+    output.RectUV = float2(instance.TexX, instance.TexY) + unitPosition * float2(instance.TexW, instance.TexH)
+                    + unitPosition.yx * float2(instance.TexSkewX, instance.TexSkewY);
     output.LocalPosition = unitPosition * float2(instance.SizeW, instance.SizeH);
     output.Color = LoopUIUnpackColor(instance.Color);
     output.Color2 = LoopUIUnpackColor(instance.Color2);

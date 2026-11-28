@@ -134,14 +134,16 @@ namespace UI
 
             BorderRadius radius = element->Style.BorderRadius;
             Renderer::PushClipRect(content, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
-            Renderer::DrawImage(data->Image, destination, source, data->Sampling, data->Tint);
+            if (data->Region.Width > 0.0f && data->Region.Height > 0.0f)
+                Renderer::DrawImageRegion(data->Image, destination, Renderer::PartOf(data->Region, source), data->Sampling, data->Tint, data->Adjustments);
+            else Renderer::DrawImage(data->Image, destination, source, data->Sampling, data->Tint, data->Adjustments);
             Renderer::PopClipRect();
         }
     }
 
     Json::Value ImageResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 5);
+        Json::Value value = Json::MakeObject(arena, 8);
         constexpr const SChar* fits[] = { S("fill"), S("contain"), S("cover"), S("none"), S("scaleDown") };
         constexpr const SChar* alignments[] = { S("topLeft"), S("topCenter"), S("topRight"), S("middleLeft"), S("center"),
             S("middleRight"), S("bottomLeft"), S("bottomCenter"), S("bottomRight") };
@@ -155,6 +157,22 @@ namespace UI
         Json::ObjectSet(arena, &source, S("height"), Json::MakeNumber(data.Source.Bottom - data.Source.Top));
         Json::ObjectSet(arena, &value, S("source"), source);
         Json::ObjectSet(arena, &value, S("tint"), CaptureColor(arena, data.Tint));
+        const ::Image::Adjustments& a = data.Adjustments;
+        Json::Value adjustments = Json::MakeObject(arena, 5);
+        Json::ObjectSet(arena, &adjustments, S("black"), Json::MakeNumber(a.Black));
+        Json::ObjectSet(arena, &adjustments, S("white"), Json::MakeNumber(a.White));
+        Json::ObjectSet(arena, &adjustments, S("midtones"), Json::MakeNumber(a.Midtones));
+        Json::ObjectSet(arena, &adjustments, S("contrast"), Json::MakeNumber(a.Contrast));
+        Json::ObjectSet(arena, &adjustments, S("saturation"), Json::MakeNumber(a.Saturation));
+        Json::ObjectSet(arena, &value, S("adjustments"), adjustments);
+        Json::Value region = Json::MakeObject(arena, 6);
+        Json::ObjectSet(arena, &region, S("centerX"), Json::MakeNumber(data.Region.CenterX));
+        Json::ObjectSet(arena, &region, S("centerY"), Json::MakeNumber(data.Region.CenterY));
+        Json::ObjectSet(arena, &region, S("width"), Json::MakeNumber(data.Region.Width));
+        Json::ObjectSet(arena, &region, S("height"), Json::MakeNumber(data.Region.Height));
+        Json::ObjectSet(arena, &region, S("angle"), Json::MakeNumber(data.Region.Angle));
+        Json::ObjectSet(arena, &region, S("flipX"), Json::MakeBool(data.Region.FlipX));
+        Json::ObjectSet(arena, &value, S("region"), region);
         return value;
     }
 
@@ -169,6 +187,13 @@ namespace UI
 
         if (options._Source) source = *options._Source;
 
+        Renderer::ImageRegion region = {};
+        if (options._Region && options._Region->Width > 0.0f && options._Region->Height > 0.0f)
+        {
+            region = *options._Region;
+            source = { 0.0f, 0.0f, region.Width, region.Height };
+        }
+
         ElementOptions elementOptions = static_cast<const ElementOptions&>(options);
         elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());
         elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizeFit());
@@ -176,7 +201,7 @@ namespace UI
         elementOptions.Style.MeasureContent = MeasureImage;
         Element& element = MakeElement<ImageResult>(id, elementOptions);
         element.DataAs<ImageResult>() = { image, options._Fit, options._Alignment, options._Sampling, source,
-            options._Tint.Or(Color(255, 255, 255, 255)) };
+            options._Tint.Or(Color(255, 255, 255, 255)), options._Adjustments, region };
         return MakeResult<ImageResult>(ResultFromElement(&element));
     }
 }

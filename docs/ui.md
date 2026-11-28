@@ -398,5 +398,34 @@ draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.
 
+`ImageOptions::Adjustments` changes the image's tone and colour on the GPU as it is drawn, so a
+slider can move them every frame without decoding or uploading anything again:
+
+```cpp
+UI::Image(S("photo"), photo, UI::ImageOptions{}.Adjustments({
+    .Black = 0.05f, .White = 0.95f, .Midtones = 1.2f, .Contrast = 1.1f, .Saturation = 0.8f }));
+```
+
+Levels map `Black` to black and `White` to white with `Midtones` as the gamma between (above 1
+brightens), then `Contrast` scales about middle grey and `Saturation` about each pixel's luma; 0
+makes it greyscale. They work on the encoded (sRGB) values, as an editor's levels do.
+`Renderer::DrawImage` takes the same `Image::Adjustments`, and `Image::ApplyAdjustments` makes the
+same changes to pixels in memory, to save what is shown.
+
+`ImageOptions::Region` shows a turned and cropped rectangle of the image, as a picture editor's
+rotate, straighten, flip and crop leave it, and fit and alignment treat that rectangle as the
+image. A `Renderer::ImageRegion` is the image turned clockwise by `Angle` (radians), then cropped to
+`Width` by `Height` about a centre, all in the image's pixels, with `FlipX` to mirror it:
+
+```cpp
+// The whole picture a quarter turn clockwise: its width and height swap.
+const Renderer::ImageRegion turned = { w * 0.5f, h * 0.5f, h, w, 1.5707964f, false };
+UI::Image(S("photo"), photo, UI::ImageOptions{}.Region(turned).Fit(UI::ImageFit::Contain));
+```
+
+Where a region reaches past the image, as a tilted one can, nothing is drawn there, with an
+antialiased edge. `Renderer::DrawImageRegion` draws one directly, and `Renderer::PartOf` crops within
+a region, as fitting it into a box needs.
+
 For non-image files, `AppResources::Open(S("data/defaults.json"))` returns a borrowed byte view
 valid until `AppResources::Close(&view)`. The name must match its `RESOURCES` entry exactly.

@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/renderer/renderer.h"
 #include "loopui/ui/ui.h"
 
 namespace UI
@@ -42,6 +43,8 @@ namespace UI
         Image::Sampling _Sampling = Image::Sampling::Linear;
         Opt<Rect32f> _Source = {};
         Opt<Color> _Tint = {};
+        ::Image::Adjustments _Adjustments = {};
+        Opt<Renderer::ImageRegion> _Region = {};
 
         ImageOptions& Fit(ImageFit fit)
         {
@@ -68,6 +71,19 @@ namespace UI
             _Tint = tint;
             return *this;
         }
+        // Levels, contrast and saturation, applied on the GPU as the image is drawn.
+        ImageOptions& Adjustments(const ::Image::Adjustments& adjustments)
+        {
+            _Adjustments = adjustments;
+            return *this;
+        }
+        // Shows a turned and cropped rectangle of the image in place of all of it (see
+        // Renderer::ImageRegion); fit and alignment treat it as the image. Takes the place of Source.
+        ImageOptions& Region(const Renderer::ImageRegion& region)
+        {
+            _Region = region;
+            return *this;
+        }
     };
 
     struct ImageResult : ElementResult
@@ -81,6 +97,9 @@ namespace UI
             ::Image::Sampling Sampling = ::Image::Sampling::Linear;
             Rect32f Source = {};
             Color Tint = Color(255, 255, 255, 255);
+            ::Image::Adjustments Adjustments = {};
+            // Set (a non-zero size) when the element shows a region; Source is then in its frame.
+            Renderer::ImageRegion Region = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

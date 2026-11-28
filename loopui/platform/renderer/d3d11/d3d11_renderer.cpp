@@ -296,6 +296,7 @@ namespace Renderer
                 { "INST_BORDER", 0, DXGI_FORMAT_R32_FLOAT, 1, offsetof(DrawInstance, BorderThickness), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
                 { "INST_FLAGS", 0, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Flags), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
                 { "INST_CLIP", 0, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, ClipIndex), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "INST_TEXSKEW", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexSkewX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
             };
 
             S_FAIL_IF_FAILED(

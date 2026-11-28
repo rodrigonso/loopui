@@ -10,6 +10,18 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Image adjustments: `ImageOptions::Adjustments` and `Renderer::DrawImage` take an
+  `Image::Adjustments` (black, white and midtone levels, contrast, saturation), applied by the
+  quad shaders as the image is drawn, and `Image::ApplyAdjustments` makes the same changes to
+  pixels in memory. See [Images](docs/ui.md).
+- Turned and cropped images: `ImageOptions::Region` and `Renderer::DrawImageRegion` draw a
+  `Renderer::ImageRegion`, a rectangle of the image turned by any angle, cropped and optionally
+  mirrored, and `Renderer::PartOf` crops within one. Draw instances carry a texture-coordinate shear
+  (`TexSkewX`, `TexSkewY`) for it, and `LoopUIDrawFlagImageBounded` leaves what falls past the
+  image's edges transparent.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

@@ -3,6 +3,8 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/ui/components/calendar.h"
+#include "loopui/platform/image/image.h"
+#include "loopui/platform/renderer/renderer.h"
 #include "loopui/ui/components/collections/id_table.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
@@ -770,6 +772,42 @@ namespace
         }
         Expect(fabsf((maxY - minY) - 1.0f) < 0.01f, "snapped 1.0 px horizontal stroke stays 1 px crisp");
     }
+
+    void ImageAdjustments()
+    {
+        // Pure red, stored in each order: greyscale keeps its Rec. 709 luma whichever channel holds it.
+        byte bgra[4] = { 0, 0, 255, 255 };
+        byte rgba[4] = { 255, 0, 0, 255 };
+        Image::ApplyAdjustments({ .Saturation = 0.0f }, 1, 1, 4, bgra, Image::PixelFormat::BGRA8Premultiplied);
+        Image::ApplyAdjustments({ .Saturation = 0.0f }, 1, 1, 4, rgba, Image::PixelFormat::RGBA8Straight);
+        Expect(bgra[0] == 54 && bgra[1] == 54 && bgra[2] == 54 && bgra[3] == 255, "greyscale turns BGRA red into its luma");
+        Expect(rgba[0] == 54 && rgba[1] == 54 && rgba[2] == 54, "greyscale turns RGBA red into its luma");
+
+        // Black and white levels stretch 0.2..0.8 to the full range.
+        byte levels[12] = { 51, 51, 51, 255, 204, 204, 204, 255, 128, 128, 128, 255 };
+        Image::ApplyAdjustments({ .Black = 0.2f, .White = 0.8f }, 3, 1, 12, levels, Image::PixelFormat::BGRA8Premultiplied);
+        Expect(levels[0] == 0 && levels[4] == 255 && levels[8] == 128, "levels map black to 0, white to 255 and keep the middle");
+
+        // A half-transparent pixel is adjusted as its straight colour and keeps its alpha.
+        byte translucent[4] = { 100, 100, 100, 128 };
+        Image::ApplyAdjustments({ .Contrast = 0.0f }, 1, 1, 4, translucent, Image::PixelFormat::BGRA8Premultiplied);
+        Expect(translucent[0] == 64 && translucent[3] == 128, "no contrast turns a premultiplied pixel middle grey at its alpha");
+    }
+
+    void ImageRegions()
+    {
+        // A 40 by 20 region turned a quarter: its frame's right half lies above its centre in the image.
+        const Renderer::ImageRegion turned = { 100.0f, 50.0f, 40.0f, 20.0f, 1.5707964f, false };
+        const Renderer::ImageRegion half = Renderer::PartOf(turned, { 20.0f, 0.0f, 40.0f, 20.0f });
+        Expect(fabsf(half.CenterX - 100.0f) < 0.001f && fabsf(half.CenterY - 40.0f) < 0.001f && half.Width == 20.0f && half.Height == 20.0f,
+            "part of a quarter-turned region is turned with it");
+        Renderer::ImageRegion mirrored = turned;
+        mirrored.FlipX = true;
+        const Renderer::ImageRegion flippedHalf = Renderer::PartOf(mirrored, { 20.0f, 0.0f, 40.0f, 20.0f });
+        Expect(fabsf(flippedHalf.CenterX - 100.0f) < 0.001f && fabsf(flippedHalf.CenterY - 60.0f) < 0.001f, "a flip mirrors where a part is");
+        const Renderer::ImageRegion whole = Renderer::WholeImage(30.0f, 10.0f);
+        Expect(whole.CenterX == 15.0f && whole.CenterY == 5.0f && whole.Width == 30.0f && whole.Angle == 0.0f, "the whole image is centred on itself");
+    }
 }
 
 void RunCoreTests()
@@ -781,6 +819,8 @@ void RunCoreTests()
     LayoutHardening();
     FlyoutPlacementClamping();
     PathStrokeAA();
+    ImageAdjustments();
+    ImageRegions();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

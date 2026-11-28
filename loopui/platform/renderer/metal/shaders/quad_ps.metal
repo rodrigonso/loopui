@@ -32,6 +32,25 @@ static float LoopUIEllipseDistance(float2 position, float2 semiAxes)
     return (k1 - 1.0) * k1 / k2;
 }
 
+// Levels, contrast and saturation on straight colour, as Image::ApplyAdjustments makes them.
+// levels = (black, white, the midtones' exponent, contrast).
+static float3 LoopUIAdjustImage(float3 color, float4 levels, float saturation)
+{
+    float3 level = saturate((color - levels.x) / max(levels.y - levels.x, 1e-5));
+    level = select(float3(0.0), pow(max(level, float3(1e-30)), float3(levels.z)), level > 0.0);
+    const float3 toned = saturate((level - 0.5) * levels.w + 0.5);
+    const float luma = dot(toned, float3(0.2126, 0.7152, 0.0722));
+    return saturate(luma + (toned - luma) * saturation);
+}
+
+// How much of a pixel falls on the image, for a turned image whose quad reaches past its edges.
+static float LoopUIImageCoverage(float2 uv)
+{
+    const float2 outside = (abs(uv - 0.5) - 0.5) / max(fwidth(uv), float2(1e-6));
+    const float2 inside = saturate(0.5 - outside);
+    return inside.x * inside.y;
+}
+
 // The premultiplied colour of the quad before clipping.
 static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> primaryTexture, texture2d<float> glyphTexture,
     texture2d<float> backdropTexture, texture2d<float> noiseTexture, sampler pointClamp, sampler linearClamp, sampler pointRepeat,
@@ -97,9 +116,16 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
 
     if (shadingType == LoopUIShadingTypeTextured)
     {
-        if ((input.Flags & LoopUIDrawFlagImageRepeat) != 0) return primaryTexture.sample(pointRepeat, input.RectUV) * input.Color;
-        if ((input.Flags & LoopUIDrawFlagImageLinear) != 0) return primaryTexture.sample(imageLinear, input.RectUV) * input.Color;
-        return primaryTexture.sample(pointClamp, input.RectUV) * input.Color;
+        float4 image;
+        if ((input.Flags & LoopUIDrawFlagImageRepeat) != 0) image = primaryTexture.sample(pointRepeat, input.RectUV);
+        else if ((input.Flags & LoopUIDrawFlagImageLinear) != 0) image = primaryTexture.sample(imageLinear, input.RectUV);
+        else image = primaryTexture.sample(pointClamp, input.RectUV);
+        if ((input.Flags & LoopUIDrawFlagImageAdjust) != 0 && image.a > 0.0)
+        {
+            image.rgb = LoopUIAdjustImage(image.rgb / image.a, input.CornerRadii, input.BorderThickness) * image.a;
+        }
+        if ((input.Flags & LoopUIDrawFlagImageBounded) != 0) image *= LoopUIImageCoverage(input.RectUV);
+        return image * input.Color;
     }
 
     if (shadingType == LoopUIShadingTypeEllipse)

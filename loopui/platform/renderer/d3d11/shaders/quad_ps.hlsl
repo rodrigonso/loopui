@@ -48,6 +48,26 @@ float sdEllipse(float2 p, float2 ab)
     return (k1 - 1.0) * k1 / k2;
 }
 
+// Levels, contrast and saturation on straight colour, as Image::ApplyAdjustments makes them.
+// levels = (black, white, the midtones' exponent, contrast).
+float3 AdjustImage(float3 color, float4 levels, float saturation)
+{
+    float3 level = saturate((color - levels.x) / max(levels.y - levels.x, 1e-5));
+    level = level > 0.0 ? pow(max(level, 1e-30), levels.z) : 0.0;
+    float3 toned = saturate((level - 0.5) * levels.w + 0.5);
+    float luma = dot(toned, float3(0.2126, 0.7152, 0.0722));
+    return saturate(luma + (toned - luma) * saturation);
+}
+
+// How much of a pixel falls on the image, for a turned image whose quad reaches past its edges:
+// uvWidth is how far the texture coordinates move across one pixel.
+float ImageCoverage(float2 uv, float2 uvWidth)
+{
+    float2 outside = (abs(uv - 0.5) - 0.5) / max(uvWidth, 1e-6);
+    float2 inside = saturate(0.5 - outside);
+    return inside.x * inside.y;
+}
+
 struct P
 {
     float4 pos : SV_Position;
@@ -104,6 +124,8 @@ O main(P p)
 {
     uint shadingType = p.flags & LoopUIShadingTypeMask;
     float clipCoverage = LoopUIClipCoverage(p.pos.xy, p.clipMask);
+    // Outside any branch, where derivatives are defined for every pixel.
+    float2 uvWidth = fwidth(p.rectUV);
     float4 result;
 
     if (shadingType == LoopUIShadingTypeGlyphGrayscale)
@@ -185,6 +207,8 @@ O main(P p)
         if ((p.flags & LoopUIDrawFlagImageRepeat) != 0) image = rectTex.Sample(noiseSamp, p.rectUV);
         else if ((p.flags & LoopUIDrawFlagImageLinear) != 0) image = rectTex.Sample(imageSamp, p.rectUV);
         else image = rectTex.Sample(samp, p.rectUV);
+        if ((p.flags & LoopUIDrawFlagImageAdjust) != 0 && image.a > 0.0) image.rgb = AdjustImage(image.rgb / image.a, p.radii, p.border) * image.a;
+        if ((p.flags & LoopUIDrawFlagImageBounded) != 0) image *= ImageCoverage(p.rectUV, uvWidth);
         result = image * p.color;
     }
     else if (shadingType == LoopUIShadingTypeEllipse)

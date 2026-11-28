@@ -41,6 +41,12 @@ LOOPUI_ABI_CONST(LoopUIDrawFlagNoSDF, 0x100);
 LOOPUI_ABI_CONST(LoopUIDrawFlagShadowGlobal, 0x200);
 LOOPUI_ABI_CONST(LoopUIDrawFlagImageLinear, 0x400);
 LOOPUI_ABI_CONST(LoopUIDrawFlagImageRepeat, 0x800);
+// A textured quad whose colours are adjusted: its CornerRadii carry black, white, the midtones'
+// exponent and contrast, and its BorderThickness the saturation.
+LOOPUI_ABI_CONST(LoopUIDrawFlagImageAdjust, 0x1000);
+// A textured quad that may sample past the image's edges, as a turned image does: what falls outside
+// it is transparent, with an antialiased edge, rather than the edge's texels repeated.
+LOOPUI_ABI_CONST(LoopUIDrawFlagImageBounded, 0x2000);
 
 LOOPUI_ABI_CONST(LoopUIGlyphAtlasDimension, 1024);
 
@@ -102,6 +108,10 @@ struct LoopUIDrawInstance
     float BorderThickness;
     unsigned int Flags;
     unsigned int ClipIndex;
+    // The texture coordinates' shear: across the quad, v also moves u by TexSkewX and u moves v by
+    // TexSkewY, so a quad can show a turned rectangle of an image. Zero for everything else.
+    float TexSkewX;
+    float TexSkewY;
 };
 
 struct LoopUIClip
@@ -305,7 +315,7 @@ static_assert(std::is_standard_layout_v<LoopUIDrawInstance>);
 static_assert(std::is_standard_layout_v<LoopUIClip>);
 static_assert(std::is_standard_layout_v<LoopUIPathVertex>);
 static_assert(sizeof(LoopUIQuadVertex) == 8);
-static_assert(sizeof(LoopUIDrawInstance) == 68);
+static_assert(sizeof(LoopUIDrawInstance) == 76);
 static_assert(sizeof(LoopUIClip) == 64);
 static_assert(sizeof(LoopUIPathVertex) == 16);
 static_assert(sizeof(LoopUIQuadUniforms) == 48);
@@ -319,6 +329,7 @@ static_assert(offsetof(LoopUIDrawInstance, CornerRadii) == 40);
 static_assert(offsetof(LoopUIDrawInstance, BorderThickness) == 56);
 static_assert(offsetof(LoopUIDrawInstance, Flags) == 60);
 static_assert(offsetof(LoopUIDrawInstance, ClipIndex) == 64);
+static_assert(offsetof(LoopUIDrawInstance, TexSkewX) == 68);
 static_assert(offsetof(LoopUIClip, CenterX) == 16);
 static_assert(offsetof(LoopUIClip, Radii) == 32);
 static_assert(offsetof(LoopUIClip, Mask) == 48);

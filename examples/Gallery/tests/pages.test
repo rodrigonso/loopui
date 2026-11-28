@@ -42,6 +42,15 @@ key escape --wait
 click --name Large --wait
 screenshot
 
+test "images draw with their colours adjusted" --reduced-motion
+assert logo_greyscale.adjustments.saturation == 0
+assert logo_levels.adjustments.black == 0.25
+assert logo_levels.adjustments.white == 0.75
+assert logo_levels.adjustments.midtones == 1.5
+assert logo_levels.adjustments.contrast == 1.25
+assert logo_turned.region.angle > 1.57
+assert logo_tilted.region.flipX == true
+
 test "word editing works in every script" --reduced-motion
 type field "привет мир"
 click field --offset 20,10 --count 2 --wait

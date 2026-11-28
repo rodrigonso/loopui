@@ -557,6 +557,67 @@ namespace Image
         return true;
     }
 
+    namespace
+    {
+        f32 Clamp01(f32 value) { return fminf(fmaxf(value, 0.0f), 1.0f); }
+
+        // Levels then contrast on one channel, as the quad shaders' AdjustImage makes them.
+        struct ToneCurve
+        {
+            f32 Black;
+            f32 Range;
+            f32 Exponent;
+            f32 Contrast;
+
+            f32 Apply(f32 value) const
+            {
+                f32 level = Clamp01((value - Black) / Range);
+                if (level > 0.0f) level = powf(level, Exponent);
+                return Clamp01((level - 0.5f) * Contrast + 0.5f);
+            }
+        };
+    }
+
+    void ApplyAdjustments(const Adjustments& adjustments, u32 width, u32 height, u32 stride, void* pixels, PixelFormat format)
+    {
+        if (!pixels || IsIdentity(adjustments)) return;
+        const ToneCurve curve = { adjustments.Black, fmaxf(adjustments.White - adjustments.Black, 1e-5f),
+            1.0f / fmaxf(adjustments.Midtones, 0.01f), adjustments.Contrast };
+        f32 table[256];
+        for (u32 i = 0; i < 256; ++i) table[i] = curve.Apply((f32)i / 255.0f);
+
+        const bool premultiplied = format == PixelFormat::BGRA8Premultiplied || format == PixelFormat::RGBA8Premultiplied;
+        const bool bgra = format == PixelFormat::BGRA8Premultiplied || format == PixelFormat::BGRA8Straight;
+        // Rec. 709 luma, in the order the channels are stored.
+        const f32 weights[3] = { bgra ? 0.0722f : 0.2126f, 0.7152f, bgra ? 0.2126f : 0.0722f };
+        const f32 saturation = adjustments.Saturation;
+        for (u32 y = 0; y < height; ++y)
+        {
+            byte* p = (byte*)pixels + (size_t)y * stride;
+            for (u32 x = 0; x < width; ++x, p += 4)
+            {
+                const u8 alpha = p[3];
+                if (premultiplied && !alpha) continue;
+                f32 c[3];
+                if (!premultiplied || alpha == 255)
+                {
+                    for (u32 i = 0; i < 3; ++i) c[i] = table[p[i]];
+                }
+                else
+                {
+                    for (u32 i = 0; i < 3; ++i) c[i] = curve.Apply(fminf((f32)p[i] / (f32)alpha, 1.0f));
+                }
+                if (saturation != 1.0f)
+                {
+                    const f32 luma = c[0] * weights[0] + c[1] * weights[1] + c[2] * weights[2];
+                    for (u32 i = 0; i < 3; ++i) c[i] = Clamp01(luma + (c[i] - luma) * saturation);
+                }
+                const f32 scale = premultiplied ? (f32)alpha : 255.0f;
+                for (u32 i = 0; i < 3; ++i) p[i] = (u8)(c[i] * scale + 0.5f);
+            }
+        }
+    }
+
     namespace Internal
     {
         void BeginShutdown()
