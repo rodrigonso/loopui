@@ -150,16 +150,18 @@ namespace UI::Toast
 
         ElementOptions ResolveCardOptions(const Options& options, ComponentSize size, u16 maxWidth, Margin margin)
         {
+            const bool single = options._SingleLine;
             const ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
-                                                .Width(SizePixels(Sp(c_cardWidthDesign)))
+                                                .Width(single ? SizeFit() : SizePixels(Sp(c_cardWidthDesign)))
                                                 .Height(SizeFit())
                                                 .MaxWidth(SizePixels(maxWidth))
-                                                .Padding(Padding(Sp(Theme::Spacing::L)))
-                                                .Gap(Sp(Theme::Spacing::M))
+                                                .Padding(single ? Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::XS), Sp(Theme::Spacing::XS), Sp(Theme::Spacing::M))
+                                                                : Padding(Sp(Theme::Spacing::L)))
+                                                .Gap(Sp(single ? Theme::Spacing::S : Theme::Spacing::M))
                                                 .Size(size);
             ElementOptions resolved = MergeElementOptions(options, defaults);
             resolved.Layout.Direction = FlexDirection::Row;
-            resolved.Layout.AlignItems = AlignItems::Start;
+            resolved.Layout.AlignItems = single ? AlignItems::Center : AlignItems::Start;
             resolved.Layout.FlexShrink = 0;
             resolved.Layout.Margin = margin;
             resolved.Behavior.MouseClickable = true;
@@ -173,6 +175,44 @@ namespace UI::Toast
             ButtonResult Action = {};
             IconButtonResult Close = {};
         };
+
+        // One row in compact text: the text shrinks, ellipsised, so the buttons always fit; they are round
+        // and as tall as the card's inside.
+        CardControls BuildSingleLineContent(const State::Entry& entry, ComponentSize size)
+        {
+            const ComponentSize controlSize = size == ComponentSize::Large ? ComponentSize::Medium : ComponentSize::Small;
+            const Chrome::Status status = StatusOf(entry.Kind);
+            UI::Icon(S("__icon"), Chrome::StatusIcon(status), IconOptions{}.FontColor(Chrome::StatusColor(status)).FontSize(Em(Theme::Type::Body)));
+
+            CardControls controls = {};
+            BeginContainer(S("__body"), ElementOptions{}.Width(SizeFit()).FlexShrink(1).MinWidth(SizePixels(0)).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::S)));
+            if (!SString_IsEmpty(entry.Title))
+            {
+                Text(S("__title"), entry.Title,
+                    TextOptions{}.FontSize(Em(Theme::Type::Compact)).FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::NoWrap).TextOverflow(Renderer::TextOverflow::Ellipsis).FlexShrink(0));
+            }
+            if (!SString_IsEmpty(entry.Message))
+            {
+                Text(S("__message"), entry.Message,
+                    TextOptions{}
+                        .FontSize(Em(Theme::Type::Compact))
+                        .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
+                        .TextWrap(TextWrap::NoWrap)
+                        .TextOverflow(Renderer::TextOverflow::Ellipsis)
+                        .FlexShrink(1)
+                        .MinWidth(SizePixels(0)));
+            }
+            EndContainer();
+
+            const ButtonOptions round = ButtonOptions{}.Ghost().Size(controlSize).Height(SizeFill()).BorderRadius(BorderRadius(999)).FlexShrink(0);
+            if (!SString_IsEmpty(entry.Action))
+            {
+                controls.Action = Button(KeyedID(S("toast_action"), entry.ID), entry.Action,
+                    ButtonOptions{ round }.FontSize(Em(Theme::Type::Compact)).FontColor(Theme::GetColor(Theme::ColorToken::Accent)));
+            }
+            controls.Close = IconButton(KeyedID(S("toast_close"), entry.ID), Icons::Id::Close, ButtonOptions{ round }.Width(SizePixels(Sp(30))).JustifyContent(JustifyContent::Center));
+            return controls;
+        }
 
         CardControls BuildCardContent(const State::Entry& entry, ComponentSize size)
         {
@@ -290,6 +330,7 @@ namespace UI::Toast
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const Size32 window = GetWindowSize();
         const u16 inset = Sp(Theme::Spacing::XL);
+        const Edges margins = options._HasMargins ? options._Margins : Edges(inset);
         const u16 gap = Sp(Theme::Spacing::M);
         const bool bottom = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::BottomLeft;
         const bool right = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::TopRight;
@@ -303,12 +344,12 @@ namespace UI::Toast
                 .Width(SizeFill())
                 .Height(SizeFill())
                 .Position(Position::Absolute)
-                .Padding(Padding(inset))
+                .Padding(margins)
                 .Column()
                 .JustifyContent(bottom ? JustifyContent::End : JustifyContent::Start)
                 .AlignItems(right ? AlignItems::End : AlignItems::Start));
 
-        const u16 maxWidth = (u16)max(1, (i32)window.Width - 2 * (i32)inset);
+        const u16 maxWidth = (u16)max(1, (i32)window.Width - (i32)margins.Left - (i32)margins.Right);
         const ElementOptions cardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
 
         Handle actionToast = 0;
@@ -333,7 +374,7 @@ namespace UI::Toast
                 card.VisualTransform.TranslateY = bottom ? 0 : -(i32)((1.0f - presence) * extent);
             }
 
-            const CardControls controls = BuildCardContent(entry, size);
+            const CardControls controls = options._SingleLine ? BuildSingleLineContent(entry, size) : BuildCardContent(entry, size);
 
             ElementResult cardResult = EndContainer();
             EndContainer();

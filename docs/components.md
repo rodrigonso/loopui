@@ -231,8 +231,12 @@ if (result.ActionToast == archived) Restore();
   frame strings are fine. Storage grows with the text shown, up to 127 characters of title, 511
   of message and 47 of action label.
 - **Options**: `Corner(Toast::Corner)` (`BottomRight` by default; also `BottomLeft`, `TopRight`
-  and `TopLeft`). `Width` and the rest of `ElementOptions` style each card, a Floating surface
-  360 pixels wide.
+  and `TopLeft`), and `WindowMargins(Edges)`, how far the stack keeps from the window's edges
+  (the theme's XL spacing all round by default), to clear an app's own controls in that corner.
+  `SingleLine()` puts each toast on one row, as wide as it needs: icon, title and message in compact
+  text, cut short with an ellipsis rather than wrapped, then round ghost buttons as tall as the
+  card. `Width` and the rest of `ElementOptions` style each card, a Floating surface 360 pixels
+  wide (or as wide as its row).
 - **Result**: `ActionToast` is the handle whose action button was clicked this frame, or zero.
   The action also dismisses its toast.
 - **Behaviour**: each toast has a close button. The timer pauses while the pointer is over the

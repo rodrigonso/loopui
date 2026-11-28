@@ -45,10 +45,28 @@ namespace UI::Toast
         S_UI_NO_ARRANGE_BUILDERS
 
         Toast::Corner _Corner = Toast::Corner::BottomRight;
+        u8 _HasMargins : 1 = false;
+        u8 _SingleLine : 1 = false;
+        Edges _Margins = {};
 
         Options& Corner(Toast::Corner corner)
         {
             _Corner = corner;
+            return *this;
+        }
+        // How far the stack keeps from the window's edges, the theme's XL spacing all round unless
+        // set: room to clear an app's own controls in that corner.
+        Options& WindowMargins(Edges margins)
+        {
+            _Margins = margins;
+            _HasMargins = true;
+            return *this;
+        }
+        // Each toast on one row, as wide as it needs to be: the icon, the title, the message after it
+        // (cut short with an ellipsis rather than wrapped), then round buttons as tall as the card.
+        Options& SingleLine(bool v = true)
+        {
+            _SingleLine = v;
             return *this;
         }
     };
