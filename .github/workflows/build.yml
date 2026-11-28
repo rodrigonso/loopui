@@ -146,6 +146,16 @@ jobs:
             -Path (Join-Path $packageRoot '*') `
             -DestinationPath "dist/$packageName.zip"
 
+          $cliPackageName = "loopui-cli-windows-$architecture"
+          $cliRoot = Join-Path 'dist' $cliPackageName
+          New-Item -ItemType Directory -Path $cliRoot -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $buildRoot 'harness/Release/loopui.exe') -Destination $cliRoot
+          Copy-Item -LiteralPath 'LICENSE' -Destination $cliRoot
+          Copy-Item -LiteralPath 'NOTICE' -Destination $cliRoot
+          Compress-Archive `
+            -Path (Join-Path $cliRoot '*') `
+            -DestinationPath "dist/$cliPackageName.zip"
+
       - name: Upload release artifact
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v7
@@ -197,6 +207,13 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             "$package_root" "dist/$package_name.zip"
 
+          cli_name="loopui-cli-macos-arm64"
+          cli_root="dist/$cli_name"
+          mkdir -p "$cli_root"
+          cp "$build_root/harness/Release/loopui" "$cli_root/"
+          cp LICENSE NOTICE "$cli_root/"
+          ditto -c -k --sequesterRsrc "$cli_root" "dist/$cli_name.zip"
+
       - name: Upload release artifact
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v7
@@ -216,6 +233,8 @@ jobs:
       contents: write
 
     steps:
+      - uses: actions/checkout@v7
+
       - name: Download release artifacts
         uses: actions/download-artifact@v8
         with:
@@ -223,11 +242,24 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Package source SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          git archive --format=tar.gz --prefix="LoopUI-${version}/" HEAD -o "dist/LoopUI-${version}-src.tar.gz"
+
       - name: Verify release assets
         shell: bash
         run: |
           set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
           expected=(
+            "LoopUI-${version}-src.tar.gz"
+            loopui-cli-windows-x64.zip
+            loopui-cli-windows-arm64.zip
+            loopui-cli-macos-arm64.zip
             LoopUI-windows-x64-release.zip
             LoopUI-windows-arm64-release.zip
             LoopUI-macos-arm64-release.zip
@@ -255,7 +287,12 @@ jobs:
 
           [GitHub Actions run ${GITHUB_RUN_NUMBER}](${run_url})
 
-          The release contains Windows x64/ARM64 and Apple Silicon macOS Release packages. Each package includes native debug symbols, \`LICENSE\`, and \`NOTICE\`; the macOS package contains \`Gallery.app\`, \`Gallery.app.dSYM\`, and \`libLoopUI.a\`.
+          ### Install the LoopUI CLI and SDK
+
+          - **Windows:** \`irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.ps1 | iex\`
+          - **macOS:** \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.sh | sh\`
+
+          The release contains the source SDK (\`LoopUI-${tag#v}-src.tar.gz\`), standalone \`loopui\` CLI binaries, and Windows x64/ARM64 and Apple Silicon macOS Release packages (each with native debug symbols, \`LICENSE\`, and \`NOTICE\`).
 
           The macOS \`Gallery.app\` is unsigned and not notarized. If Gatekeeper blocks opening a downloaded copy, clear the quarantine attribute (\`xattr -dr com.apple.quarantine Gallery.app\`) or build from source.
           EOF
@@ -278,25 +315,3 @@ jobs:
               --title "$title" \
               --notes-file release-notes.md
           fi
-
-      # Apps' submodules follow stable, so Dependabot proposes each new release to them.
-      - name: Move stable to the newest release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          case "$tag" in *-*) echo "$tag is a prerelease: stable stays."; exit 0 ;; esac
-          newest=$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' \
-            | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -n 1)
-          if [ "$newest" != "$tag" ]; then
-            echo "$tag is not the newest release ($newest): stable stays."
-            exit 0
-          fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/stable" -f sha="$GITHUB_SHA" >/dev/null
-          else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA" >/dev/null
-          fi
-          echo "stable -> $tag ($GITHUB_SHA)"

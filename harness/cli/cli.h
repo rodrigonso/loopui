@@ -14,9 +14,10 @@ namespace Harness::Cli
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
     constexpr const SChar* c_sizeMessage = S("--size takes WIDTHxHEIGHT in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
-        S("run, watch, dev, test, new, upgrade and version run on their own, not in a script or a test.");
+        S("run, watch, build, dev, test, new, upgrade, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
+    constexpr const SChar* c_repo = S("rodrigonso/loopui");
 
     extern SArena g_arena;
     extern SArena g_scriptArena;
@@ -52,6 +53,7 @@ namespace Harness::Cli
     enum Option : u32
     {
         OSession, ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
+        OSdk, OConfig, OArch, OReleaseHarness, OTarget,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
@@ -148,6 +150,7 @@ namespace Harness::Cli
     };
 
     Manifest LoadManifest();
+    Manifest LoadSelfManifest();
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources);
     bool IsPath(const SChar* app);
     bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
@@ -181,19 +184,43 @@ namespace Harness::Cli
     int RunLines(const SChar* source, bool keepGoing);
     int RunScript(const Platform::Arguments& arguments);
 
-    int Git(const SChar* const* words, u32 count, const SChar** output);
-    bool RequireGit(const SChar* const* words, u32 count, const SChar** output, const SChar* message);
-    template <u32 N> int Git(const SChar* const (&words)[N], const SChar** output) { return Git(words, N, output); }
-    template <u32 N> bool RequireGit(const SChar* const (&words)[N], const SChar** output, const SChar* message)
-    {
-        return RequireGit(words, N, output, message);
-    }
-    bool IsReleaseTag(const SChar* tag);
-    const SChar* ReleaseTagAt(const SChar* root, const SChar* commit);
+    bool MakeDirectories(const SChar* path);
+    void ForwardSlashes(SChar* path);
+    const SChar* StripLeadingV(const SChar* version);
+    int RunCommand(const SChar* const* arguments, u32 count, const SChar** output, u32 timeoutMs = 10 * 60 * 1000);
+    bool ValidVersionString(const SChar* version);
 
+    struct Project
+    {
+        bool Found = false;
+        SChar Root[c_maxPath] = {};
+        SChar File[c_maxPath] = {};
+        const SChar* App = S("");
+        const SChar* SdkVersion = S("");
+        const SChar* SdkSha256 = S("");
+        const SChar* SdkPath = S("");
+    };
+
+    const SChar* DefaultArch();
+    bool FindProjectAt(const SChar* directory, Project* project);
+    bool FindProject(Project* project);
+    bool ProjectBuildDir(const Project& project, const SChar* arch, SChar* out, u32 capacity);
+    bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
+    bool FetchLatestRelease(const SChar** outTag);
+    bool FetchReleaseSha256(const SChar* tag, const SChar* assetName, SChar* hexOut, u32 capacity);
+    bool InstallSdk(const SChar* version, const SChar* expectedSha256, SChar* sdkDirOut, SChar* actualSha256Out, bool* alreadyInstalled);
+    bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
+        bool* isLocalOut = nullptr);
+    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
+        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut = nullptr);
+
+    int BuildCmd(const Platform::Arguments& arguments);
     int Dev(const Platform::Arguments& arguments);
     int Test(const Platform::Arguments& arguments);
     int New(const Platform::Arguments& arguments);
     int Upgrade(const Platform::Arguments& arguments);
+    int Sdk(const Platform::Arguments& arguments);
+    int Docs(const Platform::Arguments& arguments);
+    int Doctor(const Platform::Arguments& arguments);
     int Version(const Platform::Arguments& arguments);
 }

@@ -54,7 +54,28 @@ tools. See [Building](docs/building.md) for details.
 
 ## Quick start
 
-Build the framework and run the Gallery, which shows every component in each of its states:
+Install the `loopui` CLI and SDK, then create and run your first app:
+
+```powershell
+irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex
+loopui doctor
+loopui new MyApp
+cd MyApp
+loopui dev
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh
+loopui doctor
+loopui new MyApp
+cd MyApp
+loopui dev
+```
+
+`loopui new` creates a minimal app repository with `loopui.json` pinning the SDK version and
+SHA-256, `src/app.cpp`, `tests/app.test`, CI and an `AGENTS.md`, then builds it and runs its tests.
+
+To build the framework and run the Gallery from source:
 
 ```powershell
 git clone https://github.com/rodrigonso/loopui.git
@@ -66,14 +87,6 @@ cd loopui
 ```sh
 ./tools/build.sh Debug --test
 open build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app
-```
-
-Then make your own app next to it. `loopui new` creates a git repository with LoopUI pinned as a
-submodule, a small counter app, its tests, build scripts, CI and an `AGENTS.md`, then builds it
-and runs the tests:
-
-```powershell
-.\build\cmake\windows-x64\harness\Debug\loopui.exe new MyApp --path ..\MyApp
 ```
 
 ## A minimal app
@@ -103,12 +116,13 @@ void App::End() {}
 void App::Shutdown() {}
 ```
 
-Declare it in CMake. The helper supplies the entry point, precompiled header, platform app
-metadata and backend libraries:
+Declare it in CMake. `loopui build` points `find_package(LoopUI)` at the SDK pinned in
+`loopui.json`, and the helper supplies the entry point, precompiled header, platform app metadata,
+CTest registration and backend libraries:
 
 ```cmake
-add_subdirectory(extern/loopui)
-loopui_add_app(MyApp SOURCES src/app.cpp HARNESS)
+find_package(LoopUI REQUIRED)
+loopui_add_app(MyApp HARNESS TESTS SOURCES src/app.cpp)
 ```
 
 [Writing an app](docs/writing-an-app.md) covers the frame lifecycle, hosts, every CMake option

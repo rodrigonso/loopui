@@ -14,6 +14,9 @@ set_source_files_properties(${_harness_platform} PROPERTIES SKIP_PRECOMPILE_HEAD
 add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp diagnostics.cpp protocol.cpp ${_harness_platform})
 add_library(LoopUI::Automation ALIAS LoopUIAutomation)
 target_link_libraries(LoopUIAutomation PUBLIC LoopUI::LoopUI)
+if(WIN32)
+    target_link_libraries(LoopUIAutomation PRIVATE bcrypt.lib)
+endif()
 target_precompile_headers(LoopUIAutomation PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIAutomation)
 
@@ -25,29 +28,33 @@ target_link_libraries(LoopUIHarness PUBLIC LoopUI::Automation)
 target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHarness)
 
-# The loopui CLI. It is named LoopUICli because some generators ignore case in target names.
-# It lands in harness/<config> under the top build directory, wherever LoopUI sits in the source
-# tree, so an app that adds LoopUI as a subdirectory finds it where LoopUI's own build puts it.
+# The loopui CLI. Built when LoopUI is top-level (or when opted in with LOOPUI_BUILD_CLI=ON).
+# SDK-based apps use the globally installed `loopui` CLI, so they skip linking it.
 set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
-add_executable(LoopUICli
-    cli/cli.cpp
-    cli/activity.cpp
-    cli/build.cpp
-    cli/dev.cpp
-    cli/new.cpp
-    cli/script.cpp
-    cli/session.cpp
-    cli/test.cpp
-    cli/upgrade.cpp)
-target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
-target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
-target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
-set_target_properties(LoopUICli PROPERTIES
-    OUTPUT_NAME loopui
-    RUNTIME_OUTPUT_DIRECTORY "${_loopui_cli_directory}/$<CONFIG>")
-loopui_configure_compilation(LoopUICli)
-if(WIN32)
-    target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+option(LOOPUI_BUILD_CLI "Build the loopui CLI executable" ${PROJECT_IS_TOP_LEVEL})
+if(LOOPUI_BUILD_CLI)
+    add_executable(LoopUICli
+        cli/cli.cpp
+        cli/activity.cpp
+        cli/build.cpp
+        cli/dev.cpp
+        cli/doctor.cpp
+        cli/new.cpp
+        cli/script.cpp
+        cli/sdk.cpp
+        cli/session.cpp
+        cli/test.cpp
+        cli/upgrade.cpp)
+    target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
+    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
+    target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
+    set_target_properties(LoopUICli PROPERTIES
+        OUTPUT_NAME loopui
+        RUNTIME_OUTPUT_DIRECTORY "${_loopui_cli_directory}/$<CONFIG>")
+    loopui_configure_compilation(LoopUICli)
+    if(WIN32)
+        target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+    endif()
 endif()
 
 # Describes the build tree next to the CLI: every harness app's executable and source
@@ -105,8 +112,15 @@ function(_loopui_write_app_manifest)
     string(REPLACE "\\" "\\\\" _bin_json "${CMAKE_BINARY_DIR}")
     string(REPLACE "\"" "\\\"" _bin_json "${_bin_json}")
 
+    # Skip scanning immutable installed SDKs (under .../sdk/vX.Y.Z) on every start/dev staleness check.
+    if("${_root}" MATCHES "/sdk/v[0-9]")
+        set(_sources_json "")
+    else()
+        set(_sources_json "\"${_root_json}/loopui\",\"${_root_json}/harness\"")
+    endif()
+
     file(GENERATE OUTPUT "${_directory}/$<CONFIG>/loopui-apps.json"
-        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}],\"sources\":[\"${_root_json}/loopui\",\"${_root_json}/harness\"],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
+        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}],\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
 endfunction()
 set_property(GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR "${_loopui_cli_directory}")
 set_property(GLOBAL PROPERTY LOOPUI_HARNESS_ROOT "${_loopui_root}")

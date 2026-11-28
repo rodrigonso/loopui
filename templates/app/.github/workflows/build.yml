@@ -22,7 +22,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          submodules: recursive
 
       # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
       - name: Install LLVM
@@ -33,11 +32,19 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version
 
-      - name: Build and test
+      - name: Install LoopUI CLI (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
+        run: |
+          $script = Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1'
+          & ([ScriptBlock]::Create($script)) -NoSdk
+          "$env:LOCALAPPDATA\loopui\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install LoopUI CLI (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --no-sdk
+          echo "$HOME/.loopui/bin" >> "$GITHUB_PATH"
 
       - name: Build and test
-        if: runner.os == 'macOS'
-        run: ./tools/build.sh Debug --test
+        run: loopui test

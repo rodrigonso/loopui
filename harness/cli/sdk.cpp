@@ -1,0 +1,783 @@
+#include "loopui/pch.h"
+#include "harness/cli/cli.h"
+
+namespace Harness::Cli
+{
+    namespace
+    {
+        constexpr int c_cmdNotRun = -1;
+        constexpr int c_cmdTimedOut = -2;
+
+        bool IsHex64(const SChar* text)
+        {
+            if (!text || SStr_Length(text) != 64) return false;
+            for (u32 i = 0; i < 64; ++i)
+            {
+                const SChar c = text[i];
+                const bool hex = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f') || (c >= u'A' && c <= u'F');
+                if (!hex) return false;
+            }
+            return true;
+        }
+
+        bool IsSdkDirectory(const SChar* directory)
+        {
+            SChar cmake[c_maxPath], loopuiDir[c_maxPath];
+            return directory && directory[0]
+                && FileSystem::JoinPath(directory, S("CMakeLists.txt"), cmake, c_maxPath) && FileSystem::Exists(cmake)
+                && FileSystem::JoinPath(directory, S("loopui"), loopuiDir, c_maxPath) && FileSystem::Exists(loopuiDir);
+        }
+
+        bool SdkBaseDir(SChar* out, u32 capacity)
+        {
+            SChar home[c_maxPath];
+            if (!Platform::HomeDirectory(home, c_maxPath))
+            {
+                Detail(S("message"), Text(S("Could not resolve LoopUI home directory. Set LOOPUI_HOME.")));
+                return FailTransport(S("home_missing"));
+            }
+            return FileSystem::JoinPath(home, S("sdk"), out, capacity);
+        }
+
+        bool DownloadFile(const SChar* url, const SChar* destination)
+        {
+            const SChar* output = S("");
+            const SChar* args[] = { S("curl"), S("-fsSL"), S("--proto"), S("=https"), S("-A"), S("loopui-cli"), S("-o"), destination, url };
+            const int code = RunCommand(args, sizeof(args) / sizeof(args[0]), &output, 5 * 60 * 1000);
+            if (!code) return true;
+            Detail(S("url"), Text(url));
+            if (code > 0) Detail(S("exitCode"), Json::MakeNumber(code));
+            if (output[0]) Detail(S("output"), Shorten(output, 400));
+            Detail(S("message"), Text(code == c_cmdNotRun ? S("Could not run curl. Is it installed and on PATH?")
+                    : code == c_cmdTimedOut                ? S("Download timed out.")
+                                                           : S("Failed to download from GitHub.")));
+            return FailTransport(S("download_failed"));
+        }
+
+        bool ReadSha256Marker(const SChar* sdkDir, SChar* shaOut, u32 capacity)
+        {
+            shaOut[0] = 0;
+            SChar marker[c_maxPath];
+            byte* data = nullptr;
+            u64 size = 0;
+            if (!FileSystem::JoinPath(sdkDir, S(".loopui-sha256"), marker, c_maxPath)
+                || !FileSystem::ReadEntireFile(marker, &g_arena, &data, &size, 256))
+                return false;
+            while (size && (data[size - 1] == '\n' || data[size - 1] == '\r' || data[size - 1] == ' ')) --size;
+            if (size != 64) return false;
+            const SChar* text = Text((const char*)data, (u32)size).StringValue.Chars;
+            if (!IsHex64(text)) return false;
+            SStr_Copy(shaOut, capacity, text);
+            return true;
+        }
+
+        void WriteSha256Marker(const SChar* sdkDir, const SChar* sha)
+        {
+            if (!sha || !IsHex64(sha)) return;
+            SChar marker[c_maxPath];
+            if (!FileSystem::JoinPath(sdkDir, S(".loopui-sha256"), marker, c_maxPath)) return;
+            u32 len = 0;
+            const char* utf8 = Utf8(&g_arena, sha, &len);
+            FileSystem::WriteEntireFileAtomic(marker, utf8, len);
+        }
+
+        bool SortNames(const SChar** names, u32 count)
+        {
+            for (u32 i = 1; i < count; ++i)
+                for (u32 j = i; j && SStr_Compare(names[j - 1], names[j]) > 0; --j)
+                {
+                    const SChar* swap = names[j];
+                    names[j] = names[j - 1];
+                    names[j - 1] = swap;
+                }
+            return true;
+        }
+    }
+
+    void ForwardSlashes(SChar* path)
+    {
+        for (; *path; ++path)
+            if (*path == u'\\') *path = u'/';
+    }
+
+    const SChar* StripLeadingV(const SChar* version)
+    {
+        return (version && (version[0] == u'v' || version[0] == u'V')) ? version + 1 : version;
+    }
+
+    bool MakeDirectories(const SChar* path)
+    {
+        SChar directory[c_maxPath];
+        SStr_Copy(directory, c_maxPath, path);
+        for (u32 i = 1; directory[i]; ++i)
+        {
+            const SChar c = directory[i];
+            if (c != u'\\' && c != u'/') continue;
+            directory[i] = 0;
+            FileSystem::MakeDirectory(directory);
+            directory[i] = c;
+        }
+        return FileSystem::MakeDirectory(directory);
+    }
+
+    int RunCommand(const SChar* const* arguments, u32 count, const SChar** output, u32 timeoutMs)
+    {
+        *output = S("");
+        SChar path[c_maxPath];
+        if (!TempPath(S("cmd"), S(".txt"), path)) return c_cmdNotRun;
+        Platform::Process process;
+        if (!Platform::Launch(arguments, count, path, &process)) return c_cmdNotRun;
+        int code = 0;
+        if (Platform::WaitForExit(process, timeoutMs, &code) != Result::Success)
+        {
+            Platform::Terminate(process);
+            code = c_cmdTimedOut;
+        }
+        Platform::Release(&process);
+        byte* data = nullptr;
+        u64 size = 0;
+        if (FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20))
+        {
+            while (size && (data[size - 1] == '\n' || data[size - 1] == '\r' || data[size - 1] == ' ')) --size;
+            *output = Text((const char*)data, (u32)size).StringValue.Chars;
+        }
+        FileSystem::RemoveFile(path);
+        return code;
+    }
+
+    bool ValidVersionString(const SChar* version)
+    {
+        const u32 length = SStr_Length(version);
+        if (!length || length > 64) return false;
+        for (u32 i = 0; i < length; ++i)
+        {
+            const SChar c = version[i];
+            const bool allowed = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'.' || c == u'-';
+            if (!allowed || (!i && c == u'-')) return false;
+        }
+        return true;
+    }
+
+    const SChar* DefaultArch()
+    {
+#if defined(_M_ARM64) || defined(__aarch64__)
+        return S("arm64");
+#else
+        return S("x64");
+#endif
+    }
+
+    bool FindProjectAt(const SChar* directory, Project* project)
+    {
+        *project = {};
+        if (!directory || !directory[0]) return false;
+        SChar full[c_maxPath], file[c_maxPath];
+        if (!FullDirectoryPath(directory, full) || !FileSystem::JoinPath(full, S("loopui.json"), file, c_maxPath)
+            || !FileSystem::Exists(file))
+            return false;
+        byte* data = nullptr;
+        u64 size = 0;
+        Json::Value root;
+        if (!FileSystem::ReadEntireFile(file, &g_arena, &data, &size, 256 * 1024)
+            || !Protocol::Decode(&g_arena, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
+            return false;
+        project->Found = true;
+        SStr_Copy(project->Root, c_maxPath, full);
+        SStr_Copy(project->File, c_maxPath, file);
+        project->App = StringField(&root, S("app"));
+        if (const auto* sdk = Field(&root, S("sdk")); sdk && Json::IsObject(sdk))
+        {
+            project->SdkVersion = StringField(sdk, S("version"));
+            project->SdkSha256 = StringField(sdk, S("sha256"));
+            project->SdkPath = StringField(sdk, S("path"));
+        }
+        return true;
+    }
+
+    bool FindProject(Project* project)
+    {
+        *project = {};
+        SChar cursor[c_maxPath];
+        if (!Platform::CurrentDirectory(cursor, c_maxPath)) return false;
+        for (;;)
+        {
+            if (FindProjectAt(cursor, project)) return true;
+            SChar parent[c_maxPath];
+            ParentDirectory(cursor, parent);
+            if (!parent[0] || !SStr_Compare(parent, cursor)) return false;
+            SStr_Copy(cursor, c_maxPath, parent);
+        }
+    }
+
+    bool ProjectBuildDir(const Project& project, const SChar* arch, SChar* out, u32 capacity)
+    {
+        SChar relative[128];
+#if defined(_WIN32)
+        const SChar* a = (arch && arch[0]) ? arch : DefaultArch();
+        SChar lower[32];
+        SStr_Copy(lower, a);
+        SStr_ToLowerAscii(lower);
+        if (!SStr_Compare(lower, S("amd64"))) SStr_Copy(lower, S("x64"));
+        SStr_Format(relative, S("build\\cmake\\windows-%s"), lower);
+#else
+        (void)arch;
+        SStr_Copy(relative, S("build/cmake/macos-arm64"));
+#endif
+        return FileSystem::JoinPath(project.Root, relative, out, capacity);
+    }
+
+    bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity)
+    {
+        SChar buildDir[c_maxPath], relative[128];
+        if (!ProjectBuildDir(project, arch, buildDir, c_maxPath)) return false;
+        const SChar* cfg = (config && config[0]) ? config : S("Debug");
+        SStr_Format(relative, S("harness/%s/loopui-apps.json"), cfg);
+        return FileSystem::JoinPath(buildDir, relative, out, capacity);
+    }
+
+    bool FetchLatestRelease(const SChar** outTag)
+    {
+        *outTag = S("");
+        SChar path[c_maxPath];
+        if (!TempPath(S("release"), S(".json"), path)) return FailTransport(S("download_failed"));
+        SChar url[256];
+        SStr_Format(url, S("https://api.github.com/repos/%s/releases/latest"), c_repo);
+        const bool downloaded = DownloadFile(url, path);
+        byte* data = nullptr;
+        u64 size = 0;
+        Json::Value json;
+        bool ok = downloaded && FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20)
+            && Protocol::Decode(&g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
+        FileSystem::RemoveFile(path);
+        if (!ok)
+        {
+            if (!g_error) FailTransport(S("release_lookup_failed"));
+            return false;
+        }
+        const SChar* tag = StringField(&json, S("tag_name"));
+        if (!tag[0])
+        {
+            Detail(S("message"), Text(S("GitHub release metadata had no tag_name.")));
+            return FailTransport(S("no_release"));
+        }
+        *outTag = tag;
+        return true;
+    }
+
+    bool FetchReleaseSha256(const SChar* tag, const SChar* assetName, SChar* hexOut, u32 capacity)
+    {
+        hexOut[0] = 0;
+        SChar path[c_maxPath], url[512];
+        if (!TempPath(S("sums"), S(".txt"), path)) return FailTransport(S("download_failed"));
+        SStr_Format(url, S("https://github.com/%s/releases/download/%s/SHA256SUMS.txt"), c_repo, tag);
+        const bool downloaded = DownloadFile(url, path);
+        byte* data = nullptr;
+        u64 size = 0;
+        const bool read = downloaded && FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 256 * 1024);
+        FileSystem::RemoveFile(path);
+        if (!read)
+        {
+            if (!g_error) FailTransport(S("download_failed"));
+            return false;
+        }
+        const SChar* text = Text((const char*)data, (u32)size).StringValue.Chars;
+        SChar* copy = Copy(&g_arena, text, SStr_Length(text));
+        for (SChar* line = copy; *line;)
+        {
+            SChar* end = line;
+            while (*end && *end != u'\n') ++end;
+            const bool last = !*end;
+            *end = 0;
+            if (end > line && end[-1] == u'\r') end[-1] = 0;
+            // Format: "<64-hex>  <filename>" or "<64-hex> *<filename>"
+            SChar* sep = line;
+            while (*sep && *sep != u' ' && *sep != u'\t') ++sep;
+            if ((u32)(sep - line) == 64)
+            {
+                *sep = 0;
+                SChar* file = sep + 1;
+                while (*file == u' ' || *file == u'\t') ++file;
+                if (*file == u'*') ++file;
+                if (!SStr_Compare(file, assetName) && IsHex64(line))
+                {
+                    SStr_Copy(hexOut, capacity, line);
+                    SStr_ToLowerAscii(hexOut);
+                    return true;
+                }
+            }
+            if (last) break;
+            line = end + 1;
+        }
+        Detail(S("asset"), Text(assetName));
+        Detail(S("release"), Text(tag));
+        Detail(S("message"), Text(S("SHA256SUMS.txt for this release does not list the source SDK archive.")));
+        return FailTransport(S("checksum_missing"));
+    }
+
+    bool InstallSdk(const SChar* version, const SChar* expectedSha256, SChar* sdkDirOut, SChar* actualSha256Out, bool* alreadyInstalled)
+    {
+        if (alreadyInstalled) *alreadyInstalled = false;
+        if (actualSha256Out) actualSha256Out[0] = 0;
+        const SChar* clean = StripLeadingV(version);
+        if (!ValidVersionString(clean))
+        {
+            Detail(S("version"), Text(version ? version : S("")));
+            return Invalid(S("A version is a release's number, such as 0.2.0 or v0.2.0."));
+        }
+
+        SChar base[c_maxPath], tag[96], dest[c_maxPath];
+        if (!SdkBaseDir(base, c_maxPath)) return false;
+        SStr_Format(tag, S("v%s"), clean);
+        if (!FileSystem::JoinPath(base, tag, dest, c_maxPath)) return FailTransport(S("path_too_long"));
+
+        if (IsSdkDirectory(dest))
+        {
+            if (sdkDirOut) SStr_Copy(sdkDirOut, c_maxPath, dest);
+            if (alreadyInstalled) *alreadyInstalled = true;
+            if (actualSha256Out)
+            {
+                if (!ReadSha256Marker(dest, actualSha256Out, 65) && expectedSha256 && IsHex64(expectedSha256))
+                    SStr_Copy(actualSha256Out, 65, expectedSha256);
+            }
+            return true;
+        }
+
+        SChar asset[128], expected[65] = {};
+        SStr_Format(asset, S("LoopUI-%s-src.tar.gz"), clean);
+        if (expectedSha256 && expectedSha256[0])
+        {
+            if (!IsHex64(expectedSha256))
+            {
+                Detail(S("sha256"), Text(expectedSha256));
+                return FailTransport(S("invalid_checksum"));
+            }
+            SStr_Copy(expected, 65, expectedSha256);
+            SStr_ToLowerAscii(expected);
+        }
+        else if (!FetchReleaseSha256(tag, asset, expected, 65)) return false;
+
+        SChar archive[c_maxPath], url[512];
+        if (!TempPath(S("sdk"), S(".tar.gz"), archive)) return FailTransport(S("download_failed"));
+        SStr_Format(url, S("https://github.com/%s/releases/download/%s/%s"), c_repo, tag, asset);
+        if (!DownloadFile(url, archive))
+        {
+            FileSystem::RemoveFile(archive);
+            return false;
+        }
+
+        SChar actual[65] = {};
+        const bool hashed = Platform::Sha256File(archive, actual, 65);
+        if (!hashed || SStr_CompareIgnoreCaseAscii(actual, expected) != 0)
+        {
+            FileSystem::RemoveFile(archive);
+            Detail(S("expected"), Text(expected));
+            Detail(S("actual"), Text(actual));
+            Detail(S("message"), Text(S("Downloaded SDK archive failed SHA-256 verification.")));
+            return FailTransport(S("checksum_mismatch"));
+        }
+
+        if (!MakeDirectories(base))
+        {
+            FileSystem::RemoveFile(archive);
+            return FailTransport(S("sdk_install_failed"));
+        }
+
+        SChar stagingName[96], staging[c_maxPath];
+        SStr_Format(stagingName, S(".staging-%s-%08x"), tag, (u32)Random());
+        if (!FileSystem::JoinPath(base, stagingName, staging, c_maxPath) || !MakeDirectories(staging))
+        {
+            FileSystem::RemoveFile(archive);
+            return FailTransport(S("sdk_install_failed"));
+        }
+
+        const SChar* tarOutput = S("");
+        const SChar* tarArgs[] = { S("tar"), S("-xzf"), archive, S("--strip-components=1"), S("-C"), staging };
+        const int tarCode = RunCommand(tarArgs, sizeof(tarArgs) / sizeof(tarArgs[0]), &tarOutput, 5 * 60 * 1000);
+        FileSystem::RemoveFile(archive);
+        if (tarCode || !IsSdkDirectory(staging))
+        {
+            Platform::RemoveTree(staging);
+            if (tarOutput[0]) Detail(S("output"), Shorten(tarOutput, 400));
+            Detail(S("message"), Text(S("Failed to extract the downloaded SDK archive.")));
+            return FailTransport(S("extract_failed"));
+        }
+
+        WriteSha256Marker(staging, actual);
+        if (FileSystem::Exists(dest)) Platform::RemoveTree(dest);
+        if (!Platform::RenameDirectory(staging, dest))
+        {
+            Platform::RemoveTree(staging);
+            Detail(S("path"), Text(dest));
+            Detail(S("message"), Text(S("Could not move the extracted SDK into place.")));
+            return FailTransport(S("sdk_install_failed"));
+        }
+
+        if (sdkDirOut) SStr_Copy(sdkDirOut, c_maxPath, dest);
+        if (actualSha256Out) SStr_Copy(actualSha256Out, 65, actual);
+        return true;
+    }
+
+    bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
+        bool* isLocalOut)
+    {
+        if (sdkDirOut) sdkDirOut[0] = 0;
+        if (versionOut) versionOut[0] = 0;
+        if (sha256Out) sha256Out[0] = 0;
+        if (isLocalOut) *isLocalOut = false;
+
+        auto finishLocal = [&](const SChar* dir) -> bool
+        {
+            SChar full[c_maxPath];
+            if (!FullDirectoryPath(dir, full) || !IsSdkDirectory(full))
+            {
+                Detail(S("path"), Text(dir));
+                Detail(S("message"), Text(S("Directory is not a LoopUI SDK or checkout.")));
+                return FailTransport(S("sdk_missing"));
+            }
+            if (sdkDirOut) SStr_Copy(sdkDirOut, c_maxPath, full);
+            if (isLocalOut) *isLocalOut = true;
+            return true;
+        };
+
+        auto resolveVersion = [&](const SChar* ver, const SChar* sha) -> bool
+        {
+            const SChar* clean = StripLeadingV(ver);
+            if (versionOut) SStr_Copy(versionOut, 64, clean);
+            SChar base[c_maxPath], tag[96], dest[c_maxPath];
+            if (!SdkBaseDir(base, c_maxPath)) return false;
+            SStr_Format(tag, S("v%s"), clean);
+            if (!FileSystem::JoinPath(base, tag, dest, c_maxPath)) return FailTransport(S("path_too_long"));
+            if (IsSdkDirectory(dest))
+            {
+                if (sdkDirOut) SStr_Copy(sdkDirOut, c_maxPath, dest);
+                if (sha256Out)
+                {
+                    if (!ReadSha256Marker(dest, sha256Out, 65) && sha && IsHex64(sha)) SStr_Copy(sha256Out, 65, sha);
+                }
+                return true;
+            }
+            if (!allowDownload)
+            {
+                Detail(S("version"), Text(clean));
+                Detail(S("message"), Text(S("LoopUI SDK is not installed. Run `loopui sdk install` first.")));
+                return FailTransport(S("sdk_missing"));
+            }
+            return InstallSdk(clean, sha, sdkDirOut, sha256Out, nullptr);
+        };
+
+        // 1. Explicit --sdk override (directory or version)
+        if (overrideSdk && overrideSdk[0])
+        {
+            if (IsSdkDirectory(overrideSdk)) return finishLocal(overrideSdk);
+            if (ValidVersionString(overrideSdk)) return resolveVersion(overrideSdk, nullptr);
+            return finishLocal(overrideSdk);
+        }
+
+        // 2. LOOPUI_SDK_DIR env var
+        SChar envSdk[c_maxPath];
+        if (Platform::GetEnv(S("LOOPUI_SDK_DIR"), envSdk, c_maxPath)) return finishLocal(envSdk);
+
+        // 3. Project loopui.json
+        if (project && project->Found)
+        {
+            if (project->SdkPath[0])
+            {
+                const bool absolute = project->SdkPath[0] == u'/' || project->SdkPath[0] == u'\\'
+                    || (project->SdkPath[0] && project->SdkPath[1] == u':');
+                SChar combined[c_maxPath];
+                if (absolute) SStr_Copy(combined, c_maxPath, project->SdkPath);
+                else FileSystem::JoinPath(project->Root, project->SdkPath, combined, c_maxPath);
+                return finishLocal(combined);
+            }
+            if (project->SdkVersion[0]) return resolveVersion(project->SdkVersion, project->SdkSha256);
+        }
+
+        // 4. Repo-built CLI running beside loopui-apps.json
+        const Manifest manifest = LoadSelfManifest();
+        if (manifest.Root[0] && IsSdkDirectory(manifest.Root)) return finishLocal(manifest.Root);
+
+        // 5. Installed SDK matching this CLI's version
+        return resolveVersion(c_version, nullptr);
+    }
+
+    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
+        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
+    {
+        SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
+        if (!ResolveSdk(&project, sdkOverride, true, sdkDir, sdkVer, sdkSha)) return false;
+        if (resolvedSdkOut) SStr_Copy(resolvedSdkOut, c_maxPath, sdkDir);
+
+        SChar self[c_maxPath] = {};
+        Platform::ExecutablePath(self, c_maxPath);
+
+        SChar output[c_maxPath];
+        if (!SessionFile(g_session.Name, S(".build.txt"), output))
+            return FailTransport(S("build_failed"));
+
+        const SChar* cfg = (config && config[0]) ? config : S("Debug");
+        const SChar* args[24];
+        u32 n = 0;
+
+#if defined(_WIN32)
+        SChar script[c_maxPath];
+        FileSystem::JoinPath(sdkDir, S("tools\\build.ps1"), script, c_maxPath);
+        const SChar* chosenArch = (arch && arch[0]) ? arch : DefaultArch();
+        args[n++] = S("powershell");
+        args[n++] = S("-NoProfile");
+        args[n++] = S("-ExecutionPolicy");
+        args[n++] = S("Bypass");
+        args[n++] = S("-File");
+        args[n++] = script;
+        args[n++] = S("-Architecture");
+        args[n++] = chosenArch;
+        args[n++] = S("-Configuration");
+        args[n++] = cfg;
+        args[n++] = S("-SourceDirectory");
+        args[n++] = project.Root;
+        if (self[0])
+        {
+            args[n++] = S("-Cli");
+            args[n++] = self;
+        }
+        if (releaseHarness) args[n++] = S("-ReleaseHarness");
+        if (keepGoing) args[n++] = S("-KeepGoing");
+        if (runTests) args[n++] = S("-Test");
+        if (target && target[0])
+        {
+            args[n++] = S("-Target");
+            args[n++] = target;
+        }
+#else
+        (void)arch;
+        SChar script[c_maxPath];
+        FileSystem::JoinPath(sdkDir, S("tools/build.sh"), script, c_maxPath);
+        args[n++] = S("/bin/sh");
+        args[n++] = script;
+        args[n++] = cfg;
+        args[n++] = S("--source-dir");
+        args[n++] = project.Root;
+        if (self[0])
+        {
+            args[n++] = S("--cli");
+            args[n++] = self;
+        }
+        if (releaseHarness) args[n++] = S("--release-harness");
+        if (keepGoing) args[n++] = S("--keep-going");
+        if (runTests) args[n++] = S("--test");
+        if (target && target[0])
+        {
+            args[n++] = S("--target");
+            args[n++] = target;
+        }
+#endif
+
+        return RunBuild(args, n, output, project.Root, elapsedMs);
+    }
+
+    int BuildCmd(const Platform::Arguments& arguments)
+    {
+        Reset();
+        const u32 allowed = Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness) | Bit(OTarget) | Bit(OKeepGoing) | Bit(OSdk);
+        if (!Parse(arguments, allowed, 0, 0)) return Usage();
+
+        const SChar* config = Has(OConfig) ? g_values[OConfig] : S("Debug");
+        if (SStr_CompareIgnoreCaseAscii(config, S("Debug")) && SStr_CompareIgnoreCaseAscii(config, S("Release")))
+            return Invalid(S("--config must be Debug or Release.")), Usage();
+        const SChar* canonicalConfig = !SStr_CompareIgnoreCaseAscii(config, S("Release")) ? S("Release") : S("Debug");
+
+        const SChar* arch = Has(OArch) ? g_values[OArch] : DefaultArch();
+        if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
+            && SStr_CompareIgnoreCaseAscii(arch, S("arm64")))
+            return Invalid(S("--arch must be x64 or arm64.")), Usage();
+
+        Project project;
+        if (!FindProject(&project))
+        {
+            Detail(S("message"), Text(S("No loopui.json found in this directory or any parent. Run `loopui new <Name>` to create an app.")));
+            FailTransport(S("no_project"));
+            return Emit(0);
+        }
+
+        u32 elapsedMs = 0;
+        SChar sdkDir[c_maxPath] = {};
+        if (BuildProject(project, g_values[OSdk], canonicalConfig, arch, Has(OReleaseHarness), g_values[OTarget], Has(OKeepGoing), false, &elapsedMs, sdkDir))
+        {
+            g_result = Object();
+            if (project.App[0]) Set(&g_result, S("app"), Text(project.App));
+            Set(&g_result, S("root"), Text(project.Root));
+            Set(&g_result, S("config"), Text(canonicalConfig));
+            Set(&g_result, S("arch"), Text(arch));
+            Set(&g_result, S("sdk"), Text(sdkDir));
+            Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+            AddCompilerWarnings(&g_result);
+        }
+        return Emit(0);
+    }
+
+    int Sdk(const Platform::Arguments& arguments)
+    {
+        Reset();
+        if (!Parse(arguments, 0, 0, 2)) return Usage();
+        const SChar* action = g_positionalCount ? g_positionals[0] : S("list");
+        const SChar* versionArg = g_positionalCount > 1 ? g_positionals[1] : nullptr;
+
+        if (Is(action, S("list")))
+        {
+            SChar home[c_maxPath] = {}, base[c_maxPath] = {};
+            Platform::HomeDirectory(home, c_maxPath);
+            SdkBaseDir(base, c_maxPath);
+            auto installed = Json::MakeArray(&g_arena, 8);
+            const SChar** dirs = nullptr;
+            u32 count = 0;
+            if (base[0] && Platform::ListSubdirectories(base, &g_arena, &dirs, &count))
+            {
+                SortNames(dirs, count);
+                for (u32 i = 0; i < count; ++i)
+                {
+                    if (dirs[i][0] == u'.') continue;
+                    SChar full[c_maxPath];
+                    if (FileSystem::JoinPath(base, dirs[i], full, c_maxPath) && IsSdkDirectory(full))
+                        Json::ArrayPush(&g_arena, &installed, Text(dirs[i]));
+                }
+            }
+            g_result = Object();
+            Set(&g_result, S("home"), Text(home));
+            Set(&g_result, S("sdkDir"), Text(base));
+            Set(&g_result, S("installed"), installed);
+            Project project;
+            if (FindProject(&project))
+            {
+                if (project.SdkVersion[0]) Set(&g_result, S("activeVersion"), Text(project.SdkVersion));
+                if (project.SdkPath[0]) Set(&g_result, S("activePath"), Text(project.SdkPath));
+            }
+            return Emit(0);
+        }
+
+        if (Is(action, S("install")))
+        {
+            const SChar* target = versionArg;
+            if (!target)
+            {
+                if (!FetchLatestRelease(&target)) return Emit(0);
+            }
+            SChar dir[c_maxPath] = {}, sha[65] = {};
+            bool existed = false;
+            if (InstallSdk(target, nullptr, dir, sha, &existed))
+            {
+                g_result = Object();
+                Set(&g_result, S("version"), Text(StripLeadingV(target)));
+                Set(&g_result, S("path"), Text(dir));
+                if (sha[0]) Set(&g_result, S("sha256"), Text(sha));
+                Set(&g_result, S("alreadyInstalled"), Json::MakeBool(existed));
+            }
+            return Emit(0);
+        }
+
+        if (Is(action, S("remove")))
+        {
+            if (!versionArg || !ValidVersionString(StripLeadingV(versionArg)))
+                return Invalid(S("Usage: loopui sdk remove <version>")), Usage();
+            SChar base[c_maxPath], tag[96], dir[c_maxPath];
+            if (!SdkBaseDir(base, c_maxPath)) return Emit(0);
+            SStr_Format(tag, S("v%s"), StripLeadingV(versionArg));
+            if (!FileSystem::JoinPath(base, tag, dir, c_maxPath) || !FileSystem::Exists(dir))
+            {
+                Detail(S("version"), Text(StripLeadingV(versionArg)));
+                FailTransport(S("sdk_missing"));
+                return Emit(0);
+            }
+            if (!Platform::RemoveTree(dir))
+            {
+                Detail(S("path"), Text(dir));
+                FailTransport(S("remove_failed"));
+                return Emit(0);
+            }
+            g_result = Object();
+            Set(&g_result, S("removed"), Text(tag));
+            Set(&g_result, S("path"), Text(dir));
+            return Emit(0);
+        }
+
+        if (Is(action, S("path")))
+        {
+            Project project;
+            FindProject(&project);
+            SChar sdkDir[c_maxPath], ver[64], sha[65];
+            if (ResolveSdk(&project, versionArg, false, sdkDir, ver, sha))
+            {
+                SChar docsDir[c_maxPath];
+                FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath);
+                g_result = Object();
+                if (ver[0]) Set(&g_result, S("version"), Text(ver));
+                Set(&g_result, S("path"), Text(sdkDir));
+                Set(&g_result, S("docs"), Text(docsDir));
+            }
+            return Emit(0);
+        }
+
+        Invalid(S("Usage: loopui sdk [list | install [version] | remove <version> | path [version]]"));
+        return Usage();
+    }
+
+    int Docs(const Platform::Arguments& arguments)
+    {
+        Reset();
+        if (!Parse(arguments, Bit(OSdk), 0, 1)) return Usage();
+        Project project;
+        FindProject(&project);
+        SChar sdkDir[c_maxPath], ver[64], sha[65];
+        if (!ResolveSdk(&project, g_values[OSdk], false, sdkDir, ver, sha)) return Emit(0);
+
+        SChar docsDir[c_maxPath];
+        if (!FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath) || !FileSystem::Exists(docsDir))
+        {
+            Detail(S("path"), Text(docsDir));
+            FailTransport(S("docs_missing"));
+            return Emit(0);
+        }
+
+        if (!g_positionalCount)
+        {
+            const SChar** files = nullptr;
+            u32 count = 0;
+            auto topics = Json::MakeArray(&g_arena, 16);
+            if (Platform::ListFiles(docsDir, S(".md"), false, &g_arena, &files, &count))
+            {
+                SortNames(files, count);
+                for (u32 i = 0; i < count; ++i)
+                {
+                    const SChar* base = LastComponent(files[i]);
+                    const u32 len = SStr_Length(base);
+                    Json::ArrayPush(&g_arena, &topics, Text(Copy(&g_arena, base, len > 3 ? len - 3 : len)));
+                }
+            }
+            g_result = Object();
+            if (ver[0]) Set(&g_result, S("version"), Text(ver));
+            Set(&g_result, S("docsDir"), Text(docsDir));
+            Set(&g_result, S("topics"), topics);
+            return Emit(0);
+        }
+
+        const SChar* topic = g_positionals[0];
+        for (const SChar* c = topic; *c; ++c)
+            if (*c == u'/' || *c == u'\\' || *c == u'.')
+                return Invalid(S("Topic must be a guide name such as css, components, services or harness.")), Usage();
+        SChar fileName[128], filePath[c_maxPath];
+        SStr_Format(fileName, S("%s.md"), topic);
+        byte* data = nullptr;
+        u64 size = 0;
+        if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
+            || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 1 << 20))
+        {
+            Detail(S("topic"), Text(topic));
+            Detail(S("docsDir"), Text(docsDir));
+            FailTransport(S("unknown_topic"));
+            return Emit(0);
+        }
+        g_result = Object();
+        Set(&g_result, S("topic"), Text(topic));
+        Set(&g_result, S("path"), Text(filePath));
+        Set(&g_result, S("content"), Text((const char*)data, (u32)size));
+        return Emit(0);
+    }
+}

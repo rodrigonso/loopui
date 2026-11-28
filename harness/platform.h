@@ -42,11 +42,17 @@ namespace Harness::Platform
 
     bool FullPath(const SChar* path, SChar* out, u32 capacity);
     bool ExecutablePath(SChar* out, u32 capacity);
+    bool CurrentDirectory(SChar* out, u32 capacity);
     bool TempDirectory(SChar* out, u32 capacity);
+    bool HomeDirectory(SChar* out, u32 capacity);
+    bool GetEnv(const SChar* name, SChar* out, u32 capacity);
     bool NewestFile(const SChar* directory, const SChar* suffix, SChar* out, u32 capacity);
     bool ListFiles(const SChar* directory, const SChar* suffix, bool recursive, SArena* arena, const SChar*** paths, u32* count);
+    bool ListSubdirectories(const SChar* directory, SArena* arena, const SChar*** names, u32* count);
     bool MarkExecutable(const SChar* path);
+    bool RenameDirectory(const SChar* from, const SChar* to);
     bool RemoveTree(const SChar* directory);
+    bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity);
     struct Tree
     {
         u64 Stamp = 0;

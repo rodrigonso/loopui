@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--release-harness] [--source-dir DIR]" >&2
+    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--release-harness] [--target NAME] [--keep-going] [--source-dir DIR] [--cli PATH]" >&2
     exit 2
 }
 
@@ -14,13 +14,19 @@ run_tests=0
 # the build tree: a run without the option takes the harness back out.
 release_harness=OFF
 source_dir=
+target=
+keep_going=0
+cli_path=
 while [ $# -gt 0 ]; do
     case "$1" in
         Debug|Release) configuration=$1 ;;
         --configure-only) configure_only=1 ;;
         --test) run_tests=1 ;;
         --release-harness) release_harness=ON ;;
-        # An app that consumes LoopUI, with presets that match LoopUI's.
+        --target) [ $# -gt 1 ] || usage; target=$2; shift ;;
+        --keep-going) keep_going=1 ;;
+        --cli) [ $# -gt 1 ] || usage; cli_path=$2; shift ;;
+        # An app that consumes LoopUI via SDK or submodule.
         --source-dir) [ $# -gt 1 ] || usage; source_dir=$2; shift ;;
         -h|--help) usage ;;
         *) usage ;;
@@ -45,30 +51,58 @@ xcrun --find dsymutil >/dev/null
 xcrun --find metal >/dev/null
 xcrun --find metallib >/dev/null
 
-repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+framework_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+repo_root="$framework_root"
 if [ -n "$source_dir" ]; then
     [ -d "$source_dir" ] || { echo "Source directory does not exist: $source_dir" >&2; exit 1; }
     repo_root=$(CDPATH= cd -- "$source_dir" && pwd)
 fi
-[ -f "$repo_root/CMakePresets.json" ] || {
-    echo "Source directory does not contain CMakePresets.json: $repo_root" >&2
+[ -f "$repo_root/CMakeLists.txt" ] || {
+    echo "Source directory does not contain CMakeLists.txt: $repo_root" >&2
     exit 1
 }
 preset=macos-arm64
-build_preset="macos-arm64-$(printf '%s' "$configuration" | tr '[:upper:]' '[:lower:]')"
+build_root="$repo_root/build/cmake/$preset"
 
 cd "$repo_root"
 # A configured tree regenerates itself during the build when a CMake file changes, so
-# configuring again would only add time to every build, unless the Release harness choice changed.
-cached_release_harness=$(sed -n 's/^LOOPUI_RELEASE_HARNESS:BOOL=//p' "build/cmake/$preset/CMakeCache.txt" 2>/dev/null || true)
-if [ "$configure_only" -eq 1 ] || [ ! -f "build/cmake/$preset/build-$configuration.ninja" ] ||
-    [ "$cached_release_harness" != "$release_harness" ]; then
-    cmake --preset "$preset" "-DCMAKE_MAKE_PROGRAM=$(command -v ninja)" "-DLOOPUI_RELEASE_HARNESS=$release_harness"
+# configuring again would only add time to every build, unless the Release harness choice or SDK changed.
+cached_release_harness=$(sed -n 's/^LOOPUI_RELEASE_HARNESS:BOOL=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
+cached_sdk_dir=$(sed -n 's/^LoopUI_DIR:[^=]*=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
+sdk_cmake_dir="$framework_root/cmake"
+sdk_changed=0
+if [ "$repo_root" != "$framework_root" ] && [ "$cached_sdk_dir" != "$sdk_cmake_dir" ]; then
+    sdk_changed=1
+fi
+if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja" ] ||
+    [ "$cached_release_harness" != "$release_harness" ] || [ "$sdk_changed" -eq 1 ]; then
+    set -- -S "$repo_root" -B "$build_root" -G "Ninja Multi-Config" \
+        -DCMAKE_CONFIGURATION_TYPES="Debug;Release" \
+        -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+        -DCMAKE_OBJCXX_COMPILER=/usr/bin/clang++ \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+        "-DCMAKE_MAKE_PROGRAM=$(command -v ninja)" \
+        "-DLOOPUI_RELEASE_HARNESS=$release_harness"
+    if [ "$repo_root" != "$framework_root" ]; then
+        set -- "$@" "-DLoopUI_DIR=$sdk_cmake_dir" "-DCMAKE_PREFIX_PATH=$sdk_cmake_dir"
+    fi
+    if [ -n "$cli_path" ]; then
+        set -- "$@" "-DLOOPUI_CLI=$cli_path"
+    fi
+    cmake "$@"
 fi
 if [ "$configure_only" -eq 0 ]; then
-    cmake --build --preset "$build_preset"
+    set -- --build "$build_root" --config "$configuration"
+    if [ -n "$target" ]; then
+        set -- "$@" --target "$target"
+    fi
+    if [ "$keep_going" -eq 1 ]; then
+        set -- "$@" -- -k 0
+    fi
+    cmake "$@"
 fi
 if [ "$run_tests" -eq 1 ]; then
     [ "$configure_only" -eq 0 ] || usage
-    ctest --test-dir "build/cmake/$preset" -C "$configuration" --output-on-failure
+    ctest --test-dir "$build_root" -C "$configuration" --output-on-failure
 fi

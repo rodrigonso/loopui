@@ -23,7 +23,10 @@ param(
     # Links the harness into Release builds of HARNESS apps, so the loopui CLI can drive them.
     # Release builds leave it out otherwise, so they ship without it. Every run sets the choice
     # for the build tree: a run without this switch takes the harness back out.
-    [switch]$ReleaseHarness
+    [switch]$ReleaseHarness,
+
+    # Optional path to the loopui CLI executable, forwarded to CMake for CTest harness tests.
+    [string]$Cli
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,9 +56,8 @@ $sourceRoot = if ($SourceDirectory) {
     $frameworkRoot
 }
 
-$presetFile = Join-Path $sourceRoot 'CMakePresets.json'
-if (-not (Test-Path -LiteralPath $presetFile -PathType Leaf)) {
-    throw "Source directory does not contain CMakePresets.json: $sourceRoot"
+if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'CMakeLists.txt') -PathType Leaf)) {
+    throw "Source directory does not contain CMakeLists.txt: $sourceRoot"
 }
 
 function Get-FirstFile {
@@ -179,7 +181,7 @@ $env:INCLUDE = $includeDirectories -join [IO.Path]::PathSeparator
 $env:LIB = $libDirectories -join [IO.Path]::PathSeparator
 
 $configurePreset = "windows-$architectureName"
-$buildPreset = "$configurePreset-$($Configuration.ToLower())"
+$buildRoot = Join-Path $sourceRoot "build\cmake\$configurePreset"
 
 # A build of one target is the edit loop's, run over and over by the loopui CLI, which shows the
 # end of this output when the build fails: only the build's own words belong in it.
@@ -204,25 +206,48 @@ function Stop-OnFailure {
 }
 
 # A configured tree regenerates itself during the build when a CMake file changes, so
-# configuring again would only add time to every build, unless the Release harness choice changed.
-$buildFile = Join-Path $sourceRoot "build/cmake/$configurePreset/build-$Configuration.ninja"
+# configuring again would only add time to every build, unless the Release harness choice or SDK changed.
+$buildFile = Join-Path $buildRoot "build-$Configuration.ninja"
 $configured = Test-Path -LiteralPath $buildFile -PathType Leaf
 $releaseHarnessValue = if ($ReleaseHarness) { 'ON' } else { 'OFF' }
-$cachePath = Join-Path $sourceRoot "build/cmake/$configurePreset/CMakeCache.txt"
+$cachePath = Join-Path $buildRoot 'CMakeCache.txt'
 $cachedReleaseHarness = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
     $match = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_RELEASE_HARNESS:BOOL=(.*)$' | Select-Object -First 1
     if ($match) { $match.Matches[0].Groups[1].Value }
 }
+$cachedSdkDir = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
+    $match = Select-String -LiteralPath $cachePath -Pattern '^LoopUI_DIR:[^=]+=(.*)$' | Select-Object -First 1
+    if ($match) { $match.Matches[0].Groups[1].Value }
+}
+$sdkCmakeDir = (Join-Path $frameworkRoot 'cmake') -replace '\\', '/'
+$sdkChanged = ($sourceRoot -ne $frameworkRoot) -and ($cachedSdkDir -ne $sdkCmakeDir)
 
 Push-Location $sourceRoot
 try {
-    if ($ConfigureOnly -or -not $configured -or $cachedReleaseHarness -ne $releaseHarnessValue) {
-        & $cmake --preset $configurePreset "-DCMAKE_MAKE_PROGRAM=$ninja" "-DLOOPUI_RELEASE_HARNESS=$releaseHarnessValue"
+    if ($ConfigureOnly -or -not $configured -or $cachedReleaseHarness -ne $releaseHarnessValue -or $sdkChanged) {
+        $toolchain = Join-Path $frameworkRoot 'cmake\toolchains\windows-llvm.cmake'
+        $cmakeArch = if ($architectureName -eq 'x64') { 'x64' } else { 'ARM64' }
+        $cfgArgs = @(
+            '-S', $sourceRoot,
+            '-B', $buildRoot,
+            '-G', 'Ninja Multi-Config',
+            '-DCMAKE_CONFIGURATION_TYPES=Debug;Release',
+            "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
+            "-DLOOPUI_ARCH=$cmakeArch",
+            "-DCMAKE_MAKE_PROGRAM=$ninja",
+            "-DLOOPUI_RELEASE_HARNESS=$releaseHarnessValue"
+        )
+        if ($sourceRoot -ne $frameworkRoot) {
+            $cfgArgs += "-DLoopUI_DIR=$sdkCmakeDir"
+            $cfgArgs += "-DCMAKE_PREFIX_PATH=$sdkCmakeDir"
+        }
+        if ($Cli) { $cfgArgs += "-DLOOPUI_CLI=$Cli" }
+        & $cmake @cfgArgs
         Stop-OnFailure 'CMake configure'
     }
 
     if (-not $ConfigureOnly) {
-        $buildArguments = @('--build', '--preset', $buildPreset)
+        $buildArguments = @('--build', $buildRoot, '--config', $Configuration)
         if ($Target) { $buildArguments += @('--target') + $Target }
         if ($KeepGoing) { $buildArguments += @('--', '-k', '0') }
         & $cmake @buildArguments
@@ -231,7 +256,7 @@ try {
 
     if ($Test) {
         $ctest = Join-Path (Split-Path -Parent $cmake) 'ctest.exe'
-        & $ctest --test-dir (Join-Path $sourceRoot "build\cmake\$configurePreset") -C $Configuration --output-on-failure
+        & $ctest --test-dir $buildRoot -C $Configuration --output-on-failure
         Stop-OnFailure 'The tests'
     }
 } finally {

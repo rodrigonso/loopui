@@ -135,15 +135,19 @@ exactly these pieces.
 
 ## Adding LoopUI to your build
 
-[`loopui new`](harness.md#making-an-app) makes a new app with all of this set up: the submodule,
-the CMake project and presets, build scripts, tests and CI. To add LoopUI to an existing project
-instead, add it as a subdirectory and declare the app through the helper, which supplies the entry
+[`loopui new`](harness.md#making-an-app) makes a minimal app with `loopui.json`, `CMakeLists.txt`,
+tests and CI already wired up. `loopui build`, `loopui dev` and `loopui test` resolve the pinned
+SDK under `LOOPUI_HOME` and point `find_package(LoopUI)` at it automatically. To add LoopUI to an
+existing CMake project, call `find_package(LoopUI REQUIRED)` (passing `-DLoopUI_DIR=<sdk>/cmake`
+if running CMake directly) and declare the app through the helper, which supplies the entry
 object, the PCH, platform app metadata, packaged resources and the transitive backend libraries:
 
 ```cmake
-add_subdirectory(extern/loopui)
+find_package(LoopUI REQUIRED)
 
 loopui_add_app(MyApp
+    HARNESS
+    TESTS
     SOURCES
         src/app.cpp
     WINDOWS_ICON
@@ -188,21 +192,9 @@ in a `tests` directory next to its `CMakeLists.txt`, run by [`loopui test`](harn
 them with CTest for the configurations that have the harness.
 
 The consuming build must use LoopUI's Windows LLVM toolchain contract or the macOS
-AppleClang / arm64 / macOS 14.0 contract. Installation and `find_package` are not provided.
-
-Consumers with presets that match LoopUI's (`windows-x64` and `windows-arm64`, or
-`macos-arm64`) can reuse its tool discovery rather than duplicating the environment setup:
-
-```powershell
-.\extern\loopui\tools\build.ps1 -SourceDirectory . -Architecture x64 -Configuration Debug
-```
-
-```sh
-./extern/loopui/tools/build.sh Debug --source-dir .
-```
-
-A `HARNESS` app's build puts the `loopui` CLI at `build/cmake/<preset>/harness/<Config>/`, as
-LoopUI's own build does.
+AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain discovery and CMake
+configuration automatically using the SDK pinned in `loopui.json` (set `LOOPUI_SDK_DIR` to test
+against a local LoopUI checkout).
 
 ## Project layout
 

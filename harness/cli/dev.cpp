@@ -38,15 +38,39 @@ namespace Harness::Cli
             const SChar* app = options.App;
             const SChar* name = nullptr;
             const SChar* directory = S("");
+            Project project;
+            FindProject(&project);
             bool ok = LoadSession();
             if (ok && !app)
             {
                 if (g_session.Exists && g_session.App[0]) app = g_session.App;
+                else if (project.Found && project.App[0]) app = project.App;
                 else ok = Invalid(S("Name the app to build: this session has not run one."));
             }
             if (ok && IsPath(app)) ok = Invalid(S("dev builds an app, so it takes the app's name rather than a path."));
-            const Manifest manifest = LoadManifest();
-            if (ok && FindApp(manifest, app, false, executable, &name, &directory))
+            Manifest manifest;
+            u32 elapsedMs = 0;
+            bool prebuilt = false;
+            if (ok && project.Found)
+            {
+                // Always build via BuildProject so loopui.json SDK changes take effect immediately.
+                StopApp();
+                g_frame = 0;
+                const u64 buildStarted = Platform::FileTimeNow();
+                ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, app, false, false, &elapsedMs);
+                prebuilt = ok;
+                if (ok)
+                {
+                    manifest = LoadManifest();
+                    if (FindApp(manifest, app, true, executable, &name, &directory) && Platform::ModifiedTime(executable) < buildStarted)
+                        Platform::SetModifiedTime(executable, buildStarted);
+                }
+            }
+            else if (ok)
+            {
+                manifest = LoadManifest();
+            }
+            if (ok && (prebuilt || FindApp(manifest, app, false, executable, &name, &directory)))
             {
                 FindSources(manifest, directory, sources);
                 sources->Built = Scan(*sources).Stamp;
@@ -66,10 +90,13 @@ namespace Harness::Cli
                 }
                 const bool console = options.Console || (same && g_session.Console);
                 g_openConsole = console;
-                StopApp();
-                g_frame = 0;
-                u32 elapsedMs = 0;
-                if (Build(manifest, name, executable, &elapsedMs) && StartApp(name, executable, dataDirectory, console, launch))
+                if (!prebuilt)
+                {
+                    StopApp();
+                    g_frame = 0;
+                }
+                const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);
+                if (built && StartApp(name, executable, dataDirectory, console, launch))
                 {
                     Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
                     AddCompilerWarnings(&g_result);

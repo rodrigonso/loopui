@@ -303,7 +303,7 @@ namespace Harness::Cli
         Reset();
         SArena_Reset(&g_scriptArena);
         g_session.Name = S("test");
-        if (!Parse(arguments, Bit(OSession) | Bit(OOnly) | Bit(ONoBuild), 1, c_maxPositionals)) return Usage();
+        if (!Parse(arguments, Bit(OSession) | Bit(OOnly) | Bit(ONoBuild), 0, c_maxPositionals)) return Usage();
         const u64 started = Time::GetTickCountUs();
         const SChar* only = g_values[OOnly];
         const bool build = !Has(ONoBuild);
@@ -315,10 +315,51 @@ namespace Harness::Cli
         TestCase* tests = nullptr;
         u32 testCount = 0, testCapacity = 0;
         u32 buildMs = 0;
-        const Manifest manifest = LoadManifest();
-        bool ok = !IsPath(g_positionals[0]) || Invalid(S("test builds an app, so it takes the app's name rather than a path."));
-        ok = ok && FindApp(manifest, g_positionals[0], !build, executable, &name, &directory)
-            && FindTestFiles(g_positionals + 1, g_positionalCount - 1, directory, &files, &fileCount);
+
+        Project project;
+        FindProject(&project);
+        const SChar* appArg = nullptr;
+        const SChar* const* fileArgs = nullptr;
+        u32 fileArgCount = 0;
+        if (g_positionalCount > 0)
+        {
+            appArg = g_positionals[0];
+            fileArgs = g_positionals + 1;
+            fileArgCount = g_positionalCount - 1;
+        }
+        else if (project.Found && project.App[0])
+        {
+            appArg = project.App;
+        }
+        else
+        {
+            Invalid(S("Name the app to test, or run inside a project with loopui.json."));
+            return Usage();
+        }
+
+        Manifest manifest;
+        bool ok = !IsPath(appArg) || Invalid(S("test builds an app, so it takes the app's name rather than a path."));
+        bool prebuilt = false;
+        if (ok && build && project.Found)
+        {
+            // Always build via BuildProject so loopui.json SDK changes take effect immediately.
+            if (LoadSession()) StopApp();
+            const u64 buildStarted = Platform::FileTimeNow();
+            ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, appArg, false, false, &buildMs);
+            prebuilt = ok;
+            if (ok)
+            {
+                manifest = LoadManifest();
+                if (FindApp(manifest, appArg, true, executable, &name, &directory) && Platform::ModifiedTime(executable) < buildStarted)
+                    Platform::SetModifiedTime(executable, buildStarted);
+            }
+        }
+        else if (ok)
+        {
+            manifest = LoadManifest();
+            ok = FindApp(manifest, appArg, !build, executable, &name, &directory);
+        }
+        ok = ok && FindTestFiles(fileArgs, fileArgCount, directory, &files, &fileCount);
         for (u32 i = 0; ok && i < fileCount; ++i) ok = LoadTests(files[i], &tests, &testCount, &testCapacity);
         if (ok && only)
         {
@@ -333,8 +374,8 @@ namespace Harness::Cli
                 ok = FailTransport(S("no_tests"));
             }
         }
-        if (ok && LoadSession()) StopApp();
-        if (ok) ok = build ? Build(manifest, name, executable, &buildMs) : CheckBuilt(executable);
+        if (ok && !prebuilt && LoadSession()) StopApp();
+        if (ok && !prebuilt) ok = build ? Build(manifest, name, executable, &buildMs) : CheckBuilt(executable);
         if (!ok)
         {
             Record(arguments, g_session.Name);

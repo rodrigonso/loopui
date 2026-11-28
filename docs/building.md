@@ -77,10 +77,13 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 CI fails the release when the tag doesn't match the version or the changelog has no section for
-it. Once both platform builds succeed, it publishes a GitHub Release with Windows x64, Windows
-ARM64 and Apple Silicon macOS packages for the Release configuration, with native debug symbols
-and `SHA256SUMS.txt`. A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease.
+it. Once both platform builds succeed, it publishes a GitHub Release with:
 
-A final release that is the newest version also moves the `stable` branch to its commit. Apps
-made with `loopui new` follow `stable`, so Dependabot proposes each release to them; see
+- `LoopUI-<ver>-src.tar.gz` — the full source SDK archive
+- `loopui-cli-windows-x64.zip`, `loopui-cli-windows-arm64.zip`, `loopui-cli-macos-arm64.zip` — standalone `loopui` CLI binaries
+- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-release.zip` — Release libraries, Gallery binaries and debug symbols
+- `SHA256SUMS.txt` covering every release archive
+
+A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease. Apps pin the SDK version and
+SHA-256 in `loopui.json` and update with `loopui upgrade`; see
 [Upgrading LoopUI](harness.md#upgrading-loopui).

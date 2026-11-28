@@ -192,20 +192,26 @@ namespace Harness::Cli
 
     bool SessionFile(const SChar* name, const SChar* extension, SChar* path)
     {
-        static SChar s_key[20] = {};
-        if (!s_key[0])
+        SChar home[c_maxPath] = {};
+        Project project;
+        if (FindProject(&project))
         {
-            SChar self[c_maxPath], home[c_maxPath];
+            SStr_Copy(home, c_maxPath, project.Root);
+        }
+        else
+        {
+            SChar self[c_maxPath];
             if (!Platform::ExecutablePath(self, c_maxPath)) return false;
             ParentDirectory(self, home);
-            for (SChar* c = home; *c; ++c) *c = *c == u'\\' ? u'/' : SChar_ToLowerAscii(*c);
-            SStr_Format(s_key, S("%016llx"), (unsigned long long)Hash64Chars(home, SStr_Length(home)));
         }
+        for (SChar* c = home; *c; ++c) *c = *c == u'\\' ? u'/' : SChar_ToLowerAscii(*c);
+        SChar key[20];
+        SStr_Format(key, S("%016llx"), (unsigned long long)Hash64Chars(home, SStr_Length(home)));
         SChar directory[c_maxPath], sessions[c_maxPath], own[c_maxPath], file[64];
         SStr_Format(file, S("%s%s"), name, extension);
         return FileSystem::ResolveAppDataDirectory(S("LoopUI"), directory, c_maxPath)
             && FileSystem::JoinPath(directory, S("sessions"), sessions, c_maxPath) && FileSystem::MakeDirectory(sessions)
-            && FileSystem::JoinPath(sessions, s_key, own, c_maxPath) && FileSystem::MakeDirectory(own)
+            && FileSystem::JoinPath(sessions, key, own, c_maxPath) && FileSystem::MakeDirectory(own)
             && FileSystem::JoinPath(own, file, path, c_maxPath);
     }
 
@@ -478,10 +484,21 @@ namespace Harness::Cli
     {
         SChar executable[c_maxPath];
         const SChar* app = nullptr;
+        const SChar* requested = g_positionalCount ? g_positionals[0] : nullptr;
+        if (!requested)
+        {
+            Project project;
+            if (FindProject(&project) && project.App[0]) requested = project.App;
+            else
+            {
+                Invalid(S("Name the app to start, or run inside a project with loopui.json."));
+                return;
+            }
+        }
         LaunchOptions launch;
         if (!ParseLaunchOptions(&launch)) return;
         g_openConsole = Has(OConsole);
-        if (LoadSession() && ResolveApp(g_positionals[0], executable, &app) && CheckBuilt(executable))
+        if (LoadSession() && ResolveApp(requested, executable, &app) && CheckBuilt(executable))
             StartApp(app, executable, g_values[ODataDir], Has(OConsole), launch);
     }
 
