@@ -2,7 +2,7 @@
 
 The components LoopUI ships, grouped as the Gallery shows them. [Building UI](ui.md) covers the
 conventions every one follows: `Build` or `BeginBuild`/`EndBuild`, `Options`, `Result`, `Params`
-and `MakeState`/`ReleaseState`. [Design language](design.md) covers how they look.
+and `MakeState`/`ReleaseState`. [Styling](styling.md) covers how they look.
 
 ## Inputs
 

@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
         --target) [ $# -gt 1 ] || usage; target=$2; shift ;;
         --keep-going) keep_going=1 ;;
         --cli) [ $# -gt 1 ] || usage; cli_path=$2; shift ;;
-        # An app that consumes LoopUI via SDK or submodule.
+        # An app that consumes LoopUI via the SDK.
         --source-dir) [ $# -gt 1 ] || usage; source_dir=$2; shift ;;
         -h|--help) usage ;;
         *) usage ;;

@@ -180,16 +180,14 @@ Start from `cmake/windows/LoopUIApp.manifest` and add to it: a replacement that 
 device-independent pixels and reports the Windows 10 feature level.
 
 The `HARNESS` flag opts the app into the [harness](harness.md), so agents can drive it from a CLI.
-Release builds leave the harness out unless built with `tools/build -ReleaseHarness`
-([Release builds](harness.md#release-builds)). `HEADLESS` runs the app with no window, renderer
-or UI, for a background process such as a service core; the two cannot be combined.
+Release builds leave the harness out unless built with
+`loopui build --config Release --release-harness` ([Release builds](harness.md#release-builds)).
+`TESTS` (requires `HARNESS`) enables CTest and registers the app's `tests/*.test` files
+automatically. `HEADLESS` runs the app with no window, renderer or UI, for a background process;
+`HARNESS` and `HEADLESS` cannot be combined.
 
-`loopui_add_test(Target SOURCES ...)` builds a test program with its own `main`, the way an app
-is built so the renderer finds its resources, links `LoopUI::Automation` and registers it with
-CTest. See [tests](contributing.md#tests). A `HARNESS` app's end-to-end tests are `.test` files
-in a `tests` directory next to its `CMakeLists.txt`, run by [`loopui test`](harness.md#tests).
-`loopui_add_harness_test(Name COMMAND test MyApp --session ctest [PROPERTIES ...])` registers
-them with CTest for the configurations that have the harness.
+`loopui_add_test(Target SOURCES ...)` builds a C++ test executable linking `LoopUI::Automation`
+and registers it with CTest. See [Contributing](contributing.md#tests).
 
 The consuming build must use LoopUI's Windows LLVM toolchain contract or the macOS
 AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain discovery and CMake
@@ -198,63 +196,8 @@ against a local LoopUI checkout).
 
 ## Project layout
 
-`App::` is six functions, so `app.cpp` can stay a table of contents rather than the whole app.
-Once an app has a second feature, a layout like this one, for a notes app, is worth having:
+Keep `src/app.cpp` as the `App::` entry point and group larger apps into:
 
-```
-src/
-├── app.cpp                     # the App:: lifecycle, and what composes with what
-├── components/                 # UI; each owns the state it draws with
-│   ├── sidebar.h / .cpp
-│   ├── note_editor.h / .cpp
-│   └── settings_modal.h / .cpp
-├── services/                   # shared app data and its persistence
-│   └── notes_store.h / .cpp
-├── utils/                      # stateless helpers
-│   └── text_match.h
-└── assets/                     # packaged resources
-```
-
-An app component is written to the same contract as a framework one — a `State`,
-`MakeState`/`ReleaseState`, an `Options`, a `Result`, and `Build` or `BeginBuild`/`EndBuild` in
-its own namespace — so `Notes::Sidebar::Build` reads like `UI::TextInput::Build` and there is one
-shape to learn rather than two.
-
-Four rules carry the layout:
-
-| | |
-|---|---|
-| **A component owns its own state** | Its text buffers, list cursor and open flags are its business. `App::State` holds the pointers and the permanent arena backs them, so lifetimes stay the app's — there is no mount or unmount, and nothing is scoped to a subtree. |
-| **Components do not include each other** | A component reports what happened in its `Result` and `app.cpp` routes it. The sidebar's settings button returns `SettingsRequested` instead of opening the modal, so neither knows the other exists. |
-| **`services/` may not include `loopui/ui/`** | The same direction the framework enforces on itself, where nothing under `platform/` may depend on `ui/`. A layer that reads the layer above it cannot be tested or reused without dragging that layer along. |
-| **`utils/` holds only stateless helpers** | No state, no disk. `text_match` is there and `notes_store` is not, which is the whole distinction. |
-
-The third rule has teeth, and the interesting case is what happens when it bites. A note's text
-buffer must be reserved to match what the body editor can hold — a UI constant — so
-`notes_store` appears to need a UI header. It takes the value through its own contract instead:
-
-```cpp
-// app.cpp — the only place that knows about both
-Notes::Store::Initialize(permanentArena, UI::TextEditor::BufferReserve);
-```
-
-The dependency inverts rather than disappearing, which is the same move the framework makes when
-a backend needs something the UI layer knows (`Windowing::RefreshAppearance`,
-`Renderer::SetDefaultFont`). Drawing the boundary makes the coupling visible; passing the value
-through the contract keeps it from becoming an include.
-
-App-local includes are rooted at `src/` via `target_include_directories`, so
-`#include "services/notes_store.h"` reads the same from `app.cpp` and from inside `components/`.
-App headers include what they use rather than leaning on the PCH.
-
-Unlike the framework's own layering, none of this is enforced by the build —
-`tools/check_layering.ps1` covers `loopui/**` only. In an app it is a convention.
-
-Which files you own:
-
-| Path | Purpose | Modify? |
-|---|---|---|
-| `src/**` | Your app | ✅ Yes |
-| `<App>/CMakeLists.txt` | App target — calls `loopui_add_app` | Rarely |
-| `loopui/runtime/app.h` | The `App::` contract | Rarely |
-| `loopui/**` | Framework subsystems and backends | No |
+- `src/components/` — UI components owning their own `State` / `Build` (communicating upward via `Result`, not including each other)
+- `src/services/` — persistence, HTTP and domain logic (keep free of `loopui/ui/` headers)
+- `src/assets/` — packaged resources referenced via `RESOURCE_ROOT` / `RESOURCES`

@@ -490,7 +490,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `git_failed`, `copy_failed`, `loopui_missing`, `not_a_submodule`, `loopui_modified`, `no_release`, `unknown_release`. |
+| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `copy_failed`, `no_project`, `sdk_missing`, `download_failed`, `checksum_missing`, `checksum_mismatch`, `extract_failed`, `write_failed`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and
@@ -509,7 +509,7 @@ debugging information and returns it as `crash`, in the `app_exited` error, in a
   "kind":"access_violation","detail":"write of 0x0","at":"src/app.cpp:60",
   "thread":"ui","frame":5,"phase":"build","element":"increment","parent":"actions",
   "after":"click increment",
-  "stack":["App::Build  src/app.cpp:60","Runtime::Frame  extern/loopui/loopui/runtime/context.cpp:310","... 17 more"],
+  "stack":["App::Build  src/app.cpp:60","Runtime::Frame  loopui/runtime/context.cpp:310","... 17 more"],
   "reportPath":"...\\app.crash.json"},"logPath":"...","log":["..."]}}
 ```
 

@@ -56,7 +56,7 @@ cmake --preset macos-arm64
 cmake --build --preset macos-arm64-release
 ```
 
-Nine checked-in Metal shader sources compile offline with `xcrun metal` into one
+Seven checked-in Metal shader sources compile offline with `xcrun metal` into one
 `LoopUI.metallib`, which every app bundle embeds. `./tools/verify-build.sh Debug|Release`
 inspects the archive, executable architecture, deployment target, frameworks, bundle metadata,
 resources, metallib and Ninja commands without launching the app.

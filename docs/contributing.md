@@ -33,21 +33,7 @@ Runtime::Offscreen::Destroy(host);
 
 ## Conventions
 
-| Convention | Example |
-|---|---|
-| Type aliases | `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `byte` |
-| Strings | `S("text")` · `SString_Literal(arena, S("text"))` · `SStr_Format(buf, S("%s: %u"), name, n)` |
-| Failing | `S_FAIL_IF(cond)` or `S_FAIL_IF(cond, S("why"))` fails when the condition holds · `S_FAIL(S("why"))` · `S_FAIL_IF_FAILED(hr)` in Windows backends. See [Failing](architecture.md#failing) |
-| Synchronisation | `SAtomicLoad/Store/Exchange/CompareExchange/FetchAdd` · `SLock` · `SEvent` · `SCurrentThreadId` |
-| System-owned APIs | `Runtime::Config` · `Image::Handle` · `Json::Value` · `UI::Theme::Definition` · `Windowing::Handle` · `FileSystem::File` |
-| Stateful UI families | `UI::TextInput::State/Build` · `UI::TableView::State/BeginBuild/ClearSelection` |
-| Stateless UI leaves | `UI::Button` · `UI::Text` · `UI::Image` |
-| Native UI contracts | `system-ui` · `UI::IconId` · `Input::Key` · `Input::KeyChord` · `UI::Input::ActionScope` |
-| Capability services | `Windowing` · `System` · `Input` · `Text` · `FileSystem` · `Tasks` |
-| Allocation | `SArena_Alloc(arena, size, align)` · `SArena_PushStruct(arena, Type)` · `SArena_PushAndZeroStruct(arena, Type)` |
-| Dynamic arrays | `SArray_Make<T>(arena)` · `SArray_Push(&items, item)` · `SArray_Clear(&items)` |
-| Standalone POD operations | `SArena_*` · `SStr_*` · `SString_*` · `SArray_*` · `SSparseSet_*` · `SAtomic*` · `SLock*` / `SEvent*` |
-| Implementation scope | anonymous namespace for file-private symbols · named `Internal` for cross-TU contracts |
-| Sizing | `UI::Sp(designPx)` · `UI::Em(multiplier)` — both track the user's font size · `Theme::Spacing::{XXS..XXXL}` names the spacing scale · `Theme::Type::{Caption..Title}` names the type scale |
-| Colors | `Color{r, g, b, a}` or `Color{0xRRGGBB}` |
-| Logging | `Log::Info(...)` · `Log::Warn(...)` · `Log::Error(...)` |
+- **Types, strings, arenas & naming:** [Language and memory](language-and-memory.md)
+- **Layering & failure (`S_FAIL_IF`):** [Architecture](architecture.md)
+- **Visual design & component checklist:** [Styling](styling.md)
+- **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md).
