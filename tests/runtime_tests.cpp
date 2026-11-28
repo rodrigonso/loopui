@@ -371,6 +371,15 @@ namespace
             const u8* bottom = decoded.Data + decoded.Stride;
             Expect(top[2] > 200 && top[0] < 50 && bottom[0] > 200 && bottom[2] < 50, "a decoded image's first row is its top row");
         }
+
+        u8* untouchedPng = (u8*)1;
+        u32 untouchedSize = 42;
+        Expect(!Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, &untouchedSize) && untouchedSize == 0,
+            "EncodePng rejects null outData and zeroes outSize");
+        Expect(!Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &untouchedPng, nullptr) && untouchedPng == nullptr,
+            "EncodePng rejects null outSize and zeroes outData");
+        Expect(!Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, nullptr),
+            "EncodePng rejects both null outputs");
         SArena_Release(&arena);
     }
 

@@ -3,11 +3,18 @@
 #include "loopui/core/compiler.h"
 #include "loopui/core/perf.h"
 #include "loopui/core/utils.h"
+#include <math.h>
 
 namespace UI
 {
     void LayoutScroll::Jump(u8 axis, f32 value)
     {
+        if (!isfinite(value)) value = 0.0f;
+        constexpr f32 c_min = -2147483648.0f;
+        constexpr f32 c_max = 2147483520.0f; // largest f32 <= INT32_MAX
+        if (value < c_min) value = c_min;
+        else if (value > c_max) value = c_max;
+
         (axis == 0 ? PositionX : PositionY) = value;
         (axis == 0 ? TargetX : TargetY) = value;
         (axis == 0 ? Transform.TranslateX : Transform.TranslateY) = (i32)roundf(value);
@@ -174,8 +181,11 @@ namespace UI
             const u32 ascent = ChildAscent(child, crossAxis);
             line.MaxAscent = max(line.MaxAscent, ascent);
             line.MaxDescent = max(line.MaxDescent, childCross - ascent);
-            line.CrossAxisSize = max(line.CrossAxisSize, line.MaxAscent + line.MaxDescent);
+            const u64 combined = (u64)line.MaxAscent + line.MaxDescent;
+            line.CrossAxisSize = max(line.CrossAxisSize, combined > SizeUnbounded ? SizeUnbounded : (u32)combined);
         }
+
+        S_FORCEINLINE u32 AddSat(u32 a, u64 b) { return b >= (u64)SizeUnbounded - a ? SizeUnbounded : a + (u32)b; }
 
         template <typename Fn> S_FORCEINLINE void ForEachLineChild(const FlexLine& line, Fn&& fn)
         {
@@ -197,12 +207,14 @@ namespace UI
         LineTotals GetLineTotals(const FlexLines& lines, u16 crossGap)
         {
             LineTotals totals = {};
+            u64 totalCross = 0;
             for (u32 i = 0; i < lines.Count; i++)
             {
-                totals.Cross += lines.Lines[i].CrossAxisSize;
+                totalCross += lines.Lines[i].CrossAxisSize;
                 totals.MaxMain = max(totals.MaxMain, lines.Lines[i].MainAxisSize);
             }
-            if (lines.Count > 1) totals.Cross += (u32)crossGap * (lines.Count - 1);
+            if (lines.Count > 1) totalCross += (u64)crossGap * (lines.Count - 1);
+            totals.Cross = totalCross > SizeUnbounded ? SizeUnbounded : (u32)totalCross;
             return totals;
         }
 
@@ -237,7 +249,7 @@ namespace UI
                 }
 
                 if (line->ChildCount == 0) line->First = child;
-                line->MainAxisSize += childMainSize + (line->ChildCount > 0 ? gap : 0);
+                line->MainAxisSize = AddSat(line->MainAxisSize, (u64)childMainSize + (line->ChildCount > 0 ? gap : 0));
                 line->ChildCount++;
                 AccumulateLineCross(*line, element, child, crossAxis);
             }
@@ -249,7 +261,7 @@ namespace UI
             for (u32 li = 0; li < lines.Count; ++li)
             {
                 FlexLine& line = lines.Lines[li];
-                u32 lineMain = 0;
+                u64 lineMain = 0;
                 line.CrossAxisSize = 0;
                 line.MaxAscent = 0;
                 line.MaxDescent = 0;
@@ -259,8 +271,8 @@ namespace UI
                         lineMain += SizeAxis(child->Geometry.DesiredSize, mainAxis);
                         AccumulateLineCross(line, element, child, crossAxis);
                     });
-                lineMain += (line.ChildCount > 1) ? (u32)(element->Layout.Gap) * (line.ChildCount - 1) : 0;
-                line.MainAxisSize = lineMain;
+                lineMain += (line.ChildCount > 1) ? (u64)(element->Layout.Gap) * (line.ChildCount - 1) : 0;
+                line.MainAxisSize = lineMain > SizeUnbounded ? SizeUnbounded : (u32)lineMain;
             }
             return GetLineTotals(lines, element->Layout.CrossGap);
         }
@@ -735,7 +747,7 @@ namespace UI
             {
                 FlexLine& line = lines->Lines[li];
 
-                u32 consumed = 0;
+                u64 consumed = 0;
                 u32 growWeight = 0;
                 u64 shrinkScaled = 0;
 
@@ -748,10 +760,10 @@ namespace UI
                         shrinkScaled += (u64)EffectiveFlexShrink(child, mainAxis) * base;
                     });
 
-                consumed += (line.ChildCount > 1) ? (u32)(element->Layout.Gap) * (line.ChildCount - 1) : 0;
+                consumed += (line.ChildCount > 1) ? (u64)(element->Layout.Gap) * (line.ChildCount - 1) : 0;
 
-                const u32 freeSpace = (mainDefinite && consumed < mainAvail) ? (mainAvail - consumed) : 0;
-                const u32 overflowAmount = (mainDefinite && consumed > mainAvail) ? (consumed - mainAvail) : 0;
+                const u32 freeSpace = (mainDefinite && consumed < mainAvail) ? (u32)(mainAvail - consumed) : 0;
+                const u64 overflowAmount = (mainDefinite && consumed > mainAvail) ? (consumed - mainAvail) : 0;
 
                 if (overflowAmount > 0 && shrinkScaled > 0)
                 {
@@ -775,15 +787,23 @@ namespace UI
                                 if (frozen[ci]) given += bases[ci] - min(bases[ci], SizeAxis(child->Geometry.DesiredSize, mainAxis));
                                 else scaled += (u64)EffectiveFlexShrink(child, mainAxis) * bases[ci];
                             });
-                        const u32 remaining = given >= overflowAmount ? 0 : overflowAmount - (u32)given;
+                        const u64 remaining = given >= overflowAmount ? 0 : overflowAmount - given;
                         if (scaled == 0) break;
                         bool clamped = false;
                         ForEachLineChild(line,
                             [&](LayoutNode* child, u32 ci)
                             {
                                 if (frozen[ci]) return;
-                                const u64 share = (u64)remaining * EffectiveFlexShrink(child, mainAxis) * bases[ci];
-                                u32 next = SubSat(bases[ci], (u32)((share + scaled - 1) / scaled));
+                                const u64 weight = (u64)EffectiveFlexShrink(child, mainAxis) * bases[ci];
+                                u64 delta = 0;
+                                if (weight > 0)
+                                {
+                                    if (remaining <= (UINT64_MAX - (scaled - 1)) / weight)
+                                        delta = (remaining * weight + scaled - 1) / scaled;
+                                    else
+                                        delta = (u64)ceil((f64)remaining * ((f64)weight / (f64)scaled));
+                                }
+                                u32 next = SubSat(bases[ci], delta > UINT32_MAX ? UINT32_MAX : (u32)delta);
                                 if (next <= floors[ci])
                                 {
                                     next = min(bases[ci], floors[ci]);

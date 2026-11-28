@@ -354,10 +354,10 @@ namespace Image
 
     bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, byte** outData, u32* outSize)
     {
-        *outData = nullptr;
-        *outSize = 0;
-        if (!arena || !pixels || !width || !height || width > Internal::c_maxImageDimension || height > Internal::c_maxImageDimension
-            || stride < width * 4)
+        if (outData) *outData = nullptr;
+        if (outSize) *outSize = 0;
+        if (!arena || !pixels || !outData || !outSize || !width || !height || width > Internal::c_maxImageDimension
+            || height > Internal::c_maxImageDimension || stride < width * 4)
             return false;
 
         WICPixelFormatGUID source = GUID_WICPixelFormat32bppPBGRA;

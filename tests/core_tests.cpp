@@ -3,6 +3,8 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/ui/components/collections/id_table.h"
+#include "loopui/ui/components/flyouts/flyout_core.h"
+#include "loopui/ui/layout.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -546,12 +548,88 @@ namespace
         static_assert(Color::Rgba(0x00FF00FF) == Color(0x00, 0xFF, 0x00, 0xFF), "Color::Rgba keeps a leading zero red");
         Expect(true, "colour hex order (checked at compile time)");
     }
+
+    Size32 MeasureTwoBillion(UI::LayoutNode*, UI::Constraints) { return { 2147483648u, 20u }; }
+
+    void LayoutHardening()
+    {
+        // LayoutScroll::Jump sanitizes NaN, infinities, and out-of-range floats.
+        UI::LayoutScroll scroll = {};
+        const f32 nan = strtof("NAN", nullptr);
+        const f32 inf = strtof("INF", nullptr);
+        scroll.Jump(0, nan);
+        Expect(scroll.PositionX == 0.0f && scroll.TargetX == 0.0f && scroll.Transform.TranslateX == 0, "scroll jump maps NaN to 0");
+        scroll.Jump(1, inf);
+        Expect(scroll.PositionY == 0.0f && scroll.TargetY == 0.0f && scroll.Transform.TranslateY == 0, "scroll jump maps +Inf to 0");
+        scroll.Jump(1, -inf);
+        Expect(scroll.PositionY == 0.0f && scroll.TargetY == 0.0f && scroll.Transform.TranslateY == 0, "scroll jump maps -Inf to 0");
+        scroll.Jump(0, 1e20f);
+        Expect(isfinite(scroll.PositionX) && scroll.Transform.TranslateX > 0, "scroll jump clamps huge positive float");
+        scroll.Jump(1, -1e20f);
+        Expect(isfinite(scroll.PositionY) && scroll.Transform.TranslateY == INT32_MIN, "scroll jump clamps huge negative float");
+
+        // Two 2^31-wide flex children sum to 2^32 (wraps to 0 in u32) and must still shrink to fit 1000 px.
+        UI::LayoutNode root = {};
+        UI::LayoutNode first = {};
+        UI::LayoutNode second = {};
+        root.Layout.Direction = UI::FlexDirection::Row;
+        root.Layout.Width = UI::SizePixels(1000);
+        root.Layout.Height = UI::SizePixels(100);
+        root.Hierarchy.First = &first;
+        root.Hierarchy.Last = &second;
+        root.Hierarchy.ChildCount = 2;
+
+        first.Layout.Width = UI::SizeFit();
+        first.Layout.Height = UI::SizePixels(20);
+        first.Layout.FlexShrink = 1;
+        first.Layout.Overflow = UI::Overflow::Hidden;
+        first.Measure = MeasureTwoBillion;
+        first.Hierarchy.Parent = &root;
+        first.Hierarchy.Next = &second;
+
+        second.Layout.Width = UI::SizeFit();
+        second.Layout.Height = UI::SizePixels(20);
+        second.Layout.FlexShrink = 1;
+        second.Layout.Overflow = UI::Overflow::Hidden;
+        second.Measure = MeasureTwoBillion;
+        second.Hierarchy.Parent = &root;
+        second.Hierarchy.Prev = &first;
+
+        SArenaScope scratch = SArena_Scratch();
+        UI::Constraints constraints = { 1000, 1000, 100, 100, 1000, 100 };
+        UI::LayoutMeasure(&root, constraints, scratch);
+        Expect(first.Geometry.DesiredSize.Width == 500 && second.Geometry.DesiredSize.Width == 500,
+            "flex shrink does not wrap u32 child-size totals");
+    }
+
+    void FlyoutPlacementClamping()
+    {
+        UI::FlyoutCore::Params params = {};
+        params.AnchorRect = { 70000, 70000, 70100, 70030 };
+        params.Anchor = UI::FlyoutCore::Anchor::Bottom;
+        params.MinWidth = 100;
+        const UI::FlyoutCore::Internal::Placement below =
+            UI::FlyoutCore::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
+        Expect(below.MaxWidth == UINT16_MAX && below.MaxHeight <= UINT16_MAX, "flyout sizes clamp to u16 on oversized windows");
+        Expect(below.PanelOffset.Left >= 0 && below.PanelOffset.Left <= INT16_MAX, "flyout left offset clamps to non-negative i16");
+        Expect((below.PanelOffset.Top == UI::InsetAuto || below.PanelOffset.Top >= 0)
+                && (below.PanelOffset.Bottom == UI::InsetAuto || below.PanelOffset.Bottom >= 0),
+            "flyout vertical offset does not wrap negative");
+
+        params.Anchor = UI::FlyoutCore::Anchor::Right;
+        const UI::FlyoutCore::Internal::Placement beside =
+            UI::FlyoutCore::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
+        Expect(beside.MaxHeight == UINT16_MAX && beside.PanelOffset.Top >= 0 && beside.PanelOffset.Left >= 0,
+            "beside-anchor flyout clamps size and inset offsets on oversized windows");
+    }
 }
 
 int main(int, char**)
 {
     g_arena = SArena_Make();
     Colors();
+    LayoutHardening();
+    FlyoutPlacementClamping();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

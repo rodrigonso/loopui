@@ -32,12 +32,15 @@ namespace UI::FlyoutCore
     namespace
     {
         i32 ClampCoordinate(i32 value, i32 minimum, i32 maximum) { return max(minimum, min(value, maximum)); }
+        i32 ClampPositiveI32(u32 value) { return (i32)min(value, (u32)INT32_MAX); }
+        u16 ClampU16(i32 value) { return (u16)ClampCoordinate(value, 0, UINT16_MAX); }
+        i16 ClampInset(i32 value) { return (i16)ClampCoordinate(value, 0, INT16_MAX); }
     }
 
     Internal::Placement Internal::ResolvePlacement(const Params& params, Size32 measured, Size32 window)
     {
-        i32 windowW = max(1, (i32)window.Width);
-        i32 windowH = max(1, (i32)window.Height);
+        i32 windowW = max(1, ClampPositiveI32(window.Width));
+        i32 windowH = max(1, ClampPositiveI32(window.Height));
         i32 insetX = min((i32)params.ViewportInset, (windowW - 1) / 2);
         i32 insetY = min((i32)params.ViewportInset, (windowH - 1) / 2);
         i32 viewportL = insetX;
@@ -46,21 +49,21 @@ namespace UI::FlyoutCore
         i32 viewportB = windowH - insetY;
         i32 viewportW = max(1, viewportR - viewportL);
 
-        i32 minW = ClampCoordinate((i32)params.MinWidth, 1, viewportW);
-        i32 maxW = viewportW;
+        i32 minW = ClampCoordinate((i32)params.MinWidth, 1, min(viewportW, (i32)UINT16_MAX));
+        i32 maxW = min(viewportW, (i32)UINT16_MAX);
         if (params.MaxWidth && *params.MaxWidth > 0) maxW = min(maxW, (i32)*params.MaxWidth);
         maxW = max(maxW, minW);
 
-        i32 desiredW = params.Width ? (i32)*params.Width : (i32)measured.Width;
+        i32 desiredW = params.Width ? (i32)*params.Width : ClampPositiveI32(measured.Width);
         desiredW = ClampCoordinate(desiredW, minW, maxW);
 
         i32 anchorL = params.AnchorRect.Left;
         i32 anchorR = max(params.AnchorRect.Right, anchorL);
 
         Placement result = {};
-        result.MinWidth = (u16)minW;
-        result.MaxWidth = (u16)maxW;
-        if (params.Width) result.Width = (u16)desiredW;
+        result.MinWidth = ClampU16(minW);
+        result.MaxWidth = ClampU16(maxW);
+        if (params.Width) result.Width = ClampU16(desiredW);
 
         if (IsBesideAnchor(params.Anchor))
         {
@@ -70,46 +73,47 @@ namespace UI::FlyoutCore
             bool fitsLeft = leftStart >= viewportL;
             bool placeRight = (params.Anchor == Anchor::Right) ? (fitsRight || !fitsLeft) : (!fitsLeft && fitsRight);
 
-            i32 besideLeft = InsetAuto;
-            i32 besideRight = InsetAuto;
+            i16 besideLeft = InsetAuto;
+            i16 besideRight = InsetAuto;
             if (placeRight)
             {
-                besideLeft = (u16)ClampCoordinate(rightStart, viewportL, max(viewportL, viewportR - desiredW));
+                besideLeft = ClampInset(ClampCoordinate(rightStart, viewportL, max(viewportL, viewportR - desiredW)));
             }
             else
             {
-                besideRight = (u16)(windowW - ClampCoordinate(anchorL - (i32)params.Gap, viewportL + desiredW, viewportR));
+                besideRight = ClampInset(windowW - ClampCoordinate(anchorL - (i32)params.Gap, viewportL + desiredW, viewportR));
             }
 
-            i32 besideMaxH = max(1, viewportB - viewportT);
+            i32 besideMaxH = ClampCoordinate(viewportB - viewportT, 1, UINT16_MAX);
             if (params.MaxHeight && *params.MaxHeight > 0) besideMaxH = min(besideMaxH, (i32)*params.MaxHeight);
             besideMaxH = max(1, besideMaxH);
 
-            i32 besideH = ClampCoordinate(params.Height ? (i32)*params.Height : (i32)measured.Height, 1, besideMaxH);
-            if (params.Height) result.Height = (u16)besideH;
+            i32 besideH = ClampCoordinate(params.Height ? (i32)*params.Height : ClampPositiveI32(measured.Height), 1, besideMaxH);
+            if (params.Height) result.Height = ClampU16(besideH);
 
-            const i32 besideTop = params.Centered ? (params.AnchorRect.Top + params.AnchorRect.Bottom) / 2 - besideH / 2 : params.AnchorRect.Top;
-            result.MaxHeight = (u16)besideMaxH;
-            result.PanelOffset = Inset((u16)ClampCoordinate(besideTop, viewportT, max(viewportT, viewportB - besideH)), besideRight, InsetAuto, besideLeft);
+            const i32 besideTop =
+                params.Centered ? params.AnchorRect.Top + (params.AnchorRect.Bottom - params.AnchorRect.Top) / 2 - besideH / 2 : params.AnchorRect.Top;
+            result.MaxHeight = ClampU16(besideMaxH);
+            result.PanelOffset = Inset(ClampInset(ClampCoordinate(besideTop, viewportT, max(viewportT, viewportB - besideH))), besideRight, InsetAuto, besideLeft);
             result.Side = placeRight ? Anchor::Right : Anchor::Left;
             return result;
         }
 
         bool alignLeading = (anchorL + desiredW <= viewportR) || (anchorR - desiredW < viewportL);
 
-        i32 offsetLeft = InsetAuto;
-        i32 offsetRight = InsetAuto;
+        i16 offsetLeft = InsetAuto;
+        i16 offsetRight = InsetAuto;
         if (params.Centered)
         {
-            offsetLeft = (u16)ClampCoordinate((anchorL + anchorR) / 2 - desiredW / 2, viewportL, max(viewportL, viewportR - desiredW));
+            offsetLeft = ClampInset(ClampCoordinate(anchorL + (anchorR - anchorL) / 2 - desiredW / 2, viewportL, max(viewportL, viewportR - desiredW)));
         }
         else if (alignLeading)
         {
-            offsetLeft = (u16)ClampCoordinate(anchorL, viewportL, max(viewportL, viewportR - desiredW));
+            offsetLeft = ClampInset(ClampCoordinate(anchorL, viewportL, max(viewportL, viewportR - desiredW)));
         }
         else
         {
-            offsetRight = (u16)(windowW - ClampCoordinate(anchorR, viewportL + desiredW, viewportR));
+            offsetRight = ClampInset(windowW - ClampCoordinate(anchorR, viewportL + desiredW, viewportR));
         }
 
         i32 belowEdge = ClampCoordinate(params.AnchorRect.Bottom + (i32)params.Gap, viewportT, viewportB);
@@ -117,7 +121,7 @@ namespace UI::FlyoutCore
         i32 spaceBelow = viewportB - belowEdge;
         i32 spaceAbove = aboveEdge - viewportT;
 
-        const i32 needed = params.Height ? max(1, (i32)*params.Height) : (i32)measured.Height;
+        const i32 needed = params.Height ? max(1, (i32)*params.Height) : ClampPositiveI32(measured.Height);
         const bool fitsBelow = spaceBelow >= needed;
         const bool fitsAbove = spaceAbove >= needed;
         bool openBelow;
@@ -135,27 +139,27 @@ namespace UI::FlyoutCore
             break;
         }
 
-        i32 maxHeight = max(1, openBelow ? spaceBelow : spaceAbove);
+        i32 maxHeight = ClampCoordinate(openBelow ? spaceBelow : spaceAbove, 1, UINT16_MAX);
         if (params.MaxHeight && *params.MaxHeight > 0) maxHeight = min(maxHeight, (i32)*params.MaxHeight);
         maxHeight = max(1, maxHeight);
 
-        result.MaxHeight = (u16)maxHeight;
+        result.MaxHeight = ClampU16(maxHeight);
 
-        i32 offsetTop = InsetAuto;
-        i32 offsetBottom = InsetAuto;
+        i16 offsetTop = InsetAuto;
+        i16 offsetBottom = InsetAuto;
         if (params.Height)
         {
             i32 flyoutH = min(max(1, (i32)*params.Height), maxHeight);
-            result.Height = (u16)flyoutH;
-            offsetTop = (u16)ClampCoordinate(openBelow ? belowEdge : aboveEdge - flyoutH, viewportT, max(viewportT, viewportB - flyoutH));
+            result.Height = ClampU16(flyoutH);
+            offsetTop = ClampInset(ClampCoordinate(openBelow ? belowEdge : aboveEdge - flyoutH, viewportT, max(viewportT, viewportB - flyoutH)));
         }
         else if (openBelow)
         {
-            offsetTop = (u16)min(belowEdge, viewportB - 1);
+            offsetTop = ClampInset(min(belowEdge, viewportB - 1));
         }
         else
         {
-            offsetBottom = (u16)(windowH - max(viewportT + 1, aboveEdge));
+            offsetBottom = ClampInset(windowH - max(viewportT + 1, aboveEdge));
         }
 
         result.PanelOffset = Inset(offsetTop, offsetRight, offsetBottom, offsetLeft);

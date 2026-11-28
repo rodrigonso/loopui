@@ -20,6 +20,7 @@ namespace Crash
 
         struct Region
         {
+            u32 Seq;
             u64 Base;
             u64 Size;
             const char* What;
@@ -295,13 +296,16 @@ namespace Crash
 
     void NoteRegion(const void* base, u64 size, const char* what)
     {
+        if (!size) return;
         SLockAcquire(&g_regionLock);
         for (Region& region : g_regions)
         {
             if (region.Size) continue;
+            SAtomicStore(&region.Seq, region.Seq + 1);
             region.Base = (u64)(uintptr_t)base;
             region.What = what;
             region.Size = size;
+            SAtomicStore(&region.Seq, region.Seq + 1);
             break;
         }
         SLockRelease(&g_regionLock);
@@ -311,7 +315,12 @@ namespace Crash
     {
         SLockAcquire(&g_regionLock);
         for (Region& region : g_regions)
-            if (region.Size && region.Base == (u64)(uintptr_t)base) region.Size = 0;
+        {
+            if (!region.Size || region.Base != (u64)(uintptr_t)base) continue;
+            SAtomicStore(&region.Seq, region.Seq + 1);
+            region.Size = 0;
+            SAtomicStore(&region.Seq, region.Seq + 1);
+        }
         SLockRelease(&g_regionLock);
     }
 
@@ -349,8 +358,15 @@ namespace Crash
         Member(out, "access", fault.Access);
         for (const Region& region : g_regions)
         {
-            if (!fault.HasAddress || !region.Size || fault.Address < region.Base || fault.Address - region.Base >= region.Size) continue;
-            Member(out, "region", region.What);
+            if (!fault.HasAddress) break;
+            const u32 seq = SAtomicLoad(&region.Seq);
+            if (seq & 1u) continue;
+            const u64 base = region.Base;
+            const u64 size = region.Size;
+            const char* what = region.What;
+            if (SAtomicLoad(&region.Seq) != seq) continue;
+            if (!size || fault.Address < base || fault.Address - base >= size) continue;
+            Member(out, "region", what);
             break;
         }
         Member(out, "thread", notes.UiThread && notes.UiThread == thread ? "ui" : "other");
