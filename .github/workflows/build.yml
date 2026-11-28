@@ -30,9 +30,15 @@ jobs:
       - name: Install LLVM
         shell: pwsh
         run: |
-          choco upgrade llvm --version=22.1.8 --allow-downgrade -y --no-progress
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.1-win64.exe'
+          curl.exe -fsSL --retry 3 -o $installer 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/LLVM-22.1.1-win64.exe'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version
+          $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          if ($proc.ExitCode) { exit $proc.ExitCode }
+          $ver = (& "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version) -join "`n"
+          Write-Host $ver
+          if ($ver -notmatch 'clang version 22\.') { throw "Expected Clang 22, got: $ver" }
 
       - name: Check the tag against the version and changelog
         if: github.ref_type == 'tag'
