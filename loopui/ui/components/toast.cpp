@@ -89,6 +89,18 @@ namespace UI::Toast
         u32 SlotCapacity = 0;
         u32 Count = 0;
         Toast::Handle NextHandle = 1;
+
+        Element* BuildRegion = nullptr;
+        ElementOptions BuildCardOptions = {};
+        ComponentSize BuildSize = ComponentSize::Medium;
+        u16 BuildGap = 0;
+        u32 BuildIndex = 0;
+        u32 BuildCount = 0;
+        u32 BuildActiveSlot = 0;
+        u8 BuildOpen : 1 = false;
+        u8 BuildItemOpen : 1 = false;
+        u8 BuildBottom : 1 = true;
+        u8 BuildRight : 1 = true;
     };
 
     namespace
@@ -148,20 +160,8 @@ namespace UI::Toast
             }
         }
 
-        ElementOptions ResolveCardOptions(const Options& options, ComponentSize size, u16 maxWidth, Margin margin)
+        ElementOptions FinalizeCardOptions(ElementOptions resolved, Margin margin)
         {
-            const bool single = options._SingleLine;
-            const ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
-                                                .Width(single ? SizeFit() : SizePixels(Sp(c_cardWidthDesign)))
-                                                .Height(SizeFit())
-                                                .MaxWidth(SizePixels(maxWidth))
-                                                .Padding(single ? Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::XS), Sp(Theme::Spacing::XS), Sp(Theme::Spacing::M))
-                                                                : Padding(Sp(Theme::Spacing::L)))
-                                                .Gap(Sp(single ? Theme::Spacing::S : Theme::Spacing::M))
-                                                .Size(size);
-            ElementOptions resolved = MergeElementOptions(options, defaults);
-            resolved.Layout.Direction = FlexDirection::Row;
-            resolved.Layout.AlignItems = single ? AlignItems::Center : AlignItems::Start;
             resolved.Layout.FlexShrink = 0;
             resolved.Layout.Margin = margin;
             resolved.Behavior.MouseClickable = true;
@@ -170,75 +170,62 @@ namespace UI::Toast
             return resolved;
         }
 
+        ElementOptions ResolveCardOptions(const Options& options, ComponentSize size, u16 maxWidth, Margin margin)
+        {
+            const ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
+                                                .Width(SizePixels(Sp(c_cardWidthDesign)))
+                                                .Height(SizeFit())
+                                                .MaxWidth(SizePixels(maxWidth))
+                                                .Padding(Padding(Sp(Theme::Spacing::L)))
+                                                .Row()
+                                                .AlignItems(AlignItems::Start)
+                                                .Gap(Sp(Theme::Spacing::M))
+                                                .Size(size);
+            return FinalizeCardOptions(MergeElementOptions(options, defaults), margin);
+        }
+
+        bool HasKeyboardFocusWithin(ElementID cardID)
+        {
+            const KeyboardFocusInfo focus = GetKeyboardFocus();
+            if (focus.State == KeyboardFocusState::None || !focus.TargetID.IsValid()) return false;
+            for (const Element* el = GetElement(focus.TargetID); el; el = VisualParentOf(el))
+            {
+                if (el->ID == cardID) return true;
+            }
+            return false;
+        }
+
         struct CardControls
         {
             ButtonResult Action = {};
             IconButtonResult Close = {};
         };
 
-        // One row in compact text: the text shrinks, ellipsised, so the buttons always fit; they are round
-        // and as tall as the card's inside.
-        CardControls BuildSingleLineContent(const State::Entry& entry, ComponentSize size)
+        CardControls BuildCardContent(const Item& item, ComponentSize size)
         {
             const ComponentSize controlSize = size == ComponentSize::Large ? ComponentSize::Medium : ComponentSize::Small;
-            const Chrome::Status status = StatusOf(entry.Kind);
-            UI::Icon(S("__icon"), Chrome::StatusIcon(status), IconOptions{}.FontColor(Chrome::StatusColor(status)).FontSize(Em(Theme::Type::Body)));
-
-            CardControls controls = {};
-            BeginContainer(S("__body"), ElementOptions{}.Width(SizeFit()).FlexShrink(1).MinWidth(SizePixels(0)).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::S)));
-            if (!SString_IsEmpty(entry.Title))
-            {
-                Text(S("__title"), entry.Title,
-                    TextOptions{}.FontSize(Em(Theme::Type::Compact)).FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::NoWrap).TextOverflow(Renderer::TextOverflow::Ellipsis).FlexShrink(0));
-            }
-            if (!SString_IsEmpty(entry.Message))
-            {
-                Text(S("__message"), entry.Message,
-                    TextOptions{}
-                        .FontSize(Em(Theme::Type::Compact))
-                        .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
-                        .TextWrap(TextWrap::NoWrap)
-                        .TextOverflow(Renderer::TextOverflow::Ellipsis)
-                        .FlexShrink(1)
-                        .MinWidth(SizePixels(0)));
-            }
-            EndContainer();
-
-            const ButtonOptions round = ButtonOptions{}.Ghost().Size(controlSize).Height(SizeFill()).BorderRadius(BorderRadius(999)).FlexShrink(0);
-            if (!SString_IsEmpty(entry.Action))
-            {
-                controls.Action = Button(KeyedID(S("toast_action"), entry.ID), entry.Action,
-                    ButtonOptions{ round }.FontSize(Em(Theme::Type::Compact)).FontColor(Theme::GetColor(Theme::ColorToken::Accent)));
-            }
-            controls.Close = IconButton(KeyedID(S("toast_close"), entry.ID), Icons::Id::Close, ButtonOptions{ round }.Width(SizePixels(Sp(30))).JustifyContent(JustifyContent::Center));
-            return controls;
-        }
-
-        CardControls BuildCardContent(const State::Entry& entry, ComponentSize size)
-        {
-            const ComponentSize controlSize = size == ComponentSize::Large ? ComponentSize::Medium : ComponentSize::Small;
-            const Chrome::Status status = StatusOf(entry.Kind);
+            const Chrome::Status status = StatusOf(item.Kind);
             UI::Icon(S("__icon"), Chrome::StatusIcon(status), IconOptions{}.FontColor(Chrome::StatusColor(status)).FontSize(Em(Theme::Type::Large)));
 
             CardControls controls = {};
             BeginContainer(S("__body"), ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Column().Gap(Sp(Theme::Spacing::XS)));
-            if (!SString_IsEmpty(entry.Title))
+            if (!SString_IsEmpty(item.Title))
             {
-                Text(S("__title"), entry.Title, TextOptions{}.Bold().FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::Wrap));
+                Text(S("__title"), item.Title, TextOptions{}.Bold().FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::Wrap));
             }
-            if (!SString_IsEmpty(entry.Message))
+            if (!SString_IsEmpty(item.Message))
             {
-                Text(S("__message"), entry.Message,
+                Text(S("__message"), item.Message,
                     TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)).TextWrap(TextWrap::Wrap));
             }
-            if (!SString_IsEmpty(entry.Action))
+            if (!SString_IsEmpty(item.Action))
             {
-                controls.Action = Button(KeyedID(S("toast_action"), entry.ID), entry.Action,
+                controls.Action = Button(KeyedID(S("toast_action"), item.Handle), item.Action,
                     ButtonOptions{}.Secondary().Size(controlSize).AlignSelf(AlignSelf::Start).Margin(Margin(Sp(Theme::Spacing::XS), 0, 0, 0)));
             }
             EndContainer();
 
-            controls.Close = IconButton(KeyedID(S("toast_close"), entry.ID), Icons::Id::Close, ButtonOptions{}.Ghost().Size(controlSize));
+            controls.Close = IconButton(KeyedID(S("toast_close"), item.Handle), Icons::Id::Close, ButtonOptions{}.Ghost().Size(controlSize));
             return controls;
         }
     }
@@ -324,13 +311,14 @@ namespace UI::Toast
         return count;
     }
 
-    Result Build(const SChar* id, State* state, const Options& options)
+    Element& BeginBuild(const SChar* id, State* state, const Options& options)
     {
-        if (!state) return {};
+        S_FAIL_IF(!state, S("Toast::BeginBuild requires a state"));
+        S_FAIL_IF(state->BuildOpen, S("Toast::BeginBuild called while another build is open"));
+
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const Size32 window = GetWindowSize();
-        const u16 inset = Sp(Theme::Spacing::XL);
-        const Edges margins = options._HasMargins ? options._Margins : Edges(inset);
+        const Edges margins = options._WindowMargins.Or(Edges(Sp(Theme::Spacing::XL)));
         const u16 gap = Sp(Theme::Spacing::M);
         const bool bottom = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::BottomLeft;
         const bool right = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::TopRight;
@@ -350,55 +338,109 @@ namespace UI::Toast
                 .AlignItems(right ? AlignItems::End : AlignItems::Start));
 
         const u16 maxWidth = (u16)max(1, (i32)window.Width - (i32)margins.Left - (i32)margins.Right);
-        const ElementOptions cardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
+        state->BuildRegion = &region;
+        state->BuildCardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
+        state->BuildSize = size;
+        state->BuildGap = gap;
+        state->BuildIndex = 0;
+        state->BuildCount = state->Count;
+        state->BuildActiveSlot = 0;
+        state->BuildOpen = true;
+        state->BuildItemOpen = false;
+        state->BuildBottom = bottom;
+        state->BuildRight = right;
+        return region;
+    }
+
+    bool BeginItem(State* state, Item* outItem, const ElementOptions& cardOptions)
+    {
+        S_FAIL_IF(!state || !state->BuildOpen, S("Toast::BeginItem without Toast::BeginBuild"));
+        S_FAIL_IF(state->BuildItemOpen, S("Toast: an item was left open; pair BeginItem with EndItem"));
+        if (state->BuildIndex >= state->BuildCount) return false;
+
+        const u32 n = state->BuildIndex++;
+        const u32 slot = state->Order[state->BuildBottom ? n : state->BuildCount - 1 - n];
+        State::Entry& entry = state->Slots[slot];
+        state->BuildActiveSlot = slot;
+        state->BuildItemOpen = true;
+
+        const f32 presence = entry.Presence.Value;
+        const Element* lastCard = entry.CardID.IsValid() ? GetElement(entry.CardID) : nullptr;
+        const i32 cardHeight = lastCard ? lastCard->Geometry.BorderRect.Bottom - lastCard->Geometry.BorderRect.Top : 0;
+        const i32 extent = cardHeight + state->BuildGap;
+
+        ElementOptions slotOptions =
+            ElementOptions{}.Width(SizeFit()).Column().AlignItems(state->BuildRight ? AlignItems::End : AlignItems::Start).FlexShrink(0);
+        slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePixels((u16)max(0, (i32)(presence * extent + 0.5f)));
+        BeginContainer(KeyedID(S("__slot"), entry.ID), slotOptions);
+
+        const ElementOptions resolvedCard =
+            FinalizeCardOptions(MergeElementOptions(cardOptions, state->BuildCardOptions), state->BuildCardOptions.Layout.Margin.Or(Margin{}));
+        Element& card = BeginContainer<ItemResult>(KeyedID(S("toast"), entry.ID), resolvedCard);
+        card.DataAs<ItemResult>() = { entry.Title, entry.Message, entry.Action, entry.Kind, entry.ID, entry.DurationMs == 0 };
+        if (presence < 1.0f)
+        {
+            card.Style.Opacity *= presence;
+            card.VisualTransform.TranslateY = state->BuildBottom ? 0 : -(i32)((1.0f - presence) * extent);
+        }
+
+        if (outItem) *outItem = { entry.ID, entry.Title, entry.Message, entry.Action, entry.Kind, entry.DurationMs == 0, entry.Leaving != 0 };
+        return true;
+    }
+
+    ItemResult EndItem(State* state)
+    {
+        S_FAIL_IF(!state || !state->BuildItemOpen, S("Toast::EndItem without Toast::BeginItem"));
+        state->BuildItemOpen = false;
+
+        ElementResult cardResult = EndContainer();
+        EndContainer();
+
+        State::Entry& entry = state->Slots[state->BuildActiveSlot];
+        entry.CardID = cardResult.Box->ID;
+        entry.Paused = cardResult.MouseOver() || HasKeyboardFocusWithin(entry.CardID);
+        return MakeResult<ItemResult>(cardResult);
+    }
+
+    Result EndBuild(State* state)
+    {
+        S_FAIL_IF(!state || !state->BuildOpen, S("Toast::EndBuild without Toast::BeginBuild"));
+        S_FAIL_IF(state->BuildItemOpen, S("Toast: an item was left open; pair BeginItem with EndItem"));
+        state->BuildOpen = false;
+
+        state->BuildRegion->DataAs<Result>().Count = Count(state);
+        state->BuildRegion = nullptr;
+        Result result = MakeResult<Result>(EndContainer());
+        EndFloatingLayer();
+        return result;
+    }
+
+    Result Build(const SChar* id, State* state, const Options& options)
+    {
+        if (!state) return {};
+        BeginBuild(id, state, options);
 
         Handle actionToast = 0;
-        for (u32 n = 0; n < state->Count; ++n)
+        Item item;
+        while (BeginItem(state, &item))
         {
-            State::Entry& entry = state->Slots[state->Order[bottom ? n : state->Count - 1 - n]];
-            const f32 presence = entry.Presence.Value;
+            const CardControls controls = BuildCardContent(item, state->BuildSize);
+            EndItem(state);
 
-            const Element* lastCard = entry.CardID.IsValid() ? GetElement(entry.CardID) : nullptr;
-            const i32 cardHeight = lastCard ? lastCard->Geometry.BorderRect.Bottom - lastCard->Geometry.BorderRect.Top : 0;
-            const i32 extent = cardHeight + gap;
-
-            ElementOptions slotOptions = ElementOptions{}.Width(SizeFit()).Column().AlignItems(right ? AlignItems::End : AlignItems::Start).FlexShrink(0);
-            slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePixels((u16)max(0, (i32)(presence * extent + 0.5f)));
-            BeginContainer(KeyedID(S("__slot"), entry.ID), slotOptions);
-
-            Element& card = BeginContainer<ItemResult>(KeyedID(S("toast"), entry.ID), cardOptions);
-            card.DataAs<ItemResult>() = { entry.Title, entry.Message, entry.Action, entry.Kind, entry.ID, entry.DurationMs == 0 };
-            if (presence < 1.0f)
-            {
-                card.Style.Opacity *= presence;
-                card.VisualTransform.TranslateY = bottom ? 0 : -(i32)((1.0f - presence) * extent);
-            }
-
-            const CardControls controls = options._SingleLine ? BuildSingleLineContent(entry, size) : BuildCardContent(entry, size);
-
-            ElementResult cardResult = EndContainer();
-            EndContainer();
-
-            entry.CardID = card.ID;
-            entry.Paused = cardResult.MouseOver() || controls.Close.KeyboardFocus != KeyboardFocusState::None
-                           || controls.Action.KeyboardFocus != KeyboardFocusState::None;
-
-            if (entry.Leaving) continue;
+            if (item.Leaving) continue;
             if (controls.Action.Activated())
             {
-                actionToast = entry.ID;
-                BeginLeaving(&entry);
+                actionToast = item.Handle;
+                Dismiss(state, item.Handle);
             }
             else if (controls.Close.Activated())
             {
-                BeginLeaving(&entry);
+                Dismiss(state, item.Handle);
             }
         }
 
-        region.DataAs<Result>().Count = Count(state);
-        Result result = MakeResult<Result>(EndContainer());
+        Result result = EndBuild(state);
         result.ActionToast = actionToast;
-        EndFloatingLayer();
         return result;
     }
 }
