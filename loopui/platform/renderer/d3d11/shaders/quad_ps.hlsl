@@ -181,9 +181,10 @@ O main(P p)
     }
     else if (shadingType == LoopUIShadingTypeTextured)
     {
-        float4 image = (p.flags & LoopUIDrawFlagImageRepeat) != 0   ? rectTex.Sample(noiseSamp, p.rectUV)
-                       : (p.flags & LoopUIDrawFlagImageLinear) != 0 ? rectTex.Sample(imageSamp, p.rectUV)
-                                                                      : rectTex.Sample(samp, p.rectUV);
+        float4 image;
+        if ((p.flags & LoopUIDrawFlagImageRepeat) != 0) image = rectTex.Sample(noiseSamp, p.rectUV);
+        else if ((p.flags & LoopUIDrawFlagImageLinear) != 0) image = rectTex.Sample(imageSamp, p.rectUV);
+        else image = rectTex.Sample(samp, p.rectUV);
         result = image * p.color;
     }
     else if (shadingType == LoopUIShadingTypeEllipse)
