@@ -97,9 +97,9 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
 
     if (shadingType == LoopUIShadingTypeTextured)
     {
-        const float4 image = (input.Flags & LoopUIDrawFlagImageLinear) != 0 ? primaryTexture.sample(imageLinear, input.RectUV)
-                                                                             : primaryTexture.sample(pointClamp, input.RectUV);
-        return image * input.Color;
+        if ((input.Flags & LoopUIDrawFlagImageRepeat) != 0) return primaryTexture.sample(pointRepeat, input.RectUV) * input.Color;
+        if ((input.Flags & LoopUIDrawFlagImageLinear) != 0) return primaryTexture.sample(imageLinear, input.RectUV) * input.Color;
+        return primaryTexture.sample(pointClamp, input.RectUV) * input.Color;
     }
 
     if (shadingType == LoopUIShadingTypeEllipse)
