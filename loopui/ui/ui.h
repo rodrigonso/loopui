@@ -6,6 +6,7 @@
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/sstring.h"
+#include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/core/json.h"
@@ -109,6 +110,7 @@ namespace UI
         u32 HideScrollbar : 1 = false;
         u32 MouseClickable : 1 = false;
         u32 Droppable : 1 = false;
+        u32 DropKinds : 6 = 0;
         u32 KeyboardFocusable : 1 = false;
         u32 KeyboardActivatable : 1 = false;
         u32 KeyboardNavRootX : 1 = false;
@@ -164,6 +166,7 @@ namespace UI
         u8 IsActive : 1 = false;
         u8 KeyboardFocusInitialized : 1 = false;
         u8 ParentKeyboardFocusSuspended : 1 = false;
+        u8 IsDropTarget : 1 = false;
 
         inline bool IsKeyboardHot() const { return KeyboardFocus == KeyboardFocusState::Hot; }
         inline bool IsKeyboardActive() const { return KeyboardFocus == KeyboardFocusState::Active; }
@@ -251,6 +254,10 @@ namespace UI
         Key,
         Action,
         InputReset,
+        DropEnter,
+        DropMove,
+        DropLeave,
+        Drop,
     };
 
     struct Event
@@ -275,6 +282,8 @@ namespace UI
         u32 CodePoint = 0;
         u64 TimestampUs = 0;
         ElementID TargetID = 0;
+        ::Input::DropSummary DropSummary = {};
+        ::Input::DropPayload* DropPayload = nullptr;
 
         Event* Next = nullptr;
         Event* Prev = nullptr;
@@ -322,6 +331,9 @@ namespace UI
         DragStarted = (1 << 27),
         DragEnded = (1 << 28),
 
+        DropHovering = (1 << 29),
+        Dropped = (1 << 30),
+
         Activating = LeftPressed | KeyboardPressed,
         Activated = LeftClicked | KeyboardPressed,
     };
@@ -368,6 +380,8 @@ namespace UI
         inline bool IsKeyboardActive() const { return KeyboardFocus == KeyboardFocusState::Active; }
         inline bool DragStarted() const { return !!(Flags & ElementResultFlag::DragStarted); }
         inline bool DragEnded() const { return !!(Flags & ElementResultFlag::DragEnded); }
+        inline bool DropHovering() const { return !!(Flags & ElementResultFlag::DropHovering); }
+        inline bool Dropped() const { return !!(Flags & ElementResultFlag::Dropped); }
     };
 
     struct KeyboardFocusInfo
@@ -382,7 +396,7 @@ namespace UI
         Opt<bool> Draggable = {};
         Opt<bool> HideScrollbar = {};
         Opt<bool> MouseClickable = {};
-        Opt<bool> Droppable = {};
+        Opt<u32> DropKinds = {};
         Opt<bool> KeyboardFocusable = {};
         Opt<bool> KeyboardActivatable = {};
         Opt<bool> KeyboardNavRootX = {};
@@ -567,7 +581,8 @@ namespace UI
     Type& Hoverable(bool v = true) { Behavior.Hoverable = v; return *this; }                                                               \
     Type& Clickable(bool v = true) { Behavior.MouseClickable = v; return *this; }                                                          \
     Type& Draggable(bool v = true) { Behavior.Draggable = v; return *this; }                                                               \
-    Type& Droppable(bool v = true) { Behavior.Droppable = v; return *this; }                                                               \
+    Type& Droppable(bool v = true) { Behavior.DropKinds = v ? ::Input::DropKind::All : 0u; return *this; }                                 \
+    Type& Droppable(u32 kinds) { Behavior.DropKinds = kinds & ::Input::DropKind::All; return *this; }                                      \
     Type& KeyboardFocusable(bool v = true) { Behavior.KeyboardFocusable = v; return *this; }                                               \
     Type& KeyboardActivatable(bool v = true) { Behavior.KeyboardActivatable = v; if (v) Behavior.KeyboardFocusable = true; return *this; } \
     Type& KeyboardNavRootX(bool v = true) { Behavior.KeyboardNavRootX = v; return *this; }                                                 \
@@ -628,6 +643,7 @@ namespace UI
     void Clickable(bool v = true) = delete;                                                                                                \
     void Draggable(bool v = true) = delete;                                                                                                \
     void Droppable(bool v = true) = delete;                                                                                                \
+    void Droppable(u32 kinds) = delete;                                                                                                    \
     void KeyboardFocusable(bool v = true) = delete;                                                                                        \
     void KeyboardActivatable(bool v = true) = delete;                                                                                      \
     void KeyboardNavRootX(bool v = true) = delete;                                                                                         \
@@ -709,6 +725,12 @@ namespace UI
         void CheckBalanced(const SChar* builder);
         void CompleteRegistration();
         const Rect32* GetDragAreas(u32* outCount);
+        struct DropAnswer
+        {
+            u32 AcceptedKinds = 0;
+            u32 EventsRead = 0;
+        };
+        DropAnswer GetDropAnswer();
         void ShutdownProcess();
     }
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
@@ -855,6 +877,16 @@ namespace UI
     DragState GetDragState(ElementID id = 0);
     void CancelDrag(ElementID id);
     void SetDragStartValue(ElementID id, f32 value);
+
+    struct DropState
+    {
+        bool Active = false;
+        Point32 Position = {};
+        ::Input::DropSummary Summary = {};
+        ElementID TargetID = 0;
+    };
+    DropState GetDropState();
+    const ::Input::DropPayload* GetDropPayload(ElementID id);
 
     SArena* GetArena();
     SArena* GetPermanentArena();

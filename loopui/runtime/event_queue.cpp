@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/utils.h"
 #include "loopui/core/types/synchronization.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/runtime/event_queue.h"
 
 namespace Runtime::EventQueue
@@ -47,9 +48,10 @@ namespace Runtime::EventQueue
             return event;
         }
 
-        void Produce(Queue* queue, const Event& event)
+        bool Produce(Queue* queue, const Event& event)
         {
-            if (Post(queue, event)) return;
+            if (Post(queue, event)) return true;
+            Input::Internal::Drop::Release(event.DropPayload);
             S_FAIL_IF(event.Kind == EventKind::Call,
                 S("65536 events are waiting for the context's thread, which has stopped running frames. Work handed back from "
                   "another thread can't be dropped. Look for a frame that never returns: a wait, a lock or a blocking call in "
@@ -59,9 +61,10 @@ namespace Runtime::EventQueue
             queue->DroppedInput = true;
             SLockRelease(&queue->Lock);
             if (first) Log::Warn(S("Input: the context's thread has stopped running frames; dropping input until it catches up"));
+            return false;
         }
 
-        void PostKind(Queue* queue, EventKind kind) { Produce(queue, MakeEvent(kind)); }
+        bool PostKind(Queue* queue, EventKind kind) { return Produce(queue, MakeEvent(kind)); }
     }
 
     Queue* Create(SArena* arena, const QueueDesc& desc)
@@ -79,6 +82,7 @@ namespace Runtime::EventQueue
     void Destroy(Queue* queue)
     {
         if (!queue) return;
+        for (u32 i = queue->Head; i != queue->Tail; i = Advance(queue, i)) Input::Internal::Drop::Release(queue->Events[i].DropPayload);
         SArena_Release(queue->Storage);
         *queue = {};
     }
@@ -186,6 +190,32 @@ namespace Runtime::EventQueue
     }
 
     void PostInputReset(Queue* queue) { PostKind(queue, EventKind::InputReset); }
+
+    bool PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary)
+    {
+        Event evt = MakeEvent(EventKind::DropEnter);
+        evt.PointerPosition = { x, y };
+        evt.DropSummary = summary;
+        return Produce(queue, evt);
+    }
+
+    bool PostDropMove(Queue* queue, i32 x, i32 y)
+    {
+        Event evt = MakeEvent(EventKind::DropMove);
+        evt.PointerPosition = { x, y };
+        return Produce(queue, evt);
+    }
+
+    bool PostDropLeave(Queue* queue) { return PostKind(queue, EventKind::DropLeave); }
+
+    bool PostDrop(Queue* queue, i32 x, i32 y, Input::DropPayload* payload)
+    {
+        Event evt = MakeEvent(EventKind::Drop);
+        evt.PointerPosition = { x, y };
+        evt.DropSummary = Input::Internal::Drop::Summarize(payload);
+        evt.DropPayload = payload;
+        return Produce(queue, evt);
+    }
 
     void Call(Queue* queue, void (*fn)(void* data), void* data)
     {

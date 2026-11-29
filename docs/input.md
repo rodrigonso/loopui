@@ -1,6 +1,7 @@
 # Input
 
-How wheel, keyboard and shortcut input reaches the UI described in [Building UI](ui.md).
+How wheel, keyboard and shortcut input, and drops from other apps, reach the UI described in
+[Building UI](ui.md).
 
 ## Wheel routing
 
@@ -221,3 +222,60 @@ Scroll events carry floating-point X/Y deltas with an explicit `Input::ScrollUni
 uses LoopUI's UI-owned wheel step and easing; `Pixel` input is applied directly so touchpad
 precision and native momentum are retained. Positive deltas increase the corresponding content
 scroll offset.
+
+## Dropping from other apps
+
+Files from a file manager, and a link, text or an image from a browser, can be dropped on an
+element marked `Droppable`. A drop lands on the deepest `Droppable` element holding what a click
+at that point would reach, so an overlay or a modal's scrim keeps it from what is behind, and a
+disabled element takes none. Elsewhere the OS shows the drag refused.
+
+```cpp
+UI::BeginContainer(S("library"), UI::ElementOptions{}
+                                     .Width(UI::SizeFill())
+                                     .Height(UI::SizeFill())
+                                     .BackgroundColor(state->LibraryHovered ? highlight : background)
+                                     // Take only files and images, and a browser's links to them.
+                                     .Droppable(Input::DropKind::Files | Input::DropKind::Image | Input::DropKind::Urls));
+// ...
+const UI::ElementResult library = UI::EndContainer();
+state->LibraryHovered = library.DropHovering();
+if (library.Dropped())
+{
+    const Input::DropPayload* payload = UI::GetDropPayload(library.Box->ID);
+    for (u32 i = 0; i < payload->FileCount; i++) Import(payload->Files[i]);
+    if (payload->Has(Input::DropKind::Image)) ImportPng(payload->Image.Png, payload->Image.PngSize);
+    else if (payload->UrlCount) Download(payload->Urls[0]);
+}
+```
+
+| Call | Gives |
+|---|---|
+| `.Droppable()` / `.Droppable(kinds)` | An element that takes drops: all kinds by default, or an `Input::DropKind` bitmask. A drag offering none of those kinds falls through to an enclosing `Droppable` element, or is refused; the OS backend reads only the accepted kinds on drop. |
+| `UI::GetDropState()` | While a drag is over the window: `Active`, its logical `Position`, its `Summary` (the `Kinds` it offers and its `FileCount` and `VirtualFileCount`, before any data is read) and the `TargetID` that would take it. |
+| `ElementResult::DropHovering()` | The element would take the drag if it were let go now. Style it from the result, as the example does: when the target changes, the UI runs another frame, so the look follows. |
+| `ElementResult::Dropped()`, `UI::GetDropPayload(id)` | A drop landed on the element this frame, and what it carries. The payload lasts until the next frame begins, as frame memory does: copy what must last. |
+
+A payload holds what the other app offered, as `Kinds` says: `Files` (paths), `VirtualFiles`
+(each a `Name` and its `Bytes`, as a browser offers a dragged image or a mail app an
+attachment), `Urls`, `Text`, `Html` with its `HtmlSourceUrl`, and an `Image` as PNG bytes with its
+`Width` and `Height`, whatever form it came in. A browser's image usually comes as several of
+these at once; `Input::FindHtmlImageSource` finds the `<img src>` in its HTML when nothing else
+says where it came from. One drop keeps to `Input::MaxDropFiles` paths (4096),
+`MaxDropUrls` (64), `MaxDropVirtualFiles` (64) and `MaxDropBytes` (256 MB) in all; past a cap the
+rest is left out and `Truncated` is set.
+
+Escape cancels a drag, and leaving the window ends it, as the OS has it; the state clears either
+way. The OS's drop feedback follows the UI: the window answers with what the UI found in its last
+frame, a copy, or a link where the other app allows only that, never a move, which would have a
+file manager delete what it moved.
+
+| Platform | Reads |
+|---|---|
+| Windows | An OLE drop target: `CF_HDROP` paths; `FileGroupDescriptorW` with `FileContents` in memory or as a stream; `UniformResourceLocatorW` and Firefox's `text/x-moz-url`; `CF_UNICODETEXT`; `HTML Format`; and `PNG`, or else `CF_DIBV5` or `CF_DIB` encoded as PNG. The shell draws the drag's image over the window. |
+| macOS | A dragging destination: file and web URLs, text, HTML, and PNG, or TIFF encoded as PNG. File promises are not read, so a browser's image comes as its link, HTML and pixels, without a virtual file. |
+
+`Droppable` names a drop target whatever the drag's source; drags within the app
+(`Draggable`, `GetDragState`) route themselves and don't read it. Under the harness,
+[`loopui drop`](harness.md#drops-from-other-apps) drags things in, and `state.dropTarget` marks
+the element that would take the drag.

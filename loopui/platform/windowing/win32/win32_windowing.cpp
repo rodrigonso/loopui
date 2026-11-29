@@ -17,6 +17,7 @@
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
 #include "loopui/platform/windowing/windowing.h"
+#include "loopui/platform/windowing/win32/win32_windowing_internal.h"
 
 namespace
 {
@@ -390,15 +391,18 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     InitializeCursors();
     ::ImmDisableIME(-1);
 
-    HWND mainWindow = CreateMainWindow();
-    if (!mainWindow) return 1;
+    const HRESULT ole = ::OleInitialize(nullptr);
+    if (FAILED(ole)) Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed, 0x%08X)"), (u32)ole);
 
-    HANDLE renderThread = ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0);
+    HWND mainWindow = CreateMainWindow();
+    HANDLE renderThread = mainWindow ? ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0) : nullptr;
     if (!renderThread)
     {
-        ::DestroyWindow(mainWindow);
+        if (mainWindow) ::DestroyWindow(mainWindow);
+        if (SUCCEEDED(ole)) ::OleUninitialize();
         return 1;
     }
+    if (SUCCEEDED(ole)) Windowing::Internal::RegisterDropTarget(mainWindow, config.Events);
 
     SChar threadDesc[128];
     SStr_Format(threadDesc, S("%s Render Thread"), config.AppName);
@@ -413,6 +417,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
     ::WaitForSingleObject(renderThread, 5000);
     ::CloseHandle(renderThread);
+    if (SUCCEEDED(ole)) ::OleUninitialize();
 
     return 0;
 }
@@ -643,6 +648,7 @@ namespace
         }
         case WM_DESTROY:
         {
+            Windowing::Internal::RevokeDropTarget(hwnd);
             ::PostQuitMessage(0);
             return 0;
         }
