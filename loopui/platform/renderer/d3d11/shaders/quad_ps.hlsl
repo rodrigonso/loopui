@@ -203,9 +203,6 @@ O main(P p)
         // blurred backdrop.
         float2 backdropSize;
         backdropTex.GetDimensions(backdropSize.x, backdropSize.y);
-        // The blur textures are over-allocated and keep stale pixels past this frame's content
-        // (from a larger frosted surface earlier), so keep the bilinear tap inside the content:
-        // the captured region is ceil(offset + size) pixels, extra.zw texels each.
         float2 contentTexels = ceil(p.extra.xy + 2.0 * p.halfSize) * p.extra.zw;
         float2 texel = clamp((p.localPos + p.extra.xy) * p.extra.zw, 0.5, max(contentTexels - 0.5, 0.5));
         float2 backdropUV = texel / backdropSize;

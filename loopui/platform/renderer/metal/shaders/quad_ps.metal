@@ -122,8 +122,6 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
         // blur's downscale, so their product is a texel position in the blurred
         // backdrop. BorderThickness carries the noise strength.
         const float2 backdropSize = float2(backdropTexture.get_width(), backdropTexture.get_height());
-        // Keep the bilinear tap inside this frame's content, as quad_ps.hlsl does: the blur
-        // textures are over-allocated and keep stale pixels past it.
         const float2 contentTexels = ceil(input.Extra.xy + 2.0 * input.HalfSize) * input.Extra.zw;
         const float2 texel = clamp((input.LocalPosition + input.Extra.xy) * input.Extra.zw, float2(0.5), max(contentTexels - 0.5, float2(0.5)));
         const float2 backdropUV = texel / backdropSize;
