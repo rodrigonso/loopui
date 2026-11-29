@@ -28,12 +28,18 @@ namespace Harness::Platform
     Result Write(Connection connection, const void* bytes, u32 length, u32 timeoutMs);
     void Close(Connection* connection);
 
+    struct EnvVar
+    {
+        const SChar* Name = nullptr;
+        const SChar* Value = nullptr;
+    };
     struct Process
     {
         void* Value = nullptr;
         u64 Id = 0;
     };
-    bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process);
+    bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
+        const EnvVar* env = nullptr, u32 envCount = 0);
     bool FindProcess(u64 id, Process* process);
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode);
     void Terminate(Process process);

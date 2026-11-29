@@ -356,7 +356,57 @@ namespace Harness::Platform
         connection->Value = nullptr;
     }
 
-    bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process)
+    namespace
+    {
+        char** BuildEnvironment(SArena* arena, const EnvVar* env, u32 envCount)
+        {
+            if (!env || !envCount) return environ;
+            auto** keys = (char**)SArena_Alloc(arena, (size_t)envCount * sizeof(char*), alignof(char*));
+            auto** entries = (char**)SArena_Alloc(arena, (size_t)envCount * sizeof(char*), alignof(char*));
+            u32 valid = 0;
+            for (u32 i = 0; i < envCount; ++i)
+            {
+                if (!env[i].Name || !env[i].Value) continue;
+                const u32 kUnits = SStr_Length(env[i].Name);
+                const u32 kBytes = SStr_ToUtf8(env[i].Name, kUnits, nullptr, 0);
+                const u32 vUnits = SStr_Length(env[i].Value);
+                const u32 vBytes = SStr_ToUtf8(env[i].Value, vUnits, nullptr, 0);
+                char* k = (char*)SArena_Alloc(arena, (size_t)kBytes + 1, 1);
+                SStr_ToUtf8(env[i].Name, kUnits, k, kBytes);
+                k[kBytes] = 0;
+                char* entry = (char*)SArena_Alloc(arena, (size_t)kBytes + 1 + (size_t)vBytes + 1, 1);
+                memcpy(entry, k, kBytes);
+                entry[kBytes] = '=';
+                SStr_ToUtf8(env[i].Value, vUnits, entry + kBytes + 1, vBytes);
+                entry[kBytes + 1 + vBytes] = 0;
+                keys[valid] = k;
+                entries[valid] = entry;
+                ++valid;
+            }
+            u32 baseCount = 0;
+            if (environ) while (environ[baseCount]) ++baseCount;
+            auto** envp = (char**)SArena_Alloc(arena, ((size_t)baseCount + valid + 1) * sizeof(char*), alignof(char*));
+            u32 out = 0;
+            for (u32 i = 0; i < baseCount; ++i)
+            {
+                const char* eq = strchr(environ[i], '=');
+                bool overridden = false;
+                if (eq)
+                {
+                    const size_t kLen = (size_t)(eq - environ[i]);
+                    for (u32 j = 0; j < valid; ++j)
+                        if (strlen(keys[j]) == kLen && memcmp(environ[i], keys[j], kLen) == 0) { overridden = true; break; }
+                }
+                if (!overridden) envp[out++] = environ[i];
+            }
+            for (u32 j = 0; j < valid; ++j) envp[out++] = entries[j];
+            envp[out] = nullptr;
+            return envp;
+        }
+    }
+
+    bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
+        const EnvVar* env, u32 envCount)
     {
         SArena arena = SArena_MakeSmall();
         auto** argv = (char**)SArena_Alloc(&arena, ((size_t)count + 1) * sizeof(char*), alignof(char*));
@@ -369,6 +419,8 @@ namespace Harness::Platform
             argv[i][bytes] = 0;
         }
         argv[count] = nullptr;
+        char** envp = BuildEnvironment(&arena, env, envCount);
+
         char output[PATH_MAX];
         bool launched = false;
         posix_spawn_file_actions_t actions;
@@ -386,7 +438,7 @@ namespace Harness::Platform
                     && !posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO)
                     && !posix_spawnattr_setsigdefault(&attributes, &defaults)
                     && !posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF)
-                    && !posix_spawnp(&pid, argv[0], &actions, &attributes, argv, environ);
+                    && !posix_spawnp(&pid, argv[0], &actions, &attributes, argv, envp);
                 if (launched)
                 {
                     process->Value = nullptr;

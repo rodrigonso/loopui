@@ -387,7 +387,67 @@ namespace Harness::Platform
         connection->Value = nullptr;
     }
 
-    bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process)
+    namespace
+    {
+        bool IsEnvOverridden(const wchar_t* entry, const EnvVar* env, u32 envCount)
+        {
+            const wchar_t* eq = wcschr(entry, L'=');
+            if (!eq || eq == entry) return false;
+            const size_t keyLen = (size_t)(eq - entry);
+            for (u32 i = 0; i < envCount; ++i)
+            {
+                const wchar_t* name = reinterpret_cast<const wchar_t*>(env[i].Name);
+                if (name && wcslen(name) == keyLen && _wcsnicmp(entry, name, keyLen) == 0) return true;
+            }
+            return false;
+        }
+
+        wchar_t* BuildEnvironmentBlock(SArena* arena, const EnvVar* env, u32 envCount)
+        {
+            if (!env || !envCount) return nullptr;
+            LPWCH inherited = ::GetEnvironmentStringsW();
+            size_t totalChars = 1;
+            if (inherited)
+            {
+                for (const wchar_t* p = inherited; *p; p += wcslen(p) + 1)
+                    if (!IsEnvOverridden(p, env, envCount)) totalChars += wcslen(p) + 1;
+            }
+            for (u32 i = 0; i < envCount; ++i)
+                if (env[i].Name && env[i].Value) totalChars += SStr_Length(env[i].Name) + 1 + SStr_Length(env[i].Value) + 1;
+            auto* block = (wchar_t*)SArena_Alloc(arena, totalChars * sizeof(wchar_t), alignof(wchar_t));
+            wchar_t* dst = block;
+            if (inherited)
+            {
+                for (const wchar_t* p = inherited; *p; )
+                {
+                    const size_t entryLen = wcslen(p);
+                    if (!IsEnvOverridden(p, env, envCount))
+                    {
+                        memcpy(dst, p, (entryLen + 1) * sizeof(wchar_t));
+                        dst += entryLen + 1;
+                    }
+                    p += entryLen + 1;
+                }
+                ::FreeEnvironmentStringsW(inherited);
+            }
+            for (u32 i = 0; i < envCount; ++i)
+            {
+                if (!env[i].Name || !env[i].Value) continue;
+                const u32 nameLen = SStr_Length(env[i].Name);
+                const u32 valLen = SStr_Length(env[i].Value);
+                memcpy(dst, env[i].Name, nameLen * sizeof(wchar_t));
+                dst += nameLen;
+                *dst++ = L'=';
+                memcpy(dst, env[i].Value, (valLen + 1) * sizeof(wchar_t));
+                dst += valLen + 1;
+            }
+            *dst = 0;
+            return block;
+        }
+    }
+
+    bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
+        const EnvVar* env, u32 envCount)
     {
         constexpr u32 c_lineCapacity = 32768;
         SArena arena = SArena_MakeSmall();
@@ -395,6 +455,7 @@ namespace Harness::Platform
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
+        wchar_t* environmentBlock = BuildEnvironmentBlock(&arena, env, envCount);
 
         SECURITY_ATTRIBUTES inherit = { sizeof(inherit), nullptr, TRUE };
         HANDLE output = CreateFileW(reinterpret_cast<const wchar_t*>(outputPath), FILE_APPEND_DATA | SYNCHRONIZE,
@@ -423,11 +484,12 @@ namespace Harness::Platform
                     // A crash must end the process rather than wait on an error dialog nobody sees.
                     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
                     PROCESS_INFORMATION information = {};
-                    const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+                    const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+                        | (environmentBlock ? CREATE_UNICODE_ENVIRONMENT : 0);
                     launched = CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, flags | CREATE_BREAKAWAY_FROM_JOB,
-                        nullptr, nullptr, &startup.StartupInfo, &information) != FALSE;
+                        environmentBlock, nullptr, &startup.StartupInfo, &information) != FALSE;
                     if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
-                        launched = CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, flags, nullptr, nullptr,
+                        launched = CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, flags, environmentBlock, nullptr,
                             &startup.StartupInfo, &information) != FALSE;
                     if (launched)
                     {

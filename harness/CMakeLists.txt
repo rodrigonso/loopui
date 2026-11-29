@@ -53,7 +53,7 @@ if(LOOPUI_BUILD_CLI)
         RUNTIME_OUTPUT_DIRECTORY "${_loopui_cli_directory}/$<CONFIG>")
     loopui_configure_compilation(LoopUICli)
     if(WIN32)
-        target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+        target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     endif()
 endif()
 
@@ -62,6 +62,12 @@ endif()
 # one and to know when to: the command that builds a target, the framework's source
 # directories, and the build directory, which lies inside a source directory and is not source.
 # The framework's root is where `loopui new` finds the app template and the commit to pin.
+function(_loopui_json_escape value out_var)
+    string(REPLACE "\\" "\\\\" _escaped "${value}")
+    string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
+    set(${out_var} "${_escaped}" PARENT_SCOPE)
+endfunction()
+
 function(_loopui_write_app_manifest)
     get_property(_apps GLOBAL PROPERTY LOOPUI_HARNESS_APPS)
     get_property(_directory GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR)
@@ -81,11 +87,31 @@ function(_loopui_write_app_manifest)
             "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}}")
     endforeach()
 
-    # The CLI appends the app's target name. Windows builds through the wrapper, which finds the
-    # SDK and the standard library the compiler and linker read from the environment, and which
-    # sets LOOPUI_RELEASE_HARNESS on every run: the CLI's builds keep the tree's choice.
-    set(_build "")
+    # The CLI appends the app's target name. Invoke Ninja directly against the configured build
+    # tree (which auto-regenerates if CMake files change), passing cached SDK/STL INCLUDE and LIB
+    # on Windows so `loopui dev` avoids shell/wrapper startup overhead on every edit.
+    set(_env_json "")
     if(WIN32)
+        set(_env_entries "")
+        foreach(_var IN ITEMS INCLUDE LIB)
+            if(DEFINED ENV{${_var}} AND NOT "$ENV{${_var}}" STREQUAL "")
+                set(LOOPUI_BUILD_${_var} "$ENV{${_var}}" CACHE INTERNAL "Cached ${_var} for direct Ninja builds" FORCE)
+            endif()
+            if(LOOPUI_BUILD_${_var})
+                _loopui_json_escape("${LOOPUI_BUILD_${_var}}" _val)
+                if(_env_entries)
+                    string(APPEND _env_entries ",")
+                endif()
+                string(APPEND _env_entries "\"${_var}\":\"${_val}\"")
+            endif()
+        endforeach()
+        if(_env_entries)
+            set(_env_json ",\"env\":{${_env_entries}}")
+        endif()
+    endif()
+
+    set(_build "${CMAKE_MAKE_PROGRAM}" -C "${CMAKE_BINARY_DIR}" -f "build-$<CONFIG>.ninja")
+    if(WIN32 AND NOT (LOOPUI_BUILD_INCLUDE AND LOOPUI_BUILD_LIB))
         find_program(LOOPUI_POWERSHELL NAMES pwsh powershell)
         if(LOOPUI_POWERSHELL)
             set(_build "${LOOPUI_POWERSHELL}" -NoProfile -File "${_root}/tools/build.ps1"
@@ -96,21 +122,17 @@ function(_loopui_write_app_manifest)
             endif()
             list(APPEND _build -Target)
         endif()
-    else()
-        set(_build "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config "$<CONFIG>" --target)
     endif()
+
     set(_build_escaped "")
     foreach(_arg IN LISTS _build)
-        string(REPLACE "\\" "\\\\" _arg "${_arg}")
-        string(REPLACE "\"" "\\\"" _arg "${_arg}")
+        _loopui_json_escape("${_arg}" _arg)
         list(APPEND _build_escaped "\"${_arg}\"")
     endforeach()
     list(JOIN _build_escaped "," _build)
 
-    string(REPLACE "\\" "\\\\" _root_json "${_root}")
-    string(REPLACE "\"" "\\\"" _root_json "${_root_json}")
-    string(REPLACE "\\" "\\\\" _bin_json "${CMAKE_BINARY_DIR}")
-    string(REPLACE "\"" "\\\"" _bin_json "${_bin_json}")
+    _loopui_json_escape("${_root}" _root_json)
+    _loopui_json_escape("${CMAKE_BINARY_DIR}" _bin_json)
 
     # Skip scanning immutable installed SDKs (under .../sdk/vX.Y.Z) on every start/dev staleness check.
     if("${_root}" MATCHES "/sdk/v[0-9]")
@@ -120,7 +142,7 @@ function(_loopui_write_app_manifest)
     endif()
 
     file(GENERATE OUTPUT "${_directory}/$<CONFIG>/loopui-apps.json"
-        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}],\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
+        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
 endfunction()
 set_property(GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR "${_loopui_cli_directory}")
 set_property(GLOBAL PROPERTY LOOPUI_HARNESS_ROOT "${_loopui_root}")

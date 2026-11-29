@@ -101,6 +101,11 @@ if ($compilerCommands.Count -eq 0) {
 if ($linkerCommands.Count -ne 1) {
     throw "Expected one Gallery linker command, found $($linkerCommands.Count)."
 }
+$hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToUpperInvariant()
+$sameArch = ($hostArch -eq 'X64' -and $targetArchitecture -eq 'AMD64') -or ($hostArch -eq $targetArchitecture)
+if ($sameArch -and $commandText -notmatch '(?i)loopui_check(?:\.exe)?') {
+    throw 'The build does not run the native loopui_check tool.'
+}
 if ($commandText -notmatch '(?i)Gallery\.loopui_resources\.cpp' -or
     $commandText -notmatch '(?i)Gallery\.loopui\.rc') {
     throw 'The sample app build does not compile LoopUI-generated resource mapping and metadata.'
