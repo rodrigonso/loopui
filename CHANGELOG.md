@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Fixed
+
+- Unsnapped path strokes now inset the opaque core by half the 1 px AA fringe so rendered stroke
+  width matches nominal width instead of expanding by ~1 px, and scale peak alpha for sub-1 px
+  hairlines. Angled segments of pixel-grid-aligned strokes (`AlignStrokeToPixelGrid`) now ramp to
+  a full 1 px fringe while keeping axis-aligned segments crisp.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

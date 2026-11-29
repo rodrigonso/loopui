@@ -7,6 +7,7 @@
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
 #include "loopui/ui/layout.h"
+#include "loopui/platform/renderer/path_internal.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -669,6 +670,72 @@ namespace
         Expect(beside.MaxHeight == UINT16_MAX && beside.PanelOffset.Top >= 0 && beside.PanelOffset.Left >= 0,
             "beside-anchor flyout clamps size and inset offsets on oversized windows");
     }
+
+    void PathStrokeAA()
+    {
+        auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
+                              SArray<u32>* indices) -> bool
+        {
+            *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(&g_arena, 64);
+            *indices = SArray_Make<u32>(&g_arena, 128);
+            Renderer::PathInternal::MeshWriter writer(verts, indices);
+            return Renderer::PathInternal::Tessellate(
+                &g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer);
+        };
+
+        // Unsnapped 1.5 px horizontal stroke: core inset by 0.5 px (20 +/- 0.25) + 1 px fringe (20 +/- 1.25).
+        Renderer::PathBuilder horiz(&g_arena, 4);
+        horiz.MoveTo(10.0f, 20.0f).LineTo(90.0f, 20.0f);
+        SArray<Renderer::PathInternal::MeshVertex> verts = {};
+        SArray<u32> indices = {};
+        Expect(tessellate(horiz.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.5f), &verts, &indices),
+            "unsnapped 1.5 px stroke tessellates");
+        f32 minY = 1e9f, maxY = -1e9f;
+        f32 coreMinY = 1e9f, coreMaxY = -1e9f;
+        for (u32 i = 0; i < verts.Count; ++i)
+        {
+            minY = verts.Data[i].Y < minY ? verts.Data[i].Y : minY;
+            maxY = verts.Data[i].Y > maxY ? verts.Data[i].Y : maxY;
+            if ((verts.Data[i].Color & 0xFFu) == 255u)
+            {
+                coreMinY = verts.Data[i].Y < coreMinY ? verts.Data[i].Y : coreMinY;
+                coreMaxY = verts.Data[i].Y > coreMaxY ? verts.Data[i].Y : coreMaxY;
+            }
+        }
+        Expect(fabsf(coreMinY - 19.75f) < 0.01f && fabsf(coreMaxY - 20.25f) < 0.01f,
+            "unsnapped 1.5 px stroke insets opaque core by 0.5 px per side");
+        Expect(fabsf(minY - 18.75f) < 0.01f && fabsf(maxY - 21.25f) < 0.01f,
+            "unsnapped 1.5 px stroke outer AA fringe spans nominal width + 1 px");
+
+        // Unsnapped 1.0 px and 0.5 px strokes stay valid on a 2-point diagonal and scale alpha below 1 px.
+        Renderer::PathBuilder diag(&g_arena, 4);
+        diag.MoveTo(10.0f, 10.0f).LineTo(90.0f, 40.0f);
+        Expect(tessellate(diag.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f), &verts, &indices) && verts.Count > 0,
+            "unsnapped 1.0 px diagonal stroke does not collapse");
+        u32 maxAlpha1 = 0;
+        for (u32 i = 0; i < verts.Count; ++i)
+            if ((verts.Data[i].Color & 0xFFu) > maxAlpha1) maxAlpha1 = verts.Data[i].Color & 0xFFu;
+        Expect(maxAlpha1 == 255u, "1.0 px stroke keeps full peak alpha");
+
+        Expect(tessellate(diag.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 0.5f), &verts, &indices) && verts.Count > 0,
+            "unsnapped 0.5 px hairline stroke tessellates");
+        u32 maxAlphaHalf = 0;
+        for (u32 i = 0; i < verts.Count; ++i)
+            if ((verts.Data[i].Color & 0xFFu) > maxAlphaHalf) maxAlphaHalf = verts.Data[i].Color & 0xFFu;
+        Expect(maxAlphaHalf >= 125u && maxAlphaHalf <= 130u, "0.5 px hairline scales peak alpha to ~50%");
+
+        // Snapped horizontal 1.0 px stroke keeps exact 1 px height with no vertical AA blur.
+        Expect(tessellate(horiz.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f).AlignStrokeToPixelGrid(), &verts, &indices),
+            "snapped 1.0 px horizontal stroke tessellates");
+        minY = 1e9f;
+        maxY = -1e9f;
+        for (u32 i = 0; i < verts.Count; ++i)
+        {
+            minY = verts.Data[i].Y < minY ? verts.Data[i].Y : minY;
+            maxY = verts.Data[i].Y > maxY ? verts.Data[i].Y : maxY;
+        }
+        Expect(fabsf((maxY - minY) - 1.0f) < 0.01f, "snapped 1.0 px horizontal stroke stays 1 px crisp");
+    }
 }
 
 void RunCoreTests()
@@ -678,6 +745,7 @@ void RunCoreTests()
     DateMaths();
     LayoutHardening();
     FlyoutPlacementClamping();
+    PathStrokeAA();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

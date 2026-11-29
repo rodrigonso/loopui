@@ -12,6 +12,9 @@ namespace Renderer
         constexpr f32 c_flatness = 0.25f;
         constexpr f32 c_duplicateDistanceSquared = 0.00000001f;
         constexpr f32 c_arcEpsilon = 0.000001f;
+        // Keeps left/right stroke boundaries distinct and round caps/joins well-formed
+        // when the 1 px AA fringe consumes the full nominal stroke width (<= 1 px).
+        constexpr f32 c_minCoreHalfWidth = 0.005f;
         constexpr u32 c_maxArcSegments = 16384;
         constexpr u32 c_maxCurveSegments = 16384;
         constexpr u32 c_maxCurveDepth = 24;
@@ -1561,13 +1564,15 @@ namespace Renderer
         f32 FringeReach(Point direction, bool snappedToGrid)
         {
             if (!snappedToGrid) return 1.0f;
-            return min(0.5f, min(fabsf(direction.X), fabsf(direction.Y)));
+            // Axis-aligned segments sit on snapped pixel edges and stay sharp with no fringe;
+            // angled segments (such as rounded corners) ramp up to the full 1 px AA fringe.
+            return min(1.0f, 2.0f * min(fabsf(direction.X), fabsf(direction.Y)));
         }
 
         f32 CoreHalfWidth(f32 halfWidth, Point direction, bool snappedToGrid)
         {
-            if (!snappedToGrid) return halfWidth;
-            return max(0.0f, halfWidth - FringeReach(direction, true) * 0.5f);
+            const f32 reach = FringeReach(direction, snappedToGrid);
+            return max(c_minCoreHalfWidth, halfWidth - reach * 0.5f);
         }
 
         bool BuildFringeStations(SArena* arena, const SArray<Point>& boundary, bool snappedToGrid, SArray<FringeStation>* stations)
@@ -2474,8 +2479,11 @@ namespace Renderer
 
         if (stroke && stroke->StrokeColor.A != 0)
         {
+            // For sub-1 px unsnapped strokes, keep the 1 px AA footprint and scale peak alpha
+            // by physical width so total integrated coverage matches the requested width.
+            const f32 strokeCoverage = snapStroke ? 1.0f : ClampUnit(strokeHalfWidth * 2.0f);
             if (!TessellateStroke(writer, arena, contours, *stroke, strokeHalfWidth, snapStroke,
-                    PackPremultipliedColor(stroke->StrokeColor, opacity)))
+                    PackPremultipliedColor(stroke->StrokeColor, opacity, strokeCoverage)))
             {
                 return false;
             }
