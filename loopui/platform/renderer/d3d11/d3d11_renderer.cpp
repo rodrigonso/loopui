@@ -140,16 +140,16 @@ namespace Renderer
             return viewport;
         }
 
+        u32 BucketDimension(u32 dim)
+        {
+            const u32 withHeadroom = dim + c_presentationBufferHeadroomPixels;
+            return ((withHeadroom + c_presentationBufferBucketPixels - 1) / c_presentationBufferBucketPixels)
+                   * c_presentationBufferBucketPixels;
+        }
+
         Size32 DesiredBufferSize(Size32 size, bool window)
         {
-            if (!window) return size;
-            auto Bucket = [](u32 dim) -> u32
-            {
-                const u32 withHeadroom = dim + c_presentationBufferHeadroomPixels;
-                return ((withHeadroom + c_presentationBufferBucketPixels - 1) / c_presentationBufferBucketPixels)
-                       * c_presentationBufferBucketPixels;
-            };
-            return { Bucket(size.Width), Bucket(size.Height) };
+            return window ? Size32{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
         }
 
         void EnsureQuadInstanceBufferCapacity(u32 requiredCount)
@@ -884,8 +884,6 @@ namespace Renderer
             target->Current = &target->Buffers[0];
         }
 
-        // Reallocate only the idle acquired buffer when it differs from the target's canonical
-        // dimensions: in-flight buffers stay intact and every presented buffer shares one size.
         ColorBuffer* current = target->Current;
         if (current->AllocatedWidth != target->AllocatedSize.Width || current->AllocatedHeight != target->AllocatedSize.Height)
         {
@@ -958,11 +956,7 @@ namespace Renderer
         if (target->NativeWindow)
         {
             S_FAIL_IF_FAILED(target->PresentationSurface->SetBuffer(target->Current->PresentationBuffer));
-            RECT sourceRect = {};
-            sourceRect.left = 0;
-            sourceRect.top = 0;
-            sourceRect.right = (LONG)sz.Width;
-            sourceRect.bottom = (LONG)sz.Height;
+            RECT sourceRect = { 0, 0, (LONG)sz.Width, (LONG)sz.Height };
             target->PresentationSurface->SetSourceRect(&sourceRect);
         }
 

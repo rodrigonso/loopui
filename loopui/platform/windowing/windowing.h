@@ -55,7 +55,6 @@ namespace Windowing
     Handle GetMainWindow();
     Size32 GetClientSize(u32* outGeneration = nullptr);
     f32 GetScaleFactor();
-    void SetRenderThreadActive(bool active);
     void NotifyFramePresented(u32 generation);
 
     void ShowAndFocus(Handle window);

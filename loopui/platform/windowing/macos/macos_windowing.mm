@@ -611,7 +611,6 @@ namespace
 
     LoopUIMetalView* MetalView() { return (__bridge LoopUIMetalView*)g_state->MetalView; }
 
-
     void RequestFrame() { Runtime::EventQueue::Wake(Events()); }
 
     void RequestShutdownInFrame(void*) { Runtime::RequestShutdown(); }
@@ -1165,8 +1164,6 @@ f32 Windowing::GetScaleFactor()
     SLockRelease(&g_state->MetricsLock);
     return result;
 }
-
-void Windowing::SetRenderThreadActive(bool) {}
 
 void Windowing::NotifyFramePresented(u32) {}
 

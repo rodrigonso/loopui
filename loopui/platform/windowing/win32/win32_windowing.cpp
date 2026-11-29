@@ -53,7 +53,7 @@ namespace
         u32 WaitingGeneration = 0;
         bool WaitingForResize = false;
         bool WasMinimized = false;
-        u32 RenderThreadActive = 0;
+        bool RenderThreadActive = false;
         HANDLE ResizePresentedEvent = nullptr;
         HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
@@ -87,17 +87,26 @@ namespace
 
     void RequestFrame() { Runtime::EventQueue::Wake(Events()); }
 
+    void SetRenderThreadActive(bool active)
+    {
+        SLockAcquire(&g_state->MetricsLock);
+        g_state->RenderThreadActive = active;
+        const bool shouldSignal = !active && g_state->WaitingForResize;
+        SLockRelease(&g_state->MetricsLock);
+
+        if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+    }
+
     void WaitForPresentedGeneration(u32 targetGeneration)
     {
-        if (!g_state->ResizePresentedEvent || SAtomicLoad(&g_state->RenderThreadActive) == 0) return;
+        if (!g_state->ResizePresentedEvent) return;
 
         const u64 deadlineMs = ::GetTickCount64() + c_resizeSyncTimeoutMs;
         for (;;)
         {
             SLockAcquire(&g_state->MetricsLock);
-            const bool done = (i32)(g_state->PresentedGeneration - targetGeneration) >= 0
-                              || SAtomicLoad(&g_state->RenderThreadActive) == 0;
-            if (done)
+            const u64 nowMs = ::GetTickCount64();
+            if (!g_state->RenderThreadActive || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0 || nowMs >= deadlineMs)
             {
                 g_state->WaitingForResize = false;
                 SLockRelease(&g_state->MetricsLock);
@@ -108,17 +117,15 @@ namespace
             ::ResetEvent(g_state->ResizePresentedEvent);
             SLockRelease(&g_state->MetricsLock);
 
-            const u64 nowMs = ::GetTickCount64();
-            if (nowMs >= deadlineMs)
-            {
-                SLockAcquire(&g_state->MetricsLock);
-                g_state->WaitingForResize = false;
-                SLockRelease(&g_state->MetricsLock);
-                return;
-            }
-
             ::WaitForSingleObject(g_state->ResizePresentedEvent, (DWORD)(deadlineMs - nowMs));
         }
+    }
+
+    void CloseResizeEvent()
+    {
+        if (!g_state->ResizePresentedEvent) return;
+        ::CloseHandle(g_state->ResizePresentedEvent);
+        g_state->ResizePresentedEvent = nullptr;
     }
 
     void RequestShutdown(void*) { Runtime::RequestShutdown(); }
@@ -171,13 +178,6 @@ namespace
         }
         SLockRelease(&registry->Lock);
         return found;
-    }
-
-    void SetClientSize(Size32 size)
-    {
-        SLockAcquire(&g_state->MetricsLock);
-        g_state->ClientSize = size;
-        SLockRelease(&g_state->MetricsLock);
     }
 
     bool IsTextRenderingSettingChange(WPARAM action)
@@ -314,7 +314,9 @@ namespace
 
     DWORD WINAPI RenderThreadProc(LPVOID)
     {
+        SetRenderThreadActive(true);
         g_state->RenderThreadMain(g_state->RenderThreadUser);
+        SetRenderThreadActive(false);
         return 0;
     }
 
@@ -355,16 +357,6 @@ Size32 Windowing::GetClientSize(u32* outGeneration)
 }
 
 f32 Windowing::GetScaleFactor() { return DpiToScale(SAtomicLoad(&g_state->DPI)); }
-
-void Windowing::SetRenderThreadActive(bool active)
-{
-    SLockAcquire(&g_state->MetricsLock);
-    SAtomicStore(&g_state->RenderThreadActive, active ? 1u : 0u);
-    const bool shouldSignal = !active && g_state->WaitingForResize;
-    SLockRelease(&g_state->MetricsLock);
-
-    if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
-}
 
 void Windowing::NotifyFramePresented(u32 generation)
 {
@@ -414,6 +406,7 @@ void Windowing::Close(Handle window)
 void Windowing::Destroy(Handle window)
 {
     if (!window.IsValid()) return;
+    SetRenderThreadActive(false);
     // Posted rather than sent because the caller is the render thread, not the UI thread.
     ::PostMessageW((HWND)window.Value, c_msgDestroyWindow, 0, 0);
 }
@@ -458,11 +451,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     if (!renderThread)
     {
         if (mainWindow) ::DestroyWindow(mainWindow);
-        if (g_state->ResizePresentedEvent)
-        {
-            ::CloseHandle(g_state->ResizePresentedEvent);
-            g_state->ResizePresentedEvent = nullptr;
-        }
+        CloseResizeEvent();
         if (SUCCEEDED(ole)) ::OleUninitialize();
         return 1;
     }
@@ -481,11 +470,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
     ::WaitForSingleObject(renderThread, 5000);
     ::CloseHandle(renderThread);
-    if (g_state->ResizePresentedEvent)
-    {
-        ::CloseHandle(g_state->ResizePresentedEvent);
-        g_state->ResizePresentedEvent = nullptr;
-    }
+    CloseResizeEvent();
     if (SUCCEEDED(ole)) ::OleUninitialize();
 
     return 0;
@@ -532,7 +517,7 @@ namespace
         ::GetClientRect(hwnd, &clientRect);
         g_state->MainWindow = { hwnd };
         g_state->LastMonitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        SetClientSize({ (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) });
+        g_state->ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
         SAtomicStore(&g_state->DPI, ::GetDpiForWindow(hwnd));
         Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
         ApplyCurrentAppearance(hwnd);
@@ -724,14 +709,10 @@ namespace
         }
         case WM_SIZING:
         {
-            // Align the upcoming SetWindowPos + synchronous WM_SIZE present to the start of a
-            // DWM compositor interval so the window rect move and Present() land in the same frame.
             const RECT* proposed = (const RECT*)lParam;
             RECT current = {};
             ::GetWindowRect(hwnd, &current);
-            if (proposed
-                && (proposed->left != current.left || proposed->top != current.top || proposed->right != current.right
-                    || proposed->bottom != current.bottom))
+            if (proposed && !::EqualRect(proposed, &current))
             {
                 ::DCompositionWaitForCompositorClock(0, nullptr, 20);
             }

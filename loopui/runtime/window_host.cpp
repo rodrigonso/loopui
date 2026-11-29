@@ -81,7 +81,6 @@ namespace Runtime
             bool shown = false;
             bool appearanceApplied = false;
             bool dark = true;
-            Windowing::SetRenderThreadActive(true);
             for (;;)
             {
                 const bool waited = HostLoop::WaitForFrame(&host->Wake, last);
@@ -116,7 +115,6 @@ namespace Runtime
                     last.Reasons |= FrameReason::Window;
                 }
             }
-            Windowing::SetRenderThreadActive(false);
 
             BeginProcessShutdown();
             DestroyContext(context);
