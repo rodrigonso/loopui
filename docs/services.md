@@ -58,7 +58,8 @@ success, so each checks `response->Succeeded()` first. `Error` says what went wr
 **Lifetime.** `Body` (`BodyLengthBytes` long, not terminated), `response->Arena`, everything a
 parse callback allocated in it and every string `GetResponseHeader` returns are freed when
 `ResponseCallback` returns. Copy what you keep. The request's own strings and body are copied
-when `Start` returns, so they may be temporaries.
+when `Start` returns, so they may be temporaries. `UserData` is passed through untouched to both
+callbacks; whatever it points to must outlive the request.
 
 **Limits.** Eight requests are in flight at once; `Start` returns `InvalidRequestId` for a ninth,
 for a URL it can't read, for a header name holding a character a name can't, for a header value

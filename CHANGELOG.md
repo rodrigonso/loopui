@@ -10,6 +10,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- `Http::Method::Put`, `Patch`, and `Delete` (all accepting a request body) and an optional
+  `UserData` pointer on `Http::Request` echoed back on `Http::Response`.
+
 ### Fixed
 
 - Unsnapped path strokes now inset the opaque core by half the 1 px AA fringe so rendered stroke

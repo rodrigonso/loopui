@@ -288,7 +288,7 @@ namespace Http
         bool ValidateRequest(const Request& request)
         {
             if (!request.Url || request.Url[0] == u'\0') return false;
-            if (!Internal::IsValidMethod(request.Method)) return false;
+            if (!Internal::MethodName(request.Method)) return false;
             if (request.HeaderCount > 0 && !request.Headers) return false;
             if (request.BodyLengthBytes > 0 && !request.Body) return false;
             if (request.Method == Method::Get && request.BodyLengthBytes > 0) return false;
@@ -863,14 +863,7 @@ namespace Http
             NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url
                                                                    cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                                timeoutInterval:15.0];
-            switch (method)
-            {
-            case Method::Get: request.HTTPMethod = @"GET"; break;
-            case Method::Post: request.HTTPMethod = @"POST"; break;
-            case Method::Put: request.HTTPMethod = @"PUT"; break;
-            case Method::Patch: request.HTTPMethod = @"PATCH"; break;
-            case Method::Delete: request.HTTPMethod = @"DELETE"; break;
-            }
+            request.HTTPMethod = NSStringFromSChar(Internal::MethodName(method));
 
             for (u32 i = 0; i < entry->RequestHeaderCount; i++)
             {
