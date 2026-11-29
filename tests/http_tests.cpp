@@ -149,8 +149,6 @@ namespace
         return 0;
     }
 
-    // Reads a request's headers and any Content-Length body, so the client has finished sending on
-    // this connection.
     void ReadRequest(Socket s, char* outHead = nullptr, size_t outHeadCap = 0, char* outBody = nullptr, size_t outBodyCap = 0)
     {
         SetBlocking(s, true);
