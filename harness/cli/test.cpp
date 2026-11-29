@@ -351,7 +351,7 @@ namespace Harness::Cli
             // Always build via BuildProject so loopui.json SDK changes take effect immediately.
             if (LoadSession()) StopApp();
             const u64 buildStarted = Platform::FileTimeNow();
-            ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, appArg, false, false, &buildMs);
+            ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, true, appArg, false, false, &buildMs);
             prebuilt = ok;
             if (ok)
             {

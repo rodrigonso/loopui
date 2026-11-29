@@ -28,8 +28,30 @@ namespace Harness::Cli
             const SChar* Script = nullptr;
             const SChar* DataDirectory = nullptr;
             bool Console = false;
+            bool Restart = false;
             LaunchOptions Launch = {};
         };
+
+        bool SamePath(const SChar* a, const SChar* b)
+        {
+            if (!a || !b || !a[0] || !b[0]) return false;
+            u32 lenA = SStr_Length(a);
+            u32 lenB = SStr_Length(b);
+            while (lenA > 1 && (a[lenA - 1] == u'/' || a[lenA - 1] == u'\\')) --lenA;
+            while (lenB > 1 && (b[lenB - 1] == u'/' || b[lenB - 1] == u'\\')) --lenB;
+            if (lenA != lenB) return false;
+            for (u32 i = 0; i < lenA; ++i)
+            {
+                SChar ca = a[i] == u'\\' ? u'/' : a[i];
+                SChar cb = b[i] == u'\\' ? u'/' : b[i];
+#if S_PLATFORM_WINDOWS
+                ca = SChar_ToLowerAscii(ca);
+                cb = SChar_ToLowerAscii(cb);
+#endif
+                if (ca != cb) return false;
+            }
+            return true;
+        }
 
         bool LaunchUnchanged(const DevOptions& options, const LaunchOptions& launch, bool console)
         {
@@ -65,27 +87,53 @@ namespace Harness::Cli
             Manifest manifest;
             u32 elapsedMs = 0;
             bool prebuilt = false;
+            bool foundApp = false;
             if (ok && project.Found)
             {
-                // Always build via BuildProject so loopui.json SDK changes take effect immediately.
-                StopApp();
-                g_frame = 0;
-                const u64 buildStarted = Platform::FileTimeNow();
-                ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, app, false, false, &elapsedMs);
-                prebuilt = ok;
+                SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
+                ok = ResolveSdk(&project, nullptr, true, sdkDir, sdkVer, sdkSha);
                 if (ok)
                 {
                     manifest = LoadManifest();
-                    if (FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary)
-                        && Platform::ModifiedTime(executable) < buildStarted)
-                        Platform::SetModifiedTime(executable, buildStarted);
+                    bool manifestReady = SamePath(manifest.Root, sdkDir)
+                        && Json::IsArray(&manifest.Build) && manifest.Build.ArrayValue.Count > 0;
+                    if (manifestReady)
+                    {
+                        if (FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary))
+                        {
+                            if (hotModule && hotModule[0] && hotLibrary && hotLibrary[0])
+                                foundApp = true;
+                        }
+                        else
+                        {
+                            g_error = nullptr;
+                            g_transport = false;
+                            g_details = {};
+                        }
+                    }
+                    if (!foundApp)
+                    {
+                        StopApp();
+                        g_frame = 0;
+                        const u64 buildStarted = Platform::FileTimeNow();
+                        ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, true, app, false, false, &elapsedMs);
+                        prebuilt = ok;
+                        if (ok)
+                        {
+                            manifest = LoadManifest();
+                            foundApp = FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary);
+                            if (foundApp && Platform::ModifiedTime(executable) < buildStarted)
+                                Platform::SetModifiedTime(executable, buildStarted);
+                        }
+                    }
                 }
             }
             else if (ok)
             {
                 manifest = LoadManifest();
+                foundApp = FindApp(manifest, app, false, executable, &name, &directory, &hotModule, &hotLibrary);
             }
-            if (ok && (prebuilt || FindApp(manifest, app, false, executable, &name, &directory, &hotModule, &hotLibrary)))
+            if (ok && foundApp)
             {
                 if (sources)
                 {
@@ -109,7 +157,8 @@ namespace Harness::Cli
                 const bool console = options.Console || (same && g_session.Console);
                 g_openConsole = console;
 
-                const bool canHotReload = !prebuilt && same && hotModule && hotModule[0] && hotLibrary && hotLibrary[0]
+                const bool canHotReload = !prebuilt && !options.Restart && same
+                    && hotModule && hotModule[0] && hotLibrary && hotLibrary[0]
                     && LaunchUnchanged(options, launch, console) && g_session.Pid && ProcessAlive(g_session.Pid)
                     && !FrameworkChanged(manifest, executable);
 
@@ -162,7 +211,7 @@ namespace Harness::Cli
     {
         Reset();
         DevOptions options;
-        bool valid = Parse(arguments, Bit(OSession) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1);
+        bool valid = Parse(arguments, Bit(OSession) | Bit(ORestart) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1);
         if (valid) valid = ParseLaunchOptions(&options.Launch);
         if (valid && Has(OScript) && Is(g_values[OScript], S("-")))
             valid = Invalid(S("--script takes a file: dev runs the script after every build."));
@@ -172,6 +221,7 @@ namespace Harness::Cli
         options.Script = g_values[OScript];
         options.DataDirectory = g_values[ODataDir];
         options.Console = Has(OConsole);
+        options.Restart = Has(ORestart);
         const bool watch = Has(OWatch);
         static Sources s_sources;
         for (;;)
