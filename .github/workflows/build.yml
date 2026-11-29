@@ -21,7 +21,7 @@ jobs:
   canary:
     name: Windows x64 Debug canary
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
@@ -65,10 +65,18 @@ jobs:
         shell: pwsh
         run: ./tools/verify-build.ps1 -Architecture x64 -Configuration Debug
 
+      - name: Build and test (HotReload)
+        shell: pwsh
+        run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -HotReload -Test
+
+      - name: Verify (HotReload)
+        shell: pwsh
+        run: ./tools/verify-build.ps1 -Architecture x64 -Configuration Debug
+
   macos-canary:
     name: macOS ARM64 Debug canary
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v7
@@ -92,6 +100,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           path: dist/Gallery-macos-arm64-debug.zip
+
+      - name: Build and test (HotReload)
+        run: ./tools/build.sh Debug --hot-reload --test
+
+      - name: Verify (HotReload)
+        run: ./tools/verify-build.sh Debug
 
   windows-release:
     name: Windows ${{ matrix.architecture }} Release
