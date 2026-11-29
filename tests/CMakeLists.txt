@@ -28,12 +28,16 @@ loopui_add_harness_test(LoopUITemplateTests
     COMMAND test LoopUITemplateApp "${PROJECT_SOURCE_DIR}/templates/app/tests" --session ctest-template
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
+add_subdirectory(hot_reload_app)
+
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     add_test(NAME LoopUIHotReloadTests
         CONFIGURATIONS Debug
         COMMAND "${CMAKE_COMMAND}"
             "-DLOOPUI_CLI=$<TARGET_FILE:LoopUICli>"
             "-DLOOPUI_APP_SOURCE=${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
+            "-DLOOPUI_HOT_APP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/hot_reload_app/src/app.cpp"
+            "-DLOOPUI_IS_WIN32=$<BOOL:${WIN32}>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_hot_reload.cmake")
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()

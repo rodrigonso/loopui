@@ -1,0 +1,6 @@
+#include "hot_config.h"
+
+STRINGTABLE
+BEGIN
+    HOT_RELOAD_RC_STRING_ID "rc-extra-ok"
+END

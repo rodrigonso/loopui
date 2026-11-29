@@ -200,6 +200,46 @@ AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain disco
 configuration automatically using the SDK pinned in `loopui.json` (set `LOOPUI_SDK_DIR` to test
 against a local LoopUI checkout).
 
+## Hot reload
+
+Debug builds of `HARNESS` apps support in-process hot reload (`LOOPUI_HOT_RELOAD=ON`, enabled by
+default in `loopui.json` SDK apps and opt-in in a framework checkout via `-HotReload` /
+`--hot-reload`). Release builds are unaffected and stay static with full LTO.
+
+**Lifecycle on reload.** When `loopui dev` hot-reloads an app, the host calls `App::Shutdown()`,
+unloads `<App>_module`, loads the newly built module, and calls `App::Configure()` followed by
+`App::Initialize()` in the same process. Because the process stays alive across reloads:
+
+- Stop and join any background threads or timers your app started in `App::Shutdown()`, and close
+  external handles/sockets before returning — a worker still running code inside the unloaded
+  module will crash on unload.
+- Keep persistent state on the permanent arena handed to `App::Initialize` (or persisted in
+  `appDataDirectory`), not in process-wide singletons that leak across reloads.
+- Pass `loopui dev --restart` whenever you need a full process restart (for example after editing
+  `.rc` resources or Windows manifests).
+
+**CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp HARNESS ...)` builds a
+thin host executable `MyApp` plus a reloadable shared library `MyApp_module`. Standard CMake calls
+on `MyApp` work the same way in hot-reload and Release builds:
+
+- `target_link_libraries`, `target_link_directories`, `target_link_options`,
+  `target_include_directories`, `target_compile_definitions`, `target_compile_options`,
+  `target_compile_features`, `target_precompile_headers`, `add_dependencies`, `target_sources`
+  and C/C++/ObjC++ standard properties added to `MyApp` are forwarded to `MyApp_module`
+  automatically at the end of CMake configure.
+- Windows `.rc` files (such as `VERSIONINFO` scripts, whether passed in `SOURCES` or added later
+  with `target_sources`) and macOS files with `MACOSX_PACKAGE_LOCATION` stay attached to the host
+  executable/bundle (`MyApp`), while still receiving `MyApp`'s include directories and compile
+  definitions.
+- Executable-only linker flags (such as `/STACK:` or `/SUBSYSTEM:`) stay on `MyApp`; other link
+  options and libraries move to `MyApp_module`.
+
+If you ever need to inspect or customize the reloadable library target directly (for example to
+copy `$<TARGET_RUNTIME_DLLS:...>` from it), read `get_target_property(_hot_mod MyApp LOOPUI_HOT_MODULE)`.
+
+See [Hot reload in Harness](harness.md#hot-reload) for CLI flags (`loopui dev --restart`,
+`loopui build --no-hot-reload`) and fallback conditions.
+
 ## Project layout
 
 Keep `src/app.cpp` as the `App::` entry point and group larger apps into:
