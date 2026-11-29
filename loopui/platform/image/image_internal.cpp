@@ -46,6 +46,7 @@ namespace Image
             u32 FreeCount = 0;
             u32 NextIndex = 0;
             u32 ShuttingDown = 0;
+            u32 LostCount = 0;
 
             SLock Lock = {};
         };
@@ -53,6 +54,8 @@ namespace Image
         ImageSystem* g_imageSystem = nullptr;
 
         bool IsShuttingDown() { return g_imageSystem && SAtomicLoad(&g_imageSystem->ShuttingDown) != 0; }
+
+        bool DiscardsPixels(const ImageRecord& record) { return record.SourceKind == ImageSourceKind::Encoded || record.Options.DiscardPixels; }
 
         Image::LoadResult MakeError(Image::Error error, Image::PlatformError platformError = {})
         {
@@ -490,7 +493,8 @@ namespace Image
         {
             status = record->Error == Image::Error::UploadFailed || record->Error == Image::Error::TextureTooLarge
                          ? Image::Status::UploadFailed
-                         : Image::Status::Ready;
+                     : record->Error == Image::Error::PixelsDiscarded ? Image::Status::Lost
+                                                                       : Image::Status::Ready;
         }
         SLockRelease(&g_imageSystem->Lock);
         return status;
@@ -531,6 +535,8 @@ namespace Image
         }
         SLockRelease(&g_imageSystem->Lock);
     }
+
+    u32 LostCount() { return g_imageSystem ? SAtomicLoad(&g_imageSystem->LostCount) : 0; }
 
     bool DecodePixels(SArena* arena, const void* encodedBytes, u32 encodedByteCount, Pixels* outPixels)
     {
@@ -583,9 +589,23 @@ namespace Image
                 outView->Height = record->Info.Height;
                 outView->Stride = record->Stride;
                 outView->GenerateMipmaps = record->Options.GenerateMipmaps;
-                outView->DiscardAfterUpload = record->SourceKind == ImageSourceKind::Encoded;
+                outView->DiscardAfterUpload = DiscardsPixels(*record);
                 SLockRelease(&g_imageSystem->Lock);
                 return true;
+            }
+
+            if (!record->EncodedBytes)
+            {
+                // Pixels discarded after upload, with nothing to decode them from again.
+                if (record->Error != Image::Error::PixelsDiscarded)
+                {
+                    record->Error = Image::Error::PixelsDiscarded;
+                    record->Platform = {};
+                    SAtomicStore(&g_imageSystem->LostCount, g_imageSystem->LostCount + 1);
+                }
+                SLockRelease(&g_imageSystem->Lock);
+                if (outError) *outError = Image::Error::PixelsDiscarded;
+                return false;
             }
 
             const byte* encodedBytes = record->EncodedBytes;
@@ -672,7 +692,7 @@ namespace Image
             if (record && record->PinCount > 0)
             {
                 record->PinCount--;
-                if (uploadSucceeded && record->SourceKind == ImageSourceKind::Encoded && record->PinCount == 0)
+                if (uploadSucceeded && DiscardsPixels(*record) && record->PinCount == 0)
                 {
                     FreeBuffer((void**)&record->Pixels);
                     record->PixelByteCount = 0;

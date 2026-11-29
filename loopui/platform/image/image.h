@@ -49,6 +49,8 @@ namespace Image
         OutOfMemory,
         TextureTooLarge,
         UploadFailed,
+        // Its pixels were freed after upload (LoadOptions::DiscardPixels) and were needed again.
+        PixelsDiscarded,
     };
 
     enum class Status : u8
@@ -56,6 +58,8 @@ namespace Image
         Invalid,
         Ready,
         UploadFailed,
+        // Can't be drawn again, as its pixels were discarded and the device lost: load it again.
+        Lost,
     };
 
     struct Info
@@ -77,6 +81,10 @@ namespace Image
         u8 ApplyOrientation : 1 = true;
         u8 ManageColor : 1 = true;
         u8 GenerateMipmaps : 1 = true;
+        // For LoadFromPixels: free the image's copy of its pixels once they are on the GPU, rather than
+        // keep them to upload again should the device be lost. If it is, the image turns Lost.
+        // Images from encoded data always free their pixels, as they can decode them again.
+        u8 DiscardPixels : 1 = false;
     };
 
     struct LoadResult
@@ -99,6 +107,8 @@ namespace Image
     Status GetStatus(Handle image);
     Error GetError(Handle image, PlatformError* outPlatform = nullptr);
     void Release(Handle* image);
+    // Counts the images that have turned Lost. When it changes, look for them with GetStatus.
+    u32 LostCount();
 
     struct Pixels
     {
