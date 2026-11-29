@@ -8,6 +8,7 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/tasks/tasks.h"
@@ -45,6 +46,9 @@ namespace Harness::Automation
         Json::Value Details = {};
         Json::Value Result = {};
         Json::Value Reply = {};
+
+        bool Dragging = false;
+        Input::DropPayload* HeldDrop = nullptr;
 
         u32 Frame = 0;
         UI::FrameSnapshot Snapshot = {};
@@ -672,6 +676,172 @@ namespace Harness::Automation
             Set(&g->Result, S("to"), Point(to));
             return true;
         }
+        bool ReadDropFile(const SChar* path, byte** bytes, u64* size)
+        {
+            if (FileSystem::ReadEntireFile(path, &g->PixelArena, bytes, size, Input::MaxDropBytes)) return true;
+            Detail(S("path"), Text(path));
+            return Fail(S("unreadable_file"));
+        }
+
+        bool MakeDropPayload(const Command& c, Input::DropPayload** out)
+        {
+            namespace Drop = Input::Internal::Drop;
+            SArena_Reset(&g->PixelArena);
+            Input::DropPayload* payload = Drop::Create();
+            for (const SChar* list : { c.Files, c.VirtualFiles })
+            {
+                for (const SChar* start = list; start && *start;)
+                {
+                    const SChar* end = start;
+                    while (*end && *end != u',') ++end;
+                    SChar path[c_maxPath];
+                    SStr_CopyCounted(path, c_maxPath, start, (u32)(end - start));
+                    start = *end ? end + 1 : end;
+                    if (list == c.Files)
+                    {
+                        Drop::AddFile(payload, path, SStr_Length(path));
+                        continue;
+                    }
+                    byte* bytes = nullptr;
+                    u64 size = 0;
+                    if (!ReadDropFile(path, &bytes, &size))
+                    {
+                        Drop::Release(payload);
+                        return false;
+                    }
+                    const SChar* name = path;
+                    for (const SChar* at = path; *at; ++at)
+                        if (*at == u'/' || *at == u'\\') name = at + 1;
+                    byte* into = nullptr;
+                    if (Drop::AddVirtualFile(payload, name, SStr_Length(name), size, &into) && size) memcpy(into, bytes, (size_t)size);
+                }
+            }
+            if (c.Url) Drop::AddUrl(payload, c.Url, SStr_Length(c.Url));
+            if (c.PlainText) Drop::SetText(payload, c.PlainText, SStr_Length(c.PlainText));
+            if (c.Html) Drop::SetHtml(payload, c.Html, SStr_Length(c.Html), nullptr, 0);
+            if (c.ImagePath)
+            {
+                byte* bytes = nullptr;
+                u64 size = 0;
+                const bool read = ReadDropFile(c.ImagePath, &bytes, &size);
+                if (!read || size > UINT32_MAX || !Drop::SetImagePng(payload, bytes, (u32)size))
+                {
+                    Drop::Release(payload);
+                    if (!read) return false;
+                    Detail(S("path"), Text(c.ImagePath));
+                    return Fail(S("invalid_image"));
+                }
+            }
+            *out = payload;
+            return true;
+        }
+
+        Point32 Physical(Point32 logical)
+        {
+            const f64 scale = Number(Root(), S("scale"));
+            return { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
+        }
+
+        bool LeaveDrag()
+        {
+            if (!g->Dragging) return true;
+            g->Dragging = false;
+            Input::Internal::Drop::Release(g->HeldDrop);
+            g->HeldDrop = nullptr;
+            Runtime::EventQueue::PostDropLeave(Runtime::Offscreen::GetEvents(g->Host));
+            return Step() && Follow();
+        }
+
+        bool DroppableWithin(const Json::Value* element)
+        {
+            for (; element; element = VisualParent(element))
+                if (Flag(Field(element, S("behavior")), S("droppable"))) return true;
+            return false;
+        }
+
+        bool Drop(const Command& c)
+        {
+            if (c.Leave)
+            {
+                const bool held = g->Dragging;
+                if (!LeaveDrag()) return false;
+                g->Result = Object();
+                Set(&g->Result, S("left"), Json::MakeBool(held));
+                return true;
+            }
+            const bool carries = c.Files || c.VirtualFiles || c.Url || c.PlainText || c.Html || c.ImagePath;
+            if (!carries && !g->Dragging)
+                return Invalid(S("drop needs what the drag carries: --files, --virtual, --url, --plain, --html or --image."));
+
+            Input::DropPayload* payload = nullptr;
+            if (carries)
+            {
+                if (!MakeDropPayload(c, &payload)) return false;
+                if (!LeaveDrag())
+                {
+                    Input::Internal::Drop::Release(payload);
+                    return false;
+                }
+            }
+            const auto* aimed = Resolve(&c.Target);
+            if (!aimed)
+            {
+                Input::Internal::Drop::Release(payload);
+                return false;
+            }
+            const Json::Value identity = Keep(Field(aimed, S("elementId")));
+            Point32 at = {};
+            if (const auto* error = AimPoint(aimed, &at, c.HasAimOffset ? &c.AimOffset : nullptr))
+            {
+                Input::Internal::Drop::Release(payload);
+                return Fail(error);
+            }
+            if (carries) g->HeldDrop = payload;
+            const Point32 physical = Physical(at);
+            Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(g->Host);
+            if (!g->Dragging) Runtime::EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
+            else Runtime::EventQueue::PostDropMove(events, physical.X, physical.Y);
+            g->Dragging = true;
+            if (!Step() || !Follow()) return false;
+
+            const auto* drop = Field(Root(), S("drop"));
+            const auto* landing = ByIdentity(Field(drop, S("target")));
+            const SChar* refusal = nullptr;
+            if (!landing)
+            {
+                const auto* hit = ByIdentity(Field(drop, S("hit")));
+                const auto* aimedNow = ByIdentity(&identity);
+                const bool hitWithin = hit && aimedNow && (Within(aimedNow, *Field(hit, S("elementId"))) || Within(hit, identity));
+                refusal = (!hitWithin && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
+                if (hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
+            }
+            else if (!Within(ByIdentity(&identity), *Field(landing, S("elementId"))) && !Within(landing, identity))
+            {
+                Detail(S("blockedBy"), Describe(landing));
+                refusal = S("blocked_target");
+            }
+            if (refusal)
+            {
+                LeaveDrag();
+                return Fail(refusal);
+            }
+
+            g->Result = Object();
+            Set(&g->Result, S("target"), Describe(landing));
+            Set(&g->Result, S("at"), Point(at));
+            Set(&g->Result, S("kinds"), Copy(Field(drop, S("kinds"))));
+            if (c.Hold)
+            {
+                Set(&g->Result, S("held"), Json::MakeBool(true));
+                return true;
+            }
+            Input::DropPayload* dropped = g->HeldDrop;
+            g->HeldDrop = nullptr;
+            g->Dragging = false;
+            Runtime::EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
+            return Step() && Follow();
+        }
+
         bool Key(Input::Key key, u16 modifiers)
         {
             Event press = {};
@@ -1160,6 +1330,11 @@ namespace Harness::Automation
         {
             const bool to = !Json::IsNull(&c.Destination);
             if (Drag(&c.Target, to ? &c.Destination : nullptr, c.Offset, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr)) Settle(c);
+        }
+
+        void DropCommand(const Command& c)
+        {
+            if (Drop(c)) Settle(c);
         }
 
         void TypeCommand(const Command& c)
@@ -1878,6 +2053,7 @@ namespace Harness::Automation
             case Verb::Click: ClickCommand(c); break;
             case Verb::Hover: HoverCommand(c); break;
             case Verb::Drag: DragCommand(c); break;
+            case Verb::Drop: DropCommand(c); break;
             case Verb::Type: TypeCommand(c); break;
             case Verb::Key: KeyCommand(c); break;
             case Verb::Scroll: ScrollCommand(c); break;
@@ -1942,6 +2118,7 @@ namespace Harness::Automation
 
     void Destroy(Engine* engine)
     {
+        Input::Internal::Drop::Release(engine->HeldDrop);
         ExcludeArenas(engine, false);
         SArena_Release(&engine->Arena);
         SArena_Release(&engine->LineArena);

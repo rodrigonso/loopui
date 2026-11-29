@@ -5,6 +5,7 @@
 
 #include <pthread.h>
 
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
@@ -43,6 +44,7 @@ namespace
         u32 SystemDark = 1;
         u32 ReducedMotion = 0;
         u32 DestroyScheduled = 0;
+        Input::Internal::Drop::Feedback DropFeedback = {};
     };
 
     State* g_state = nullptr;
@@ -65,6 +67,10 @@ namespace
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event);
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber);
     bool IsRegisteredDragPoint(Point32 point);
+    Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info);
+    NSDragOperation DropOperation(id<NSDraggingInfo> info, u32* outKinds);
+    Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard);
+    Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds);
 
     void OnMainThreadSync(dispatch_block_t block)
     {
@@ -99,6 +105,9 @@ namespace
 @implementation LoopUIMetalView
 {
     NSTrackingArea* _trackingArea;
+    BOOL _dragInside;
+    Point32 _lastDragPoint;
+    u32 _dropKinds;
     Input::Key _pressedKeys[128];
     u16 _pressedConsumedModifiers[128];
 }
@@ -343,6 +352,49 @@ namespace
     const u16 modifiers =
         Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
     Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers, consumedModifiers);
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
+{
+    _dragInside = YES;
+    _lastDragPoint = BackingPointForDrag(self, sender);
+    g_state->DropFeedback.NotePosted(
+        Runtime::EventQueue::PostDropEnter(Events(), _lastDragPoint.X, _lastDragPoint.Y, SummarizePasteboard(sender.draggingPasteboard)));
+    return DropOperation(sender, &_dropKinds);
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
+{
+    const Point32 point = BackingPointForDrag(self, sender);
+    if (point.X != _lastDragPoint.X || point.Y != _lastDragPoint.Y)
+        g_state->DropFeedback.NotePosted(Runtime::EventQueue::PostDropMove(Events(), point.X, point.Y));
+    _lastDragPoint = point;
+    return DropOperation(sender, &_dropKinds);
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender
+{
+    (void)sender;
+    if (!_dragInside) return;
+    _dragInside = NO;
+    _dropKinds = 0;
+    g_state->DropFeedback.NoteLeft(Runtime::EventQueue::PostDropLeave(Events()));
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
+{
+    _dragInside = NO;
+    const u32 wantedKinds = _dropKinds ? _dropKinds : g_state->DropFeedback.Kinds();
+    _dropKinds = 0;
+    const Point32 point = BackingPointForDrag(self, sender);
+    g_state->DropFeedback.NotePosted(
+        Runtime::EventQueue::PostDrop(Events(), point.X, point.Y, ReadPasteboard(sender.draggingPasteboard, wantedKinds)));
+    return YES;
+}
+
+- (void)draggingEnded:(id<NSDraggingInfo>)sender
+{
+    [self draggingExited:sender];
 }
 
 - (void)resetInputState
@@ -819,6 +871,107 @@ namespace
         SLockRelease(&registry->Lock);
     }
 
+    Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info)
+    {
+        NSPoint point = [view convertPoint:info.draggingLocation fromView:nil];
+        f32 scale = BackingScaleForView(view);
+        return {
+            (i32)std::lround(point.x * scale),
+            (i32)std::lround(point.y * scale),
+        };
+    }
+
+    NSDragOperation DropOperation(id<NSDraggingInfo> info, u32* outKinds)
+    {
+        const u32 kinds = g_state->DropFeedback.AwaitKinds();
+        *outKinds = kinds;
+        if (!kinds) return NSDragOperationNone;
+        const NSDragOperation allowed = info.draggingSourceOperationMask;
+        if (allowed & NSDragOperationCopy) return NSDragOperationCopy;
+        if (allowed & NSDragOperationLink) return NSDragOperationLink;
+        if (allowed & NSDragOperationGeneric) return NSDragOperationGeneric;
+        return NSDragOperationNone;
+    }
+
+    NSArray<NSURL*>* ReadUrls(NSPasteboard* pasteboard)
+    {
+        return [pasteboard readObjectsForClasses:@[ NSURL.class ] options:@{}] ?: @[];
+    }
+
+    Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard)
+    {
+        Input::DropSummary summary = {};
+        for (NSURL* url in ReadUrls(pasteboard))
+        {
+            if (url.isFileURL) summary.FileCount++;
+            else summary.Kinds |= Input::DropKind::Urls;
+        }
+        if (summary.FileCount) summary.Kinds |= Input::DropKind::Files;
+        if ([pasteboard availableTypeFromArray:@[ NSPasteboardTypeString ]]) summary.Kinds |= Input::DropKind::Text;
+        if ([pasteboard availableTypeFromArray:@[ NSPasteboardTypeHTML ]]) summary.Kinds |= Input::DropKind::Html;
+        if ([pasteboard availableTypeFromArray:@[ NSPasteboardTypePNG, NSPasteboardTypeTIFF ]]) summary.Kinds |= Input::DropKind::Image;
+        return summary;
+    }
+
+    template <typename Use> void WithCharacters(NSString* string, Input::DropPayload* payload, Use&& use)
+    {
+        if (!string.length) return;
+        if (string.length > Input::MaxDropBytes / sizeof(SChar))
+        {
+            if (payload) payload->Truncated = true;
+            return;
+        }
+        SArenaScope scratch = SArena_Scratch();
+        const u32 length = (u32)string.length;
+        SChar* characters = SArena_PushArrayNoZero<SChar>(scratch, length);
+        [string getCharacters:(unichar*)characters range:NSMakeRange(0, length)];
+        use(characters, length);
+    }
+
+    Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds)
+    {
+        namespace Drop = Input::Internal::Drop;
+        Input::DropPayload* payload = Drop::Create();
+        if (!wantedKinds) return payload;
+        if (wantedKinds & (Input::DropKind::Files | Input::DropKind::Urls))
+        {
+            for (NSURL* url in ReadUrls(pasteboard))
+            {
+                if (url.isFileURL)
+                {
+                    if (wantedKinds & Input::DropKind::Files)
+                    {
+                        NSString* path = url.filePathURL.path ?: url.path;
+                        WithCharacters(path, payload, [&](const SChar* chars, u32 length) { Drop::AddFile(payload, chars, length); });
+                    }
+                }
+                else if (wantedKinds & Input::DropKind::Urls)
+                {
+                    WithCharacters(url.absoluteString, payload, [&](const SChar* text, u32 length) { Drop::AddUrl(payload, text, length); });
+                }
+            }
+        }
+        if (wantedKinds & Input::DropKind::Text)
+            WithCharacters([pasteboard stringForType:NSPasteboardTypeString], payload,
+                [&](const SChar* text, u32 length) { Drop::SetText(payload, text, length); });
+        if (wantedKinds & Input::DropKind::Html)
+            WithCharacters([pasteboard stringForType:NSPasteboardTypeHTML], payload,
+                [&](const SChar* html, u32 length) { Drop::SetHtml(payload, html, length, nullptr, 0); });
+
+        if (wantedKinds & Input::DropKind::Image)
+        {
+            NSData* png = [pasteboard dataForType:NSPasteboardTypePNG];
+            if (!png)
+            {
+                NSData* tiff = [pasteboard dataForType:NSPasteboardTypeTIFF];
+                NSBitmapImageRep* bitmap = tiff ? [NSBitmapImageRep imageRepWithData:tiff] : nil;
+                png = bitmap ? [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
+            }
+            if (png && png.length <= UINT32_MAX) Drop::SetImagePng(payload, (const byte*)png.bytes, (u32)png.length);
+        }
+        return payload;
+    }
+
     bool IsRegisteredDragPoint(Point32 point)
     {
         bool found = false;
@@ -854,6 +1007,7 @@ namespace
     void DestroyWindowOnMain()
     {
         NSWindow* window = MainWindow();
+        [MetalView() unregisterDraggedTypes];
         if (window)
         {
             window.delegate = nil;
@@ -903,6 +1057,10 @@ namespace
         LoopUIMetalView* metalView = [[LoopUIMetalView alloc] initWithFrame:window.contentView.bounds];
         if (!metalView) return nil;
         window.contentView = metalView;
+        [metalView registerForDraggedTypes:@[
+            NSPasteboardTypeFileURL, NSPasteboardTypeURL, NSPasteboardTypeString, NSPasteboardTypeHTML, NSPasteboardTypePNG,
+            NSPasteboardTypeTIFF
+        ]];
 
         NSButton* zoom = [window standardWindowButton:NSWindowZoomButton];
         zoom.target = window;
@@ -1115,6 +1273,8 @@ void Windowing::SetCursor(Cursor cursor)
 }
 
 Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
+
+void Windowing::SetDropAccepted(u32 acceptedKinds, u32 eventsRead) { g_state->DropFeedback.Answer(acceptedKinds, eventsRead); }
 
 void* Windowing::Internal::GetMetalLayer(Handle window)
 {

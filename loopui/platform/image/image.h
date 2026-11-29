@@ -49,6 +49,7 @@ namespace Image
         OutOfMemory,
         TextureTooLarge,
         UploadFailed,
+        PixelsDiscarded,
     };
 
     enum class Status : u8
@@ -56,6 +57,7 @@ namespace Image
         Invalid,
         Ready,
         UploadFailed,
+        Lost,
     };
 
     struct Info
@@ -77,6 +79,7 @@ namespace Image
         u8 ApplyOrientation : 1 = true;
         u8 ManageColor : 1 = true;
         u8 GenerateMipmaps : 1 = true;
+        u8 DiscardPixels : 1 = false;
     };
 
     struct LoadResult
@@ -99,6 +102,7 @@ namespace Image
     Status GetStatus(Handle image);
     Error GetError(Handle image, PlatformError* outPlatform = nullptr);
     void Release(Handle* image);
+    u32 LostCount();
 
     struct Pixels
     {

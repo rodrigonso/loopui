@@ -181,7 +181,10 @@ O main(P p)
     }
     else if (shadingType == LoopUIShadingTypeTextured)
     {
-        float4 image = (p.flags & LoopUIDrawFlagImageLinear) != 0 ? rectTex.Sample(imageSamp, p.rectUV) : rectTex.Sample(samp, p.rectUV);
+        float4 image;
+        if ((p.flags & LoopUIDrawFlagImageRepeat) != 0) image = rectTex.Sample(noiseSamp, p.rectUV);
+        else if ((p.flags & LoopUIDrawFlagImageLinear) != 0) image = rectTex.Sample(imageSamp, p.rectUV);
+        else image = rectTex.Sample(samp, p.rectUV);
         result = image * p.color;
     }
     else if (shadingType == LoopUIShadingTypeEllipse)
@@ -203,7 +206,9 @@ O main(P p)
         // blurred backdrop.
         float2 backdropSize;
         backdropTex.GetDimensions(backdropSize.x, backdropSize.y);
-        float2 backdropUV = (p.localPos + p.extra.xy) * p.extra.zw / backdropSize;
+        float2 contentTexels = ceil(p.extra.xy + 2.0 * p.halfSize) * p.extra.zw;
+        float2 texel = clamp((p.localPos + p.extra.xy) * p.extra.zw, 0.5, max(contentTexels - 0.5, 0.5));
+        float2 backdropUV = texel / backdropSize;
         float3 rgb = backdropTex.SampleLevel(backdropSamp, backdropUV, 0).rgb;
         // Static, band-limited grain tiled 1:1 with device pixels (matches
         // WinUI's baked NoiseAsset texture rather than raw per-pixel hash

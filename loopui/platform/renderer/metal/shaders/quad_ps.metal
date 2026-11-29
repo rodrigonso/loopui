@@ -97,9 +97,9 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
 
     if (shadingType == LoopUIShadingTypeTextured)
     {
-        const float4 image = (input.Flags & LoopUIDrawFlagImageLinear) != 0 ? primaryTexture.sample(imageLinear, input.RectUV)
-                                                                             : primaryTexture.sample(pointClamp, input.RectUV);
-        return image * input.Color;
+        if ((input.Flags & LoopUIDrawFlagImageRepeat) != 0) return primaryTexture.sample(pointRepeat, input.RectUV) * input.Color;
+        if ((input.Flags & LoopUIDrawFlagImageLinear) != 0) return primaryTexture.sample(imageLinear, input.RectUV) * input.Color;
+        return primaryTexture.sample(pointClamp, input.RectUV) * input.Color;
     }
 
     if (shadingType == LoopUIShadingTypeEllipse)
@@ -122,7 +122,9 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
         // blur's downscale, so their product is a texel position in the blurred
         // backdrop. BorderThickness carries the noise strength.
         const float2 backdropSize = float2(backdropTexture.get_width(), backdropTexture.get_height());
-        const float2 backdropUV = (input.LocalPosition + input.Extra.xy) * input.Extra.zw / backdropSize;
+        const float2 contentTexels = ceil(input.Extra.xy + 2.0 * input.HalfSize) * input.Extra.zw;
+        const float2 texel = clamp((input.LocalPosition + input.Extra.xy) * input.Extra.zw, float2(0.5), max(contentTexels - 0.5, float2(0.5)));
+        const float2 backdropUV = texel / backdropSize;
         float3 rgb = backdropTexture.sample(linearClamp, backdropUV, level(0.0)).rgb;
         const float noise = noiseTexture.sample(pointRepeat, input.Position.xy / 256.0, level(0.0)).r;
         rgb = mix(rgb, float3(noise), input.BorderThickness);

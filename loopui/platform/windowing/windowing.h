@@ -73,4 +73,5 @@ namespace Windowing
 
     void SetCursor(Cursor cursor);
     Cursor GetCursor();
+    void SetDropAccepted(u32 acceptedKinds, u32 eventsRead);
 }

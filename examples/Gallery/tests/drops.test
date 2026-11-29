@@ -1,0 +1,35 @@
+click --name Inputs --wait
+
+test "a drag over the zone highlights it until it leaves" --size 1280x1400 --reduced-motion
+drop drop_zone --files photos/cat.png,photos/dog.png --hold
+assert drop_zone.state.dropTarget == true
+assert drop_status.text == "Release to drop 2 files"
+assert drop_zone.style.borderColor != "#00000000"
+drop --leave
+assert drop_zone.state.dropTarget == false
+assert drop_status.text == "Drop files, a link, text or an image from another app"
+assert drop_kinds missing
+
+test "files dropped from a file manager" --size 1280x1400 --reduced-motion
+drop drop_zone --files photos/cat.png,photos/dog.png
+assert drop_kinds.text == files
+assert drop_file:0.text contains cat.png
+assert drop_file:1.text contains dog.png
+assert drop_zone.state.dropTarget == false
+
+test "a link and its image from a browser" --size 1280x1400 --reduced-motion
+drop drop_status --url https://example.com/cat.png --html "<img alt=cat src=\"https://example.com/cat.png?w=1&amp;h=2\">" --image ../src/assets/logo.png
+assert drop_kinds.text == "links, HTML, an image"
+assert drop_url.text == https://example.com/cat.png
+assert drop_html_image.text == "https://example.com/cat.png?w=1&h=2"
+assert drop_image.text contains "573 × 531 PNG"
+assert drop_thumbnail
+
+test "a browser's image as a virtual file" --size 1280x1400 --reduced-motion
+drop drop_zone --virtual ../src/assets/logo.png
+assert drop_kinds.text == "virtual files"
+assert drop_virtual:0.text == "logo.png, 310827 bytes"
+
+test "text from another app" --size 1280x1400 --reduced-motion
+drop drop_zone --plain "Some dragged text"
+assert drop_text.text == "Some dragged text"

@@ -1,6 +1,7 @@
 #include "tests/test_common.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
+#include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/runtime/offscreen_host.h"
@@ -404,6 +405,93 @@ namespace
             Count(S("finds"), s_finds);
             Count(S("laters"), s_laters);
             UI::EndContainer();
+        }
+
+        static Runtime::Config Config()
+        {
+            Runtime::Config config = {};
+            config.AppName = S("LoopUIUiTests");
+            config.Initialize = Initialize;
+            config.Build = Build;
+            return config;
+        }
+    };
+
+    struct DropApp
+    {
+        struct State
+        {
+            UI::Modal::State* Dialog = nullptr;
+            SChar Last[512] = {};
+            u32 Drops = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_PushAndZeroStruct(permanentArena, State);
+            g->Dialog = UI::Modal::MakeState(permanentArena);
+        }
+
+        static void Record(const SChar* where, const UI::ElementResult& result)
+        {
+            const Input::DropPayload* payload = UI::GetDropPayload(result.Box->ID);
+            if (!result.Dropped() || !payload) return;
+            ++g->Drops;
+            if (payload->Has(Input::DropKind::Files)) SStr_Format(g->Last, S("%s files %u %s"), where, payload->FileCount, payload->Files[0]);
+            else if (payload->Has(Input::DropKind::Urls)) SStr_Format(g->Last, S("%s url %s"), where, payload->Urls[0]);
+            else if (payload->Has(Input::DropKind::Text)) SStr_Format(g->Last, S("%s text %s"), where, payload->Text);
+            else SStr_Format(g->Last, S("%s kinds %u"), where, payload->Kinds);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            const UI::ElementOptions fill = UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill());
+            UI::BeginContainer(S("root"), UI::ElementOptions(fill).Padding(UI::Padding(16)).Gap(8));
+            {
+                UI::BeginContainer(S("zone"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Padding(UI::Padding(16)).Gap(8).Droppable());
+                {
+                    UI::Button(S("zone_button"), SString_Literal(frame, S("Inside")));
+                    UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(60)).Droppable());
+                    UI::Text(S("inner_label"), SString_Literal(frame, S("Inner")));
+                    const UI::ElementResult inner = UI::EndContainer();
+                    Record(S("inner"), inner);
+                    if (inner.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("inner")));
+                }
+                const UI::ElementResult zone = UI::EndContainer();
+                Record(S("zone"), zone);
+                if (zone.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("zone")));
+                UI::BeginContainer(S("files_only"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Padding(UI::Padding(8)).Droppable(Input::DropKind::Files));
+                {
+                    UI::BeginContainer(S("urls_only"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(48)).Droppable(Input::DropKind::Urls));
+                    UI::Text(S("urls_label"), SString_Literal(frame, S("URLs")));
+                    const UI::ElementResult urls = UI::EndContainer();
+                    Record(S("urls_only"), urls);
+                }
+                const UI::ElementResult filesOnly = UI::EndContainer();
+                Record(S("files_only"), filesOnly);
+
+                const UI::DropState drop = UI::GetDropState();
+                UI::BeginContainer(S("dynamic_text"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(48)).Droppable(drop.Summary.Has(Input::DropKind::Text)));
+                UI::Text(S("dynamic_label"), SString_Literal(frame, S("Dynamic text")));
+                const UI::ElementResult dynamicText = UI::EndContainer();
+                Record(S("dynamic_text"), dynamicText);
+                if (dynamicText.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("dynamic_text")));
+
+                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                UI::Text(S("plain"), SString_Literal(frame, S("Not a drop target")));
+                UI::Text(S("last"), SString_FromCStr(frame, g->Last));
+                SChar dragging[64] = {};
+                if (drop.Active) SStr_Format(dragging, S("kinds %u files %u"), drop.Summary.Kinds, drop.Summary.FileCount);
+                UI::Text(S("dragging"), SString_FromCStr(frame, dragging));
+            }
+            UI::EndContainer();
+            if (UI::Modal::IsOpen(g->Dialog))
+                UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
         static Runtime::Config Config()
@@ -939,6 +1027,123 @@ namespace
         Runtime::EventQueue::PostPointerMove(Runtime::Offscreen::GetEvents(app->Host), -32768, -32768);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
+        Close(app);
+    }
+
+    void DropsLandOnTheDeepestTarget()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "drop inner --files C:/photos/a.png,C:/photos/b.png");
+        DO(engine, "assert last.text == \"inner files 2 C:/photos/a.png\"");
+        DO(engine, "drop zone_button --url https://example.com/cat.png");
+        DO(engine, "assert last.text == \"zone url https://example.com/cat.png\"");
+        DO(engine, "drop inner_label --plain hello");
+        DO(engine, "assert last.text == \"inner text hello\"");
+        DO(engine, "drop zone --offset 4,190 --plain corner");
+        DO(engine, "assert last.text == \"zone text corner\"");
+        FAILS(engine, "drop plain --plain nowhere", "not_drop_target");
+        FAILS(engine, "drop open_dialog --plain nowhere", "not_drop_target");
+        FAILS(engine, "drop zone", "invalid_arguments");
+        CHECK(DropApp::g->Drops == 4);
+        const u32 live = SArena_LiveCount();
+        DO(engine, "drop zone --plain again");
+        DO(engine, "wait --frames 2");
+        CHECK(SArena_LiveCount() == live);
+        Close(app);
+    }
+
+    void DropHoverFollowsTheDrag()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "drop inner --files C:/a.png --hold");
+        DO(engine, "assert hovering.text == inner");
+        DO(engine, "assert inner.state.dropTarget == true");
+        DO(engine, "assert zone.state.dropTarget == false");
+        DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        DO(engine, "drop zone --offset 4,190 --hold");
+        DO(engine, "assert hovering.text == zone");
+        FAILS(engine, "drop plain", "not_drop_target");
+        DO(engine, "assert hovering missing");
+        DO(engine, "assert dragging.text == \"\"");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        DO(engine, "drop inner --plain held --hold");
+        DO(engine, "drop --leave");
+        DO(engine, "assert hovering missing");
+        DO(engine, "assert inner.state.dropTarget == false");
+        DO(engine, "assert last.text == \"\"");
+        DO(engine, "drop inner --plain held --hold");
+        DO(engine, "drop zone --offset 4,190");
+        DO(engine, "assert last.text == \"zone text held\"");
+        DO(engine, "assert hovering missing");
+        Close(app);
+    }
+
+    void DropBlockedByModal()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click open_dialog --wait");
+        const Json::Value& reply = FAILS(engine, "drop zone --plain behind", "blocked_target");
+        const Json::Value* error = Json::Get(&reply, S("error"));
+        CHECK(error && Json::Get(error, S("blockedBy")));
+        DO(engine, "assert hovering missing");
+        DO(engine, "key escape --wait");
+        DO(engine, "drop zone --plain front");
+        DO(engine, "assert last.text == \"zone text front\"");
+        Close(app);
+    }
+
+    void DropThroughTheEventQueue()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        DO(app->Engine, "wait");
+        Input::DropPayload* payload = Input::Internal::Drop::Create();
+        CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
+        Runtime::EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert zone.state.dropTarget == true");
+        Runtime::EventQueue::PostDropMove(events, 500, 400);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert zone.state.dropTarget == false");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        Runtime::EventQueue::PostDropMove(events, 60, 60);
+        Runtime::EventQueue::PostDrop(events, 60, 60, payload);
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
+        Runtime::EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
+        Close(app);
+    }
+
+    void DropKindsFilterAndDynamicTarget()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "drop urls_only --files C:/photos/a.png --hold");
+        DO(engine, "assert files_only.state.dropTarget == true");
+        DO(engine, "assert urls_only.state.dropTarget == false");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
+        DO(engine, "drop urls_only");
+        DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
+
+        DO(engine, "drop urls_only --url https://example.com/x --hold");
+        DO(engine, "assert urls_only.state.dropTarget == true");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
+        DO(engine, "drop urls_only");
+        DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
+
+        FAILS(engine, "drop files_only --plain nope", "not_drop_target");
+
+        DO(engine, "drop dynamic_text --plain hello --hold");
+        DO(engine, "assert dynamic_text.state.dropTarget == true");
+        DO(engine, "assert hovering.text == dynamic_text");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        DO(engine, "drop dynamic_text");
+        DO(engine, "assert last.text == \"dynamic_text text hello\"");
+        FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");
         Close(app);
     }
 
@@ -2584,6 +2789,85 @@ namespace
         const Json::Value* value = &result->ArrayValue.Items[0];
         for (const SChar* key : path) value = value ? Json::Get(value, key) : nullptr;
         return value ? Json::AsUInt(value) : 0;
+    }
+
+    template <int Instance>
+    struct CustomToastTestApp
+    {
+        struct State
+        {
+            UI::Toast::State* Toasts = nullptr;
+            u32 Dismissed = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_PushAndZeroStruct(permanentArena, State);
+            g->Toasts = UI::Toast::MakeState(permanentArena, 4);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(16)));
+            if (UI::Button(S("show"), SString_Literal(frame, S("Show"))).Activated())
+            {
+                UI::Toast::Params params = {};
+                params.Title = SString_Literal(frame, S("Copied"));
+                params.Kind = UI::Toast::Kind::Success;
+                params.DurationMs = 200;
+                UI::Toast::Show(g->Toasts, params);
+            }
+            UI::EndContainer();
+
+            UI::Toast::BeginBuild(S("toasts"), g->Toasts,
+                UI::Toast::Options{}
+                    .Width(UI::SizeFit())
+                    .AlignItems(UI::AlignItems::Center)
+                    .Gap(UI::Sp(UI::Theme::Spacing::S))
+                    .WindowMargins(Edges(10, 40, 60, 20)));
+            UI::Toast::Item item;
+            while (UI::Toast::BeginItem(g->Toasts, &item))
+            {
+                UI::Text(S("custom_title"), item.Title);
+                if (UI::Button(UI::KeyedID(S("custom_close"), item.Handle), SString_Literal(frame, S("OK")), UI::ButtonOptions{}.Ghost().Small())
+                        .Activated()
+                    && !item.Leaving)
+                {
+                    ++g->Dismissed;
+                    UI::Toast::Dismiss(g->Toasts, item.Handle);
+                }
+                UI::Toast::EndItem(g->Toasts);
+            }
+            UI::Toast::EndBuild(g->Toasts);
+        }
+    };
+
+    void ToastWindowMarginsAndCustomItems()
+    {
+        Session* app = OpenFor<CustomToastTestApp<51>>({ 640, 480 }, false);
+        DO(app->Engine, "click show --wait");
+        DO(app->Engine, "assert toasts.count == 1");
+        DO(app->Engine, "assert toast:1.title == Copied");
+        DO(app->Engine, "assert toast:1.kind == success");
+        DO(app->Engine, "assert custom_title.text == Copied");
+
+        const u64 x = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        const u64 y = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("y") });
+        const u64 w = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 h = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        CHECK(x + w == 640 - 40);
+        CHECK(y + h == 480 - 60);
+
+        DO(app->Engine, "hover toast:1");
+        DO(app->Engine, "wait --frames 30");
+        DO(app->Engine, "assert toasts.count == 1");
+
+        DO(app->Engine, "click custom_close:1 --wait");
+        DO(app->Engine, "assert toasts.count == 0");
+        CHECK(CustomToastTestApp<51>::g->Dismissed == 1);
+        Close(app);
     }
 
     void PerfCounts()
@@ -4881,6 +5165,11 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "PointerLeavesWindow", PointerLeavesWindow },
+        { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
+        { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },
+        { "DropBlockedByModal", DropBlockedByModal },
+        { "DropThroughTheEventQueue", DropThroughTheEventQueue },
+        { "DropKindsFilterAndDynamicTarget", DropKindsFilterAndDynamicTarget },
         { "HotkeyRebinding", HotkeyRebinding },
         { "HotkeyCapture", HotkeyCapture },
         { "HotkeyDispatch", HotkeyDispatch },
@@ -4933,6 +5222,7 @@ namespace
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
+        { "ToastWindowMarginsAndCustomItems", ToastWindowMarginsAndCustomItems },
         { "AccordionPresetAndStatusBar", AccordionPresetAndStatusBar },
         { "AccordionOwnedHeaders", AccordionOwnedHeaders },
         { "AccordionNestedFocusLeaves", AccordionNestedFocusLeaves },

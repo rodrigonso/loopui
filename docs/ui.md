@@ -222,7 +222,7 @@ Each element has:
 | `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `rowGap`, `columnGap`, `flexDirection` (`row`, `column`, `rowReverse`, `columnReverse`), alignment, `position`, `inset`, flex values, `flexWrap`. |
 | `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `material`. |
 | `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. |
-| `state` | `hot`, `active`, and `keyboardFocus` (`"hot"` or `"active"`). |
+| `state` | `hot`, `active`, `keyboardFocus` (`"hot"` or `"active"`), and `dropTarget` on the element a drag from another app would drop on ([Dropping from other apps](input.md#dropping-from-other-apps)). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
 | `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
 | `data` | The component payload, for example current text, checked value, icon name or text style. |
@@ -389,6 +389,11 @@ large images, call them from `Tasks::Submit` and publish the handle in the compl
 work is cancelled after decoding, release the unpublished handle from the worker. The framework
 copies encoded data, normalizes pixels to premultiplied BGRA, applies EXIF orientation by default,
 and uploads GPU textures lazily on the thread that draws frames.
+
+Encoded images free their decoded pixels after upload and re-decode on device loss.
+`LoadFromPixels` keeps its CPU pixel copy unless `LoadOptions::DiscardPixels` is set; with it set,
+the copy is freed after upload, and after device loss the image becomes `Image::Status::Lost` and
+draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
 
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.

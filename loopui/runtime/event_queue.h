@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
+#include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
 
 struct SArena;
@@ -15,6 +16,10 @@ namespace Runtime::EventQueue
         Text,
         InputReset,
         Call,
+        DropEnter,
+        DropMove,
+        DropLeave,
+        Drop,
     };
 
     struct Event
@@ -33,6 +38,8 @@ namespace Runtime::EventQueue
         u32 CodePoint = 0;
         void (*Fn)(void* data) = nullptr;
         void* Data = nullptr;
+        Input::DropSummary DropSummary = {};
+        Input::DropPayload* DropPayload = nullptr;
     };
 
     struct Queue;
@@ -70,6 +77,11 @@ namespace Runtime::EventQueue
     void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers, u16 consumedModifiers = 0);
     void PostText(Queue* queue, u32 codePoint);
     void PostInputReset(Queue* queue);
+
+    bool PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary);
+    bool PostDropMove(Queue* queue, i32 x, i32 y);
+    bool PostDropLeave(Queue* queue);
+    bool PostDrop(Queue* queue, i32 x, i32 y, Input::DropPayload* payload);
 
     // Runs fn(data) on the context's thread during its next frame.
     void Call(Queue* queue, void (*fn)(void* data), void* data);

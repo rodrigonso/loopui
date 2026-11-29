@@ -118,6 +118,12 @@ The host also provides the clipboard: app and UI code use `Runtime::Clipboard::S
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own
 offscreen.
 
+Drags from other apps come through the queue too: `PostDropEnter`, `PostDropMove` and
+`PostDropLeave` as one moves over the window, and `PostDrop` with a payload made by
+`Input::Internal::Drop::Create` (`platform/input/drop_internal.h`), which the queue then owns. A
+window posts what the OS gives it; under the offscreen host, the harness's `drop` and tests post
+their own.
+
 The offscreen host gives tests and tools full control. `Create` takes the app, a logical size and
 a scale; `Step(host, deltaUs)` advances the clock by exactly `deltaUs` and runs one frame;
 `GetEvents(host)` is the queue to post input to; `Resize` changes the viewport; and

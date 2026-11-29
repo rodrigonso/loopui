@@ -59,6 +59,8 @@ namespace Runtime
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
         const Rect32* DragAreas = nullptr;
         u32 DragAreaCount = 0;
+        u32 DropAcceptedKinds = 0;
+        u32 DropEventsRead = 0;
         bool ShutdownRequested = false;
     };
 

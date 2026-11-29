@@ -26,9 +26,11 @@ namespace Tasks
             void* Context;
             Runtime::EventQueue::Queue* Completions;
             PTP_TIMER Timer;
+            PTP_WORK WorkItem;
             u32 PeriodMs;
             u32 Generation;
             volatile LONG State;
+            bool Immediate;
         };
 
         struct TaskSystem
@@ -64,6 +66,7 @@ namespace Tasks
             e->Context = nullptr;
             e->Completions = nullptr;
             e->PeriodMs = 0;
+            e->Immediate = false;
             ::InterlockedExchange(&e->State, ES_Free);
             sys->FreeList[sys->FreeCount] = idx;
             sys->FreeCount++;
@@ -83,9 +86,8 @@ namespace Tasks
         void* PackCompletion(u32 idx, u32 generation) { return (void*)(((uintptr_t)idx << 32) | generation); }
         void Complete(void* data);
 
-        void CALLBACK TimerCallback(PTP_CALLBACK_INSTANCE, PVOID context, PTP_TIMER)
+        void RunEntry(u32 idx)
         {
-            u32 idx = (u32)(uintptr_t)context;
             TaskSystem* sys = g_taskSystem;
             if (!sys || idx >= c_maxEntries) return;
 
@@ -144,6 +146,15 @@ namespace Tasks
             }
         }
 
+        void CALLBACK TimerCallback(PTP_CALLBACK_INSTANCE, PVOID context, PTP_TIMER) { RunEntry((u32)(uintptr_t)context); }
+        void CALLBACK WorkCallback(PTP_CALLBACK_INSTANCE, PVOID context, PTP_WORK) { RunEntry((u32)(uintptr_t)context); }
+
+        void WaitForCallbacks(PTP_TIMER timer, PTP_WORK work)
+        {
+            if (work != nullptr) ::WaitForThreadpoolWorkCallbacks(work, TRUE);
+            else if (timer != nullptr) ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
+        }
+
         Handle SubmitInternal(Fn work, CompletionFn done, void* context, u32 firstFireMs, u32 periodMs)
         {
             TaskSystem* sys = g_taskSystem;
@@ -166,16 +177,21 @@ namespace Tasks
             }
 
             Entry* e = &sys->Entries[idx];
-            if (e->Timer == nullptr)
+            const bool immediate = firstFireMs == 0 && periodMs == 0;
+            if (immediate)
+            {
+                if (e->WorkItem == nullptr) e->WorkItem = ::CreateThreadpoolWork(WorkCallback, (PVOID)(uintptr_t)idx, nullptr);
+            }
+            else if (e->Timer == nullptr)
             {
                 e->Timer = ::CreateThreadpoolTimer(TimerCallback, (PVOID)(uintptr_t)idx, nullptr);
-                if (e->Timer == nullptr)
-                {
-                    sys->FreeList[sys->FreeCount] = idx;
-                    sys->FreeCount++;
-                    ::ReleaseSRWLockExclusive(&sys->Lock);
-                    return InvalidHandle;
-                }
+            }
+            if (immediate ? e->WorkItem == nullptr : e->Timer == nullptr)
+            {
+                sys->FreeList[sys->FreeCount] = idx;
+                sys->FreeCount++;
+                ::ReleaseSRWLockExclusive(&sys->Lock);
+                return InvalidHandle;
             }
 
             e->Work = work;
@@ -183,11 +199,19 @@ namespace Tasks
             e->Context = context;
             e->Completions = completions;
             e->PeriodMs = periodMs;
+            e->Immediate = immediate;
             const u32 generation = e->Generation;
             ::InterlockedExchange(&e->State, ES_Armed);
 
-            FILETIME ft = RelativeFileTime(firstFireMs);
-            ::SetThreadpoolTimer(e->Timer, &ft, 0, 0);
+            if (immediate)
+            {
+                ::SubmitThreadpoolWork(e->WorkItem);
+            }
+            else
+            {
+                FILETIME ft = RelativeFileTime(firstFireMs);
+                ::SetThreadpoolTimer(e->Timer, &ft, 0, 0);
+            }
             ::ReleaseSRWLockExclusive(&sys->Lock);
 
             Handle h = { idx, generation };
@@ -222,6 +246,8 @@ namespace Tasks
 
         PTP_TIMER timers[c_maxEntries] = {};
         u32 timerCount = 0;
+        PTP_WORK works[c_maxEntries] = {};
+        u32 workCount = 0;
 
         ::AcquireSRWLockExclusive(&sys->Lock);
         for (u32 i = 0; i < c_maxEntries; i++)
@@ -236,6 +262,11 @@ namespace Tasks
                 timers[timerCount++] = e->Timer;
                 e->Timer = nullptr;
             }
+            if (e->WorkItem != nullptr)
+            {
+                works[workCount++] = e->WorkItem;
+                e->WorkItem = nullptr;
+            }
         }
         ::ReleaseSRWLockExclusive(&sys->Lock);
 
@@ -244,6 +275,11 @@ namespace Tasks
             ::SetThreadpoolTimer(timers[i], nullptr, 0, 0);
             ::WaitForThreadpoolTimerCallbacks(timers[i], TRUE);
             ::CloseThreadpoolTimer(timers[i]);
+        }
+        for (u32 i = 0; i < workCount; i++)
+        {
+            ::WaitForThreadpoolWorkCallbacks(works[i], TRUE);
+            ::CloseThreadpoolWork(works[i]);
         }
 
         g_taskSystem = nullptr;
@@ -327,6 +363,7 @@ namespace Tasks
         if (!sys || h.Index >= c_maxEntries) return;
 
         PTP_TIMER timer = nullptr;
+        PTP_WORK work = nullptr;
         EntryState priorState = ES_Free;
         bool selfCancel = false;
 
@@ -340,7 +377,8 @@ namespace Tasks
 
         priorState = (EntryState)e->State;
         ::InterlockedExchange(&e->State, ES_Canceled);
-        timer = e->Timer;
+        if (e->Immediate) work = e->WorkItem;
+        else timer = e->Timer;
         selfCancel = tls_currentEntryIndex == h.Index && tls_currentGeneration == h.Generation;
         if (selfCancel)
         {
@@ -348,14 +386,11 @@ namespace Tasks
         }
         ::ReleaseSRWLockExclusive(&sys->Lock);
 
-        if (timer != nullptr)
+        if (timer != nullptr) ::SetThreadpoolTimer(timer, nullptr, 0, 0);
+        if (!selfCancel)
         {
-            ::SetThreadpoolTimer(timer, nullptr, 0, 0);
-            if (!selfCancel)
-            {
-                // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
-                ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
-            }
+            // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
+            WaitForCallbacks(timer, work);
         }
 
         if (selfCancel || priorState == ES_Pending || priorState == ES_Completing)
@@ -395,13 +430,15 @@ namespace Tasks
         {
             Handle handle = InvalidHandle;
             PTP_TIMER timer = nullptr;
+            PTP_WORK work = nullptr;
 
             ::AcquireSRWLockExclusive(&sys->Lock);
             Entry* e = &sys->Entries[idx];
             if (e->State != ES_Free && e->Completions == queue)
             {
                 handle = { idx, e->Generation };
-                timer = e->Timer;
+                if (e->Immediate) work = e->WorkItem;
+                else timer = e->Timer;
             }
             ::ReleaseSRWLockExclusive(&sys->Lock);
 
@@ -409,7 +446,7 @@ namespace Tasks
 
             Backend::Cancel(handle);
             // A task that cancelled itself may still be running, and frees itself when it returns.
-            if (timer != nullptr) ::WaitForThreadpoolTimerCallbacks(timer, TRUE);
+            WaitForCallbacks(timer, work);
 
             ::AcquireSRWLockExclusive(&sys->Lock);
             e = &sys->Entries[idx];

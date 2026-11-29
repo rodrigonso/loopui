@@ -46,7 +46,6 @@ namespace Image::Internal
         u32 Height = 0;
         u32 Stride = 0;
         u8 GenerateMipmaps : 1 = true;
-        u8 DiscardAfterUpload : 1 = false;
     };
 
     void BeginShutdown();
