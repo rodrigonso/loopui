@@ -26,6 +26,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Rounded clips under a scale (such as `VisualTransform`) now keep their exact subpixel bounds for
+  corner rounding instead of widening to whole pixels, so small radii no longer flatten out.
 - Unsnapped path strokes now inset the opaque core by half the 1 px AA fringe so rendered stroke
   width matches nominal width instead of expanding by ~1 px, and scale peak alpha for sub-1 px
   hairlines. Angled segments of pixel-grid-aligned strokes (`AlignStrokeToPixelGrid`) now ramp to
@@ -96,9 +98,6 @@ The first release.
 
 - Drawing a released image handle no longer evicts the GPU texture of a newer image reusing its
   slot.
-- A rounded clip under a scale, as an element's `VisualTransform` makes, keeps its corners where
-  they are: they were set on the clip's whole pixels, up to a pixel outside what it clips, which
-  left small radii looking square.
 - Text and glyphs on an app-chosen fill pick black or white by contrast ratio, so text on mid-bright
   fills such as orange or green stays readable.
 - A custom accent's focus ring keeps 3:1 against the window background.
