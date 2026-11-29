@@ -533,7 +533,8 @@ namespace Renderer
             g_frameState->CurrentTransform, txX, txY, txW, txH);
 
         Rect32 physRect;
-        if (ShouldSnapToPixelGrid())
+        const bool snap = ShouldSnapToPixelGrid();
+        if (snap)
         {
             physRect = { (i32)SnapPhysical(txX * dpi), (i32)SnapPhysical(txY * dpi), (i32)SnapPhysical((txX + txW) * dpi),
                 (i32)SnapPhysical((txY + txH) * dpi) };
@@ -554,7 +555,8 @@ namespace Renderer
             clipRadii[3] = (f32)crBL * scale;
         }
 
-        DrawListPushClip(physRect, clipRadii);
+        const Rect32f exact = { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
+        DrawListPushClip(physRect, clipRadii, snap ? nullptr : &exact);
     }
 
     void PopClipRect() { DrawListPopClip(); }

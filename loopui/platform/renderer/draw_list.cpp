@@ -110,7 +110,7 @@ namespace Renderer
         SArray_Clear(&dl.RetainedTextures);
     }
 
-    void DrawListPushClip(Rect32 rect, const f32 radii[4])
+    void DrawListPushClip(Rect32 rect, const f32 radii[4], const Rect32f* shape)
     {
         DrawList& dl = g_frameState->DrawList;
         if (dl.ClipDepth >= c_maxClipDepth)
@@ -125,8 +125,11 @@ namespace Renderer
         if (inner.Left >= inner.Right) inner.Right = inner.Left;
         if (inner.Top >= inner.Bottom) inner.Bottom = inner.Top;
 
-        const f32 halfW = (f32)(rect.Right - rect.Left) * 0.5f;
-        const f32 halfH = (f32)(rect.Bottom - rect.Top) * 0.5f;
+        // The rounded shape is the exact rect where it isn't on whole pixels, as under a scale: the
+        // scissor's whole pixels would put its corners up to a pixel outside what it clips.
+        const Rect32f exact = shape ? *shape : Rect32f{ (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
+        const f32 halfW = (exact.Right - exact.Left) * 0.5f;
+        const f32 halfH = (exact.Bottom - exact.Top) * 0.5f;
         const f32 maxRadius = fmaxf(0.0f, fminf(halfW, halfH));
         f32 clamped[4] = {};
         bool rounded = false;
@@ -142,8 +145,8 @@ namespace Renderer
             const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
             entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom);
             ClipData& clip = dl.Clips.Data[entry.ClipIndex];
-            clip.CenterX = (f32)rect.Left + halfW;
-            clip.CenterY = (f32)rect.Top + halfH;
+            clip.CenterX = exact.Left + halfW;
+            clip.CenterY = exact.Top + halfH;
             clip.HalfW = halfW;
             clip.HalfH = halfH;
             memcpy(clip.Radii, clamped, sizeof(clip.Radii));

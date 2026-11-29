@@ -369,7 +369,7 @@ namespace Renderer
 
     u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity);
 
-    void DrawListPushClip(Rect32 rect, const f32 radii[4]);
+    void DrawListPushClip(Rect32 rect, const f32 radii[4], const Rect32f* shape = nullptr);
     void DrawListPopClip();
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
