@@ -55,8 +55,6 @@ namespace Image
 
         bool IsShuttingDown() { return g_imageSystem && SAtomicLoad(&g_imageSystem->ShuttingDown) != 0; }
 
-        bool DiscardsPixels(const ImageRecord& record) { return record.SourceKind == ImageSourceKind::Encoded || record.Options.DiscardPixels; }
-
         Image::LoadResult MakeError(Image::Error error, Image::PlatformError platformError = {})
         {
             Image::LoadResult result = {};
@@ -491,10 +489,13 @@ namespace Image
         Image::Status status = Image::Status::Invalid;
         if (record)
         {
-            status = record->Error == Image::Error::UploadFailed || record->Error == Image::Error::TextureTooLarge
-                         ? Image::Status::UploadFailed
-                     : record->Error == Image::Error::PixelsDiscarded ? Image::Status::Lost
-                                                                       : Image::Status::Ready;
+            switch (record->Error)
+            {
+            case Image::Error::UploadFailed:
+            case Image::Error::TextureTooLarge: status = Image::Status::UploadFailed; break;
+            case Image::Error::PixelsDiscarded: status = Image::Status::Lost; break;
+            default: status = Image::Status::Ready; break;
+            }
         }
         SLockRelease(&g_imageSystem->Lock);
         return status;
@@ -589,7 +590,6 @@ namespace Image
                 outView->Height = record->Info.Height;
                 outView->Stride = record->Stride;
                 outView->GenerateMipmaps = record->Options.GenerateMipmaps;
-                outView->DiscardAfterUpload = DiscardsPixels(*record);
                 SLockRelease(&g_imageSystem->Lock);
                 return true;
             }
@@ -600,7 +600,7 @@ namespace Image
                 {
                     record->Error = Image::Error::PixelsDiscarded;
                     record->Platform = {};
-                    SAtomicStore(&g_imageSystem->LostCount, g_imageSystem->LostCount + 1);
+                    SAtomicFetchAdd(&g_imageSystem->LostCount, 1);
                 }
                 SLockRelease(&g_imageSystem->Lock);
                 if (outError) *outError = Image::Error::PixelsDiscarded;
@@ -677,7 +677,6 @@ namespace Image
             outView->Height = record->Info.Height;
             outView->Stride = record->Stride;
             outView->GenerateMipmaps = record->Options.GenerateMipmaps;
-            outView->DiscardAfterUpload = true;
             SLockRelease(&g_imageSystem->Lock);
             return true;
         }
@@ -691,7 +690,8 @@ namespace Image
             if (record && record->PinCount > 0)
             {
                 record->PinCount--;
-                if (uploadSucceeded && DiscardsPixels(*record) && record->PinCount == 0)
+                bool discard = record->SourceKind == ImageSourceKind::Encoded || record->Options.DiscardPixels;
+                if (uploadSucceeded && discard && record->PinCount == 0)
                 {
                     FreeBuffer((void**)&record->Pixels);
                     record->PixelByteCount = 0;

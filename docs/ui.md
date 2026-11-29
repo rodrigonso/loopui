@@ -390,11 +390,10 @@ work is cancelled after decoding, release the unpublished handle from the worker
 copies encoded data, normalizes pixels to premultiplied BGRA, applies EXIF orientation by default,
 and uploads GPU textures lazily on the thread that draws frames.
 
-Once uploaded, an image from encoded data frees its pixels and decodes them again only if the
-device is lost. `LoadFromPixels` keeps its copy of the pixels for that, unless
-`LoadOptions::DiscardPixels` is set: then the copy is freed too, and after a device loss the image
-turns `Image::Status::Lost` and draws nothing. When `Image::LostCount()` changes, look for such
-images and load them again. Set it for big pictures an app can make again, as a photo viewer can.
+Encoded images free their decoded pixels after upload and re-decode on device loss.
+`LoadFromPixels` keeps its CPU pixel copy unless `LoadOptions::DiscardPixels` is set; with it set,
+the copy is freed after upload, and after device loss the image becomes `Image::Status::Lost` and
+draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
 
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.

@@ -130,7 +130,7 @@ namespace Renderer
         }
 
         texture->Texture = created;
-        Image::Internal::ReleasePixels(image, pixels.DiscardAfterUpload);
+        Image::Internal::ReleasePixels(image, true);
         Image::Internal::SetRendererReady(image);
         if (outInfo)
         {

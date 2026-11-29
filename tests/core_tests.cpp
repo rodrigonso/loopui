@@ -3,12 +3,12 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/ui/components/calendar.h"
-#include "loopui/platform/image/image.h"
-#include "loopui/platform/image/image_internal.h"
 #include "loopui/ui/components/collections/id_table.h"
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
 #include "loopui/ui/layout.h"
+#include "loopui/platform/image/image.h"
+#include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -608,7 +608,6 @@ namespace
 
         Image::Handle kept = Image::LoadFromPixels(1, 1, 4, pixel, Image::PixelFormat::BGRA8Premultiplied).Image;
         Image::Internal::AcquirePixels(kept, &view, nullptr, nullptr);
-        Expect(!view.DiscardAfterUpload, "pixels handed over are kept after upload by default");
         Image::Internal::ReleasePixels(kept, true);
         Expect(Image::Internal::AcquirePixels(kept, &view, nullptr, nullptr), "kept pixels can be uploaded again");
         Image::Internal::ReleasePixels(kept, true);
@@ -617,7 +616,8 @@ namespace
         options.DiscardPixels = true;
         Image::Handle discarded = Image::LoadFromPixels(1, 1, 4, pixel, Image::PixelFormat::BGRA8Premultiplied, options).Image;
         Image::Internal::AcquirePixels(discarded, &view, nullptr, nullptr);
-        Expect(view.DiscardAfterUpload, "DiscardPixels frees the pixels after upload");
+        Image::Internal::ReleasePixels(discarded, false);
+        Expect(Image::Internal::AcquirePixels(discarded, &view, nullptr, nullptr), "failed upload keeps pixels");
         Image::Internal::ReleasePixels(discarded, true);
         Expect(Image::GetStatus(discarded) == Image::Status::Ready, "an uploaded image with discarded pixels is ready");
 
