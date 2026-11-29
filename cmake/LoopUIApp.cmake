@@ -462,6 +462,7 @@ function(loopui_add_app target)
     _loopui_add_executable(${target} ${_arguments})
     if(ARG_HARNESS)
         if(_hot_app)
+            get_filename_component(_loopui_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
             set(_module "${target}_module")
             set(_module_stub "${CMAKE_CURRENT_BINARY_DIR}/${target}.loopui_module.cpp")
             file(GENERATE OUTPUT "${_module_stub}" CONTENT
@@ -481,7 +482,7 @@ extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Runtime::Config* out) { 
             if(WIN32)
                 target_link_options(${_module} PRIVATE /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>")
             elseif(APPLE)
-                set_target_properties(${_module} PROPERTIES BUILD_RPATH "@loader_path")
+                set_target_properties(${_module} PROPERTIES BUILD_RPATH "@executable_path;@loader_path")
                 add_custom_command(TARGET ${_module} POST_BUILD
                     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                         "$<TARGET_FILE:${_module}>" "$<TARGET_FILE_DIR:${target}>"
