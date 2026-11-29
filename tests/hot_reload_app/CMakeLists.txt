@@ -1,5 +1,10 @@
 add_library(HotReloadHelper STATIC helper/helper.cpp)
 target_include_directories(HotReloadHelper PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/helper")
+target_compile_features(HotReloadHelper PRIVATE cxx_std_20)
+if(WIN32)
+    target_compile_definitions(HotReloadHelper PRIVATE UNICODE _UNICODE)
+endif()
+loopui_configure_compilation(HotReloadHelper)
 
 loopui_add_app(HotReloadApp
     HARNESS
