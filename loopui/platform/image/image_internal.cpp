@@ -596,7 +596,6 @@ namespace Image
 
             if (!record->EncodedBytes)
             {
-                // Pixels discarded after upload, with nothing to decode them from again.
                 if (record->Error != Image::Error::PixelsDiscarded)
                 {
                     record->Error = Image::Error::PixelsDiscarded;

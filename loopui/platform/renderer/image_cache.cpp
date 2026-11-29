@@ -82,7 +82,6 @@ namespace Renderer
         ImageTexture* texture = &g_imageResources->Textures[image.Index];
         if (texture->HandleGeneration != 0 && texture->HandleGeneration != image.Generation)
         {
-            // A released handle draws nothing, and leaves the texture to the image now in its slot.
             if (!Image::Internal::IsAlive(image)) return nullptr;
             ReleaseTexture(texture);
         }
