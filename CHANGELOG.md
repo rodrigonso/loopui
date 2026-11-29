@@ -10,6 +10,25 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Fixed
+
+- Hot reload CMake ergonomics: `loopui_add_app` now automatically forwards `target_link_libraries`,
+  `target_include_directories`, `target_compile_definitions`, `target_compile_options`,
+  `target_compile_features`, `target_link_directories`, `target_link_options`,
+  `target_precompile_headers`, `target_sources`, `add_dependencies`, and language standard
+  properties added to `<App>` onto `<App>_module`, while keeping Windows `.rc` files (and macOS
+  `MACOSX_PACKAGE_LOCATION` files) attached to the host executable/bundle. Non-trivial apps no
+  longer need manual `LOOPUI_HOT_MODULE` wiring for native libs, defines, include paths, or
+  `VERSIONINFO` resources.
+
+### Added
+
+- Hot reload documentation covering `loopui dev` / `--restart`, `loopui build --no-hot-reload`,
+  `App::Shutdown` reload lifecycle rules, and CMake target/resource behavior in
+  [docs/harness.md](docs/harness.md#hot-reload),
+  [docs/writing-an-app.md](docs/writing-an-app.md#hot-reload), and
+  [docs/building.md](docs/building.md).
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

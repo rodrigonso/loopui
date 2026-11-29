@@ -20,6 +20,12 @@ ship without it. `-ReleaseHarness` (`--release-harness`) puts it in, so agents c
 Release build. Each run sets the choice for the build tree, so a run without the switch takes
 the harness back out.
 
+In Debug builds, `-HotReload` (`--hot-reload`) sets `LOOPUI_HOT_RELOAD=ON`, building `LoopUI` as
+a shared library and splitting `HARNESS` apps into a thin host executable and a reloadable
+`<App>_module` library for sub-second [`loopui dev`](harness.md#hot-reload) reloads. `loopui.json`
+SDK apps enable Debug hot reload by default (`loopui build --no-hot-reload` opts out); Release
+builds always stay static with full LTO.
+
 The Windows wrapper builds with CMake, Ninja Multi-Config, `clang-cl`, `lld-link`, `llvm-lib`
 and `llvm-rc`. It discovers the installed tools, Windows SDK and target-specific Microsoft
 STL/UCRT libraries without invoking MSBuild, `cl.exe`, `link.exe`, `lib.exe`, `rc.exe`,
