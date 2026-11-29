@@ -12,6 +12,7 @@ namespace Harness::Cli
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false }, { S("--target"), true },
+            { S("--restart"), false }, { S("--no-hot-reload"), false },
         };
 
         bool TakesValue(const SChar* name)
@@ -68,12 +69,12 @@ namespace Harness::Cli
             "                                                then moves with frame time.\n"
             "                                                An app older than its sources fails with stale_build.\n"
             "  stop                                          Quit the app.\n"
-            "  dev [app] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
+            "  dev [app] [--restart] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
             "      [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
-            "                                                Build the app, start it again with the data and\n"
-            "                                                options it had and run a script. --watch repeats\n"
-            "                                                this whenever a source file changes, for a person:\n"
-            "                                                it never returns.\n"
+            "                                                Build the app and hot-reload it if running (or start it\n"
+            "                                                with the data and options it had). --restart forces a\n"
+            "                                                full rebuild and fresh process. --watch repeats whenever\n"
+            "                                                a source file changes, for a person: it never returns.\n"
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
             "  watch [--tail N]                              Follow the commands run in the session, for a person.\n"
@@ -94,7 +95,7 @@ namespace Harness::Cli
             "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
             "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
             "                                                pinned to the SDK in loopui.json, then build and test it.\n"
-            "  build [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--target T] [--keep-going] [--sdk VER|PATH]\n"
+            "  build [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER|PATH]\n"
             "                                                Ensure the app's pinned SDK is installed and build the app.\n"
             "  upgrade [version]                             Install a LoopUI SDK release (newest unless named) and\n"
             "                                                update loopui.json with its version and SHA-256.\n"

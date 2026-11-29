@@ -179,7 +179,7 @@ namespace Harness::Cli
             Project newProject;
             if (!FindProjectAt(destination, &newProject)) return FailTransport(S("no_project"));
             u32 elapsedMs = 0;
-            if (!BuildProject(newProject, nullptr, S("Debug"), nullptr, false, nullptr, false, true, &elapsedMs))
+            if (!BuildProject(newProject, nullptr, S("Debug"), nullptr, false, true, nullptr, false, true, &elapsedMs))
             {
                 Detail(S("path"), Text(destination));
                 return false;

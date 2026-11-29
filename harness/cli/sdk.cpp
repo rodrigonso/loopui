@@ -500,8 +500,29 @@ namespace Harness::Cli
         return resolveVersion(c_version, nullptr);
     }
 
+    bool SdkSupportsHotReload(const SChar* sdkDir)
+    {
+        if (!sdkDir || !sdkDir[0]) return false;
+        SChar script[c_maxPath];
+#if defined(_WIN32)
+        if (!FileSystem::JoinPath(sdkDir, S("tools\\build.ps1"), script, c_maxPath)) return false;
+        const char* needle = "HotReload";
+        const u32 needleLen = 9;
+#else
+        if (!FileSystem::JoinPath(sdkDir, S("tools/build.sh"), script, c_maxPath)) return false;
+        const char* needle = "--hot-reload";
+        const u32 needleLen = 12;
+#endif
+        byte* data = nullptr;
+        u64 size = 0;
+        if (!FileSystem::ReadEntireFile(script, &g_arena, &data, &size, 1 << 20) || size < needleLen) return false;
+        for (u64 i = 0; i + needleLen <= size; ++i)
+            if (memcmp(data + i, needle, needleLen) == 0) return true;
+        return false;
+    }
+
     bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
-        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
+        bool hotReload, const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
     {
         SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
         if (!ResolveSdk(&project, sdkOverride, true, sdkDir, sdkVer, sdkSha)) return false;
@@ -515,7 +536,8 @@ namespace Harness::Cli
             return FailTransport(S("build_failed"));
 
         const SChar* cfg = (config && config[0]) ? config : S("Debug");
-        const SChar* args[24];
+        const bool useHotReload = hotReload && SStr_CompareIgnoreCaseAscii(cfg, S("Release")) != 0 && SdkSupportsHotReload(sdkDir);
+        const SChar* args[28];
         u32 n = 0;
 
 #if defined(_WIN32)
@@ -540,6 +562,7 @@ namespace Harness::Cli
             args[n++] = self;
         }
         if (releaseHarness) args[n++] = S("-ReleaseHarness");
+        if (useHotReload) args[n++] = S("-HotReload");
         if (keepGoing) args[n++] = S("-KeepGoing");
         if (runTests) args[n++] = S("-Test");
         if (target && target[0])
@@ -562,6 +585,7 @@ namespace Harness::Cli
             args[n++] = self;
         }
         if (releaseHarness) args[n++] = S("--release-harness");
+        if (useHotReload) args[n++] = S("--hot-reload");
         if (keepGoing) args[n++] = S("--keep-going");
         if (runTests) args[n++] = S("--test");
         if (target && target[0])
@@ -577,13 +601,14 @@ namespace Harness::Cli
     int BuildCmd(const Platform::Arguments& arguments)
     {
         Reset();
-        const u32 allowed = Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness) | Bit(OTarget) | Bit(OKeepGoing) | Bit(OSdk);
+        const u32 allowed = Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness) | Bit(ONoHotReload) | Bit(OTarget) | Bit(OKeepGoing) | Bit(OSdk);
         if (!Parse(arguments, allowed, 0, 0)) return Usage();
 
         const SChar* config = Has(OConfig) ? g_values[OConfig] : S("Debug");
         if (SStr_CompareIgnoreCaseAscii(config, S("Debug")) && SStr_CompareIgnoreCaseAscii(config, S("Release")))
             return Invalid(S("--config must be Debug or Release.")), Usage();
-        const SChar* canonicalConfig = !SStr_CompareIgnoreCaseAscii(config, S("Release")) ? S("Release") : S("Debug");
+        const bool isRelease = !SStr_CompareIgnoreCaseAscii(config, S("Release"));
+        const SChar* canonicalConfig = isRelease ? S("Release") : S("Debug");
 
         const SChar* arch = Has(OArch) ? g_values[OArch] : DefaultArch();
         if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
@@ -600,7 +625,8 @@ namespace Harness::Cli
 
         u32 elapsedMs = 0;
         SChar sdkDir[c_maxPath] = {};
-        if (BuildProject(project, g_values[OSdk], canonicalConfig, arch, Has(OReleaseHarness), g_values[OTarget], Has(OKeepGoing), false, &elapsedMs, sdkDir))
+        const bool hotReload = !isRelease && !Has(ONoHotReload);
+        if (BuildProject(project, g_values[OSdk], canonicalConfig, arch, Has(OReleaseHarness), hotReload, g_values[OTarget], Has(OKeepGoing), false, &elapsedMs, sdkDir))
         {
             g_result = Object();
             if (project.App[0]) Set(&g_result, S("app"), Text(project.App));

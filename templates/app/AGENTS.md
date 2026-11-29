@@ -17,10 +17,11 @@ loopui test                         # build, then run every test in tests/
 loopui stop                         # always, including after a failure
 ```
 
-- After every code change, run `loopui dev` again: it stops the app, builds it and starts it with
-  the data it had. A failed build prints `build_failed` with `compilerErrors`: each error's `file`,
-  `line`, `column` and `message`. A build that succeeds with warnings lists them the same way
-  in `compilerWarnings`: fix them as you would an error.
+- After every code change, run `loopui dev` again: it hot-reloads the running app when only app
+  sources changed, or pass `loopui dev --restart` for a full rebuild and fresh process. A failed
+  build prints `build_failed` with `compilerErrors`: each error's `file`, `line`, `column` and
+  `message`. A build that succeeds with warnings lists them the same way in `compilerWarnings`: fix
+  them as you would an error.
 - A crash ends a command with `app_exited` and a `crash`: its `at` is the line of `src/` to open,
   and its `message` or `detail` says what went wrong there.
 - Targets are the string ids the code passes to UI calls, such as `S("increment")` in
