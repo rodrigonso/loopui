@@ -64,42 +64,18 @@ namespace Perf
         f32 GpuMs;
     };
 
-    namespace Internal
-    {
-        // Set only on the thread that turned counting on, so no other thread counts.
-        inline thread_local bool t_enabled = false;
-        extern u64 g_counters[(u32)Counter::Count];
-        extern u32 g_scope;
-        void CountScoped(Counter counter, ElementCounter elementCounter);
-        void ElementBuilt(u32* place, u64 key, const SChar* id, bool created);
-        u32 EnterLayout(u32 place);
-    }
-
     void Enable(bool enabled);
-    inline bool IsEnabled() { return Internal::t_enabled; }
+    bool IsEnabled();
 
     void Reset();
 
-    inline void Count(Counter counter, u64 n = 1)
-    {
-        if (Internal::t_enabled) Internal::g_counters[(u32)counter] += n;
-    }
-    inline void CountText(Counter counter)
-    {
-        if (Internal::t_enabled)
-            Internal::CountScoped(counter, counter == Counter::TextShaped ? ElementCounter::TextShaped : ElementCounter::TextRequests);
-    }
+    void Count(Counter counter, u64 n = 1);
+    void CountText(Counter counter);
     u64 Get(Counter counter);
 
-    inline void ElementBuilt(u32* place, u64 key, const SChar* id, bool created)
-    {
-        if (Internal::t_enabled) Internal::ElementBuilt(place, key, id, created);
-    }
-    inline u32 EnterLayout(u32 place) { return Internal::t_enabled ? Internal::EnterLayout(place) : NoElement; }
-    inline void SetScope(u32 place)
-    {
-        if (Internal::t_enabled) Internal::g_scope = place;
-    }
+    void ElementBuilt(u32* place, u64 key, const SChar* id, bool created);
+    u32 EnterLayout(u32 place);
+    void SetScope(u32 place);
 
     ElementTable GetElements();
     const ElementCounts* FindElement(u64 key);

@@ -25,6 +25,9 @@ loopui_configure_compilation(LoopUIAutomation)
 add_library(LoopUIHarness OBJECT app/app.cpp)
 add_library(LoopUI::Harness ALIAS LoopUIHarness)
 target_link_libraries(LoopUIHarness PUBLIC LoopUI::Automation)
+if(LOOPUI_HOT_RELOAD)
+    target_compile_definitions(LoopUIHarness PRIVATE LOOPUI_HOT_RELOAD=1)
+endif()
 target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHarness)
 
@@ -55,6 +58,15 @@ if(LOOPUI_BUILD_CLI)
     if(WIN32)
         target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     endif()
+    if(LOOPUI_HOT_RELOAD)
+        if(APPLE)
+            set_target_properties(LoopUICli PROPERTIES BUILD_RPATH "@loader_path")
+        endif()
+        add_custom_command(TARGET LoopUICli POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:LoopUI::LoopUI>" "$<TARGET_FILE_DIR:LoopUICli>"
+            VERBATIM)
+    endif()
 endif()
 
 # Describes the build tree next to the CLI: every harness app's executable and source
@@ -83,8 +95,13 @@ function(_loopui_write_app_manifest)
         if(_entries)
             string(APPEND _entries ",")
         endif()
+        set(_hot_json "")
+        get_target_property(_hot_mod ${_app} LOOPUI_HOT_MODULE)
+        if(_hot_mod)
+            set(_hot_json ",\"hotModule\":\"${_hot_mod}\",\"hotLibrary\":\"$<TARGET_FILE:${_hot_mod}>\"")
+        endif()
         string(APPEND _entries
-            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}}")
+            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}${_hot_json}}")
     endforeach()
 
     set(_env_json "")

@@ -125,6 +125,7 @@ namespace
 
 namespace Perf::Internal
 {
+    thread_local bool t_enabled = false;
     u64 g_counters[(u32)Counter::Count] = {};
     u32 g_scope = NoElement;
 
@@ -133,31 +134,51 @@ namespace Perf::Internal
         g_counters[(u32)counter]++;
         if (g_scope < g_state.Count) g_state.Entries[g_scope].Counts[(u32)elementCounter]++;
     }
-
-    void ElementBuilt(u32* place, u64 key, const SChar* id, bool created)
-    {
-        g_counters[(u32)Counter::ElementsBuilt]++;
-        g_counters[(u32)Counter::ElementsCreated] += created;
-        g_scope = *place = Place(*place, key, id);
-        if (g_scope == NoElement) return;
-        u32* counts = g_state.Entries[g_scope].Counts;
-        counts[(u32)ElementCounter::Built]++;
-        counts[(u32)ElementCounter::Created] += created;
-    }
-
-    u32 EnterLayout(u32 place)
-    {
-        const u32 previous = g_scope;
-        g_scope = place;
-        if (place < g_state.Count) g_state.Entries[place].Counts[(u32)ElementCounter::LayoutComputed]++;
-        return previous;
-    }
 }
 
 void Perf::Enable(bool enabled)
 {
     if (enabled) EnsureInitialized();
     Internal::t_enabled = enabled;
+}
+
+bool Perf::IsEnabled() { return Internal::t_enabled; }
+
+void Perf::Count(Counter counter, u64 n)
+{
+    if (Internal::t_enabled) Internal::g_counters[(u32)counter] += n;
+}
+
+void Perf::CountText(Counter counter)
+{
+    if (Internal::t_enabled)
+        Internal::CountScoped(counter, counter == Counter::TextShaped ? ElementCounter::TextShaped : ElementCounter::TextRequests);
+}
+
+void Perf::ElementBuilt(u32* place, u64 key, const SChar* id, bool created)
+{
+    if (!Internal::t_enabled) return;
+    Internal::g_counters[(u32)Counter::ElementsBuilt]++;
+    Internal::g_counters[(u32)Counter::ElementsCreated] += created;
+    Internal::g_scope = *place = Place(*place, key, id);
+    if (Internal::g_scope == NoElement) return;
+    u32* counts = g_state.Entries[Internal::g_scope].Counts;
+    counts[(u32)ElementCounter::Built]++;
+    counts[(u32)ElementCounter::Created] += created;
+}
+
+u32 Perf::EnterLayout(u32 place)
+{
+    if (!Internal::t_enabled) return NoElement;
+    const u32 previous = Internal::g_scope;
+    Internal::g_scope = place;
+    if (place < g_state.Count) g_state.Entries[place].Counts[(u32)ElementCounter::LayoutComputed]++;
+    return previous;
+}
+
+void Perf::SetScope(u32 place)
+{
+    if (Internal::t_enabled) Internal::g_scope = place;
 }
 
 void Perf::Reset()

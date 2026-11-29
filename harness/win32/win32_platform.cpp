@@ -669,6 +669,34 @@ namespace Harness::Platform
         return MoveFileExW((LPCWSTR)from, (LPCWSTR)to, MOVEFILE_REPLACE_EXISTING) != FALSE;
     }
 
+    bool CopyFileTo(const SChar* source, const SChar* destination)
+    {
+        return source && destination && ::CopyFileW((LPCWSTR)source, (LPCWSTR)destination, FALSE) != FALSE;
+    }
+
+    bool OpenLibrary(const SChar* path, Library* library)
+    {
+        if (!path || !library) return false;
+        library->Value = nullptr;
+        HMODULE module = ::LoadLibraryW((LPCWSTR)path);
+        if (!module) return false;
+        library->Value = module;
+        return true;
+    }
+
+    void* FindSymbol(Library library, const char* name)
+    {
+        if (!library.Value || !name) return nullptr;
+        return reinterpret_cast<void*>(::GetProcAddress(static_cast<HMODULE>(library.Value), name));
+    }
+
+    void CloseLibrary(Library* library)
+    {
+        if (!library || !library->Value) return;
+        ::FreeLibrary(static_cast<HMODULE>(library->Value));
+        library->Value = nullptr;
+    }
+
     bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity)
     {
         if (!path || !hexOut || capacity < 65) return false;

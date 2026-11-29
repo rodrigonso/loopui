@@ -98,9 +98,40 @@ namespace Runtime::Offscreen
         return host;
     }
 
+    void DestroyApp(Host* host)
+    {
+        if (!host) return;
+        if (host->Context)
+        {
+            DestroyContext(host->Context);
+            host->Context = nullptr;
+        }
+        host->Last = {};
+        host->ClipboardText = nullptr;
+        host->ClipboardLength = 0;
+        if (host->ClipboardArena) SArena_Reset(host->ClipboardArena);
+    }
+
+    void CreateApp(Host* host, const Config* app, const SChar* appDataDirectory)
+    {
+        S_FAIL_IF(!host || !app, S("Offscreen::CreateApp needs a host and app config"));
+        S_FAIL_IF(host->Context != nullptr, S("DestroyApp must be called before CreateApp"));
+        host->TimeUs = c_startTimeUs;
+        host->Last = {};
+        PublishClock(host);
+
+        ContextDesc context = {};
+        context.App = app;
+        context.AppDataDirectory = appDataDirectory;
+        context.Events = host->Events;
+        context.Services = { host, SetClipboardText, GetClipboardText, RunWindowCommand };
+        context.Environment = host->Environment;
+        host->Context = CreateContext(context);
+    }
+
     void Destroy(Host* host)
     {
-        DestroyContext(host->Context);
+        DestroyApp(host);
         EventQueue::Destroy(host->Events);
         Renderer::DestroyTarget(host->Target);
         SArena_Release(host->ClipboardArena);

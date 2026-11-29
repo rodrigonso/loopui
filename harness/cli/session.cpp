@@ -465,6 +465,18 @@ namespace Harness::Cli
         return ok;
     }
 
+    bool ReloadApp(const SChar* libraryPath)
+    {
+        if (!Attach()) return false;
+        auto message = Object();
+        Set(&message, S("reload"), Text(libraryPath));
+        Json::Value reply;
+        if (!Exchange(message, &reply) || !Absorb(reply)) return false;
+        g_result = Running();
+        Set(&g_result, S("reloaded"), Json::MakeBool(true));
+        return true;
+    }
+
     bool ParseLaunchOptions(LaunchOptions* options)
     {
         bool light = false;

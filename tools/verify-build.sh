@@ -14,14 +14,20 @@ esac
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build_root="$repo_root/build/cmake/macos-arm64"
-library="$build_root/$configuration/libLoopUI.a"
+cache="$build_root/CMakeCache.txt"
+hot_reload=0
+if grep '^LOOPUI_HOT_RELOAD:BOOL=ON$' "$cache" >/dev/null 2>&1; then
+    hot_reload=1
+    library="$build_root/$configuration/libLoopUI.dylib"
+else
+    library="$build_root/$configuration/libLoopUI.a"
+fi
 bundle="$build_root/examples/Gallery/$configuration/Gallery.app"
 executable="$bundle/Contents/MacOS/Gallery"
 dsym="$bundle.dSYM"
 dsym_binary="$dsym/Contents/Resources/DWARF/Gallery"
 plist="$bundle/Contents/Info.plist"
 resources="$bundle/Contents/Resources"
-cache="$build_root/CMakeCache.txt"
 
 fail() {
     echo "verify-build: $*" >&2
@@ -34,7 +40,11 @@ for output in "$library" "$executable" "$dsym_binary" "$plist" \
 done
 [ -s "$cache" ] || fail "missing CMake cache: $cache"
 
-file "$library" | grep 'archive' >/dev/null || fail "libLoopUI.a is not an archive"
+if [ "$hot_reload" -eq 1 ]; then
+    file "$library" | grep 'dynamically linked shared library' >/dev/null || fail "libLoopUI.dylib is not a shared library"
+else
+    file "$library" | grep 'archive' >/dev/null || fail "libLoopUI.a is not an archive"
+fi
 file "$executable" | grep 'Mach-O' >/dev/null || fail "Gallery is not Mach-O"
 file "$resources/LoopUI.metallib" >/dev/null
 [ "$(lipo -archs "$library")" = arm64 ] ||

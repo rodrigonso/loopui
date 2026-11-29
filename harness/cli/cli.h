@@ -125,6 +125,7 @@ namespace Harness::Cli
     void DetailError(const Json::Value* error);
     Json::Value StopApp();
     bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, const LaunchOptions& launch);
+    bool ReloadApp(const SChar* libraryPath);
     void Start();
     void Stop();
     void Status();
@@ -152,7 +153,9 @@ namespace Harness::Cli
 
     Manifest LoadManifest();
     Manifest LoadSelfManifest();
-    bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources);
+    bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
+        const SChar** hotModule = nullptr, const SChar** hotLibrary = nullptr);
+    bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
     bool IsPath(const SChar* app);
     bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
     void FindSources(const Manifest& manifest, const SChar* app, Sources* sources);

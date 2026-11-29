@@ -42,22 +42,9 @@ namespace Crash
         constexpr const SChar* Message(const SChar* message) { return message; }
     }
 
-    inline void NoteFrame(u64 thread, u32 frame)
-    {
-        Internal::g_notes.UiThread = thread;
-        Internal::g_notes.Frame = frame;
-    }
-    inline void NotePhase(Phase phase)
-    {
-        Internal::g_notes.Phase = phase;
-        Internal::g_notes.Element = nullptr;
-        Internal::g_notes.Parent = nullptr;
-    }
-    inline void NoteElement(const SChar* id, const SChar* parent)
-    {
-        Internal::g_notes.Element = id;
-        Internal::g_notes.Parent = parent;
-    }
+    void NoteFrame(u64 thread, u32 frame);
+    void NotePhase(Phase phase);
+    void NoteElement(const SChar* id, const SChar* parent);
     void NoteCommand(const SChar* const* words, u32 count);
 
     // Address space in which a fault means one thing, which the report then says: what describes

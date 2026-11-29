@@ -547,7 +547,13 @@ if(APPLE)
         LOOPUI_METALLIB_FILE "${LOOPUI_METALLIB}")
 endif()
 
-add_library(LoopUI STATIC
+option(LOOPUI_HOT_RELOAD "Build LoopUI as a shared library for app hot reload" OFF)
+set(_loopui_lib_type STATIC)
+if(LOOPUI_HOT_RELOAD)
+    set(_loopui_lib_type SHARED)
+endif()
+
+add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_CORE_SOURCES}
     ${LOOPUI_RUNTIME_SOURCES}
     ${LOOPUI_IMAGE_SOURCES}
@@ -555,6 +561,18 @@ add_library(LoopUI STATIC
     ${LOOPUI_UI_SOURCES}
     ${LOOPUI_LIBRARY_SHADER_SOURCES})
 add_library(LoopUI::LoopUI ALIAS LoopUI)
+if(LOOPUI_HOT_RELOAD)
+    set_target_properties(LoopUI PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    if(WIN32)
+        target_link_options(LoopUI PRIVATE /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>")
+        target_link_libraries(LoopUI PRIVATE user32.lib gdi32.lib shell32.lib ole32.lib advapi32.lib uuid.lib shlwapi.lib)
+    elseif(APPLE)
+        set_target_properties(LoopUI PROPERTIES
+            BUILD_WITH_INSTALL_RPATH ON
+            INSTALL_RPATH "@loader_path"
+            INSTALL_NAME_DIR "@rpath")
+    endif()
+endif()
 add_dependencies(LoopUI loopui_shaders)
 if(PROJECT_IS_TOP_LEVEL)
     if(TARGET loopui_source_checks)

@@ -25,6 +25,8 @@ param(
     # for the build tree: a run without this switch takes the harness back out.
     [switch]$ReleaseHarness,
 
+    [switch]$HotReload,
+
     # Optional path to the loopui CLI executable, forwarded to CMake for CTest harness tests.
     [string]$Cli
 )
@@ -37,6 +39,9 @@ if ($ConfigureOnly -and $Test) {
 }
 if ($Target -and ($ConfigureOnly -or $Test)) {
     throw '-Target builds part of the tree; it cannot be combined with -ConfigureOnly or -Test.'
+}
+if ($HotReload -and $Configuration -eq 'Release') {
+    throw '-HotReload is supported for Debug builds only.'
 }
 
 $architectureName = if ($Architecture -eq 'AMD64') { 'x64' } else { $Architecture.ToLower() }
@@ -210,9 +215,14 @@ function Stop-OnFailure {
 $buildFile = Join-Path $buildRoot "build-$Configuration.ninja"
 $configured = Test-Path -LiteralPath $buildFile -PathType Leaf
 $releaseHarnessValue = if ($ReleaseHarness) { 'ON' } else { 'OFF' }
+$hotReloadValue = if ($HotReload) { 'ON' } else { 'OFF' }
 $cachePath = Join-Path $buildRoot 'CMakeCache.txt'
 $cachedReleaseHarness = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
     $match = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_RELEASE_HARNESS:BOOL=(.*)$' | Select-Object -First 1
+    if ($match) { $match.Matches[0].Groups[1].Value }
+}
+$cachedHotReload = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
+    $match = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_HOT_RELOAD:BOOL=(.*)$' | Select-Object -First 1
     if ($match) { $match.Matches[0].Groups[1].Value }
 }
 $cachedSdkDir = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
@@ -224,7 +234,7 @@ $sdkChanged = ($sourceRoot -ne $frameworkRoot) -and ($cachedSdkDir -ne $sdkCmake
 
 Push-Location $sourceRoot
 try {
-    if ($ConfigureOnly -or -not $configured -or $cachedReleaseHarness -ne $releaseHarnessValue -or $sdkChanged) {
+    if ($ConfigureOnly -or -not $configured -or $cachedReleaseHarness -ne $releaseHarnessValue -or $cachedHotReload -ne $hotReloadValue -or $sdkChanged) {
         $toolchain = Join-Path $frameworkRoot 'cmake\toolchains\windows-llvm.cmake'
         $cmakeArch = if ($architectureName -eq 'x64') { 'x64' } else { 'ARM64' }
         $cfgArgs = @(
@@ -235,7 +245,8 @@ try {
             "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
             "-DLOOPUI_ARCH=$cmakeArch",
             "-DCMAKE_MAKE_PROGRAM=$ninja",
-            "-DLOOPUI_RELEASE_HARNESS=$releaseHarnessValue"
+            "-DLOOPUI_RELEASE_HARNESS=$releaseHarnessValue",
+            "-DLOOPUI_HOT_RELOAD=$hotReloadValue"
         )
         if ($sourceRoot -ne $frameworkRoot) {
             $cfgArgs += "-DLoopUI_DIR=$sdkCmakeDir"

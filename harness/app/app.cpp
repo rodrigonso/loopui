@@ -33,6 +33,11 @@ namespace Harness
             Runtime::Config App = {};
             SChar DataDirectory[FileSystem::MaxPathLength] = {};
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
+#if defined(LOOPUI_HOT_RELOAD)
+            SChar HotDirectory[FileSystem::MaxPathLength] = {};
+            Platform::Library HotModule = {};
+            u32 HotGeneration = 0;
+#endif
             LaunchOptions Launch = {};
             int ExitCode = 0;
 
@@ -42,9 +47,64 @@ namespace Harness
             char Line[65536] = {};
         };
 
+#if defined(LOOPUI_HOT_RELOAD)
+        using GetAppConfigFn = void (*)(Runtime::Config* out);
+
+        bool DefaultHotModulePath(SChar* out, u32 capacity)
+        {
+            SChar exe[FileSystem::MaxPathLength];
+            if (!Platform::ExecutablePath(exe, FileSystem::MaxPathLength)) return false;
+            u32 len = SStr_Length(exe);
+            u32 sep = len;
+            while (sep > 0 && exe[sep - 1] != u'\\' && exe[sep - 1] != u'/') --sep;
+            if (!sep) return false;
+            exe[sep - 1] = 0;
+            const SChar* file = exe + sep;
+            u32 stemLen = SStr_Length(file);
+#if S_PLATFORM_WINDOWS
+            if (stemLen > 4 && !SStr_CompareIgnoreCaseAscii(file + stemLen - 4, S(".exe"))) stemLen -= 4;
+            SChar stem[256];
+            if (stemLen >= 256) return false;
+            SStr_CopyRaw(stem, file, stemLen);
+            stem[stemLen] = 0;
+            return SStr_Format(out, capacity, S("%s\\%s_module.dll"), exe, stem) < capacity;
+#else
+            return SStr_Format(out, capacity, S("%s/lib%s_module.dylib"), exe, file) < capacity;
+#endif
+        }
+
+        bool LoadHotModule(const SChar* sourcePath, const SChar* hotDir, u32 generation, Platform::Library* outLib, Runtime::Config* outConfig)
+        {
+            if (!sourcePath || !sourcePath[0] || !hotDir || !hotDir[0]) return false;
+            FileSystem::MakeDirectory(hotDir);
+            SChar copyPath[FileSystem::MaxPathLength];
+#if S_PLATFORM_WINDOWS
+            if (SStr_Format(copyPath, FileSystem::MaxPathLength, S("%s\\hot.%u.dll"), hotDir, generation) >= FileSystem::MaxPathLength)
+                return false;
+#else
+            if (SStr_Format(copyPath, FileSystem::MaxPathLength, S("%s/hot.%u.dylib"), hotDir, generation) >= FileSystem::MaxPathLength)
+                return false;
+#endif
+            if (!Platform::CopyFileTo(sourcePath, copyPath)) return false;
+            Platform::Library lib = {};
+            if (!Platform::OpenLibrary(copyPath, &lib)) return false;
+            auto getConfig = reinterpret_cast<GetAppConfigFn>(Platform::FindSymbol(lib, "LoopUI_GetAppConfig"));
+            if (!getConfig)
+            {
+                Platform::CloseLibrary(&lib);
+                return false;
+            }
+            *outLib = lib;
+            *outConfig = {};
+            getConfig(outConfig);
+            return true;
+        }
+#endif
+
         bool Closing(Server* server)
         {
-            return Runtime::Offscreen::GetLastOutput(server->Host).ShutdownRequested;
+            return !server->Host || !Runtime::Offscreen::GetContext(server->Host)
+                || Runtime::Offscreen::GetLastOutput(server->Host).ShutdownRequested;
         }
 
         void RequestShutdown(void*) { Runtime::RequestShutdown(); }
@@ -78,6 +138,31 @@ namespace Harness
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
                 return reply;
             }
+#if defined(LOOPUI_HOT_RELOAD)
+            const auto* reload = Json::IsObject(message) ? Json::Get(message, S("reload")) : nullptr;
+            if (reload && Json::IsString(reload) && message->ObjectValue.Count == 1)
+            {
+                if (server->Engine) { Automation::Destroy(server->Engine); server->Engine = nullptr; }
+                Runtime::Offscreen::DestroyApp(server->Host);
+                Platform::CloseLibrary(&server->HotModule);
+
+                if (!LoadHotModule(Json::AsString(reload), server->HotDirectory, ++server->HotGeneration, &server->HotModule, &server->App))
+                {
+                    server->ExitCode = 2;
+                    return Failure(arena, S("reload_failed"));
+                }
+                Runtime::Offscreen::CreateApp(server->Host, &server->App, server->DataDirectory);
+                server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
+
+                auto result = Json::MakeObject(arena, 1);
+                Json::ObjectSet(arena, &result, S("reloaded"), Json::MakeBool(true));
+                auto reply = Json::MakeObject(arena, 3);
+                Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
+                Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Runtime::Offscreen::GetLastOutput(server->Host).Frame));
+                Json::ObjectSet(arena, &reply, S("result"), result);
+                return reply;
+            }
+#endif
             if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
             const u32 count = args->ArrayValue.Count;
             auto** words = (const SChar**)SArena_Alloc(arena, ((size_t)count + 1) * sizeof(SChar*), alignof(SChar*));
@@ -174,8 +259,8 @@ namespace Harness
             }
 
             Runtime::BeginProcessShutdown();
-            Automation::Destroy(server->Engine);
-            Runtime::Offscreen::Destroy(server->Host);
+            if (server->Engine) Automation::Destroy(server->Engine);
+            if (server->Host) Runtime::Offscreen::Destroy(server->Host);
             return server->ExitCode;
         }
 
@@ -184,7 +269,6 @@ namespace Harness
             SArena arena = SArena_Make();
             Server* server = SArena_PushAndZeroStruct(&arena, Server);
             *server = {};
-            server->App = Runtime::MakeAppConfig();
             server->Launch = launch;
             if (!Platform::FullPath(dataDirectory, server->DataDirectory, FileSystem::MaxPathLength)
                 || !FileSystem::MakeDirectory(server->DataDirectory)
@@ -194,11 +278,33 @@ namespace Harness
                 SArena_Release(&arena);
                 return 2;
             }
+#if defined(LOOPUI_HOT_RELOAD)
+            SChar defaultModule[FileSystem::MaxPathLength];
+            if (!FileSystem::JoinPath(server->DataDirectory, S("hot"), server->HotDirectory, FileSystem::MaxPathLength))
+            {
+                Platform::WriteError("The hot-reload directory path is invalid.\n");
+                SArena_Release(&arena);
+                return 2;
+            }
+            Platform::RemoveTree(server->HotDirectory);
+            if (!DefaultHotModulePath(defaultModule, FileSystem::MaxPathLength)
+                || !LoadHotModule(defaultModule, server->HotDirectory, ++server->HotGeneration, &server->HotModule, &server->App))
+            {
+                Platform::WriteError("Could not load the app hot-reload module.\n");
+                SArena_Release(&arena);
+                return 2;
+            }
+#else
+            server->App = Runtime::MakeAppConfig();
+#endif
             const Result listening = Platform::Listen(endpoint);
             if (listening != Result::Success)
             {
                 Platform::WriteError(listening == Result::AlreadyExists ? "The harness endpoint is already in use.\n"
                                                                         : "Could not create the harness endpoint.\n");
+#if defined(LOOPUI_HOT_RELOAD)
+                Platform::CloseLibrary(&server->HotModule);
+#endif
                 SArena_Release(&arena);
                 return 2;
             }
@@ -212,6 +318,9 @@ namespace Harness
             Platform::StopListening();
             Perf::IncludeArena(&server->ReplyArena);
             SArena_Release(&server->ReplyArena);
+#if defined(LOOPUI_HOT_RELOAD)
+            Platform::CloseLibrary(&server->HotModule);
+#endif
             SArena_Release(&arena);
             return result;
         }
@@ -223,7 +332,30 @@ namespace Harness
         const auto arguments = Platform::ReadArguments(&arena, argc, argv);
         int result;
         if (arguments.Count < 2 || !Is(arguments.Values[1], S("--harness")))
+        {
+#if defined(LOOPUI_HOT_RELOAD)
+            SChar defaultModule[FileSystem::MaxPathLength];
+            SChar tempDir[FileSystem::MaxPathLength];
+            SChar hotDir[FileSystem::MaxPathLength];
+            Platform::Library module = {};
+            Runtime::Config config = {};
+            if (DefaultHotModulePath(defaultModule, FileSystem::MaxPathLength)
+                && Platform::TempDirectory(tempDir, FileSystem::MaxPathLength)
+                && FileSystem::JoinPath(tempDir, S("loopui-hot-window"), hotDir, FileSystem::MaxPathLength)
+                && LoadHotModule(defaultModule, hotDir, (u32)Platform::CurrentProcessID(), &module, &config))
+            {
+                result = Runtime::RunWindow(config);
+                Platform::CloseLibrary(&module);
+            }
+            else
+            {
+                Platform::WriteError("Could not load the app hot-reload module.\n");
+                result = 2;
+            }
+#else
             result = Runtime::RunWindow(Runtime::MakeAppConfig());
+#endif
+        }
         else
         {
             const SChar* endpoint = nullptr;

@@ -25,6 +25,9 @@ namespace Runtime::Offscreen
     Host* Create(const HostDesc& desc);
     void Destroy(Host* host);
 
+    void DestroyApp(Host* host);
+    void CreateApp(Host* host, const Config* app, const SChar* appDataDirectory);
+
     EventQueue::Queue* GetEvents(Host* host);
     Context* GetContext(Host* host);
 
