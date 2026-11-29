@@ -34,8 +34,9 @@ const SChar* Http::GetResponseHeader(Http::Response* response, const SChar* name
 u32 Http::InFlight(Runtime::EventQueue::Queue* queue);
 ```
 
-A `Request` names a `Method` (`Get` or `Post`), a `Url` (`http://` or `https://`), optional
-`Headers` with `HeaderCount`, an optional `Body` with `BodyLengthBytes` (Post only), and two
+A `Request` names a `Method` (`Get`, `Post`, `Put`, `Patch`, or `Delete`), a `Url` (`http://`
+or `https://`), optional `Headers` with `HeaderCount`, an optional `Body` with `BodyLengthBytes`
+(non-`Get` methods), an optional `UserData` pointer echoed back on `Response::UserData`, and two
 callbacks:
 
 | Callback | Runs on | Use it to |
@@ -57,7 +58,8 @@ success, so each checks `response->Succeeded()` first. `Error` says what went wr
 **Lifetime.** `Body` (`BodyLengthBytes` long, not terminated), `response->Arena`, everything a
 parse callback allocated in it and every string `GetResponseHeader` returns are freed when
 `ResponseCallback` returns. Copy what you keep. The request's own strings and body are copied
-when `Start` returns, so they may be temporaries.
+when `Start` returns, so they may be temporaries. `UserData` is passed through untouched to both
+callbacks; whatever it points to must outlive the request.
 
 **Limits.** Eight requests are in flight at once; `Start` returns `InvalidRequestId` for a ninth,
 for a URL it can't read, for a header name holding a character a name can't, for a header value

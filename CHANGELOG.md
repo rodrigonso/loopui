@@ -23,6 +23,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   and `UI::Toast::BeginBuild` / `BeginItem` / `EndItem` / `EndBuild` (with flow builders on
   `Toast::Options`) let apps compose custom toast card content while keeping stacking, timers,
   pause-on-hover/focus and enter/exit animations.
+- `Http::Method::Put`, `Patch`, and `Delete` (all accepting a request body) and an optional
+  `UserData` pointer on `Http::Request` echoed back on `Http::Response`.
 
 ### Fixed
 

@@ -22,6 +22,9 @@ namespace Http
     {
         Get,
         Post,
+        Put,
+        Patch,
+        Delete,
     };
 
     enum class Error : u8
@@ -66,6 +69,7 @@ namespace Http
         // Valid until ResponseFn returns. ParseFn may allocate app-owned response data here.
         SArena* Arena = nullptr;
         ParsedResult Parsed = {};
+        void* UserData = nullptr;
 
         bool Succeeded() const { return Error == Http::Error::None && StatusCode >= 200 && StatusCode < 300; }
     };
@@ -81,6 +85,7 @@ namespace Http
         u32 PreallocateResponseBytes = 0;
         ParseFn ParseCallback = nullptr;
         ResponseFn ResponseCallback = nullptr;
+        void* UserData = nullptr;
     };
 
     void Initialize(const SChar* appName);
