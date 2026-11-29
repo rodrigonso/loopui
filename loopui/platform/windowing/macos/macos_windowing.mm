@@ -30,7 +30,6 @@ namespace
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
         Runtime::EventQueue::Queue* Events = nullptr;
-        u32 FramePending = 0;
         void* MainWindow = nullptr;
         void* MetalView = nullptr;
         void* MetalLayer = nullptr;
@@ -613,16 +612,7 @@ namespace
     LoopUIMetalView* MetalView() { return (__bridge LoopUIMetalView*)g_state->MetalView; }
 
 
-    void RequestWindowFrame(void*)
-    {
-        SAtomicStore(&g_state->FramePending, 0);
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-    }
-
-    void RequestFrame()
-    {
-        if (SAtomicCompareExchange(&g_state->FramePending, 0, 1)) Runtime::EventQueue::Call(Events(), RequestWindowFrame, nullptr);
-    }
+    void RequestFrame() { Runtime::EventQueue::Wake(Events()); }
 
     void RequestShutdownInFrame(void*) { Runtime::RequestShutdown(); }
 
@@ -1159,11 +1149,12 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
 Windowing::Handle Windowing::GetMainWindow() { return { g_state ? g_state->MainWindow : nullptr }; }
 
-Size32 Windowing::GetClientSize()
+Size32 Windowing::GetClientSize(u32* outGeneration)
 {
     SLockAcquire(&g_state->MetricsLock);
     Size32 result = g_state->ClientSize;
     SLockRelease(&g_state->MetricsLock);
+    if (outGeneration) *outGeneration = 0;
     return result;
 }
 
@@ -1174,6 +1165,10 @@ f32 Windowing::GetScaleFactor()
     SLockRelease(&g_state->MetricsLock);
     return result;
 }
+
+void Windowing::SetRenderThreadActive(bool) {}
+
+void Windowing::NotifyFramePresented(u32) {}
 
 void Windowing::ShowAndFocus(Handle window)
 {

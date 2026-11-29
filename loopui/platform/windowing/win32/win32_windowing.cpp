@@ -48,6 +48,14 @@ namespace
         Windowing::Handle MainWindow = {};
         SLock MetricsLock = {};
         Size32 ClientSize = {};
+        u32 MetricsGeneration = 0;
+        u32 PresentedGeneration = 0;
+        u32 WaitingGeneration = 0;
+        bool WaitingForResize = false;
+        bool WasMinimized = false;
+        u32 RenderThreadActive = 0;
+        HANDLE ResizePresentedEvent = nullptr;
+        HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
         u32 CurrentCursor = 0;
         RegionRegistry AppBarDragAreas = {};
@@ -64,12 +72,12 @@ namespace
         Windowing::LaunchConfig Launch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
-        u32 FramePending = 0;
     };
 
     State* g_state = nullptr;
     // Far enough outside that scaling to logical pixels can't bring it back onto the window.
     constexpr i32 c_pointerOutside = -32768;
+    constexpr u32 c_resizeSyncTimeoutMs = 50;
     HWND CreateMainWindow();
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -77,15 +85,40 @@ namespace
 
     Runtime::EventQueue::Queue* Events() { return g_state->Launch.Events; }
 
-    void RequestWindowFrame(void*)
-    {
-        SAtomicStore(&g_state->FramePending, 0);
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-    }
+    void RequestFrame() { Runtime::EventQueue::Wake(Events()); }
 
-    void RequestFrame()
+    void WaitForPresentedGeneration(u32 targetGeneration)
     {
-        if (SAtomicCompareExchange(&g_state->FramePending, 0, 1)) Runtime::EventQueue::Call(Events(), RequestWindowFrame, nullptr);
+        if (!g_state->ResizePresentedEvent || SAtomicLoad(&g_state->RenderThreadActive) == 0) return;
+
+        const u64 deadlineMs = ::GetTickCount64() + c_resizeSyncTimeoutMs;
+        for (;;)
+        {
+            SLockAcquire(&g_state->MetricsLock);
+            const bool done = (i32)(g_state->PresentedGeneration - targetGeneration) >= 0
+                              || SAtomicLoad(&g_state->RenderThreadActive) == 0;
+            if (done)
+            {
+                g_state->WaitingForResize = false;
+                SLockRelease(&g_state->MetricsLock);
+                return;
+            }
+            g_state->WaitingForResize = true;
+            g_state->WaitingGeneration = targetGeneration;
+            ::ResetEvent(g_state->ResizePresentedEvent);
+            SLockRelease(&g_state->MetricsLock);
+
+            const u64 nowMs = ::GetTickCount64();
+            if (nowMs >= deadlineMs)
+            {
+                SLockAcquire(&g_state->MetricsLock);
+                g_state->WaitingForResize = false;
+                SLockRelease(&g_state->MetricsLock);
+                return;
+            }
+
+            ::WaitForSingleObject(g_state->ResizePresentedEvent, (DWORD)(deadlineMs - nowMs));
+        }
     }
 
     void RequestShutdown(void*) { Runtime::RequestShutdown(); }
@@ -312,15 +345,39 @@ void Windowing::Initialize(SArena* permanentArena)
 
 Windowing::Handle Windowing::GetMainWindow() { return g_state ? g_state->MainWindow : Windowing::Handle{}; }
 
-Size32 Windowing::GetClientSize()
+Size32 Windowing::GetClientSize(u32* outGeneration)
 {
     SLockAcquire(&g_state->MetricsLock);
     const Size32 size = g_state->ClientSize;
+    if (outGeneration) *outGeneration = g_state->MetricsGeneration;
     SLockRelease(&g_state->MetricsLock);
     return size;
 }
 
 f32 Windowing::GetScaleFactor() { return DpiToScale(SAtomicLoad(&g_state->DPI)); }
+
+void Windowing::SetRenderThreadActive(bool active)
+{
+    SLockAcquire(&g_state->MetricsLock);
+    SAtomicStore(&g_state->RenderThreadActive, active ? 1u : 0u);
+    const bool shouldSignal = !active && g_state->WaitingForResize;
+    SLockRelease(&g_state->MetricsLock);
+
+    if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+}
+
+void Windowing::NotifyFramePresented(u32 generation)
+{
+    SLockAcquire(&g_state->MetricsLock);
+    if ((i32)(generation - g_state->PresentedGeneration) > 0)
+    {
+        g_state->PresentedGeneration = generation;
+    }
+    const bool shouldSignal = g_state->WaitingForResize && (i32)(g_state->PresentedGeneration - g_state->WaitingGeneration) >= 0;
+    SLockRelease(&g_state->MetricsLock);
+
+    if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+}
 
 bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemThemeDark) != 0; }
 
@@ -394,11 +451,18 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     const HRESULT ole = ::OleInitialize(nullptr);
     if (FAILED(ole)) Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed, 0x%08X)"), (u32)ole);
 
+    g_state->ResizePresentedEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+
     HWND mainWindow = CreateMainWindow();
     HANDLE renderThread = mainWindow ? ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0) : nullptr;
     if (!renderThread)
     {
         if (mainWindow) ::DestroyWindow(mainWindow);
+        if (g_state->ResizePresentedEvent)
+        {
+            ::CloseHandle(g_state->ResizePresentedEvent);
+            g_state->ResizePresentedEvent = nullptr;
+        }
         if (SUCCEEDED(ole)) ::OleUninitialize();
         return 1;
     }
@@ -417,6 +481,11 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
     ::WaitForSingleObject(renderThread, 5000);
     ::CloseHandle(renderThread);
+    if (g_state->ResizePresentedEvent)
+    {
+        ::CloseHandle(g_state->ResizePresentedEvent);
+        g_state->ResizePresentedEvent = nullptr;
+    }
     if (SUCCEEDED(ole)) ::OleUninitialize();
 
     return 0;
@@ -462,6 +531,7 @@ namespace
         RECT clientRect = {};
         ::GetClientRect(hwnd, &clientRect);
         g_state->MainWindow = { hwnd };
+        g_state->LastMonitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         SetClientSize({ (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) });
         SAtomicStore(&g_state->DPI, ::GetDpiForWindow(hwnd));
         Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
@@ -654,31 +724,63 @@ namespace
         }
         case WM_SIZING:
         {
-            ::DCompositionWaitForCompositorClock(0, nullptr, 20);
-            RECT* rect = (RECT*)lParam;
-
-            u32 w = rect->right - rect->left;
-            u32 h = rect->bottom - rect->top;
-            SetClientSize({ w, h });
-            RequestFrame();
-            break;
+            // Align the upcoming SetWindowPos + synchronous WM_SIZE present to the start of a
+            // DWM compositor interval so the window rect move and Present() land in the same frame.
+            const RECT* proposed = (const RECT*)lParam;
+            RECT current = {};
+            ::GetWindowRect(hwnd, &current);
+            if (proposed
+                && (proposed->left != current.left || proposed->top != current.top || proposed->right != current.right
+                    || proposed->bottom != current.bottom))
+            {
+                ::DCompositionWaitForCompositorClock(0, nullptr, 20);
+            }
+            return TRUE;
         }
         case WM_SIZE:
         {
-            if (wParam == SIZE_MINIMIZED) return 0;
+            if (wParam == SIZE_MINIMIZED)
+            {
+                g_state->WasMinimized = true;
+                return 0;
+            }
 
-            RECT clientRect;
-            GetClientRect(hwnd, &clientRect);
-            u32 w = clientRect.right - clientRect.left;
-            u32 h = clientRect.bottom - clientRect.top;
-            SetClientSize({ w, h });
+            const bool restoredFromMinimized = g_state->WasMinimized;
+            g_state->WasMinimized = false;
+
+            RECT clientRect = {};
+            ::GetClientRect(hwnd, &clientRect);
+            const u32 w = (u32)(clientRect.right - clientRect.left);
+            const u32 h = (u32)(clientRect.bottom - clientRect.top);
+            const Size32 newSize = { w, h };
+
+            u32 generation = 0;
+            bool shouldPresent = false;
+            SLockAcquire(&g_state->MetricsLock);
+            const bool sizeChanged = g_state->ClientSize.Width != newSize.Width || g_state->ClientSize.Height != newSize.Height;
+            g_state->ClientSize = newSize;
+            if (sizeChanged || restoredFromMinimized)
+            {
+                generation = ++g_state->MetricsGeneration;
+                shouldPresent = true;
+            }
+            SLockRelease(&g_state->MetricsLock);
+
+            if (!shouldPresent) return 0;
+
             RequestFrame();
+            if (w > 0 && h > 0) WaitForPresentedGeneration(generation);
             return 0;
         }
         case WM_MOVE:
         {
-            RequestFrame();
-            break;
+            HMONITOR monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if (monitor != g_state->LastMonitor)
+            {
+                g_state->LastMonitor = monitor;
+                RequestFrame();
+            }
+            return 0;
         }
         case WM_MOUSEMOVE:
         {

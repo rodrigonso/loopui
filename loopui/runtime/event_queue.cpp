@@ -143,6 +143,11 @@ namespace Runtime::EventQueue
         return empty;
     }
 
+    void Wake(Queue* queue)
+    {
+        if (queue && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
+    }
+
     void PostPointerMove(Queue* queue, i32 x, i32 y)
     {
         Event evt = MakeEvent(EventKind::PointerMove);

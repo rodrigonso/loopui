@@ -27,8 +27,9 @@
 namespace Renderer
 {
     inline constexpr u32 c_maxTargets = 8;
-    inline constexpr u32 c_presentationBuffersPerWindow = 2;
-    inline constexpr u32 c_presentationBufferOverAllocationPixels = 32;
+    inline constexpr u32 c_presentationBuffersPerWindow = 3;
+    inline constexpr u32 c_presentationBufferBucketPixels = 256;
+    inline constexpr u32 c_presentationBufferHeadroomPixels = 64;
 
     struct ProcessResources
     {
@@ -102,6 +103,7 @@ namespace Renderer
         TextRenderingState TextRendering = {};
 
         Size32 CompletedSize = {};
+        Size32 AllocatedSize = {};
         bool HasCompletedFrame = false;
     };
 

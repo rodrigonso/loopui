@@ -46,10 +46,10 @@ namespace Runtime
             }
         }
 
-        Environment ReadEnvironment(const WindowHost* host)
+        Environment ReadEnvironment(const WindowHost* host, u32* outMetricsGeneration = nullptr)
         {
             Environment environment = {};
-            environment.Viewport = Windowing::GetClientSize();
+            environment.Viewport = Windowing::GetClientSize(outMetricsGeneration);
             environment.Scale = Windowing::GetScaleFactor();
             environment.AppBar = Windowing::GetAppBarMetrics();
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
@@ -81,20 +81,23 @@ namespace Runtime
             bool shown = false;
             bool appearanceApplied = false;
             bool dark = true;
+            Windowing::SetRenderThreadActive(true);
             for (;;)
             {
                 const bool waited = HostLoop::WaitForFrame(&host->Wake, last);
                 const u64 now = HostLoop::Now();
 
+                u32 metricsGeneration = 0;
                 FrameInput input = {};
                 input.TimeUs = now;
                 input.DeltaUs = hasFrame && !waited ? now - lastTimeUs : 0;
-                input.Environment = ReadEnvironment(host);
+                input.Environment = ReadEnvironment(host, &metricsGeneration);
                 input.Target = target;
                 last = Frame(context, input);
                 lastTimeUs = now;
                 hasFrame = true;
                 if (last.ShutdownRequested) break;
+                Windowing::NotifyFramePresented(metricsGeneration);
 
                 Windowing::SetCursor(last.Cursor);
                 Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
@@ -113,6 +116,7 @@ namespace Runtime
                     last.Reasons |= FrameReason::Window;
                 }
             }
+            Windowing::SetRenderThreadActive(false);
 
             BeginProcessShutdown();
             DestroyContext(context);
