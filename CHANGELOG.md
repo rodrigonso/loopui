@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
 ### Fixed
 
 - Hot reload CMake ergonomics: `loopui_add_app` now automatically forwards `target_link_libraries`,
