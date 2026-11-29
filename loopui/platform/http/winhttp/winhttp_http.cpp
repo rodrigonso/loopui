@@ -109,7 +109,7 @@ namespace Http
         bool ValidateRequest(const Request& request)
         {
             if (!request.Url || request.Url[0] == u'\0') return false;
-            if (request.Method != Method::Get && request.Method != Method::Post) return false;
+            if (!Internal::IsValidMethod(request.Method)) return false;
             if (request.HeaderCount > 0 && !request.Headers) return false;
             if (request.BodyLengthBytes > 0 && !request.Body) return false;
             if (request.Method == Method::Get && request.BodyLengthBytes > 0) return false;
@@ -750,6 +750,7 @@ namespace Http
         const RequestId requestId = entry->Public.Id;
 
         entry->Completions = completions;
+        entry->Public.UserData = request.UserData;
         entry->ParseCallback = request.ParseCallback;
         entry->ResponseCallback = request.ResponseCallback;
         entry->Url = CopyString(&entry->Arena, request.Url, SStr_Length(request.Url));
@@ -783,7 +784,7 @@ namespace Http
             return requestId;
         }
 
-        const SChar* method = request.Method == Method::Get ? S("GET") : S("POST");
+        const SChar* method = Internal::MethodName(request.Method);
         const DWORD requestFlags = crackedUrl.Secure ? WINHTTP_FLAG_SECURE : 0;
         HoldOutstanding();
         entry->RequestHandle = ::WinHttpOpenRequest(entry->ConnectionHandle, ToWide(method), ToWide(path), nullptr, WINHTTP_NO_REFERER,

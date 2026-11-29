@@ -14,6 +14,24 @@ namespace Http::Internal
     // The URL, headers and body a request copies; past this, Start returns InvalidRequestId.
     inline constexpr size_t c_maxRequestBytes = 32ull * 1024 * 1024;
 
+    inline bool IsValidMethod(Method method)
+    {
+        return method == Method::Get || method == Method::Post || method == Method::Put || method == Method::Patch || method == Method::Delete;
+    }
+
+    inline const SChar* MethodName(Method method)
+    {
+        switch (method)
+        {
+        case Method::Get: return LOOPUI_S("GET");
+        case Method::Post: return LOOPUI_S("POST");
+        case Method::Put: return LOOPUI_S("PUT");
+        case Method::Patch: return LOOPUI_S("PATCH");
+        case Method::Delete: return LOOPUI_S("DELETE");
+        }
+        return LOOPUI_S("GET");
+    }
+
     inline const SChar* ErrorName(Error error)
     {
         switch (error)

@@ -34,8 +34,9 @@ const SChar* Http::GetResponseHeader(Http::Response* response, const SChar* name
 u32 Http::InFlight(Runtime::EventQueue::Queue* queue);
 ```
 
-A `Request` names a `Method` (`Get` or `Post`), a `Url` (`http://` or `https://`), optional
-`Headers` with `HeaderCount`, an optional `Body` with `BodyLengthBytes` (Post only), and two
+A `Request` names a `Method` (`Get`, `Post`, `Put`, `Patch`, or `Delete`), a `Url` (`http://`
+or `https://`), optional `Headers` with `HeaderCount`, an optional `Body` with `BodyLengthBytes`
+(non-`Get` methods), an optional `UserData` pointer echoed back on `Response::UserData`, and two
 callbacks:
 
 | Callback | Runs on | Use it to |

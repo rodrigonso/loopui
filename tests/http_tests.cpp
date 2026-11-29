@@ -52,9 +52,17 @@ namespace
         bool Served = false;
         bool BodyChecked = false;
         bool BodyIntact = false;
+        u32 MethodIndex = 0;
+        Http::RequestId MethodId = Http::InvalidRequestId;
+        bool MethodServed = false;
+        bool MethodsOk = true;
         bool HangResponded = false;
     };
     State g;
+
+    constexpr Http::Method c_extraMethods[] = { Http::Method::Put, Http::Method::Patch, Http::Method::Delete };
+    constexpr const char* c_extraMethodPrefixes[] = { "PUT /method ", "PATCH /method ", "DELETE /method " };
+    constexpr u32 c_extraMethodCount = 3;
 
     u8 BodyByte(u32 i) { return (u8)(i * 7 + (i >> 8)); }
 
@@ -105,7 +113,7 @@ namespace
     }
 
     // Reads a request's headers, so the client has sent the request on this connection.
-    void ReadRequest(Socket s)
+    void ReadRequest(Socket s, char* outHead = nullptr, size_t outCap = 0)
     {
         SetBlocking(s, true);
         char request[4096];
@@ -117,6 +125,12 @@ namespace
             have += (size_t)received;
             request[have] = 0;
             if (strstr(request, "\r\n\r\n")) break;
+        }
+        if (outHead && outCap)
+        {
+            const size_t copy = have < outCap - 1 ? have : outCap - 1;
+            memcpy(outHead, request, copy);
+            outHead[copy] = 0;
         }
     }
 
@@ -147,6 +161,15 @@ namespace
         if (response->Error != Http::Error::Cancelled) g.CancelsAllCancelled = false;
     }
 
+    void MethodArrived(Http::Response* response)
+    {
+        const uintptr_t expectedTag = (uintptr_t)(0x100u + g.MethodIndex);
+        if (!response->Succeeded() || (uintptr_t)response->UserData != expectedTag) g.MethodsOk = false;
+        g.MethodId = Http::InvalidRequestId;
+        g.MethodServed = false;
+        ++g.MethodIndex;
+    }
+
     void HangResponded(Http::Response*) { g.HangResponded = true; }
 
     Http::RequestId Get(const SChar* path, Http::ResponseFn responded)
@@ -172,9 +195,42 @@ namespace
                 Serve(s);
             }
         }
+        if (g.BodyChecked && g.MethodIndex < c_extraMethodCount)
+        {
+            if (g.MethodId == Http::InvalidRequestId)
+            {
+                SChar url[64];
+                SStr_Format(url, S("http://127.0.0.1:%u/method"), (u32)g.Port);
+                static const char c_payload[] = "{\"ok\":true}";
+                Http::Request req = {};
+                req.Method = c_extraMethods[g.MethodIndex];
+                req.Url = url;
+                req.Body = c_payload;
+                req.BodyLengthBytes = (u32)(sizeof(c_payload) - 1);
+                req.UserData = (void*)(uintptr_t)(0x100u + g.MethodIndex);
+                req.ResponseCallback = MethodArrived;
+                g.MethodId = Http::Start(req);
+                if (g.MethodId == Http::InvalidRequestId) g.MethodsOk = false;
+            }
+            if (g.MethodId != Http::InvalidRequestId && !g.MethodServed)
+            {
+                const Socket s = accept(g.Listener, nullptr, nullptr);
+                if (s != c_noSocket)
+                {
+                    g.MethodServed = true;
+                    char head[256] = {};
+                    ReadRequest(s, head, sizeof(head));
+                    if (strncmp(head, c_extraMethodPrefixes[g.MethodIndex], strlen(c_extraMethodPrefixes[g.MethodIndex])) != 0)
+                        g.MethodsOk = false;
+                    const char* resp = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    SendAll(s, resp, strlen(resp));
+                    CloseSocket(s);
+                }
+            }
+        }
         // Cancel more requests than the 8 request slots: every cancellation must invoke its callback
         // and return its slot instead of leaking it.
-        if (g.BodyChecked && g.CancelsCompleted < c_cancelRounds)
+        if (g.BodyChecked && g.MethodIndex == c_extraMethodCount && g.CancelsCompleted < c_cancelRounds)
         {
             if (g.CancelId == Http::InvalidRequestId && g.CancelsStarted == g.CancelsCompleted)
             {
@@ -230,13 +286,16 @@ int RunHttpTests(const SChar* dataDir)
     SleepMs(500);
 
     const bool bodyPassed = g.BodyChecked && g.BodyIntact;
+    const bool methodsPassed = g.MethodIndex == c_extraMethodCount && g.MethodsOk;
     const bool cancelPassed = g.CancelsStarted == c_cancelRounds && g.CancelsCompleted == c_cancelRounds && g.CancelsAllCancelled;
     const bool shutdownPassed = g.Hang != Http::InvalidRequestId && g.Held != c_noSocket && !g.HangResponded;
     printf("%s Http: a %u-byte body arrives whole (checked %d, intact %d)\n", bodyPassed ? "pass" : "FAIL", c_bodyBytes, g.BodyChecked,
         g.BodyIntact);
+    printf("%s Http: PUT/PATCH/DELETE and UserData round-trip (done %u/%u, ok %d)\n", methodsPassed ? "pass" : "FAIL", g.MethodIndex,
+        c_extraMethodCount, g.MethodsOk);
     printf("%s Http: %u cancelled requests complete and release slots (started %u, completed %u, cancelled %d)\n",
         cancelPassed ? "pass" : "FAIL", c_cancelRounds, g.CancelsStarted, g.CancelsCompleted, g.CancelsAllCancelled);
     printf("%s Http: shutdown with a request in flight (result %d, started %d, connected %d, responded %d)\n",
         shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Hang != Http::InvalidRequestId, g.Held != c_noSocket, g.HangResponded);
-    return result == 0 && bodyPassed && cancelPassed && shutdownPassed ? 0 : 1;
+    return result == 0 && bodyPassed && methodsPassed && cancelPassed && shutdownPassed ? 0 : 1;
 }
