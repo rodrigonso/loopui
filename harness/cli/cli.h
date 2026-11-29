@@ -135,6 +135,7 @@ namespace Harness::Cli
     {
         Json::Value Apps = {};
         Json::Value Build = {};
+        Json::Value Env = {};
         Json::Value Sources = {};
         const SChar* BinaryDirectory = S("");
         const SChar* Root = S("");
@@ -159,7 +160,8 @@ namespace Harness::Cli
     bool CheckBuilt(const SChar* executable);
     // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
     // warnings, with paths relative to root.
-    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs);
+    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs,
+        const Platform::EnvVar* env = nullptr, u32 envCount = 0);
     bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs);
     void AddCompilerWarnings(Json::Value* result);
 

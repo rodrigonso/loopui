@@ -93,8 +93,8 @@ printf '%s\n' "$app_graph" |
     grep "generated/macos/$configuration/metal/LoopUI.metallib" >/dev/null ||
     fail "the app build graph does not depend on the generated metallib"
 
-printf '%s\n' "$commands" | grep 'tools/check_layering\.cmake' >/dev/null ||
-    fail "layering check does not use the cross-platform CMake script"
+printf '%s\n' "$commands" | grep 'loopui_check' >/dev/null ||
+    fail "source checks do not run the native loopui_check tool"
 compiler_commands=$(printf '%s\n' "$commands" |
     awk '/(^|[ \/])clang\+\+([[:space:]]|$).*([[:space:]])-c([[:space:]])/')
 [ -n "$compiler_commands" ] ||

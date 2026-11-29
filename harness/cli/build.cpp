@@ -75,6 +75,7 @@ namespace Harness::Cli
                 return manifest;
             if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
             if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
+            if (const auto* env = Field(&value, S("env"))) manifest.Env = *env;
             if (const auto* sources = Field(&value, S("sources"))) manifest.Sources = *sources;
             manifest.BinaryDirectory = StringField(&value, S("binaryDir"));
             manifest.Root = StringField(&value, S("root"));
@@ -203,13 +204,14 @@ namespace Harness::Cli
         return true;
     }
 
-    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs)
+    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs,
+        const Platform::EnvVar* env, u32 envCount)
     {
         constexpr u32 c_buildTimeoutMs = 30 * 60 * 1000;
         FileSystem::RemoveFile(output);
         const u64 started = Time::GetTickCountUs();
         Platform::Process process;
-        if (!Platform::Launch(arguments, count, output, &process))
+        if (!Platform::Launch(arguments, count, output, &process, env, envCount))
         {
             Detail(S("command"), Text(arguments[0]));
             Detail(S("message"), Text(S("Could not run the build command.")));
@@ -257,9 +259,22 @@ namespace Harness::Cli
             arguments[i] = String(word) ? Json::AsString(word) : S("");
         }
         arguments[words] = app;
+        Platform::EnvVar* envVars = nullptr;
+        u32 envCount = 0;
+        if (Json::IsObject(&manifest.Env) && manifest.Env.ObjectValue.Count)
+        {
+            const u32 memberCount = manifest.Env.ObjectValue.Count;
+            envVars = (Platform::EnvVar*)SArena_Alloc(&g_arena, (size_t)memberCount * sizeof(Platform::EnvVar), alignof(Platform::EnvVar));
+            for (u32 i = 0; i < memberCount; ++i)
+            {
+                const auto& member = manifest.Env.ObjectValue.Members[i];
+                if (member.Key && String(&member.Value))
+                    envVars[envCount++] = { member.Key, Json::AsString(&member.Value) };
+            }
+        }
         const u64 buildStarted = Platform::FileTimeNow();
         g_lastBuildOutput[0] = 0;
-        if (!RunBuild(arguments, words + 1, output, manifest.Root, elapsedMs)) return false;
+        if (!RunBuild(arguments, words + 1, output, manifest.Root, elapsedMs, envVars, envCount)) return false;
         SStr_Copy(g_lastBuildOutput, output);
         SStr_Copy(g_lastBuildRoot, manifest.Root);
         if (Platform::ModifiedTime(executable) < buildStarted) Platform::SetModifiedTime(executable, buildStarted);

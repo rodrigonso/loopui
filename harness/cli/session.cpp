@@ -433,6 +433,7 @@ namespace Harness::Cli
         g_session.Launch = launch;
         bool ok = SaveSession();
         const u64 deadline = Time::GetTickCountUs() + (u64)c_replyTimeoutMs * 1000;
+        u32 pauseMs = 2;
         while (ok && !Connect(endpoint, 250))
         {
             int code = 0;
@@ -444,7 +445,11 @@ namespace Harness::Cli
                 ok = FailTransport(S("app_exited"));
             }
             else if (!Remaining(deadline)) ok = FailTransport(S("timeout"));
-            else Platform::Pause(25);
+            else
+            {
+                Platform::Pause(pauseMs);
+                pauseMs = pauseMs < 10 ? pauseMs * 2 : 20;
+            }
         }
         if (!ok)
         {

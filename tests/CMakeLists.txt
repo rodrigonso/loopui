@@ -2,6 +2,14 @@ loopui_add_test(LoopUIUnitTests SOURCES unit_tests.cpp core_tests.cpp runtime_te
 loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp options_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 
+if(TARGET loopui_check)
+    add_test(NAME LoopUICheckTests
+        COMMAND "${CMAKE_COMMAND}"
+            "-DLOOPUI_CHECK_BIN=$<TARGET_FILE:loopui_check>"
+            "-DLOOPUI_TEST_TMP_DIR=${CMAKE_CURRENT_BINARY_DIR}/loopui_check_test_tmp"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/test_loopui_check.cmake")
+endif()
+
 # loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in
 # this tree, so they never run at once.
 if(TARGET Gallery)

@@ -398,6 +398,7 @@ function(_loopui_add_executable target)
         target_link_options(${target} PRIVATE
             /MANIFEST:NO
             /DEBUG:FULL
+            "$<$<CONFIG:Debug>:/DEBUG:GHASH>"
             "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     endif()
 endfunction()
