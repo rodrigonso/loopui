@@ -73,7 +73,11 @@ bundle_id=$(plutil -extract CFBundleIdentifier raw "$plist")
 minimum=$(plutil -extract LSMinimumSystemVersion raw "$plist")
 [ "$minimum" = 14.0 ] || fail "unexpected LSMinimumSystemVersion: $minimum"
 
-linked=$(otool -L "$executable")
+if [ "$hot_reload" -eq 1 ]; then
+    linked=$(otool -L "$executable" "$library")
+else
+    linked=$(otool -L "$executable")
+fi
 for framework in AppKit Foundation QuartzCore Metal CoreText CoreGraphics ImageIO; do
     printf '%s\n' "$linked" | grep "/$framework.framework/" >/dev/null ||
         fail "missing linked framework: $framework"
