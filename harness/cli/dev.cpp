@@ -95,14 +95,13 @@ namespace Harness::Cli
                 if (ok)
                 {
                     manifest = LoadManifest();
-                    const bool sdkHotReload = SdkSupportsHotReload(sdkDir);
                     bool manifestReady = SamePath(manifest.Root, sdkDir)
                         && Json::IsArray(&manifest.Build) && manifest.Build.ArrayValue.Count > 0;
                     if (manifestReady)
                     {
                         if (FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary))
                         {
-                            if (!sdkHotReload || (hotModule && hotModule[0] && hotLibrary && hotLibrary[0]))
+                            if (hotModule && hotModule[0] && hotLibrary && hotLibrary[0])
                                 foundApp = true;
                         }
                         else

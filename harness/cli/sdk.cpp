@@ -500,27 +500,6 @@ namespace Harness::Cli
         return resolveVersion(c_version, nullptr);
     }
 
-    bool SdkSupportsHotReload(const SChar* sdkDir)
-    {
-        if (!sdkDir || !sdkDir[0]) return false;
-        SChar script[c_maxPath];
-#if defined(_WIN32)
-        if (!FileSystem::JoinPath(sdkDir, S("tools\\build.ps1"), script, c_maxPath)) return false;
-        const char* needle = "HotReload";
-        const u32 needleLen = 9;
-#else
-        if (!FileSystem::JoinPath(sdkDir, S("tools/build.sh"), script, c_maxPath)) return false;
-        const char* needle = "--hot-reload";
-        const u32 needleLen = 12;
-#endif
-        byte* data = nullptr;
-        u64 size = 0;
-        if (!FileSystem::ReadEntireFile(script, &g_arena, &data, &size, 1 << 20) || size < needleLen) return false;
-        for (u64 i = 0; i + needleLen <= size; ++i)
-            if (memcmp(data + i, needle, needleLen) == 0) return true;
-        return false;
-    }
-
     bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
         bool hotReload, const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
     {
@@ -536,7 +515,7 @@ namespace Harness::Cli
             return FailTransport(S("build_failed"));
 
         const SChar* cfg = (config && config[0]) ? config : S("Debug");
-        const bool useHotReload = hotReload && SStr_CompareIgnoreCaseAscii(cfg, S("Release")) != 0 && SdkSupportsHotReload(sdkDir);
+        const bool useHotReload = hotReload && SStr_CompareIgnoreCaseAscii(cfg, S("Release")) != 0;
         const SChar* args[28];
         u32 n = 0;
 

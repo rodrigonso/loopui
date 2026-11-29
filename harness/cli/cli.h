@@ -218,7 +218,6 @@ namespace Harness::Cli
         bool* isLocalOut = nullptr);
     bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
         bool hotReload, const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut = nullptr);
-    bool SdkSupportsHotReload(const SChar* sdkDir);
 
     int BuildCmd(const Platform::Arguments& arguments);
     int Dev(const Platform::Arguments& arguments);
