@@ -435,7 +435,14 @@ namespace
                     params.DurationMs = 0;
                     UI::Toast::Show(state, params);
                 }
-                UI::Toast::Build(S("c"), state, Options<UI::Toast::Options>());
+                UI::Toast::BeginBuild(S("c"), state, Options<UI::Toast::Options>());
+                while (UI::Toast::BeginItem(state))
+                {
+                    UI::Text(S("a"), Label(S("One")));
+                    UI::Button(S("b"), Label(S("Two")));
+                    UI::Toast::EndItem(state);
+                }
+                UI::Toast::EndBuild(state);
             } },
         { "ListView",
             []

@@ -222,6 +222,23 @@ UI::Toast::Result result = UI::Toast::Build(S("toasts"), toasts);
 if (result.ActionToast == archived) Restore();
 ```
 
+For custom toast card content, use the scoped `BeginBuild` / `BeginItem` / `EndItem` / `EndBuild`
+pair — `Toast` still owns stacking, timers, pause-on-hover/focus and enter/exit animations:
+
+```cpp
+UI::Toast::BeginBuild(S("toasts"), toasts,
+    UI::Toast::Options{}.Width(UI::SizeFit()).AlignItems(UI::AlignItems::Center).WindowMargins(Edges(16, 16, 56, 16)));
+UI::Toast::Item item;
+while (UI::Toast::BeginItem(toasts, &item))
+{
+    UI::Text(S("title"), item.Title);
+    if (UI::IconButton(UI::KeyedID(S("close"), item.Handle), UI::IconId::Close, UI::ButtonOptions{}.Ghost().Small()).Activated())
+        UI::Toast::Dismiss(toasts, item.Handle);
+    UI::Toast::EndItem(toasts);
+}
+UI::Toast::EndBuild(toasts);
+```
+
 - **State**: `MakeState(arena, capacity = 6)`, `ReleaseState`, `Show(state, params)` (returns a
   `Handle`), `Dismiss(state, handle)`, `Clear`, `Count`. Showing more than `capacity` toasts
   dismisses the oldest, which animates out like any other.
@@ -231,8 +248,11 @@ if (result.ActionToast == archived) Restore();
   frame strings are fine. Storage grows with the text shown, up to 127 characters of title, 511
   of message and 47 of action label.
 - **Options**: `Corner(Toast::Corner)` (`BottomRight` by default; also `BottomLeft`, `TopRight`
-  and `TopLeft`). `Width` and the rest of `ElementOptions` style each card, a Floating surface
-  360 pixels wide.
+  and `TopLeft`), and `WindowMargins(Edges)`, how far the stack keeps from the window's edges
+  (the theme's XL spacing all round by default), to clear an app's own controls in that corner.
+  `Width`, flow builders (`Row`, `Column`, `Gap`, `AlignItems`, ...) and the rest of
+  `ElementOptions` style each card, a Floating surface 360 pixels wide by default. `BeginItem`
+  also accepts per-card `ElementOptions` overrides.
 - **Result**: `ActionToast` is the handle whose action button was clicked this frame, or zero.
   The action also dismisses its toast.
 - **Behaviour**: each toast has a close button. The timer pauses while the pointer is over the

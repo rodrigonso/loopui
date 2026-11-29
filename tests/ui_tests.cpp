@@ -2791,6 +2791,85 @@ namespace
         return value ? Json::AsUInt(value) : 0;
     }
 
+    template <int Instance>
+    struct CustomToastTestApp
+    {
+        struct State
+        {
+            UI::Toast::State* Toasts = nullptr;
+            u32 Dismissed = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_PushAndZeroStruct(permanentArena, State);
+            g->Toasts = UI::Toast::MakeState(permanentArena, 4);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(16)));
+            if (UI::Button(S("show"), SString_Literal(frame, S("Show"))).Activated())
+            {
+                UI::Toast::Params params = {};
+                params.Title = SString_Literal(frame, S("Copied"));
+                params.Kind = UI::Toast::Kind::Success;
+                params.DurationMs = 200;
+                UI::Toast::Show(g->Toasts, params);
+            }
+            UI::EndContainer();
+
+            UI::Toast::BeginBuild(S("toasts"), g->Toasts,
+                UI::Toast::Options{}
+                    .Width(UI::SizeFit())
+                    .AlignItems(UI::AlignItems::Center)
+                    .Gap(UI::Sp(UI::Theme::Spacing::S))
+                    .WindowMargins(Edges(10, 40, 60, 20)));
+            UI::Toast::Item item;
+            while (UI::Toast::BeginItem(g->Toasts, &item))
+            {
+                UI::Text(S("custom_title"), item.Title);
+                if (UI::Button(UI::KeyedID(S("custom_close"), item.Handle), SString_Literal(frame, S("OK")), UI::ButtonOptions{}.Ghost().Small())
+                        .Activated()
+                    && !item.Leaving)
+                {
+                    ++g->Dismissed;
+                    UI::Toast::Dismiss(g->Toasts, item.Handle);
+                }
+                UI::Toast::EndItem(g->Toasts);
+            }
+            UI::Toast::EndBuild(g->Toasts);
+        }
+    };
+
+    void ToastWindowMarginsAndCustomItems()
+    {
+        Session* app = OpenFor<CustomToastTestApp<51>>({ 640, 480 }, false);
+        DO(app->Engine, "click show --wait");
+        DO(app->Engine, "assert toasts.count == 1");
+        DO(app->Engine, "assert toast:1.title == Copied");
+        DO(app->Engine, "assert toast:1.kind == success");
+        DO(app->Engine, "assert custom_title.text == Copied");
+
+        const u64 x = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        const u64 y = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("y") });
+        const u64 w = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 h = QueryNumber(app->Engine, S("query toast:1 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        CHECK(x + w == 640 - 40);
+        CHECK(y + h == 480 - 60);
+
+        DO(app->Engine, "hover toast:1");
+        DO(app->Engine, "wait --frames 30");
+        DO(app->Engine, "assert toasts.count == 1");
+
+        DO(app->Engine, "click custom_close:1 --wait");
+        DO(app->Engine, "assert toasts.count == 0");
+        CHECK(CustomToastTestApp<51>::g->Dismissed == 1);
+        Close(app);
+    }
+
     void PerfCounts()
     {
         Session* app = Open<0>();
@@ -5143,6 +5222,7 @@ namespace
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "ListRowsRevision", ListRowsRevision },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
+        { "ToastWindowMarginsAndCustomItems", ToastWindowMarginsAndCustomItems },
         { "AccordionPresetAndStatusBar", AccordionPresetAndStatusBar },
         { "AccordionOwnedHeaders", AccordionOwnedHeaders },
         { "AccordionNestedFocusLeaves", AccordionNestedFocusLeaves },

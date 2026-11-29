@@ -39,18 +39,35 @@ namespace UI::Toast
         S_UI_BOX_BUILDERS(Options)
         S_UI_NO_PLACE_BUILDERS
         S_UI_SURFACE_BUILDERS(Options)
+        S_UI_DIRECTION_BUILDERS(Options)
+        S_UI_ARRANGE_BUILDERS(Options)
         S_UI_NO_INTERACTION_BUILDERS
         S_UI_SIZE_BUILDERS(Options)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         Toast::Corner _Corner = Toast::Corner::BottomRight;
+        Opt<Edges> _WindowMargins = {};
 
         Options& Corner(Toast::Corner corner)
         {
             _Corner = corner;
             return *this;
         }
+        Options& WindowMargins(Edges margins)
+        {
+            _WindowMargins = margins;
+            return *this;
+        }
+    };
+
+    struct Item
+    {
+        Toast::Handle Handle = 0;
+        SString Title = {};
+        SString Message = {};
+        SString Action = {};
+        Toast::Kind Kind = Toast::Kind::Info;
+        u8 Sticky : 1 = false;
+        u8 Leaving : 1 = false;
     };
 
     struct Result : ElementResult
@@ -91,4 +108,9 @@ namespace UI::Toast
     u32 Count(const State* state);
 
     Result Build(const SChar* id, State* state, const Options& options = {});
+
+    Element& BeginBuild(const SChar* id, State* state, const Options& options = {});
+    bool BeginItem(State* state, Item* outItem = nullptr, const ElementOptions& cardOptions = {});
+    ItemResult EndItem(State* state);
+    Result EndBuild(State* state);
 }

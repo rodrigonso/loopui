@@ -19,6 +19,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   would take it; `Dropped` and `UI::GetDropPayload` give what landed. `loopui drop` drags them in
   under the harness, with `--hold` to check the highlight. See
   [Dropping from other apps](docs/input.md#dropping-from-other-apps).
+- `UI::Toast::Options::WindowMargins` sets how far the toast stack keeps from the window's edges,
+  and `UI::Toast::BeginBuild` / `BeginItem` / `EndItem` / `EndBuild` (with flow builders on
+  `Toast::Options`) let apps compose custom toast card content while keeping stacking, timers,
+  pause-on-hover/focus and enter/exit animations.
 
 ### Fixed
 
@@ -84,9 +88,12 @@ The first release.
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and
   saves them with the other appearance settings.
+<<<<<<< HEAD
 - `Image::LoadOptions::DiscardPixels` frees CPU pixels passed to `LoadFromPixels` after GPU upload.
   On device loss, those images become `Image::Status::Lost` (`Image::Error::PixelsDiscarded`) and
   increment `Image::LostCount()`.
+=======
+>>>>>>> 5c02b9f (Replace Toast::SingleLine with scoped BeginBuild/BeginItem/EndItem/EndBuild)
 
 ### Fixed
 
