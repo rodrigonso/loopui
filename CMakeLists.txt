@@ -2,8 +2,6 @@ cmake_minimum_required(VERSION 3.25)
 
 project(LoopUI VERSION 0.2.0 LANGUAGES CXX)
 
-# Allow Ninja to compile downstream sources in parallel with static library utility dependencies
-# (such as loopui_source_checks) instead of serializing compilation behind them.
 set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 
 if(WIN32)
@@ -438,20 +436,15 @@ namespace LoopUISelfContained { inline constexpr int ${_stem} = 1; }
     endforeach()
 endif()
 
-# Layering and slop checks guard LoopUI's own source tree; consumer SDK builds skip them.
 if(PROJECT_IS_TOP_LEVEL)
     list(APPEND LOOPUI_CORE_SOURCES loopui/layering_check.cpp)
 
-    set(_loopui_arches "${CMAKE_HOST_SYSTEM_PROCESSOR}" "${CMAKE_SYSTEM_PROCESSOR}")
-    set(_loopui_norm_arches)
-    foreach(_a IN LISTS _loopui_arches)
-        string(TOLOWER "${_a}" _a)
-        string(REPLACE "x86_64" "amd64" _a "${_a}")
-        string(REPLACE "aarch64" "arm64" _a "${_a}")
-        list(APPEND _loopui_norm_arches "${_a}")
-    endforeach()
-    list(GET _loopui_norm_arches 0 _loopui_host_arch)
-    list(GET _loopui_norm_arches 1 _loopui_target_arch)
+    string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" _loopui_host_arch)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _loopui_target_arch)
+    string(REPLACE "x86_64" "amd64" _loopui_host_arch "${_loopui_host_arch}")
+    string(REPLACE "aarch64" "arm64" _loopui_host_arch "${_loopui_host_arch}")
+    string(REPLACE "x86_64" "amd64" _loopui_target_arch "${_loopui_target_arch}")
+    string(REPLACE "aarch64" "arm64" _loopui_target_arch "${_loopui_target_arch}")
 
     if(_loopui_host_arch STREQUAL _loopui_target_arch)
         add_executable(loopui_check tools/loopui_check.cpp)

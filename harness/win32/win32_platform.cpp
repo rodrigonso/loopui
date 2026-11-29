@@ -396,8 +396,9 @@ namespace Harness::Platform
             const size_t keyLen = (size_t)(eq - entry);
             for (u32 i = 0; i < envCount; ++i)
             {
+                if (!env[i].Name || !env[i].Value) continue;
                 const wchar_t* name = reinterpret_cast<const wchar_t*>(env[i].Name);
-                if (name && wcslen(name) == keyLen && _wcsnicmp(entry, name, keyLen) == 0) return true;
+                if (wcslen(name) == keyLen && _wcsnicmp(entry, name, keyLen) == 0) return true;
             }
             return false;
         }
@@ -405,28 +406,35 @@ namespace Harness::Platform
         wchar_t* BuildEnvironmentBlock(SArena* arena, const EnvVar* env, u32 envCount)
         {
             if (!env || !envCount) return nullptr;
+            size_t overrideChars = 0;
+            for (u32 i = 0; i < envCount; ++i)
+                if (env[i].Name && env[i].Value) overrideChars += SStr_Length(env[i].Name) + 1 + SStr_Length(env[i].Value) + 1;
+            if (!overrideChars) return nullptr;
+
             LPWCH inherited = ::GetEnvironmentStringsW();
-            size_t totalChars = 1;
+            size_t totalChars = overrideChars + 1;
             if (inherited)
             {
-                for (const wchar_t* p = inherited; *p; p += wcslen(p) + 1)
-                    if (!IsEnvOverridden(p, env, envCount)) totalChars += wcslen(p) + 1;
+                for (const wchar_t* p = inherited; *p; )
+                {
+                    const size_t len = wcslen(p) + 1;
+                    if (!IsEnvOverridden(p, env, envCount)) totalChars += len;
+                    p += len;
+                }
             }
-            for (u32 i = 0; i < envCount; ++i)
-                if (env[i].Name && env[i].Value) totalChars += SStr_Length(env[i].Name) + 1 + SStr_Length(env[i].Value) + 1;
             auto* block = (wchar_t*)SArena_Alloc(arena, totalChars * sizeof(wchar_t), alignof(wchar_t));
             wchar_t* dst = block;
             if (inherited)
             {
                 for (const wchar_t* p = inherited; *p; )
                 {
-                    const size_t entryLen = wcslen(p);
+                    const size_t len = wcslen(p) + 1;
                     if (!IsEnvOverridden(p, env, envCount))
                     {
-                        memcpy(dst, p, (entryLen + 1) * sizeof(wchar_t));
-                        dst += entryLen + 1;
+                        memcpy(dst, p, len * sizeof(wchar_t));
+                        dst += len;
                     }
-                    p += entryLen + 1;
+                    p += len;
                 }
                 ::FreeEnvironmentStringsW(inherited);
             }

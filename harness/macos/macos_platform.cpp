@@ -361,8 +361,8 @@ namespace Harness::Platform
         char** BuildEnvironment(SArena* arena, const EnvVar* env, u32 envCount)
         {
             if (!env || !envCount) return environ;
-            auto** keys = (char**)SArena_Alloc(arena, (size_t)envCount * sizeof(char*), alignof(char*));
             auto** entries = (char**)SArena_Alloc(arena, (size_t)envCount * sizeof(char*), alignof(char*));
+            auto* keyLens = (u32*)SArena_Alloc(arena, (size_t)envCount * sizeof(u32), alignof(u32));
             u32 valid = 0;
             for (u32 i = 0; i < envCount; ++i)
             {
@@ -371,18 +371,16 @@ namespace Harness::Platform
                 const u32 kBytes = SStr_ToUtf8(env[i].Name, kUnits, nullptr, 0);
                 const u32 vUnits = SStr_Length(env[i].Value);
                 const u32 vBytes = SStr_ToUtf8(env[i].Value, vUnits, nullptr, 0);
-                char* k = (char*)SArena_Alloc(arena, (size_t)kBytes + 1, 1);
-                SStr_ToUtf8(env[i].Name, kUnits, k, kBytes);
-                k[kBytes] = 0;
                 char* entry = (char*)SArena_Alloc(arena, (size_t)kBytes + 1 + (size_t)vBytes + 1, 1);
-                memcpy(entry, k, kBytes);
+                SStr_ToUtf8(env[i].Name, kUnits, entry, kBytes);
                 entry[kBytes] = '=';
                 SStr_ToUtf8(env[i].Value, vUnits, entry + kBytes + 1, vBytes);
                 entry[kBytes + 1 + vBytes] = 0;
-                keys[valid] = k;
                 entries[valid] = entry;
+                keyLens[valid] = kBytes;
                 ++valid;
             }
+            if (!valid) return environ;
             u32 baseCount = 0;
             if (environ) while (environ[baseCount]) ++baseCount;
             auto** envp = (char**)SArena_Alloc(arena, ((size_t)baseCount + valid + 1) * sizeof(char*), alignof(char*));
@@ -395,7 +393,7 @@ namespace Harness::Platform
                 {
                     const size_t kLen = (size_t)(eq - environ[i]);
                     for (u32 j = 0; j < valid; ++j)
-                        if (strlen(keys[j]) == kLen && memcmp(environ[i], keys[j], kLen) == 0) { overridden = true; break; }
+                        if (keyLens[j] == kLen && memcmp(environ[i], entries[j], kLen) == 0) { overridden = true; break; }
                 }
                 if (!overridden) envp[out++] = environ[i];
             }

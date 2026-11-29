@@ -31,7 +31,7 @@ namespace Harness::Cli
             LaunchOptions Launch = {};
         };
 
-        int DevCycle(const Platform::Arguments& arguments, const DevOptions& options, bool watch, Sources* sources)
+        int DevCycle(const Platform::Arguments& arguments, const DevOptions& options, Sources* sources)
         {
             Reset();
             SChar executable[c_maxPath];
@@ -72,7 +72,7 @@ namespace Harness::Cli
             }
             if (ok && (prebuilt || FindApp(manifest, app, false, executable, &name, &directory)))
             {
-                if (watch)
+                if (sources)
                 {
                     FindSources(manifest, directory, sources);
                     sources->Built = Scan(*sources).Stamp;
@@ -131,7 +131,7 @@ namespace Harness::Cli
         static Sources s_sources;
         for (;;)
         {
-            const int code = DevCycle(arguments, options, watch, &s_sources);
+            const int code = DevCycle(arguments, options, watch ? &s_sources : nullptr);
             Disconnect();
             if (!watch || !s_sources.Count) return code;
             Platform::WriteError("Watching the sources: a change builds and restarts the app. Press Ctrl+C to stop.\n");

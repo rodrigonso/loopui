@@ -448,7 +448,7 @@ namespace Harness::Cli
             else
             {
                 Platform::Pause(pauseMs);
-                if (pauseMs < 20) pauseMs = pauseMs * 2 < 20 ? pauseMs * 2 : 20;
+                pauseMs = pauseMs < 10 ? pauseMs * 2 : 20;
             }
         }
         if (!ok)

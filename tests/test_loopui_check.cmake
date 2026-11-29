@@ -41,7 +41,6 @@ endfunction()
 file(REMOVE_RECURSE "${LOOPUI_TEST_TMP_DIR}")
 file(MAKE_DIRECTORY "${LOOPUI_TEST_TMP_DIR}")
 
-# 1. Clean fixture with false-positive traps and legitimate exemptions must pass.
 set(_clean "${LOOPUI_TEST_TMP_DIR}/clean")
 file(MAKE_DIRECTORY
     "${_clean}/loopui/core/types"
@@ -64,10 +63,12 @@ file(WRITE "${_clean}/loopui/core/clean.cpp"
 */
 struct NoCopy {
     NoCopy(const NoCopy&) = delete;
+    void operator delete(void*) noexcept;
 };
+#if 0 == FOO
 void Clean(void* mem)
 {
-    const char* s = \"malloc(4) delete x std::vector assert(0) printf(1) try throw\";
+    const char* s = \"malloc(4) delete x std::vector assert(0) printf(1) try throw https://----\";
     const char* raw = R\"raw(
         malloc(8);
         #include <vector>
@@ -77,6 +78,7 @@ void Clean(void* mem)
     int entry = 1;
     (void)s; (void)raw; (void)placed; (void)entry;
 }
+#endif
 ")
 
 file(WRITE "${_clean}/loopui/core/time.cpp" "#include <chrono>\n")
@@ -90,7 +92,6 @@ file(WRITE "${_clean}/examples/App/app.cpp" "#include <vector>\n#include <cstdio
 
 _expect_pass("clean-and-exemptions" "${_clean}")
 
-# 2. Violation cases (isolated fixtures with exact error codes and line numbers).
 macro(_test_case name rel_path content expected_substring)
     set(_dir "${LOOPUI_TEST_TMP_DIR}/case_${name}")
     file(MAKE_DIRECTORY "${_dir}/loopui")
@@ -100,7 +101,6 @@ macro(_test_case name rel_path content expected_substring)
     _expect_fail("${name}" "${_dir}" "${expected_substring}")
 endmacro()
 
-# Layering rules (LOOPUI001)
 set(_dir_core_backend "${LOOPUI_TEST_TMP_DIR}/case_core_backend_dir")
 file(MAKE_DIRECTORY "${_dir_core_backend}/loopui/core/win32")
 _expect_fail("core_backend_dir" "${_dir_core_backend}" ": error LOOPUI001:")
@@ -121,7 +121,6 @@ _test_case(portable_includes_backend "loopui/ui/bad.cpp"
     "#include \"loopui/platform/input/win32/win32_input_internal.h\"\n"
     "bad.cpp(1): error LOOPUI001:")
 
-# Slop rules (LOOPUI010 - LOOPUI041)
 _test_case(stl_header "loopui/ui/bad.cpp"
     "// line 1\n\n#include <vector>\n"
     "bad.cpp(3): error LOOPUI010:")
@@ -134,9 +133,17 @@ _test_case(stl_chrono_outside_time "loopui/ui/bad.cpp"
     "#include <chrono>\n"
     "bad.cpp(1): error LOOPUI010:")
 
+_test_case(stl_chrono_symbol "loopui/ui/bad.cpp"
+    "void f() { auto t = std::chrono::steady_clock::now(); }\n"
+    "bad.cpp(1): error LOOPUI010:")
+
 _test_case(heap_malloc "loopui/ui/bad.cpp"
     "void f() {\n\n    void* p = malloc(16); free(p);\n}\n"
     "bad.cpp(3): error LOOPUI011:")
+
+_test_case(digit_separator_before_malloc "loopui/ui/bad.cpp"
+    "void f() {\n    int n = 1'000; void* p = malloc(n);\n}\n"
+    "bad.cpp(2): error LOOPUI011:")
 
 _test_case(heap_new "loopui/ui/bad.cpp"
     "void f() {\n    int* p = new int(5);\n}\n"
@@ -152,6 +159,10 @@ _test_case(wchar_portable "loopui/ui/bad.cpp"
 
 _test_case(wide_literal_portable "loopui/ui/bad.cpp"
     "const void* s = L\"hello\";\n"
+    "bad.cpp(1): error LOOPUI012:")
+
+_test_case(wide_char_portable "loopui/ui/bad.cpp"
+    "int c = L'x';\n"
     "bad.cpp(1): error LOOPUI012:")
 
 _test_case(cpp_exception "loopui/ui/bad.cpp"
@@ -198,7 +209,6 @@ _test_case(fromcstr_literal "examples/Gallery/bad.cpp"
     "void f(SArena* a) {\n    SString_FromCStr(a, S(\"Hello\"));\n}\n"
     "bad.cpp(2): error LOOPUI041:")
 
-# 3. Incremental --since mode catches newly modified files after the stamp.
 set(_inc_dir "${LOOPUI_TEST_TMP_DIR}/case_incremental")
 set(_inc_stamp "${_inc_dir}/check.stamp")
 file(MAKE_DIRECTORY "${_inc_dir}/loopui/ui")

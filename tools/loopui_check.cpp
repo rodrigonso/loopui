@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,13 +13,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-    enum class Mode
-    {
-        All,
-        Layering,
-        Slop,
-    };
-
     struct Violation
     {
         std::string Path;
@@ -30,14 +23,32 @@ namespace
         std::string Text;
     };
 
-    bool IsIdentChar(unsigned char c)
+    struct FileContext
     {
-        return std::isalnum(c) != 0 || c == '_';
-    }
+        std::string DisplayPath;
+        bool InFramework = false;
+        bool InPlatform = false;
+        bool IsPortableLayering = false;
+        bool IsHeader = false;
+        bool IsWinBackend = false;
+        bool IsSyncCpp = false;
+        bool IsTimeOrSyncCpp = false;
+        bool IsCrashDir = false;
+        bool IsLoggingDir = false;
+        bool IsEmojiExempt = false;
+        bool HeapAllowed = false;
+        bool BannerAllowed = false;
+    };
 
-    bool IsSpace(unsigned char c)
+    bool IsIdentChar(unsigned char c) { return std::isalnum(c) != 0 || c == '_'; }
+    bool IsSpace(unsigned char c) { return c == ' ' || c == '\t'; }
+    bool Contains(std::string_view s, std::string_view needle) { return s.find(needle) != std::string_view::npos; }
+
+    bool InList(std::string_view v, std::initializer_list<std::string_view> list)
     {
-        return c == ' ' || c == '\t';
+        for (std::string_view item : list)
+            if (v == item) return true;
+        return false;
     }
 
     std::string ToLowerAscii(std::string_view s)
@@ -60,71 +71,38 @@ namespace
         return s;
     }
 
-    std::string NormalizeSlashes(const fs::path& p)
-    {
-        std::string s = p.generic_string();
-        return s;
-    }
-
-    bool EndsWith(std::string_view s, std::string_view suffix)
-    {
-        return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
-    }
-
-    bool StartsWith(std::string_view s, std::string_view prefix)
-    {
-        return s.size() >= prefix.size() && s.substr(0, prefix.size()) == prefix;
-    }
-
-    bool Contains(std::string_view s, std::string_view needle)
-    {
-        return s.find(needle) != std::string_view::npos;
-    }
-
     bool IsSourceExtension(std::string_view lowerPath)
     {
-        return EndsWith(lowerPath, ".c")
-            || EndsWith(lowerPath, ".cc")
-            || EndsWith(lowerPath, ".cpp")
-            || EndsWith(lowerPath, ".h")
-            || EndsWith(lowerPath, ".hpp")
-            || EndsWith(lowerPath, ".m")
-            || EndsWith(lowerPath, ".mm");
+        for (std::string_view ext : { ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".mm" })
+            if (lowerPath.ends_with(ext)) return true;
+        return false;
     }
 
     bool IsHeaderExtension(std::string_view lowerPath)
     {
-        return EndsWith(lowerPath, ".h") || EndsWith(lowerPath, ".hpp");
+        return lowerPath.ends_with(".h") || lowerPath.ends_with(".hpp");
     }
 
     bool IsBackendDirName(std::string_view lowerName)
     {
-        static constexpr std::string_view kBackends[] = {
-            "win32", "macos", "d3d11", "metal", "winhttp", "nsurlsession", "wic", "imageio"
-        };
-        for (std::string_view b : kBackends)
-        {
-            if (lowerName == b) return true;
-        }
-        return false;
+        return InList(lowerName, { "win32", "macos", "d3d11", "metal", "winhttp", "nsurlsession", "wic", "imageio" });
     }
 
     bool IsBackendPath(std::string_view lowerRel)
     {
-        return Contains(lowerRel, "/win32/")
-            || Contains(lowerRel, "/macos/")
-            || Contains(lowerRel, "/renderer/d3d11/")
-            || Contains(lowerRel, "/renderer/metal/")
-            || Contains(lowerRel, "/http/winhttp/")
-            || Contains(lowerRel, "/http/nsurlsession/")
-            || Contains(lowerRel, "/image/wic/")
-            || Contains(lowerRel, "/image/imageio/");
+        for (std::string_view seg : {
+            "/win32/", "/macos/", "/renderer/d3d11/", "/renderer/metal/",
+            "/http/winhttp/", "/http/nsurlsession/", "/image/wic/", "/image/imageio/" })
+        {
+            if (Contains(lowerRel, seg)) return true;
+        }
+        return false;
     }
 
     bool IsWinBackendRel(std::string_view lowerRel)
     {
         return lowerRel == "loopui/win32.h"
-            || (StartsWith(lowerRel, "loopui/platform/")
+            || (lowerRel.starts_with("loopui/platform/")
                 && (Contains(lowerRel, "/win32/")
                     || Contains(lowerRel, "/d3d11/")
                     || Contains(lowerRel, "/winhttp/")
@@ -134,144 +112,120 @@ namespace
     bool IsLayeringExemptBackend(std::string_view lowerRel)
     {
         return IsBackendPath(lowerRel)
-            || lowerRel == "loopui/layering_check.cpp"
-            || lowerRel == "loopui/win32.h"
-            || lowerRel == "loopui/macos.h"
-            || lowerRel == "loopui/runtime/entry.cpp"
-            || lowerRel == "loopui/core/compiler.h";
+            || InList(lowerRel, {
+                "loopui/layering_check.cpp", "loopui/win32.h", "loopui/macos.h",
+                "loopui/runtime/entry.cpp", "loopui/core/compiler.h" });
     }
 
     bool IsNativePlatformHeader(std::string_view lowerInc)
     {
-        static constexpr std::string_view kExactHeaders[] = {
+        if (InList(lowerInc, {
             "windows.h", "windowsx.h", "winhttp.h", "wincodec.h", "imm.h",
             "dwmapi.h", "d3dcompiler.h", "dcomp.h", "presentation.h", "intrin.h",
-            "shellapi.h", "shlwapi.h", "combaseapi.h", "objbase.h"
-        };
-        for (std::string_view h : kExactHeaders)
+            "shellapi.h", "shlwapi.h", "combaseapi.h", "objbase.h" }))
         {
-            if (lowerInc == h) return true;
+            return true;
         }
 
-        if (EndsWith(lowerInc, ".h") && !Contains(lowerInc, "/"))
+        if (lowerInc.ends_with(".h") && !Contains(lowerInc, "/"))
         {
-            if (StartsWith(lowerInc, "d3d11")
-                || StartsWith(lowerInc, "dxgi")
-                || StartsWith(lowerInc, "dwrite")
-                || StartsWith(lowerInc, "d2d1"))
-            {
-                return true;
-            }
+            for (std::string_view p : { "d3d11", "dxgi", "dwrite", "d2d1" })
+                if (lowerInc.starts_with(p)) return true;
         }
 
-        static constexpr std::string_view kFrameworkPrefixes[] = {
+        for (std::string_view p : {
             "appkit/", "foundation/", "corefoundation/", "quartzcore/",
             "metal/", "coretext/", "coregraphics/", "imageio/",
-            "os/", "objc/", "dispatch/"
-        };
-        for (std::string_view p : kFrameworkPrefixes)
+            "os/", "objc/", "dispatch/" })
         {
-            if (StartsWith(lowerInc, p)) return true;
+            if (lowerInc.starts_with(p)) return true;
         }
         return false;
     }
 
     bool IsBackendInclude(std::string_view lowerInc)
     {
-        return StartsWith(lowerInc, "win32/") || Contains(lowerInc, "/win32/")
-            || StartsWith(lowerInc, "macos/") || Contains(lowerInc, "/macos/")
-            || lowerInc == "win32.h" || EndsWith(lowerInc, "/win32.h")
-            || lowerInc == "macos.h" || EndsWith(lowerInc, "/macos.h")
-            || StartsWith(lowerInc, "renderer/d3d11/") || Contains(lowerInc, "/renderer/d3d11/")
-            || StartsWith(lowerInc, "renderer/metal/") || Contains(lowerInc, "/renderer/metal/")
-            || StartsWith(lowerInc, "http/winhttp/") || Contains(lowerInc, "/http/winhttp/")
-            || StartsWith(lowerInc, "http/nsurlsession/") || Contains(lowerInc, "/http/nsurlsession/")
-            || StartsWith(lowerInc, "image/wic/") || Contains(lowerInc, "/image/wic/")
-            || StartsWith(lowerInc, "image/imageio/") || Contains(lowerInc, "/image/imageio/");
+        if (lowerInc == "win32.h" || lowerInc.ends_with("/win32.h")
+            || lowerInc == "macos.h" || lowerInc.ends_with("/macos.h"))
+        {
+            return true;
+        }
+        for (std::string_view seg : {
+            "win32/", "macos/", "renderer/d3d11/", "renderer/metal/",
+            "http/winhttp/", "http/nsurlsession/", "image/wic/", "image/imageio/" })
+        {
+            if (lowerInc.starts_with(seg)) return true;
+            size_t pos = lowerInc.find(seg);
+            while (pos != std::string_view::npos)
+            {
+                if (pos > 0 && lowerInc[pos - 1] == '/') return true;
+                pos = lowerInc.find(seg, pos + 1);
+            }
+        }
+        return false;
     }
 
     bool IsBannedStlHeader(std::string_view h)
     {
-        static constexpr std::string_view kHeaders[] = {
+        return InList(h, {
             "vector", "string", "string_view", "map", "unordered_map", "set", "unordered_set",
             "list", "deque", "queue", "stack", "forward_list", "iostream", "fstream", "sstream",
             "iomanip", "memory", "functional", "filesystem", "regex", "optional", "variant",
-            "any", "tuple", "format", "span"
-        };
-        for (std::string_view item : kHeaders)
-        {
-            if (h == item) return true;
-        }
-        return false;
+            "any", "tuple", "format", "span" });
     }
 
     bool IsSyncStlHeader(std::string_view h)
     {
-        return h == "thread" || h == "mutex" || h == "condition_variable" || h == "shared_mutex";
+        return InList(h, { "thread", "mutex", "condition_variable", "shared_mutex" });
     }
 
     bool IsBannedStdSymbol(std::string_view sym)
     {
-        static constexpr std::string_view kSyms[] = {
+        return InList(sym, {
             "vector", "string", "wstring", "u16string", "string_view", "map", "unordered_map",
             "set", "unordered_set", "list", "deque", "queue", "stack", "shared_ptr", "unique_ptr",
             "weak_ptr", "make_shared", "make_unique", "function", "optional", "variant", "any",
             "stringstream", "ostringstream", "istringstream", "cout", "cerr", "clog", "cin",
-            "endl", "filesystem", "regex"
-        };
-        for (std::string_view item : kSyms)
-        {
-            if (sym == item) return true;
-        }
-        return false;
+            "endl", "filesystem", "regex" });
     }
 
     bool IsSyncStdSymbol(std::string_view sym)
     {
-        static constexpr std::string_view kSyms[] = {
+        return InList(sym, {
             "thread", "mutex", "recursive_mutex", "shared_mutex",
-            "unique_lock", "lock_guard", "condition_variable"
-        };
-        for (std::string_view item : kSyms)
-        {
-            if (sym == item) return true;
-        }
-        return false;
+            "unique_lock", "lock_guard", "condition_variable" });
     }
 
     bool IsHeapAllowlisted(std::string_view lowerRel)
     {
-        return lowerRel == "loopui/platform/image/image_internal.cpp"
-            || lowerRel == "loopui/platform/app_resources/macos/macos_app_resources.mm"
-            || lowerRel == "loopui/platform/renderer/d3d11/d3d11_text.cpp"
-            || lowerRel == "loopui/platform/renderer/metal/metal_text.mm";
+        return InList(lowerRel, {
+            "loopui/platform/image/image_internal.cpp",
+            "loopui/platform/app_resources/macos/macos_app_resources.mm",
+            "loopui/platform/renderer/d3d11/d3d11_text.cpp",
+            "loopui/platform/renderer/metal/metal_text.mm" });
     }
 
     bool IsBannerAllowlisted(std::string_view lowerRel)
     {
-        return lowerRel == "loopui/core/types/arena.h"
-            || lowerRel == "loopui/core/types/arena.cpp"
-            || lowerRel == "loopui/core/types/spool.h";
+        return InList(lowerRel, {
+            "loopui/core/types/arena.h",
+            "loopui/core/types/arena.cpp",
+            "loopui/core/types/spool.h" });
     }
 
     bool IsCAllocFunc(std::string_view name)
     {
-        return name == "malloc" || name == "calloc" || name == "realloc" || name == "free"
-            || name == "strdup" || name == "_strdup" || name == "wcsdup";
+        return InList(name, { "malloc", "calloc", "realloc", "free", "strdup", "_strdup", "wcsdup" });
     }
 
     bool IsFailBypassFunc(std::string_view name)
     {
-        return name == "assert" || name == "abort" || name == "exit" || name == "_exit"
-            || name == "quick_exit" || name == "terminate"
-            || name == "__debugbreak" || name == "__builtin_trap";
+        return InList(name, { "assert", "abort", "exit", "_exit", "quick_exit", "terminate", "__debugbreak", "__builtin_trap" });
     }
 
     bool IsDebugPrintFunc(std::string_view name)
     {
-        return name == "printf" || name == "fprintf" || name == "vprintf" || name == "puts"
-            || name == "OutputDebugString" || name == "OutputDebugStringA"
-            || name == "OutputDebugStringW" || name == "NSLog";
+        return InList(name, { "printf", "fprintf", "vprintf", "puts", "OutputDebugString", "OutputDebugStringA", "OutputDebugStringW", "NSLog" });
     }
 
     bool ReadFileBytes(const fs::path& path, std::string& buffer)
@@ -301,7 +255,6 @@ namespace
         return true;
     }
 
-    // Parses `# include <...>` or `# include "..."` from a code-only line.
     bool ParseInclude(std::string_view line, std::string_view& outPath, bool& outAngled)
     {
         size_t i = 0;
@@ -309,8 +262,9 @@ namespace
         if (i >= line.size() || line[i] != '#') return false;
         ++i;
         while (i < line.size() && IsSpace((unsigned char)line[i])) ++i;
-        if (line.substr(i, 7) != "include") return false;
-        i += 7;
+        if (line.substr(i).starts_with("include")) i += 7;
+        else if (line.substr(i).starts_with("import")) i += 6;
+        else return false;
         if (i < line.size() && IsIdentChar((unsigned char)line[i])) return false;
         while (i < line.size() && IsSpace((unsigned char)line[i])) ++i;
         if (i >= line.size() || (line[i] != '<' && line[i] != '"')) return false;
@@ -324,7 +278,6 @@ namespace
         return true;
     }
 
-    // Parses `# if 0` (exact integer 0 followed by whitespace or EOL).
     bool IsIfZeroDirective(std::string_view codeLine)
     {
         size_t i = 0;
@@ -332,65 +285,37 @@ namespace
         if (i >= codeLine.size() || codeLine[i] != '#') return false;
         ++i;
         while (i < codeLine.size() && IsSpace((unsigned char)codeLine[i])) ++i;
-        if (codeLine.substr(i, 2) != "if") return false;
+        if (!codeLine.substr(i).starts_with("if")) return false;
         i += 2;
         if (i >= codeLine.size() || !IsSpace((unsigned char)codeLine[i])) return false;
         while (i < codeLine.size() && IsSpace((unsigned char)codeLine[i])) ++i;
         if (i >= codeLine.size() || codeLine[i] != '0') return false;
         ++i;
-        return i == codeLine.size() || IsSpace((unsigned char)codeLine[i]);
+        while (i < codeLine.size() && IsSpace((unsigned char)codeLine[i])) ++i;
+        return i == codeLine.size();
     }
 
-    bool HasDecorativeBanner(std::string_view rawLine)
+    bool HasDecorativeBanner(std::string_view lineComment)
     {
-        size_t pos = 0;
-        while ((pos = rawLine.find("//", pos)) != std::string_view::npos)
-        {
-            size_t i = pos + 2;
-            while (i < rawLine.size() && IsSpace((unsigned char)rawLine[i])) ++i;
-            if (i + 4 <= rawLine.size())
-            {
-                char ch = rawLine[i];
-                if ((ch == '=' || ch == '-' || ch == '*' || ch == '#' || ch == '~')
-                    && rawLine[i + 1] == ch && rawLine[i + 2] == ch && rawLine[i + 3] == ch)
-                {
-                    return true;
-                }
-            }
-            pos += 2;
-        }
-        return false;
+        size_t i = 0;
+        while (i < lineComment.size() && IsSpace((unsigned char)lineComment[i])) ++i;
+        if (i + 4 > lineComment.size()) return false;
+        char ch = lineComment[i];
+        return (ch == '=' || ch == '-' || ch == '*' || ch == '#' || ch == '~')
+            && lineComment[i + 1] == ch && lineComment[i + 2] == ch && lineComment[i + 3] == ch;
     }
 
     bool HasDecorativeEmoji(std::string_view rawLine)
     {
-        bool hasHighByte = false;
         const unsigned char* p = (const unsigned char*)rawLine.data();
-        for (size_t i = 0, n = rawLine.size(); i < n; ++i)
-        {
-            if (p[i] >= 0x80)
-            {
-                hasHighByte = true;
-                break;
-            }
-        }
-        if (!hasHighByte) return false;
+        size_t i = 0;
+        while (i < rawLine.size() && p[i] < 0x80) ++i;
+        if (i == rawLine.size()) return false;
 
-        // UTF-8 byte sequences for common LLM decorative markers:
-        // U+2705, U+274C, U+26A0+FE0F, U+1F680, U+1F525, U+1F4A1, U+1F4DD, U+1F527, U+2728, U+1F449
-        static constexpr std::string_view kEmojis[] = {
-            "\xE2\x9C\x85",
-            "\xE2\x9D\x8C",
-            "\xE2\x9A\xA0\xEF\xB8\x8F",
-            "\xF0\x9F\x9A\x80",
-            "\xF0\x9F\x94\xA5",
-            "\xF0\x9F\x92\xA1",
-            "\xF0\x9F\x93\x9D",
-            "\xF0\x9F\x94\xA7",
-            "\xE2\x9C\xA8",
-            "\xF0\x9F\x91\x89"
-        };
-        for (std::string_view e : kEmojis)
+        for (std::string_view e : {
+            "\xE2\x9C\x85", "\xE2\x9D\x8C", "\xE2\x9A\xA0\xEF\xB8\x8F", "\xF0\x9F\x9A\x80",
+            "\xF0\x9F\x94\xA5", "\xF0\x9F\x92\xA1", "\xF0\x9F\x93\x9D", "\xF0\x9F\x94\xA7",
+            "\xE2\x9C\xA8", "\xF0\x9F\x91\x89" })
         {
             if (Contains(rawLine, e)) return true;
         }
@@ -399,10 +324,7 @@ namespace
 
     bool HasStubMarker(std::string_view rawLine)
     {
-        static constexpr std::string_view kStubs[] = {
-            "TODO", "FIXME", "HACK", "XXX", "PLACEHOLDER", "NotImplemented"
-        };
-        for (std::string_view w : kStubs)
+        for (std::string_view w : { "TODO", "FIXME", "HACK", "XXX", "PLACEHOLDER", "NotImplemented" })
         {
             size_t pos = 0;
             while ((pos = rawLine.find(w, pos)) != std::string_view::npos)
@@ -448,13 +370,13 @@ namespace
             if (leftOk && i < codeLine.size() && IsSpace((unsigned char)codeLine[i]))
             {
                 while (i < codeLine.size() && IsSpace((unsigned char)codeLine[i])) ++i;
-                if (codeLine.substr(i, 9) == "namespace")
+                if (codeLine.substr(i).starts_with("namespace"))
                 {
                     i += 9;
                     if (i < codeLine.size() && IsSpace((unsigned char)codeLine[i]))
                     {
                         while (i < codeLine.size() && IsSpace((unsigned char)codeLine[i])) ++i;
-                        if (codeLine.substr(i, 3) == "std")
+                        if (codeLine.substr(i).starts_with("std"))
                         {
                             size_t end = i + 3;
                             if (end == codeLine.size() || !IsIdentChar((unsigned char)codeLine[end]))
@@ -491,7 +413,7 @@ namespace
                         {
                             ++i;
                             while (i < codeWithStrings.size() && IsSpace((unsigned char)codeWithStrings[i])) ++i;
-                            if (StartsWith(codeWithStrings.substr(i), "LOOPUI_S")) i += 8;
+                            if (codeWithStrings.substr(i).starts_with("LOOPUI_S")) i += 8;
                             else if (i < codeWithStrings.size() && codeWithStrings[i] == 'S') i += 1;
                             else break;
                             while (i < codeWithStrings.size() && IsSpace((unsigned char)codeWithStrings[i])) ++i;
@@ -512,8 +434,6 @@ namespace
         return false;
     }
 
-    // Checks whether an identifier at [start, end) is preceded by member access (. ->) or qualified
-    // by a non-global, non-std prefix.
     bool IsUnqualifiedOrGlobalCall(std::string_view s, size_t start, bool allowStdPrefix)
     {
         if (start == 0) return true;
@@ -538,10 +458,6 @@ namespace
         return !IsIdentChar((unsigned char)prev);
     }
 
-    // Strips comments and string/char literals from a single source line while updating block-comment
-    // and C++ raw-string state. `outCode` replaces string literals with empty quotes/spaces;
-    // `outCodeWithStr` keeps regular string literals (for #include "...", L"...", SString_FromCStr)
-    // while stripping comments and raw-string bodies.
     void StripLine(
         std::string_view raw,
         bool& inBlockComment,
@@ -550,12 +466,13 @@ namespace
         std::string& codeBuf,
         std::string& codeWithStrBuf,
         std::string_view& outCode,
-        std::string_view& outCodeWithStr)
+        std::string_view& outCodeWithStr,
+        std::string_view& outLineComment)
     {
         const size_t n = raw.size();
         const char* data = raw.data();
+        outLineComment = {};
 
-        // Fast zero-copy path for ordinary code lines with no quotes or comment starts.
         if (!inBlockComment && !inRawString)
         {
             bool needsStrip = false;
@@ -608,7 +525,11 @@ namespace
 
             if (c == '/' && i + 1 < n)
             {
-                if (data[i + 1] == '/') break;
+                if (data[i + 1] == '/')
+                {
+                    outLineComment = raw.substr(i + 2);
+                    break;
+                }
                 if (data[i + 1] == '*')
                 {
                     inBlockComment = true;
@@ -617,7 +538,6 @@ namespace
                 }
             }
 
-            // Raw string literal: R"delim(...)delim"
             if (c == 'R' && i + 1 < n && data[i + 1] == '"'
                 && (i == 0 || !IsIdentChar((unsigned char)data[i - 1])
                     || data[i - 1] == 'L' || data[i - 1] == 'u' || data[i - 1] == 'U' || data[i - 1] == '8'))
@@ -641,13 +561,24 @@ namespace
                         rawStringEnd.push_back(')');
                         rawStringEnd.append(delim);
                         rawStringEnd.push_back('"');
-                        codeBuf.push_back(' ');
+                        codeBuf.push_back('"');
+                        codeBuf.push_back('"');
                         codeWithStrBuf.push_back(' ');
                         i = paren + 1;
                         inRawString = true;
                         continue;
                     }
                 }
+            }
+
+            if (c == '\'' && i > 0 && std::isxdigit((unsigned char)data[i - 1])
+                && !(i >= 2 && data[i - 1] == '8' && data[i - 2] == 'u'
+                    && (i == 2 || !IsIdentChar((unsigned char)data[i - 3]))))
+            {
+                codeBuf.push_back(c);
+                codeWithStrBuf.push_back(c);
+                ++i;
+                continue;
             }
 
             if (c == '"' || c == '\'')
@@ -675,7 +606,6 @@ namespace
                 continue;
             }
 
-            // Copy run of ordinary characters in one chunk.
             size_t runStart = i;
             ++i;
             while (i < n)
@@ -693,20 +623,16 @@ namespace
     }
 
     void CheckFrameworkCodeTokens(
-        const std::string& displayPath,
+        const FileContext& ctx,
         int lineNo,
         std::string_view rawLine,
         std::string_view code,
-        std::string_view codeWithStr,
-        bool isSyncCpp,
-        bool isTimeOrSyncCpp,
-        bool heapAllowed,
-        bool isWinBackend,
-        bool isCrashDir,
-        bool isLoggingDir,
+        bool hasInclude,
+        std::string_view incPath,
+        bool incAngled,
+        bool reportedStl,
         std::vector<Violation>& violations)
     {
-        bool reportedStl = false;
         bool reportedHeap = false;
         bool reportedWchar = false;
         bool reportedExcept = false;
@@ -715,7 +641,7 @@ namespace
 
         auto report = [&](const char* ruleCode, const char* what, const char* why)
         {
-            violations.push_back({ displayPath, lineNo, ruleCode, what, why, std::string(TrimAscii(rawLine)) });
+            violations.push_back({ ctx.DisplayPath, lineNo, ruleCode, what, why, std::string(TrimAscii(rawLine)) });
         };
 
         static constexpr const char* kStlMsg =
@@ -725,35 +651,25 @@ namespace
         static constexpr const char* kHeapMsg =
             "allocate from SArena or SPool instead of malloc/free/new/delete";
 
-        // Check #include <...> for banned STL headers.
-        std::string_view incPath;
-        bool angled = false;
-        if (ParseInclude(codeWithStr, incPath, angled) && angled)
+        if (!reportedStl && hasInclude && incAngled)
         {
             if (IsBannedStlHeader(incPath))
             {
                 reportedStl = true;
                 report("LOOPUI010", "STL IN FRAMEWORK", kStlMsg);
             }
-            else if (!isTimeOrSyncCpp && incPath == "chrono")
+            else if (!ctx.IsTimeOrSyncCpp && incPath == "chrono")
             {
                 reportedStl = true;
                 report("LOOPUI010", "STL IN FRAMEWORK", "use LoopUI time primitives (core/time.h) instead of <chrono>");
             }
-            else if (!isSyncCpp && IsSyncStlHeader(incPath))
+            else if (!ctx.IsSyncCpp && IsSyncStlHeader(incPath))
             {
                 reportedStl = true;
                 report("LOOPUI010", "STL IN FRAMEWORK", kSyncMsg);
             }
         }
 
-        if (!reportedStl && HasUsingNamespaceStd(code))
-        {
-            reportedStl = true;
-            report("LOOPUI010", "STL IN FRAMEWORK", kStlMsg);
-        }
-
-        // Scan identifier tokens in `code`.
         const size_t n = code.size();
         for (size_t i = 0; i < n; )
         {
@@ -768,7 +684,6 @@ namespace
             while (i < n && IsIdentChar((unsigned char)code[i])) ++i;
             std::string_view tok = code.substr(start, i - start);
 
-            // Check std::<symbol>
             if (!reportedStl && tok == "std" && i + 2 < n && code[i] == ':' && code[i + 1] == ':')
             {
                 size_t symStart = i + 2;
@@ -780,20 +695,23 @@ namespace
                     reportedStl = true;
                     report("LOOPUI010", "STL IN FRAMEWORK", kStlMsg);
                 }
-                else if (!isSyncCpp && IsSyncStdSymbol(sym))
+                else if (!ctx.IsTimeOrSyncCpp && sym == "chrono")
+                {
+                    reportedStl = true;
+                    report("LOOPUI010", "STL IN FRAMEWORK", "use LoopUI time primitives (core/time.h) instead of std::chrono");
+                }
+                else if (!ctx.IsSyncCpp && IsSyncStdSymbol(sym))
                 {
                     reportedStl = true;
                     report("LOOPUI010", "STL IN FRAMEWORK", kSyncMsg);
                 }
             }
 
-            // Look ahead past optional whitespace.
             size_t next = i;
             while (next < n && IsSpace((unsigned char)code[next])) ++next;
             bool followedByParen = (next < n && code[next] == '(');
 
-            // LOOPUI011: Raw heap allocation.
-            if (!heapAllowed && !reportedHeap)
+            if (!ctx.HeapAllowed && !reportedHeap)
             {
                 if (followedByParen && IsCAllocFunc(tok) && IsUnqualifiedOrGlobalCall(code, start, false))
                 {
@@ -813,12 +731,12 @@ namespace
                             while (afterDel < n && IsSpace((unsigned char)code[afterDel])) ++afterDel;
                         }
                     }
-                    // Ignore `= delete;` and `operator delete`.
-                    bool isDefaultedDelete = false;
                     size_t back = start;
                     while (back > 0 && IsSpace((unsigned char)code[back - 1])) --back;
-                    if (back > 0 && code[back - 1] == '=') isDefaultedDelete = true;
-                    if (!isDefaultedDelete && afterDel < n && code[afterDel] != ';' && code[afterDel] != ')')
+                    bool isExemptDelete = (back > 0 && code[back - 1] == '=')
+                        || (back >= 8 && code.substr(back - 8, 8) == "operator"
+                            && (back == 8 || !IsIdentChar((unsigned char)code[back - 9])));
+                    if (!isExemptDelete && afterDel < n && code[afterDel] != ';' && code[afterDel] != ')')
                     {
                         reportedHeap = true;
                         report("LOOPUI011", "RAW HEAP ALLOCATION", kHeapMsg);
@@ -836,7 +754,7 @@ namespace
                     {
                         size_t inner = next + 1;
                         while (inner < n && IsSpace((unsigned char)code[inner])) ++inner;
-                        if (StartsWith(code.substr(inner), "std::nothrow"))
+                        if (code.substr(inner).starts_with("std::nothrow"))
                         {
                             size_t after = inner + 12;
                             while (after < n && IsSpace((unsigned char)code[after])) ++after;
@@ -851,10 +769,9 @@ namespace
                 }
             }
 
-            // LOOPUI012: wchar_t or L"..." in portable code.
-            if (!isWinBackend && !reportedWchar)
+            if (!ctx.IsWinBackend && !reportedWchar)
             {
-                if (tok == "wchar_t" || (tok == "L" && i < n && code[i] == '"'))
+                if (tok == "wchar_t" || (tok == "L" && i < n && (code[i] == '"' || code[i] == '\'')))
                 {
                     reportedWchar = true;
                     report("LOOPUI012", "WIDE CHAR IN PORTABLE CODE",
@@ -862,7 +779,6 @@ namespace
                 }
             }
 
-            // LOOPUI013: C++ exceptions (allow Objective-C @try/@catch/@throw).
             if (!reportedExcept && (tok == "try" || tok == "catch" || tok == "throw"))
             {
                 if (start == 0 || code[start - 1] != '@')
@@ -873,16 +789,14 @@ namespace
                 }
             }
 
-            // LOOPUI020: Failure bypass.
-            if (!isCrashDir && !reportedFail && followedByParen
+            if (!ctx.IsCrashDir && !reportedFail && followedByParen
                 && IsFailBypassFunc(tok) && IsUnqualifiedOrGlobalCall(code, start, true))
             {
                 reportedFail = true;
                 report("LOOPUI020", "FAILURE BYPASS", "use S_FAIL_IF or S_FAIL instead of assert/abort/exit/trap");
             }
 
-            // LOOPUI021: Stray debug output.
-            if (!isLoggingDir && !reportedPrint && followedByParen
+            if (!ctx.IsLoggingDir && !reportedPrint && followedByParen
                 && IsDebugPrintFunc(tok) && IsUnqualifiedOrGlobalCall(code, start, false))
             {
                 reportedPrint = true;
@@ -891,50 +805,42 @@ namespace
         }
     }
 
-    void CheckDirectoryRules(
-        const fs::path& loopuiDir,
-        Mode mode,
-        std::vector<Violation>& violations)
+    void CheckDirectoryRules(const fs::path& loopuiDir, std::vector<Violation>& violations)
     {
         std::error_code ec;
 
-        if (mode == Mode::All || mode == Mode::Layering)
+        fs::path coreDir = loopuiDir / "core";
+        if (fs::is_directory(coreDir, ec))
         {
-            // Foundations may not grow native implementation directories.
-            fs::path coreDir = loopuiDir / "core";
-            if (fs::is_directory(coreDir, ec))
+            for (fs::recursive_directory_iterator it(coreDir, ec), end; it != end && !ec; it.increment(ec))
             {
-                for (fs::recursive_directory_iterator it(coreDir, ec), end; it != end && !ec; it.increment(ec))
+                if (!it->is_directory(ec)) continue;
+                std::string name = ToLowerAscii(it->path().filename().generic_string());
+                if (IsBackendDirName(name))
                 {
-                    if (!it->is_directory(ec)) continue;
-                    std::string name = ToLowerAscii(it->path().filename().generic_string());
-                    if (IsBackendDirName(name))
-                    {
-                        violations.push_back({
-                            NormalizeSlashes(it->path()), 1, "LOOPUI001", "LAYERING VIOLATION",
-                            "core/ must contain no platform backend. Promote the capability to its own subsystem, or make it portable",
-                            "directory '" + name + "'"
-                        });
-                    }
+                    violations.push_back({
+                        it->path().generic_string(), 1, "LOOPUI001", "LAYERING VIOLATION",
+                        "core/ must contain no platform backend. Promote the capability to its own subsystem, or make it portable",
+                        "directory '" + name + "'"
+                    });
                 }
             }
+        }
 
-            // platform/ contains capability directories, never loose files or platform buckets.
-            fs::path platformDir = loopuiDir / "platform";
-            if (fs::is_directory(platformDir, ec))
+        fs::path platformDir = loopuiDir / "platform";
+        if (fs::is_directory(platformDir, ec))
+        {
+            for (fs::directory_iterator it(platformDir, ec), end; it != end && !ec; it.increment(ec))
             {
-                for (fs::directory_iterator it(platformDir, ec), end; it != end && !ec; it.increment(ec))
+                std::string name = it->path().filename().generic_string();
+                std::string lowerName = ToLowerAscii(name);
+                if (!it->is_directory(ec) || IsBackendDirName(lowerName))
                 {
-                    std::string name = it->path().filename().generic_string();
-                    std::string lowerName = ToLowerAscii(name);
-                    if (!it->is_directory(ec) || IsBackendDirName(lowerName))
-                    {
-                        violations.push_back({
-                            NormalizeSlashes(it->path()), 1, "LOOPUI001", "LAYERING VIOLATION",
-                            "platform/ must contain only capability directories",
-                            name
-                        });
-                    }
+                    violations.push_back({
+                        it->path().generic_string(), 1, "LOOPUI001", "LAYERING VIOLATION",
+                        "platform/ must contain only capability directories",
+                        name
+                    });
                 }
             }
         }
@@ -968,29 +874,16 @@ int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::fprintf(stderr, "Usage: loopui_check <repo-root> [--mode all|layering|slop] [--since <stamp-file>]\n");
+        std::fprintf(stderr, "Usage: loopui_check <repo-root> [--since <stamp-file>]\n");
         return 2;
     }
 
-    Mode mode = Mode::All;
     fs::path repoRoot;
     fs::path sinceStamp;
     for (int i = 1; i < argc; ++i)
     {
         std::string_view arg = argv[i];
-        if (arg == "--mode" && i + 1 < argc)
-        {
-            std::string_view m = argv[++i];
-            if (m == "all") mode = Mode::All;
-            else if (m == "layering") mode = Mode::Layering;
-            else if (m == "slop") mode = Mode::Slop;
-            else
-            {
-                std::fprintf(stderr, "loopui_check: unknown mode '%.*s'\n", (int)m.size(), m.data());
-                return 2;
-            }
-        }
-        else if (arg == "--since" && i + 1 < argc)
+        if (arg == "--since" && i + 1 < argc)
         {
             sinceStamp = fs::path(argv[++i]);
         }
@@ -1010,12 +903,10 @@ int main(int argc, char** argv)
     fs::path loopuiDir = repoRoot / "loopui";
     if (!fs::is_directory(loopuiDir, ec))
     {
-        std::fprintf(stderr, "loopui_check: cannot find %s\n", NormalizeSlashes(loopuiDir).c_str());
+        std::fprintf(stderr, "loopui_check: cannot find %s\n", loopuiDir.generic_string().c_str());
         return 2;
     }
 
-    // Incremental mode: when --since <stamp> exists and is newer than this binary, only scan files
-    // modified at or after the stamp's timestamp.
     bool incremental = false;
     fs::file_time_type sinceTime = fs::file_time_type::min();
     if (!sinceStamp.empty())
@@ -1028,7 +919,7 @@ int main(int argc, char** argv)
             {
                 std::error_code binEc;
                 auto binMtime = fs::last_write_time(fs::path(argv[0]), binEc);
-                if (binEc || binMtime < stampMtime)
+                if (!binEc && binMtime < stampMtime)
                 {
                     incremental = true;
                     sinceTime = stampMtime;
@@ -1038,23 +929,17 @@ int main(int argc, char** argv)
     }
 
     std::vector<Violation> violations;
-    CheckDirectoryRules(loopuiDir, mode, violations);
+    CheckDirectoryRules(loopuiDir, violations);
 
     std::vector<DiscoveredFile> files;
     files.reserve(512);
     CollectSources(loopuiDir, files);
-    if (mode == Mode::All || mode == Mode::Slop)
-    {
-        CollectSources(repoRoot / "harness", files);
-        CollectSources(repoRoot / "examples", files);
-        CollectSources(repoRoot / "tests", files);
-        CollectSources(repoRoot / "templates" / "app" / "src", files);
-    }
+    CollectSources(repoRoot / "harness", files);
+    CollectSources(repoRoot / "examples", files);
+    CollectSources(repoRoot / "tests", files);
+    CollectSources(repoRoot / "templates" / "app" / "src", files);
     std::sort(files.begin(), files.end(),
         [](const DiscoveredFile& a, const DiscoveredFile& b) { return a.Path < b.Path; });
-
-    const bool runLayering = (mode == Mode::All || mode == Mode::Layering);
-    const bool runSlop = (mode == Mode::All || mode == Mode::Slop);
 
     int checkedFiles = 0;
     int portableChecked = 0;
@@ -1066,20 +951,19 @@ int main(int argc, char** argv)
     codeBuf.reserve(1024);
     codeWithStrBuf.reserve(1024);
 
-    std::string repoPrefix = NormalizeSlashes(repoRoot);
+    std::string repoPrefix = repoRoot.generic_string();
     if (!repoPrefix.empty() && repoPrefix.back() != '/') repoPrefix.push_back('/');
 
     for (const DiscoveredFile& entry : files)
     {
         const fs::path& filePath = entry.Path;
-        std::string displayPath = NormalizeSlashes(filePath);
-        std::string_view relView = StartsWith(displayPath, repoPrefix)
+        std::string displayPath = filePath.generic_string();
+        std::string_view relView = displayPath.starts_with(repoPrefix)
             ? std::string_view(displayPath).substr(repoPrefix.size())
             : std::string_view(displayPath);
         std::string lowerRel = ToLowerAscii(relView);
 
-        // Backend naming rule (LOOPUI040) is a cheap filename check — always run it.
-        if (runSlop && StartsWith(lowerRel, "loopui/platform/")
+        if (lowerRel.starts_with("loopui/platform/")
             && !Contains(lowerRel, "/shaders/") && !Contains(lowerRel, "/generated/"))
         {
             std::string parentName = filePath.parent_path().filename().generic_string();
@@ -1089,7 +973,7 @@ int main(int argc, char** argv)
                 std::string fileName = filePath.filename().generic_string();
                 std::string lowerFile = ToLowerAscii(fileName);
                 std::string prefix = lowerParent + "_";
-                if (!StartsWith(lowerFile, prefix))
+                if (!lowerFile.starts_with(prefix))
                 {
                     violations.push_back({
                         displayPath, 1, "LOOPUI040", "BACKEND NAMING",
@@ -1106,20 +990,22 @@ int main(int argc, char** argv)
         if (!ReadFileBytes(filePath, content)) continue;
         ++checkedFiles;
 
-        const bool inFramework = StartsWith(lowerRel, "loopui/");
-        const bool inPlatform = StartsWith(lowerRel, "loopui/platform/");
-        const bool isPortableLayering = inFramework && !IsLayeringExemptBackend(lowerRel);
-        if (runLayering && isPortableLayering) ++portableChecked;
+        FileContext ctx;
+        ctx.DisplayPath = std::move(displayPath);
+        ctx.InFramework = lowerRel.starts_with("loopui/");
+        ctx.InPlatform = lowerRel.starts_with("loopui/platform/");
+        ctx.IsPortableLayering = ctx.InFramework && !IsLayeringExemptBackend(lowerRel);
+        ctx.IsHeader = IsHeaderExtension(lowerRel);
+        ctx.IsWinBackend = IsWinBackendRel(lowerRel);
+        ctx.IsSyncCpp = (lowerRel == "loopui/core/types/synchronization.cpp");
+        ctx.IsTimeOrSyncCpp = ctx.IsSyncCpp || (lowerRel == "loopui/core/time.cpp");
+        ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/");
+        ctx.IsLoggingDir = lowerRel.starts_with("loopui/platform/logging/");
+        ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji.h") || lowerRel.starts_with("tests/");
+        ctx.HeapAllowed = IsHeapAllowlisted(lowerRel);
+        ctx.BannerAllowed = IsBannerAllowlisted(lowerRel);
 
-        const bool isHeader = IsHeaderExtension(lowerRel);
-        const bool isWinBackend = IsWinBackendRel(lowerRel);
-        const bool isSyncCpp = (lowerRel == "loopui/core/types/synchronization.cpp");
-        const bool isTimeOrSyncCpp = isSyncCpp || (lowerRel == "loopui/core/time.cpp");
-        const bool isCrashDir = StartsWith(lowerRel, "loopui/platform/crash/");
-        const bool isLoggingDir = StartsWith(lowerRel, "loopui/platform/logging/");
-        const bool isEmojiExempt = (lowerRel == "loopui/core/emoji.h") || StartsWith(lowerRel, "tests/");
-        const bool heapAllowed = IsHeapAllowlisted(lowerRel);
-        const bool bannerAllowed = IsBannerAllowlisted(lowerRel);
+        if (ctx.IsPortableLayering) ++portableChecked;
 
         bool inBlockComment = false;
         bool inRawString = false;
@@ -1127,11 +1013,10 @@ int main(int argc, char** argv)
 
         size_t pos = 0;
         const size_t len = content.size();
-        while (pos <= len)
+        while (pos < len)
         {
-            if (pos == len && len > 0 && content[len - 1] == '\n') break;
             size_t nl = content.find('\n', pos);
-            std::string_view rawLine = (nl == std::string::npos)
+            std::string_view rawLine = (nl == std::string_view::npos)
                 ? std::string_view(content).substr(pos)
                 : std::string_view(content).substr(pos, nl - pos);
             if (!rawLine.empty() && rawLine.back() == '\r') rawLine.remove_suffix(1);
@@ -1139,119 +1024,111 @@ int main(int argc, char** argv)
 
             std::string_view code;
             std::string_view codeWithStr;
-            StripLine(rawLine, inBlockComment, inRawString, rawStringEnd, codeBuf, codeWithStrBuf, code, codeWithStr);
+            std::string_view lineComment;
+            StripLine(rawLine, inBlockComment, inRawString, rawStringEnd, codeBuf, codeWithStrBuf, code, codeWithStr, lineComment);
 
-            // ---- Layering checks (LOOPUI001) ----
-            if (runLayering && inFramework)
+            std::string_view incPath;
+            bool incAngled = false;
+            const bool hasInclude = ctx.InFramework && ParseInclude(codeWithStr, incPath, incAngled);
+
+            if (hasInclude)
             {
-                std::string_view incPath;
-                bool angled = false;
-                if (ParseInclude(codeWithStr, incPath, angled))
+                std::string lowerInc = ToLowerAscii(incPath);
+                if (ctx.InPlatform && Contains(lowerInc, "loopui/ui/"))
                 {
-                    std::string lowerInc = ToLowerAscii(incPath);
-                    if (inPlatform && Contains(lowerInc, "loopui/ui/"))
+                    violations.push_back({
+                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                        "platform/ includes a UI header. A capability is called by the UI layer, not the other way round",
+                        std::string(TrimAscii(rawLine))
+                    });
+                }
+                else if (ctx.IsPortableLayering)
+                {
+                    if (IsNativePlatformHeader(lowerInc))
                     {
                         violations.push_back({
-                            displayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                            "platform/ includes a UI header. A capability is called by the UI layer, not the other way round",
+                            ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                            "portable code includes the platform header '" + std::string(incPath) + "'",
                             std::string(TrimAscii(rawLine))
                         });
                     }
-                    else if (isPortableLayering)
+                    else if (IsBackendInclude(lowerInc))
                     {
-                        if (IsNativePlatformHeader(lowerInc))
-                        {
-                            violations.push_back({
-                                displayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                                "portable code includes the platform header '" + std::string(incPath) + "'",
-                                std::string(TrimAscii(rawLine))
-                            });
-                        }
-                        else if (IsBackendInclude(lowerInc))
-                        {
-                            violations.push_back({
-                                displayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                                "portable code includes a backend header from '" + std::string(incPath) + "'",
-                                std::string(TrimAscii(rawLine))
-                            });
-                        }
+                        violations.push_back({
+                            ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                            "portable code includes a backend header from '" + std::string(incPath) + "'",
+                            std::string(TrimAscii(rawLine))
+                        });
                     }
                 }
             }
 
-            // ---- Slop checks (LOOPUI010 - LOOPUI041) ----
-            if (runSlop)
+            if (HasStubMarker(rawLine))
             {
-                if (HasStubMarker(rawLine))
-                {
-                    violations.push_back({ displayPath, lineNo, "LOOPUI030", "UNFINISHED STUB",
-                        "remove TODO/FIXME/HACK/XXX/PLACEHOLDER or 'not implemented' stubs before committing",
-                        std::string(TrimAscii(rawLine)) });
-                }
+                violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI030", "UNFINISHED STUB",
+                    "remove TODO/FIXME/HACK/XXX/PLACEHOLDER or 'not implemented' stubs before committing",
+                    std::string(TrimAscii(rawLine)) });
+            }
 
-                if (!bannerAllowed && HasDecorativeBanner(rawLine))
-                {
-                    violations.push_back({ displayPath, lineNo, "LOOPUI031", "FORMATTING NOISE",
-                        "avoid decorative ASCII divider banners in comments",
-                        std::string(TrimAscii(rawLine)) });
-                }
+            if (!ctx.BannerAllowed && HasDecorativeBanner(lineComment))
+            {
+                violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI031", "FORMATTING NOISE",
+                    "avoid decorative ASCII divider banners in comments",
+                    std::string(TrimAscii(rawLine)) });
+            }
 
-                if (!isEmojiExempt && HasDecorativeEmoji(rawLine))
-                {
-                    violations.push_back({ displayPath, lineNo, "LOOPUI031", "FORMATTING NOISE",
-                        "avoid decorative emoji markers in source files",
-                        std::string(TrimAscii(rawLine)) });
-                }
+            if (!ctx.IsEmojiExempt && HasDecorativeEmoji(rawLine))
+            {
+                violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI031", "FORMATTING NOISE",
+                    "avoid decorative emoji markers in source files",
+                    std::string(TrimAscii(rawLine)) });
+            }
 
-                if (IsIfZeroDirective(code))
-                {
-                    violations.push_back({ displayPath, lineNo, "LOOPUI032", "DEAD CODE",
-                        "remove '#if 0' disabled code blocks instead of leaving dead code behind",
-                        std::string(TrimAscii(rawLine)) });
-                }
+            if (IsIfZeroDirective(code))
+            {
+                violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI032", "DEAD CODE",
+                    "remove '#if 0' disabled code blocks instead of leaving dead code behind",
+                    std::string(TrimAscii(rawLine)) });
+            }
 
-                if (isHeader && HasUsingNamespaceStd(code))
+            bool reportedStl = false;
+            if ((ctx.IsHeader || ctx.InFramework) && HasUsingNamespaceStd(code))
+            {
+                if (ctx.IsHeader)
                 {
-                    violations.push_back({ displayPath, lineNo, "LOOPUI032", "HEADER POLLUTION",
+                    violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI032", "HEADER POLLUTION",
                         "do not write 'using namespace std' in headers",
                         std::string(TrimAscii(rawLine)) });
                 }
-
-                if (HasFromCStrLiteral(codeWithStr))
+                else
                 {
-                    violations.push_back({ displayPath, lineNo, "LOOPUI041", "STRING LITERAL COPY",
-                        "use SString_Literal(arena, S(\"...\")) instead of SString_FromCStr for string literals",
+                    violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI010", "STL IN FRAMEWORK",
+                        "use LoopUI primitives (SArray, SSparseSet, SString, SArena) instead of the C++ standard library",
                         std::string(TrimAscii(rawLine)) });
                 }
-
-                if (inFramework)
-                {
-                    CheckFrameworkCodeTokens(
-                        displayPath, lineNo, rawLine, code, codeWithStr,
-                        isSyncCpp, isTimeOrSyncCpp, heapAllowed, isWinBackend,
-                        isCrashDir, isLoggingDir, violations);
-                }
+                reportedStl = true;
             }
 
-            if (nl == std::string::npos) break;
+            if (HasFromCStrLiteral(codeWithStr))
+            {
+                violations.push_back({ ctx.DisplayPath, lineNo, "LOOPUI041", "STRING LITERAL COPY",
+                    "use SString_Literal(arena, S(\"...\")) instead of SString_FromCStr for string literals",
+                    std::string(TrimAscii(rawLine)) });
+            }
+
+            if (ctx.InFramework)
+            {
+                CheckFrameworkCodeTokens(ctx, lineNo, rawLine, code, hasInclude, incPath, incAngled, reportedStl, violations);
+            }
+
+            if (nl == std::string_view::npos) break;
             pos = nl + 1;
         }
     }
 
     if (violations.empty())
     {
-        if (mode == Mode::Layering)
-        {
-            std::printf("-- loopui_check: OK - %d portable files, no platform headers.\n", portableChecked);
-        }
-        else if (mode == Mode::Slop)
-        {
-            std::printf("-- loopui_check: OK - %d source files clean.\n", checkedFiles);
-        }
-        else
-        {
-            std::printf("-- loopui_check: OK - %d source files clean (%d portable).\n", checkedFiles, portableChecked);
-        }
+        std::printf("-- loopui_check: OK - %d source files clean (%d portable).\n", checkedFiles, portableChecked);
         return 0;
     }
 
