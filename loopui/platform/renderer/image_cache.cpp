@@ -82,6 +82,7 @@ namespace Renderer
         ImageTexture* texture = &g_imageResources->Textures[image.Index];
         if (texture->HandleGeneration != 0 && texture->HandleGeneration != image.Generation)
         {
+            if (!Image::Internal::IsAlive(image)) return nullptr;
             ReleaseTexture(texture);
         }
 
@@ -129,7 +130,7 @@ namespace Renderer
         }
 
         texture->Texture = created;
-        Image::Internal::ReleasePixels(image, pixels.DiscardAfterUpload);
+        Image::Internal::ReleasePixels(image, true);
         Image::Internal::SetRendererReady(image);
         if (outInfo)
         {

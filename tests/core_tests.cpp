@@ -7,6 +7,8 @@
 #include "loopui/ui/components/flyouts/color_picker.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
 #include "loopui/ui/layout.h"
+#include "loopui/platform/image/image.h"
+#include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -597,6 +599,38 @@ namespace
         Expect(!UI::ParseDateIso(S("2023-02-29"), 10, &parsed) && !UI::ParseDateIso(S("2024-5-17"), 9, &parsed), "ParseDateIso rejects invalid");
     }
 
+    void ImageDiscardPixels()
+    {
+        Image::Initialize(&g_arena);
+        const byte pixel[4] = { 10, 20, 30, 255 };
+        Image::Internal::PixelView view = {};
+        Image::Error error = Image::Error::None;
+
+        Image::Handle kept = Image::LoadFromPixels(1, 1, 4, pixel, Image::PixelFormat::BGRA8Premultiplied).Image;
+        Image::Internal::AcquirePixels(kept, &view, nullptr, nullptr);
+        Image::Internal::ReleasePixels(kept, true);
+        Expect(Image::Internal::AcquirePixels(kept, &view, nullptr, nullptr), "kept pixels can be uploaded again");
+        Image::Internal::ReleasePixels(kept, true);
+
+        Image::LoadOptions options = {};
+        options.DiscardPixels = true;
+        Image::Handle discarded = Image::LoadFromPixels(1, 1, 4, pixel, Image::PixelFormat::BGRA8Premultiplied, options).Image;
+        Image::Internal::AcquirePixels(discarded, &view, nullptr, nullptr);
+        Image::Internal::ReleasePixels(discarded, false);
+        Expect(Image::Internal::AcquirePixels(discarded, &view, nullptr, nullptr), "failed upload keeps pixels");
+        Image::Internal::ReleasePixels(discarded, true);
+        Expect(Image::GetStatus(discarded) == Image::Status::Ready, "an uploaded image with discarded pixels is ready");
+
+        const u32 lost = Image::LostCount();
+        Expect(!Image::Internal::AcquirePixels(discarded, &view, &error, nullptr) && error == Image::Error::PixelsDiscarded,
+            "discarded pixels can't be uploaded again");
+        Image::Internal::AcquirePixels(discarded, &view, nullptr, nullptr);
+        Expect(Image::GetStatus(discarded) == Image::Status::Lost && Image::LostCount() == lost + 1, "the image turns Lost, counted once");
+
+        Image::Release(&kept);
+        Image::Release(&discarded);
+    }
+
     Size32 MeasureTwoBillion(UI::LayoutNode*, UI::Constraints) { return { 2147483648u, 20u }; }
 
     void LayoutHardening()
@@ -743,6 +777,7 @@ void RunCoreTests()
     g_arena = SArena_Make();
     Colors();
     DateMaths();
+    ImageDiscardPixels();
     LayoutHardening();
     FlyoutPlacementClamping();
     PathStrokeAA();

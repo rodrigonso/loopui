@@ -84,9 +84,14 @@ The first release.
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and
   saves them with the other appearance settings.
+- `Image::LoadOptions::DiscardPixels` frees CPU pixels passed to `LoadFromPixels` after GPU upload.
+  On device loss, those images become `Image::Status::Lost` (`Image::Error::PixelsDiscarded`) and
+  increment `Image::LostCount()`.
 
 ### Fixed
 
+- Drawing a released image handle no longer evicts the GPU texture of a newer image reusing its
+  slot.
 - Text and glyphs on an app-chosen fill pick black or white by contrast ratio, so text on mid-bright
   fills such as orange or green stays readable.
 - A custom accent's focus ring keeps 3:1 against the window background.
