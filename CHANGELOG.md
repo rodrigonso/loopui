@@ -10,8 +10,18 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 
+- **Debug app hot reload and fast `loopui dev` rebuilds:** `LOOPUI_HOT_RELOAD` (`-HotReload` /
+  `--hot-reload`) builds `LoopUI` as a shared library in Debug and splits `HARNESS` apps into a
+  thin host and reloadable `<App>_module` library; Release builds stay static with full LTO.
+  `loopui dev` invokes `ninja` directly and hot-reloads running apps automatically (enabled by
+  default for `loopui.json` SDK apps), with `loopui dev --restart` to force a full rebuild and
+  fresh process and `loopui build --no-hot-reload` for a static Debug build.
+- Native `loopui_check` build checker combining layering (`LOOPUI001`) and convention/slop checks
+  (`LOOPUI010`–`LOOPUI041`) with `--since` incremental scanning.
 - Drops from other apps: a `Droppable` element takes files, virtual files, links, text, HTML and
   images dragged in from a file manager or a browser, on Windows (OLE) and macOS. Pass an
   `Input::DropKind` mask to `.Droppable(...)` to take only some kinds. While a drag is over the
