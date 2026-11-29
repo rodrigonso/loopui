@@ -31,6 +31,18 @@ namespace Harness::Cli
             LaunchOptions Launch = {};
         };
 
+        bool LaunchUnchanged(const DevOptions& options, const LaunchOptions& launch, bool console)
+        {
+            const LaunchOptions& kept = g_session.Launch;
+            return (!options.DataDirectory || Is(options.DataDirectory, g_session.DataDirectory))
+                && console == g_session.Console
+                && launch.Size.Width == kept.Size.Width && launch.Size.Height == kept.Size.Height
+                && launch.Scale == kept.Scale
+                && launch.Theme == kept.Theme
+                && (launch.Clock == kept.Clock || (launch.Clock && kept.Clock && Is(launch.Clock, kept.Clock)))
+                && launch.ReducedMotion == kept.ReducedMotion;
+        }
+
         int DevCycle(const Platform::Arguments& arguments, const DevOptions& options, Sources* sources)
         {
             Reset();
@@ -38,6 +50,8 @@ namespace Harness::Cli
             const SChar* app = options.App;
             const SChar* name = nullptr;
             const SChar* directory = S("");
+            const SChar* hotModule = nullptr;
+            const SChar* hotLibrary = nullptr;
             Project project;
             FindProject(&project);
             bool ok = LoadSession();
@@ -62,7 +76,8 @@ namespace Harness::Cli
                 if (ok)
                 {
                     manifest = LoadManifest();
-                    if (FindApp(manifest, app, true, executable, &name, &directory) && Platform::ModifiedTime(executable) < buildStarted)
+                    if (FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary)
+                        && Platform::ModifiedTime(executable) < buildStarted)
                         Platform::SetModifiedTime(executable, buildStarted);
                 }
             }
@@ -70,7 +85,7 @@ namespace Harness::Cli
             {
                 manifest = LoadManifest();
             }
-            if (ok && (prebuilt || FindApp(manifest, app, false, executable, &name, &directory)))
+            if (ok && (prebuilt || FindApp(manifest, app, false, executable, &name, &directory, &hotModule, &hotLibrary)))
             {
                 if (sources)
                 {
@@ -93,13 +108,43 @@ namespace Harness::Cli
                 }
                 const bool console = options.Console || (same && g_session.Console);
                 g_openConsole = console;
-                if (!prebuilt)
+
+                const bool canHotReload = !prebuilt && same && hotModule && hotModule[0] && hotLibrary && hotLibrary[0]
+                    && LaunchUnchanged(options, launch, console) && g_session.Pid && ProcessAlive(g_session.Pid)
+                    && !FrameworkChanged(manifest, executable);
+
+                bool ready = false;
+                if (canHotReload)
                 {
-                    StopApp();
-                    g_frame = 0;
+                    const u64 buildStarted = Platform::FileTimeNow();
+                    if (Build(manifest, hotModule, hotLibrary, &elapsedMs))
+                    {
+                        if (Platform::ModifiedTime(executable) < buildStarted)
+                            Platform::SetModifiedTime(executable, buildStarted);
+                        ready = ReloadApp(hotLibrary);
+                        if (!ready)
+                        {
+                            g_error = nullptr;
+                            g_transport = false;
+                            g_details = {};
+                            StopApp();
+                            g_frame = 0;
+                            ready = StartApp(name, executable, dataDirectory, console, launch);
+                        }
+                    }
                 }
-                const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);
-                if (built && StartApp(name, executable, dataDirectory, console, launch))
+                else
+                {
+                    if (!prebuilt)
+                    {
+                        StopApp();
+                        g_frame = 0;
+                    }
+                    const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);
+                    if (built) ready = StartApp(name, executable, dataDirectory, console, launch);
+                }
+
+                if (ready)
                 {
                     Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
                     AddCompilerWarnings(&g_result);

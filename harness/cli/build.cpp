@@ -107,7 +107,8 @@ namespace Harness::Cli
         return LoadSelfManifest();
     }
 
-    bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources)
+    bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
+        const SChar** hotModule, const SChar** hotLibrary)
     {
         auto names = Json::MakeArray(&g_arena, 8);
         for (u32 i = 0; Json::IsObject(&manifest.Apps) && i < manifest.Apps.ObjectValue.Count; ++i)
@@ -119,6 +120,8 @@ namespace Harness::Cli
             SStr_Copy(executable, c_maxPath, Json::AsString(path));
             *name = member.Key;
             if (sources) *sources = StringField(&member.Value, S("sources"));
+            if (hotModule) *hotModule = StringField(&member.Value, S("hotModule"));
+            if (hotLibrary) *hotLibrary = StringField(&member.Value, S("hotLibrary"));
             if (!CheckHarness(member.Value, executable)) return false;
             if (!built || FileSystem::Exists(executable)) return true;
             Detail(S("executable"), Text(executable));
@@ -127,6 +130,16 @@ namespace Harness::Cli
         }
         Detail(S("apps"), names);
         return FailTransport(S("unknown_app"));
+    }
+
+    bool FrameworkChanged(const Manifest& manifest, const SChar* executable)
+    {
+        if (!Json::IsArray(&manifest.Sources) || !manifest.Sources.ArrayValue.Count) return false;
+        Sources sources;
+        FindSources(manifest, S(""), &sources);
+        if (!sources.Count) return false;
+        const Platform::Tree tree = Scan(sources);
+        return tree.Newest > Platform::ModifiedTime(executable);
     }
 
     bool IsPath(const SChar* app)

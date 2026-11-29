@@ -226,7 +226,7 @@ function(_loopui_windows_app_sources target windows_icon windows_manifest
         list(APPEND _resource_inputs "${_source}")
         math(EXPR _resource_id "${_resource_id} + 1")
     endforeach()
-    string(APPEND _resolver "        return 0;\n    }\n}\n")
+    string(APPEND _resolver "        return 0;\n    }\n    namespace { const bool s_registered = (RegisterWindowsResourceResolver(&ResolveWindowsResourceId), true); }\n}\n")
 
     file(GENERATE OUTPUT "${_resource_script}" CONTENT "${_rc}")
     file(GENERATE OUTPUT "${_resource_resolver}" CONTENT "${_resolver}")
@@ -401,6 +401,15 @@ function(_loopui_add_executable target)
             "$<$<CONFIG:Debug>:/DEBUG:GHASH>"
             "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     endif()
+    if(LOOPUI_HOT_RELOAD)
+        if(APPLE)
+            set_target_properties(${target} PROPERTIES BUILD_RPATH "@loader_path")
+        endif()
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:LoopUI::LoopUI>" "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM)
+    endif()
 endfunction()
 
 function(loopui_add_app target)
@@ -421,10 +430,22 @@ function(loopui_add_app target)
         _loopui_app_error("${target}" "TESTS requires HARNESS.")
     endif()
 
+    set(_hot_app OFF)
+    if(ARG_HARNESS AND LOOPUI_HOT_RELOAD)
+        set(_hot_app ON)
+    endif()
+
     # A harness app's entry point is the harness's, which runs the app in a window unless the
     # loopui CLI launched it. Release builds, the ones that ship, take LoopUIEntry and leave the
     # harness out, unless LOOPUI_RELEASE_HARNESS puts it in.
-    set(_arguments SOURCES ${ARG_SOURCES})
+    if(_hot_app)
+        set(_host_stub "${CMAKE_CURRENT_BINARY_DIR}/${target}.loopui_host.cpp")
+        file(GENERATE OUTPUT "${_host_stub}" CONTENT "\n")
+        set_source_files_properties("${_host_stub}" PROPERTIES GENERATED TRUE SKIP_PRECOMPILE_HEADERS ON)
+        set(_arguments SOURCES "${_host_stub}")
+    else()
+        set(_arguments SOURCES ${ARG_SOURCES})
+    endif()
     if(ARG_HEADLESS)
         list(APPEND _arguments ENTRY LoopUIHeadlessEntry)
     elseif(NOT ARG_HARNESS)
@@ -440,7 +461,36 @@ function(loopui_add_app target)
     endif()
     _loopui_add_executable(${target} ${_arguments})
     if(ARG_HARNESS)
-        if(LOOPUI_RELEASE_HARNESS)
+        if(_hot_app)
+            set(_module "${target}_module")
+            set(_module_stub "${CMAKE_CURRENT_BINARY_DIR}/${target}.loopui_module.cpp")
+            file(GENERATE OUTPUT "${_module_stub}" CONTENT
+"#include \"loopui/runtime/app.h\"
+#if defined(_WIN32)
+#define LOOPUI_HOT_EXPORT __declspec(dllexport)
+#else
+#define LOOPUI_HOT_EXPORT __attribute__((visibility(\"default\")))
+#endif
+extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Runtime::Config* out) { *out = Runtime::MakeAppConfig(); }
+")
+            set_source_files_properties("${_module_stub}" PROPERTIES GENERATED TRUE SKIP_PRECOMPILE_HEADERS ON)
+            add_library(${_module} SHARED ${ARG_SOURCES} "${_module_stub}")
+            target_link_libraries(${_module} PRIVATE LoopUI::LoopUI)
+            loopui_configure_compilation(${_module})
+            target_precompile_headers(${_module} PRIVATE "${_loopui_root}/loopui/pch.h")
+            if(WIN32)
+                target_link_options(${_module} PRIVATE /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>")
+            elseif(APPLE)
+                set_target_properties(${_module} PROPERTIES BUILD_RPATH "@loader_path")
+                add_custom_command(TARGET ${_module} POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "$<TARGET_FILE:${_module}>" "$<TARGET_FILE_DIR:${target}>"
+                    VERBATIM)
+            endif()
+            target_link_libraries(${target} PRIVATE LoopUI::Harness)
+            add_dependencies(${target} ${_module})
+            set_target_properties(${target} PROPERTIES LOOPUI_HOT_MODULE "${_module}")
+        elseif(LOOPUI_RELEASE_HARNESS)
             target_link_libraries(${target} PRIVATE LoopUI::Harness)
         else()
             target_sources(${target} PRIVATE "$<$<CONFIG:Release>:$<TARGET_OBJECTS:LoopUIEntry>>")

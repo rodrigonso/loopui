@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--release-harness] [--target NAME] [--keep-going] [--source-dir DIR] [--cli PATH]" >&2
+    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--release-harness] [--hot-reload] [--target NAME] [--keep-going] [--source-dir DIR] [--cli PATH]" >&2
     exit 2
 }
 
@@ -13,6 +13,7 @@ run_tests=0
 # Release builds leave it out otherwise, so they ship without it. Every run sets the choice for
 # the build tree: a run without the option takes the harness back out.
 release_harness=OFF
+hot_reload=OFF
 source_dir=
 target=
 keep_going=0
@@ -23,6 +24,7 @@ while [ $# -gt 0 ]; do
         --configure-only) configure_only=1 ;;
         --test) run_tests=1 ;;
         --release-harness) release_harness=ON ;;
+        --hot-reload) hot_reload=ON ;;
         --target) [ $# -gt 1 ] || usage; target=$2; shift ;;
         --keep-going) keep_going=1 ;;
         --cli) [ $# -gt 1 ] || usage; cli_path=$2; shift ;;
@@ -33,6 +35,11 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+if [ "$hot_reload" = ON ] && [ "$configuration" = Release ]; then
+    echo "--hot-reload is supported for Debug builds only." >&2
+    exit 2
+fi
 
 [ "$(uname -s)" = Darwin ] || {
     echo "LoopUI's macOS build must run on macOS." >&2
@@ -68,6 +75,7 @@ cd "$repo_root"
 # A configured tree regenerates itself during the build when a CMake file changes, so
 # configuring again would only add time to every build, unless the Release harness choice or SDK changed.
 cached_release_harness=$(sed -n 's/^LOOPUI_RELEASE_HARNESS:BOOL=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
+cached_hot_reload=$(sed -n 's/^LOOPUI_HOT_RELOAD:BOOL=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
 cached_sdk_dir=$(sed -n 's/^LoopUI_DIR:[^=]*=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
 sdk_cmake_dir="$framework_root/cmake"
 sdk_changed=0
@@ -75,7 +83,7 @@ if [ "$repo_root" != "$framework_root" ] && [ "$cached_sdk_dir" != "$sdk_cmake_d
     sdk_changed=1
 fi
 if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja" ] ||
-    [ "$cached_release_harness" != "$release_harness" ] || [ "$sdk_changed" -eq 1 ]; then
+    [ "$cached_release_harness" != "$release_harness" ] || [ "$cached_hot_reload" != "$hot_reload" ] || [ "$sdk_changed" -eq 1 ]; then
     set -- -S "$repo_root" -B "$build_root" -G "Ninja Multi-Config" \
         -DCMAKE_CONFIGURATION_TYPES="Debug;Release" \
         -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
@@ -83,7 +91,8 @@ if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
         "-DCMAKE_MAKE_PROGRAM=$(command -v ninja)" \
-        "-DLOOPUI_RELEASE_HARNESS=$release_harness"
+        "-DLOOPUI_RELEASE_HARNESS=$release_harness" \
+        "-DLOOPUI_HOT_RELOAD=$hot_reload"
     if [ "$repo_root" != "$framework_root" ]; then
         set -- "$@" "-DLoopUI_DIR=$sdk_cmake_dir" "-DCMAKE_PREFIX_PATH=$sdk_cmake_dir"
     fi

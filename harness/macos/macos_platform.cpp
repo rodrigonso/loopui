@@ -9,6 +9,7 @@
 #include <mach-o/dyld.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <spawn.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -637,6 +638,53 @@ namespace Harness::Platform
     {
         char src[PATH_MAX], dst[PATH_MAX];
         return Utf8(from, src, sizeof(src)) && Utf8(to, dst, sizeof(dst)) && !rename(src, dst);
+    }
+
+    bool CopyFileTo(const SChar* source, const SChar* destination)
+    {
+        char src[PATH_MAX], dst[PATH_MAX];
+        if (!Utf8(source, src, sizeof(src)) || !Utf8(destination, dst, sizeof(dst))) return false;
+        const int inFd = open(src, O_RDONLY | O_CLOEXEC);
+        if (inFd < 0) return false;
+        const int outFd = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755);
+        if (outFd < 0) { close(inFd); return false; }
+        byte buffer[65536];
+        bool ok = true;
+        for (;;)
+        {
+            const ssize_t n = read(inFd, buffer, sizeof(buffer));
+            if (n == 0) break;
+            if (n < 0) { if (errno == EINTR) continue; ok = false; break; }
+            if (!WriteAll(outFd, reinterpret_cast<const char*>(buffer), (u32)n)) { ok = false; break; }
+        }
+        close(inFd);
+        close(outFd);
+        if (!ok) unlink(dst);
+        return ok;
+    }
+
+    bool OpenLibrary(const SChar* path, Library* library)
+    {
+        if (!path || !library) return false;
+        library->Value = nullptr;
+        char utf8[PATH_MAX];
+        if (!Utf8(path, utf8, sizeof(utf8))) return false;
+        void* handle = dlopen(utf8, RTLD_NOW | RTLD_LOCAL);
+        if (!handle) return false;
+        library->Value = handle;
+        return true;
+    }
+
+    void* FindSymbol(Library library, const char* name)
+    {
+        return (library.Value && name) ? dlsym(library.Value, name) : nullptr;
+    }
+
+    void CloseLibrary(Library* library)
+    {
+        if (!library || !library->Value) return;
+        dlclose(library->Value);
+        library->Value = nullptr;
     }
 
     bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity)

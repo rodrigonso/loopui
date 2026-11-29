@@ -13,6 +13,25 @@ namespace Crash
 {
     Internal::Notes Internal::g_notes = {};
 
+    void NoteFrame(u64 thread, u32 frame)
+    {
+        Internal::g_notes.UiThread = thread;
+        Internal::g_notes.Frame = frame;
+    }
+
+    void NotePhase(Phase phase)
+    {
+        Internal::g_notes.Phase = phase;
+        Internal::g_notes.Element = nullptr;
+        Internal::g_notes.Parent = nullptr;
+    }
+
+    void NoteElement(const SChar* id, const SChar* parent)
+    {
+        Internal::g_notes.Element = id;
+        Internal::g_notes.Parent = parent;
+    }
+
     namespace
     {
         constexpr u32 c_maxModules = 24;

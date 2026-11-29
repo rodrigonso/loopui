@@ -5,6 +5,16 @@
 
 namespace AppResources::Internal
 {
+    namespace
+    {
+        WindowsResourceResolverFn g_windowsResourceResolver = nullptr;
+    }
+
+    void RegisterWindowsResourceResolver(WindowsResourceResolverFn resolver)
+    {
+        g_windowsResourceResolver = resolver;
+    }
+
     Error OpenCanonical(const SChar* relativePath, View* outResource)
     {
         if (!outResource) return Error::InvalidArgument;
@@ -13,7 +23,7 @@ namespace AppResources::Internal
         HMODULE module = ::GetModuleHandleW(nullptr);
         if (!module) return Error::OpenFailed;
 
-        u16 resourceId = ResolveWindowsResourceId(relativePath);
+        u16 resourceId = g_windowsResourceResolver ? g_windowsResourceResolver(relativePath) : 0;
         if (resourceId == 0) return Error::NotFound;
 
         HRSRC resource = ::FindResourceW(module, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
