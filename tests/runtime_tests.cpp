@@ -373,7 +373,6 @@ namespace
 
     namespace Drop = Input::Internal::Drop;
 
-    // An "HTML Format" clip as Windows apps write it: a header of 10 digit byte offsets, then the HTML.
     u32 MakeHtmlClip(char* out, u32 capacity, const char* sourceUrl, const char* before, const char* fragment, const char* after)
     {
         const char* format = "Version:0.9\r\nStartHTML:%010u\r\nEndHTML:%010u\r\nStartFragment:%010u\r\nEndFragment:%010u\r\n%s%s%s";
@@ -423,7 +422,6 @@ namespace
         for (u32 i = 0; i < 4; ++i) at[i] = (byte)(value >> (8 * i));
     }
 
-    // A DIB's header: its size, the image's size and depth, its compression and colours used.
     void PutDibHeader(byte* dib, u32 headerSize, i32 width, i32 height, u16 bitCount, u32 compression)
     {
         memset(dib, 0, headerSize);
@@ -441,7 +439,6 @@ namespace
         u32 width = 0, height = 0;
         byte* pixels = nullptr;
 
-        // 24 bit, bottom-up, each row padded to four bytes: the bottom row comes first.
         byte rgb[40 + 8 * 2] = {};
         PutDibHeader(rgb, 40, 2, 2, 24, 0);
         const byte rows[16] = { 1, 2, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0 };
@@ -450,14 +447,12 @@ namespace
         const byte expected[16] = { 7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255 };
         Expect(pixels && !memcmp(pixels, expected, sizeof(expected)), "a bottom-up DIB comes out top-down, opaque, in BGRA");
 
-        // 32 bit with no alpha, as most apps write CF_DIB: opaque.
         byte plain[40 + 4] = {};
         PutDibHeader(plain, 40, 1, -1, 32, 0);
         PutLittle32(plain + 40, 0x00112233);
         Expect(Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels) && pixels[0] == 0x33 && pixels[2] == 0x11 && pixels[3] == 255,
             "a 32 bit DIB whose alpha is all zero is opaque");
 
-        // A V5 header with bit fields keeps its alpha.
         byte fields[124 + 4] = {};
         PutDibHeader(fields, 124, 1, 1, 32, 3);
         PutLittle32(fields + 40, 0x00FF0000);
@@ -469,7 +464,6 @@ namespace
                 && pixels[2] == 0x40 && pixels[3] == 0x80,
             "a V5 DIB's masks place each channel and keep alpha");
 
-        // An info header with bit fields keeps its three masks after it; these swap red and blue.
         byte swapped[40 + 12 + 4] = {};
         PutDibHeader(swapped, 40, 1, 1, 32, 3);
         PutLittle32(swapped + 40, 0x000000FF);
@@ -483,7 +477,6 @@ namespace
         PutDibHeader(plain, 40, 1, 1, 8, 0);
         Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a palette DIB is not read");
 
-        // Untrusted colorsUsed must not wrap the pixel offset, and malformed bitfield headers fail.
         PutDibHeader(plain, 40, 1, 1, 32, 0);
         PutLittle32(plain + 32, 0x40000000u);
         Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a wrapping colorsUsed fails");
@@ -491,7 +484,6 @@ namespace
         PutDibHeader(badHeader, 44, 1, 1, 32, 3);
         Expect(!Drop::DecodeDib(&arena, badHeader, sizeof(badHeader), &width, &height, &pixels), "a bitfield header too small for masks fails");
 
-        // A wide bitfield mask (> 24 bits) scales without overflowing u32.
         byte wideMask[40 + 12 + 4] = {};
         PutDibHeader(wideMask, 40, 1, 1, 32, 3);
         PutLittle32(wideMask + 40, 0xFFFFFFFFu);
@@ -536,7 +528,6 @@ namespace
                 && summary.FileCount == Input::MaxDropFiles && summary.VirtualFileCount == 1,
             "a summary counts what the payload holds");
 
-        // A drop still in the queue goes with it.
         Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
         Queue::PostDrop(queue, 1, 2, payload);
         Queue::Destroy(queue);
@@ -599,13 +590,11 @@ namespace
         SetData(data, CFSTR_FILEDESCRIPTORW, 0, &group, sizeof(group));
     }
 
-    // What Explorer and browsers offer, in the formats they use, read as a drop reads them.
     void DropDataObjects()
     {
         const HRESULT ole = ::OleInitialize(nullptr);
         const u32 live = SArena_LiveCount();
 
-        // A file manager's paths, a link, text, HTML and a bitmap, all at once.
         IDataObject* data = nullptr;
         ::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data));
         const wchar_t c_paths[] = L"C:\\photos\\cat.png\0D:\\dog.jpg\0";
@@ -643,15 +632,12 @@ namespace
             "a bitmap is encoded as PNG");
         Drop::Release(payload);
 
-        // Reading only wanted kinds skips the other formats on the data object.
         payload = Windowing::Internal::ReadDropData(data, Input::DropKind::Files);
         Expect(payload->Kinds == Input::DropKind::Files && payload->FileCount == 2 && !payload->Text && !payload->Html && !payload->Image.Png,
             "wantedKinds reads only the kinds the target accepts");
         Drop::Release(payload);
         data->Release();
 
-        // A failing IStream must be skipped rather than producing an empty virtual file, and an
-        // oversized FD_FILESIZE marks Truncated without reading.
         struct FailingStream final : IStream
         {
             ULONG Refs = 1;
@@ -709,7 +695,7 @@ namespace
             FILEGROUPDESCRIPTORW group = {};
             group.cItems = 1;
             group.fgd[0].dwFlags = FD_FILESIZE;
-            group.fgd[0].nFileSizeHigh = 1; // 4 GB > MaxDropBytes
+            group.fgd[0].nFileSizeHigh = 1;
             wcscpy_s(group.fgd[0].cFileName, L"huge.iso");
             SetData(data, CFSTR_FILEDESCRIPTORW, 0, &group, sizeof(group));
         }
@@ -718,7 +704,6 @@ namespace
         Drop::Release(payload);
         data->Release();
 
-        // A browser's image: a virtual file whose contents come as a stream, and its PNG.
         ::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data));
         const byte c_contents[] = { 'G', 'I', 'F', '8', '9', 'a', 1, 2, 3 };
         SetVirtualFile(data, L"cat.gif", sizeof(c_contents));

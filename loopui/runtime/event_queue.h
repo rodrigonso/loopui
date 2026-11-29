@@ -16,7 +16,6 @@ namespace Runtime::EventQueue
         Text,
         InputReset,
         Call,
-        // A drag from another app entering, moving over or leaving the window, and its drop.
         DropEnter,
         DropMove,
         DropLeave,
@@ -67,8 +66,7 @@ namespace Runtime::EventQueue
     bool HasVirtualTime(Queue* queue);
 
     // Any thread. The queue grows while the context's thread is busy; this returns false only
-    // when 65536 events are already waiting, as when that thread has stopped running frames. A
-    // drop's payload stays the caller's when this returns false.
+    // when 65536 events are already waiting, as when that thread has stopped running frames.
     bool Post(Queue* queue, const Event& event);
 
     // Any thread. Past that limit, input is dropped with a warning in the log, and a Call fails:
@@ -80,14 +78,9 @@ namespace Runtime::EventQueue
     void PostText(Queue* queue, u32 codePoint);
     void PostInputReset(Queue* queue);
 
-    // Any thread. A drag from another app, at a point in the window's pixels as the pointer's are.
-    // Returns false only when 65536 events are already waiting and the event was dropped.
     bool PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary);
     bool PostDropMove(Queue* queue, i32 x, i32 y);
     bool PostDropLeave(Queue* queue);
-    // Any thread. The queue takes the payload (Input::Internal::Drop::Create): whoever pops the event
-    // releases it, and so does the queue, at once when it is full and when it is destroyed with the
-    // event still in it.
     bool PostDrop(Queue* queue, i32 x, i32 y, Input::DropPayload* payload);
 
     // Runs fn(data) on the context's thread during its next frame.

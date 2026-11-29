@@ -107,7 +107,6 @@ namespace Harness::Cli
                 if (!Automation::TakesValue(word)) continue;
                 const SChar* value = arguments.Values[++i];
                 if (!Automation::TakesPath(word) || !value[0]) continue;
-                // Relative paths are the test file's.
                 const SChar* paths = Automation::ResolvePaths(&g_arena, word, value,
                     [](const SChar* path, SChar* absolute, u32 capacity, void* user)
                     {

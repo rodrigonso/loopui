@@ -391,7 +391,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     InitializeCursors();
     ::ImmDisableIME(-1);
 
-    // Drops from other apps come through OLE, which wants this thread in a single-threaded apartment.
     const HRESULT ole = ::OleInitialize(nullptr);
     if (FAILED(ole)) Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed, 0x%08X)"), (u32)ole);
 

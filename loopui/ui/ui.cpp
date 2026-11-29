@@ -166,7 +166,6 @@ namespace UI
         FrameContext* FrameContext = nullptr;
         DragState DragState = {};
 
-        // A drag from another app, and the drop that landed this frame.
         struct
         {
             bool Active = false;
@@ -174,13 +173,11 @@ namespace UI
             ::Input::DropSummary Summary = {};
             ElementID TargetID = 0;
             u32 TargetKinds = 0;
-            // What a click at the drag's position would reach, which TargetID holds when there is one.
             ElementID HitID = 0;
             ElementID DroppedID = 0;
             ::Input::DropPayload* Payload = nullptr;
             u32 EventsRead = 0;
         } Drop;
-        // The payloads that arrived this frame, released when the next one begins.
         static constexpr u32 MAX_FRAME_DROPS = 4;
         ::Input::DropPayload* FrameDrops[MAX_FRAME_DROPS] = {};
         u32 FrameDropCount = 0;
@@ -786,9 +783,6 @@ namespace UI
             if (drag.Cancelled) CancelDrag(drag.SourceID);
         }
 
-        // The Droppable element a drop at the position would land on: the nearest one accepting at
-        // least one of offeredKinds and holding what a click there would reach, so an overlay or a
-        // modal's scrim keeps it from what is behind.
         Element* FindDropTarget(Point32 position, u32 offeredKinds, Element** outHit = nullptr)
         {
             Element* root = g_Context->RootElement;
@@ -815,6 +809,23 @@ namespace UI
                 }
             }
             return nullptr;
+        }
+
+        ElementID UpdateDropTarget(bool syncElementState)
+        {
+            auto& drop = g_Context->Drop;
+            const ElementID previousTarget = drop.TargetID;
+            Element* hit = nullptr;
+            Element* target = drop.Active ? FindDropTarget(drop.Position, drop.Summary.Kinds, &hit) : nullptr;
+            drop.TargetID = target ? target->ID : ElementID{};
+            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
+            drop.HitID = hit ? hit->ID : ElementID{};
+            if (syncElementState && drop.TargetID != previousTarget)
+            {
+                if (Element* old = GetElement(previousTarget)) old->State.IsDropTarget = false;
+                if (target) target->State.IsDropTarget = true;
+            }
+            return previousTarget;
         }
 
         void ReleaseFrameDrops()
@@ -862,12 +873,7 @@ namespace UI
             }
 
             if (!drop.Active) drop.Summary = {};
-            Element* hit = nullptr;
-            Element* target = drop.Active ? FindDropTarget(drop.Position, drop.Summary.Kinds, &hit) : nullptr;
-            drop.TargetID = target ? target->ID : ElementID{};
-            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
-            drop.HitID = hit ? hit->ID : ElementID{};
-            // The highlight follows, and so does what the app makes of a drop.
+            UpdateDropTarget(false);
             if (drop.TargetID != previousTarget || drop.DroppedID.IsValid()) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         }
 
@@ -1856,23 +1862,8 @@ namespace UI
         LayoutMeasure(g_Context->RootElement, windowConstraints, GetArena(), perfPlace);
         const u64 arrangeStart = Time::GetHighResTicks();
         const LayoutResult layout = LayoutArrange(g_Context->RootElement, GetArena(), g_Context->AnimRate);
-        if (g_Context->Drop.Active)
-        {
-            auto& drop = g_Context->Drop;
-            const ElementID previousTarget = drop.TargetID;
-            Element* hit = nullptr;
-            Element* target = FindDropTarget(drop.Position, drop.Summary.Kinds, &hit);
-            const ElementID newTarget = target ? target->ID : ElementID{};
-            drop.TargetID = newTarget;
-            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
-            drop.HitID = hit ? hit->ID : ElementID{};
-            if (newTarget != previousTarget)
-            {
-                if (Element* old = GetElement(previousTarget)) old->State.IsDropTarget = false;
-                if (target) target->State.IsDropTarget = true;
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
-            }
-        }
+        if (g_Context->Drop.Active && UpdateDropTarget(true) != g_Context->Drop.TargetID)
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         Crash::NotePhase(Crash::Phase::Render);
         const u64 renderStart = Time::GetHighResTicks();
         Render();
@@ -3636,7 +3627,6 @@ namespace UI
 
     namespace
     {
-        // The drag from another app over the window, or null.
         Json::Value CaptureDrop(SArena* arena)
         {
             const auto& drop = g_Context->Drop;

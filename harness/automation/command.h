@@ -102,7 +102,6 @@ namespace Harness::Automation
         f32 Scale = 1.0f;
         bool SetClock = false;
         Time::DateTime Clock = {};
-        // drop: what the drag from another app carries, paths separated by ','.
         const SChar* Files = nullptr;
         const SChar* VirtualFiles = nullptr;
         const SChar* Url = nullptr;
@@ -129,9 +128,6 @@ namespace Harness::Automation
 
     bool IsCommand(const SChar* name);
     bool TakesValue(const SChar* option);
-    // Options whose value is a file path, or paths separated by ',', which the CLI makes absolute for
-    // the app, as the app runs in a directory of its own. Each path is given to resolve, which writes
-    // the absolute path; the result joins them again, or is null when one can't be resolved.
     bool TakesPath(const SChar* option);
     const SChar* ResolvePaths(SArena* arena, const SChar* option, const SChar* value,
         bool (*resolve)(const SChar* path, SChar* absolute, u32 capacity, void* user), void* user);

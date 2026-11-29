@@ -13,7 +13,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 ### Added
 
 - Drops from other apps: a `Droppable` element takes files, virtual files, links, text, HTML and
-  images dragged in from a file manager or a browser, on Windows (OLE) and macOS. Pass a
+  images dragged in from a file manager or a browser, on Windows (OLE) and macOS. Pass an
   `Input::DropKind` mask to `.Droppable(...)` to take only some kinds. While a drag is over the
   window, `UI::GetDropState` describes it and `ElementResult::DropHovering` marks the element that
   would take it; `Dropped` and `UI::GetDropPayload` give what landed. `loopui drop` drags them in

@@ -417,7 +417,6 @@ namespace
         }
     };
 
-    // Drags from other apps: a zone that takes them, a smaller one inside it, and a dialog over both.
     struct DropApp
     {
         struct State
@@ -431,11 +430,9 @@ namespace
         static void Initialize(SArena* permanentArena, SArena*, const SChar*)
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
-            *g = {};
             g->Dialog = UI::Modal::MakeState(permanentArena);
         }
 
-        // What landed where: "zone files 2 C:/a.png", the first of each list.
         static void Record(const SChar* where, const UI::ElementResult& result)
         {
             const Input::DropPayload* payload = UI::GetDropPayload(result.Box->ID);
@@ -465,7 +462,6 @@ namespace
                 const UI::ElementResult zone = UI::EndContainer();
                 Record(S("zone"), zone);
                 if (zone.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("zone")));
-                // Kind-filtered zones: files_only wraps urls_only, and dynamic_text toggles from GetDropState().
                 UI::BeginContainer(S("files_only"),
                     UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Padding(UI::Padding(8)).Droppable(Input::DropKind::Files));
                 {
@@ -1034,7 +1030,6 @@ namespace
         Close(app);
     }
 
-    // A drop lands on the deepest Droppable element holding what a click there would reach.
     void DropsLandOnTheDeepestTarget()
     {
         Session* app = OpenApp(DropApp::Config());
@@ -1051,7 +1046,6 @@ namespace
         FAILS(engine, "drop open_dialog --plain nowhere", "not_drop_target");
         FAILS(engine, "drop zone", "invalid_arguments");
         CHECK(DropApp::g->Drops == 4);
-        // The payload lives for the frame it lands in.
         const u32 live = SArena_LiveCount();
         DO(engine, "drop zone --plain again");
         DO(engine, "wait --frames 2");
@@ -1059,7 +1053,6 @@ namespace
         Close(app);
     }
 
-    // While a drag is over the window the target knows, and leaving or dropping elsewhere clears it.
     void DropHoverFollowsTheDrag()
     {
         Session* app = OpenApp(DropApp::Config());
@@ -1088,7 +1081,6 @@ namespace
         Close(app);
     }
 
-    // A modal's scrim is in the way of a drop as it is of a click.
     void DropBlockedByModal()
     {
         Session* app = OpenApp(DropApp::Config());
@@ -1104,7 +1096,6 @@ namespace
         Close(app);
     }
 
-    // What a window host posts: the drag comes and goes through the event queue, in device pixels.
     void DropThroughTheEventQueue()
     {
         Session* app = OpenApp(DropApp::Config());
@@ -1123,18 +1114,14 @@ namespace
         Runtime::EventQueue::PostDrop(events, 60, 60, payload);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
-        // A drop left in the queue is released with it.
         Runtime::EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
 
-    // Declarative kind masks route to the nearest matching ancestor, and dynamic .Droppable(bool)
-    // toggled from GetDropState() accepts on initial entry.
     void DropKindsFilterAndDynamicTarget()
     {
         Session* app = OpenApp(DropApp::Config());
         Automation::Engine* engine = app->Engine;
-        // Dragging a file over urls_only falls through to its enclosing files_only container.
         DO(engine, "drop urls_only --files C:/photos/a.png --hold");
         DO(engine, "assert files_only.state.dropTarget == true");
         DO(engine, "assert urls_only.state.dropTarget == false");
@@ -1142,17 +1129,14 @@ namespace
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
 
-        // Dragging a URL lands on urls_only itself.
         DO(engine, "drop urls_only --url https://example.com/x --hold");
         DO(engine, "assert urls_only.state.dropTarget == true");
         CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
 
-        // Dragging plain text over files_only is rejected as not_drop_target (not blocked_target).
         FAILS(engine, "drop files_only --plain nope", "not_drop_target");
 
-        // Dynamic .Droppable(drag.Summary.Has(Text)) accepts text on initial entry and rejects files.
         DO(engine, "drop dynamic_text --plain hello --hold");
         DO(engine, "assert dynamic_text.state.dropTarget == true");
         DO(engine, "assert hovering.text == dynamic_text");

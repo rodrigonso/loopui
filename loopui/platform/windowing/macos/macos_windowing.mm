@@ -354,8 +354,6 @@ namespace
     Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers, consumedModifiers);
 }
 
-// Drops from other apps. AppKit asks on the main thread, and the UI answers for its last frame;
-// it keeps asking while a drag rests, so the answer catches up.
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
 {
     _dragInside = YES;
@@ -883,10 +881,6 @@ namespace
         };
     }
 
-    // A copy, or a link where the source allows only that; never a move, which would have the
-    // source delete what it gave. The answer is the UI's for where the drag is now, waited for a
-    // moment: a drag let go just after it reaches an element would be refused on an older one. A
-    // UI that is busy answers late rather than holding the drag up.
     NSDragOperation DropOperation(id<NSDraggingInfo> info, u32* outKinds)
     {
         const u32 kinds = g_state->DropFeedback.AwaitKinds();
@@ -899,11 +893,9 @@ namespace
         return NSDragOperationNone;
     }
 
-    // Files and links alike: a file manager's are file URLs.
     NSArray<NSURL*>* ReadUrls(NSPasteboard* pasteboard)
     {
-        NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[ NSURL.class ] options:@{}];
-        return urls ? urls : @[];
+        return [pasteboard readObjectsForClasses:@[ NSURL.class ] options:@{}] ?: @[];
     }
 
     Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard)
@@ -921,11 +913,10 @@ namespace
         return summary;
     }
 
-    // The string's UTF-16, for a moment, in scratch memory.
     template <typename Use> void WithCharacters(NSString* string, Input::DropPayload* payload, Use&& use)
     {
         if (!string.length) return;
-        if (string.length > Input::MaxDropBytes / sizeof(SChar) || string.length >= UINT32_MAX)
+        if (string.length > Input::MaxDropBytes / sizeof(SChar))
         {
             if (payload) payload->Truncated = true;
             return;
@@ -937,7 +928,6 @@ namespace
         use(characters, length);
     }
 
-    // Read while the drop's pasteboard is still the drag's. Only reads kinds the target accepts.
     Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds)
     {
         namespace Drop = Input::Internal::Drop;

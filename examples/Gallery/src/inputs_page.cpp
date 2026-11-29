@@ -13,7 +13,6 @@ namespace Gallery
     {
         constexpr u32 c_shownFiles = 4;
 
-        // What the last drop from another app carried, copied out of its frame.
         struct Dropped
         {
             SChar Kinds[96] = {};
@@ -167,7 +166,6 @@ namespace Gallery
             EndSection();
         }
 
-        // Copies text that may be long, ending it with an ellipsis when it doesn't fit.
         template <u32 N> void Keep(SChar (&into)[N], const SChar* text)
         {
             into[0] = 0;
@@ -199,7 +197,6 @@ namespace Gallery
             }
             if (payload.UrlCount) Keep(dropped.Url, payload.Urls[0]);
             Keep(dropped.Text, payload.Text);
-            // A browser's dragged image comes with its HTML, which holds the image's address.
             Keep(dropped.HtmlImage, Input::FindHtmlImageSource(UI::GetArena(), payload.Html));
             ::Image::Release(&g->DroppedImage);
             if (payload.Has(Input::DropKind::Image))
@@ -221,7 +218,6 @@ namespace Gallery
             return text;
         }
 
-        // A label and the value, whose element has the id.
         void Line(u32* line, const SChar* id, const SChar* label, const SChar* text)
         {
             if (!text[0]) return;
@@ -257,7 +253,6 @@ namespace Gallery
                     UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
             }
             const UI::ElementResult zone = UI::EndContainer();
-            // The zone takes its look from the frame before; the UI runs another frame when it changes.
             g->DropHovering = zone.DropHovering();
             if (const Input::DropPayload* payload = zone.Dropped() ? UI::GetDropPayload(zone.Box->ID) : nullptr) KeepDrop(*payload);
 

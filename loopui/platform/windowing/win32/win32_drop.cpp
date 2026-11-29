@@ -10,10 +10,6 @@
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/runtime/event_queue.h"
 
-// Drops from other apps. OLE calls the drop target on the window's thread, while the UI runs on
-// the render thread: what a drag offers and what it drops are read here and posted to the queue,
-// and whether to show a drop is the UI's answer for its last frame, waited for a moment so that
-// it is the answer for where the drag is now.
 namespace
 {
     namespace Drop = Input::Internal::Drop;
@@ -50,7 +46,6 @@ namespace
         return format && data->QueryGetData(&query) == S_OK;
     }
 
-    // One format's data, released with it.
     struct Medium
     {
         STGMEDIUM Storage = {};
@@ -71,7 +66,6 @@ namespace
             return Bytes != nullptr;
         }
 
-        // UTF-16 text, up to its terminator or its end.
         u32 TextLength() const
         {
             const SChar* text = (const SChar*)Bytes;
@@ -88,8 +82,6 @@ namespace
         }
     };
 
-    // A stream's bytes, to its end or one past the payload's cap, contiguous in an empty arena.
-    // Returns false and leaves *outBytes null when reading fails.
     bool ReadStream(IStream* stream, SArena* arena, const byte** outBytes, u64* outSize)
     {
         LARGE_INTEGER start = {};
@@ -118,8 +110,6 @@ namespace
         return true;
     }
 
-    // A format's bytes, whether it comes in memory or as a stream, up to one past the payload's cap;
-    // null when it isn't offered.
     const byte* ReadBytes(IDataObject* data, CLIPFORMAT format, LONG index, SArena* arena, u64* outSize)
     {
         *outSize = 0;
@@ -187,8 +177,6 @@ namespace
         }
     }
 
-    // Files with no path, as a browser offers a dragged image: a descriptor of names and sizes, and
-    // each one's contents by its index.
     void ReadVirtualFiles(IDataObject* data, Input::DropPayload* payload, SArena* scratch)
     {
         Medium group;
@@ -212,7 +200,6 @@ namespace
             u64 size = 0;
             const byte* bytes = ReadBytes(data, g_formats.FileContents, (LONG)i, scratch, &size);
             if (!bytes) continue;
-            // Memory is often rounded up past the file; the descriptor knows its size.
             if ((file.dwFlags & FD_FILESIZE) && declared < size) size = declared;
             byte* into = nullptr;
             if (Drop::AddVirtualFile(payload, (const SChar*)file.cFileName, nameLength, size, &into) && size) memcpy(into, bytes, (size_t)size);
@@ -229,7 +216,6 @@ namespace
             while (length && SChar_IsSpaceAscii(text[length - 1])) --length;
             Drop::AddUrl(payload, text, length);
         }
-        // Firefox's: the URL, a newline, then the link's title.
         if (Medium moz; moz.Get(data, g_formats.MozUrl, TYMED_HGLOBAL))
         {
             const SChar* text = (const SChar*)moz.Bytes;
@@ -268,8 +254,6 @@ namespace
         Drop::SetHtml(payload, fragment, fragmentLength, source, sourceLength);
     }
 
-    // PNG as it comes when it is offered, as browsers and image editors do; otherwise a bitmap,
-    // encoded as PNG.
     void ReadImage(IDataObject* data, Input::DropPayload* payload, SArena* scratch)
     {
         SArena_Reset(scratch);
@@ -292,7 +276,6 @@ namespace
         SArena_Reset(scratch);
     }
 
-    // Read while OLE holds the data, which lasts only for the call. Only reads kinds the target accepts.
     Input::DropPayload* ReadPayload(IDataObject* data, u32 wantedKinds)
     {
         Input::DropPayload* payload = Drop::Create();
@@ -308,7 +291,6 @@ namespace
         return payload;
     }
 
-    // There is one, for the main window, in static storage: references don't own it.
     struct DropTarget final : IDropTarget
     {
         HWND Window = nullptr;
@@ -325,8 +307,6 @@ namespace
             return { point.x, point.y };
         }
 
-        // A copy, or a link where the source allows only that. Never a move: a file manager would
-        // delete what it moved.
         static DWORD Choose(DWORD allowed, bool accepted)
         {
             if (!accepted) return DROPEFFECT_NONE;
@@ -366,7 +346,6 @@ namespace
         {
             if (!effect) return E_INVALIDARG;
             const Point32 at = ClientPoint(point);
-            // OLE calls this as the drag rests, too: post only what moved.
             if (at.X != Last.X || at.Y != Last.Y)
                 g_feedback.NotePosted(Runtime::EventQueue::PostDropMove(Events, at.X, at.Y));
             Last = at;
@@ -393,7 +372,6 @@ namespace
             const u32 wantedKinds = AcceptedKinds ? AcceptedKinds : g_feedback.Kinds();
             AcceptedKinds = 0;
             g_feedback.NotePosted(Runtime::EventQueue::PostDrop(Events, at.X, at.Y, ReadPayload(data, wantedKinds)));
-            // OLE drops only after a DragOver showed one, so that answer stands.
             *effect = Effect & *effect;
             POINT screen = { point.x, point.y };
             if (Helper) Helper->Drop(data, &screen, *effect);
@@ -409,7 +387,6 @@ bool Windowing::Internal::RegisterDropTarget(void* window, Runtime::EventQueue::
     RegisterFormats();
     g_target.Window = (HWND)window;
     g_target.Events = events;
-    // The drag's image, as Explorer and browsers draw it, follows the pointer over the window too.
     if (FAILED(::CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_target.Helper)))) g_target.Helper = nullptr;
     const HRESULT hr = ::RegisterDragDrop((HWND)window, &g_target);
     if (SUCCEEDED(hr)) return true;

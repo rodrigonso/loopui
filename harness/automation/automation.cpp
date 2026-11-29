@@ -47,7 +47,6 @@ namespace Harness::Automation
         Json::Value Result = {};
         Json::Value Reply = {};
 
-        // A drag from another app that drop --hold left over the window, and what it carries.
         bool Dragging = false;
         Input::DropPayload* HeldDrop = nullptr;
 
@@ -684,7 +683,6 @@ namespace Harness::Automation
             return Fail(S("unreadable_file"));
         }
 
-        // What a drop command says the drag carries, as another app would offer it.
         bool MakeDropPayload(const Command& c, Input::DropPayload** out)
         {
             namespace Drop = Input::Internal::Drop;
@@ -779,7 +777,6 @@ namespace Harness::Automation
             if (carries)
             {
                 if (!MakeDropPayload(c, &payload)) return false;
-                // Another drag: carry the held one away before aiming, in case leaving shifts layout.
                 if (!LeaveDrag())
                 {
                     Input::Internal::Drop::Release(payload);
@@ -807,7 +804,6 @@ namespace Harness::Automation
             g->Dragging = true;
             if (!Step() || !Follow()) return false;
 
-            // A person sees the drop refused, and carries the drag away.
             const auto* drop = Field(Root(), S("drop"));
             const auto* landing = ByIdentity(Field(drop, S("target")));
             const SChar* refusal = nullptr;

@@ -6,7 +6,6 @@ namespace Input
 {
     namespace
     {
-        // The payload leads the box, so a payload's address is its box's.
         struct Box
         {
             DropPayload Payload = {};
@@ -19,7 +18,6 @@ namespace Input
 
         Box* BoxOf(DropPayload* payload) { return (Box*)payload; }
 
-        // Counts bytes against the cap, marking the payload truncated when they don't fit.
         bool Take(Box* box, u64 bytes)
         {
             if (bytes > MaxDropBytes - box->Bytes)
@@ -53,7 +51,6 @@ namespace Input
 
         u16 ReadLittle16(const byte* bytes) { return (u16)(bytes[0] | (bytes[1] << 8)); }
 
-        // A channel's bits under its mask, scaled to eight bits.
         struct Channel
         {
             u32 Mask = 0;
@@ -77,7 +74,6 @@ namespace Input
             return channel.Max == 255 ? (u8)value : (u8)(((u64)value * 255 + channel.Max / 2) / channel.Max);
         }
 
-        // The value of an "HTML Format" header line, "Name:digits", or false when absent.
         bool HeaderOffset(const char* data, u32 headerEnd, const char* name, u32* outValue)
         {
             const u32 nameLength = (u32)strlen(name);
@@ -105,7 +101,6 @@ namespace Input
             return false;
         }
 
-        // A marker's byte offset in data, or size when it isn't there.
         u32 Find(const char* data, u32 from, u32 size, const char* marker)
         {
             const u32 length = (u32)strlen(marker);
@@ -177,10 +172,8 @@ namespace Input::Internal::Drop
 {
     DropPayload* Create()
     {
-        // Room for the largest payload the caps allow, and its arrays growing past one another.
         SArena* arena = SArena_Create({ .Name = "drop", .Reserve = (size_t)MaxDropBytes + (64ull << 20) });
         Box* box = SArena_Push<Box>(arena);
-        *box = {};
         box->Arena = arena;
         box->Files = SArray_Make<const SChar*>(arena, 4);
         box->Urls = SArray_Make<const SChar*>(arena, 2);
@@ -302,7 +295,6 @@ namespace Input::Internal::Drop
     bool ReadPngSize(const byte* png, u32 size, u32* outWidth, u32* outHeight)
     {
         constexpr byte c_signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
-        // The signature, then the IHDR chunk: its length, its type, the width and the height.
         if (!png || size < 24 || memcmp(png, c_signature, 8) || memcmp(png + 12, "IHDR", 4)) return false;
         const u32 width = ReadBigEndian32(png + 16);
         const u32 height = ReadBigEndian32(png + 20);
@@ -316,7 +308,6 @@ namespace Input::Internal::Drop
     {
         *outClip = {};
         if (!data || !size) return false;
-        // The header runs to StartHTML, or to the first tag when that is missing.
         u32 headerEnd = 0;
         while (headerEnd < size && data[headerEnd] != '<') ++headerEnd;
         u32 startHtml = 0;
@@ -328,14 +319,12 @@ namespace Input::Internal::Drop
             && start >= headerEnd && start <= end && end <= size;
         if (!offsets)
         {
-            // Some apps leave the offsets out or get them wrong; the comments mark the fragment too.
             const char* c_startMarker = "<!--StartFragment-->";
             start = Find(data, headerEnd, size, c_startMarker);
             end = Find(data, start, size, "<!--EndFragment-->");
             if (start == size || end == size) return false;
             start += (u32)strlen(c_startMarker);
         }
-        // An EndFragment past a trailing zero, as some apps count it, stops at the zero.
         for (u32 i = start; i < end; ++i)
         {
             if (data[i]) continue;
@@ -385,8 +374,6 @@ namespace Input::Internal::Drop
         if (compression == c_bitFields || compression == c_alphaBitFields)
         {
             if (bitCount != 32) return false;
-            // The masks follow a plain info header and lie inside the later ones, at the same place:
-            // red, green, blue, and alpha where the header or the compression has room for it.
             const u32 maskCount = headerSize == c_infoHeader ? (compression == c_alphaBitFields ? 4 : 3) : (headerSize >= 56 ? 4 : 3);
             if (headerSize != c_infoHeader && headerSize < c_infoHeader + 4 * maskCount) return false;
             if (c_infoHeader + 4 * maskCount > size) return false;
