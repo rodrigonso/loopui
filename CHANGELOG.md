@@ -28,6 +28,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Rounded clips under a scale (such as `VisualTransform`) now keep their exact subpixel bounds for
+  corner rounding instead of widening to whole pixels, so small radii no longer flatten out.
 - Unsnapped path strokes now inset the opaque core by half the 1 px AA fringe so rendered stroke
   width matches nominal width instead of expanding by ~1 px, and scale peak alpha for sub-1 px
   hairlines. Angled segments of pixel-grid-aligned strokes (`AlignStrokeToPixelGrid`) now ramp to
@@ -90,12 +92,9 @@ The first release.
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and
   saves them with the other appearance settings.
-<<<<<<< HEAD
 - `Image::LoadOptions::DiscardPixels` frees CPU pixels passed to `LoadFromPixels` after GPU upload.
   On device loss, those images become `Image::Status::Lost` (`Image::Error::PixelsDiscarded`) and
   increment `Image::LostCount()`.
-=======
->>>>>>> 5c02b9f (Replace Toast::SingleLine with scoped BeginBuild/BeginItem/EndItem/EndBuild)
 
 ### Fixed
 

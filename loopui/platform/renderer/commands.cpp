@@ -532,15 +532,11 @@ namespace Renderer
         TransformRect((f32)clipRect.Left, (f32)clipRect.Top, (f32)(clipRect.Right - clipRect.Left), (f32)(clipRect.Bottom - clipRect.Top),
             g_frameState->CurrentTransform, txX, txY, txW, txH);
 
-        Rect32 physRect;
+        Rect32f physRect = { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
         if (ShouldSnapToPixelGrid())
         {
-            physRect = { (i32)SnapPhysical(txX * dpi), (i32)SnapPhysical(txY * dpi), (i32)SnapPhysical((txX + txW) * dpi),
-                (i32)SnapPhysical((txY + txH) * dpi) };
-        }
-        else
-        {
-            physRect = { (i32)floorf(txX * dpi), (i32)floorf(txY * dpi), (i32)ceilf((txX + txW) * dpi), (i32)ceilf((txY + txH) * dpi) };
+            physRect = { SnapPhysical(physRect.Left), SnapPhysical(physRect.Top), SnapPhysical(physRect.Right),
+                SnapPhysical(physRect.Bottom) };
         }
 
         bool hasRadii = (crTL | crTR | crBR | crBL) != 0;

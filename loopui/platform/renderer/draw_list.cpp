@@ -110,7 +110,7 @@ namespace Renderer
         SArray_Clear(&dl.RetainedTextures);
     }
 
-    void DrawListPushClip(Rect32 rect, const f32 radii[4])
+    void DrawListPushClip(Rect32f rect, const f32 radii[4])
     {
         DrawList& dl = g_frameState->DrawList;
         if (dl.ClipDepth >= c_maxClipDepth)
@@ -121,12 +121,13 @@ namespace Renderer
 
         const ClipEntry& current = dl.ClipStack[dl.ClipDepth - 1];
         const Rect32 outer = current.ScissorRect;
-        Rect32 inner = { max(rect.Left, outer.Left), max(rect.Top, outer.Top), min(rect.Right, outer.Right), min(rect.Bottom, outer.Bottom) };
+        Rect32 inner = { max((i32)floorf(rect.Left), outer.Left), max((i32)floorf(rect.Top), outer.Top),
+            min((i32)ceilf(rect.Right), outer.Right), min((i32)ceilf(rect.Bottom), outer.Bottom) };
         if (inner.Left >= inner.Right) inner.Right = inner.Left;
         if (inner.Top >= inner.Bottom) inner.Bottom = inner.Top;
 
-        const f32 halfW = (f32)(rect.Right - rect.Left) * 0.5f;
-        const f32 halfH = (f32)(rect.Bottom - rect.Top) * 0.5f;
+        const f32 halfW = (rect.Right - rect.Left) * 0.5f;
+        const f32 halfH = (rect.Bottom - rect.Top) * 0.5f;
         const f32 maxRadius = fmaxf(0.0f, fminf(halfW, halfH));
         f32 clamped[4] = {};
         bool rounded = false;
@@ -142,8 +143,8 @@ namespace Renderer
             const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
             entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom);
             ClipData& clip = dl.Clips.Data[entry.ClipIndex];
-            clip.CenterX = (f32)rect.Left + halfW;
-            clip.CenterY = (f32)rect.Top + halfH;
+            clip.CenterX = rect.Left + halfW;
+            clip.CenterY = rect.Top + halfH;
             clip.HalfW = halfW;
             clip.HalfH = halfH;
             memcpy(clip.Radii, clamped, sizeof(clip.Radii));
