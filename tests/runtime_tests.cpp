@@ -482,6 +482,24 @@ namespace
         Expect(!Drop::DecodeDib(&arena, rgb, 50, &width, &height, &pixels), "a DIB cut short fails");
         PutDibHeader(plain, 40, 1, 1, 8, 0);
         Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a palette DIB is not read");
+
+        // Untrusted colorsUsed must not wrap the pixel offset, and malformed bitfield headers fail.
+        PutDibHeader(plain, 40, 1, 1, 32, 0);
+        PutLittle32(plain + 32, 0x40000000u);
+        Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a wrapping colorsUsed fails");
+        byte badHeader[64] = {};
+        PutDibHeader(badHeader, 44, 1, 1, 32, 3);
+        Expect(!Drop::DecodeDib(&arena, badHeader, sizeof(badHeader), &width, &height, &pixels), "a bitfield header too small for masks fails");
+
+        // A wide bitfield mask (> 24 bits) scales without overflowing u32.
+        byte wideMask[40 + 12 + 4] = {};
+        PutDibHeader(wideMask, 40, 1, 1, 32, 3);
+        PutLittle32(wideMask + 40, 0xFFFFFFFFu);
+        PutLittle32(wideMask + 44, 0u);
+        PutLittle32(wideMask + 48, 0u);
+        PutLittle32(wideMask + 52, 0xFFFFFFFFu);
+        Expect(Drop::DecodeDib(&arena, wideMask, sizeof(wideMask), &width, &height, &pixels) && pixels[2] == 255,
+            "a 32 bit channel mask scales without overflow");
         SArena_Release(&arena);
     }
 
@@ -511,6 +529,7 @@ namespace
         Expect(payload->UrlCount == 1, "a URL offered twice is kept once");
         byte* bytes = nullptr;
         Expect(!Drop::AddVirtualFile(payload, S("huge.bin"), 8, Input::MaxDropBytes, &bytes) && !bytes, "a file past the byte cap is left out");
+        Expect(!Drop::AddVirtualFile(payload, S("wrap.bin"), 8, UINT64_MAX, &bytes) && !bytes, "a huge virtual file size does not wrap");
         Expect(Drop::AddVirtualFile(payload, S("small.txt"), 9, 3, &bytes) && bytes, "a small virtual file has room");
         const Input::DropSummary summary = Drop::Summarize(payload);
         Expect(summary.Has(Input::DropKind::Files) && summary.Has(Input::DropKind::VirtualFiles) && summary.Has(Input::DropKind::Image)
@@ -622,6 +641,80 @@ namespace
         Expect(payload->Has(Input::DropKind::Image) && Drop::ReadPngSize(payload->Image.Png, payload->Image.PngSize, &width, &height) && width == 1
                 && height == 1,
             "a bitmap is encoded as PNG");
+        Drop::Release(payload);
+
+        // Reading only wanted kinds skips the other formats on the data object.
+        payload = Windowing::Internal::ReadDropData(data, Input::DropKind::Files);
+        Expect(payload->Kinds == Input::DropKind::Files && payload->FileCount == 2 && !payload->Text && !payload->Html && !payload->Image.Png,
+            "wantedKinds reads only the kinds the target accepts");
+        Drop::Release(payload);
+        data->Release();
+
+        // A failing IStream must be skipped rather than producing an empty virtual file, and an
+        // oversized FD_FILESIZE marks Truncated without reading.
+        struct FailingStream final : IStream
+        {
+            ULONG Refs = 1;
+            HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override
+            {
+                if (!out) return E_POINTER;
+                if (id == __uuidof(IUnknown) || id == __uuidof(ISequentialStream) || id == __uuidof(IStream))
+                {
+                    *out = static_cast<IStream*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *out = nullptr;
+                return E_NOINTERFACE;
+            }
+            ULONG STDMETHODCALLTYPE AddRef() override { return ++Refs; }
+            ULONG STDMETHODCALLTYPE Release() override
+            {
+                const ULONG r = --Refs;
+                if (!r) delete this;
+                return r;
+            }
+            HRESULT STDMETHODCALLTYPE Read(void*, ULONG, ULONG* read) override
+            {
+                if (read) *read = 0;
+                return E_FAIL;
+            }
+            HRESULT STDMETHODCALLTYPE Write(const void*, ULONG, ULONG*) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER, DWORD, ULARGE_INTEGER*) override { return S_OK; }
+            HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE CopyTo(IStream*, ULARGE_INTEGER, ULARGE_INTEGER*, ULARGE_INTEGER*) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE Commit(DWORD) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE Revert() override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE LockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE Stat(STATSTG*, DWORD) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE Clone(IStream**) override { return E_NOTIMPL; }
+        };
+        ::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data));
+        SetVirtualFile(data, L"broken.bin", 16);
+        {
+            FORMATETC query = { (CLIPFORMAT)::RegisterClipboardFormatW(CFSTR_FILECONTENTS), nullptr, DVASPECT_CONTENT, 0, TYMED_ISTREAM };
+            STGMEDIUM medium = {};
+            medium.tymed = TYMED_ISTREAM;
+            medium.pstm = new FailingStream();
+            if (data->SetData(&query, &medium, TRUE) != S_OK) medium.pstm->Release();
+        }
+        payload = Windowing::Internal::ReadDropData(data);
+        Expect(payload->VirtualFileCount == 0 && !payload->Has(Input::DropKind::VirtualFiles), "a failing virtual file stream is skipped");
+        Drop::Release(payload);
+        data->Release();
+
+        ::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data));
+        {
+            FILEGROUPDESCRIPTORW group = {};
+            group.cItems = 1;
+            group.fgd[0].dwFlags = FD_FILESIZE;
+            group.fgd[0].nFileSizeHigh = 1; // 4 GB > MaxDropBytes
+            wcscpy_s(group.fgd[0].cFileName, L"huge.iso");
+            SetData(data, CFSTR_FILEDESCRIPTORW, 0, &group, sizeof(group));
+        }
+        payload = Windowing::Internal::ReadDropData(data);
+        Expect(payload->VirtualFileCount == 0 && payload->Truncated, "an oversized FD_FILESIZE is skipped and marks Truncated");
         Drop::Release(payload);
         data->Release();
 

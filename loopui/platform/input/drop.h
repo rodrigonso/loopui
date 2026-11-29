@@ -10,17 +10,15 @@ namespace Input
     // image offers its URL, an HTML <img>, often the image itself and a virtual file of it.
     namespace DropKind
     {
-        enum : u32
-        {
-            // Paths of files on disk, as from a file manager.
-            Files = 1 << 0,
-            // Named bytes with no path, as a browser offers an image or a mail app an attachment.
-            VirtualFiles = 1 << 1,
-            Urls = 1 << 2,
-            Text = 1 << 3,
-            Html = 1 << 4,
-            Image = 1 << 5,
-        };
+        // Paths of files on disk, as from a file manager.
+        inline constexpr u32 Files = 1u << 0;
+        // Named bytes with no path, as a browser offers an image or a mail app an attachment.
+        inline constexpr u32 VirtualFiles = 1u << 1;
+        inline constexpr u32 Urls = 1u << 2;
+        inline constexpr u32 Text = 1u << 3;
+        inline constexpr u32 Html = 1u << 4;
+        inline constexpr u32 Image = 1u << 5;
+        inline constexpr u32 All = Files | VirtualFiles | Urls | Text | Html | Image;
     }
 
     // What a drag offers while it is over the window: its kinds and counts, without the data, which

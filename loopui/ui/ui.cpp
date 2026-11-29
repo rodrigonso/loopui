@@ -173,6 +173,7 @@ namespace UI
             Point32 Position = {};
             ::Input::DropSummary Summary = {};
             ElementID TargetID = 0;
+            u32 TargetKinds = 0;
             // What a click at the drag's position would reach, which TargetID holds when there is one.
             ElementID HitID = 0;
             ElementID DroppedID = 0;
@@ -785,10 +786,10 @@ namespace UI
             if (drag.Cancelled) CancelDrag(drag.SourceID);
         }
 
-        // The Droppable element a drop at the position would land on: the nearest one holding the
-        // element a click there would reach, so an overlay or a modal's scrim keeps it from what is
-        // behind.
-        Element* FindDropTarget(Point32 position, Element** outHit = nullptr)
+        // The Droppable element a drop at the position would land on: the nearest one accepting at
+        // least one of offeredKinds and holding what a click there would reach, so an overlay or a
+        // modal's scrim keeps it from what is behind.
+        Element* FindDropTarget(Point32 position, u32 offeredKinds, Element** outHit = nullptr)
         {
             Element* root = g_Context->RootElement;
             if (outHit) *outHit = nullptr;
@@ -804,9 +805,14 @@ namespace UI
                     return false;
                 });
             if (outHit) *outHit = hit;
+            if (!offeredKinds) return nullptr;
             for (Element* element = hit; element && element != root; element = VisualParentOf(element))
             {
-                if (element->Behavior.Droppable && !element->Behavior.Disabled && PointHitsElement(element, position)) return element;
+                if (element->Behavior.Droppable && !element->Behavior.Disabled
+                    && (element->Behavior.DropKinds & offeredKinds) != 0 && PointHitsElement(element, position))
+                {
+                    return element;
+                }
             }
             return nullptr;
         }
@@ -843,7 +849,7 @@ namespace UI
                 {
                     drop.Active = false;
                     drop.Position = evt->Position;
-                    Element* target = evt->DropPayload ? FindDropTarget(evt->Position) : nullptr;
+                    Element* target = evt->DropPayload ? FindDropTarget(evt->Position, evt->DropPayload->Kinds) : nullptr;
                     drop.DroppedID = target ? target->ID : ElementID{};
                     drop.Payload = target ? evt->DropPayload : nullptr;
                     break;
@@ -857,8 +863,9 @@ namespace UI
 
             if (!drop.Active) drop.Summary = {};
             Element* hit = nullptr;
-            Element* target = drop.Active ? FindDropTarget(drop.Position, &hit) : nullptr;
+            Element* target = drop.Active ? FindDropTarget(drop.Position, drop.Summary.Kinds, &hit) : nullptr;
             drop.TargetID = target ? target->ID : ElementID{};
+            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
             drop.HitID = hit ? hit->ID : ElementID{};
             // The highlight follows, and so does what the app makes of a drop.
             if (drop.TargetID != previousTarget || drop.DroppedID.IsValid()) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
@@ -1673,7 +1680,7 @@ namespace UI
     Internal::DropAnswer Internal::GetDropAnswer()
     {
         const auto& drop = g_Context->Drop;
-        return { drop.Active && drop.TargetID.IsValid(), drop.EventsRead };
+        return { drop.Active && drop.TargetID.IsValid() ? drop.TargetKinds : 0u, drop.EventsRead };
     }
 
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
@@ -1849,6 +1856,23 @@ namespace UI
         LayoutMeasure(g_Context->RootElement, windowConstraints, GetArena(), perfPlace);
         const u64 arrangeStart = Time::GetHighResTicks();
         const LayoutResult layout = LayoutArrange(g_Context->RootElement, GetArena(), g_Context->AnimRate);
+        if (g_Context->Drop.Active)
+        {
+            auto& drop = g_Context->Drop;
+            const ElementID previousTarget = drop.TargetID;
+            Element* hit = nullptr;
+            Element* target = FindDropTarget(drop.Position, drop.Summary.Kinds, &hit);
+            const ElementID newTarget = target ? target->ID : ElementID{};
+            drop.TargetID = newTarget;
+            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
+            drop.HitID = hit ? hit->ID : ElementID{};
+            if (newTarget != previousTarget)
+            {
+                if (Element* old = GetElement(previousTarget)) old->State.IsDropTarget = false;
+                if (target) target->State.IsDropTarget = true;
+                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            }
+        }
         Crash::NotePhase(Crash::Phase::Render);
         const u64 renderStart = Time::GetHighResTicks();
         Render();
@@ -2020,7 +2044,9 @@ namespace UI
             flags.Draggable = flagOpts.Draggable.Or(false);
             flags.HideScrollbar = flagOpts.HideScrollbar.Or(false);
             flags.MouseClickable = flagOpts.MouseClickable.Or(false);
-            flags.Droppable = flagOpts.Droppable.Or(false);
+            const u32 dropKinds = flagOpts.DropKinds.Or(0u) & ::Input::DropKind::All;
+            flags.DropKinds = dropKinds;
+            flags.Droppable = dropKinds != 0;
             flags.KeyboardFocusable = flagOpts.KeyboardFocusable.Or(false);
             flags.KeyboardActivatable = flagOpts.KeyboardActivatable.Or(false);
             if (flags.KeyboardActivatable) flags.KeyboardFocusable = true;
@@ -2041,7 +2067,9 @@ namespace UI
             }
         }
 
-        element->State.IsDropTarget = ctx->Drop.TargetID == elementId && element->Behavior.Droppable;
+        element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == elementId
+            && element->Behavior.Droppable && !element->Behavior.Disabled
+            && (element->Behavior.DropKinds & ctx->Drop.Summary.Kinds) != 0;
         element->Style.Cursor = options.Style.Cursor.Or(Cursor::Arrow);
         if (ctx->DragState.SourceID == element->ID && (!element->Behavior.Draggable || !element->Behavior.MouseClickable || element->Behavior.Disabled))
         {
@@ -2180,7 +2208,7 @@ namespace UI
             if (ctx->DragState.Started) result.Flags |= DragStarted;
             if (ctx->DragState.Released || ctx->DragState.Cancelled) result.Flags |= DragEnded;
         }
-        if (ctx->Drop.TargetID.IsValid() && ctx->Drop.TargetID == element->ID) result.Flags |= DropHovering;
+        if (element->State.IsDropTarget) result.Flags |= DropHovering;
         if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
 
         const auto& elFlags = element->Behavior;

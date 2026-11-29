@@ -465,10 +465,30 @@ namespace
                 const UI::ElementResult zone = UI::EndContainer();
                 Record(S("zone"), zone);
                 if (zone.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("zone")));
+                // Kind-filtered zones: files_only wraps urls_only, and dynamic_text toggles from GetDropState().
+                UI::BeginContainer(S("files_only"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Padding(UI::Padding(8)).Droppable(Input::DropKind::Files));
+                {
+                    UI::BeginContainer(S("urls_only"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(48)).Droppable(Input::DropKind::Urls));
+                    UI::Text(S("urls_label"), SString_Literal(frame, S("URLs")));
+                    const UI::ElementResult urls = UI::EndContainer();
+                    Record(S("urls_only"), urls);
+                }
+                const UI::ElementResult filesOnly = UI::EndContainer();
+                Record(S("files_only"), filesOnly);
+
+                const UI::DropState drop = UI::GetDropState();
+                UI::BeginContainer(S("dynamic_text"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(48)).Droppable(drop.Summary.Has(Input::DropKind::Text)));
+                UI::Text(S("dynamic_label"), SString_Literal(frame, S("Dynamic text")));
+                const UI::ElementResult dynamicText = UI::EndContainer();
+                Record(S("dynamic_text"), dynamicText);
+                if (dynamicText.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("dynamic_text")));
+
                 if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 UI::Text(S("plain"), SString_Literal(frame, S("Not a drop target")));
                 UI::Text(S("last"), SString_FromCStr(frame, g->Last));
-                const UI::DropState drop = UI::GetDropState();
                 SChar dragging[64] = {};
                 if (drop.Active) SStr_Format(dragging, S("kinds %u files %u"), drop.Summary.Kinds, drop.Summary.FileCount);
                 UI::Text(S("dragging"), SString_FromCStr(frame, dragging));
@@ -1049,13 +1069,13 @@ namespace
         DO(engine, "assert inner.state.dropTarget == true");
         DO(engine, "assert zone.state.dropTarget == false");
         DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAccepted);
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop zone --offset 4,190 --hold");
         DO(engine, "assert hovering.text == zone");
         FAILS(engine, "drop plain", "not_drop_target");
         DO(engine, "assert hovering missing");
         DO(engine, "assert dragging.text == \"\"");
-        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).DropAccepted);
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop --leave");
         DO(engine, "assert hovering missing");
@@ -1098,13 +1118,48 @@ namespace
         Runtime::EventQueue::PostDropMove(events, 500, 400);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == false");
-        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).DropAccepted);
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         Runtime::EventQueue::PostDropMove(events, 60, 60);
         Runtime::EventQueue::PostDrop(events, 60, 60, payload);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
         // A drop left in the queue is released with it.
         Runtime::EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
+        Close(app);
+    }
+
+    // Declarative kind masks route to the nearest matching ancestor, and dynamic .Droppable(bool)
+    // toggled from GetDropState() accepts on initial entry.
+    void DropKindsFilterAndDynamicTarget()
+    {
+        Session* app = OpenApp(DropApp::Config());
+        Automation::Engine* engine = app->Engine;
+        // Dragging a file over urls_only falls through to its enclosing files_only container.
+        DO(engine, "drop urls_only --files C:/photos/a.png --hold");
+        DO(engine, "assert files_only.state.dropTarget == true");
+        DO(engine, "assert urls_only.state.dropTarget == false");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
+        DO(engine, "drop urls_only");
+        DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
+
+        // Dragging a URL lands on urls_only itself.
+        DO(engine, "drop urls_only --url https://example.com/x --hold");
+        DO(engine, "assert urls_only.state.dropTarget == true");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
+        DO(engine, "drop urls_only");
+        DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
+
+        // Dragging plain text over files_only is rejected as not_drop_target (not blocked_target).
+        FAILS(engine, "drop files_only --plain nope", "not_drop_target");
+
+        // Dynamic .Droppable(drag.Summary.Has(Text)) accepts text on initial entry and rejects files.
+        DO(engine, "drop dynamic_text --plain hello --hold");
+        DO(engine, "assert dynamic_text.state.dropTarget == true");
+        DO(engine, "assert hovering.text == dynamic_text");
+        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        DO(engine, "drop dynamic_text");
+        DO(engine, "assert last.text == \"dynamic_text text hello\"");
+        FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");
         Close(app);
     }
 
@@ -5051,6 +5106,7 @@ namespace
         { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },
         { "DropBlockedByModal", DropBlockedByModal },
         { "DropThroughTheEventQueue", DropThroughTheEventQueue },
+        { "DropKindsFilterAndDynamicTarget", DropKindsFilterAndDynamicTarget },
         { "HotkeyRebinding", HotkeyRebinding },
         { "HotkeyCapture", HotkeyCapture },
         { "HotkeyDispatch", HotkeyDispatch },

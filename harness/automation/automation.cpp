@@ -774,24 +774,32 @@ namespace Harness::Automation
             const bool carries = c.Files || c.VirtualFiles || c.Url || c.PlainText || c.Html || c.ImagePath;
             if (!carries && !g->Dragging)
                 return Invalid(S("drop needs what the drag carries: --files, --virtual, --url, --plain, --html or --image."));
-            const auto* aimed = Resolve(&c.Target);
-            if (!aimed) return false;
-            const Json::Value identity = Keep(Field(aimed, S("elementId")));
-            Point32 at = {};
-            if (const auto* error = AimPoint(aimed, &at, c.HasAimOffset ? &c.AimOffset : nullptr)) return Fail(error);
 
+            Input::DropPayload* payload = nullptr;
             if (carries)
             {
-                Input::DropPayload* payload = nullptr;
                 if (!MakeDropPayload(c, &payload)) return false;
-                // Another drag: the held one is carried away first.
+                // Another drag: carry the held one away before aiming, in case leaving shifts layout.
                 if (!LeaveDrag())
                 {
                     Input::Internal::Drop::Release(payload);
                     return false;
                 }
-                g->HeldDrop = payload;
             }
+            const auto* aimed = Resolve(&c.Target);
+            if (!aimed)
+            {
+                Input::Internal::Drop::Release(payload);
+                return false;
+            }
+            const Json::Value identity = Keep(Field(aimed, S("elementId")));
+            Point32 at = {};
+            if (const auto* error = AimPoint(aimed, &at, c.HasAimOffset ? &c.AimOffset : nullptr))
+            {
+                Input::Internal::Drop::Release(payload);
+                return Fail(error);
+            }
+            if (carries) g->HeldDrop = payload;
             const Point32 physical = Physical(at);
             Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(g->Host);
             if (!g->Dragging) Runtime::EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
@@ -805,8 +813,11 @@ namespace Harness::Automation
             const SChar* refusal = nullptr;
             if (!landing)
             {
-                refusal = DroppableWithin(ByIdentity(&identity)) ? S("blocked_target") : S("not_drop_target");
-                if (const auto* hit = ByIdentity(Field(drop, S("hit"))); hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
+                const auto* hit = ByIdentity(Field(drop, S("hit")));
+                const auto* aimedNow = ByIdentity(&identity);
+                const bool hitWithin = hit && aimedNow && (Within(aimedNow, *Field(hit, S("elementId"))) || Within(hit, identity));
+                refusal = (!hitWithin && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
+                if (hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
             }
             else if (!Within(ByIdentity(&identity), *Field(landing, S("elementId"))) && !Within(landing, identity))
             {
@@ -828,10 +839,10 @@ namespace Harness::Automation
                 Set(&g->Result, S("held"), Json::MakeBool(true));
                 return true;
             }
-            Input::DropPayload* payload = g->HeldDrop;
+            Input::DropPayload* dropped = g->HeldDrop;
             g->HeldDrop = nullptr;
             g->Dragging = false;
-            Runtime::EventQueue::PostDrop(events, physical.X, physical.Y, payload);
+            Runtime::EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
             return Step() && Follow();
         }
 

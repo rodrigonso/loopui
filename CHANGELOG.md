@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Drops from other apps: a `Droppable` element takes files, virtual files, links, text, HTML and
+  images dragged in from a file manager or a browser, on Windows (OLE) and macOS. Pass a
+  `Input::DropKind` mask to `.Droppable(...)` to take only some kinds. While a drag is over the
+  window, `UI::GetDropState` describes it and `ElementResult::DropHovering` marks the element that
+  would take it; `Dropped` and `UI::GetDropPayload` give what landed. `loopui drop` drags them in
+  under the harness, with `--hold` to check the highlight. See
+  [Dropping from other apps](docs/input.md#dropping-from-other-apps).
+
 ### Fixed
 
 - Unsnapped path strokes now inset the opaque core by half the 1 px AA fringe so rendered stroke
@@ -74,12 +84,6 @@ The first release.
   proposes each new LoopUI release.
 - `UI::Settings::SetTypography` replaces every theme's UI font family and base font size, and
   saves them with the other appearance settings.
-- Drops from other apps: a `Droppable` element takes files, virtual files, links, text, HTML and
-  images dragged in from a file manager or a browser, on Windows (OLE) and macOS. While a drag is
-  over the window, `UI::GetDropState` describes it and `ElementResult::DropHovering` marks the
-  element that would take it; `Dropped` and `UI::GetDropPayload` give what landed. `loopui drop`
-  drags them in under the harness, with `--hold` to check the highlight. See
-  [Dropping from other apps](docs/input.md#dropping-from-other-apps).
 
 ### Fixed
 

@@ -231,14 +231,12 @@ at that point would reach, so an overlay or a modal's scrim keeps it from what i
 disabled element takes none. Elsewhere the OS shows the drag refused.
 
 ```cpp
-const UI::DropState drag = UI::GetDropState();
 UI::BeginContainer(S("library"), UI::ElementOptions{}
                                      .Width(UI::SizeFill())
                                      .Height(UI::SizeFill())
                                      .BackgroundColor(state->LibraryHovered ? highlight : background)
                                      // Take only files and images, and a browser's links to them.
-                                     .Droppable(drag.Summary.Has(Input::DropKind::Files) || drag.Summary.Has(Input::DropKind::Image)
-                                                || drag.Summary.Has(Input::DropKind::Urls)));
+                                     .Droppable(Input::DropKind::Files | Input::DropKind::Image | Input::DropKind::Urls));
 // ...
 const UI::ElementResult library = UI::EndContainer();
 state->LibraryHovered = library.DropHovering();
@@ -253,7 +251,7 @@ if (library.Dropped())
 
 | Call | Gives |
 |---|---|
-| `.Droppable()` | An element that takes drops. Set it from `GetDropState().Summary` to take only some kinds: a drag nothing takes is refused. |
+| `.Droppable()` / `.Droppable(kinds)` | An element that takes drops: all kinds by default, or an `Input::DropKind` bitmask. A drag offering none of those kinds falls through to an enclosing `Droppable` element, or is refused; the OS backend reads only the accepted kinds on drop. |
 | `UI::GetDropState()` | While a drag is over the window: `Active`, its logical `Position`, its `Summary` (the `Kinds` it offers and its `FileCount` and `VirtualFileCount`, before any data is read) and the `TargetID` that would take it. |
 | `ElementResult::DropHovering()` | The element would take the drag if it were let go now. Style it from the result, as the example does: when the target changes, the UI runs another frame, so the look follows. |
 | `ElementResult::Dropped()`, `UI::GetDropPayload(id)` | A drop landed on the element this frame, and what it carries. The payload lasts until the next frame begins, as frame memory does: copy what must last. |

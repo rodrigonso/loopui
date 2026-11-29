@@ -59,9 +59,10 @@ namespace Runtime
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
         const Rect32* DragAreas = nullptr;
         u32 DragAreaCount = 0;
-        // A drag from another app is over an element that would take it, for the OS's drop feedback,
-        // having read this many of the drag's events in all.
-        bool DropAccepted = false;
+        // DropKind mask accepted by the element under a drag from another app (0 when refused),
+        // for the OS's drop feedback and reading only the kinds the target wants, having read this
+        // many of the drag's events in all.
+        u32 DropAcceptedKinds = 0;
         u32 DropEventsRead = 0;
         bool ShutdownRequested = false;
     };

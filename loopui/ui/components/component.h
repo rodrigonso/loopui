@@ -269,7 +269,7 @@ namespace UI
         result.Behavior.Draggable = caller.Behavior.Draggable.Or(defaults.Behavior.Draggable);
         result.Behavior.HideScrollbar = caller.Behavior.HideScrollbar.Or(defaults.Behavior.HideScrollbar);
         result.Behavior.MouseClickable = caller.Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
-        result.Behavior.Droppable = caller.Behavior.Droppable.Or(defaults.Behavior.Droppable);
+        result.Behavior.DropKinds = caller.Behavior.DropKinds.Or(defaults.Behavior.DropKinds);
         result.Behavior.KeyboardFocusable = caller.Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
         result.Behavior.KeyboardActivatable = caller.Behavior.KeyboardActivatable.Or(defaults.Behavior.KeyboardActivatable);
         if (caller.Behavior.KeyboardFocusable.Set && !caller.Behavior.KeyboardFocusable.Value
@@ -313,7 +313,7 @@ namespace UI
                             l.AlignSelf || l.AlignContent || l.Overflow || l.Position || l.Wrap || l.Reverse;
         const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
                            s.BorderRadius || s.Opacity || s.Material || s.Shadow;
-        const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.Droppable || b.KeyboardFocusable ||
+        const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
                               b.KeyboardActivatable || b.KeyboardNavRootX || b.KeyboardNavRootY || b.KeyboardNavRootTransparent || b.Disabled ||
                               b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.KeyboardCapture;
         return !layout && !style && !behavior;

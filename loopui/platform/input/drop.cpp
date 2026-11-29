@@ -1,4 +1,5 @@
 #include "loopui/pch_platform.h"
+#include "loopui/core/time.h"
 #include "loopui/platform/input/drop_internal.h"
 
 namespace Input
@@ -73,7 +74,7 @@ namespace Input
         {
             if (!channel.Max) return 0;
             const u32 value = (pixel & channel.Mask) >> channel.Shift;
-            return channel.Max == 255 ? (u8)value : (u8)((value * 255 + channel.Max / 2) / channel.Max);
+            return channel.Max == 255 ? (u8)value : (u8)(((u64)value * 255 + channel.Max / 2) / channel.Max);
         }
 
         // The value of an "HTML Format" header line, "Name:digits", or false when absent.
@@ -267,7 +268,9 @@ namespace Input::Internal::Drop
         *outBytes = nullptr;
         Box* box = BoxOf(payload);
         if (!nameLength) return false;
-        if (box->VirtualFiles.Count >= MaxDropVirtualFiles || size + ((u64)nameLength + 1) * sizeof(SChar) > MaxDropBytes - box->Bytes)
+        const u64 nameBytes = ((u64)nameLength + 1) * sizeof(SChar);
+        const u64 remaining = MaxDropBytes - box->Bytes;
+        if (box->VirtualFiles.Count >= MaxDropVirtualFiles || nameBytes > remaining || size > remaining - nameBytes)
         {
             payload->Truncated = true;
             return false;
@@ -377,7 +380,7 @@ namespace Input::Internal::Drop
         const u32 height = (u32)(topDown ? -signedHeight : signedHeight);
         if ((u64)width * height > (MaxDropBytes / 4)) return false;
 
-        u32 offset = headerSize;
+        u64 offset = headerSize;
         Channel red = MakeChannel(0x00FF0000), green = MakeChannel(0x0000FF00), blue = MakeChannel(0x000000FF), alpha = {};
         if (compression == c_bitFields || compression == c_alphaBitFields)
         {
@@ -385,6 +388,7 @@ namespace Input::Internal::Drop
             // The masks follow a plain info header and lie inside the later ones, at the same place:
             // red, green, blue, and alpha where the header or the compression has room for it.
             const u32 maskCount = headerSize == c_infoHeader ? (compression == c_alphaBitFields ? 4 : 3) : (headerSize >= 56 ? 4 : 3);
+            if (headerSize != c_infoHeader && headerSize < c_infoHeader + 4 * maskCount) return false;
             if (c_infoHeader + 4 * maskCount > size) return false;
             red = MakeChannel(ReadLittle32(dib + c_infoHeader));
             green = MakeChannel(ReadLittle32(dib + c_infoHeader + 4));
@@ -394,7 +398,7 @@ namespace Input::Internal::Drop
         }
         else if (compression != c_rgb) return false;
         else if (bitCount == 32) alpha = MakeChannel(0xFF000000);
-        offset += colorsUsed * 4;
+        offset += (u64)colorsUsed * 4;
 
         const u32 bytesPerPixel = bitCount / 8;
         const u64 stride = (((u64)width * bitCount + 31) / 32) * 4;
@@ -424,4 +428,35 @@ namespace Input::Internal::Drop
         *outPixels = pixels;
         return true;
     }
+
+    void Feedback::NotePosted(bool posted)
+    {
+        if (posted) ++Posted;
+    }
+
+    void Feedback::NoteLeft(bool posted)
+    {
+        SAtomicStore(&AcceptedKinds, 0u);
+        NotePosted(posted);
+    }
+
+    void Feedback::Answer(u32 acceptedKinds, u32 eventsRead)
+    {
+        SAtomicStore(&AcceptedKinds, acceptedKinds);
+        if (SAtomicExchange(&Read, eventsRead) != eventsRead) SEventSignal(&Answered);
+    }
+
+    u32 Feedback::AwaitKinds(u64 patienceUs)
+    {
+        const u64 start = Time::GetTickCountUs();
+        while ((i32)(Posted - SAtomicLoad(&Read)) > 0)
+        {
+            const u64 waited = Time::GetTickCountUs() - start;
+            if (waited >= patienceUs) break;
+            SEventWaitFor(&Answered, (u32)((patienceUs - waited + 999) / 1000));
+        }
+        return SAtomicLoad(&AcceptedKinds);
+    }
+
+    u32 Feedback::Kinds() const { return SAtomicLoad(&AcceptedKinds); }
 }

@@ -110,6 +110,7 @@ namespace UI
         u32 HideScrollbar : 1 = false;
         u32 MouseClickable : 1 = false;
         u32 Droppable : 1 = false;
+        u32 DropKinds : 6 = 0;
         u32 KeyboardFocusable : 1 = false;
         u32 KeyboardActivatable : 1 = false;
         u32 KeyboardNavRootX : 1 = false;
@@ -399,7 +400,7 @@ namespace UI
         Opt<bool> Draggable = {};
         Opt<bool> HideScrollbar = {};
         Opt<bool> MouseClickable = {};
-        Opt<bool> Droppable = {};
+        Opt<u32> DropKinds = {};
         Opt<bool> KeyboardFocusable = {};
         Opt<bool> KeyboardActivatable = {};
         Opt<bool> KeyboardNavRootX = {};
@@ -584,7 +585,8 @@ namespace UI
     Type& Hoverable(bool v = true) { Behavior.Hoverable = v; return *this; }                                                               \
     Type& Clickable(bool v = true) { Behavior.MouseClickable = v; return *this; }                                                          \
     Type& Draggable(bool v = true) { Behavior.Draggable = v; return *this; }                                                               \
-    Type& Droppable(bool v = true) { Behavior.Droppable = v; return *this; }                                                               \
+    Type& Droppable(bool v = true) { Behavior.DropKinds = v ? ::Input::DropKind::All : 0u; return *this; }                                 \
+    Type& Droppable(u32 kinds) { Behavior.DropKinds = kinds & ::Input::DropKind::All; return *this; }                                      \
     Type& KeyboardFocusable(bool v = true) { Behavior.KeyboardFocusable = v; return *this; }                                               \
     Type& KeyboardActivatable(bool v = true) { Behavior.KeyboardActivatable = v; if (v) Behavior.KeyboardFocusable = true; return *this; } \
     Type& KeyboardNavRootX(bool v = true) { Behavior.KeyboardNavRootX = v; return *this; }                                                 \
@@ -645,6 +647,7 @@ namespace UI
     void Clickable(bool v = true) = delete;                                                                                                \
     void Draggable(bool v = true) = delete;                                                                                                \
     void Droppable(bool v = true) = delete;                                                                                                \
+    void Droppable(u32 kinds) = delete;                                                                                                    \
     void KeyboardFocusable(bool v = true) = delete;                                                                                        \
     void KeyboardActivatable(bool v = true) = delete;                                                                                      \
     void KeyboardNavRootX(bool v = true) = delete;                                                                                         \
@@ -726,11 +729,12 @@ namespace UI
         void CheckBalanced(const SChar* builder);
         void CompleteRegistration();
         const Rect32* GetDragAreas(u32* outCount);
-        // Whether a drag from another app is over an element that would take it, as of this frame,
-        // and how many of the drag's events the UI has read in all, which says where the answer is for.
+        // The DropKind mask accepted by the element under a drag from another app (0 when refused),
+        // as of this frame, and how many of the drag's events the UI has read in all, which says
+        // where the answer is for.
         struct DropAnswer
         {
-            bool Accepted = false;
+            u32 AcceptedKinds = 0;
             u32 EventsRead = 0;
         };
         DropAnswer GetDropAnswer();

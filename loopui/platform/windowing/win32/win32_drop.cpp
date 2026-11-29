@@ -4,7 +4,6 @@
 #include <shlobj.h>
 #include <shellapi.h>
 
-#include "loopui/core/time.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
@@ -30,26 +29,7 @@ namespace
     };
 
     Formats g_formats = {};
-    u32 g_accepted = 0;
-    // The drop events the window has posted, and those the UI has read, with a signal as it answers.
-    u32 g_posted = 0;
-    u32 g_read = 0;
-    SEvent g_answered = {};
-
-    // OLE asks again when the pointer moves, but a release asks no more: without the answer for
-    // where the drag is now, one let go just after it reaches an element would be refused. A UI
-    // that is busy answers late rather than holding the drag up.
-    void AwaitAnswer()
-    {
-        constexpr u64 c_patienceUs = 40000;
-        const u64 start = Time::GetTickCountUs();
-        while ((i32)(g_posted - SAtomicLoad(&g_read)) > 0)
-        {
-            const u64 waited = Time::GetTickCountUs() - start;
-            if (waited >= c_patienceUs) return;
-            SEventWaitFor(&g_answered, (u32)((c_patienceUs - waited + 999) / 1000));
-        }
-    }
+    Drop::Feedback g_feedback = {};
 
     void RegisterFormats()
     {
@@ -109,11 +89,13 @@ namespace
     };
 
     // A stream's bytes, to its end or one past the payload's cap, contiguous in an empty arena.
-    u64 ReadStream(IStream* stream, SArena* arena, const byte** outBytes)
+    // Returns false and leaves *outBytes null when reading fails.
+    bool ReadStream(IStream* stream, SArena* arena, const byte** outBytes, u64* outSize)
     {
         LARGE_INTEGER start = {};
         stream->Seek(start, STREAM_SEEK_SET, nullptr);
         *outBytes = nullptr;
+        *outSize = 0;
         u64 total = 0;
         while (total <= Input::MaxDropBytes)
         {
@@ -122,11 +104,18 @@ namespace
             ULONG read = 0;
             const size_t chunk = tail.Available < ((size_t)1 << 20) ? tail.Available : ((size_t)1 << 20);
             const HRESULT hr = stream->Read(tail.Data, (ULONG)chunk, &read);
+            if (FAILED(hr) || read > chunk)
+            {
+                SArena_EndWrite(arena, 0);
+                *outBytes = nullptr;
+                return false;
+            }
             SArena_EndWrite(arena, read);
             total += read;
-            if (FAILED(hr) || read == 0) break;
+            if (read == 0) break;
         }
-        return total;
+        *outSize = total;
+        return true;
     }
 
     // A format's bytes, whether it comes in memory or as a stream, up to one past the payload's cap;
@@ -139,8 +128,7 @@ namespace
         if (medium.Storage.tymed == TYMED_ISTREAM)
         {
             const byte* bytes = nullptr;
-            *outSize = ReadStream(medium.Storage.pstm, arena, &bytes);
-            return bytes;
+            return ReadStream(medium.Storage.pstm, arena, &bytes, outSize) ? bytes : nullptr;
         }
         const SIZE_T size = medium.Size <= Input::MaxDropBytes ? medium.Size : (SIZE_T)Input::MaxDropBytes + 1;
         byte* copy = SArena_PushArrayNoZero<byte>(arena, size ? size : 1);
@@ -151,7 +139,7 @@ namespace
 
     u32 CountVirtualFiles(const Medium& group)
     {
-        if (group.Size < sizeof(UINT)) return 0;
+        if (group.Size < offsetof(FILEGROUPDESCRIPTORW, fgd)) return 0;
         const auto* descriptor = (const FILEGROUPDESCRIPTORW*)group.Bytes;
         const SIZE_T room = (group.Size - offsetof(FILEGROUPDESCRIPTORW, fgd)) / sizeof(FILEDESCRIPTORW);
         return (u32)(descriptor->cItems < room ? descriptor->cItems : room);
@@ -211,6 +199,12 @@ namespace
         {
             const FILEDESCRIPTORW& file = descriptor->fgd[i];
             if (IsDirectory(file)) continue;
+            const u64 declared = ((u64)file.nFileSizeHigh << 32) | file.nFileSizeLow;
+            if ((file.dwFlags & FD_FILESIZE) && declared > Input::MaxDropBytes)
+            {
+                payload->Truncated = true;
+                continue;
+            }
             u32 nameLength = 0;
             while (nameLength < MAX_PATH && file.cFileName[nameLength]) ++nameLength;
 
@@ -219,7 +213,6 @@ namespace
             const byte* bytes = ReadBytes(data, g_formats.FileContents, (LONG)i, scratch, &size);
             if (!bytes) continue;
             // Memory is often rounded up past the file; the descriptor knows its size.
-            const u64 declared = ((u64)file.nFileSizeHigh << 32) | file.nFileSizeLow;
             if ((file.dwFlags & FD_FILESIZE) && declared < size) size = declared;
             byte* into = nullptr;
             if (Drop::AddVirtualFile(payload, (const SChar*)file.cFileName, nameLength, size, &into) && size) memcpy(into, bytes, (size_t)size);
@@ -299,17 +292,18 @@ namespace
         SArena_Reset(scratch);
     }
 
-    // Read while OLE holds the data, which lasts only for the call.
-    Input::DropPayload* ReadPayload(IDataObject* data)
+    // Read while OLE holds the data, which lasts only for the call. Only reads kinds the target accepts.
+    Input::DropPayload* ReadPayload(IDataObject* data, u32 wantedKinds)
     {
         Input::DropPayload* payload = Drop::Create();
+        if (!wantedKinds) return payload;
         SArena* scratch = SArena_Create({ .Name = "drop data" });
-        ReadFiles(data, payload, scratch);
-        ReadVirtualFiles(data, payload, scratch);
-        ReadUrls(data, payload);
-        ReadText(data, payload);
-        ReadHtml(data, payload, scratch);
-        ReadImage(data, payload, scratch);
+        if (wantedKinds & Input::DropKind::Files) ReadFiles(data, payload, scratch);
+        if (wantedKinds & Input::DropKind::VirtualFiles) ReadVirtualFiles(data, payload, scratch);
+        if (wantedKinds & Input::DropKind::Urls) ReadUrls(data, payload);
+        if (wantedKinds & Input::DropKind::Text) ReadText(data, payload);
+        if (wantedKinds & Input::DropKind::Html) ReadHtml(data, payload, scratch);
+        if (wantedKinds & Input::DropKind::Image) ReadImage(data, payload, scratch);
         SArena_Release(scratch);
         return payload;
     }
@@ -321,6 +315,7 @@ namespace
         Runtime::EventQueue::Queue* Events = nullptr;
         IDropTargetHelper* Helper = nullptr;
         DWORD Effect = DROPEFFECT_NONE;
+        u32 AcceptedKinds = 0;
         Point32 Last = {};
 
         Point32 ClientPoint(POINTL screen) const
@@ -332,9 +327,9 @@ namespace
 
         // A copy, or a link where the source allows only that. Never a move: a file manager would
         // delete what it moved.
-        static DWORD Choose(DWORD allowed)
+        static DWORD Choose(DWORD allowed, bool accepted)
         {
-            if (!SAtomicLoad(&g_accepted)) return DROPEFFECT_NONE;
+            if (!accepted) return DROPEFFECT_NONE;
             if (allowed & DROPEFFECT_COPY) return DROPEFFECT_COPY;
             if (allowed & DROPEFFECT_LINK) return DROPEFFECT_LINK;
             return DROPEFFECT_NONE;
@@ -359,10 +354,9 @@ namespace
         {
             if (!data || !effect) return E_INVALIDARG;
             Last = ClientPoint(point);
-            Runtime::EventQueue::PostDropEnter(Events, Last.X, Last.Y, Summarize(data));
-            ++g_posted;
-            AwaitAnswer();
-            *effect = Effect = Choose(*effect);
+            g_feedback.NotePosted(Runtime::EventQueue::PostDropEnter(Events, Last.X, Last.Y, Summarize(data)));
+            AcceptedKinds = g_feedback.AwaitKinds();
+            *effect = Effect = Choose(*effect, AcceptedKinds != 0);
             POINT at = { point.x, point.y };
             if (Helper) Helper->DragEnter(Window, data, &at, *effect);
             return S_OK;
@@ -374,13 +368,10 @@ namespace
             const Point32 at = ClientPoint(point);
             // OLE calls this as the drag rests, too: post only what moved.
             if (at.X != Last.X || at.Y != Last.Y)
-            {
-                Runtime::EventQueue::PostDropMove(Events, at.X, at.Y);
-                ++g_posted;
-            }
+                g_feedback.NotePosted(Runtime::EventQueue::PostDropMove(Events, at.X, at.Y));
             Last = at;
-            AwaitAnswer();
-            *effect = Effect = Choose(*effect);
+            AcceptedKinds = g_feedback.AwaitKinds();
+            *effect = Effect = Choose(*effect, AcceptedKinds != 0);
             POINT screen = { point.x, point.y };
             if (Helper) Helper->DragOver(&screen, *effect);
             return S_OK;
@@ -388,8 +379,9 @@ namespace
 
         HRESULT STDMETHODCALLTYPE DragLeave() override
         {
-            Runtime::EventQueue::PostDropLeave(Events);
-            ++g_posted;
+            AcceptedKinds = 0;
+            Effect = DROPEFFECT_NONE;
+            g_feedback.NoteLeft(Runtime::EventQueue::PostDropLeave(Events));
             if (Helper) Helper->DragLeave();
             return S_OK;
         }
@@ -398,8 +390,9 @@ namespace
         {
             if (!data || !effect) return E_INVALIDARG;
             const Point32 at = ClientPoint(point);
-            Runtime::EventQueue::PostDrop(Events, at.X, at.Y, ReadPayload(data));
-            ++g_posted;
+            const u32 wantedKinds = AcceptedKinds ? AcceptedKinds : g_feedback.Kinds();
+            AcceptedKinds = 0;
+            g_feedback.NotePosted(Runtime::EventQueue::PostDrop(Events, at.X, at.Y, ReadPayload(data, wantedKinds)));
             // OLE drops only after a DragOver showed one, so that answer stands.
             *effect = Effect & *effect;
             POINT screen = { point.x, point.y };
@@ -429,14 +422,10 @@ void Windowing::Internal::RevokeDropTarget(void* window)
 {
     ::RevokeDragDrop((HWND)window);
     S_RELEASE_AND_NULL(g_target.Helper);
-    SAtomicStore(&g_accepted, 0u);
+    SAtomicStore(&g_feedback.AcceptedKinds, 0u);
 }
 
-void Windowing::SetDropAccepted(bool accepted, u32 eventsRead)
-{
-    SAtomicStore(&g_accepted, accepted ? 1u : 0u);
-    if (SAtomicExchange(&g_read, eventsRead) != eventsRead) SEventSignal(&g_answered);
-}
+void Windowing::SetDropAccepted(u32 acceptedKinds, u32 eventsRead) { g_feedback.Answer(acceptedKinds, eventsRead); }
 
 Input::DropSummary Windowing::Internal::SummarizeDropData(void* dataObject)
 {
@@ -444,8 +433,8 @@ Input::DropSummary Windowing::Internal::SummarizeDropData(void* dataObject)
     return Summarize((IDataObject*)dataObject);
 }
 
-Input::DropPayload* Windowing::Internal::ReadDropData(void* dataObject)
+Input::DropPayload* Windowing::Internal::ReadDropData(void* dataObject, u32 wantedKinds)
 {
     RegisterFormats();
-    return ReadPayload((IDataObject*)dataObject);
+    return ReadPayload((IDataObject*)dataObject, wantedKinds);
 }

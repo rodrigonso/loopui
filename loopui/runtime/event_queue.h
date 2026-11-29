@@ -81,13 +81,14 @@ namespace Runtime::EventQueue
     void PostInputReset(Queue* queue);
 
     // Any thread. A drag from another app, at a point in the window's pixels as the pointer's are.
-    void PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary);
-    void PostDropMove(Queue* queue, i32 x, i32 y);
-    void PostDropLeave(Queue* queue);
+    // Returns false only when 65536 events are already waiting and the event was dropped.
+    bool PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary);
+    bool PostDropMove(Queue* queue, i32 x, i32 y);
+    bool PostDropLeave(Queue* queue);
     // Any thread. The queue takes the payload (Input::Internal::Drop::Create): whoever pops the event
     // releases it, and so does the queue, at once when it is full and when it is destroyed with the
     // event still in it.
-    void PostDrop(Queue* queue, i32 x, i32 y, Input::DropPayload* payload);
+    bool PostDrop(Queue* queue, i32 x, i32 y, Input::DropPayload* payload);
 
     // Runs fn(data) on the context's thread during its next frame.
     void Call(Queue* queue, void (*fn)(void* data), void* data);

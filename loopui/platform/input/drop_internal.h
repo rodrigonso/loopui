@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/core/types/synchronization.h"
 #include "loopui/platform/input/drop.h"
 
 struct SArena;
@@ -41,4 +42,21 @@ namespace Input::Internal::Drop
     // top-down, straight-alpha BGRA rows of 4 * width bytes in the arena. Uncompressed 24 and 32 bit
     // and bit fields; a 32 bit image whose alpha is all zero is opaque, as such images are drawn.
     bool DecodeDib(SArena* arena, const u8* dib, u32 size, u32* outWidth, u32* outHeight, u8** outPixels);
+
+    // Syncs the window thread's OS drag callbacks with the render thread's per-frame answer.
+    // The window thread posts events and waits briefly for the UI's latest answer (the DropKind
+    // mask accepted by the element under the drag, or 0 when refused).
+    struct Feedback
+    {
+        u32 AcceptedKinds = 0;
+        u32 Posted = 0;
+        u32 Read = 0;
+        SEvent Answered = {};
+
+        void NotePosted(bool posted);
+        void NoteLeft(bool posted);
+        void Answer(u32 acceptedKinds, u32 eventsRead);
+        u32 AwaitKinds(u64 patienceUs = 40000);
+        u32 Kinds() const;
+    };
 }

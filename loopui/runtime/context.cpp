@@ -332,7 +332,7 @@ namespace Runtime
         output.Dark = UI::Settings::IsEffectiveThemeDark();
         output.DragAreas = UI::Internal::GetDragAreas(&output.DragAreaCount);
         const UI::Internal::DropAnswer drop = UI::Internal::GetDropAnswer();
-        output.DropAccepted = drop.Accepted;
+        output.DropAcceptedKinds = drop.AcceptedKinds;
         output.DropEventsRead = drop.EventsRead;
         return FinishOutput(context, output);
     }

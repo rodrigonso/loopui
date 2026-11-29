@@ -15,5 +15,5 @@ namespace Windowing::Internal
 
     // What an OLE data object offers, and what dropping it delivers, read as a drag's is.
     Input::DropSummary SummarizeDropData(void* dataObject);
-    Input::DropPayload* ReadDropData(void* dataObject);
+    Input::DropPayload* ReadDropData(void* dataObject, u32 wantedKinds = Input::DropKind::All);
 }
