@@ -112,20 +112,6 @@ namespace Harness::Cli
             return false;
         }
 
-        bool EqualsAsciiI(const char* a, u32 aLen, const char* b, u32 bLen)
-        {
-            if (aLen != bLen) return false;
-            for (u32 i = 0; i < aLen; ++i)
-            {
-                char ca = a[i];
-                char cb = b[i];
-                if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
-                if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
-                if (ca != cb) return false;
-            }
-            return true;
-        }
-
         bool FilterMarkdownSections(SArena* arena, const char* content, u32 contentLen, const SChar* query,
             const char** outContent, u32* outLen)
         {
@@ -196,11 +182,14 @@ namespace Harness::Cli
                 }
                 return any;
             };
+            auto exactTitle = [&](const Section& s, u8 level) {
+                const u32 len = s.TitleEnd - s.TitleStart;
+                return s.Level == level && len == queryLen && ContainsAsciiI(content + s.TitleStart, len, queryUtf8, queryLen);
+            };
 
             const bool hit =
-                selectTier([&](const Section& s) {
-                    return EqualsAsciiI(content + s.TitleStart, s.TitleEnd - s.TitleStart, queryUtf8, queryLen);
-                })
+                selectTier([&](const Section& s) { return exactTitle(s, 2); })
+                || selectTier([&](const Section& s) { return exactTitle(s, 3); })
                 || selectTier([&](const Section& s) {
                     return s.Level == 2 && ContainsAsciiI(content + s.TitleStart, s.TitleEnd - s.TitleStart, queryUtf8, queryLen);
                 })

@@ -986,8 +986,11 @@ namespace Harness::Cli
                     u32 nameStart = p + kPrefixLen;
                     u32 nameEnd = nameStart;
                     while (nameEnd < lineEnd && text[nameEnd] != ')') ++nameEnd;
-                    Str name = Trim({ text + nameStart, nameEnd - nameStart });
-                    if (!name.Empty()) SArray_Push(&ids, name);
+                    if (nameEnd < lineEnd)
+                    {
+                        Str name = Trim({ text + nameStart, nameEnd - nameStart });
+                        if (!name.Empty()) SArray_Push(&ids, name);
+                    }
                 }
                 pos = lineEnd < len ? lineEnd + 1 : len;
             }
@@ -1068,7 +1071,6 @@ namespace Harness::Cli
         doc.Push('\n');
 
         SArena scratch = SArena_MakeSmall("apidocs");
-        const SArray<Str> iconIds = LoadIconIds(sdkDir, arena);
         for (u32 i = 0; i < headers.Count; ++i)
         {
             if (!headers.Data[i].Rel.Eq("loopui/ui/ui.h")) continue;
@@ -1092,7 +1094,8 @@ namespace Harness::Cli
             if (!FileSystem::ReadEntireFile(h.Abs, &scratch, &data, &size, 1 << 20)) continue;
 
             LexedHeader lexed = Lex(&scratch, (const char*)data, (u32)size);
-            Parser parser = { &scratch, lexed.Tokens.Data, lexed.Tokens.Count, 0, h.Rel.Eq("loopui/platform/icons/icons.h") ? &iconIds : nullptr };
+            SArray<Str> iconIds = h.Rel.Eq("loopui/platform/icons/icons.h") ? LoadIconIds(sdkDir, &scratch) : SArray<Str>{};
+            Parser parser = { &scratch, lexed.Tokens.Data, lexed.Tokens.Count, 0, iconIds.Count ? &iconIds : nullptr };
             SArray<Str> lines = SArray_Make<Str>(&scratch, 64);
             for (u32 m = 0; m < lexed.Macros.Count; ++m)
             {
