@@ -92,6 +92,86 @@ namespace Harness::Cli
                 }
             return true;
         }
+
+        bool ContainsAsciiI(const char* hay, u32 hayLen, const char* needle, u32 needleLen)
+        {
+            if (!needleLen || needleLen > hayLen) return false;
+            for (u32 i = 0; i + needleLen <= hayLen; ++i)
+            {
+                bool match = true;
+                for (u32 j = 0; j < needleLen; ++j)
+                {
+                    char a = hay[i + j];
+                    char b = needle[j];
+                    if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+                    if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+                    if (a != b) { match = false; break; }
+                }
+                if (match) return true;
+            }
+            return false;
+        }
+
+        bool FilterMarkdownSections(SArena* arena, const char* content, u32 contentLen, const SChar* query,
+            const char** outContent, u32* outLen)
+        {
+            u32 queryLen = 0;
+            const char* queryUtf8 = Utf8(arena, query, &queryLen);
+
+            struct Section { u32 Start; u32 HeadingEnd; u32 End; bool Matched; };
+            SArray<Section> sections = SArray_Make<Section>(arena, 64);
+            bool inFence = false;
+            for (u32 pos = 0; pos < contentLen; )
+            {
+                u32 lineEnd = pos;
+                while (lineEnd < contentLen && content[lineEnd] != '\n') ++lineEnd;
+                const u32 lineLen = lineEnd - pos;
+                if (lineLen >= 3 && content[pos] == '`' && content[pos + 1] == '`' && content[pos + 2] == '`')
+                {
+                    inFence = !inFence;
+                }
+                else if (!inFence && lineLen >= 3 && content[pos] == '#' && content[pos + 1] == '#' && content[pos + 2] == ' ')
+                {
+                    if (sections.Count) sections.Data[sections.Count - 1].End = pos;
+                    SArray_Push(&sections, Section{ pos, lineEnd, contentLen, false });
+                }
+                pos = lineEnd < contentLen ? lineEnd + 1 : contentLen;
+            }
+
+            bool matchedHeading = false;
+            for (u32 i = 0; i < sections.Count; ++i)
+            {
+                Section& s = sections.Data[i];
+                if (ContainsAsciiI(content + s.Start, s.HeadingEnd - s.Start, queryUtf8, queryLen))
+                {
+                    s.Matched = true;
+                    matchedHeading = true;
+                }
+            }
+
+            u32 filteredLen = 0;
+            for (u32 i = 0; i < sections.Count; ++i)
+            {
+                Section& s = sections.Data[i];
+                if (!matchedHeading) s.Matched = ContainsAsciiI(content + s.Start, s.End - s.Start, queryUtf8, queryLen);
+                if (s.Matched) filteredLen += s.End - s.Start;
+            }
+            if (!filteredLen) return false;
+
+            char* filtered = (char*)SArena_AllocNoZero(arena, (size_t)filteredLen + 1, 1);
+            u32 writePos = 0;
+            for (u32 i = 0; i < sections.Count; ++i)
+            {
+                const Section& s = sections.Data[i];
+                if (!s.Matched) continue;
+                memcpy(filtered + writePos, content + s.Start, s.End - s.Start);
+                writePos += s.End - s.Start;
+            }
+            filtered[writePos] = 0;
+            *outContent = filtered;
+            *outLen = writePos;
+            return true;
+        }
     }
 
     void ForwardSlashes(SChar* path)
@@ -733,15 +813,18 @@ namespace Harness::Cli
         SChar sdkDir[c_maxPath], ver[64], sha[65];
         if (!ResolveSdk(&project, g_values[OSdk], false, sdkDir, ver, sha)) return Emit(0);
 
-        SChar docsDir[c_maxPath];
-        if (!FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath) || !FileSystem::Exists(docsDir))
+        const SChar* topic = g_positionalCount ? g_positionals[0] : nullptr;
+        const bool isApi = topic && Is(topic, S("api"));
+
+        SChar docsDir[c_maxPath] = {};
+        if (!isApi && (!FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath) || !FileSystem::Exists(docsDir)))
         {
             Detail(S("path"), Text(docsDir));
             FailTransport(S("docs_missing"));
             return Emit(0);
         }
 
-        if (!g_positionalCount)
+        if (!topic)
         {
             const SChar** files = nullptr;
             u32 count = 0;
@@ -776,14 +859,13 @@ namespace Harness::Cli
             return Emit(0);
         }
 
-        const SChar* topic = g_positionals[0];
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
                 return Invalid(S("Topic must be a guide name such as api, css, ui, services or harness.")), Usage();
         SChar filePath[c_maxPath] = {};
         const char* content = nullptr;
         u32 contentLen = 0;
-        if (Is(topic, S("api")))
+        if (isApi)
         {
             FileSystem::JoinPath(sdkDir, S("loopui"), filePath, c_maxPath);
             if (!GenerateApiDocs(sdkDir, &g_arena, &content, &contentLen))
@@ -801,7 +883,7 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
-                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
+                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 1 << 20))
             {
                 Detail(S("topic"), Text(topic));
                 Detail(S("docsDir"), Text(docsDir));
@@ -814,98 +896,13 @@ namespace Harness::Cli
         const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
         if (query && query[0])
         {
-            u32 queryLen = 0;
-            const char* queryUtf8 = Utf8(&g_arena, query, &queryLen);
-            auto containsI = [&](const char* hay, u32 hayLen) -> bool
-            {
-                if (!queryLen || queryLen > hayLen) return false;
-                for (u32 i = 0; i + queryLen <= hayLen; ++i)
-                {
-                    bool match = true;
-                    for (u32 j = 0; j < queryLen; ++j)
-                    {
-                        char a = hay[i + j];
-                        char b = queryUtf8[j];
-                        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-                        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
-                        if (a != b) { match = false; break; }
-                    }
-                    if (match) return true;
-                }
-                return false;
-            };
-
-            struct Section { u32 Start; u32 HeadingEnd; u32 End; };
-            u32 sectionCap = 128;
-            u32 sectionCount = 0;
-            auto* sections = (Section*)SArena_Alloc(&g_arena, sectionCap * sizeof(Section), alignof(Section));
-            for (u32 pos = 0; pos < contentLen; )
-            {
-                const bool atHeading = (pos == 0 || content[pos - 1] == '\n')
-                    && pos + 3 <= contentLen && content[pos] == '#' && content[pos + 1] == '#' && content[pos + 2] == ' ';
-                if (atHeading)
-                {
-                    if (sectionCount) sections[sectionCount - 1].End = pos;
-                    u32 headingEnd = pos;
-                    while (headingEnd < contentLen && content[headingEnd] != '\n') ++headingEnd;
-                    if (sectionCount == sectionCap)
-                    {
-                        sectionCap *= 2;
-                        auto* grown = (Section*)SArena_Alloc(&g_arena, sectionCap * sizeof(Section), alignof(Section));
-                        memcpy(grown, sections, sectionCount * sizeof(Section));
-                        sections = grown;
-                    }
-                    sections[sectionCount++] = { pos, headingEnd, contentLen };
-                    pos = headingEnd < contentLen ? headingEnd + 1 : contentLen;
-                }
-                else
-                {
-                    while (pos < contentLen && content[pos] != '\n') ++pos;
-                    if (pos < contentLen) ++pos;
-                }
-            }
-
-            bool matchedHeading = false;
-            for (u32 i = 0; i < sectionCount; ++i)
-            {
-                if (containsI(content + sections[i].Start, sections[i].HeadingEnd - sections[i].Start))
-                {
-                    matchedHeading = true;
-                    break;
-                }
-            }
-
-            u32 filteredLen = 0;
-            for (u32 i = 0; i < sectionCount; ++i)
-            {
-                const Section& s = sections[i];
-                const bool hit = matchedHeading
-                    ? containsI(content + s.Start, s.HeadingEnd - s.Start)
-                    : containsI(content + s.Start, s.End - s.Start);
-                if (hit) filteredLen += s.End - s.Start;
-            }
-            if (!filteredLen)
+            if (!FilterMarkdownSections(&g_arena, content, contentLen, query, &content, &contentLen))
             {
                 Detail(S("topic"), Text(topic));
                 Detail(S("query"), Text(query));
                 FailTransport(S("unknown_section"));
                 return Emit(0);
             }
-            char* filtered = (char*)SArena_Alloc(&g_arena, (size_t)filteredLen + 1, 1);
-            u32 writePos = 0;
-            for (u32 i = 0; i < sectionCount; ++i)
-            {
-                const Section& s = sections[i];
-                const bool hit = matchedHeading
-                    ? containsI(content + s.Start, s.HeadingEnd - s.Start)
-                    : containsI(content + s.Start, s.End - s.Start);
-                if (!hit) continue;
-                memcpy(filtered + writePos, content + s.Start, s.End - s.Start);
-                writePos += s.End - s.Start;
-            }
-            filtered[writePos] = 0;
-            content = filtered;
-            contentLen = writePos;
         }
 
         if (Has(ORaw))

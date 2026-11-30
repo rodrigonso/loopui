@@ -11,30 +11,25 @@ namespace Harness::Cli
             u32 Len = 0;
 
             bool Empty() const { return Len == 0; }
+            bool Eq(Str other) const { return Len == other.Len && (!Len || memcmp(Data, other.Data, Len) == 0); }
             bool Eq(const char* lit) const
             {
-                u32 i = 0;
-                for (; lit[i]; ++i)
-                    if (i >= Len || Data[i] != lit[i]) return false;
-                return i == Len;
+                const u32 n = (u32)strlen(lit);
+                return Len == n && (!n || memcmp(Data, lit, n) == 0);
             }
             bool StartsWith(const char* lit) const
             {
-                for (u32 i = 0; lit[i]; ++i)
-                    if (i >= Len || Data[i] != lit[i]) return false;
-                return true;
+                const u32 n = (u32)strlen(lit);
+                return Len >= n && (!n || memcmp(Data, lit, n) == 0);
             }
             bool EndsWith(const char* lit) const
             {
-                u32 n = 0;
-                while (lit[n]) ++n;
-                if (n > Len) return false;
-                return memcmp(Data + Len - n, lit, n) == 0;
+                const u32 n = (u32)strlen(lit);
+                return Len >= n && (!n || memcmp(Data + Len - n, lit, n) == 0);
             }
             bool Contains(const char* lit) const
             {
-                u32 n = 0;
-                while (lit[n]) ++n;
+                const u32 n = (u32)strlen(lit);
                 if (!n || n > Len) return false;
                 for (u32 i = 0; i + n <= Len; ++i)
                     if (memcmp(Data + i, lit, n) == 0) return true;
@@ -59,6 +54,13 @@ namespace Harness::Cli
             return s;
         }
 
+        Str Indent(u32 level)
+        {
+            static constexpr char kSpaces[] = "                                ";
+            const u32 n = level * 2 < sizeof(kSpaces) - 1 ? level * 2 : (u32)(sizeof(kSpaces) - 1);
+            return { kSpaces, n };
+        }
+
         struct Buf
         {
             SArena* Arena = nullptr;
@@ -71,9 +73,12 @@ namespace Harness::Cli
                 if (Len + extra <= Cap) return;
                 u32 next = Cap ? Cap * 2 : 256;
                 while (next < Len + extra) next *= 2;
-                char* grown = (char*)SArena_Alloc(Arena, next, 1);
-                if (Len) memcpy(grown, Data, Len);
-                Data = grown;
+                if (!Data || !SArena_Extend(Arena, Data, Cap, next))
+                {
+                    char* grown = (char*)SArena_AllocNoZero(Arena, next, 1);
+                    if (Len) memcpy(grown, Data, Len);
+                    Data = grown;
+                }
                 Cap = next;
             }
             void Push(char c) { Reserve(1); Data[Len++] = c; }
@@ -83,40 +88,9 @@ namespace Harness::Cli
             Str View() const { return { Data, Len }; }
         };
 
-        template <typename T>
-        struct List
+        template <u32 N> bool InList(Str s, const char* const (&list)[N])
         {
-            SArena* Arena = nullptr;
-            T* Items = nullptr;
-            u32 Count = 0;
-            u32 Cap = 0;
-
-            void Push(const T& item)
-            {
-                if (Count == Cap)
-                {
-                    u32 next = Cap ? Cap * 2 : 16;
-                    T* grown = (T*)SArena_Alloc(Arena, (size_t)next * sizeof(T), alignof(T));
-                    if (Count) memcpy(grown, Items, (size_t)Count * sizeof(T));
-                    Items = grown;
-                    Cap = next;
-                }
-                Items[Count++] = item;
-            }
-            void InsertFront(const T& item)
-            {
-                Push(item);
-                if (Count > 1)
-                {
-                    memmove(Items + 1, Items, (size_t)(Count - 1) * sizeof(T));
-                    Items[0] = item;
-                }
-            }
-        };
-
-        bool InList(Str s, const char* const* list, u32 count)
-        {
-            for (u32 i = 0; i < count; ++i)
+            for (u32 i = 0; i < N; ++i)
                 if (s.Eq(list[i])) return true;
             return false;
         }
@@ -145,7 +119,7 @@ namespace Harness::Cli
                 "loopui/ui/components/collections/list_core.h", "loopui/ui/components/collections/selection_core.h",
                 "loopui/ui/components/collections/virtualization_core.h", "loopui/ui/components/text/text_core.h",
             };
-            return InList(rel, kExcluded, (u32)(sizeof(kExcluded) / sizeof(kExcluded[0])));
+            return InList(rel, kExcluded);
         }
 
         int CategoryOrder(Str rel)
@@ -199,11 +173,11 @@ namespace Harness::Cli
         enum class TokKind : u8 { Ident, Number, String, Char, Symbol, Eof };
         struct Token { TokKind Kind = TokKind::Eof; Str Text = {}; };
         struct MacroDef { Str Name = {}; Str Params = {}; Str Body = {}; };
-        struct LexedHeader { List<Token> Tokens; List<MacroDef> Macros; };
+        struct LexedHeader { SArray<Token> Tokens; SArray<MacroDef> Macros; };
 
         LexedHeader Lex(SArena* arena, const char* raw, u32 rawLen)
         {
-            LexedHeader out = { { arena }, { arena } };
+            LexedHeader out = { SArray_Make<Token>(arena, 256), SArray_Make<MacroDef>(arena, 16) };
             Buf code = { arena };
             code.Reserve(rawLen + 1);
 
@@ -231,7 +205,7 @@ namespace Harness::Cli
                             ++p;
                         }
                         Str trimmed = Trim(line.View());
-                        if (trimmed.StartsWith("define "))
+                        if (trimmed.StartsWith("define") && trimmed.Len > 6 && IsSpace(trimmed.Data[6]))
                         {
                             Str rest = Trim({ trimmed.Data + 7, trimmed.Len - 7 });
                             u32 nameEnd = 0;
@@ -252,7 +226,7 @@ namespace Harness::Cli
                                     }
                                 }
                                 m.Body = Trim({ rest.Data + pos, rest.Len - pos });
-                                out.Macros.Push(m);
+                                SArray_Push(&out.Macros, m);
                             }
                         }
                         code.Push('\n');
@@ -278,7 +252,7 @@ namespace Harness::Cli
                     code.Push(' ');
                     continue;
                 }
-                if (raw[i] == '"' || raw[i] == '\'')
+                if (raw[i] == '"' || (raw[i] == '\'' && !(i > 0 && IsIdentChar(raw[i - 1]))))
                 {
                     char q = raw[i];
                     code.Push(raw[i++]);
@@ -316,7 +290,7 @@ namespace Harness::Cli
                         if (ch == '\\' && pos < m) ++pos;
                         else if (ch == q) break;
                     }
-                    out.Tokens.Push({ q == '"' ? TokKind::String : TokKind::Char, { s + start, pos - start } });
+                    SArray_Push(&out.Tokens, Token{ q == '"' ? TokKind::String : TokKind::Char, { s + start, pos - start } });
                     continue;
                 }
                 if (c == '"' || c == '\'')
@@ -328,26 +302,26 @@ namespace Harness::Cli
                         if (ch == '\\' && pos < m) ++pos;
                         else if (ch == c) break;
                     }
-                    out.Tokens.Push({ c == '"' ? TokKind::String : TokKind::Char, { s + start, pos - start } });
+                    SArray_Push(&out.Tokens, Token{ c == '"' ? TokKind::String : TokKind::Char, { s + start, pos - start } });
                     continue;
                 }
                 if (IsIdentStart(c))
                 {
                     u32 start = pos;
                     while (pos < m && IsIdentChar(s[pos])) ++pos;
-                    out.Tokens.Push({ TokKind::Ident, { s + start, pos - start } });
+                    SArray_Push(&out.Tokens, Token{ TokKind::Ident, { s + start, pos - start } });
                     continue;
                 }
                 if (IsDigit(c))
                 {
                     u32 start = pos;
                     while (pos < m && (IsIdentChar(s[pos]) || s[pos] == '.' || s[pos] == '\'')) ++pos;
-                    out.Tokens.Push({ TokKind::Number, { s + start, pos - start } });
+                    SArray_Push(&out.Tokens, Token{ TokKind::Number, { s + start, pos - start } });
                     continue;
                 }
                 if (pos + 2 < m && s[pos] == '.' && s[pos + 1] == '.' && s[pos + 2] == '.')
                 {
-                    out.Tokens.Push({ TokKind::Symbol, { s + pos, 3 } });
+                    SArray_Push(&out.Tokens, Token{ TokKind::Symbol, { s + pos, 3 } });
                     pos += 3;
                     continue;
                 }
@@ -357,32 +331,51 @@ namespace Harness::Cli
                     constexpr const char* kTwo[] = {
                         "::", "->", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+=", "-=", "*=", "/=", "|=", "&=",
                     };
-                    if (InList(two, kTwo, (u32)(sizeof(kTwo) / sizeof(kTwo[0]))))
+                    if (InList(two, kTwo))
                     {
-                        out.Tokens.Push({ TokKind::Symbol, two });
+                        SArray_Push(&out.Tokens, Token{ TokKind::Symbol, two });
                         pos += 2;
                         continue;
                     }
                 }
-                out.Tokens.Push({ TokKind::Symbol, { s + pos, 1 } });
+                SArray_Push(&out.Tokens, Token{ TokKind::Symbol, { s + pos, 1 } });
                 ++pos;
             }
-            out.Tokens.Push({ TokKind::Eof, {} });
+            SArray_Push(&out.Tokens, Token{ TokKind::Eof, {} });
             return out;
         }
 
-        bool NeedsSpace(const Token& prev, const Token& cur)
+        bool NeedsSpace(const Token& prev2, const Token& prev, const Token& cur)
         {
             if (prev.Text.Empty()) return false;
             const Str a = prev.Text;
             const Str b = cur.Text;
-            if (a.Eq("::") || b.Eq("::")) return false;
+            if (a.Eq(",")) return true;
+            if (a.Eq("::")) return false;
+            if (b.Eq("::"))
+            {
+                if (a.Eq(">")) return false;
+                if (prev.Kind != TokKind::Ident) return !(a.Eq("(") || a.Eq("["));
+                constexpr const char* kKw[] = {
+                    "const", "volatile", "static", "return", "typename", "class", "struct",
+                    "enum", "using", "virtual", "explicit", "constexpr", "consteval", "mutable",
+                };
+                return InList(a, kKw);
+            }
+            if (a.Eq("operator") && cur.Kind == TokKind::Symbol) return false;
+            if (prev2.Text.Eq("operator") && prev.Kind == TokKind::Symbol && b.Eq("(")) return false;
             if (b.Eq(",") || b.Eq(";") || b.Eq(")") || b.Eq("]") || b.Eq("...")) return false;
             if (a.Eq("(") || a.Eq("[") || a.Eq("!") || a.Eq("~")) return false;
+            if (a.Eq("-") && cur.Kind == TokKind::Number)
+            {
+                if (prev2.Text.Empty() || prev2.Text.Eq("=") || prev2.Text.Eq("(") || prev2.Text.Eq(",")
+                    || prev2.Text.Eq("{") || prev2.Text.Eq(":") || prev2.Text.Eq("return"))
+                    return false;
+            }
             if (b.Eq("(") && (prev.Kind == TokKind::Ident || a.Eq(">") || a.Eq(")")))
             {
-                constexpr const char* kKw[] = { "operator", "return", "if", "for", "while", "switch" };
-                return InList(a, kKw, (u32)(sizeof(kKw) / sizeof(kKw[0])));
+                constexpr const char* kKw[] = { "return", "if", "for", "while", "switch" };
+                return InList(a, kKw);
             }
             if (b.Eq("[")) return false;
             if (a.Eq("<") && !b.Eq("=")) return false;
@@ -390,8 +383,9 @@ namespace Harness::Cli
             if (b.Eq(">") && !a.Eq("-")) return false;
             if (a.Eq("*") || a.Eq("&"))
             {
+                if (prev2.Text.Eq("(") && cur.Kind == TokKind::Ident) return false;
                 if (b.Eq("*") || b.Eq("&") || b.Eq(")") || b.Eq(",") || b.Eq(";")) return false;
-                return cur.Kind == TokKind::Ident || b.Eq("const");
+                return cur.Kind == TokKind::Ident || cur.Kind == TokKind::Number || b.Eq("const");
             }
             if ((b.Eq("*") || b.Eq("&")) && (prev.Kind == TokKind::Ident || a.Eq(">"))) return false;
             if (a.Eq("{") && b.Eq("}")) return false;
@@ -401,24 +395,28 @@ namespace Harness::Cli
         Str JoinTokens(SArena* arena, const Token* tokens, u32 from, u32 to)
         {
             Buf out = { arena };
+            Token prev2 = {};
             Token prev = {};
             for (u32 i = from; i < to; ++i)
             {
                 const Token& cur = tokens[i];
-                if (cur.Kind == TokKind::Ident && (cur.Text.Eq("inline") || cur.Text.Eq("S_NOINLINE"))) continue;
+                if (cur.Kind == TokKind::Ident && (cur.Text.Eq("inline") || cur.Text.Eq("S_NOINLINE") || cur.Text.Eq("S_FORCEINLINE")))
+                    continue;
                 if (cur.Kind == TokKind::Ident && cur.Text.Eq("LOOPUI_S") && i + 3 < to && tokens[i + 1].Text.Eq("(")
                     && tokens[i + 3].Text.Eq(")"))
                 {
-                    if (out.Len && NeedsSpace(prev, cur)) out.Push(' ');
+                    if (out.Len && NeedsSpace(prev2, prev, cur)) out.Push(' ');
                     out.Append("S(");
                     out.Append(tokens[i + 2].Text);
                     out.Push(')');
+                    prev2 = tokens[i + 2];
                     prev = tokens[i + 3];
                     i += 3;
                     continue;
                 }
-                if (out.Len && NeedsSpace(prev, cur)) out.Push(' ');
+                if (out.Len && NeedsSpace(prev2, prev, cur)) out.Push(' ');
                 out.Append(cur.Text);
+                prev2 = prev;
                 prev = cur;
             }
             return out.View();
@@ -498,6 +496,51 @@ namespace Harness::Cli
                 }
             }
 
+            bool ScanDecl(bool stopAtColon, u32* outStart, u32* outParen, u32* outEq, u32* outEnd)
+            {
+                const u32 start = Pos;
+                u32 parenPos = UINT32_MAX;
+                u32 eqPos = UINT32_MAX;
+                u32 endSig = Pos;
+                while (!AtEnd())
+                {
+                    if (Peek().Text.Eq(";")) { endSig = Pos++; break; }
+                    if (Peek().Text.Eq("(") && parenPos == UINT32_MAX && eqPos == UINT32_MAX)
+                    {
+                        parenPos = Pos;
+                        SkipBalanced("(", ")");
+                        continue;
+                    }
+                    if (Peek().Text.Eq("=") && eqPos == UINT32_MAX) eqPos = Pos;
+                    if (Peek().Text.Eq("{"))
+                    {
+                        if (parenPos != UINT32_MAX && eqPos == UINT32_MAX)
+                        {
+                            endSig = Pos;
+                            SkipBalanced("{", "}");
+                            if (Peek().Text.Eq(";")) ++Pos;
+                            break;
+                        }
+                        SkipBalanced("{", "}");
+                        continue;
+                    }
+                    if (stopAtColon && Peek().Text.Eq(":") && parenPos != UINT32_MAX && eqPos == UINT32_MAX)
+                    {
+                        endSig = Pos;
+                        while (!AtEnd() && !Peek().Text.Eq("{") && !Peek().Text.Eq(";")) ++Pos;
+                        if (Peek().Text.Eq("{")) SkipBalanced("{", "}");
+                        if (Peek().Text.Eq(";")) ++Pos;
+                        break;
+                    }
+                    ++Pos;
+                }
+                *outStart = start;
+                *outParen = parenPos;
+                *outEq = eqPos;
+                *outEnd = endSig;
+                return endSig > start;
+            }
+
             Str ParseTemplatePrefix()
             {
                 if (!Peek().Text.Eq("template")) return {};
@@ -523,17 +566,9 @@ namespace Harness::Cli
                 return false;
             }
 
-            Str MakeIndent(u32 level)
+            void ParseStructBody(Str structName, u32 indentLevel, SArray<Str>& lines, SArray<Str>& builders, Str& typeNameOut)
             {
-                Buf b = { Arena };
-                for (u32 i = 0; i < level * 2; ++i) b.Push(' ');
-                return b.View();
-            }
-
-            void ParseStructBody(Str structName, u32 indentLevel, List<Str>& lines, Str& typeNameOut)
-            {
-                Str indent = MakeIndent(indentLevel);
-                List<Str> builders = { Arena };
+                Str indent = Indent(indentLevel);
                 bool isPublic = true;
                 while (!AtEnd() && !Peek().Text.Eq("}"))
                 {
@@ -552,7 +587,7 @@ namespace Harness::Cli
                         ++Pos;
                         if (Peek().Text.Eq("(")) SkipBalanced("(", ")");
                         Str group = BuilderGroupTitle(Arena, macro);
-                        if (!group.Empty()) builders.Push(group);
+                        if (!group.Empty()) SArray_Push(&builders, group);
                         continue;
                     }
                     if (Peek().Kind == TokKind::Ident && Peek().Text.StartsWith("S_FLEXIBLE_ARRAY_")) { ++Pos; continue; }
@@ -578,53 +613,22 @@ namespace Harness::Cli
                     if (Peek().Text.Eq("enum")) { ParseEnumDecl(indentLevel, lines); continue; }
                     if (Peek().Text.Eq("using") || Peek().Text.Eq("typedef"))
                     {
+                        const bool isDataAlias = Peek().Text.Eq("using") && Peek(1).Text.Eq("Data");
                         u32 start = Pos;
                         while (!AtEnd() && !Peek().Text.Eq(";")) ++Pos;
                         Str decl = JoinTokens(Arena, T, start, Pos);
                         if (Peek().Text.Eq(";")) ++Pos;
-                        Buf line = { Arena };
-                        line.Append(indent); line.Append(decl); line.Push(';');
-                        lines.Push(line.View());
+                        if (!isDataAlias)
+                        {
+                            Buf line = { Arena };
+                            line.Append(indent); line.Append(decl); line.Push(';');
+                            SArray_Push(&lines, line.View());
+                        }
                         continue;
                     }
 
-                    u32 start = Pos;
-                    u32 parenPos = UINT32_MAX;
-                    u32 eqPos = UINT32_MAX;
-                    u32 endSig = Pos;
-                    while (!AtEnd())
-                    {
-                        if (Peek().Text.Eq(";")) { endSig = Pos++; break; }
-                        if (Peek().Text.Eq("(") && parenPos == UINT32_MAX && eqPos == UINT32_MAX)
-                        {
-                            parenPos = Pos;
-                            SkipBalanced("(", ")");
-                            continue;
-                        }
-                        if (Peek().Text.Eq("=") && eqPos == UINT32_MAX) eqPos = Pos;
-                        if (Peek().Text.Eq("{"))
-                        {
-                            if (parenPos != UINT32_MAX && eqPos == UINT32_MAX)
-                            {
-                                endSig = Pos;
-                                SkipBalanced("{", "}");
-                                if (Peek().Text.Eq(";")) ++Pos;
-                                break;
-                            }
-                            SkipBalanced("{", "}");
-                            continue;
-                        }
-                        if (Peek().Text.Eq(":") && parenPos != UINT32_MAX && eqPos == UINT32_MAX)
-                        {
-                            endSig = Pos;
-                            while (!AtEnd() && !Peek().Text.Eq("{") && !Peek().Text.Eq(";")) ++Pos;
-                            if (Peek().Text.Eq("{")) SkipBalanced("{", "}");
-                            if (Peek().Text.Eq(";")) ++Pos;
-                            break;
-                        }
-                        ++Pos;
-                    }
-                    if (endSig <= start) continue;
+                    u32 start, parenPos, eqPos, endSig;
+                    if (!ScanDecl(true, &start, &parenPos, &eqPos, &endSig)) continue;
 
                     Str memberName = {};
                     bool isDtor = false;
@@ -642,8 +646,9 @@ namespace Harness::Cli
                             if (T[k - 1].Kind == TokKind::Ident) { memberName = T[k - 1].Text; break; }
                     }
 
-                    if (isDtor || memberName.Eq("CaptureData") || memberName.StartsWith("_")
-                        || (memberName.Len == structName.Len && !memcmp(memberName.Data, structName.Data, structName.Len)))
+                    const bool isCtor = parenPos != UINT32_MAX && !structName.Empty() && memberName.Eq(structName);
+                    const bool skipCtor = isCtor && ((parenPos + 1 < endSig && T[parenPos + 1].Text.Eq(")")) || eqPos != UINT32_MAX);
+                    if (isDtor || skipCtor || memberName.Eq("CaptureData") || memberName.StartsWith("_"))
                         continue;
 
                     if (memberName.Eq("TypeName") && eqPos != UINT32_MAX)
@@ -660,26 +665,14 @@ namespace Harness::Cli
                     if (!tmpl.Empty()) { line.Append(tmpl); line.Push(' '); }
                     line.Append(sig);
                     line.Push(';');
-                    lines.Push(line.View());
+                    SArray_Push(&lines, line.View());
                 }
                 if (Peek().Text.Eq("}")) ++Pos;
-                if (builders.Count)
-                {
-                    Buf b = { Arena };
-                    b.Append(indent);
-                    b.Append("// Builders: ");
-                    for (u32 i = 0; i < builders.Count; ++i)
-                    {
-                        if (i) b.Append(", ");
-                        b.Append(builders.Items[i]);
-                    }
-                    lines.InsertFront(b.View());
-                }
             }
 
-            void ParseEnumDecl(u32 indentLevel, List<Str>& out)
+            void ParseEnumDecl(u32 indentLevel, SArray<Str>& out)
             {
-                Str indent = MakeIndent(indentLevel);
+                Str indent = Indent(indentLevel);
                 u32 start = Pos++;
                 bool isClass = false;
                 if (Peek().Text.Eq("class") || Peek().Text.Eq("struct")) { isClass = true; ++Pos; }
@@ -697,18 +690,18 @@ namespace Harness::Cli
                     Buf line = { Arena };
                     line.Append(indent); line.Append(JoinTokens(Arena, T, start, Pos)); line.Push(';');
                     ++Pos;
-                    out.Push(line.View());
+                    SArray_Push(&out, line.View());
                     return;
                 }
                 if (!Peek().Text.Eq("{")) { SkipToSemi(); return; }
                 ++Pos;
-                List<Str> items = { Arena };
+                SArray<Str> items = SArray_Make<Str>(Arena, 16);
                 while (!AtEnd() && !Peek().Text.Eq("}"))
                 {
                     u32 itemStart = Pos;
                     while (!AtEnd() && !Peek().Text.Eq(",") && !Peek().Text.Eq("}")) ++Pos;
                     Str item = JoinTokens(Arena, T, itemStart, Pos);
-                    if (!item.Empty()) items.Push(item);
+                    if (!item.Empty()) SArray_Push(&items, item);
                     if (Peek().Text.Eq(",")) ++Pos;
                 }
                 if (Peek().Text.Eq("}")) ++Pos;
@@ -716,13 +709,13 @@ namespace Harness::Cli
 
                 Buf header = { Arena };
                 header.Append(indent);
-                header.Append(isClass ? "enum class " : "enum ");
-                header.Append(name);
+                header.Append(isClass ? "enum class" : "enum");
+                if (!name.Empty()) { header.Push(' '); header.Append(name); }
                 if (!base.Empty()) { header.Push(' '); header.Append(base); }
                 if (name.Eq("Id") && items.Count <= 3)
                 {
                     header.Append(" { None = 0, /* see tools/icon_catalog.txt */, Count };");
-                    out.Push(header.View());
+                    SArray_Push(&out, header.View());
                     return;
                 }
 
@@ -732,46 +725,46 @@ namespace Harness::Cli
                 for (u32 i = 0; i < items.Count; ++i)
                 {
                     if (i) single.Append(", ");
-                    single.Append(items.Items[i]);
+                    single.Append(items.Data[i]);
                 }
                 single.Append(" };");
                 if (single.Len <= 110)
                 {
-                    out.Push(single.View());
+                    SArray_Push(&out, single.View());
                     return;
                 }
 
                 header.Append(" {");
-                out.Push(header.View());
-                Str innerIndent = MakeIndent(indentLevel + 1);
+                SArray_Push(&out, header.View());
+                Str innerIndent = Indent(indentLevel + 1);
                 Buf row = { Arena };
                 row.Append(innerIndent);
                 for (u32 i = 0; i < items.Count; ++i)
                 {
-                    const u32 addLen = items.Items[i].Len + (i + 1 < items.Count ? 2u : 0u);
+                    const u32 addLen = items.Data[i].Len + (i + 1 < items.Count ? 2u : 0u);
                     if (row.Len + addLen > 106 && row.Len > innerIndent.Len)
                     {
                         while (row.Len && row.Data[row.Len - 1] == ' ') --row.Len;
-                        out.Push(row.View());
+                        SArray_Push(&out, row.View());
                         row = { Arena };
                         row.Append(innerIndent);
                     }
-                    row.Append(items.Items[i]);
+                    row.Append(items.Data[i]);
                     if (i + 1 < items.Count) row.Append(", ");
                 }
                 if (row.Len > innerIndent.Len)
                 {
                     while (row.Len && row.Data[row.Len - 1] == ' ') --row.Len;
-                    out.Push(row.View());
+                    SArray_Push(&out, row.View());
                 }
                 Buf close = { Arena };
                 close.Append(indent); close.Append("};");
-                out.Push(close.View());
+                SArray_Push(&out, close.View());
             }
 
-            void ParseTypeDecl(Str tmpl, u32 indentLevel, List<Str>& out)
+            void ParseTypeDecl(Str tmpl, u32 indentLevel, SArray<Str>& out)
             {
-                Str indent = MakeIndent(indentLevel);
+                Str indent = Indent(indentLevel);
                 Str kind = Peek().Text;
                 ++Pos;
                 if (Peek().Kind != TokKind::Ident) { SkipToSemi(); return; }
@@ -791,38 +784,51 @@ namespace Harness::Cli
                 {
                     ++Pos;
                     constexpr const char* kKeepFwd[] = { "State", "Context", "Host", "Queue", "Target", "Element" };
-                    if (InList(name, kKeepFwd, (u32)(sizeof(kKeepFwd) / sizeof(kKeepFwd[0]))))
+                    if (InList(name, kKeepFwd))
                     {
                         prefix.Push(';');
-                        out.Push(prefix.View());
+                        SArray_Push(&out, prefix.View());
                     }
                     return;
                 }
                 if (!Peek().Text.Eq("{")) { SkipToSemi(); return; }
                 ++Pos;
-                List<Str> body = { Arena };
+                SArray<Str> body = SArray_Make<Str>(Arena, 16);
+                SArray<Str> builders = SArray_Make<Str>(Arena, 8);
                 Str typeName = {};
-                ParseStructBody(name, indentLevel + 1, body, typeName);
+                ParseStructBody(name, indentLevel + 1, body, builders, typeName);
                 if (Peek().Text.Eq(";")) ++Pos;
-                if (!body.Count)
+                if (!body.Count && !builders.Count)
                 {
                     if (typeName.Empty()) prefix.Append(" {};");
                     else { prefix.Append(" { /* type: "); prefix.Append(typeName); prefix.Append(" */ };"); }
-                    out.Push(prefix.View());
+                    SArray_Push(&out, prefix.View());
                     return;
                 }
                 if (typeName.Empty()) prefix.Append(" {");
                 else { prefix.Append(" { // type: "); prefix.Append(typeName); }
-                out.Push(prefix.View());
-                for (u32 i = 0; i < body.Count; ++i) out.Push(body.Items[i]);
+                SArray_Push(&out, prefix.View());
+                if (builders.Count)
+                {
+                    Buf b = { Arena };
+                    b.Append(Indent(indentLevel + 1));
+                    b.Append("// Builders: ");
+                    for (u32 i = 0; i < builders.Count; ++i)
+                    {
+                        if (i) b.Append(", ");
+                        b.Append(builders.Data[i]);
+                    }
+                    SArray_Push(&out, b.View());
+                }
+                for (u32 i = 0; i < body.Count; ++i) SArray_Push(&out, body.Data[i]);
                 Buf close = { Arena };
                 close.Append(indent); close.Append("};");
-                out.Push(close.View());
+                SArray_Push(&out, close.View());
             }
 
-            void ParseScope(u32 indentLevel, List<Str>& out)
+            void ParseScope(u32 indentLevel, SArray<Str>& out)
             {
-                Str indent = MakeIndent(indentLevel);
+                Str indent = Indent(indentLevel);
                 while (!AtEnd() && !Peek().Text.Eq("}"))
                 {
                     if (Peek().Text.Eq(";")) { ++Pos; continue; }
@@ -847,18 +853,18 @@ namespace Harness::Cli
                         if (!Peek().Text.Eq("{")) { if (Peek().Text.Eq(";")) ++Pos; continue; }
                         if (IsInternalNamespace(ns.View())) { SkipBalanced("{", "}"); continue; }
                         ++Pos;
-                        List<Str> inner = { Arena };
+                        SArray<Str> inner = SArray_Make<Str>(Arena, 32);
                         ParseScope(indentLevel + 1, inner);
                         if (Peek().Text.Eq("}")) ++Pos;
                         if (inner.Count)
                         {
                             Buf open = { Arena };
                             open.Append(indent); open.Append("namespace "); open.Append(ns.View()); open.Append(" {");
-                            out.Push(open.View());
-                            for (u32 i = 0; i < inner.Count; ++i) out.Push(inner.Items[i]);
+                            SArray_Push(&out, open.View());
+                            for (u32 i = 0; i < inner.Count; ++i) SArray_Push(&out, inner.Data[i]);
                             Buf close = { Arena };
                             close.Append(indent); close.Push('}');
-                            out.Push(close.View());
+                            SArray_Push(&out, close.View());
                         }
                         continue;
                     }
@@ -878,40 +884,13 @@ namespace Harness::Cli
                             line.Append(indent);
                             if (!tmpl.Empty()) { line.Append(tmpl); line.Push(' '); }
                             line.Append(decl); line.Push(';');
-                            out.Push(line.View());
+                            SArray_Push(&out, line.View());
                         }
                         continue;
                     }
 
-                    u32 start = Pos;
-                    u32 parenPos = UINT32_MAX;
-                    u32 eqPos = UINT32_MAX;
-                    u32 endSig = Pos;
-                    while (!AtEnd())
-                    {
-                        if (Peek().Text.Eq(";")) { endSig = Pos++; break; }
-                        if (Peek().Text.Eq("(") && parenPos == UINT32_MAX && eqPos == UINT32_MAX)
-                        {
-                            parenPos = Pos;
-                            SkipBalanced("(", ")");
-                            continue;
-                        }
-                        if (Peek().Text.Eq("=") && eqPos == UINT32_MAX) eqPos = Pos;
-                        if (Peek().Text.Eq("{"))
-                        {
-                            if (parenPos != UINT32_MAX && eqPos == UINT32_MAX)
-                            {
-                                endSig = Pos;
-                                SkipBalanced("{", "}");
-                                if (Peek().Text.Eq(";")) ++Pos;
-                                break;
-                            }
-                            SkipBalanced("{", "}");
-                            continue;
-                        }
-                        ++Pos;
-                    }
-                    if (endSig <= start) continue;
+                    u32 start, parenPos, eqPos, endSig;
+                    if (!ScanDecl(false, &start, &parenPos, &eqPos, &endSig)) continue;
                     if (parenPos != UINT32_MAX && parenPos > start && T[parenPos - 1].Text.StartsWith("_")) continue;
                     Str sig = JoinTokens(Arena, T, start, endSig);
                     if (eqPos != UINT32_MAX && sig.Len > 140)
@@ -926,12 +905,12 @@ namespace Harness::Cli
                     line.Append(indent);
                     if (!tmpl.Empty()) { line.Append(tmpl); line.Push(' '); }
                     line.Append(sig); line.Push(';');
-                    out.Push(line.View());
+                    SArray_Push(&out, line.View());
                 }
             }
         };
 
-        void AppendBuilderGroups(SArena* arena, const List<MacroDef>& uiMacros, Buf& doc)
+        void AppendBuilderGroups(SArena* arena, const SArray<MacroDef>& uiMacros, Buf& doc)
         {
             doc.Append("## UI Option Builder Groups (`loopui/ui/ui.h`)\n\n");
             doc.Append("`#include \"loopui/ui/ui.h\"`\n\n");
@@ -939,12 +918,12 @@ namespace Harness::Cli
             doc.Append("```cpp\n");
             for (u32 mIdx = 0; mIdx < uiMacros.Count; ++mIdx)
             {
-                const MacroDef& m = uiMacros.Items[mIdx];
+                const MacroDef& m = uiMacros.Data[mIdx];
                 Str title = BuilderGroupTitle(arena, m.Name);
                 if (title.Empty()) continue;
                 doc.Append("// "); doc.Append(title); doc.Append(" ("); doc.Append(m.Name); doc.Append(")\n");
                 LexedHeader bodyLex = Lex(arena, m.Body.Data, m.Body.Len);
-                Parser p = { arena, bodyLex.Tokens.Items, bodyLex.Tokens.Count, 0 };
+                Parser p = { arena, bodyLex.Tokens.Data, bodyLex.Tokens.Count, 0 };
                 while (!p.AtEnd())
                 {
                     if (p.Peek().Kind == TokKind::Ident && p.Peek().Text.StartsWith("S_UI_"))
@@ -955,19 +934,10 @@ namespace Harness::Cli
                         if (!sub.Empty()) { doc.Append("  // includes "); doc.Append(sub); doc.Push('\n'); }
                         continue;
                     }
-                    u32 start = p.Pos;
-                    u32 parenPos = UINT32_MAX;
-                    u32 endSig = p.Pos;
-                    while (!p.AtEnd())
+                    u32 start, parenPos, eqPos, endSig;
+                    if (p.ScanDecl(false, &start, &parenPos, &eqPos, &endSig))
                     {
-                        if (p.Peek().Text.Eq("(") && parenPos == UINT32_MAX) { parenPos = p.Pos; p.SkipBalanced("(", ")"); continue; }
-                        if (p.Peek().Text.Eq("{")) { endSig = p.Pos; p.SkipBalanced("{", "}"); break; }
-                        if (p.Peek().Text.Eq(";")) { endSig = p.Pos++; break; }
-                        ++p.Pos;
-                    }
-                    if (endSig > start)
-                    {
-                        Str sig = JoinTokens(arena, bodyLex.Tokens.Items, start, endSig);
+                        Str sig = JoinTokens(arena, bodyLex.Tokens.Data, start, endSig);
                         if (!sig.Empty()) { doc.Append("  "); doc.Append(sig); doc.Append(";\n"); }
                     }
                 }
@@ -979,7 +949,7 @@ namespace Harness::Cli
         bool IsPublicApiMacro(Str name)
         {
             constexpr const char* kMacros[] = { "S", "S_FAIL", "S_FAIL_IF", "SString_Literal", "SArena_PushStruct", "SArena_PushAndZeroStruct" };
-            return InList(name, kMacros, (u32)(sizeof(kMacros) / sizeof(kMacros[0])));
+            return InList(name, kMacros);
         }
 
         int CompareStr(Str a, Str b)
@@ -1000,9 +970,6 @@ namespace Harness::Cli
         u32 fileCount = 0;
         if (!Platform::ListFiles(loopuiDir, S(".h"), true, arena, &files, &fileCount)) return false;
 
-        u32 baseLen = SStr_Length(sdkDir);
-        while (baseLen > 0 && (sdkDir[baseLen - 1] == u'/' || sdkDir[baseLen - 1] == u'\\')) --baseLen;
-
         struct HeaderEntry
         {
             int Category = 0;
@@ -1011,40 +978,27 @@ namespace Harness::Cli
             Str Title = {};
         };
 
-        List<HeaderEntry> headers = { arena };
+        SArray<HeaderEntry> headers = SArray_Make<HeaderEntry>(arena, fileCount ? fileCount : 16);
         for (u32 i = 0; i < fileCount; ++i)
         {
-            const SChar* absPath = files[i];
-            const u32 absLen = SStr_Length(absPath);
-            if (absLen <= baseLen + 1) continue;
-            u32 offset = baseLen;
-            if (absPath[offset] == u'/' || absPath[offset] == u'\\') ++offset;
-            const u32 relUnits = absLen - offset;
-            char* relChars = (char*)SArena_Alloc(arena, (size_t)relUnits + 1, 1);
+            const SChar* relWide = nullptr;
+            if (!Under(files[i], sdkDir, &relWide) || !relWide[0]) continue;
+            const u32 relUnits = SStr_Length(relWide);
+            char* relChars = (char*)SArena_AllocNoZero(arena, (size_t)relUnits + 1, 1);
             for (u32 j = 0; j < relUnits; ++j)
             {
-                const SChar ch = absPath[offset + j];
+                const SChar ch = relWide[j];
                 relChars[j] = ch == u'\\' ? '/' : (ch < 128 ? (char)ch : '?');
             }
             relChars[relUnits] = 0;
             Str rel = { relChars, relUnits };
             if (IsExcludedHeader(rel)) continue;
-            headers.Push({ CategoryOrder(rel), rel, absPath, TitleCaseStem(arena, rel) });
+            SArray_Push(&headers, HeaderEntry{ CategoryOrder(rel), rel, files[i], TitleCaseStem(arena, rel) });
         }
 
-        for (u32 i = 1; i < headers.Count; ++i)
-        {
-            for (u32 j = i; j > 0; --j)
-            {
-                const HeaderEntry& a = headers.Items[j - 1];
-                const HeaderEntry& b = headers.Items[j];
-                const bool swap = a.Category != b.Category ? a.Category > b.Category : CompareStr(a.Rel, b.Rel) > 0;
-                if (!swap) break;
-                HeaderEntry tmp = headers.Items[j];
-                headers.Items[j] = headers.Items[j - 1];
-                headers.Items[j - 1] = tmp;
-            }
-        }
+        SArray_Sort(headers.Data, headers.Count, [](const HeaderEntry& a, const HeaderEntry& b) {
+            return a.Category != b.Category ? a.Category < b.Category : CompareStr(a.Rel, b.Rel) < 0;
+        });
 
         Buf doc = { arena };
         doc.Reserve(160 * 1024);
@@ -1061,7 +1015,7 @@ namespace Harness::Cli
             bool first = true;
             for (u32 i = 0; i < headers.Count; ++i)
             {
-                const HeaderEntry& h = headers.Items[i];
+                const HeaderEntry& h = headers.Data[i];
                 if (h.Category != cat) continue;
                 if (!first) doc.Append(", ");
                 first = false;
@@ -1074,10 +1028,10 @@ namespace Harness::Cli
         SArena scratch = SArena_MakeSmall("apidocs");
         for (u32 i = 0; i < headers.Count; ++i)
         {
-            if (!headers.Items[i].Rel.Eq("loopui/ui/ui.h")) continue;
+            if (!headers.Data[i].Rel.Eq("loopui/ui/ui.h")) continue;
             byte* data = nullptr;
             u64 size = 0;
-            if (FileSystem::ReadEntireFile(headers.Items[i].Abs, &scratch, &data, &size, 1 << 20))
+            if (FileSystem::ReadEntireFile(headers.Data[i].Abs, &scratch, &data, &size, 1 << 20))
             {
                 LexedHeader lexed = Lex(&scratch, (const char*)data, (u32)size);
                 AppendBuilderGroups(&scratch, lexed.Macros, doc);
@@ -1088,22 +1042,22 @@ namespace Harness::Cli
 
         for (u32 i = 0; i < headers.Count; ++i)
         {
-            const HeaderEntry& h = headers.Items[i];
+            const HeaderEntry& h = headers.Data[i];
             SArena_Reset(&scratch);
             byte* data = nullptr;
             u64 size = 0;
             if (!FileSystem::ReadEntireFile(h.Abs, &scratch, &data, &size, 1 << 20)) continue;
 
             LexedHeader lexed = Lex(&scratch, (const char*)data, (u32)size);
-            Parser parser = { &scratch, lexed.Tokens.Items, lexed.Tokens.Count, 0 };
-            List<Str> lines = { &scratch };
+            Parser parser = { &scratch, lexed.Tokens.Data, lexed.Tokens.Count, 0 };
+            SArray<Str> lines = SArray_Make<Str>(&scratch, 64);
             for (u32 m = 0; m < lexed.Macros.Count; ++m)
             {
-                if (IsPublicApiMacro(lexed.Macros.Items[m].Name))
+                if (IsPublicApiMacro(lexed.Macros.Data[m].Name))
                 {
                     Buf b = { &scratch };
-                    b.Append("#define "); b.Append(lexed.Macros.Items[m].Name); b.Append(lexed.Macros.Items[m].Params);
-                    lines.Push(b.View());
+                    b.Append("#define "); b.Append(lexed.Macros.Data[m].Name); b.Append(lexed.Macros.Data[m].Params);
+                    SArray_Push(&lines, b.View());
                 }
             }
             parser.ParseScope(0, lines);
@@ -1111,7 +1065,7 @@ namespace Harness::Cli
 
             doc.Append("## "); doc.Append(h.Title); doc.Append(" (`"); doc.Append(h.Rel); doc.Append("`)\n\n");
             doc.Append("`#include \""); doc.Append(h.Rel); doc.Append("\"`\n\n```cpp\n");
-            for (u32 k = 0; k < lines.Count; ++k) { doc.Append(lines.Items[k]); doc.Push('\n'); }
+            for (u32 k = 0; k < lines.Count; ++k) { doc.Append(lines.Data[k]); doc.Push('\n'); }
             doc.Append("```\n\n");
         }
 
