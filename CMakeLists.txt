@@ -471,19 +471,6 @@ if(PROJECT_IS_TOP_LEVEL)
             DEPENDS loopui_check ${LOOPUI_CHECK_INPUTS}
             VERBATIM)
         add_custom_target(loopui_source_checks DEPENDS "${LOOPUI_CHECK_STAMP}")
-
-        add_executable(loopui_apidocs tools/loopui_apidocs.cpp)
-        target_compile_features(loopui_apidocs PRIVATE cxx_std_20)
-        target_compile_definitions(loopui_apidocs PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
-        if(WIN32)
-            target_compile_definitions(loopui_apidocs PRIVATE UNICODE _UNICODE)
-        endif()
-        loopui_configure_compilation(loopui_apidocs)
-
-        add_custom_target(loopui_update_apidocs
-            COMMAND $<TARGET_FILE:loopui_apidocs> "${CMAKE_CURRENT_SOURCE_DIR}"
-            DEPENDS loopui_apidocs
-            VERBATIM)
     endif()
 endif()
 

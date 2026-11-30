@@ -3,4 +3,3 @@
 *.plist.in text eol=lf
 *.metal text eol=lf
 *.expected.txt text eol=lf
-docs/api.md text eol=lf

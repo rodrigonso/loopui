@@ -227,6 +227,7 @@ namespace Harness::Cli
     int Upgrade(const Platform::Arguments& arguments);
     int Sdk(const Platform::Arguments& arguments);
     int Docs(const Platform::Arguments& arguments);
+    bool GenerateApiDocs(const SChar* sdkDir, SArena* arena, const char** outContent, u32* outLength);
     int Doctor(const Platform::Arguments& arguments);
     int Version(const Platform::Arguments& arguments);
 }

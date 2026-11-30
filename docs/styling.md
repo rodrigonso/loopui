@@ -75,8 +75,8 @@ All design pixels are authored at 14 px base font and scale with the user's font
 
 ## Component chrome & icons
 
-For exact `UI::Theme`, `UI::Chrome`, and `Icons` C++ signatures, see the generated
-[API Reference](api.md) (`loopui docs api Theme --raw`, `Chrome`, `Icons`).
+For exact `UI::Theme`, `UI::Chrome`, and `Icons` C++ signatures, run `loopui docs api Theme --raw`
+(or `Chrome`, `Icons`), generated on demand from `loopui/` headers.
 
 - For eased looks shared across hover and press (e.g. a revealed row icon), read
   `element->State.EngagedT()` rather than `max(HotT, ActiveT)`.

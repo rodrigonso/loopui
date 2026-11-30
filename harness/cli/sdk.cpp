@@ -746,6 +746,7 @@ namespace Harness::Cli
             const SChar** files = nullptr;
             u32 count = 0;
             auto topics = Json::MakeArray(&g_arena, 16);
+            Json::ArrayPush(&g_arena, &topics, Text(S("api")));
             if (Platform::ListFiles(docsDir, S(".md"), false, &g_arena, &files, &count))
             {
                 SortNames(files, count);
@@ -753,7 +754,8 @@ namespace Harness::Cli
                 {
                     const SChar* base = LastComponent(files[i]);
                     const u32 len = SStr_Length(base);
-                    Json::ArrayPush(&g_arena, &topics, Text(Copy(&g_arena, base, len > 3 ? len - 3 : len)));
+                    const SChar* name = Copy(&g_arena, base, len > 3 ? len - 3 : len);
+                    if (!Is(name, S("api"))) Json::ArrayPush(&g_arena, &topics, Text(name));
                 }
             }
             if (Has(ORaw))
@@ -778,21 +780,37 @@ namespace Harness::Cli
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
                 return Invalid(S("Topic must be a guide name such as api, css, ui, services or harness.")), Usage();
-        SChar fileName[128], filePath[c_maxPath];
-        SStr_Format(fileName, S("%s.md"), topic);
-        byte* data = nullptr;
-        u64 size = 0;
-        if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
-            || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
+        SChar filePath[c_maxPath] = {};
+        const char* content = nullptr;
+        u32 contentLen = 0;
+        if (Is(topic, S("api")))
         {
-            Detail(S("topic"), Text(topic));
-            Detail(S("docsDir"), Text(docsDir));
-            FailTransport(S("unknown_topic"));
-            return Emit(0);
+            FileSystem::JoinPath(sdkDir, S("loopui"), filePath, c_maxPath);
+            if (!GenerateApiDocs(sdkDir, &g_arena, &content, &contentLen))
+            {
+                Detail(S("topic"), Text(topic));
+                Detail(S("path"), Text(filePath));
+                FailTransport(S("docs_missing"));
+                return Emit(0);
+            }
         }
-
-        const char* content = (const char*)data;
-        u32 contentLen = (u32)size;
+        else
+        {
+            SChar fileName[128];
+            SStr_Format(fileName, S("%s.md"), topic);
+            byte* data = nullptr;
+            u64 size = 0;
+            if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
+                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
+            {
+                Detail(S("topic"), Text(topic));
+                Detail(S("docsDir"), Text(docsDir));
+                FailTransport(S("unknown_topic"));
+                return Emit(0);
+            }
+            content = (const char*)data;
+            contentLen = (u32)size;
+        }
         const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
         if (query && query[0])
         {

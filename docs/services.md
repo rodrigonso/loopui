@@ -3,9 +3,9 @@
 The services an app uses besides the UI: HTTP, background tasks, JSON, files, settings and
 logging, plus the core containers they hand back. The runtime starts and stops every one of
 them, so an app never calls an `Initialize` or `Shutdown` here. For exact `#include` paths,
-struct definitions, and function signatures, see the generated [API Reference](api.md)
-(`loopui docs api HTTP --raw`, `Tasks`, `JSON`, `FileSystem`, `Settings`, `Logger`, `SString`,
-`SArray`).
+struct definitions, and function signatures, run `loopui docs api <Name> --raw` (generated on
+demand from `loopui/` headers: `HTTP`, `Tasks`, `JSON`, `FileSystem`, `Settings`, `Logger`,
+`SString`, `SArray`).
 
 ## Threads, in one paragraph
 
