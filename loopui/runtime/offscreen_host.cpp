@@ -98,13 +98,23 @@ namespace Runtime::Offscreen
         return host;
     }
 
-    void DestroyApp(Host* host)
+    void DestroyApp(Host* host, const void* unloadingModuleBase, u64 unloadingModuleSize)
     {
         if (!host) return;
         if (host->Context)
         {
             DestroyContext(host->Context);
             host->Context = nullptr;
+        }
+        if (host->Events)
+        {
+            if (unloadingModuleBase && unloadingModuleSize)
+            {
+                S_FAIL_IF(EventQueue::FindCallInRange(host->Events, unloadingModuleBase, unloadingModuleSize) != nullptr,
+                    S("A queued Runtime::EventQueue::Call points into the unloading hot-reload module. Stop and join background "
+                      "threads in App::Shutdown() before returning."));
+            }
+            EventQueue::Clear(host->Events);
         }
         host->Last = {};
         host->ClipboardText = nullptr;

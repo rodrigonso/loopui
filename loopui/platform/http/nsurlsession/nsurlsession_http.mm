@@ -142,6 +142,7 @@ namespace Http
             u32 EventPosted;
             u32 ResponseStarted;
             u32 Abandoned;
+            u32 Parsing;
 
             SChar* Url;
             StoredHeader* RequestHeaders;
@@ -161,6 +162,7 @@ namespace Http
             u32 NextRequestId;
             u32 EntriesInUse;
             SLock Lock;
+            SEvent ParseDone;
         };
 
         HTTPSystem* g_httpSystem = nullptr;
@@ -591,6 +593,7 @@ namespace Http
             if (entry && entry->CompletionClaimed != 0 && entry->EventPosted == 0 && entry->Abandoned == 0)
             {
                 parseCallback = entry->ParseCallback;
+                if (parseCallback) entry->Parsing = 1;
                 live = true;
             }
             SLockRelease(&system->Lock);
@@ -600,6 +603,11 @@ namespace Http
             if (parseCallback)
             {
                 parseCallback(&entry->Public);
+                SLockAcquire(&system->Lock);
+                entry = FindEntryForIdLocked(requestId);
+                if (entry) entry->Parsing = 0;
+                SLockRelease(&system->Lock);
+                SEventSignal(&system->ParseDone);
             }
             if (IsShuttingDown()) return;
 
@@ -1098,6 +1106,23 @@ namespace Http
         for (u32 i = 0; i < taskCount; i++) [tasks[i] cancel];
         for (u32 i = 0; i < cancelledCount; i++) QueueCancelledCompletion(cancelled[i]);
         for (u32 i = 0; i < queuedCount; i++) ReleaseNativeTask(ReleaseEntry(queued[i]));
+
+        for (;;)
+        {
+            bool parsing = false;
+            SLockAcquire(&system->Lock);
+            for (const Entry& entry : system->Entries)
+            {
+                if (entry.Public.Id != InvalidRequestId && entry.Completions == queue && entry.Parsing != 0)
+                {
+                    parsing = true;
+                    break;
+                }
+            }
+            SLockRelease(&system->Lock);
+            if (!parsing) break;
+            SEventWaitFor(&system->ParseDone, 1);
+        }
     }
 
     void Shutdown()

@@ -614,6 +614,52 @@ void SArena_CheckNoneLive()
     S_FAIL(s_message);
 }
 
+u32 SArena_LastCreatedId() { return SAtomicLoad(&g_nextArenaId); }
+
+void SArena_CheckModuleReleased(const void* moduleBase, u64 moduleSize, u32 createdAfterId)
+{
+    const u64 start = (u64)(uintptr_t)moduleBase;
+    static SChar s_list[600];
+    s_list[0] = 0;
+    u32 listed = 0;
+    u32 total = 0;
+
+    SLockAcquire(&g_registryLock);
+    for (u32 i = 0; i < g_registry.Capacity; i++)
+    {
+        const LiveEntry& entry = g_registry.Entries[i];
+        if (!entry.Key || (entry.Flags & SArenaFlag::Untracked)) continue;
+        bool leaked = false;
+        if (entry.Name && moduleBase && moduleSize)
+        {
+            const u64 addr = (u64)(uintptr_t)entry.Name;
+            leaked = addr >= start && addr - start < moduleSize;
+        }
+        else if (!entry.Name && entry.Id > createdAfterId)
+        {
+            leaked = true;
+        }
+        if (!leaked) continue;
+        if (listed++ < 8)
+        {
+            SChar item[96];
+            SStr_Format(item, S("%s'%hs' (%llu MB reserved)"), listed > 1 ? S(", ") : S(""), entry.Name ? entry.Name : "unnamed",
+                (unsigned long long)(entry.Bytes >> 20));
+            SStr_Append(s_list, item);
+        }
+        total++;
+    }
+    SLockRelease(&g_registryLock);
+
+    if (!total) return;
+
+    static SChar s_message[800];
+    SStr_Format(s_message,
+        S("%u %s created by the app %s still live on hot reload: %s%s. Release app-owned arenas in App::Shutdown() with SArena_Release."),
+        total, total == 1 ? S("arena") : S("arenas"), total == 1 ? S("is") : S("are"), s_list, total > 8 ? S(", ...") : S(""));
+    S_FAIL(s_message);
+}
+
 // ---- Arenas made by value.
 
 SArena SArena_Make(const char* name)

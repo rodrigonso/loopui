@@ -10,6 +10,30 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- `loopui reload` command (also usable in `run` scripts and `.test` files) to cycle
+  `App::Shutdown` → `App::Initialize` in place with the same data directory, performing a full
+  module unload/reload (`moduleReloaded: true`) in hot-reload builds so apps can regression-test
+  reload safety and persistence.
+- Hot-reload guardrails: hot reload now fails loudly if an app-created arena (`SArena`, `SArray`,
+  `SString`, etc.) or a queued `Runtime::EventQueue::Call` pointing into the unloading module
+  remains alive after `App::Shutdown()`, and registers unloaded module address ranges with crash
+  reporting so faults from stray background threads or callbacks are explicitly diagnosed.
+
+### Fixed
+
+- `Icons::RegisterCatalog` is now scoped per `Runtime::Context` instead of a process-wide global,
+  eliminating dangling `CatalogResolveFn` / font-family pointers on hot-reload unload and spurious
+  duplicate-registration warnings on reload.
+- `DestroyContext` now drains `Tasks` and `Http` before calling `App::Shutdown()`, and
+  `Http::Internal::ReleaseQueue` waits for in-flight `ParseCallback`s to return on Windows and
+  macOS, preventing use-after-free and unloaded-module crashes when `App::Shutdown()` releases
+  app-owned arenas or hot reload unloads `<App>_module`.
+- `Offscreen::DestroyApp` now clears stale queued events across reloads, and `DestroyContext`
+  automatically releases `Image::Handle`s owned by the context so un-released images do not leak
+  across hot reloads.
+
 ## [0.3.3] - 2026-11-29
 
 ### Fixed

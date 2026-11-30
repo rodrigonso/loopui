@@ -128,6 +128,7 @@ namespace Harness::Cli
     bool ReloadApp(const SChar* libraryPath);
     void Start();
     void Stop();
+    void Reload();
     void Status();
     void Logs();
     void Forward(const Platform::Arguments& arguments, bool script);

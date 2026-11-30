@@ -96,6 +96,47 @@ _expect_cli(_unused "HotReloadApp post-reload summary" assert summary.text == in
 if(LOOPUI_IS_WIN32)
     _expect_cli(_unused "HotReloadApp post-reload VERSIONINFO" assert exe_version.text == 9.8.7.6)
 endif()
-_stop_session()
+
+function(_expect_reload_crash label expected_substring)
+    execute_process(
+        COMMAND "${LOOPUI_CLI}" reload --session "${_session}"
+        RESULT_VARIABLE _rc
+        OUTPUT_VARIABLE _out
+        ERROR_VARIABLE _err)
+    set(_text "${_out}${_err}")
+    _stop_session()
+    if(NOT _rc EQUAL 2)
+        message(FATAL_ERROR "test_hot_reload: expected exit code 2 for ${label}, got ${_rc}:\n${_text}")
+    endif()
+    string(FIND "${_text}" "${expected_substring}" _pos)
+    if(_pos EQUAL -1)
+        message(FATAL_ERROR "test_hot_reload: expected '${expected_substring}' in ${label}:\n${_text}")
+    endif()
+endfunction()
+
+_expect_cli(_out7 "HotReloadApp reload cmd" reload)
+_extract_pid("${_out7}" "HotReloadApp reload cmd" _hot_pid3)
+if(NOT _hot_pid1 STREQUAL _hot_pid3)
+    _stop_session()
+    message(FATAL_ERROR "test_hot_reload: expected reload cmd same pid ${_hot_pid1}, got ${_hot_pid3}:\n${_out7}")
+endif()
+string(FIND "${_out7}" "\"moduleReloaded\":true" _mod_rel_pos)
+if(_mod_rel_pos EQUAL -1)
+    _stop_session()
+    message(FATAL_ERROR "test_hot_reload: expected reload cmd moduleReloaded:true:\n${_out7}")
+endif()
+_expect_cli(_logs "HotReloadApp logs" logs --tail 200)
+string(FIND "${_logs}" "registered more than once" _dup_icon_pos)
+if(NOT _dup_icon_pos EQUAL -1)
+    _stop_session()
+    message(FATAL_ERROR "test_hot_reload: unexpected duplicate icon catalog warning after reload:\n${_logs}")
+endif()
+
+_expect_cli(_unused "HotReloadApp click leak_arena" click leak_arena)
+_expect_reload_crash("leaked arena on reload" "leaked_hot_arena")
+
+_expect_cli(_unused "HotReloadApp restart for dangling_call" start HotReloadApp)
+_expect_cli(_unused "HotReloadApp click dangling_call" click dangling_call)
+_expect_reload_crash("dangling EventQueue::Call on reload" "EventQueue::Call")
 
 message(STATUS "test_hot_reload: OK (pid=${_pid1}, reloaded=true, restart_pid=${_pid3}).")

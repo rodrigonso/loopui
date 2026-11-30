@@ -64,6 +64,7 @@ namespace Harness::Platform
     struct Library { void* Value = nullptr; };
     bool OpenLibrary(const SChar* path, Library* library);
     void* FindSymbol(Library library, const char* name);
+    bool LibraryRange(Library library, void* knownSymbol, void** outBase, u64* outSize);
     void CloseLibrary(Library* library);
     struct Tree
     {

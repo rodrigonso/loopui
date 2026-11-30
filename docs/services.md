@@ -162,10 +162,12 @@ time, so a test steps through a 5 s delay in 300 frames, or in one when nothing 
   repeating. A stale or invalid handle is ignored.
 - **`IsCanceled()`**, called inside `work`, says whether the running task has been cancelled, so a
   long loop can stop early.
-- **On exit**, `Cancel` still waits, so `App::Shutdown` can cancel a task and then free what it
-  reads. After `App::Shutdown` returns, the app's remaining tasks are cancelled the same way
-  before its arenas are released, so closing the app waits for `work` in progress: check
-  `IsCanceled()` in a long one. A completion that hasn't run by then never runs.
+- **On exit**, the runtime cancels and drains every remaining task and in-flight HTTP parse
+  callback **before** calling `App::Shutdown()`, so `App::Shutdown()` can safely release app-owned
+  arenas and state without manually cancelling every `Tasks::Handle` first. Closing or reloading
+  the app waits for `work` in progress: check `IsCanceled()` in a long one. A completion that
+  hasn't run by then never runs, and calling `Cancel` inside `App::Shutdown()` on an already
+  drained handle is a harmless no-op.
 - Up to 64 tasks are outstanding at once. A full table, or a process that is shutting down,
   returns `Tasks::InvalidHandle`; check it with `Tasks::IsValid(handle)`.
 

@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -678,6 +679,42 @@ namespace Harness::Platform
     void* FindSymbol(Library library, const char* name)
     {
         return (library.Value && name) ? dlsym(library.Value, name) : nullptr;
+    }
+
+    bool LibraryRange(Library library, void* knownSymbol, void** outBase, u64* outSize)
+    {
+        if (!library.Value || !knownSymbol || !outBase || !outSize) return false;
+        Dl_info info = {};
+        if (!dladdr(knownSymbol, &info) || !info.dli_fbase) return false;
+        const auto* header = static_cast<const mach_header_64*>(info.dli_fbase);
+        if (header->magic != MH_MAGIC_64) return false;
+        const u8* cursor = reinterpret_cast<const u8*>(header + 1);
+        u64 textVmAddr = 0;
+        u64 maxEnd = 0;
+        bool hasText = false;
+        for (u32 i = 0; i < header->ncmds; ++i)
+        {
+            const auto* cmd = reinterpret_cast<const load_command*>(cursor);
+            if (cmd->cmd == LC_SEGMENT_64)
+            {
+                const auto* seg = reinterpret_cast<const segment_command_64*>(cmd);
+                if (seg->vmsize > 0)
+                {
+                    if (!hasText && !strcmp(seg->segname, "__TEXT"))
+                    {
+                        textVmAddr = seg->vmaddr;
+                        hasText = true;
+                    }
+                    const u64 segEnd = seg->vmaddr + seg->vmsize;
+                    if (segEnd > maxEnd) maxEnd = segEnd;
+                }
+            }
+            cursor += cmd->cmdsize;
+        }
+        if (!hasText || maxEnd <= textVmAddr) return false;
+        *outBase = info.dli_fbase;
+        *outSize = maxEnd - textVmAddr;
+        return true;
     }
 
     void CloseLibrary(Library* library)

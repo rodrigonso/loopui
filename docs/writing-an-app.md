@@ -206,15 +206,23 @@ Debug builds of `HARNESS` apps support in-process hot reload (`LOOPUI_HOT_RELOAD
 default in `loopui.json` SDK apps and opt-in in a framework checkout via `-HotReload` /
 `--hot-reload`). Release builds are unaffected and stay static with full LTO.
 
-**Lifecycle on reload.** When `loopui dev` hot-reloads an app, the host calls `App::Shutdown()`,
-unloads `<App>_module`, loads the newly built module, and calls `App::Configure()` followed by
-`App::Initialize()` in the same process. Because the process stays alive across reloads:
+**Lifecycle on reload.** When `loopui dev` hot-reloads an app (or `loopui reload` / a `.test`
+script runs `reload`), the host drains all LoopUI-managed `Tasks` workers and in-flight `Http`
+parse callbacks, calls `App::Shutdown()`, automatically cleans up context-owned `Icons` app
+catalogs, `Image` handles and queued events, unloads `<App>_module`, loads the newly built module,
+and calls `App::Configure()` followed by `App::Initialize()` in the same process. Because the
+process stays alive across reloads:
 
-- Stop and join any background threads or timers your app started in `App::Shutdown()`, and close
-  external handles/sockets before returning — a worker still running code inside the unloaded
-  module will crash on unload.
-- Keep persistent state on the permanent arena handed to `App::Initialize` (or persisted in
-  `appDataDirectory`), not in process-wide singletons that leak across reloads.
+- Stop and join any app-spawned OS threads or timers in `App::Shutdown()`, and close external
+  handles/sockets before returning — a worker still running code inside the unloaded module will
+  crash on unload (and LoopUI flags faults in unloaded module address ranges in the crash report).
+- Release any app-created arenas (`SArena_Create`/`SArena_Make`, `SArray_Make`, `SString_MakeGrowable`,
+  etc.) in `App::Shutdown()`, or allocate persistent state on the permanent arena handed to
+  `App::Initialize` (which the runtime releases automatically). Hot reload checks for unreleased
+  app arenas and stray `Runtime::EventQueue::Call` entries pointing into the unloading module and
+  fails immediately with a diagnostic message if any remain.
+- `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
+  `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).
 - Pass `loopui dev --restart` whenever you need a full process restart (for example after editing
   `.rc` resources or Windows manifests).
 
@@ -234,6 +242,12 @@ on `MyApp` work the same way in hot-reload and Release builds:
 - Executable-only linker flags (such as `/STACK:` or `/SUBSYSTEM:`) stay on `MyApp`; shared
   image/debug flags (such as `/PDBALTPATH:`, `/BREPRO`, `/DEBUG`, `/GUARD:`) apply to both
   `MyApp` and `MyApp_module`; other link options and libraries move to `MyApp_module`.
+- Custom `add_custom_command(TARGET MyApp POST_BUILD ...)` steps (for example copying extra
+  assets or runtime files) cannot be forwarded by CMake and will not run during a hot reload,
+  because `loopui dev` rebuilds only `MyApp_module`. Prefer `RESOURCES`/`RESOURCE_ROOT` for
+  packaged assets, an `add_custom_target` wired via `add_dependencies(MyApp ...)` (which *is*
+  forwarded to `MyApp_module`), or attach the `POST_BUILD` step to `${_hot_mod}` when
+  `LOOPUI_HOT_MODULE` is set (and run `loopui dev --restart` for host-only updates).
 
 If you ever need to inspect or customize the reloadable library target directly (for example to
 copy `$<TARGET_RUNTIME_DLLS:...>` from it), read `get_target_property(_hot_mod MyApp LOOPUI_HOT_MODULE)`.
