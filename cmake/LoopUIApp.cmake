@@ -453,29 +453,23 @@ function(_loopui_is_host_source source directory out_var)
     set(${out_var} FALSE PARENT_SCOPE)
 endfunction()
 
-set(_LOOPUI_HOT_COPY_PROPS
+set_property(GLOBAL PROPERTY _LOOPUI_HOT_COPY_PROPS
     INCLUDE_DIRECTORIES
     COMPILE_DEFINITIONS
     COMPILE_OPTIONS
     COMPILE_FEATURES
     PRECOMPILE_HEADERS)
 
-set(_LOOPUI_HOT_SCALAR_PROPS
+set_property(GLOBAL PROPERTY _LOOPUI_HOT_SCALAR_PROPS
     CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS
     C_STANDARD C_STANDARD_REQUIRED C_EXTENSIONS
     OBJCXX_STANDARD OBJCXX_STANDARD_REQUIRED OBJCXX_EXTENSIONS)
 
-set(_LOOPUI_HOT_TRACKED_PROPS
-    ${_LOOPUI_HOT_COPY_PROPS}
-    ${_LOOPUI_HOT_SCALAR_PROPS}
-    LINK_LIBRARIES
-    LINK_DIRECTORIES
-    LINK_OPTIONS
-    MANUALLY_ADDED_DEPENDENCIES
-    SOURCES)
-
 function(_loopui_finalize_hot_module target module)
-    foreach(_prop IN LISTS _LOOPUI_HOT_COPY_PROPS)
+    get_property(_copy_props GLOBAL PROPERTY _LOOPUI_HOT_COPY_PROPS)
+    get_property(_scalar_props GLOBAL PROPERTY _LOOPUI_HOT_SCALAR_PROPS)
+
+    foreach(_prop IN LISTS _copy_props)
         _loopui_hot_diff_prop(${target} ${_prop} _added _base)
         if(_added)
             set_property(TARGET ${module} APPEND PROPERTY ${_prop} ${_added})
@@ -488,7 +482,7 @@ function(_loopui_finalize_hot_module target module)
         add_dependencies(${module} ${_added})
     endif()
 
-    foreach(_prop IN LISTS _LOOPUI_HOT_SCALAR_PROPS)
+    foreach(_prop IN LISTS _scalar_props)
         _loopui_get_prop(${target} ${_prop} _cur)
         _loopui_get_prop(${target} "_LOOPUI_HOT_BASE_${_prop}" _base)
         if(NOT "${_cur}" STREQUAL "${_base}" AND NOT "${_cur}" STREQUAL "")
@@ -512,10 +506,14 @@ function(_loopui_finalize_hot_module target module)
     if(_added)
         set(_keep ${_base})
         set(_move)
+        set(_flag_prefix "(^|>:)(LINKER:)?(/|-)")
         foreach(_opt IN LISTS _added)
             string(TOUPPER "${_opt}" _opt_upper)
-            if(_opt_upper MATCHES "^(/|-)(STACK|HEAP|SUBSYSTEM|MANIFEST|ENTRY|LARGEADDRESSAWARE|DYNAMICBASE|NXCOMPAT|HIGHENTROPYVA)(:|$)")
+            if(_opt_upper MATCHES "${_flag_prefix}(STACK|HEAP|SUBSYSTEM|MANIFEST(UAC|INPUT|DEPENDENCY)?|ENTRY|LARGEADDRESSAWARE|TSAWARE|ALLOWISOLATION)(:|>|$)")
                 list(APPEND _keep "${_opt}")
+            elseif(_opt_upper MATCHES "${_flag_prefix}(PDBALTPATH|BREPRO|DEBUG|GUARD|NATVIS|DYNAMICBASE|NXCOMPAT|HIGHENTROPYVA|CETCOMPAT)(:|>|$)")
+                list(APPEND _keep "${_opt}")
+                list(APPEND _move "${_opt}")
             else()
                 list(APPEND _move "${_opt}")
             endif()
@@ -653,7 +651,10 @@ extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Runtime::Config* out) { 
             target_link_libraries(${target} PRIVATE LoopUI::Harness)
             add_dependencies(${target} ${_module})
             set_target_properties(${target} PROPERTIES LOOPUI_HOT_MODULE "${_module}")
-            foreach(_prop IN LISTS _LOOPUI_HOT_TRACKED_PROPS)
+            get_property(_copy_props GLOBAL PROPERTY _LOOPUI_HOT_COPY_PROPS)
+            get_property(_scalar_props GLOBAL PROPERTY _LOOPUI_HOT_SCALAR_PROPS)
+            foreach(_prop IN ITEMS ${_copy_props} ${_scalar_props}
+                    LINK_LIBRARIES LINK_DIRECTORIES LINK_OPTIONS MANUALLY_ADDED_DEPENDENCIES SOURCES)
                 _loopui_get_prop(${target} ${_prop} _base_val)
                 set_target_properties(${target} PROPERTIES "_LOOPUI_HOT_BASE_${_prop}" "${_base_val}")
             endforeach()

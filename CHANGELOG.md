@@ -10,6 +10,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Fixed
+
+- Hot reload property forwarding in external `find_package(LoopUI)` SDK apps: `loopui_add_app`
+  now stores its tracked property lists globally so `target_include_directories`,
+  `target_compile_definitions`, `target_link_libraries`, `target_sources`, and other settings
+  forward to `<App>_module` without stripping the host executable's baseline libraries or sources.
+- Hot reload `LINK_OPTIONS` forwarding now keeps image/debug flags such as `/PDBALTPATH:%_PDB%`
+  on both `<App>` and `<App>_module` instead of moving them exclusively to the module.
+
 ## [0.3.1] - 2026-11-29
 
 ### Fixed

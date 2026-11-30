@@ -231,8 +231,9 @@ on `MyApp` work the same way in hot-reload and Release builds:
   with `target_sources`) and macOS files with `MACOSX_PACKAGE_LOCATION` stay attached to the host
   executable/bundle (`MyApp`), while still receiving `MyApp`'s include directories and compile
   definitions.
-- Executable-only linker flags (such as `/STACK:` or `/SUBSYSTEM:`) stay on `MyApp`; other link
-  options and libraries move to `MyApp_module`.
+- Executable-only linker flags (such as `/STACK:` or `/SUBSYSTEM:`) stay on `MyApp`; shared
+  image/debug flags (such as `/PDBALTPATH:`, `/BREPRO`, `/DEBUG`, `/GUARD:`) apply to both
+  `MyApp` and `MyApp_module`; other link options and libraries move to `MyApp_module`.
 
 If you ever need to inspect or customize the reloadable library target directly (for example to
 copy `$<TARGET_RUNTIME_DLLS:...>` from it), read `get_target_property(_hot_mod MyApp LOOPUI_HOT_MODULE)`.

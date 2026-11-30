@@ -30,6 +30,28 @@ loopui_add_harness_test(LoopUITemplateTests
 
 add_subdirectory(hot_reload_app)
 
+set(_sdk_hot_reload_args
+    "-DLOOPUI_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DLOOPUI_TEST_TMP_DIR=${CMAKE_CURRENT_BINARY_DIR}/sdk_hot_reload_test_tmp"
+    "-DLOOPUI_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}")
+if(WIN32)
+    list(APPEND _sdk_hot_reload_args
+        "-DLOOPUI_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+        "-DLOOPUI_ARCH=${LOOPUI_ARCH}"
+        "-DLOOPUI_LLVM_ROOT=${LOOPUI_LLVM_ROOT}"
+        "-DLOOPUI_FXC=${LOOPUI_FXC}")
+elseif(APPLE)
+    list(APPEND _sdk_hot_reload_args
+        "-DLOOPUI_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        "-DLOOPUI_OBJCXX_COMPILER=${CMAKE_OBJCXX_COMPILER}"
+        "-DLOOPUI_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
+        "-DLOOPUI_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
+add_test(NAME LoopUISdkHotReloadTests
+    COMMAND "${CMAKE_COMMAND}" ${_sdk_hot_reload_args}
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/test_sdk_hot_reload.cmake")
+set_tests_properties(LoopUISdkHotReloadTests PROPERTIES TIMEOUT 120)
+
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     add_test(NAME LoopUIHotReloadTests
         CONFIGURATIONS Debug
