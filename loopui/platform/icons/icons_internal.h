@@ -18,6 +18,9 @@ namespace Icons
 
     namespace Internal
     {
+        struct State;
+        State* Create(SArena* arena);
+        void Bind(State* state);
         Symbol ResolveSemantic(u32 id);
     }
 }

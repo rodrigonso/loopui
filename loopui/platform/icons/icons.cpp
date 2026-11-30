@@ -3,7 +3,7 @@
 
 namespace Icons
 {
-    namespace
+    struct Internal::State
     {
         struct CatalogEntry
         {
@@ -11,7 +11,17 @@ namespace Icons
             CatalogResolveFn Resolve = nullptr;
         };
 
-        CatalogEntry g_catalogs[MaxAppCatalogs] = {};
+        CatalogEntry Catalogs[MaxAppCatalogs] = {};
+    };
+
+    namespace
+    {
+        using CatalogEntry = Internal::State::CatalogEntry;
+
+        Internal::State g_fallbackState = {};
+        Internal::State* g_state = nullptr;
+
+        Internal::State* ActiveState() { return g_state ? g_state : &g_fallbackState; }
 
         bool CatalogSlot(CatalogId catalog, u32* outSlot)
         {
@@ -34,7 +44,7 @@ namespace Icons
                 return nullptr;
             }
 
-            CatalogEntry* entry = &g_catalogs[slot];
+            CatalogEntry* entry = &ActiveState()->Catalogs[slot];
             if (entry->Family || entry->Resolve)
             {
                 Log::Warn(S("Icons: catalog %u registered more than once; replacing"), catalog);
@@ -42,6 +52,10 @@ namespace Icons
             return entry;
         }
     }
+
+    Internal::State* Internal::Create(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+
+    void Internal::Bind(State* state) { g_state = state; }
 
     void RegisterCatalog(CatalogId catalog, const SChar* fontFamily)
     {
@@ -109,7 +123,7 @@ namespace Icons
             return {};
         }
 
-        const CatalogEntry& entry = g_catalogs[slot];
+        const CatalogEntry& entry = ActiveState()->Catalogs[slot];
         if (entry.Resolve) return entry.Resolve(value);
         if (entry.Family) return GlyphSymbol(entry.Family, value);
 

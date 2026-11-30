@@ -44,6 +44,7 @@ namespace Harness::Cli
         constexpr Command c_commands[] = {
             { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1 },
             { S("stop"), Stop, Bit(OSession), 0, 0 },
+            { S("reload"), Reload, Bit(OSession), 0, 0 },
             { S("status"), Status, Bit(OSession), 0, 0 },
             { S("logs"), Logs, Bit(OSession) | Bit(OTail), 0, 0 },
         };
@@ -69,6 +70,9 @@ namespace Harness::Cli
             "                                                then moves with frame time.\n"
             "                                                An app older than its sources fails with stale_build.\n"
             "  stop                                          Quit the app.\n"
+            "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
+            "                                                keeping the same process and data directory; unloads and\n"
+            "                                                reloads the module in hot-reload builds).\n"
             "  dev [app] [--restart] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
             "      [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
             "                                                Build the app and hot-reload it if running (or start it\n"

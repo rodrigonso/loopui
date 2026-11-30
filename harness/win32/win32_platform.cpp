@@ -690,6 +690,19 @@ namespace Harness::Platform
         return reinterpret_cast<void*>(::GetProcAddress(static_cast<HMODULE>(library.Value), name));
     }
 
+    bool LibraryRange(Library library, void*, void** outBase, u64* outSize)
+    {
+        if (!library.Value || !outBase || !outSize) return false;
+        const auto* base = static_cast<const u8*>(library.Value);
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+        if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+        if (nt->Signature != IMAGE_NT_SIGNATURE || !nt->OptionalHeader.SizeOfImage) return false;
+        *outBase = library.Value;
+        *outSize = nt->OptionalHeader.SizeOfImage;
+        return true;
+    }
+
     void CloseLibrary(Library* library)
     {
         if (!library || !library->Value) return;

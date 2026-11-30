@@ -220,6 +220,8 @@ u32 SArena_LiveCount(); // Untracked arenas aren't counted.
 u32 SArena_TakePeakLiveCount();
 void SArena_ForEachLive(void (*visit)(const SArenaStats& stats, void* user), void* user);
 void SArena_CheckNoneLive(); // Fails, naming them, when tracked arenas are still live.
+u32 SArena_LastCreatedId();
+void SArena_CheckModuleReleased(const void* moduleBase, u64 moduleSize, u32 createdAfterId);
 
 // ---- Older forms, made by value. They are tracked; name them so a leak report can say which.
 

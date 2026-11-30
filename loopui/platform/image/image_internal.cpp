@@ -34,6 +34,7 @@ namespace Image
             Image::PlatformError Platform = {};
             u32 Generation = 1;
             u32 PinCount = 0;
+            void* Owner = nullptr;
             ImageSourceKind SourceKind = ImageSourceKind::Encoded;
             u8 Live : 1 = false;
             u8 PendingRelease : 1 = false;
@@ -52,6 +53,7 @@ namespace Image
         };
 
         ImageSystem* g_imageSystem = nullptr;
+        thread_local void* tls_owner = nullptr;
 
         bool IsShuttingDown() { return g_imageSystem && SAtomicLoad(&g_imageSystem->ShuttingDown) != 0; }
 
@@ -275,6 +277,7 @@ namespace Image
             record->Error = Image::Error::None;
             record->Platform = {};
             record->PinCount = 0;
+            record->Owner = tls_owner;
             record->SourceKind = sourceKind;
             record->Live = true;
             record->PendingRelease = false;
@@ -563,6 +566,22 @@ namespace Image
         {
             if (!g_imageSystem) return;
             SAtomicStore(&g_imageSystem->ShuttingDown, 1);
+        }
+
+        void BindContext(void* owner) { tls_owner = owner; }
+
+        void ReleaseOwnedBy(void* owner)
+        {
+            if (!g_imageSystem) return;
+            SLockAcquire(&g_imageSystem->Lock);
+            for (u32 i = 0; i < g_imageSystem->NextIndex; i++)
+            {
+                ImageRecord* record = RecordAt(i);
+                if (!record || !record->Live || record->Owner != owner) continue;
+                if (record->PinCount > 0) record->PendingRelease = true;
+                else FinalizeRecord(i, record);
+            }
+            SLockRelease(&g_imageSystem->Lock);
         }
 
         bool AcquirePixels(Image::Handle image, PixelView* outView, Image::Error* outError, Image::PlatformError* outPlatform)

@@ -421,7 +421,6 @@ namespace Tasks
         return count;
     }
 
-    // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
     void Backend::ReleaseQueue(Runtime::EventQueue::Queue* queue)
     {
         TaskSystem* sys = g_taskSystem;

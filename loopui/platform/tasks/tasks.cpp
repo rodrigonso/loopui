@@ -211,7 +211,6 @@ namespace Tasks
         return count;
     }
 
-    // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
     void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
     {
         for (u32 i = 0; i < c_maxTimers; ++i)
