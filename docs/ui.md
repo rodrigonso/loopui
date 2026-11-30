@@ -68,9 +68,12 @@ shared interaction conventions apply across component families:
 - **Pickers** (`DatePicker`, `TimePicker`, `ColorPicker`, `ComboBox`) report live edits in
   `Result::Changed` as the user interacts, commit and close the flyout with `Result::Committed`,
   and revert on Escape. Delete/Backspace clears a focused date or time picker unless `Required()`.
-- **Overlays** (`Modal`, `Sheet`, `Popover`, `Toast`, `Tooltip`): build floating overlays after the
-  page content they float over. `Modal` and `Sheet` trap keyboard focus and return it on close;
-  `Toast` and `Tooltip` timers do not block `loopui wait` (step them with `wait --frames`).
+- **Overlays** (`Modal`, `Sheet`, `Popover`, `Toast`, `Tooltip`): build top-level floating overlays
+  after the page content they float over. Flyouts (`ComboBox`, `Popover`, `DropdownMenu`) opened
+  from inside a `Modal` or `Sheet` must call `BeginBuild`/`EndBuild` inside that modal/sheet scope
+  so they inherit `Layer::Modal` instead of sitting behind it. `Modal` and `Sheet` trap keyboard
+  focus and return it on close; `Toast` and `Tooltip` timers do not block `loopui wait` (step them
+  with `wait --frames`).
 - **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
   `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
   applies changes reported by `SortChanged` / `BarResult`.

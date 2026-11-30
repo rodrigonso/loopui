@@ -112,10 +112,10 @@ namespace Harness::Cli
                 "loopui/platform/renderer/shader_abi.h", "loopui/platform/renderer/text_policy.h",
                 "loopui/platform/renderer/text_shaper.h", "loopui/runtime/host_loop.h",
                 "loopui/ui/debug_overlay.h", "loopui/ui/input/router.h", "loopui/ui/components/component.h",
-                "loopui/ui/components/flyouts/flyout_core.h", "loopui/ui/components/flyouts/picker_field.h",
+                "loopui/ui/components/flyouts/picker_field.h",
                 "loopui/ui/components/scroll_core.h", "loopui/ui/components/reorder_core.h",
-                "loopui/ui/components/type_ahead.h", "loopui/ui/components/collections/collection_data.h",
-                "loopui/ui/components/collections/grid_core.h", "loopui/ui/components/collections/id_table.h",
+                "loopui/ui/components/collections/collection_data.h",
+                "loopui/ui/components/collections/id_table.h",
                 "loopui/ui/components/collections/list_core.h", "loopui/ui/components/collections/selection_core.h",
                 "loopui/ui/components/collections/virtualization_core.h", "loopui/ui/components/text/text_core.h",
             };
