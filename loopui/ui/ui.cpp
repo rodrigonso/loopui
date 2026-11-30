@@ -3542,7 +3542,14 @@ namespace UI
 
             Json::Value diagnostics = Json::MakeArray(arena, 2);
             auto diagnose = [&](const SChar* code) { Json::ArrayPush(arena, &diagnostics, Json::MakeString(arena, code)); };
-            const bool empty = border.Right <= border.Left || border.Bottom <= border.Top;
+            const bool emptyWidth = border.Right <= border.Left;
+            const bool emptyHeight = border.Bottom <= border.Top;
+            const bool empty = emptyWidth || emptyHeight;
+            const bool intentionalWidthZero = element.Layout.Width.Kind == SizeKind::Pixels && element.Layout.Width.Value == 0
+                && element.Layout.FlexGrow == 0.0f;
+            const bool intentionalHeightZero = element.Layout.Height.Kind == SizeKind::Pixels && element.Layout.Height.Value == 0
+                && element.Layout.FlexGrow == 0.0f;
+            const bool intentionalZero = empty && (!emptyWidth || intentionalWidthZero) && (!emptyHeight || intentionalHeightZero);
             bool inherited = false;
             if (visualParent)
             {
@@ -3552,9 +3559,9 @@ namespace UI
             }
             if (!inherited)
             {
-                if (empty) diagnose(S("zeroSize"));
-                else if (hit.Right <= hit.Left) diagnose(S("clipped"));
-                else if (!SameRect(hit, border)) diagnose(S("partiallyClipped"));
+                if (empty && !intentionalZero) diagnose(S("zeroSize"));
+                else if (!empty && hit.Right <= hit.Left) diagnose(S("clipped"));
+                else if (!empty && !SameRect(hit, border)) diagnose(S("partiallyClipped"));
             }
             if (!empty && !element.Internal.Scrollable && ChildrenOverflow(element)) diagnose(S("overflow"));
             if (const Json::Value* truncated = Json::Get(&data, S("truncated")); truncated && Json::AsBool(truncated)) diagnose(S("truncated"));

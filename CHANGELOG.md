@@ -16,6 +16,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `App::Shutdown` → `App::Initialize` in place with the same data directory, performing a full
   module unload/reload (`moduleReloaded: true`) in hot-reload builds so apps can regression-test
   reload safety and persistence.
+- `loopui docs [topic] --raw` to print plain Markdown/topic names without JSON escaping, and
+  `loopui query --diagnostics` to return only elements with layout diagnostics.
 - Hot-reload guardrails: hot reload now fails loudly if an app-created arena (`SArena`, `SArray`,
   `SString`, etc.) or a queued `Runtime::EventQueue::Call` pointing into the unloading module
   remains alive after `App::Shutdown()`, and registers unloaded module address ranges with crash
@@ -33,6 +35,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 - `Offscreen::DestroyApp` now clears stale queued events across reloads, and `DestroyContext`
   automatically releases `Image::Handle`s owned by the context so un-released images do not leak
   across hot reloads.
+- Non-visual marker elements that explicitly request `SizePixels(0)` (such as `UI::Tooltip`,
+  closed `Popover`/`DropdownMenu`, and `CommandPalette` anchors) no longer emit false-positive
+  `zeroSize` layout diagnostics.
 
 ## [0.3.3] - 2026-11-29
 
