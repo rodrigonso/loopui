@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(LoopUI VERSION 0.3.3 LANGUAGES CXX)
+project(LoopUI VERSION 0.3.4 LANGUAGES CXX)
 
 set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 

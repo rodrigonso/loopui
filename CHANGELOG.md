@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-11-30
+
 ### Added
 
 - `loopui reload` command (also usable in `run` scripts and `.test` files) to cycle
@@ -17,9 +19,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   module unload/reload (`moduleReloaded: true`) in hot-reload builds so apps can regression-test
   reload safety and persistence.
 - `loopui docs [topic [query]] --raw` to print plain Markdown/topic names without JSON escaping,
-  filter sections by query, and generate the `api` reference on demand from `loopui/` public
-  headers (replacing the hand-maintained `docs/components.md` and duplicate API signature tables),
-  plus `loopui query --diagnostics` to return only elements with layout diagnostics.
+  filter `##` and `###` sections with exact-title priority, and generate the `api` reference
+  (including all built-in `Icons::Id` values) on demand from `loopui/` public headers (replacing
+  the hand-maintained `docs/components.md` and duplicate API signature tables), plus
+  `loopui query --diagnostics` to return only elements with layout diagnostics.
 - Hot-reload guardrails: hot reload now fails loudly if an app-created arena (`SArena`, `SArray`,
   `SString`, etc.) or a queued `Runtime::EventQueue::Call` pointing into the unloading module
   remains alive after `App::Shutdown()`, and registers unloaded module address ranges with crash
@@ -27,6 +30,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Win32: eliminated window resize flicker and corner jumpiness during interactive resizing.
 - `Icons::RegisterCatalog` is now scoped per `Runtime::Context` instead of a process-wide global,
   eliminating dangling `CatalogResolveFn` / font-family pointers on hot-reload unload and spurious
   duplicate-registration warnings on reload.
