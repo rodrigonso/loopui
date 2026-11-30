@@ -12,7 +12,7 @@ namespace Harness::Cli
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false }, { S("--target"), true },
-            { S("--restart"), false }, { S("--no-hot-reload"), false },
+            { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
         };
 
         bool TakesValue(const SChar* name)
@@ -105,12 +105,15 @@ namespace Harness::Cli
             "                                                update loopui.json with its version and SHA-256.\n"
             "  sdk [list | install [ver] | remove <ver> | path [ver]]\n"
             "                                                Manage installed LoopUI SDKs under LOOPUI_HOME.\n"
-            "  docs [topic] [--sdk VER|PATH]                 List documentation guides or read a guide from the SDK.\n"
+            "  docs [topic] [--raw] [--sdk VER|PATH]         List documentation guides or read a guide from the SDK\n"
+            "                                                (--raw prints plain text instead of JSON).\n"
             "  doctor                                        Check the local toolchain and installed SDKs.\n"
             "  version                                       Report the CLI version, home directory and active SDK.\n"
             "Observe\n"
-            "  query [target] [--depth N] [--fields a,b.c]   The UI tree, or the elements a target matches\n"
-            "                                                and their descendants to --depth (0 by default).\n"
+            "  query [target] [--depth N] [--fields a,b.c] [--diagnostics]\n"
+            "                                                The UI tree, or the elements a target matches and their\n"
+            "                                                descendants to --depth (0 by default). --diagnostics\n"
+            "                                                returns only elements with layout diagnostics.\n"
             "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
             "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
             "                                                Count the pixels that differ from a reference image.\n"

@@ -54,9 +54,10 @@ own — uniformity is the point, so a caller never has to check:
 - **`Result`**, deriving `ElementResult`, returned by `Build` and `EndBuild` — even with no extra
   fields, so `result.Activated()` and `result.Box` are always reachable.
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
-- **`MakeState`** and **`ReleaseState`**. `ReleaseState` is always safe to skip — most components
-  live entirely on the caller's arena — but it is always present, and a component owning nested
-  component states releases those too.
+- **`MakeState`** and **`ReleaseState`**. Component states allocated with `MakeState(permanentArena)`
+  need not call `ReleaseState` at exit or on hot reload (they do not trigger hot-reload's app-arena
+  leak check); `ReleaseState` is for components you create and drop dynamically mid-run, and a
+  component owning nested component states releases those too.
 
 Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
 

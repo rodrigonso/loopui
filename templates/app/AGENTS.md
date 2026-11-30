@@ -27,7 +27,10 @@ loopui stop                         # always, including after a failure
 - Targets are the string ids the code passes to UI calls, such as `S("increment")` in
   `src/app.cpp`. Grep for the id rather than guessing it.
 - Leave each check behind as a test in a `.test` file in `tests/`. Each test runs in a fresh app
-  with fresh data. `loopui test` builds and runs them all.
+  with fresh data. `loopui test` builds and runs them all. On Windows, stop any running `loopui dev`
+  session first (or pass `loopui test --no-build`) so the build can overwrite the executable.
+- Run `loopui query --diagnostics` to check for layout issues (`zeroSize`, `clipped`, `overflow`,
+  `truncated`) without dumping the full UI tree.
 - `loopui perf` counts the work the app does: elements built, text shaped, draws and more. The
   counts are the same on every run, so `perf --reset`, act, then `perf text.shaped == 0` holds a
   test to a budget.
@@ -36,5 +39,6 @@ loopui stop                         # always, including after a failure
 
 ## Reference
 
-Run `loopui docs` to list all guides in the pinned SDK and `loopui docs <topic>` (for example
-`harness`, `css`, `components`, `services`, `styling`, `writing-an-app`) to read one directly.
+Run `loopui docs --raw` to list all guides in the pinned SDK and `loopui docs <topic> --raw` (for
+example `harness`, `css`, `components`, `services`, `styling`, `writing-an-app`) to read one
+directly as plain Markdown.

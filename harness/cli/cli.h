@@ -53,7 +53,7 @@ namespace Harness::Cli
     enum Option : u32
     {
         OSession, ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
-        OSdk, OConfig, OArch, OReleaseHarness, OTarget, ORestart, ONoHotReload,
+        OSdk, OConfig, OArch, OReleaseHarness, OTarget, ORestart, ONoHotReload, ORaw,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }

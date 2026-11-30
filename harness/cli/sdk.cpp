@@ -727,7 +727,7 @@ namespace Harness::Cli
     int Docs(const Platform::Arguments& arguments)
     {
         Reset();
-        if (!Parse(arguments, Bit(OSdk), 0, 1)) return Usage();
+        if (!Parse(arguments, Bit(OSdk) | Bit(ORaw), 0, 1)) return Usage();
         Project project;
         FindProject(&project);
         SChar sdkDir[c_maxPath], ver[64], sha[65];
@@ -756,6 +756,17 @@ namespace Harness::Cli
                     Json::ArrayPush(&g_arena, &topics, Text(Copy(&g_arena, base, len > 3 ? len - 3 : len)));
                 }
             }
+            if (Has(ORaw))
+            {
+                for (u32 i = 0; i < topics.ArrayValue.Count; ++i)
+                {
+                    u32 utf8Len = 0;
+                    const char* name = Utf8(&g_arena, Json::AsString(&topics.ArrayValue.Items[i]), &utf8Len);
+                    Platform::WriteOutput(name, utf8Len);
+                    Platform::WriteOutput("\n", 1);
+                }
+                return 0;
+            }
             g_result = Object();
             if (ver[0]) Set(&g_result, S("version"), Text(ver));
             Set(&g_result, S("docsDir"), Text(docsDir));
@@ -778,6 +789,11 @@ namespace Harness::Cli
             Detail(S("docsDir"), Text(docsDir));
             FailTransport(S("unknown_topic"));
             return Emit(0);
+        }
+        if (Has(ORaw))
+        {
+            Platform::WriteOutput((const char*)data, (u32)size);
+            return 0;
         }
         g_result = Object();
         Set(&g_result, S("topic"), Text(topic));

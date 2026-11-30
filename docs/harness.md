@@ -60,7 +60,7 @@ loopui <command> [arguments] [--session NAME]
 | `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Makes a new app from LoopUI's template with `loopui.json`, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
 | `upgrade [version]` | Installs a LoopUI SDK release (the newest unless named) and updates `loopui.json` with its version and SHA-256. It takes no session. See [Upgrading LoopUI](#upgrading-loopui). |
 | `sdk [list \| install [ver] \| remove <ver> \| path [ver]]` | Lists, installs (SHA-256 verified), removes or locates installed source SDKs under `LOOPUI_HOME`. |
-| `docs [topic] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory or returns a guide's contents. |
+| `docs [topic] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory or returns a guide's contents (`--raw` prints plain text/Markdown instead of JSON). |
 | `doctor` | Checks the local toolchain (CMake, Ninja, LLVM/Windows SDK or Xcode, git, curl, tar) and installed SDKs. |
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
@@ -70,7 +70,7 @@ loopui <command> [arguments] [--session NAME]
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `theme`, `scale`, `motion`, and `dark`, the theme the app shows. An app that follows the system switches theme; one set to its own theme keeps it, and `dark` says which it shows. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` and `dev` take them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
