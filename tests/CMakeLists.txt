@@ -10,6 +10,11 @@ if(TARGET loopui_check)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_loopui_check.cmake")
 endif()
 
+if(TARGET loopui_apidocs)
+    add_test(NAME LoopUIApiDocsCheck
+        COMMAND $<TARGET_FILE:loopui_apidocs> "${CMAKE_SOURCE_DIR}" --check)
+endif()
+
 # loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in
 # this tree, so they never run at once.
 if(TARGET Gallery)

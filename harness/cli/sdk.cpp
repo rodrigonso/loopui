@@ -727,7 +727,7 @@ namespace Harness::Cli
     int Docs(const Platform::Arguments& arguments)
     {
         Reset();
-        if (!Parse(arguments, Bit(OSdk) | Bit(ORaw), 0, 1)) return Usage();
+        if (!Parse(arguments, Bit(OSdk) | Bit(ORaw), 0, 2)) return Usage();
         Project project;
         FindProject(&project);
         SChar sdkDir[c_maxPath], ver[64], sha[65];
@@ -777,28 +777,129 @@ namespace Harness::Cli
         const SChar* topic = g_positionals[0];
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
-                return Invalid(S("Topic must be a guide name such as css, components, services or harness.")), Usage();
+                return Invalid(S("Topic must be a guide name such as api, css, components, services or harness.")), Usage();
         SChar fileName[128], filePath[c_maxPath];
         SStr_Format(fileName, S("%s.md"), topic);
         byte* data = nullptr;
         u64 size = 0;
         if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
-            || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 1 << 20))
+            || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
         {
             Detail(S("topic"), Text(topic));
             Detail(S("docsDir"), Text(docsDir));
             FailTransport(S("unknown_topic"));
             return Emit(0);
         }
+
+        const char* content = (const char*)data;
+        u32 contentLen = (u32)size;
+        const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
+        if (query && query[0])
+        {
+            u32 queryLen = 0;
+            const char* queryUtf8 = Utf8(&g_arena, query, &queryLen);
+            auto containsI = [&](const char* hay, u32 hayLen) -> bool
+            {
+                if (!queryLen || queryLen > hayLen) return false;
+                for (u32 i = 0; i + queryLen <= hayLen; ++i)
+                {
+                    bool match = true;
+                    for (u32 j = 0; j < queryLen; ++j)
+                    {
+                        char a = hay[i + j];
+                        char b = queryUtf8[j];
+                        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+                        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+                        if (a != b) { match = false; break; }
+                    }
+                    if (match) return true;
+                }
+                return false;
+            };
+
+            struct Section { u32 Start; u32 HeadingEnd; u32 End; };
+            u32 sectionCap = 128;
+            u32 sectionCount = 0;
+            auto* sections = (Section*)SArena_Alloc(&g_arena, sectionCap * sizeof(Section), alignof(Section));
+            for (u32 pos = 0; pos < contentLen; )
+            {
+                const bool atHeading = (pos == 0 || content[pos - 1] == '\n')
+                    && pos + 3 <= contentLen && content[pos] == '#' && content[pos + 1] == '#' && content[pos + 2] == ' ';
+                if (atHeading)
+                {
+                    if (sectionCount) sections[sectionCount - 1].End = pos;
+                    u32 headingEnd = pos;
+                    while (headingEnd < contentLen && content[headingEnd] != '\n') ++headingEnd;
+                    if (sectionCount == sectionCap)
+                    {
+                        sectionCap *= 2;
+                        auto* grown = (Section*)SArena_Alloc(&g_arena, sectionCap * sizeof(Section), alignof(Section));
+                        memcpy(grown, sections, sectionCount * sizeof(Section));
+                        sections = grown;
+                    }
+                    sections[sectionCount++] = { pos, headingEnd, contentLen };
+                    pos = headingEnd < contentLen ? headingEnd + 1 : contentLen;
+                }
+                else
+                {
+                    while (pos < contentLen && content[pos] != '\n') ++pos;
+                    if (pos < contentLen) ++pos;
+                }
+            }
+
+            bool matchedHeading = false;
+            for (u32 i = 0; i < sectionCount; ++i)
+            {
+                if (containsI(content + sections[i].Start, sections[i].HeadingEnd - sections[i].Start))
+                {
+                    matchedHeading = true;
+                    break;
+                }
+            }
+
+            u32 filteredLen = 0;
+            for (u32 i = 0; i < sectionCount; ++i)
+            {
+                const Section& s = sections[i];
+                const bool hit = matchedHeading
+                    ? containsI(content + s.Start, s.HeadingEnd - s.Start)
+                    : containsI(content + s.Start, s.End - s.Start);
+                if (hit) filteredLen += s.End - s.Start;
+            }
+            if (!filteredLen)
+            {
+                Detail(S("topic"), Text(topic));
+                Detail(S("query"), Text(query));
+                FailTransport(S("unknown_section"));
+                return Emit(0);
+            }
+            char* filtered = (char*)SArena_Alloc(&g_arena, (size_t)filteredLen + 1, 1);
+            u32 writePos = 0;
+            for (u32 i = 0; i < sectionCount; ++i)
+            {
+                const Section& s = sections[i];
+                const bool hit = matchedHeading
+                    ? containsI(content + s.Start, s.HeadingEnd - s.Start)
+                    : containsI(content + s.Start, s.End - s.Start);
+                if (!hit) continue;
+                memcpy(filtered + writePos, content + s.Start, s.End - s.Start);
+                writePos += s.End - s.Start;
+            }
+            filtered[writePos] = 0;
+            content = filtered;
+            contentLen = writePos;
+        }
+
         if (Has(ORaw))
         {
-            Platform::WriteOutput((const char*)data, (u32)size);
+            Platform::WriteOutput(content, contentLen);
             return 0;
         }
         g_result = Object();
         Set(&g_result, S("topic"), Text(topic));
+        if (query && query[0]) Set(&g_result, S("query"), Text(query));
         Set(&g_result, S("path"), Text(filePath));
-        Set(&g_result, S("content"), Text((const char*)data, (u32)size));
+        Set(&g_result, S("content"), Text(content, contentLen));
         return Emit(0);
     }
 }
