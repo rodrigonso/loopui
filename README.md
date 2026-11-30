@@ -166,7 +166,7 @@ an agent follows.
 | [Coming from CSS](docs/css.md) | Flexbox and style options mapped from CSS, and where LoopUI differs |
 | [Building UI](docs/ui.md) | Components, element identity and state, the box model, scrollbars, images |
 | [Input](docs/input.md) | Wheel routing, keyboard focus, actions and hotkeys, dropping from other apps |
-| [Components](docs/components.md) | Inputs, overlays, layout, feedback and pickers: what each one does and how to call it |
+| [API Reference](docs/api.md) | Auto-generated C++ API reference for all public headers (`loopui docs api <query> --raw`) |
 | [Styling](docs/styling.md) | Design rules, colour/accent tokens, metrics, chrome, typography, themes, motion, frosted layers |
 | [Harness](docs/harness.md) | The `loopui` CLI: commands, targets, output, SDK management and how it drives an app |
 | [Architecture](docs/architecture.md) | Repository layout, layering, crash reports, threading, text rendering |

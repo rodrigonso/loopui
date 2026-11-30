@@ -18,8 +18,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   reload safety and persistence.
 - `loopui docs [topic [query]] --raw` to print plain Markdown/topic names without JSON escaping and
   filter sections by query, `docs/api.md` auto-generated from public headers (`tools/loopui_apidocs.cpp`,
-  verified by `LoopUIApiDocsCheck` in CTest), and `loopui query --diagnostics` to return only elements
-  with layout diagnostics.
+  verified by `LoopUIApiDocsCheck` in CTest; replaces the hand-maintained `docs/components.md` and
+  duplicate API signature tables), and `loopui query --diagnostics` to return only elements with
+  layout diagnostics.
 - Hot-reload guardrails: hot reload now fails loudly if an app-created arena (`SArena`, `SArray`,
   `SString`, etc.) or a queued `Runtime::EventQueue::Call` pointing into the unloading module
   remains alive after `App::Shutdown()`, and registers unloaded module address ranges with crash

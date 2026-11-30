@@ -40,7 +40,7 @@ loopui stop                         # always, including after a failure
 ## Reference
 
 Run `loopui docs --raw` to list all guides in the pinned SDK and `loopui docs <topic> --raw` (for
-example `harness`, `css`, `components`, `services`, `styling`, `writing-an-app`) to read one
+example `harness`, `css`, `ui`, `services`, `styling`, `writing-an-app`) to read one
 directly as plain Markdown. For exact C++ `#include` paths, signatures, options, and results, query
 the generated API reference with `loopui docs api <query> --raw` (for example
 `loopui docs api TextInput --raw`, `loopui docs api StatusBar --raw`, or

@@ -777,7 +777,7 @@ namespace Harness::Cli
         const SChar* topic = g_positionals[0];
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
-                return Invalid(S("Topic must be a guide name such as api, css, components, services or harness.")), Usage();
+                return Invalid(S("Topic must be a guide name such as api, css, ui, services or harness.")), Usage();
         SChar fileName[128], filePath[c_maxPath];
         SStr_Format(fileName, S("%s.md"), topic);
         byte* data = nullptr;
