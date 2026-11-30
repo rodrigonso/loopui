@@ -10,7 +10,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
-## [0.3.2] - 2026-11-29
+## [0.3.3] - 2026-11-29
 
 ### Fixed
 
