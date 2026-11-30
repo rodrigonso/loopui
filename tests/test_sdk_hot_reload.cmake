@@ -56,22 +56,35 @@ elseif(APPLE)
     target_link_options(SdkHotApp PRIVATE -Wl,-dead_strip)
 endif()
 
-file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/verified_props.txt"
-    CONTENT
-"HOST_LINK_LIBRARIES=$<TARGET_PROPERTY:SdkHotApp,LINK_LIBRARIES>
-HOST_LINK_OPTIONS=$<TARGET_PROPERTY:SdkHotApp,LINK_OPTIONS>
-HOST_SOURCES=$<TARGET_PROPERTY:SdkHotApp,SOURCES>
-MOD_INCLUDE_DIRECTORIES=$<TARGET_PROPERTY:SdkHotApp_module,INCLUDE_DIRECTORIES>
-MOD_COMPILE_DEFINITIONS=$<TARGET_PROPERTY:SdkHotApp_module,COMPILE_DEFINITIONS>
-MOD_COMPILE_OPTIONS=$<TARGET_PROPERTY:SdkHotApp_module,COMPILE_OPTIONS>
-MOD_COMPILE_FEATURES=$<TARGET_PROPERTY:SdkHotApp_module,COMPILE_FEATURES>
-MOD_CXX_STANDARD=$<TARGET_PROPERTY:SdkHotApp_module,CXX_STANDARD>
-MOD_LINK_LIBRARIES=$<TARGET_PROPERTY:SdkHotApp_module,LINK_LIBRARIES>
-MOD_LINK_OPTIONS=$<TARGET_PROPERTY:SdkHotApp_module,LINK_OPTIONS>
-MOD_SOURCES=$<TARGET_PROPERTY:SdkHotApp_module,SOURCES>
-MOD_DEPS=$<TARGET_PROPERTY:SdkHotApp_module,MANUALLY_ADDED_DEPENDENCIES>
-"
-    CONDITION $<CONFIG:Debug>)
+function(_dump_verified_props)
+    set(_lines "")
+    foreach(_entry IN ITEMS
+            "HOST_LINK_LIBRARIES:SdkHotApp:LINK_LIBRARIES"
+            "HOST_LINK_OPTIONS:SdkHotApp:LINK_OPTIONS"
+            "HOST_SOURCES:SdkHotApp:SOURCES"
+            "MOD_INCLUDE_DIRECTORIES:SdkHotApp_module:INCLUDE_DIRECTORIES"
+            "MOD_COMPILE_DEFINITIONS:SdkHotApp_module:COMPILE_DEFINITIONS"
+            "MOD_COMPILE_OPTIONS:SdkHotApp_module:COMPILE_OPTIONS"
+            "MOD_COMPILE_FEATURES:SdkHotApp_module:COMPILE_FEATURES"
+            "MOD_CXX_STANDARD:SdkHotApp_module:CXX_STANDARD"
+            "MOD_LINK_LIBRARIES:SdkHotApp_module:LINK_LIBRARIES"
+            "MOD_LINK_OPTIONS:SdkHotApp_module:LINK_OPTIONS"
+            "MOD_SOURCES:SdkHotApp_module:SOURCES"
+            "MOD_DEPS:SdkHotApp_module:MANUALLY_ADDED_DEPENDENCIES")
+        string(REPLACE ":" ";" _parts "${_entry}")
+        list(GET _parts 0 _key)
+        list(GET _parts 1 _tgt)
+        list(GET _parts 2 _prop)
+        get_target_property(_val ${_tgt} ${_prop})
+        if("${_val}" STREQUAL "_val-NOTFOUND")
+            set(_val "")
+        endif()
+        string(APPEND _lines "${_key}=${_val}\n")
+    endforeach()
+    file(WRITE "${CMAKE_BINARY_DIR}/verified_props.txt" "${_lines}")
+endfunction()
+
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _dump_verified_props)
 ]=])
 
 set(_cfg_args
