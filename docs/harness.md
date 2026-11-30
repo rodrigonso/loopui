@@ -60,7 +60,7 @@ loopui <command> [arguments] [--session NAME]
 | `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Makes a new app from LoopUI's template with `loopui.json`, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
 | `upgrade [version]` | Installs a LoopUI SDK release (the newest unless named) and updates `loopui.json` with its version and SHA-256. It takes no session. See [Upgrading LoopUI](#upgrading-loopui). |
 | `sdk [list \| install [ver] \| remove <ver> \| path [ver]]` | Lists, installs (SHA-256 verified), removes or locates installed source SDKs under `LOOPUI_HOME`. |
-| `docs [topic] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory or returns a guide's contents (`--raw` prints plain text/Markdown instead of JSON). |
+| `docs [topic [query]] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory (plus the on-demand `api` topic generated from `loopui/` headers), returns a guide's contents, or filters its `##` sections by `query` (for example `loopui docs api TextInput --raw`). `--raw` prints plain text/Markdown instead of JSON. |
 | `doctor` | Checks the local toolchain (CMake, Ninja, LLVM/Windows SDK or Xcode, git, curl, tar) and installed SDKs. |
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |

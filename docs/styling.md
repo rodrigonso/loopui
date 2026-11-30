@@ -73,35 +73,20 @@ All design pixels are authored at 14 px base font and scale with the user's font
 - **Elevation (`BoxShadow`):** `None` (resting), `Raised` (dragging), `Floating` (flyouts, menus, dialogs).
 - **Control floor:** Controls declare `Height(SizeFit())` and pin `MinHeight(ControlMinHeight(size, border))` instead of manually summing line-height + padding + border.
 
-## Component chrome (`components/chrome.h`)
+## Component chrome & icons
 
-| Helper | Purpose |
-|---|---|
-| `Chrome::EdgeColor(Quiet \| Control)` | Standard `BorderSubtle` outline |
-| `Chrome::DividerColor()` | Hairline between regions or rows (`Border`) |
-| `Chrome::FillFor(Emphasis)` | Matching fill, content colour and edge for `Neutral`, `Accent`, `Danger`, `Outline`, `Quiet` |
-| `Chrome::ContentOn(fill)` | High-contrast foreground on an arbitrary fill |
-| `Chrome::FieldFrame(size, style)` | Shared frame for `TextInput`, `TextEditor` and pickers (`Bare()` drops fill/edge while keeping border width) |
-| `Chrome::Surface(Panel \| Floating \| Dialog)` | Surface fill, edge, elevation and opt-in frost |
-| `Chrome::DrawStateOverlays(host, rect, radius)` | Hover/press overlays for custom-painted parts |
+For exact `UI::Theme`, `UI::Chrome`, and `Icons` C++ signatures, run `loopui docs api Theme --raw`
+(or `Chrome`, `Icons`), generated on demand from `loopui/` headers.
 
-For eased looks shared across hover and press (e.g. a revealed row icon), read
-`element->State.EngagedT()` rather than `max(HotT, ActiveT)`.
-
-## Icons & typography
-
-- Built-in themes use the reserved `system-ui` family token (`Text::Typography::ResolveFamily`).
-  `UI::Settings::SetTypography(fontFamily, fontSize)` overrides the UI family and base size across
-  all themes and persists the choice.
-- Semantic icons use `UI::IconId` (Segoe Fluent Icons on Windows, SF Symbols on macOS):
-  ```cpp
-  UI::Icon(S("settings_icon"), UI::IconId::Settings);
-  UI::IconButton(S("add"), UI::IconId::Add);
-  ```
-- Inline text and icons share `Renderer::InlineMetrics` (`Natural`, `LineBox`, `Baseline`) derived
-  from the default UI face's strut, keeping mixed text/icon rows aligned without vertical jitter.
-- Custom icon catalogs register at startup via `Icons::RegisterCatalog(Icons::FirstAppCatalog, S("My Icon Font"))` (or a `CatalogResolveFn` callback) and use `Icons::InCatalog(catalog, codepoint)`.
-- Framework icon tables are generated from `tools/icon_catalog.txt` via `pwsh -File tools/gen_icon_catalog.ps1`.
+- For eased looks shared across hover and press (e.g. a revealed row icon), read
+  `element->State.EngagedT()` rather than `max(HotT, ActiveT)`.
+- Built-in themes use the reserved `system-ui` family token; `UI::Settings::SetTypography` overrides
+  the UI family and base size across all themes and persists the choice.
+- Semantic icons use `UI::IconId` (Segoe Fluent Icons on Windows, SF Symbols on macOS); custom icon
+  catalogs register per context via `Icons::RegisterCatalog` and use `Icons::InCatalog`. Framework
+  icon tables are generated from `tools/icon_catalog.txt` via `pwsh -File tools/gen_icon_catalog.ps1`.
+- Inline text and icons share `Renderer::InlineMetrics` derived from the default UI face's strut,
+  keeping mixed text/icon rows aligned without vertical jitter.
 
 ## Themes
 

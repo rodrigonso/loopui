@@ -61,6 +61,20 @@ own — uniformity is the point, so a caller never has to check:
 
 Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
 
+For exact `#include` paths, option builders, state methods, and result fields of every component,
+run `loopui docs api <Component> --raw` (generated on demand from `loopui/` public headers). A few
+shared interaction conventions apply across component families:
+
+- **Pickers** (`DatePicker`, `TimePicker`, `ColorPicker`, `ComboBox`) report live edits in
+  `Result::Changed` as the user interacts, commit and close the flyout with `Result::Committed`,
+  and revert on Escape. Delete/Backspace clears a focused date or time picker unless `Required()`.
+- **Overlays** (`Modal`, `Sheet`, `Popover`, `Toast`, `Tooltip`): build floating overlays after the
+  page content they float over. `Modal` and `Sheet` trap keyboard focus and return it on close;
+  `Toast` and `Tooltip` timers do not block `loopui wait` (step them with `wait --frames`).
+- **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
+  `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
+  applies changes reported by `SortChanged` / `BarResult`.
+
 ### Options do something
 
 An option a component offers has something to act on. One it has no use for is not offered, so

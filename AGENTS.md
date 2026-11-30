@@ -6,7 +6,7 @@ the user to click through the app, and don't claim a UI change works until you h
 
 - Full CLI, target, assertion, timing and error reference: [docs/harness.md](docs/harness.md)
 - CSS-to-LoopUI layout mapping: [docs/css.md](docs/css.md)
-- Components, styling, services, input, architecture: [docs/components.md](docs/components.md),
+- API reference (`loopui docs api <query> --raw`), styling, services, input, architecture:
   [docs/styling.md](docs/styling.md), [docs/services.md](docs/services.md),
   [docs/input.md](docs/input.md), [docs/architecture.md](docs/architecture.md)
 

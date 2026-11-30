@@ -92,6 +92,86 @@ namespace Harness::Cli
                 }
             return true;
         }
+
+        bool ContainsAsciiI(const char* hay, u32 hayLen, const char* needle, u32 needleLen)
+        {
+            if (!needleLen || needleLen > hayLen) return false;
+            for (u32 i = 0; i + needleLen <= hayLen; ++i)
+            {
+                bool match = true;
+                for (u32 j = 0; j < needleLen; ++j)
+                {
+                    char a = hay[i + j];
+                    char b = needle[j];
+                    if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+                    if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+                    if (a != b) { match = false; break; }
+                }
+                if (match) return true;
+            }
+            return false;
+        }
+
+        bool FilterMarkdownSections(SArena* arena, const char* content, u32 contentLen, const SChar* query,
+            const char** outContent, u32* outLen)
+        {
+            u32 queryLen = 0;
+            const char* queryUtf8 = Utf8(arena, query, &queryLen);
+
+            struct Section { u32 Start; u32 HeadingEnd; u32 End; bool Matched; };
+            SArray<Section> sections = SArray_Make<Section>(arena, 64);
+            bool inFence = false;
+            for (u32 pos = 0; pos < contentLen; )
+            {
+                u32 lineEnd = pos;
+                while (lineEnd < contentLen && content[lineEnd] != '\n') ++lineEnd;
+                const u32 lineLen = lineEnd - pos;
+                if (lineLen >= 3 && content[pos] == '`' && content[pos + 1] == '`' && content[pos + 2] == '`')
+                {
+                    inFence = !inFence;
+                }
+                else if (!inFence && lineLen >= 3 && content[pos] == '#' && content[pos + 1] == '#' && content[pos + 2] == ' ')
+                {
+                    if (sections.Count) sections.Data[sections.Count - 1].End = pos;
+                    SArray_Push(&sections, Section{ pos, lineEnd, contentLen, false });
+                }
+                pos = lineEnd < contentLen ? lineEnd + 1 : contentLen;
+            }
+
+            bool matchedHeading = false;
+            for (u32 i = 0; i < sections.Count; ++i)
+            {
+                Section& s = sections.Data[i];
+                if (ContainsAsciiI(content + s.Start, s.HeadingEnd - s.Start, queryUtf8, queryLen))
+                {
+                    s.Matched = true;
+                    matchedHeading = true;
+                }
+            }
+
+            u32 filteredLen = 0;
+            for (u32 i = 0; i < sections.Count; ++i)
+            {
+                Section& s = sections.Data[i];
+                if (!matchedHeading) s.Matched = ContainsAsciiI(content + s.Start, s.End - s.Start, queryUtf8, queryLen);
+                if (s.Matched) filteredLen += s.End - s.Start;
+            }
+            if (!filteredLen) return false;
+
+            char* filtered = (char*)SArena_AllocNoZero(arena, (size_t)filteredLen + 1, 1);
+            u32 writePos = 0;
+            for (u32 i = 0; i < sections.Count; ++i)
+            {
+                const Section& s = sections.Data[i];
+                if (!s.Matched) continue;
+                memcpy(filtered + writePos, content + s.Start, s.End - s.Start);
+                writePos += s.End - s.Start;
+            }
+            filtered[writePos] = 0;
+            *outContent = filtered;
+            *outLen = writePos;
+            return true;
+        }
     }
 
     void ForwardSlashes(SChar* path)
@@ -727,25 +807,29 @@ namespace Harness::Cli
     int Docs(const Platform::Arguments& arguments)
     {
         Reset();
-        if (!Parse(arguments, Bit(OSdk) | Bit(ORaw), 0, 1)) return Usage();
+        if (!Parse(arguments, Bit(OSdk) | Bit(ORaw), 0, 2)) return Usage();
         Project project;
         FindProject(&project);
         SChar sdkDir[c_maxPath], ver[64], sha[65];
         if (!ResolveSdk(&project, g_values[OSdk], false, sdkDir, ver, sha)) return Emit(0);
 
-        SChar docsDir[c_maxPath];
-        if (!FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath) || !FileSystem::Exists(docsDir))
+        const SChar* topic = g_positionalCount ? g_positionals[0] : nullptr;
+        const bool isApi = topic && Is(topic, S("api"));
+
+        SChar docsDir[c_maxPath] = {};
+        if (!isApi && (!FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath) || !FileSystem::Exists(docsDir)))
         {
             Detail(S("path"), Text(docsDir));
             FailTransport(S("docs_missing"));
             return Emit(0);
         }
 
-        if (!g_positionalCount)
+        if (!topic)
         {
             const SChar** files = nullptr;
             u32 count = 0;
             auto topics = Json::MakeArray(&g_arena, 16);
+            Json::ArrayPush(&g_arena, &topics, Text(S("api")));
             if (Platform::ListFiles(docsDir, S(".md"), false, &g_arena, &files, &count))
             {
                 SortNames(files, count);
@@ -753,7 +837,8 @@ namespace Harness::Cli
                 {
                     const SChar* base = LastComponent(files[i]);
                     const u32 len = SStr_Length(base);
-                    Json::ArrayPush(&g_arena, &topics, Text(Copy(&g_arena, base, len > 3 ? len - 3 : len)));
+                    const SChar* name = Copy(&g_arena, base, len > 3 ? len - 3 : len);
+                    if (!Is(name, S("api"))) Json::ArrayPush(&g_arena, &topics, Text(name));
                 }
             }
             if (Has(ORaw))
@@ -774,31 +859,62 @@ namespace Harness::Cli
             return Emit(0);
         }
 
-        const SChar* topic = g_positionals[0];
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
-                return Invalid(S("Topic must be a guide name such as css, components, services or harness.")), Usage();
-        SChar fileName[128], filePath[c_maxPath];
-        SStr_Format(fileName, S("%s.md"), topic);
-        byte* data = nullptr;
-        u64 size = 0;
-        if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
-            || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 1 << 20))
+                return Invalid(S("Topic must be a guide name such as api, css, ui, services or harness.")), Usage();
+        SChar filePath[c_maxPath] = {};
+        const char* content = nullptr;
+        u32 contentLen = 0;
+        if (isApi)
         {
-            Detail(S("topic"), Text(topic));
-            Detail(S("docsDir"), Text(docsDir));
-            FailTransport(S("unknown_topic"));
-            return Emit(0);
+            FileSystem::JoinPath(sdkDir, S("loopui"), filePath, c_maxPath);
+            if (!GenerateApiDocs(sdkDir, &g_arena, &content, &contentLen))
+            {
+                Detail(S("topic"), Text(topic));
+                Detail(S("path"), Text(filePath));
+                FailTransport(S("docs_missing"));
+                return Emit(0);
+            }
         }
+        else
+        {
+            SChar fileName[128];
+            SStr_Format(fileName, S("%s.md"), topic);
+            byte* data = nullptr;
+            u64 size = 0;
+            if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
+                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 1 << 20))
+            {
+                Detail(S("topic"), Text(topic));
+                Detail(S("docsDir"), Text(docsDir));
+                FailTransport(S("unknown_topic"));
+                return Emit(0);
+            }
+            content = (const char*)data;
+            contentLen = (u32)size;
+        }
+        const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
+        if (query && query[0])
+        {
+            if (!FilterMarkdownSections(&g_arena, content, contentLen, query, &content, &contentLen))
+            {
+                Detail(S("topic"), Text(topic));
+                Detail(S("query"), Text(query));
+                FailTransport(S("unknown_section"));
+                return Emit(0);
+            }
+        }
+
         if (Has(ORaw))
         {
-            Platform::WriteOutput((const char*)data, (u32)size);
+            Platform::WriteOutput(content, contentLen);
             return 0;
         }
         g_result = Object();
         Set(&g_result, S("topic"), Text(topic));
+        if (query && query[0]) Set(&g_result, S("query"), Text(query));
         Set(&g_result, S("path"), Text(filePath));
-        Set(&g_result, S("content"), Text((const char*)data, (u32)size));
+        Set(&g_result, S("content"), Text(content, contentLen));
         return Emit(0);
     }
 }
