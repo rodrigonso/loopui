@@ -443,6 +443,7 @@ namespace Harness::Cli
             const Token* T = nullptr;
             u32 Count = 0;
             u32 Pos = 0;
+            const SArray<Str>* IconIds = nullptr;
 
             const Token& Peek(u32 offset = 0) const
             {
@@ -714,9 +715,19 @@ namespace Harness::Cli
                 if (!base.Empty()) { header.Push(' '); header.Append(base); }
                 if (name.Eq("Id") && items.Count <= 3)
                 {
-                    header.Append(" { None = 0, /* see tools/icon_catalog.txt */, Count };");
-                    SArray_Push(&out, header.View());
-                    return;
+                    if (IconIds && IconIds->Count)
+                    {
+                        items = SArray_Make<Str>(Arena, IconIds->Count + 2);
+                        SArray_Push(&items, Lit("None = 0"));
+                        for (u32 i = 0; i < IconIds->Count; ++i) SArray_Push(&items, IconIds->Data[i]);
+                        SArray_Push(&items, Lit("Count"));
+                    }
+                    else
+                    {
+                        header.Append(" { None = 0, /* see tools/icon_catalog.txt */, Count };");
+                        SArray_Push(&out, header.View());
+                        return;
+                    }
                 }
 
                 Buf single = { Arena };
@@ -952,6 +963,40 @@ namespace Harness::Cli
             return InList(name, kMacros);
         }
 
+        SArray<Str> LoadIconIds(const SChar* sdkDir, SArena* arena)
+        {
+            SArray<Str> ids = SArray_Make<Str>(arena, 128);
+            SChar incPath[c_maxPath];
+            if (!FileSystem::JoinPath(sdkDir, S("loopui/platform/icons/generated/icon_ids.inc"), incPath, c_maxPath)) return ids;
+            byte* data = nullptr;
+            u64 size = 0;
+            if (!FileSystem::ReadEntireFile(incPath, arena, &data, &size, 1 << 20)) return ids;
+            const char* text = (const char*)data;
+            const u32 len = (u32)size;
+            constexpr const char kPrefix[] = "LOOPUI_ICON(";
+            constexpr u32 kPrefixLen = (u32)(sizeof(kPrefix) - 1);
+            for (u32 pos = 0; pos + kPrefixLen < len; )
+            {
+                u32 lineEnd = pos;
+                while (lineEnd < len && text[lineEnd] != '\n') ++lineEnd;
+                u32 p = pos;
+                while (p < lineEnd && (text[p] == ' ' || text[p] == '\t')) ++p;
+                if (p + kPrefixLen < lineEnd && !memcmp(text + p, kPrefix, kPrefixLen))
+                {
+                    u32 nameStart = p + kPrefixLen;
+                    u32 nameEnd = nameStart;
+                    while (nameEnd < lineEnd && text[nameEnd] != ')') ++nameEnd;
+                    if (nameEnd < lineEnd)
+                    {
+                        Str name = Trim({ text + nameStart, nameEnd - nameStart });
+                        if (!name.Empty()) SArray_Push(&ids, name);
+                    }
+                }
+                pos = lineEnd < len ? lineEnd + 1 : len;
+            }
+            return ids;
+        }
+
         int CompareStr(Str a, Str b)
         {
             const u32 n = a.Len < b.Len ? a.Len : b.Len;
@@ -1049,7 +1094,8 @@ namespace Harness::Cli
             if (!FileSystem::ReadEntireFile(h.Abs, &scratch, &data, &size, 1 << 20)) continue;
 
             LexedHeader lexed = Lex(&scratch, (const char*)data, (u32)size);
-            Parser parser = { &scratch, lexed.Tokens.Data, lexed.Tokens.Count, 0 };
+            SArray<Str> iconIds = h.Rel.Eq("loopui/platform/icons/icons.h") ? LoadIconIds(sdkDir, &scratch) : SArray<Str>{};
+            Parser parser = { &scratch, lexed.Tokens.Data, lexed.Tokens.Count, 0, iconIds.Count ? &iconIds : nullptr };
             SArray<Str> lines = SArray_Make<Str>(&scratch, 64);
             for (u32 m = 0; m < lexed.Macros.Count; ++m)
             {

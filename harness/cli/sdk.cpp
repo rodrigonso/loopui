@@ -118,45 +118,96 @@ namespace Harness::Cli
             u32 queryLen = 0;
             const char* queryUtf8 = Utf8(arena, query, &queryLen);
 
-            struct Section { u32 Start; u32 HeadingEnd; u32 End; bool Matched; };
+            struct Section
+            {
+                u32 Start;
+                u32 TitleStart;
+                u32 TitleEnd;
+                u32 HeadingEnd;
+                u32 End;
+                u8 Level;
+                bool Matched;
+            };
             SArray<Section> sections = SArray_Make<Section>(arena, 64);
             bool inFence = false;
             for (u32 pos = 0; pos < contentLen; )
             {
                 u32 lineEnd = pos;
                 while (lineEnd < contentLen && content[lineEnd] != '\n') ++lineEnd;
-                const u32 lineLen = lineEnd - pos;
+                u32 trimmedEnd = lineEnd;
+                if (trimmedEnd > pos && content[trimmedEnd - 1] == '\r') --trimmedEnd;
+                const u32 lineLen = trimmedEnd - pos;
                 if (lineLen >= 3 && content[pos] == '`' && content[pos + 1] == '`' && content[pos + 2] == '`')
                 {
                     inFence = !inFence;
                 }
-                else if (!inFence && lineLen >= 3 && content[pos] == '#' && content[pos + 1] == '#' && content[pos + 2] == ' ')
+                else if (!inFence && lineLen >= 3 && content[pos] == '#' && content[pos + 1] == '#')
                 {
-                    if (sections.Count) sections.Data[sections.Count - 1].End = pos;
-                    SArray_Push(&sections, Section{ pos, lineEnd, contentLen, false });
+                    u8 level = 0;
+                    if (content[pos + 2] == ' ') level = 2;
+                    else if (lineLen >= 4 && content[pos + 2] == '#' && content[pos + 3] == ' ') level = 3;
+                    if (level)
+                    {
+                        for (u32 j = sections.Count; j > 0; --j)
+                        {
+                            Section& prev = sections.Data[j - 1];
+                            if (prev.End == contentLen && prev.Level >= level) prev.End = pos;
+                        }
+                        const u32 titleStart = pos + level + 1;
+                        u32 titleEnd = trimmedEnd;
+                        for (u32 k = titleStart; k + 2 < trimmedEnd; ++k)
+                        {
+                            if (content[k] == ' ' && content[k + 1] == '(' && content[k + 2] == '`')
+                            {
+                                titleEnd = k;
+                                break;
+                            }
+                        }
+                        SArray_Push(&sections, Section{ pos, titleStart, titleEnd, trimmedEnd, contentLen, level, false });
+                    }
                 }
                 pos = lineEnd < contentLen ? lineEnd + 1 : contentLen;
             }
 
-            bool matchedHeading = false;
-            for (u32 i = 0; i < sections.Count; ++i)
+            auto selectTier = [&](auto predicate) -> bool
             {
-                Section& s = sections.Data[i];
-                if (ContainsAsciiI(content + s.Start, s.HeadingEnd - s.Start, queryUtf8, queryLen))
+                bool any = false;
+                for (u32 i = 0; i < sections.Count; ++i)
                 {
-                    s.Matched = true;
-                    matchedHeading = true;
+                    if (predicate(sections.Data[i]))
+                    {
+                        sections.Data[i].Matched = true;
+                        any = true;
+                    }
                 }
-            }
+                return any;
+            };
+            auto exactTitle = [&](const Section& s, u8 level) {
+                const u32 len = s.TitleEnd - s.TitleStart;
+                return s.Level == level && len == queryLen && ContainsAsciiI(content + s.TitleStart, len, queryUtf8, queryLen);
+            };
+
+            const bool hit =
+                selectTier([&](const Section& s) { return exactTitle(s, 2); })
+                || selectTier([&](const Section& s) { return exactTitle(s, 3); })
+                || selectTier([&](const Section& s) {
+                    return s.Level == 2 && ContainsAsciiI(content + s.TitleStart, s.TitleEnd - s.TitleStart, queryUtf8, queryLen);
+                })
+                || selectTier([&](const Section& s) {
+                    return s.Level == 3 && ContainsAsciiI(content + s.TitleStart, s.TitleEnd - s.TitleStart, queryUtf8, queryLen);
+                })
+                || selectTier([&](const Section& s) {
+                    return s.Level == 2 && ContainsAsciiI(content + s.Start, s.HeadingEnd - s.Start, queryUtf8, queryLen);
+                })
+                || selectTier([&](const Section& s) {
+                    return s.Level == 2 && ContainsAsciiI(content + s.Start, s.End - s.Start, queryUtf8, queryLen);
+                });
+
+            if (!hit) return false;
 
             u32 filteredLen = 0;
             for (u32 i = 0; i < sections.Count; ++i)
-            {
-                Section& s = sections.Data[i];
-                if (!matchedHeading) s.Matched = ContainsAsciiI(content + s.Start, s.End - s.Start, queryUtf8, queryLen);
-                if (s.Matched) filteredLen += s.End - s.Start;
-            }
-            if (!filteredLen) return false;
+                if (sections.Data[i].Matched) filteredLen += sections.Data[i].End - sections.Data[i].Start;
 
             char* filtered = (char*)SArena_AllocNoZero(arena, (size_t)filteredLen + 1, 1);
             u32 writePos = 0;
