@@ -30,6 +30,7 @@
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
 #include "loopui/ui/components/flyouts/menu_bar.h"
 #include "loopui/ui/components/flyouts/flyout_core.h"
+#include "loopui/ui/components/flyouts/tooltip.h"
 #include "loopui/ui/components/modal.h"
 #include "loopui/ui/components/sheet.h"
 #include "loopui/ui/components/tabs/tabs.h"
@@ -5149,6 +5150,51 @@ namespace
         Close(app);
     }
 
+    struct DiagnosticsFilterApp
+    {
+        static inline bool IncludeBroken = false;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { IncludeBroken = false; }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)));
+            {
+                const UI::ButtonResult btn = UI::Button(S("action"), SString_Literal(frame, S("Action")));
+                UI::Tooltip(S("action_tip"), btn, SString_Literal(frame, S("Helpful tip")));
+                if (IncludeBroken)
+                {
+                    UI::BeginContainer(S("fit_parent"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
+                    UI::MakeElement(S("collapsed"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                    UI::EndContainer();
+                }
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void DiagnosticsFilterAndExplicitZero()
+    {
+        Session* app = OpenFor<DiagnosticsFilterApp>({ 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        CHECK(QueryCount(engine, S("query --diagnostics")) == 0);
+
+        DiagnosticsFilterApp::IncludeBroken = true;
+        DO(engine, "wait --frames 2");
+        const Json::Value* flagged = Automation::Result(Automation::Run(engine, S("query --diagnostics --fields diagnostics")));
+        CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 1);
+        bool foundCollapsed = false;
+        for (u32 i = 0; flagged && Json::IsArray(flagged) && i < flagged->ArrayValue.Count; ++i)
+        {
+            const Json::Value* id = Json::Get(&flagged->ArrayValue.Items[i], S("id"));
+            if (id && Json::IsString(id) && !SStr_Compare(Json::AsString(id), S("fit_parent"))) foundCollapsed = true;
+        }
+        CHECK(foundCollapsed);
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5245,6 +5291,7 @@ namespace
         { "Collections", Collections },
         { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
+        { "DiagnosticsFilterAndExplicitZero", DiagnosticsFilterAndExplicitZero },
         { "PerfCounts", PerfCounts },
         { "Options", RunOptionsTests },
     };

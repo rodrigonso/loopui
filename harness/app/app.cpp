@@ -7,6 +7,7 @@
 #include "loopui/core/perf.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/image/image_internal.h"
 #include "loopui/runtime/app.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/hosts.h"
@@ -35,8 +36,12 @@ namespace Harness
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
 #if defined(LOOPUI_HOT_RELOAD)
             SChar HotDirectory[FileSystem::MaxPathLength] = {};
+            SChar HotSourcePath[FileSystem::MaxPathLength] = {};
             Platform::Library HotModule = {};
+            void* HotModuleBase = nullptr;
+            u64 HotModuleSize = 0;
             u32 HotGeneration = 0;
+            u32 HotArenaWatermark = 0;
 #endif
             LaunchOptions Launch = {};
             int ExitCode = 0;
@@ -73,7 +78,12 @@ namespace Harness
 #endif
         }
 
-        bool LoadHotModule(const SChar* sourcePath, const SChar* hotDir, u32 generation, Platform::Library* outLib, Runtime::Config* outConfig)
+        constexpr const char* c_unloadedHotModule =
+            "an unloaded hot-reload module. A background thread, timer, callback, or pointer from before reload outlived "
+            "App::Shutdown(). Stop and join all app threads and unregister external callbacks in App::Shutdown().";
+
+        bool LoadHotModule(const SChar* sourcePath, const SChar* hotDir, u32 generation, Platform::Library* outLib, void** outBase,
+            u64* outSize, Runtime::Config* outConfig)
         {
             if (!sourcePath || !sourcePath[0] || !hotDir || !hotDir[0]) return false;
             FileSystem::MakeDirectory(hotDir);
@@ -94,6 +104,14 @@ namespace Harness
                 Platform::CloseLibrary(&lib);
                 return false;
             }
+            void* base = nullptr;
+            u64 size = 0;
+            if (Platform::LibraryRange(lib, reinterpret_cast<void*>(getConfig), &base, &size))
+            {
+                Crash::ForgetOverlappingRegions(base, size);
+            }
+            if (outBase) *outBase = base;
+            if (outSize) *outSize = size;
             *outLib = lib;
             *outConfig = {};
             getConfig(outConfig);
@@ -138,31 +156,53 @@ namespace Harness
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
                 return reply;
             }
-#if defined(LOOPUI_HOT_RELOAD)
             const auto* reload = Json::IsObject(message) ? Json::Get(message, S("reload")) : nullptr;
-            if (reload && Json::IsString(reload) && message->ObjectValue.Count == 1)
+            if (reload && message->ObjectValue.Count == 1 && (Json::IsString(reload) || (Json::IsBool(reload) && reload->BoolValue)))
             {
+                const SChar* requestedPath = Json::IsString(reload) ? Json::AsString(reload) : S("");
+#if !defined(LOOPUI_HOT_RELOAD)
+                if (requestedPath[0]) return Failure(arena, S("reload_failed"));
+#endif
                 if (server->Engine) { Automation::Destroy(server->Engine); server->Engine = nullptr; }
-                Runtime::Offscreen::DestroyApp(server->Host);
-                Platform::CloseLibrary(&server->HotModule);
+#if defined(LOOPUI_HOT_RELOAD)
+                const SChar* sourcePath = requestedPath[0] ? requestedPath : server->HotSourcePath;
+                if (requestedPath[0]) SStr_Copy(server->HotSourcePath, requestedPath);
 
-                if (!LoadHotModule(Json::AsString(reload), server->HotDirectory, ++server->HotGeneration, &server->HotModule, &server->App))
+                Runtime::Offscreen::DestroyApp(server->Host, server->HotModuleBase, server->HotModuleSize);
+                Image::Internal::ReleaseOwnedBy(nullptr);
+                SArena_CheckModuleReleased(server->HotModuleBase, server->HotModuleSize, server->HotArenaWatermark);
+                if (server->HotModuleBase && server->HotModuleSize)
+                    Crash::NoteRegion(server->HotModuleBase, server->HotModuleSize, c_unloadedHotModule);
+                Platform::CloseLibrary(&server->HotModule);
+                server->HotModuleBase = nullptr;
+                server->HotModuleSize = 0;
+
+                if (!LoadHotModule(sourcePath, server->HotDirectory, ++server->HotGeneration, &server->HotModule, &server->HotModuleBase,
+                        &server->HotModuleSize, &server->App))
                 {
                     server->ExitCode = 2;
                     return Failure(arena, S("reload_failed"));
                 }
+                server->HotArenaWatermark = SArena_LastCreatedId();
+                constexpr bool moduleReloaded = true;
+#else
+                Runtime::Offscreen::DestroyApp(server->Host);
+                Image::Internal::ReleaseOwnedBy(nullptr);
+                server->App = Runtime::MakeAppConfig();
+                constexpr bool moduleReloaded = false;
+#endif
                 Runtime::Offscreen::CreateApp(server->Host, &server->App, server->DataDirectory);
                 server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
 
-                auto result = Json::MakeObject(arena, 1);
+                auto result = Json::MakeObject(arena, 2);
                 Json::ObjectSet(arena, &result, S("reloaded"), Json::MakeBool(true));
+                Json::ObjectSet(arena, &result, S("moduleReloaded"), Json::MakeBool(moduleReloaded));
                 auto reply = Json::MakeObject(arena, 3);
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
                 Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Runtime::Offscreen::GetLastOutput(server->Host).Frame));
                 Json::ObjectSet(arena, &reply, S("result"), result);
                 return reply;
             }
-#endif
             if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
             const u32 count = args->ArrayValue.Count;
             auto** words = (const SChar**)SArena_Alloc(arena, ((size_t)count + 1) * sizeof(SChar*), alignof(SChar*));
@@ -239,6 +279,9 @@ namespace Harness
             desc.SystemDark = !server->Launch.Light;
             desc.ReducedMotion = server->Launch.ReducedMotion;
             desc.Clock = server->Launch.Clock;
+#if defined(LOOPUI_HOT_RELOAD)
+            server->HotArenaWatermark = SArena_LastCreatedId();
+#endif
             server->Host = Runtime::Offscreen::Create(desc);
 
             server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
@@ -288,12 +331,14 @@ namespace Harness
             }
             Platform::RemoveTree(server->HotDirectory);
             if (!DefaultHotModulePath(defaultModule, FileSystem::MaxPathLength)
-                || !LoadHotModule(defaultModule, server->HotDirectory, ++server->HotGeneration, &server->HotModule, &server->App))
+                || !LoadHotModule(defaultModule, server->HotDirectory, ++server->HotGeneration, &server->HotModule,
+                    &server->HotModuleBase, &server->HotModuleSize, &server->App))
             {
                 Platform::WriteError("Could not load the app hot-reload module.\n");
                 SArena_Release(&arena);
                 return 2;
             }
+            SStr_Copy(server->HotSourcePath, defaultModule);
 #else
             server->App = Runtime::MakeAppConfig();
 #endif
@@ -342,7 +387,7 @@ namespace Harness
             if (DefaultHotModulePath(defaultModule, FileSystem::MaxPathLength)
                 && Platform::TempDirectory(tempDir, FileSystem::MaxPathLength)
                 && FileSystem::JoinPath(tempDir, S("loopui-hot-window"), hotDir, FileSystem::MaxPathLength)
-                && LoadHotModule(defaultModule, hotDir, (u32)Platform::CurrentProcessID(), &module, &config))
+                && LoadHotModule(defaultModule, hotDir, (u32)Platform::CurrentProcessID(), &module, nullptr, nullptr, &config))
             {
                 result = Runtime::RunWindow(config);
                 Platform::CloseLibrary(&module);

@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/http/http.h"
+#include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/hosts.h"
 #include "loopui/runtime/runtime.h"
 #include <stdio.h>
@@ -57,6 +58,13 @@ namespace
         bool MethodValidationChecked = false;
         bool MethodServed = false;
         bool MethodsOk = true;
+        Http::RequestId ParseDrainId = Http::InvalidRequestId;
+        bool ParseDrainServed = false;
+        u32 ParseEntered = 0;
+        u32 ParseFinished = 0;
+        bool ParseDrainChecked = false;
+        bool ParseDrainWaited = false;
+        bool ParseDrainResponded = false;
         bool HangResponded = false;
     };
     State g;
@@ -348,7 +356,44 @@ namespace
                 }
             }
         }
-        if (g.BodyChecked && g.CancelsCompleted == c_cancelRounds && g.Hang == Http::InvalidRequestId)
+        if (g.BodyChecked && g.CancelsCompleted == c_cancelRounds && !g.ParseDrainChecked)
+        {
+            if (g.ParseDrainId == Http::InvalidRequestId)
+            {
+                SChar url[64];
+                SStr_Format(url, S("http://127.0.0.1:%u/parse-drain"), (u32)g.Port);
+                Http::Request req = {};
+                req.Method = Http::Method::Get;
+                req.Url = url;
+                req.ParseCallback = [](Http::Response*)
+                {
+                    SAtomicStore(&g.ParseEntered, 1);
+                    SleepMs(40);
+                    SAtomicStore(&g.ParseFinished, 1);
+                };
+                req.ResponseCallback = [](Http::Response*) { g.ParseDrainResponded = true; };
+                g.ParseDrainId = Http::Start(req);
+            }
+            if (g.ParseDrainId != Http::InvalidRequestId && !g.ParseDrainServed)
+            {
+                const Socket s = accept(g.Listener, nullptr, nullptr);
+                if (s != c_noSocket)
+                {
+                    g.ParseDrainServed = true;
+                    ReadRequest(s);
+                    const char* resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                    SendAll(s, resp, strlen(resp));
+                    CloseSocket(s);
+                }
+            }
+            if (SAtomicLoad(&g.ParseEntered) != 0)
+            {
+                Http::Internal::ReleaseQueue(Runtime::EventQueue::Current());
+                g.ParseDrainWaited = SAtomicLoad(&g.ParseFinished) != 0;
+                g.ParseDrainChecked = true;
+            }
+        }
+        if (g.BodyChecked && g.CancelsCompleted == c_cancelRounds && g.ParseDrainChecked && g.Hang == Http::InvalidRequestId)
             g.Hang = Get(S("/hang"), HangResponded);
         if (g.Hang != Http::InvalidRequestId && g.Held == c_noSocket) g.Held = accept(g.Listener, nullptr, nullptr);
 
@@ -383,6 +428,7 @@ int RunHttpTests(const SChar* dataDir)
     const bool bodyPassed = g.BodyChecked && g.BodyIntact;
     const bool methodsPassed = g.MethodIndex == c_methodCaseCount && g.MethodsOk;
     const bool cancelPassed = g.CancelsStarted == c_cancelRounds && g.CancelsCompleted == c_cancelRounds && g.CancelsAllCancelled;
+    const bool parseDrainPassed = g.ParseDrainChecked && g.ParseDrainWaited && !g.ParseDrainResponded;
     const bool shutdownPassed = g.Hang != Http::InvalidRequestId && g.Held != c_noSocket && !g.HangResponded;
     printf("%s Http: a %u-byte body arrives whole (checked %d, intact %d)\n", bodyPassed ? "pass" : "FAIL", c_bodyBytes, g.BodyChecked,
         g.BodyIntact);
@@ -390,7 +436,9 @@ int RunHttpTests(const SChar* dataDir)
         c_methodCaseCount, g.MethodsOk);
     printf("%s Http: %u cancelled requests complete and release slots (started %u, completed %u, cancelled %d)\n",
         cancelPassed ? "pass" : "FAIL", c_cancelRounds, g.CancelsStarted, g.CancelsCompleted, g.CancelsAllCancelled);
+    printf("%s Http: ReleaseQueue drains in-flight ParseCallback (checked %d, waited %d, responded %d)\n",
+        parseDrainPassed ? "pass" : "FAIL", g.ParseDrainChecked, g.ParseDrainWaited, g.ParseDrainResponded);
     printf("%s Http: shutdown with a request in flight (result %d, started %d, connected %d, responded %d)\n",
         shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Hang != Http::InvalidRequestId, g.Held != c_noSocket, g.HangResponded);
-    return result == 0 && bodyPassed && methodsPassed && cancelPassed && shutdownPassed ? 0 : 1;
+    return result == 0 && bodyPassed && methodsPassed && cancelPassed && parseDrainPassed && shutdownPassed ? 0 : 1;
 }

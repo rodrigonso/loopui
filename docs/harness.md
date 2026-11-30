@@ -53,13 +53,14 @@ loopui <command> [arguments] [--session NAME]
 |---|---|
 | `start [app\|path] [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` defaults to the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
-| `build [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--target T] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the app. |
-| `dev [app] [--script FILE] [--watch]` and `start`'s options | Stops the app, builds it, starts it again and runs the script: the app brought up to date with its source. See [Edit, build, look](#edit-build-look). |
+| `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
+| `build [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the app. Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
+| `dev [app] [--script FILE] [--restart] [--watch]` and `start`'s options | Brings the app up to date with its source and runs the script. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); otherwise stops, rebuilds and restarts. `--restart` forces a full rebuild and fresh process. See [Edit, build, look](#edit-build-look). |
 | `test [app] [file\|dir ...] [--only TEXT] [--no-build]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
 | `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Makes a new app from LoopUI's template with `loopui.json`, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
 | `upgrade [version]` | Installs a LoopUI SDK release (the newest unless named) and updates `loopui.json` with its version and SHA-256. It takes no session. See [Upgrading LoopUI](#upgrading-loopui). |
 | `sdk [list \| install [ver] \| remove <ver> \| path [ver]]` | Lists, installs (SHA-256 verified), removes or locates installed source SDKs under `LOOPUI_HOME`. |
-| `docs [topic] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory or returns a guide's contents. |
+| `docs [topic [query]] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory (plus the on-demand `api` topic generated from `loopui/` headers), returns a guide's contents, or filters its `##` sections by `query` (for example `loopui docs api TextInput --raw`). `--raw` prints plain text/Markdown instead of JSON. |
 | `doctor` | Checks the local toolchain (CMake, Ninja, LLVM/Windows SDK or Xcode, git, curl, tar) and installed SDKs. |
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
@@ -69,7 +70,7 @@ loopui <command> [arguments] [--session NAME]
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `theme`, `scale`, `motion`, and `dark`, the theme the app shows. An app that follows the system switches theme; one set to its own theme keeps it, and `dark` says which it shows. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` and `dev` take them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
@@ -171,14 +172,48 @@ After changing code, one command brings the running app up to date:
 & $loopui dev Gallery --script nav.txt
 ```
 
-`dev` stops the session's app, since a running executable cannot be replaced, builds the app's
-target and nothing else, starts the app and runs the script. The app is new, so what it held in
-memory is gone: the script is how it gets back to the screen being worked on, a few `click` and
-`type` lines that `run` would take. What the app saved survives, because an app the session
-has run before keeps its data directory, `--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion` and
-`--console`; give an
-option to change it. Without a name, `dev` builds the app the session last ran. It takes an
-app's name, not a path: an app started from a path has no build to bring up to date.
+`dev` brings the session's app up to date, starts or reloads it, and runs the script. In a
+static build it stops the app (since a running executable cannot be replaced), builds the app's
+target and nothing else, and starts a fresh process. In a [hot-reload](#hot-reload) build it
+rebuilds only `<App>_module` and reloads the module inside the running process. Either way, the
+app's in-memory state resets (`App::Shutdown` → `App::Initialize`), so `--script` is how it gets
+back to the screen being worked on, using a few `click` and `type` lines that `run` would take.
+What the app saved survives, because an app the session has run before keeps its data directory,
+`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion` and `--console`; give an option to
+change it. Without a name, `dev` builds the app the session last ran. It takes an app's name, not
+a path: an app started from a path has no build to bring up to date.
+
+### Hot reload
+
+When configured with `LOOPUI_HOT_RELOAD=ON` (the default for Debug builds in `loopui.json` SDK
+apps, or opted into in a framework checkout with `tools/build.ps1 -HotReload` /
+`tools/build.sh Debug --hot-reload`), LoopUI builds as a shared library and splits each `HARNESS`
+app into a thin host executable (`<App>`) and a reloadable shared library (`<App>_module`).
+Release builds always stay static with full LTO; pass `loopui build --no-hot-reload` if you want
+a static Debug build instead.
+
+When the same app is already running in the session and only app sources changed, `loopui dev`
+invokes `ninja` directly on `<App>_module`, copies the newly built library, and asks the running
+host to swap it in place:
+
+1. The host calls `App::Shutdown()` and destroys the offscreen app instance.
+2. It unloads the old module library and loads the new one.
+3. It calls `App::Configure(...)` and `App::Initialize(...)` with the same data directory and
+   environment, keeping the same PID and window/graphics device alive.
+
+A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildMs"`. `loopui dev`
+automatically falls back to a full stop, rebuild and restart when:
+
+- `--restart` is passed (for example after changing `.rc` resources, manifests or CMake files),
+- any launch option changed (`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`,
+  `--data-dir`, `--console`),
+- a framework source file changed (in a framework checkout),
+- the previous process is no longer running, or
+- the in-process reload fails.
+
+See [Hot reload in Writing an app](writing-an-app.md#hot-reload) for lifecycle cleanup rules and
+how CMake forwards libraries, includes, defines and `.rc` files between `<App>` and
+`<App>_module`.
 
 It prints what `start` prints, with `buildMs`, the time the build took, and, when the build
 printed warnings, `compilerWarnings` (up to 20, each once) and `compilerWarningCount`.

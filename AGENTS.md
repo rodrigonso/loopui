@@ -6,7 +6,7 @@ the user to click through the app, and don't claim a UI change works until you h
 
 - Full CLI, target, assertion, timing and error reference: [docs/harness.md](docs/harness.md)
 - CSS-to-LoopUI layout mapping: [docs/css.md](docs/css.md)
-- Components, styling, services, input, architecture: [docs/components.md](docs/components.md),
+- API reference (`loopui docs api <query> --raw`), styling, services, input, architecture:
   [docs/styling.md](docs/styling.md), [docs/services.md](docs/services.md),
   [docs/input.md](docs/input.md), [docs/architecture.md](docs/architecture.md)
 
@@ -23,7 +23,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui click open_dialog --wait
 & $loopui wait dialog
 
-# 3. After any code change, `dev` again (rebuilds only the app target, ~2s, keeps dataDir).
+# 3. After any code change, `dev` again (rebuilds only the app target, ~2s, or <1s with -HotReload; keeps dataDir).
 & $loopui dev --script nav.txt
 
 # 4. Always stop it when done, including after a failure (a running exe blocks linking on Windows).
@@ -33,6 +33,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 - **Full builds** (needed after a fresh checkout or a change under `harness/`):
   `.\tools\build.ps1 -Architecture x64 -Configuration Debug -Test` on Windows, or
   `./tools/build.sh Debug --test` on macOS (`build/cmake/macos-arm64/harness/Debug/loopui`).
+  Add `-HotReload` (`--hot-reload`) in Debug for sub-second in-process `loopui dev` reloads
+  (default for `loopui.json` SDK apps; pass `loopui dev --restart` for a full restart).
 - **Compiler diagnostics:** `dev` and `test` return structured `compilerErrors` on `build_failed`
   and `compilerWarnings` on success. Treat every compiler warning as a bug.
 - **Never run `--watch` or `loopui watch`:** they never return.

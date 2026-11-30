@@ -59,6 +59,7 @@ namespace Http
             volatile LONG CompletionPosted;
             bool EventQueued;
             bool Abandoned;
+            bool Parsing;
             SChar* Url;
         };
 
@@ -70,6 +71,7 @@ namespace Http
             u32 NextRequestId;
             u32 EntriesInUse;
             RTL_SRWLOCK Lock;
+            CONDITION_VARIABLE ParseDone;
         };
 
         struct CrackedUrl
@@ -413,31 +415,36 @@ namespace Http
         void Complete(void* data);
         void ReleaseEntry(Entry* entry);
 
-        bool IsAbandoned(Entry* entry)
-        {
-            HTTPSystem* system = g_httpSystem;
-            ::AcquireSRWLockShared(&system->Lock);
-            const bool abandoned = entry->Abandoned;
-            ::ReleaseSRWLockShared(&system->Lock);
-            return abandoned;
-        }
-
         void CALLBACK WinHTTPContinuation(PTP_CALLBACK_INSTANCE, PVOID context)
         {
             Entry* entry = (Entry*)context;
-            if (IsShuttingDown())
+            HTTPSystem* system = g_httpSystem;
+            if (!system || IsShuttingDown())
             {
                 DropOutstanding();
                 return;
             }
 
-            if (entry->ParseCallback && !IsAbandoned(entry))
+            ParseFn parseCallback = nullptr;
+            ::AcquireSRWLockExclusive(&system->Lock);
+            if (!entry->Abandoned && !IsShuttingDown() && entry->ParseCallback)
             {
-                entry->ParseCallback(&entry->Public);
+                parseCallback = entry->ParseCallback;
+                entry->Parsing = true;
+            }
+            ::ReleaseSRWLockExclusive(&system->Lock);
+
+            if (parseCallback)
+            {
+                parseCallback(&entry->Public);
             }
 
-            HTTPSystem* system = g_httpSystem;
             ::AcquireSRWLockExclusive(&system->Lock);
+            if (parseCallback)
+            {
+                entry->Parsing = false;
+                ::WakeAllConditionVariable(&system->ParseDone);
+            }
             const bool abandoned = entry->Abandoned;
             if (!abandoned && !IsShuttingDown())
             {
@@ -710,6 +717,7 @@ namespace Http
         HTTPSystem* system = SArena_PushAndZeroStruct(&arena, HTTPSystem);
         system->Arena = arena;
         system->NextRequestId = 1;
+        ::InitializeConditionVariable(&system->ParseDone);
         g_shuttingDown = 0;
         g_outstanding = 0;
         g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -1005,5 +1013,22 @@ namespace Http
 
         for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
         for (u32 i = 0; i < queuedCount; i++) ReleaseEntry(queued[i]);
+
+        ::AcquireSRWLockExclusive(&system->Lock);
+        for (;;)
+        {
+            bool parsing = false;
+            for (const Entry& entry : system->Entries)
+            {
+                if (entry.Public.Id != InvalidRequestId && entry.Completions == queue && entry.Parsing)
+                {
+                    parsing = true;
+                    break;
+                }
+            }
+            if (!parsing) break;
+            ::SleepConditionVariableSRW(&system->ParseDone, &system->Lock, INFINITE, 0);
+        }
+        ::ReleaseSRWLockExclusive(&system->Lock);
     }
 }

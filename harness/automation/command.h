@@ -66,6 +66,7 @@ namespace Harness::Automation
         Json::Value Condition = {};
         Json::Value Fields = {};
         u32 Depth = UINT32_MAX;
+        bool OnlyDiagnostics = false;
 
         const SChar* Text = nullptr;
         Input::Key Key = {};

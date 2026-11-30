@@ -52,6 +52,7 @@ namespace Crash
     // outlive the region. A few regions at a time; one too many is not noted.
     void NoteRegion(const void* base, u64 size, const char* what);
     void ForgetRegion(const void* base);
+    void ForgetOverlappingRegions(const void* base, u64 size);
 }
 
 #define S_FAIL_IF(condition, ...)                                                                                                          \

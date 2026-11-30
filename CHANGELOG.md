@@ -12,6 +12,79 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- `loopui reload` command (also usable in `run` scripts and `.test` files) to cycle
+  `App::Shutdown` → `App::Initialize` in place with the same data directory, performing a full
+  module unload/reload (`moduleReloaded: true`) in hot-reload builds so apps can regression-test
+  reload safety and persistence.
+- `loopui docs [topic [query]] --raw` to print plain Markdown/topic names without JSON escaping,
+  filter sections by query, and generate the `api` reference on demand from `loopui/` public
+  headers (replacing the hand-maintained `docs/components.md` and duplicate API signature tables),
+  plus `loopui query --diagnostics` to return only elements with layout diagnostics.
+- Hot-reload guardrails: hot reload now fails loudly if an app-created arena (`SArena`, `SArray`,
+  `SString`, etc.) or a queued `Runtime::EventQueue::Call` pointing into the unloading module
+  remains alive after `App::Shutdown()`, and registers unloaded module address ranges with crash
+  reporting so faults from stray background threads or callbacks are explicitly diagnosed.
+
+### Fixed
+
+- `Icons::RegisterCatalog` is now scoped per `Runtime::Context` instead of a process-wide global,
+  eliminating dangling `CatalogResolveFn` / font-family pointers on hot-reload unload and spurious
+  duplicate-registration warnings on reload.
+- `DestroyContext` now drains `Tasks` and `Http` before calling `App::Shutdown()`, and
+  `Http::Internal::ReleaseQueue` waits for in-flight `ParseCallback`s to return on Windows and
+  macOS, preventing use-after-free and unloaded-module crashes when `App::Shutdown()` releases
+  app-owned arenas or hot reload unloads `<App>_module`.
+- `Offscreen::DestroyApp` now clears stale queued events across reloads, and `DestroyContext`
+  automatically releases `Image::Handle`s owned by the context so un-released images do not leak
+  across hot reloads.
+- Non-visual marker elements that explicitly request `SizePixels(0)` (such as `UI::Tooltip`,
+  closed `Popover`/`DropdownMenu`, and `CommandPalette` anchors) no longer emit false-positive
+  `zeroSize` layout diagnostics.
+
+## [0.3.3] - 2026-11-29
+
+### Fixed
+
+- Hot reload property forwarding in external `find_package(LoopUI)` SDK apps: `loopui_add_app`
+  now stores its tracked property lists globally so `target_include_directories`,
+  `target_compile_definitions`, `target_link_libraries`, `target_sources`, and other settings
+  forward to `<App>_module` without stripping the host executable's baseline libraries or sources.
+- Hot reload `LINK_OPTIONS` forwarding now keeps image/debug flags such as `/PDBALTPATH:%_PDB%`
+  on both `<App>` and `<App>_module` instead of moving them exclusively to the module.
+
+## [0.3.1] - 2026-11-29
+
+### Fixed
+
+- Hot reload CMake ergonomics: `loopui_add_app` now automatically forwards `target_link_libraries`,
+  `target_include_directories`, `target_compile_definitions`, `target_compile_options`,
+  `target_compile_features`, `target_link_directories`, `target_link_options`,
+  `target_precompile_headers`, `target_sources`, `add_dependencies`, and language standard
+  properties added to `<App>` onto `<App>_module`, while keeping Windows `.rc` files (and macOS
+  `MACOSX_PACKAGE_LOCATION` files) attached to the host executable/bundle. Non-trivial apps no
+  longer need manual `LOOPUI_HOT_MODULE` wiring for native libs, defines, include paths, or
+  `VERSIONINFO` resources.
+
+### Added
+
+- Hot reload documentation covering `loopui dev` / `--restart`, `loopui build --no-hot-reload`,
+  `App::Shutdown` reload lifecycle rules, and CMake target/resource behavior in
+  [docs/harness.md](docs/harness.md#hot-reload),
+  [docs/writing-an-app.md](docs/writing-an-app.md#hot-reload), and
+  [docs/building.md](docs/building.md).
+
+## [0.3.0] - 2026-11-29
+
+### Added
+
+- **Debug app hot reload and fast `loopui dev` rebuilds:** `LOOPUI_HOT_RELOAD` (`-HotReload` /
+  `--hot-reload`) builds `LoopUI` as a shared library in Debug and splits `HARNESS` apps into a
+  thin host and reloadable `<App>_module` library; Release builds stay static with full LTO.
+  `loopui dev` invokes `ninja` directly and hot-reloads running apps automatically (enabled by
+  default for `loopui.json` SDK apps), with `loopui dev --restart` to force a full rebuild and
+  fresh process and `loopui build --no-hot-reload` for a static Debug build.
+- Native `loopui_check` build checker combining layering (`LOOPUI001`) and convention/slop checks
+  (`LOOPUI010`–`LOOPUI041`) with `--since` incremental scanning.
 - Drops from other apps: a `Droppable` element takes files, virtual files, links, text, HTML and
   images dragged in from a file manager or a browser, on Windows (OLE) and macOS. Pass an
   `Input::DropKind` mask to `.Droppable(...)` to take only some kinds. While a drag is over the

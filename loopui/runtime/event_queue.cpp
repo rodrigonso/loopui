@@ -148,6 +148,38 @@ namespace Runtime::EventQueue
         if (queue && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
     }
 
+    void Clear(Queue* queue)
+    {
+        if (!queue) return;
+        SLockAcquire(&queue->Lock);
+        for (u32 i = queue->Head; i != queue->Tail; i = Advance(queue, i)) Input::Internal::Drop::Release(queue->Events[i].DropPayload);
+        queue->Head = 0;
+        queue->Tail = 0;
+        queue->DroppedInput = false;
+        SLockRelease(&queue->Lock);
+    }
+
+    void* FindCallInRange(Queue* queue, const void* base, u64 size)
+    {
+        if (!queue || !base || !size) return nullptr;
+        const u64 start = (u64)(uintptr_t)base;
+        void* match = nullptr;
+        SLockAcquire(&queue->Lock);
+        for (u32 i = queue->Head; i != queue->Tail; i = Advance(queue, i))
+        {
+            const Event& evt = queue->Events[i];
+            if (evt.Kind != EventKind::Call || !evt.Fn) continue;
+            const u64 addr = (u64)(uintptr_t)evt.Fn;
+            if (addr >= start && addr - start < size)
+            {
+                match = (void*)evt.Fn;
+                break;
+            }
+        }
+        SLockRelease(&queue->Lock);
+        return match;
+    }
+
     void PostPointerMove(Queue* queue, i32 x, i32 y)
     {
         Event evt = MakeEvent(EventKind::PointerMove);

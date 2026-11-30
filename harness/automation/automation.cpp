@@ -1302,17 +1302,24 @@ namespace Harness::Automation
         void QueryCommand(const Command& c)
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
-            if (!Target(c))
+            if (!Target(c) && !c.OnlyDiagnostics)
             {
                 g->Result = View(c.Depth, fields);
                 return;
             }
             g->Result = Json::MakeArray(&g->Arena, 4);
             const auto* elements = Elements();
+            const bool hasTarget = Target(c);
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
                 const auto* element = &elements->ArrayValue.Items[i];
-                if (MatchesWithin(element, &c.Target, c.Depth)) Json::ArrayPush(&g->Arena, &g->Result, fields ? Project(element, *fields) : *element);
+                if (c.OnlyDiagnostics)
+                {
+                    const auto* diagnostics = Field(element, S("diagnostics"));
+                    if (!diagnostics || !Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
+                }
+                const bool matched = hasTarget ? MatchesWithin(element, &c.Target, c.Depth) : Depth(element, nullptr, c.Depth) >= 0;
+                if (matched) Json::ArrayPush(&g->Arena, &g->Result, fields ? Project(element, *fields) : *element);
             }
         }
 

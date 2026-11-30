@@ -11,7 +11,7 @@ namespace Harness::Automation
         {
             OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
-            OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave,
+            OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -23,7 +23,7 @@ namespace Harness::Automation
             { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
             { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true }, { S("--files"), true },
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
-            { S("--hold"), false }, { S("--leave"), false },
+            { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
@@ -347,6 +347,7 @@ namespace Harness::Automation
                 const i64 fallback = Json::IsNull(&Out->Target) ? UINT32_MAX : 0;
                 if (!OptionInteger(ODepth, 0, 1000, fallback, &depth, S("--depth takes a level count from 0 to 1000."))) return false;
                 Out->Depth = (u32)depth;
+                Out->OnlyDiagnostics = Has(ODiagnostics);
                 return Fields();
             }
 
@@ -581,7 +582,7 @@ namespace Harness::Automation
         };
         constexpr VerbInfo c_verbs[] = {
             { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 2, 2 },
-            { S("query"), Verb::Query, &Parser::Query, c_frame | c_target | Bit(OFields) | Bit(ODepth), 0, 1 },
+            { S("query"), Verb::Query, &Parser::Query, c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics), 0, 1 },
             { S("screenshot"), Verb::Screenshot, &Parser::Screenshot,
                 c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
             { S("ink"), Verb::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },

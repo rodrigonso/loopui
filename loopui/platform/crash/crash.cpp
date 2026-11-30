@@ -35,7 +35,7 @@ namespace Crash
     namespace
     {
         constexpr u32 c_maxModules = 24;
-        constexpr u32 c_maxRegions = 8;
+        constexpr u32 c_maxRegions = 64;
 
         struct Region
         {
@@ -336,6 +336,24 @@ namespace Crash
         for (Region& region : g_regions)
         {
             if (!region.Size || region.Base != (u64)(uintptr_t)base) continue;
+            SAtomicStore(&region.Seq, region.Seq + 1);
+            region.Size = 0;
+            SAtomicStore(&region.Seq, region.Seq + 1);
+        }
+        SLockRelease(&g_regionLock);
+    }
+
+    void ForgetOverlappingRegions(const void* base, u64 size)
+    {
+        if (!size) return;
+        const u64 start = (u64)(uintptr_t)base;
+        const u64 end = start + size;
+        SLockAcquire(&g_regionLock);
+        for (Region& region : g_regions)
+        {
+            if (!region.Size) continue;
+            const u64 regionEnd = region.Base + region.Size;
+            if (regionEnd <= start || region.Base >= end) continue;
             SAtomicStore(&region.Seq, region.Seq + 1);
             region.Size = 0;
             SAtomicStore(&region.Seq, region.Seq + 1);

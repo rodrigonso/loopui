@@ -469,11 +469,14 @@ namespace Harness::Cli
     {
         if (!Attach()) return false;
         auto message = Object();
-        Set(&message, S("reload"), Text(libraryPath));
+        Set(&message, S("reload"), libraryPath && libraryPath[0] ? Text(libraryPath) : Json::MakeBool(true));
         Json::Value reply;
         if (!Exchange(message, &reply) || !Absorb(reply)) return false;
+        const Json::Value* moduleReloaded = Field(&g_result, S("moduleReloaded"));
+        const bool swapped = moduleReloaded && Json::AsBool(moduleReloaded);
         g_result = Running();
         Set(&g_result, S("reloaded"), Json::MakeBool(true));
+        Set(&g_result, S("moduleReloaded"), Json::MakeBool(swapped));
         return true;
     }
 
@@ -522,6 +525,11 @@ namespace Harness::Cli
     void Stop()
     {
         if (LoadSession()) g_result = StopApp();
+    }
+
+    void Reload()
+    {
+        if (LoadSession()) ReloadApp(nullptr);
     }
 
     void Status()

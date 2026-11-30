@@ -40,6 +40,7 @@ namespace
         Linger Canceled;
         Linger Abandoned;
         bool CancelWaited = false;
+        bool AbandonedWaitedInShutdown = false;
     };
     State g;
     SEvent g_never;
@@ -94,9 +95,9 @@ namespace
         Runtime::RequestShutdown();
     }
 
-    // Shutdown has begun: Cancel must still wait for the work, so what it reads can be freed.
     void Shutdown()
     {
+        g.AbandonedWaitedInShutdown = SAtomicLoad(&g.Abandoned.Returned) != 0;
         Tasks::Cancel(g.Canceled.Handle);
         g.CancelWaited = SAtomicLoad(&g.Canceled.Returned) != 0;
     }
@@ -139,7 +140,7 @@ int RunHeadlessTests(const SChar* dataDir)
     const bool exitWaited = SAtomicLoad(&g.Abandoned.Returned) != 0;
 
     const bool selfCancel = g.CanceledInWork && !g.SelfCompleted && g.SelfFreed && g.PollsAfterCancel == 0;
-    const bool shutdownWaits = g.CancelWaited && exitWaited;
+    const bool shutdownWaits = g.CancelWaited && g.AbandonedWaitedInShutdown && exitWaited;
     const bool passed = result == 0 && g.Submitted && g.Completions == c_tasks && g.Begins >= c_tasks && g.TimeMonotonic && selfCancel
         && shutdownWaits;
     printf("%s Headless: result %d, %u completions, %u frames%s\n", passed ? "pass" : "FAIL", result, g.Completions, g.Begins,

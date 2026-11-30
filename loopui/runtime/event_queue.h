@@ -90,4 +90,6 @@ namespace Runtime::EventQueue
 
     bool Pop(Queue* queue, Event* outEvent);
     bool IsEmpty(Queue* queue);
+    void Clear(Queue* queue);
+    void* FindCallInRange(Queue* queue, const void* base, u64 size);
 }

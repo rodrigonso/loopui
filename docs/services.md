@@ -2,17 +2,10 @@
 
 The services an app uses besides the UI: HTTP, background tasks, JSON, files, settings and
 logging, plus the core containers they hand back. The runtime starts and stops every one of
-them, so an app never calls an `Initialize` or `Shutdown` here.
-
-| Service | Header | Namespace |
-|---|---|---|
-| [HTTP](#http) | `loopui/platform/http/http.h` | `Http` |
-| [Background tasks](#background-tasks) | `loopui/platform/tasks/tasks.h` | `Tasks` |
-| [JSON](#json) | `loopui/core/json.h` | `Json` |
-| [Files](#files) | `loopui/platform/filesystem/filesystem.h` | `FileSystem` |
-| [Settings](#settings) | `loopui/runtime/settings.h` | `Runtime::Settings` |
-| [Logging](#logging) | `loopui/platform/logging/logger.h` | `Log` |
-| [Strings and arrays](#strings-and-arrays) | `loopui/core/types/sstring.h`, `sarray.h`, `schar.h` | — |
+them, so an app never calls an `Initialize` or `Shutdown` here. For exact `#include` paths,
+struct definitions, and function signatures, run `loopui docs api <Name> --raw` (generated on
+demand from `loopui/` headers: `HTTP`, `Tasks`, `JSON`, `FileSystem`, `Settings`, `Logger`,
+`SString`, `SArray`).
 
 ## Threads, in one paragraph
 
@@ -27,33 +20,10 @@ queue itself and `Runtime::EventQueue::Call`, which hands any other thread's wor
 
 ## HTTP
 
-```cpp
-Http::RequestId Http::Start(const Http::Request& request);
-void Http::Cancel(Http::RequestId id);
-const SChar* Http::GetResponseHeader(Http::Response* response, const SChar* name);
-u32 Http::InFlight(Runtime::EventQueue::Queue* queue);
-```
-
-A `Request` names a `Method` (`Get`, `Post`, `Put`, `Patch`, or `Delete`), a `Url` (`http://`
-or `https://`), optional `Headers` with `HeaderCount`, an optional `Body` with `BodyLengthBytes`
-(non-`Get` methods), an optional `UserData` pointer echoed back on `Response::UserData`, and two
-callbacks:
-
-| Callback | Runs on | Use it to |
-|---|---|---|
-| `ParseCallback` (optional) | A pool thread | Turn the body into app data: decode, parse JSON, build arrays. Store the result in `response->Parsed`. |
-| `ResponseCallback` | The context's thread, in a frame | Read `Parsed` and update the app. |
-
-Every started request completes exactly once. Both callbacks run for a failure as well as a
-success, so each checks `response->Succeeded()` first. `Error` says what went wrong:
-
-| `Error` | Meaning |
-|---|---|
-| `None` | A 2xx response. `StatusCode` holds it. |
-| `HttpStatus` | The server answered with a status outside 2xx. `StatusCode` and `Body` hold its answer. |
-| `Transport` | No answer: DNS, connection, TLS or a timeout. `Platform` holds the system's code. |
-| `InvalidResponse` | The answer couldn't be read, or its body passed 32 MB. |
-| `Cancelled` | `Cancel` was called first. |
+See `loopui docs api HTTP --raw` for `Http::Request`, `Http::Response`, `Http::Error`, and call
+signatures. Every started request completes exactly once (`ParseCallback` on a pool thread, then
+`ResponseCallback` on the context's thread in a later frame); both run on failure as well as
+success, so check `response->Succeeded()` first.
 
 **Lifetime.** `Body` (`BodyLengthBytes` long, not terminated), `response->Arena`, everything a
 parse callback allocated in it and every string `GetResponseHeader` returns are freed when
@@ -139,20 +109,13 @@ reliably.
 
 ## Background tasks
 
-```cpp
-Tasks::Handle Tasks::Submit(Tasks::Fn work, Tasks::CompletionFn done, void* context);
-Tasks::Handle Tasks::SubmitDelayed(Tasks::Fn work, Tasks::CompletionFn done, void* context, u32 delayMs);
-Tasks::Handle Tasks::SubmitPeriodic(Tasks::Fn work, Tasks::CompletionFn done, void* context, u32 periodMs);
-void Tasks::Cancel(Tasks::Handle handle);
-bool Tasks::IsCanceled();
-u32 Tasks::InFlight(Runtime::EventQueue::Queue* queue);
-```
-
-`work(context)` runs on a pool thread; `done(context)` runs afterwards on the context's thread,
-in a frame. Either may be null. A delayed task waits `delayMs` before it starts. A periodic task
-runs every `periodMs`, but the next run is scheduled only after `done` returns, so a run and a
-completion never overlap. Under the harness, delays and periods count frame time rather than real
-time, so a test steps through a 5 s delay in 300 frames, or in one when nothing else is happening.
+See `loopui docs api Tasks --raw` for `Tasks::Submit`, `SubmitDelayed`, `SubmitPeriodic`,
+`Cancel`, `IsCanceled`, and `InFlight`. `work(context)` runs on a pool thread; `done(context)`
+runs afterwards on the context's thread, in a frame. Either may be null. A delayed task waits
+`delayMs` before it starts. A periodic task runs every `periodMs`, but the next run is scheduled
+only after `done` returns, so a run and a completion never overlap. Under the harness, delays and
+periods count frame time rather than real time, so a test steps through a 5 s delay in 300 frames,
+or in one when nothing else is happening.
 
 - **`context` must outlive the completion** for a one-shot task, and the `Cancel` call for a
   periodic one. Pass permanent or heap-like storage, never a frame-arena pointer or a local.
@@ -162,10 +125,12 @@ time, so a test steps through a 5 s delay in 300 frames, or in one when nothing 
   repeating. A stale or invalid handle is ignored.
 - **`IsCanceled()`**, called inside `work`, says whether the running task has been cancelled, so a
   long loop can stop early.
-- **On exit**, `Cancel` still waits, so `App::Shutdown` can cancel a task and then free what it
-  reads. After `App::Shutdown` returns, the app's remaining tasks are cancelled the same way
-  before its arenas are released, so closing the app waits for `work` in progress: check
-  `IsCanceled()` in a long one. A completion that hasn't run by then never runs.
+- **On exit**, the runtime cancels and drains every remaining task and in-flight HTTP parse
+  callback **before** calling `App::Shutdown()`, so `App::Shutdown()` can safely release app-owned
+  arenas and state without manually cancelling every `Tasks::Handle` first. Closing or reloading
+  the app waits for `work` in progress: check `IsCanceled()` in a long one. A completion that
+  hasn't run by then never runs, and calling `Cancel` inside `App::Shutdown()` on an already
+  drained handle is a harmless no-op.
 - Up to 64 tasks are outstanding at once. A full table, or a process that is shutting down,
   returns `Tasks::InvalidHandle`; check it with `Tasks::IsValid(handle)`.
 
@@ -190,95 +155,55 @@ Tasks::Submit(RunScan, ScanDone, g_scan);
 
 ## JSON
 
-```cpp
-Json::Value Json::Parse(SArena* arena, const SChar* json, u32 length, bool* outSuccess = nullptr);
-const SChar* Json::Serialize(SArena* arena, const Json::Value& value, bool pretty = true);
-```
-
-A `Value` holds a `Type` (`Null`, `Bool`, `Number`, `String`, `Array`, `Object`) and the matching
-member of a union: `BoolValue`, `NumberValue` (an `f64`), `StringValue.Chars`/`Length`,
-`ArrayValue.Items`/`Count`, or `ObjectValue.Members`/`Count`, each `Member` a `Key` and a `Value`.
-Everything a parse or a `Make` allocates lives in the arena passed to it, so a document lasts as
-long as that arena.
+See `loopui docs api JSON --raw` for `Json::Value` and all `Parse`/`Serialize`/`Make*`/`Is*`/`As*`
+signatures. Everything a parse or a `Make*` allocates lives in the arena passed to it, so a
+document lasts as long as that arena.
 
 **Parsing** takes UTF-16 text; decode UTF-8 from a file or a server with `SStr_FromUtf8` first. A
 leading byte-order mark is skipped. A document that is malformed, empty, has anything after its
 value, or nests deeper than 256 arrays and objects gives `Null` with `*outSuccess` false. Pass
 `outSuccess`: a document that is just `null` parses to the same value.
 
-**Reading**:
-
-| Call | Gives |
-|---|---|
-| `IsNull`, `IsBool`, `IsNumber`, `IsString`, `IsArray`, `IsObject` | Whether the value has that type; false for a null pointer, a missing member |
-| `Get(object, key)` | The member's value, or null when the key is absent, `object` isn't an object or `object` is null |
-| `AsBool(v, fallback)` | The bool, or `fallback` for any other type |
-| `AsNumber(v, fallback)` | The number, or `fallback` (`0` by default) for any other type |
-| `AsUInt(v, fallback)` | The number truncated to a `u32`, or `fallback` for a non-number, NaN, a negative or too large a value |
-| `AsString(v, fallback)` | The string's characters, terminated, or `fallback` (`""` by default). A string holding `\u0000` reads as terminated there; `StringValue.Length` counts all of it. |
-| `Equal(a, b)` | Deep equality; object members compare regardless of order |
-
-Every reader takes a null pointer, as `Get` returns for a missing member, and gives its fallback,
-so a lookup reads in one expression, nested or not:
+**Reading:** every `Is*`/`Get`/`As*` reader accepts a null pointer (as `Get` returns for a missing
+member) and returns its fallback, so nested lookups read in one expression:
 
 ```cpp
 const u32 percent = Json::AsUInt(Json::Get(section, S("zoom")), 100);
 const SChar* city = Json::AsString(Json::Get(Json::Get(root, S("address")), S("city")), S("Unknown"));
 ```
 
-**Building**: `MakeNull()`, `MakeBool(b)`, `MakeNumber(n)`, `MakeString(arena, text)` (copies
-the text), `MakeArray(arena, capacity)` and `MakeObject(arena, capacity)`, then
-`ArrayPush(arena, &array, item)` and `ObjectSet(arena, &object, key, value)`, which replaces the
-value of a key already set. Both grow past their capacity. A value is copied in as it is at that
-moment: an array or object added to another and then added to itself isn't seen by the parent, so
-build each one fully before you add it.
+**Building:** `ArrayPush` and `ObjectSet` grow past their initial capacity, and `ObjectSet`
+replaces existing keys. Values are copied in as they stand at the moment of insertion, so build
+child arrays/objects fully before adding them to a parent.
 
-**Writing**: `Serialize` returns terminated UTF-16 text in the arena, indented by four spaces with
-a trailing newline when `pretty`, compact otherwise. Numbers keep every digit needed to read back
-the same double; NaN and the infinities, which JSON can't hold, are written as `null`. Convert with
-`SStr_ToUtf8` before writing it to a file.
+**Writing:** `Serialize` returns terminated UTF-16 text in the arena (indented when `pretty`).
+Numbers preserve round-trip double precision; NaN and infinities serialize as `null`. Convert with
+`SStr_ToUtf8` before writing to a file.
 
 ## Files
 
-Paths are terminated `SChar` strings no longer than `FileSystem::MaxPathLength` (1024), absolute or
-relative to the working directory. Every call returns false, 0 or an invalid file on failure and
-never stops the process.
+See `loopui docs api FileSystem --raw` for all `FileSystem::*` signatures. Paths are terminated
+`SChar` strings no longer than `FileSystem::MaxPathLength` (1024), absolute or relative to the
+working directory. Every call returns false, 0 or an invalid `File` on failure and never stops the
+process:
 
-| Call | Does |
-|---|---|
-| `ResolveAppDataDirectory(appName, out, capacity)` | `%APPDATA%\<appName>` on Windows, `~/Library/Application Support/<appName>` on macOS, created if missing |
-| `JoinPath(directory, child, out, capacity)` | `directory` and `child` with one separator between them; false if either is empty or the result doesn't fit |
-| `MakeDirectory(path)` | Creates one directory; true if it already exists. Parents must exist. |
-| `RemoveFile(path)` | Deletes a file; true if it was already gone |
-| `RenameFile(from, to)` | Moves a file, replacing `to` |
-| `Exists(path)` | Whether a file or directory is there |
-| `GetSize(path)` | Its size in bytes, without opening it, so a file another program holds still reports one; 0 if it is missing or a directory |
-| `ReadInto(path, buffer, capacity)` | Reads up to `capacity` bytes; returns how many |
-| `ReadEntireFile(path, arena, &data, &size, maxBytes)` | The whole file, in the arena, followed by two zero bytes so it can be read as a UTF-8 or UTF-16 string. An empty file reads as 0 bytes. False for a missing file and for one larger than `maxBytes`. Like `ReadInto`, it reads a file another program has open, even for writing. |
-| `WriteEntireFileAtomic(path, data, size)` | Writes `<path>.tmp` and renames it over `path`, so a crash leaves the old file or the new one, never half of one |
-| `CreateForWrite(path)`, `Write(file, data, size)`, `Flush(file)`, `Close(&file)` | A file written in pieces, created or truncated. Check `file.IsValid()`. |
+- `ReadEntireFile` allocates into the caller's arena and appends two zero bytes so the buffer can
+  be read as UTF-8 or UTF-16 text; like `ReadInto` and `GetSize`, it succeeds even when another
+  program holds the file open for writing.
+- `WriteEntireFileAtomic` writes `<path>.tmp` and renames it over `path`, so a crash never leaves a
+  half-written file.
+- `MakeDirectory` creates one directory (parents must exist); `ResolveAppDataDirectory` creates
+  `%APPDATA%\<appName>` (Windows) or `~/Library/Application Support/<appName>` (macOS).
 
-The app's own data directory is passed to `App::Initialize` as `appDataDirectory`. It is
-`Runtime::Config::AppDataDirectory` when the app sets one, and the resolved directory otherwise.
-Keep app files there; `config.json` and the logs already are.
+The app's own data directory is passed to `App::Initialize` as `appDataDirectory` (`Runtime::Config::AppDataDirectory`
+when set, or the resolved directory otherwise). Keep app files there; `config.json` and the logs
+already are.
 
 ## Settings
 
-Settings are one JSON file, `config.json` in the app's data directory. Each part of the app owns
-a named section of it:
-
-```cpp
-struct Section
-{
-    const SChar* Name;
-    LoadSectionFn Load; // void (*)(const Json::Value* section, void* userData)
-    SaveSectionFn Save; // Json::Value (*)(SArena* arena, void* userData)
-    void* UserData;
-};
-void Runtime::Settings::RegisterSection(const Section& section);
-void Runtime::Settings::Save();
-void Runtime::Settings::RequestSaveAfterInitialization();
-```
+See `loopui docs api Settings --raw` for `Runtime::Settings::Section`, `RegisterSection`, `Save`,
+`RequestSaveAfterInitialization`, and `SetAppData`/`GetAppData`. Settings are stored in one JSON
+file, `config.json` in the app's data directory, where each subsystem owns a named section:
 
 - **`RegisterSection`** calls `Load` straight away with the section as it was saved, or with
   null when the file or the section doesn't exist; the JSON readers' fallbacks give the defaults. Register

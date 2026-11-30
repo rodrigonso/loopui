@@ -10,3 +10,10 @@ click increment
 click reset
 assert count.text == 0
 assert reset.behavior.disabled == true
+
+test "reload cycles Shutdown and Initialize cleanly"
+click increment
+assert count.text == 1
+reload
+assert count.text == 0
+assert reset.behavior.disabled == true

@@ -54,11 +54,26 @@ own — uniformity is the point, so a caller never has to check:
 - **`Result`**, deriving `ElementResult`, returned by `Build` and `EndBuild` — even with no extra
   fields, so `result.Activated()` and `result.Box` are always reachable.
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
-- **`MakeState`** and **`ReleaseState`**. `ReleaseState` is always safe to skip — most components
-  live entirely on the caller's arena — but it is always present, and a component owning nested
-  component states releases those too.
+- **`MakeState`** and **`ReleaseState`**. Component states allocated with `MakeState(permanentArena)`
+  need not call `ReleaseState` at exit or on hot reload (they do not trigger hot-reload's app-arena
+  leak check); `ReleaseState` is for components you create and drop dynamically mid-run, and a
+  component owning nested component states releases those too.
 
 Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
+
+For exact `#include` paths, option builders, state methods, and result fields of every component,
+run `loopui docs api <Component> --raw` (generated on demand from `loopui/` public headers). A few
+shared interaction conventions apply across component families:
+
+- **Pickers** (`DatePicker`, `TimePicker`, `ColorPicker`, `ComboBox`) report live edits in
+  `Result::Changed` as the user interacts, commit and close the flyout with `Result::Committed`,
+  and revert on Escape. Delete/Backspace clears a focused date or time picker unless `Required()`.
+- **Overlays** (`Modal`, `Sheet`, `Popover`, `Toast`, `Tooltip`): build floating overlays after the
+  page content they float over. `Modal` and `Sheet` trap keyboard focus and return it on close;
+  `Toast` and `Tooltip` timers do not block `loopui wait` (step them with `wait --frames`).
+- **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
+  `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
+  applies changes reported by `SortChanged` / `BarResult`.
 
 ### Options do something
 

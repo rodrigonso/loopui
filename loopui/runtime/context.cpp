@@ -5,6 +5,8 @@
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/icons/icons_internal.h"
+#include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/tasks/tasks.h"
@@ -34,6 +36,7 @@ namespace Runtime
         SArena* FrameArena = nullptr;
 
         Settings::Internal::State* Settings = nullptr;
+        Icons::Internal::State* Icons = nullptr;
         UI::Internal::Context* Ui = nullptr;
 
         Environment Env = {};
@@ -199,6 +202,8 @@ namespace Runtime
     {
         g_current = context;
         Settings::Internal::Bind(context ? context->Settings : nullptr);
+        Icons::Internal::Bind(context ? context->Icons : nullptr);
+        Image::Internal::BindContext(context);
         UI::Internal::Bind(context ? context->Ui : nullptr);
     }
 
@@ -230,6 +235,8 @@ namespace Runtime
         MakeCurrent(context);
         context->Settings = Settings::Internal::Create(arena, appDataDirectory);
         Settings::Internal::Bind(context->Settings);
+        context->Icons = Icons::Internal::Create(arena);
+        Icons::Internal::Bind(context->Icons);
         if (!context->Headless) context->Ui = UI::Internal::Create(arena, context->FrameArena, context->App.Themes);
 
         Crash::NoteFrame(SCurrentThreadId(), 0);
@@ -245,12 +252,15 @@ namespace Runtime
     {
         MakeCurrent(context);
         CloseFrame(context);
+        Tasks::Internal::ReleaseQueue(context->Events);
+        Http::Internal::ReleaseQueue(context->Events);
         Crash::NotePhase(Crash::Phase::Shutdown);
         if (context->App.Shutdown) context->App.Shutdown();
         Crash::NotePhase(Crash::Phase::None);
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
         if (context->Ui) UI::Internal::Destroy(context->Ui);
+        Image::Internal::ReleaseOwnedBy(context);
         MakeCurrent(nullptr);
 
         SArena_Release(context->FrameArena);

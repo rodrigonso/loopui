@@ -12,6 +12,7 @@ namespace Harness::Cli
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false }, { S("--target"), true },
+            { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
         };
 
         bool TakesValue(const SChar* name)
@@ -43,6 +44,7 @@ namespace Harness::Cli
         constexpr Command c_commands[] = {
             { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1 },
             { S("stop"), Stop, Bit(OSession), 0, 0 },
+            { S("reload"), Reload, Bit(OSession), 0, 0 },
             { S("status"), Status, Bit(OSession), 0, 0 },
             { S("logs"), Logs, Bit(OSession) | Bit(OTail), 0, 0 },
         };
@@ -68,12 +70,15 @@ namespace Harness::Cli
             "                                                then moves with frame time.\n"
             "                                                An app older than its sources fails with stale_build.\n"
             "  stop                                          Quit the app.\n"
-            "  dev [app] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
+            "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
+            "                                                keeping the same process and data directory; unloads and\n"
+            "                                                reloads the module in hot-reload builds).\n"
+            "  dev [app] [--restart] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
             "      [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
-            "                                                Build the app, start it again with the data and\n"
-            "                                                options it had and run a script. --watch repeats\n"
-            "                                                this whenever a source file changes, for a person:\n"
-            "                                                it never returns.\n"
+            "                                                Build the app and hot-reload it if running (or start it\n"
+            "                                                with the data and options it had). --restart forces a\n"
+            "                                                full rebuild and fresh process. --watch repeats whenever\n"
+            "                                                a source file changes, for a person: it never returns.\n"
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
             "  watch [--tail N]                              Follow the commands run in the session, for a person.\n"
@@ -94,18 +99,21 @@ namespace Harness::Cli
             "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
             "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
             "                                                pinned to the SDK in loopui.json, then build and test it.\n"
-            "  build [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--target T] [--keep-going] [--sdk VER|PATH]\n"
+            "  build [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER|PATH]\n"
             "                                                Ensure the app's pinned SDK is installed and build the app.\n"
             "  upgrade [version]                             Install a LoopUI SDK release (newest unless named) and\n"
             "                                                update loopui.json with its version and SHA-256.\n"
             "  sdk [list | install [ver] | remove <ver> | path [ver]]\n"
             "                                                Manage installed LoopUI SDKs under LOOPUI_HOME.\n"
-            "  docs [topic] [--sdk VER|PATH]                 List documentation guides or read a guide from the SDK.\n"
+            "  docs [topic [query]] [--raw] [--sdk VER|PATH] List documentation guides, read a guide, or filter its\n"
+            "                                                sections by query (--raw prints plain text instead of JSON).\n"
             "  doctor                                        Check the local toolchain and installed SDKs.\n"
             "  version                                       Report the CLI version, home directory and active SDK.\n"
             "Observe\n"
-            "  query [target] [--depth N] [--fields a,b.c]   The UI tree, or the elements a target matches\n"
-            "                                                and their descendants to --depth (0 by default).\n"
+            "  query [target] [--depth N] [--fields a,b.c] [--diagnostics]\n"
+            "                                                The UI tree, or the elements a target matches and their\n"
+            "                                                descendants to --depth (0 by default). --diagnostics\n"
+            "                                                returns only elements with layout diagnostics.\n"
             "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
             "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
             "                                                Count the pixels that differ from a reference image.\n"

@@ -200,6 +200,61 @@ AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain disco
 configuration automatically using the SDK pinned in `loopui.json` (set `LOOPUI_SDK_DIR` to test
 against a local LoopUI checkout).
 
+## Hot reload
+
+Debug builds of `HARNESS` apps support in-process hot reload (`LOOPUI_HOT_RELOAD=ON`, enabled by
+default in `loopui.json` SDK apps and opt-in in a framework checkout via `-HotReload` /
+`--hot-reload`). Release builds are unaffected and stay static with full LTO.
+
+**Lifecycle on reload.** When `loopui dev` hot-reloads an app (or `loopui reload` / a `.test`
+script runs `reload`), the host drains all LoopUI-managed `Tasks` workers and in-flight `Http`
+parse callbacks, calls `App::Shutdown()`, automatically cleans up context-owned `Icons` app
+catalogs, `Image` handles and queued events, unloads `<App>_module`, loads the newly built module,
+and calls `App::Configure()` followed by `App::Initialize()` in the same process. Because the
+process stays alive across reloads:
+
+- Stop and join any app-spawned OS threads or timers in `App::Shutdown()`, and close external
+  handles/sockets before returning — a worker still running code inside the unloaded module will
+  crash on unload (and LoopUI flags faults in unloaded module address ranges in the crash report).
+- Release any app-created arenas (`SArena_Create`/`SArena_Make`, `SArray_Make`, `SString_MakeGrowable`,
+  etc.) in `App::Shutdown()`, or allocate persistent state on the permanent arena handed to
+  `App::Initialize` (which the runtime releases automatically). Hot reload checks for unreleased
+  app arenas and stray `Runtime::EventQueue::Call` entries pointing into the unloading module and
+  fails immediately with a diagnostic message if any remain.
+- `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
+  `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).
+- Pass `loopui dev --restart` whenever you need a full process restart (for example after editing
+  `.rc` resources or Windows manifests).
+
+**CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp HARNESS ...)` builds a
+thin host executable `MyApp` plus a reloadable shared library `MyApp_module`. Standard CMake calls
+on `MyApp` work the same way in hot-reload and Release builds:
+
+- `target_link_libraries`, `target_link_directories`, `target_link_options`,
+  `target_include_directories`, `target_compile_definitions`, `target_compile_options`,
+  `target_compile_features`, `target_precompile_headers`, `add_dependencies`, `target_sources`
+  and C/C++/ObjC++ standard properties added to `MyApp` are forwarded to `MyApp_module`
+  automatically at the end of CMake configure.
+- Windows `.rc` files (such as `VERSIONINFO` scripts, whether passed in `SOURCES` or added later
+  with `target_sources`) and macOS files with `MACOSX_PACKAGE_LOCATION` stay attached to the host
+  executable/bundle (`MyApp`), while still receiving `MyApp`'s include directories and compile
+  definitions.
+- Executable-only linker flags (such as `/STACK:` or `/SUBSYSTEM:`) stay on `MyApp`; shared
+  image/debug flags (such as `/PDBALTPATH:`, `/BREPRO`, `/DEBUG`, `/GUARD:`) apply to both
+  `MyApp` and `MyApp_module`; other link options and libraries move to `MyApp_module`.
+- Custom `add_custom_command(TARGET MyApp POST_BUILD ...)` steps (for example copying extra
+  assets or runtime files) cannot be forwarded by CMake and will not run during a hot reload,
+  because `loopui dev` rebuilds only `MyApp_module`. Prefer `RESOURCES`/`RESOURCE_ROOT` for
+  packaged assets, an `add_custom_target` wired via `add_dependencies(MyApp ...)` (which *is*
+  forwarded to `MyApp_module`), or attach the `POST_BUILD` step to `${_hot_mod}` when
+  `LOOPUI_HOT_MODULE` is set (and run `loopui dev --restart` for host-only updates).
+
+If you ever need to inspect or customize the reloadable library target directly (for example to
+copy `$<TARGET_RUNTIME_DLLS:...>` from it), read `get_target_property(_hot_mod MyApp LOOPUI_HOT_MODULE)`.
+
+See [Hot reload in Harness](harness.md#hot-reload) for CLI flags (`loopui dev --restart`,
+`loopui build --no-hot-reload`) and fallback conditions.
+
 ## Project layout
 
 Keep `src/app.cpp` as the `App::` entry point and group larger apps into:

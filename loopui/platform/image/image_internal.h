@@ -49,6 +49,8 @@ namespace Image::Internal
     };
 
     void BeginShutdown();
+    void BindContext(void* owner);
+    void ReleaseOwnedBy(void* owner);
 
     bool AcquirePixels(Image::Handle image, PixelView* outView, Image::Error* outError, Image::PlatformError* outPlatform);
     void ReleasePixels(Image::Handle image, bool uploadSucceeded);
