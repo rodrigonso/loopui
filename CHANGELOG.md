@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-29
+
 ### Fixed
 
 - Hot reload property forwarding in external `find_package(LoopUI)` SDK apps: `loopui_add_app`
