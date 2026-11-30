@@ -86,6 +86,8 @@ namespace Runtime::EventQueue
     // Runs fn(data) on the context's thread during its next frame.
     void Call(Queue* queue, void (*fn)(void* data), void* data);
 
+    void Wake(Queue* queue);
+
     bool Pop(Queue* queue, Event* outEvent);
     bool IsEmpty(Queue* queue);
     void Clear(Queue* queue);

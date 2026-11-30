@@ -143,6 +143,11 @@ namespace Runtime::EventQueue
         return empty;
     }
 
+    void Wake(Queue* queue)
+    {
+        if (queue && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
+    }
+
     void Clear(Queue* queue)
     {
         if (!queue) return;

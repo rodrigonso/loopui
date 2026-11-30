@@ -140,9 +140,16 @@ namespace Renderer
             return viewport;
         }
 
-        bool ColorBuffersNeedResize(const Target* target, u32 desiredWidth, u32 desiredHeight)
+        u32 BucketDimension(u32 dim)
         {
-            return target->Buffers[0].AllocatedWidth < desiredWidth || target->Buffers[0].AllocatedHeight < desiredHeight;
+            const u32 withHeadroom = dim + c_presentationBufferHeadroomPixels;
+            return ((withHeadroom + c_presentationBufferBucketPixels - 1) / c_presentationBufferBucketPixels)
+                   * c_presentationBufferBucketPixels;
+        }
+
+        Size32 DesiredBufferSize(Size32 size, bool window)
+        {
+            return window ? Size32{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
         }
 
         void EnsureQuadInstanceBufferCapacity(u32 requiredCount)
@@ -524,6 +531,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(target->PresentationSurface);
             S_CLOSEHANDLE_AND_NULL(target->DCompSurfaceHandle);
             S_RELEASE_AND_NULL(target->DCompTarget);
+            target->AllocatedSize = {};
             target->HasCompletedFrame = false;
         }
 
@@ -841,10 +849,12 @@ namespace Renderer
 
         g_rendererState->CurrentTarget = target;
         const bool window = target->NativeWindow != nullptr;
+        const Size32 desired = DesiredBufferSize(size, window);
         if (!target->Buffers[0].Texture)
         {
-            if (window) InitializeWindowPresentation(target, size.Width, size.Height);
-            else InitializeColorBuffers(target, size.Width, size.Height);
+            target->AllocatedSize = desired;
+            if (window) InitializeWindowPresentation(target, desired.Width, desired.Height);
+            else InitializeColorBuffers(target, desired.Width, desired.Height);
         }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
 
@@ -853,41 +863,35 @@ namespace Renderer
             OnGlyphAtlasRenderingParamsChange();
         }
 
-        D3D11_VIEWPORT viewport = MakeViewport(size.Width, size.Height);
-        deviceResources->Context->RSSetViewports(1, &viewport);
-
-        if (ColorBuffersNeedResize(target, size.Width, size.Height))
+        if (target->AllocatedSize.Width < size.Width || target->AllocatedSize.Height < size.Height)
         {
-            InitializeColorBuffers(target, size.Width + c_presentationBufferOverAllocationPixels, size.Height + c_presentationBufferOverAllocationPixels);
+            target->AllocatedSize.Width = window ? max(target->AllocatedSize.Width, desired.Width) : desired.Width;
+            target->AllocatedSize.Height = window ? max(target->AllocatedSize.Height, desired.Height) : desired.Height;
         }
-
+        else if (ShouldResize2D(target->AllocatedSize.Width, target->AllocatedSize.Height, desired.Width, desired.Height, true,
+                     g_frameState->ShrinkTriggered)
+                 == ResizeAction::Shrink)
         {
-            u32 targetW = size.Width + c_presentationBufferOverAllocationPixels;
-            u32 targetH = size.Height + c_presentationBufferOverAllocationPixels;
-            const ColorBuffer& first = target->Buffers[0];
-            if (ShouldResize2D(first.AllocatedWidth, first.AllocatedHeight, targetW, targetH, true, g_frameState->ShrinkTriggered)
-                == ResizeAction::Shrink)
-            {
-                InitializeColorBuffers(target, targetW, targetH);
-            }
+            target->AllocatedSize = desired;
         }
 
         if (window)
         {
             AcquirePresentationBuffer(target);
-
-            RECT sourceRect = {};
-            sourceRect.left = 0;
-            sourceRect.top = 0;
-            sourceRect.right = size.Width;
-            sourceRect.bottom = size.Height;
-            target->PresentationSurface->SetSourceRect(&sourceRect);
-            S_FAIL_IF_FAILED(target->PresentationSurface->SetBuffer(target->Current->PresentationBuffer));
         }
         else
         {
             target->Current = &target->Buffers[0];
         }
+
+        ColorBuffer* current = target->Current;
+        if (current->AllocatedWidth != target->AllocatedSize.Width || current->AllocatedHeight != target->AllocatedSize.Height)
+        {
+            InitializeColorBuffer(target, current, target->AllocatedSize.Width, target->AllocatedSize.Height);
+        }
+
+        D3D11_VIEWPORT viewport = MakeViewport(size.Width, size.Height);
+        deviceResources->Context->RSSetViewports(1, &viewport);
 
         ProcessPendingRasterizations();
         CollectReleasedImageResources();
@@ -948,6 +952,13 @@ namespace Renderer
         ctx->End(writeFrame.Disjoint);
         writeFrame.Issued = true;
         g_rendererState->GpuTimingWriteIndex = (writeIdx + 1) % ringSize;
+
+        if (target->NativeWindow)
+        {
+            S_FAIL_IF_FAILED(target->PresentationSurface->SetBuffer(target->Current->PresentationBuffer));
+            RECT sourceRect = { 0, 0, (LONG)sz.Width, (LONG)sz.Height };
+            target->PresentationSurface->SetSourceRect(&sourceRect);
+        }
 
         const HRESULT hrSubmit = target->NativeWindow ? deviceResources->PresentationManager->Present()
                                                       : deviceResources->Device->GetDeviceRemovedReason();

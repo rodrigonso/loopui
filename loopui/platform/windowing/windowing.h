@@ -53,8 +53,9 @@ namespace Windowing
     int Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user);
 
     Handle GetMainWindow();
-    Size32 GetClientSize();
+    Size32 GetClientSize(u32* outGeneration = nullptr);
     f32 GetScaleFactor();
+    void NotifyFramePresented(u32 generation);
 
     void ShowAndFocus(Handle window);
     void Minimize(Handle window);
