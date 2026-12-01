@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-01
+
 ### Changed
 
 - Reduced startup time to first frame (~276 ms → ~175 ms on Windows) by fixing a Win32 hidden-window
@@ -21,6 +23,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   height clamping, compacting `MeasureCache` to one inline entry with lazy overflow slots, skipping
   redundant settle/re-measure passes, using stack `FlexLine` storage for non-wrapping containers,
   and gating absolute-child scans with `HasAbsoluteChild`.
+- Included `GridCore`, `FlyoutCore`, and `TypeAhead` in `loopui docs api`, and clarified nested
+  flyout and `--wait` documentation.
 
 ## [0.3.4] - 2026-11-30
 
