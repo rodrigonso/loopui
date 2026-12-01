@@ -2017,6 +2017,7 @@ namespace UI
             render.RenderForeground = renderOpts.RenderForeground ? renderOpts.RenderForeground : DefaultRenderForeground;
             element->Measure = renderOpts.MeasureContent;
             element->HasContentBaseline = 0;
+            element->ContentMinHeightIsNatural = 0;
             render.BackgroundColor = renderOpts.BackgroundColor.Or(Color{});
             render.BorderColor = renderOpts.BorderColor.Or(Color{});
             render.BorderRadius = renderOpts.BorderRadius.Or(BorderRadius{});
