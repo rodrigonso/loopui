@@ -5195,6 +5195,314 @@ namespace
         Close(app);
     }
 
+    struct CustomShaderBasicApp
+    {
+        static inline Renderer::ShaderHandle FillShader = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            static constexpr const char c_source[] =
+                "LOOPUI_SHADER_MAIN(input)\n"
+                "{\n"
+                "    float3 tint = input.Params[0].rgb;\n"
+                "    float boost = saturate(input.Time * 0.25);\n"
+                "    return float4(saturate(tint + float3(0.0, boost, 0.0)), 1.0);\n"
+                "}\n";
+            Renderer::ShaderDesc desc = {};
+            desc.Hlsl = c_source;
+            desc.Metal = c_source;
+            desc.Name = "test_fill";
+            FillShader = Renderer::CreateShader(desc).Shader;
+        }
+
+        static void Shutdown() { Renderer::DestroyShader(&FillShader); }
+
+        static void Render(UI::Element* element)
+        {
+            const Rect32 area = element->Geometry.BorderRect;
+            Renderer::FillRect(area, Color(0, 0, 0, 255));
+
+            // Sharp rect with Params[0] + Time uniform.
+            Renderer::DrawShader({ 20, 20, 120, 120 }, FillShader,
+                Renderer::ShaderParams{}.SetTime(2.0f).Set(0, 0.8f, 0.0f, 0.2f, 1.0f));
+
+            // Rounded corners (radius 24): interior filled, outer corner stays black.
+            Renderer::DrawShader({ 140, 20, 240, 120 }, FillShader,
+                Renderer::ShaderParams{}.Set(0, 0.0f, 0.0f, 1.0f, 1.0f), 24, 24, 24, 24);
+
+            // Clipped region: only left half [260..310] is visible.
+            Renderer::PushClipRect({ 260, 20, 310, 120 });
+            Renderer::DrawShader({ 260, 20, 360, 120 }, FillShader,
+                Renderer::ShaderParams{}.Set(0, 1.0f, 0.0f, 0.0f, 1.0f));
+            Renderer::PopClipRect();
+
+            // Opacity stack: 50% white over black -> ~127.
+            Renderer::PushOpacity(0.5f);
+            Renderer::DrawShader({ 380, 20, 480, 120 }, FillShader,
+                Renderer::ShaderParams{}.Set(0, 1.0f, 1.0f, 1.0f, 1.0f));
+            Renderer::PopOpacity();
+
+            // Normal quad drawn after custom shaders verifies pipeline/texture state restoration.
+            Renderer::FillRect({ 500, 20, 580, 120 }, Color(0, 220, 0, 255));
+        }
+
+        static void Build()
+        {
+            UI::MakeElement(S("canvas"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderBackground(Render));
+        }
+    };
+
+    void CustomShaderUniformsCornersClipOpacity()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = CustomShaderBasicApp::Initialize;
+        config.Build = CustomShaderBasicApp::Build;
+        config.Shutdown = CustomShaderBasicApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 200 });
+        CHECK(Renderer::IsValid(CustomShaderBasicApp::FillShader));
+        DO(app->Engine, "wait --frames 2");
+
+        SArenaScope scratch = SArena_Scratch();
+        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 640, 200 }, scratch);
+        CHECK(frame.Pixels != nullptr && frame.Width == 640 && frame.Height == 200);
+        auto pixel = [&](u32 x, u32 y) -> Color
+        {
+            const u8* p = frame.Pixels + (size_t)y * frame.Stride + (size_t)x * 4;
+            return Color(p[2], p[1], p[0], p[3]); // BGRA -> RGBA
+        };
+
+        // Params[0] = (0.8, 0, 0.2) + Time=2.0 -> G += 0.5 => ~(204, 128, 51).
+        const Color c0 = pixel(70, 70);
+        CHECK(c0.R >= 195 && c0.R <= 215 && c0.G >= 120 && c0.G <= 136 && c0.B >= 45 && c0.B <= 60);
+
+        // Rounded rect: center is blue, top-left outer corner (141, 21) is clipped by SDF to black.
+        const Color rCenter = pixel(190, 70);
+        const Color rCorner = pixel(141, 21);
+        CHECK(rCenter.B >= 245 && rCenter.R <= 10);
+        CHECK(rCorner.R <= 10 && rCorner.G <= 10 && rCorner.B <= 10);
+
+        // Clipped rect: inside clip (280, 70) is red, outside clip (330, 70) is black.
+        const Color clipIn = pixel(280, 70);
+        const Color clipOut = pixel(330, 70);
+        CHECK(clipIn.R >= 245 && clipIn.B <= 10);
+        CHECK(clipOut.R <= 10 && clipOut.G <= 10 && clipOut.B <= 10);
+
+        // Opacity 0.5 white over black -> ~127.
+        const Color half = pixel(430, 70);
+        CHECK(half.R >= 115 && half.R <= 140 && half.G >= 115 && half.G <= 140 && half.B >= 115 && half.B <= 140);
+
+        // Following FillRect is intact green.
+        const Color after = pixel(540, 70);
+        CHECK(after.G >= 210 && after.R <= 10 && after.B <= 10);
+
+        Close(app);
+    }
+
+    struct CustomShaderBackdropAndTextureApp
+    {
+        static inline Renderer::ShaderHandle FlipBackdropShader = {};
+        static inline Renderer::ShaderHandle TextureShader = {};
+        static inline Image::Handle TestImage = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            static constexpr const char c_flipSource[] =
+                "LOOPUI_SHADER_MAIN(input)\n"
+                "{\n"
+                "    return LoopUISampleBackdrop(input, float2(1.0 - input.UV.x, input.UV.y));\n"
+                "}\n";
+            Renderer::ShaderDesc flipDesc = {};
+            flipDesc.Hlsl = c_flipSource;
+            flipDesc.Metal = c_flipSource;
+            flipDesc.Name = "test_flip_backdrop";
+            flipDesc.UsesBackdrop = true;
+            FlipBackdropShader = Renderer::CreateShader(flipDesc).Shader;
+
+            static constexpr const char c_texSource[] =
+                "LOOPUI_SHADER_MAIN(input)\n"
+                "{\n"
+                "    float4 a = LoopUISampleTexture0(input.UV);\n"
+                "    float4 unbound = LoopUISampleTexture1(input.UV);\n"
+                "    return a + unbound;\n"
+                "}\n";
+            Renderer::ShaderDesc texDesc = {};
+            texDesc.Hlsl = c_texSource;
+            texDesc.Metal = c_texSource;
+            texDesc.Name = "test_texture";
+            TextureShader = Renderer::CreateShader(texDesc).Shader;
+
+            // 2x1 RGBA texture: left pixel pure green, right pixel pure yellow.
+            const u8 pixels[2 * 4] = {
+                0, 255, 0, 255,
+                255, 255, 0, 255,
+            };
+            Image::LoadOptions opts = {};
+            opts.GenerateMipmaps = false;
+            TestImage = Image::LoadFromPixels(2, 1, 8, pixels, Image::PixelFormat::RGBA8Premultiplied, opts).Image;
+        }
+
+        static void Shutdown()
+        {
+            Renderer::DestroyShader(&FlipBackdropShader);
+            Renderer::DestroyShader(&TextureShader);
+            Image::Release(&TestImage);
+        }
+
+        static void Render(UI::Element* element)
+        {
+            Renderer::FillRect(element->Geometry.BorderRect, Color(0, 0, 0, 255));
+
+            // First backdrop pass at offset (40, 40): red left, blue right -> shader flips to blue left, red right.
+            Renderer::FillRect({ 40, 40, 120, 120 }, Color(240, 0, 0, 255));
+            Renderer::FillRect({ 120, 40, 200, 120 }, Color(0, 0, 240, 255));
+            Renderer::DrawShader({ 40, 40, 200, 120 }, FlipBackdropShader);
+
+            // Second backdrop pass in the same frame at (240, 40): green left, white right -> flipped.
+            Renderer::FillRect({ 240, 40, 300, 120 }, Color(0, 240, 0, 255));
+            Renderer::FillRect({ 300, 40, 360, 120 }, Color(240, 240, 240, 255));
+            Renderer::DrawShader({ 240, 40, 360, 120 }, FlipBackdropShader);
+
+            // Texture sampling pass at (400, 40, 560, 120) with unbound slot 1 returning transparent black.
+            Renderer::DrawShader({ 400, 40, 560, 120 }, TextureShader, Renderer::ShaderParams{}.SetTexture(0, TestImage));
+        }
+
+        static void Build()
+        {
+            UI::MakeElement(S("canvas"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderBackground(Render));
+        }
+    };
+
+    void CustomShaderBackdropAndTexture()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = CustomShaderBackdropAndTextureApp::Initialize;
+        config.Build = CustomShaderBackdropAndTextureApp::Build;
+        config.Shutdown = CustomShaderBackdropAndTextureApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 200 });
+        CHECK(Renderer::IsValid(CustomShaderBackdropAndTextureApp::FlipBackdropShader));
+        CHECK(Renderer::IsValid(CustomShaderBackdropAndTextureApp::TextureShader));
+        CHECK(Image::IsValid(CustomShaderBackdropAndTextureApp::TestImage));
+        DO(app->Engine, "wait --frames 2");
+
+        SArenaScope scratch = SArena_Scratch();
+        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 640, 200 }, scratch);
+        CHECK(frame.Pixels != nullptr);
+        auto pixel = [&](u32 x, u32 y) -> Color
+        {
+            const u8* p = frame.Pixels + (size_t)y * frame.Stride + (size_t)x * 4;
+            return Color(p[2], p[1], p[0], p[3]);
+        };
+
+        // First flipped region: left is now blue, right is now red.
+        const Color flip1Left = pixel(60, 80);
+        const Color flip1Right = pixel(180, 80);
+        CHECK(flip1Left.B >= 225 && flip1Left.R <= 15);
+        CHECK(flip1Right.R >= 225 && flip1Right.B <= 15);
+
+        // Second flipped region: left is now white, right is now green.
+        const Color flip2Left = pixel(255, 80);
+        const Color flip2Right = pixel(345, 80);
+        CHECK(flip2Left.R >= 225 && flip2Left.G >= 225 && flip2Left.B >= 225);
+        CHECK(flip2Right.G >= 225 && flip2Right.R <= 15 && flip2Right.B <= 15);
+
+        // Texture region: left sample is green, right sample is yellow.
+        const Color texLeft = pixel(410, 80);
+        const Color texRight = pixel(550, 80);
+        CHECK(texLeft.G >= 235 && texLeft.R <= 20 && texLeft.B <= 10);
+        CHECK(texRight.R >= 235 && texRight.G >= 235 && texRight.B <= 10);
+
+        Close(app);
+    }
+
+    struct CustomShaderLifecycleApp
+    {
+        static inline Renderer::ShaderHandle Ephemeral = {};
+        static inline Renderer::ShaderHandle ContextOwned = {};
+        static inline bool MissingFailed = false;
+        static inline bool CompileFailedWithMessage = false;
+        static inline bool DestroyedMidFrame = false;
+
+        static void Initialize(SArena*, SArena* frameArena, const SChar*)
+        {
+            MissingFailed = false;
+            CompileFailedWithMessage = false;
+            DestroyedMidFrame = false;
+
+            const Renderer::ShaderCreateResult missing = Renderer::CreateShader({});
+            MissingFailed = !missing.Succeeded() && missing.Error == Renderer::ShaderError::MissingSource;
+
+            Renderer::ShaderDesc broken = {};
+            broken.Hlsl = "LOOPUI_SHADER_MAIN(input) { return not_a_valid_symbol; }";
+            broken.Metal = "LOOPUI_SHADER_MAIN(input) { return not_a_valid_symbol; }";
+            broken.Name = "broken_shader";
+            const Renderer::ShaderCreateResult failed = Renderer::CreateShader(broken, frameArena);
+            CompileFailedWithMessage =
+                !failed.Succeeded() && failed.Error == Renderer::ShaderError::CompileFailed && SString_Length(failed.Message) > 0;
+
+            static constexpr const char c_ok[] = "LOOPUI_SHADER_MAIN(input) { return float4(0.0, 0.8, 0.8, 1.0); }";
+            Renderer::ShaderDesc okDesc = {};
+            okDesc.Hlsl = c_ok;
+            okDesc.Metal = c_ok;
+            Ephemeral = Renderer::CreateShader(okDesc).Shader;
+            // Deliberately not destroyed in Shutdown to verify context-owned cleanup on DestroyContext.
+            ContextOwned = Renderer::CreateShader(okDesc).Shader;
+        }
+
+        static void Render(UI::Element*)
+        {
+            // Invalid handles are safe no-ops.
+            Renderer::DrawShader({ 0, 0, 50, 50 }, {});
+
+            // Draw then immediately destroy mid-frame; deferred release must keep it valid until EndFrame.
+            if (Renderer::IsValid(Ephemeral))
+            {
+                Renderer::DrawShader({ 10, 10, 90, 90 }, Ephemeral);
+                Renderer::DestroyShader(&Ephemeral);
+                DestroyedMidFrame = !Renderer::IsValid(Ephemeral);
+            }
+            Renderer::DrawShader({ 100, 10, 180, 90 }, ContextOwned);
+        }
+
+        static void Build()
+        {
+            UI::MakeElement(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderBackground(Render));
+        }
+    };
+
+    void CustomShaderErrorsAndLifecycle()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = CustomShaderLifecycleApp::Initialize;
+        config.Build = CustomShaderLifecycleApp::Build;
+        Session* app = OpenApp(config, { 320, 160 });
+        CHECK(CustomShaderLifecycleApp::MissingFailed);
+        CHECK(CustomShaderLifecycleApp::CompileFailedWithMessage);
+        CHECK(Renderer::IsValid(CustomShaderLifecycleApp::ContextOwned));
+        DO(app->Engine, "wait --frames 2");
+        CHECK(CustomShaderLifecycleApp::DestroyedMidFrame);
+
+        SArenaScope scratch = SArena_Scratch();
+        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 320, 160 }, scratch);
+        CHECK(frame.Pixels != nullptr);
+        const u8* p = frame.Pixels + (size_t)50 * frame.Stride + (size_t)140 * 4;
+        CHECK(p[0] >= 195 && p[1] >= 195 && p[2] <= 15); // cyan BGRA
+
+        // Cycle DestroyApp/CreateApp to confirm context-owned shaders are auto-released with zero leaks.
+        const Renderer::ShaderHandle oldContextOwned = CustomShaderLifecycleApp::ContextOwned;
+        Runtime::Offscreen::DestroyApp(app->Host);
+        Runtime::Offscreen::CreateApp(app->Host, &config, nullptr);
+        CHECK(Renderer::IsValid(CustomShaderLifecycleApp::ContextOwned));
+        CHECK(CustomShaderLifecycleApp::ContextOwned != oldContextOwned);
+        DO(app->Engine, "wait --frames 1");
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5253,6 +5561,9 @@ namespace
         { "ColorClusterStaysCached", ColorClusterStaysCached },
         { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
         { "EllipseEdgesAndGradientAngles", EllipseEdgesAndGradientAngles },
+        { "CustomShaderUniformsCornersClipOpacity", CustomShaderUniformsCornersClipOpacity },
+        { "CustomShaderBackdropAndTexture", CustomShaderBackdropAndTexture },
+        { "CustomShaderErrorsAndLifecycle", CustomShaderErrorsAndLifecycle },
         { "OutOfViewElements", OutOfViewElements },
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },

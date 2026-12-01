@@ -23,6 +23,7 @@
 #include "loopui/platform/renderer/shader_abi.h"
 #include "loopui/platform/renderer/draw_list.h"
 #include "loopui/platform/renderer/image_cache.h"
+#include "loopui/platform/renderer/shader_internal.h"
 
 namespace Renderer
 {
@@ -186,6 +187,31 @@ namespace Renderer
         u8 Initialized : 1 = false;
     };
 
+    struct D3D11CustomShader
+    {
+        ID3DBlob* Bytecode = nullptr;
+        ID3D11PixelShader* PS = nullptr;
+        bool InUse = false;
+    };
+
+    struct CustomShaderResources
+    {
+        D3D11CustomShader Objects[c_maxCustomShaders] = {};
+        ID3D11Buffer* ConstantBuffer = nullptr;
+        ID3D11BlendState* BlendState = nullptr;
+        ID3D11SamplerState* LinearClamp = nullptr;
+        ID3D11SamplerState* PointClamp = nullptr;
+        ID3D11SamplerState* LinearRepeat = nullptr;
+        ID3D11SamplerState* PointRepeat = nullptr;
+        ID3D11Texture2D* TransparentTexture = nullptr;
+        ID3D11ShaderResourceView* TransparentSRV = nullptr;
+        ID3D11Texture2D* BackdropTexture = nullptr;
+        ID3D11ShaderResourceView* BackdropSRV = nullptr;
+        u32 BackdropWidth = 0;
+        u32 BackdropHeight = 0;
+        u8 Initialized : 1 = false;
+    };
+
     struct RendererState
     {
         ProcessResources ProcessResources = {};
@@ -197,6 +223,7 @@ namespace Renderer
         PathPipeline PathPipeline = {};
         ColorGlyphResources ColorGlyph = {};
         MaterialResources Material = {};
+        CustomShaderResources CustomShader = {};
 
         static constexpr u32 c_gpuTimingFrames = 3;
         struct GpuTimingFrame
@@ -216,6 +243,7 @@ namespace Renderer
 
     void SubmitFramePasses(u32 viewportW, u32 viewportH);
     void SubmitMaterialPass(const MaterialPassData& pass);
+    void SubmitCustomShaderPass(const CustomShaderPassData& pass);
 
     void InitializeGlyphAtlas(SArena* permanentArena);
     void ShutdownGlyphAtlas();
@@ -225,6 +253,7 @@ namespace Renderer
     void ReleaseColorGlyphResources();
 
     void MaterialReleaseResources();
+    void CustomShaderReleaseResources();
 
     void EnsurePathPipeline();
     void PathReleaseResources();

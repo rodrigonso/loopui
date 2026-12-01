@@ -318,6 +318,62 @@ not change, and the expansion runs over `Motion::Hover`. A container that overfl
 a bar on each axis, `__scrollbar` down the right edge and `__hscrollbar` along the bottom, each
 stopping short of the corner the other one occupies.
 
+## Custom shaders
+
+`Renderer::CreateShader`, `Renderer::DestroyShader`, and `Renderer::DrawShader`
+(`loopui/platform/renderer/shader.h`, also included by `renderer.h`) compile and draw custom
+fragment shaders on D3D11 (HLSL `ps_5_0` on Windows) and Metal (MSL on macOS). See
+`loopui docs api Shader --raw` for the exact struct definitions.
+
+Write the fragment entry point with `LOOPUI_SHADER_MAIN(input)` and return **premultiplied RGBA**.
+LoopUI supplies the vertex shader and automatically applies rounded-corner antialiasing, the active
+clip stack (`PushClipRect`), and the opacity stack (`PushOpacity`):
+
+```cpp
+static constexpr const char c_rippleShader[] = R"(
+LOOPUI_SHADER_MAIN(input)
+{
+    float2 d = input.UV - input.Params[0].xy;
+    float dist = length(d);
+    float wave = sin(dist * 40.0 - input.Time * 10.0) * exp(-dist * 4.0);
+    return LoopUISampleBackdrop(input, input.UV + normalize(d + 1e-5) * wave * input.Params[0].z);
+}
+)";
+
+// In App::Initialize:
+Renderer::ShaderDesc desc = {};
+desc.Hlsl = c_rippleShader;
+desc.Metal = c_rippleShader;
+desc.Name = "ripple";
+desc.UsesBackdrop = true;
+Renderer::ShaderCreateResult res = Renderer::CreateShader(desc, frameArena);
+// On failure, res.Error is CompileFailed/MissingSource/... and res.Message holds the compiler log.
+
+// In a RenderBackground or RenderForeground callback:
+const UI::BorderRadius cr = element->Style.BorderRadius;
+Renderer::DrawShader(element->Geometry.BorderRect, g_shader,
+    Renderer::ShaderParams{}.SetTime(t).Set(0, 0.5f, 0.5f, 0.02f),
+    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+```
+
+Inside `LOOPUI_SHADER_MAIN(input)`:
+
+- `input.UV` (`[0, 1]`), `input.LocalPosition` and `input.Size` (physical pixels),
+  `input.ScreenPosition` and `input.ViewportSize` (physical pixels), `input.Time` (seconds),
+  `input.Scale` (DPI scale), `input.Opacity`, and `input.Params[0..15]` (`float4`).
+- `LoopUISampleBackdrop(input, uv)` and `LoopUISampleBackdropPoint(input, uv)` read the live pixels
+  captured behind the quad when `desc.UsesBackdrop` is true, clamped safely to the captured region.
+- `LoopUISampleTexture0(uv)`..`LoopUISampleTexture3(uv)` (and the underlying `LoopUITexture0`..`3`
+  with `LoopUILinearClamp`, `LoopUIPointClamp`, `LoopUILinearRepeat`, `LoopUIPointRepeat`) sample up
+  to four `Image::Handle` slots bound via `ShaderParams::SetTexture`. Unbound slots read as
+  transparent black.
+
+Shaders created during a context's lifetime are automatically released when that context is
+destroyed (including on hot reload), and D3D11 shaders survive device loss transparently. Call
+`Renderer::DestroyShader(&handle)` to release a shader earlier; mid-frame destroys defer GPU release
+until the frame completes.
+
+
 As in CSS, the bar sits against the padding box, just inside the border, so it runs over the
 padding rather than beside it, and padding never moves it.
 

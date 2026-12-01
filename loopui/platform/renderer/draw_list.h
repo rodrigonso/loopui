@@ -54,6 +54,7 @@ namespace Renderer
         Quads,
         Paths,
         Material,
+        CustomShader,
     };
 
     struct DrawCommand
@@ -76,6 +77,19 @@ namespace Renderer
         u32 InstanceIndex;
     };
 
+    struct CustomShaderPassData
+    {
+        void* Shader = nullptr;
+        u32 InstanceIndex = 0;
+        u32 SrcX = 0;
+        u32 SrcY = 0;
+        u32 SrcW = 0;
+        u32 SrcH = 0;
+        u8 UsesBackdrop : 1 = false;
+        TextureHandle Textures[LoopUIShaderMaxTextures] = {};
+        LoopUICustomShaderUniforms Uniforms = {};
+    };
+
     struct DrawList
     {
         SArray<DrawInstance> Instances;
@@ -83,6 +97,7 @@ namespace Renderer
         SArray<PathInternal::MeshVertex> PathVertices;
         SArray<u32> PathIndices;
         SArray<MaterialPassData> MaterialPasses;
+        SArray<CustomShaderPassData> CustomShaderPasses;
         SArray<DrawCommand> Commands;
         SArray<TextureHandle> RetainedTextures;
 
@@ -374,6 +389,7 @@ namespace Renderer
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
     DrawInstance* DrawListPushMaterial(const MaterialPassData& pass);
+    DrawInstance* DrawListPushCustomShader(const CustomShaderPassData& pass);
     void ReleaseRetainedTextures();
 
     namespace Internal

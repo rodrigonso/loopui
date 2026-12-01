@@ -140,6 +140,7 @@ set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/image_cache.cpp
     loopui/platform/renderer/material.cpp
     loopui/platform/renderer/path.cpp
+    loopui/platform/renderer/shader.cpp
     loopui/platform/renderer/text_shaper.cpp
     loopui/platform/renderer/text_draw.cpp
     loopui/platform/renderer/text_policy.cpp)
@@ -238,6 +239,7 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/renderer/d3d11/d3d11_material.cpp
     loopui/platform/renderer/d3d11/d3d11_path.cpp
     loopui/platform/renderer/d3d11/d3d11_renderer.cpp
+    loopui/platform/renderer/d3d11/d3d11_shader.cpp
     loopui/platform/renderer/d3d11/d3d11_text.cpp)
 
 if(APPLE)
@@ -326,7 +328,9 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/renderer/path_internal.h
     loopui/platform/renderer/text_policy.h
     loopui/platform/renderer/renderer.h
+    loopui/platform/renderer/shader.h
     loopui/platform/renderer/shader_abi.h
+    loopui/platform/renderer/shader_internal.h
     loopui/platform/renderer/types.h
     loopui/runtime/app.h
     loopui/runtime/context.h
@@ -593,6 +597,7 @@ loopui_configure_compilation(LoopUI)
 if(WIN32)
     target_link_libraries(LoopUI PUBLIC
         d3d11.lib
+        d3dcompiler.lib
         dxgi.lib
         dwrite.lib
         d2d1.lib

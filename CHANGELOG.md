@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Custom fragment shader API (`Renderer::CreateShader`, `Renderer::DestroyShader`,
+  `Renderer::DrawShader` in `loopui/platform/renderer/shader.h`): compile and run app-defined
+  HLSL (`ps_5_0` on Windows/D3D11) and Metal (MSL on macOS) fragment shaders with up to 16 `float4`
+  uniforms, elapsed `Time`, up to 4 `Image::Handle` texture slots, optional live UI backdrop capture
+  (`UsesBackdrop` + `LoopUISampleBackdrop`), automatic rounded-corner SDF antialiasing, clip-stack
+  and opacity integration, D3D11 device-loss recovery, and automatic per-context cleanup on hot
+  reload.
+
 ## [0.3.4] - 2026-11-30
 
 ### Added

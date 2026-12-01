@@ -28,6 +28,8 @@
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/shader.h"
+#include "loopui/platform/renderer/shader_internal.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
 #include "loopui/platform/renderer/draw_list.h"
 #include "loopui/platform/renderer/image_cache.h"

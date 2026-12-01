@@ -9,6 +9,7 @@
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/shader_internal.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/ui/debug_overlay.h"
 #include "loopui/ui/settings.h"
@@ -204,6 +205,7 @@ namespace Runtime
         Settings::Internal::Bind(context ? context->Settings : nullptr);
         Icons::Internal::Bind(context ? context->Icons : nullptr);
         Image::Internal::BindContext(context);
+        Renderer::Internal::BindShaderContext(context);
         UI::Internal::Bind(context ? context->Ui : nullptr);
     }
 
@@ -261,6 +263,7 @@ namespace Runtime
         Http::Internal::ReleaseQueue(context->Events);
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         Image::Internal::ReleaseOwnedBy(context);
+        Renderer::Internal::ReleaseShadersOwnedBy(context);
         MakeCurrent(nullptr);
 
         SArena_Release(context->FrameArena);

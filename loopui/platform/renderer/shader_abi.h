@@ -48,6 +48,8 @@ LOOPUI_ABI_CONSTF(LoopUIShadowSigmaWindow, 2.0);
 LOOPUI_ABI_CONSTF(LoopUIShadowEdgeCutoff, 0.1353352832);
 
 LOOPUI_ABI_CONST(LoopUIMaxClipDepth, 32);
+LOOPUI_ABI_CONST(LoopUIShaderMaxParams, 16);
+LOOPUI_ABI_CONST(LoopUIShaderMaxTextures, 4);
 
 #if !defined(LOOPUI_HLSL)
 
@@ -186,6 +188,23 @@ struct LoopUIDownscaleParams
     int DestinationH;
 };
 
+struct LoopUICustomShaderUniforms
+{
+    float ViewportW;
+    float ViewportH;
+    float Time;
+    float Scale;
+    float BackdropOriginX;
+    float BackdropOriginY;
+    float BackdropExtentW;
+    float BackdropExtentH;
+    float Opacity;
+    float _Pad0;
+    float _Pad1;
+    float _Pad2;
+    float Params[LoopUIShaderMaxParams][4];
+};
+
 #endif
 
 #if defined(__METAL_VERSION__)
@@ -313,6 +332,10 @@ static_assert(sizeof(LoopUIPathUniforms) == 16);
 static_assert(sizeof(LoopUIKawaseParams) == 32);
 static_assert(sizeof(LoopUIComposeParams) == 48);
 static_assert(sizeof(LoopUIDownscaleParams) == 16);
+static_assert(sizeof(LoopUICustomShaderUniforms) == 304);
+static_assert(offsetof(LoopUICustomShaderUniforms, BackdropOriginX) == 16);
+static_assert(offsetof(LoopUICustomShaderUniforms, Opacity) == 32);
+static_assert(offsetof(LoopUICustomShaderUniforms, Params) == 48);
 static_assert(offsetof(LoopUIDrawInstance, TexX) == 16);
 static_assert(offsetof(LoopUIDrawInstance, Color) == 32);
 static_assert(offsetof(LoopUIDrawInstance, CornerRadii) == 40);

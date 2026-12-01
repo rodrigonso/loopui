@@ -1,11 +1,13 @@
 #include "loopui/pch.h"
 #include "loopui/platform/renderer/draw_list.h"
+#include "loopui/platform/renderer/shader_internal.h"
 
 namespace Renderer
 {
     namespace
     {
         constexpr u32 c_initialMaterialPassCapacity = 16;
+        constexpr u32 c_initialCustomShaderPassCapacity = 16;
         constexpr u32 c_initialRetainedTextureCapacity = 128;
         constexpr u32 c_initialCommandCapacity = 128;
 
@@ -23,6 +25,7 @@ namespace Renderer
             ShrinkDrawArray(&dl.PathVertices, c_initialPathVertexCapacity);
             ShrinkDrawArray(&dl.PathIndices, c_initialPathIndexCapacity);
             ShrinkDrawArray(&dl.MaterialPasses, c_initialMaterialPassCapacity);
+            ShrinkDrawArray(&dl.CustomShaderPasses, c_initialCustomShaderPassCapacity);
             ShrinkDrawArray(&dl.Commands, c_initialCommandCapacity);
             ShrinkDrawArray(&dl.RetainedTextures, c_initialRetainedTextureCapacity);
         }
@@ -35,6 +38,7 @@ namespace Renderer
             dl.PathVertices = SArray_MakeOwned<PathInternal::MeshVertex>(c_initialPathVertexCapacity, "draw list");
             dl.PathIndices = SArray_MakeOwned<u32>(c_initialPathIndexCapacity, "draw list");
             dl.MaterialPasses = SArray_MakeOwned<MaterialPassData>(c_initialMaterialPassCapacity, "draw list");
+            dl.CustomShaderPasses = SArray_MakeOwned<CustomShaderPassData>(c_initialCustomShaderPassCapacity, "draw list");
             dl.Commands = SArray_MakeOwned<DrawCommand>(c_initialCommandCapacity, "draw list");
             dl.RetainedTextures = SArray_MakeOwned<TextureHandle>(c_initialRetainedTextureCapacity, "draw list");
         }
@@ -50,6 +54,7 @@ namespace Renderer
             SArray_Clear(&dl.PathVertices);
             SArray_Clear(&dl.PathIndices);
             SArray_Clear(&dl.MaterialPasses);
+            SArray_Clear(&dl.CustomShaderPasses);
             SArray_Clear(&dl.Commands);
 
             const Rect32 viewport = { 0, 0, (i32)viewportSize.Width, (i32)viewportSize.Height };
@@ -208,6 +213,26 @@ namespace Renderer
         return inst;
     }
 
+    DrawInstance* DrawListPushCustomShader(const CustomShaderPassData& pass)
+    {
+        DrawList& dl = g_frameState->DrawList;
+        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::CustomShader, dl.CustomShaderPasses.Count, 1 });
+        CustomShaderPassData* stored = SArray_Push(&dl.CustomShaderPasses, pass);
+        stored->InstanceIndex = dl.Instances.Count;
+
+        for (u32 i = 0; i < LoopUIShaderMaxTextures; i++)
+        {
+            if (stored->Textures[i])
+            {
+                *SArray_PushEmpty(&dl.RetainedTextures) = Backend::RetainTexture(stored->Textures[i]);
+            }
+        }
+
+        DrawInstance* inst = SArray_PushEmpty(&dl.Instances);
+        inst->ClipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
+        return inst;
+    }
+
     u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity)
     {
         u32 result = currentCapacity > 0 ? currentCapacity : initialCapacity;
@@ -237,6 +262,7 @@ namespace Renderer
         {
             if (!g_frameState) return;
             ReleaseRetainedTextures();
+            ReleaseDeferredShaders();
             SArena_Reset(g_frameState->PathScratchArena);
         }
 
@@ -244,12 +270,14 @@ namespace Renderer
         {
             if (!g_frameState) return;
             ReleaseRetainedTextures();
+            ReleaseDeferredShaders();
             DrawList& dl = g_frameState->DrawList;
             SArray_ReleaseOwned(&dl.Instances);
             SArray_ReleaseOwned(&dl.Clips);
             SArray_ReleaseOwned(&dl.PathVertices);
             SArray_ReleaseOwned(&dl.PathIndices);
             SArray_ReleaseOwned(&dl.MaterialPasses);
+            SArray_ReleaseOwned(&dl.CustomShaderPasses);
             SArray_ReleaseOwned(&dl.Commands);
             SArray_ReleaseOwned(&dl.RetainedTextures);
             SArena_Release(g_frameState->PathScratchArena);

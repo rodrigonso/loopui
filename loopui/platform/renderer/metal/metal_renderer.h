@@ -25,6 +25,7 @@
 #include "loopui/platform/renderer/shader_abi.h"
 #include "loopui/platform/renderer/draw_list.h"
 #include "loopui/platform/renderer/image_cache.h"
+#include "loopui/platform/renderer/shader_internal.h"
 
 @interface LoopUIMetalOwner : NSObject
 {
@@ -70,6 +71,8 @@
 @property(nonatomic, strong) id<MTLTexture> MaterialFullTexture;
 @property(nonatomic, strong) id<MTLTexture> MaterialDownTexture;
 @property(nonatomic, strong) id<MTLTexture> MaterialOutputTexture;
+@property(nonatomic, strong) id<MTLTexture> TransparentTexture;
+@property(nonatomic, strong) id<MTLTexture> ShaderBackdropTexture;
 
 @property(nonatomic, strong) NSMutableArray<NSData*>* RegisteredFontData;
 
@@ -114,6 +117,8 @@ namespace Renderer
         f32 WaitMs = 0.0f;
 
         MaterialResources Material = {};
+        u32 ShaderBackdropWidth = 0;
+        u32 ShaderBackdropHeight = 0;
 
         u32 InstanceBufferCapacity[c_maxFramesInFlight] = {};
         u32 ClipBufferCapacity[c_maxFramesInFlight] = {};
@@ -126,6 +131,7 @@ namespace Renderer
         bool PathIndexShrinkPending[c_maxFramesInFlight] = {};
         bool MaterialFullShrinkPending = false;
         bool MaterialDownShrinkPending = false;
+        bool ShaderBackdropShrinkPending = false;
     };
 
     static_assert(std::is_trivially_destructible_v<RendererState>);
@@ -162,4 +168,8 @@ namespace Renderer
 
     void MaterialReleaseResources();
     void SubmitMaterialPass(const MaterialPassData& pass);
+
+    void CustomShaderReleaseResources();
+    id<MTLTexture> MetalPrepareCustomShaderBackdrop(const CustomShaderPassData& pass);
+    id<MTLTexture> MetalCustomShaderTransparentTexture();
 }

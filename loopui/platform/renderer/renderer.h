@@ -6,6 +6,7 @@
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/path.h"
+#include "loopui/platform/renderer/shader.h"
 
 namespace Renderer
 {
@@ -55,6 +56,7 @@ namespace Renderer
     void DrawMaterial(Rect32 rect, const MaterialStyle& desc, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void DrawShadow(Rect32 rect, const ShadowStyle& desc, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0, bool casterFillsCore = false);
     void FillGradient(Rect32 rect, const GradientStyle& gradient, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
+    void DrawShader(Rect32 rect, ShaderHandle shader, const ShaderParams& params = {}, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color);
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth);
     void DrawPath(PathView path, const PathStyle& style);

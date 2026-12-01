@@ -246,6 +246,7 @@ namespace Renderer
             }
             state->MaterialFullShrinkPending = pending;
             state->MaterialDownShrinkPending = pending;
+            state->ShaderBackdropShrinkPending = pending;
         }
     }
 
@@ -382,6 +383,7 @@ namespace Renderer
             MetalEnsureCorePipeline();
             InitializeTextResources(permanentArena);
             InitializeImageResources(permanentArena);
+            InitializeShaderResources(permanentArena);
         }
     }
 
@@ -400,7 +402,9 @@ namespace Renderer
             ReleaseRetainedTextures();
             ReleaseTextResources();
             ReleaseImageResources();
+            ReleaseShaderResources();
             MaterialReleaseResources();
+            CustomShaderReleaseResources();
             for (Target& target : g_rendererState->Targets) ReleaseTarget(&target);
 
             owner.RenderEncoder = nil;
@@ -584,6 +588,7 @@ namespace Renderer
             target->HasCompletedFrame = !target->NativeWindow;
 
             ReleaseRetainedTextures();
+            ReleaseDeferredShaders();
             owner.RenderEncoder = nil;
             owner.CommandBuffer = nil;
             owner.Drawable = nil;
@@ -615,6 +620,7 @@ namespace Renderer
             }
             if (owner.RenderEncoder) [owner.RenderEncoder endEncoding];
             ReleaseRetainedTextures();
+            ReleaseDeferredShaders();
             owner.RenderEncoder = nil;
             owner.CommandBuffer = nil;
             owner.Drawable = nil;
@@ -722,6 +728,7 @@ namespace Renderer
             None,
             Quad,
             Path,
+            CustomShader,
         };
         id<MTLRenderCommandEncoder> encoder = nil;
         BoundPipeline bound = BoundPipeline::None;
@@ -821,6 +828,44 @@ namespace Renderer
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 DrawQuads(BindQuadPipeline(), pass.InstanceIndex, 1);
+                break;
+            }
+
+            case DrawCommandKind::CustomShader:
+            {
+                const CustomShaderPassData& pass = drawList.CustomShaderPasses.Data[command.Start];
+                id<MTLRenderPipelineState> customPipeline = (__bridge id<MTLRenderPipelineState>)pass.Shader;
+                if (!customPipeline) break;
+
+                id<MTLTexture> backdrop = MetalPrepareCustomShaderBackdrop(pass);
+                id<MTLTexture> fallback = MetalCustomShaderTransparentTexture();
+                id<MTLRenderCommandEncoder> current = Encoder();
+
+                [current setRenderPipelineState:customPipeline];
+                [current setVertexBuffer:owner.QuadVertexBuffer offset:0 atIndex:LoopUIBufferIndexQuadVertices];
+                [current setVertexBytes:&quadUniforms length:sizeof(quadUniforms) atIndex:LoopUIBufferIndexUniforms];
+                [current setFragmentBytes:&pass.Uniforms length:sizeof(pass.Uniforms) atIndex:LoopUIBufferIndexUniforms];
+                [current setFragmentTexture:backdrop atIndex:0];
+                for (u32 slot = 0; slot < LoopUIShaderMaxTextures; ++slot)
+                {
+                    id<MTLTexture> tex = pass.Textures[slot] ? (__bridge id<MTLTexture>)pass.Textures[slot] : fallback;
+                    [current setFragmentTexture:tex atIndex:slot + 1];
+                }
+                DrawQuads(current, pass.InstanceIndex, 1);
+
+                id<MTLTexture> restoreTextures[4] = {
+                    owner.WhiteTexture,
+                    owner.MaterialOutputTexture ? owner.MaterialOutputTexture : owner.WhiteTexture,
+                    owner.NoiseTexture,
+                    owner.WhiteTexture,
+                };
+                for (u32 slot = 0; slot < 4; ++slot)
+                {
+                    [current setFragmentTexture:restoreTextures[slot] atIndex:slot];
+                    boundTextures[slot] = (__bridge void*)restoreTextures[slot];
+                }
+                [current setFragmentTexture:fallback atIndex:4];
+                bound = BoundPipeline::CustomShader;
                 break;
             }
             }

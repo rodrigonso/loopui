@@ -667,6 +667,7 @@ namespace Renderer
         {
             ReleasePipeline();
             MaterialReleaseResources();
+            CustomShaderReleaseResources();
             PathReleaseResources();
 
             for (auto& frame : g_rendererState->GpuTiming)
@@ -729,6 +730,7 @@ namespace Renderer
         {
             OnGlyphAtlasDeviceLoss();
             OnImageDeviceLoss();
+            OnShaderDeviceLoss();
 
             for (Target& target : g_rendererState->Targets)
             {
@@ -752,6 +754,7 @@ namespace Renderer
 
         InitializeGlyphAtlas(permanentArena);
         InitializeImageResources(permanentArena);
+        InitializeShaderResources(permanentArena);
     }
 
     bool RegisterFontData(const void* fontData, u32 fontDataSize)
@@ -799,6 +802,7 @@ namespace Renderer
         Text::ClearCache();
         ShutdownGlyphAtlas();
         ReleaseImageResources();
+        ReleaseShaderResources();
         for (Target& target : g_rendererState->Targets)
         {
             if (target.InUse) ReleaseTargetResources(&target);
@@ -947,6 +951,7 @@ namespace Renderer
         CountFrameDraws();
         SubmitFramePasses(sz.Width, sz.Height);
         ReleaseRetainedTextures();
+        ReleaseDeferredShaders();
 
         ctx->End(writeFrame.TimestampEnd);
         ctx->End(writeFrame.Disjoint);
@@ -1133,7 +1138,8 @@ namespace Renderer
         {
             None,
             Quad,
-            Path
+            Path,
+            CustomShader
         } bound = BoundPipeline::None;
         ID3D11ShaderResourceView* boundTextures[4] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
 
@@ -1208,11 +1214,23 @@ namespace Renderer
                 boundTextures[1] = nullptr;
                 break;
             }
+
+            case DrawCommandKind::CustomShader:
+            {
+                const CustomShaderPassData& pass = dl.CustomShaderPasses.Data[command.Start];
+                SubmitCustomShaderPass(pass);
+                bound = BoundPipeline::CustomShader;
+                boundTextures[0] = pl.WhiteTextureSRV;
+                boundTextures[1] = nullptr;
+                boundTextures[2] = nullptr;
+                boundTextures[3] = pl.WhiteTextureSRV;
+                break;
+            }
             }
         }
 
-        ID3D11ShaderResourceView* none[5] = {};
-        ctx->PSSetShaderResources(0, 5, none);
+        ID3D11ShaderResourceView* none[6] = {};
+        ctx->PSSetShaderResources(0, 6, none);
         ctx->VSSetShaderResources(4, 1, none);
         ID3D11RenderTargetView* nullRTV = nullptr;
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
