@@ -602,7 +602,16 @@ if(WIN32)
         imm32.lib
         dwmapi.lib
         winhttp.lib
-        windowscodecs.lib)
+        windowscodecs.lib
+        delayimp.lib)
+    target_link_options(LoopUI PUBLIC
+        /DELAYLOAD:winhttp.dll
+        /DELAYLOAD:d2d1.dll
+        /DELAYLOAD:ole32.dll
+        /DELAYLOAD:shell32.dll
+        /DELAYLOAD:windowscodecs.dll
+        /DELAYLOAD:imm32.dll
+        /IGNORE:4199)
 
     # The Windows backend set, as its own target. Linking the object library folds its
     # objects into LoopUI.lib while allowing it to carry the native Windows PCH.

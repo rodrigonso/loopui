@@ -2,6 +2,7 @@
 #include "loopui/core/time.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
+#include "loopui/platform/renderer/material.h"
 #include "loopui/platform/renderer/text_shaper.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
 #include "loopui/runtime/runtime.h"
@@ -387,50 +388,39 @@ namespace Renderer
             S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.WhiteTexture, nullptr,
                 &g_rendererState->Pipeline.WhiteTextureSRV));
 
-            {
-                const u32 c_noiseDim = 256;
-                u8 noisePixels[c_noiseDim * c_noiseDim];
-                u32 rngState = 0x9E3779B9u;
-                auto NextRand = [&rngState]() -> f32
-                {
-                    rngState ^= rngState << 13;
-                    rngState ^= rngState >> 17;
-                    rngState ^= rngState << 5;
-                    return (f32)(rngState & 0xFFFFFF) / (f32)0xFFFFFF;
-                };
-
-                for (u32 i = 0; i < c_noiseDim * c_noiseDim; i++)
-                {
-                    f32 avg = (NextRand() + NextRand() + NextRand() + NextRand()) * 0.25f;
-                    i32 quantized = (i32)(avg * 255.0f + 0.5f);
-                    noisePixels[i] = (u8)(quantized < 0 ? 0 : (quantized > 255 ? 255 : quantized));
-                }
-
-                D3D11_TEXTURE2D_DESC noiseDesc = {};
-                noiseDesc.Width = c_noiseDim;
-                noiseDesc.Height = c_noiseDim;
-                noiseDesc.MipLevels = 1;
-                noiseDesc.ArraySize = 1;
-                noiseDesc.Format = DXGI_FORMAT_R8_UNORM;
-                noiseDesc.SampleDesc.Count = 1;
-                noiseDesc.Usage = D3D11_USAGE_IMMUTABLE;
-                noiseDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                D3D11_SUBRESOURCE_DATA noiseData = {};
-                noiseData.pSysMem = noisePixels;
-                noiseData.SysMemPitch = c_noiseDim;
-                S_FAIL_IF_FAILED(device->CreateTexture2D(&noiseDesc, &noiseData, &g_rendererState->Pipeline.NoiseTexture));
-                S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.NoiseTexture, nullptr,
-                    &g_rendererState->Pipeline.NoiseTextureSRV));
-
-                D3D11_SAMPLER_DESC noiseSampDesc = {};
-                noiseSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-                noiseSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-                noiseSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-                noiseSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-                S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.NoiseSampler));
-            }
+            D3D11_SAMPLER_DESC noiseSampDesc = {};
+            noiseSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+            noiseSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+            noiseSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+            noiseSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+            S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.NoiseSampler));
 
             g_rendererState->Pipeline.Initialized = true;
+        }
+
+        void EnsureNoiseTexture()
+        {
+            if (g_rendererState->Pipeline.NoiseTextureSRV) return;
+
+            ID3D11Device* device = g_rendererState->DeviceResources.Device;
+            u8 noisePixels[c_noiseTextureDimension * c_noiseTextureDimension];
+            FillNoiseTexture(noisePixels, c_noiseTextureDimension);
+
+            D3D11_TEXTURE2D_DESC noiseDesc = {};
+            noiseDesc.Width = c_noiseTextureDimension;
+            noiseDesc.Height = c_noiseTextureDimension;
+            noiseDesc.MipLevels = 1;
+            noiseDesc.ArraySize = 1;
+            noiseDesc.Format = DXGI_FORMAT_R8_UNORM;
+            noiseDesc.SampleDesc.Count = 1;
+            noiseDesc.Usage = D3D11_USAGE_IMMUTABLE;
+            noiseDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA noiseData = {};
+            noiseData.pSysMem = noisePixels;
+            noiseData.SysMemPitch = c_noiseTextureDimension;
+            S_FAIL_IF_FAILED(device->CreateTexture2D(&noiseDesc, &noiseData, &g_rendererState->Pipeline.NoiseTexture));
+            S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.NoiseTexture, nullptr,
+                &g_rendererState->Pipeline.NoiseTextureSRV));
         }
 
         void ReleaseColorBuffer(ColorBuffer* buffer)
@@ -442,8 +432,6 @@ namespace Renderer
             buffer->AllocatedWidth = 0;
             buffer->AllocatedHeight = 0;
         }
-
-        u32 BufferCount(const Target* target) { return target->NativeWindow ? c_presentationBuffersPerWindow : 1; }
 
         void InitializeColorBuffer(const Target* target, ColorBuffer* buffer, u32 allocateWidth, u32 allocateHeight)
         {
@@ -462,14 +450,6 @@ namespace Renderer
 
             buffer->AllocatedWidth = allocateWidth;
             buffer->AllocatedHeight = allocateHeight;
-        }
-
-        void InitializeColorBuffers(Target* target, u32 allocateWidth, u32 allocateHeight)
-        {
-            for (u32 i = 0; i < BufferCount(target); i++)
-            {
-                InitializeColorBuffer(target, &target->Buffers[i], allocateWidth, allocateHeight);
-            }
         }
 
         void EnsurePresentation()
@@ -514,7 +494,7 @@ namespace Renderer
             S_FAIL_IF_FAILED(dcompVisual->SetContent(dcompSurface));
             dcompSurface->Release();
 
-            InitializeColorBuffers(target, width, height);
+            InitializeColorBuffer(target, &target->Buffers[0], width, height);
 
             S_FAIL_IF_FAILED(deviceResources->DCompDevice->Commit());
             dcompVisual->Release();
@@ -559,18 +539,37 @@ namespace Renderer
         void AcquirePresentationBuffer(Target* target)
         {
             HANDLE availableEvents[c_presentationBuffersPerWindow] = {};
+            u32 initializedCount = 0;
             for (u32 i = 0; i < c_presentationBuffersPerWindow; i++)
             {
-                availableEvents[i] = target->Buffers[i].AvailableEvent;
+                if (!target->Buffers[i].AvailableEvent) break;
+                availableEvents[initializedCount++] = target->Buffers[i].AvailableEvent;
+            }
+            S_FAIL_IF(initializedCount == 0);
+
+            if (initializedCount < c_presentationBuffersPerWindow)
+            {
+                const DWORD probe = ::WaitForMultipleObjects(initializedCount, availableEvents, FALSE, 0);
+                if (probe < initializedCount)
+                {
+                    target->Current = &target->Buffers[probe];
+                    return;
+                }
+                S_FAIL_IF(probe != WAIT_TIMEOUT);
+
+                ColorBuffer* next = &target->Buffers[initializedCount];
+                InitializeColorBuffer(target, next, target->AllocatedSize.Width, target->AllocatedSize.Height);
+                target->Current = next;
+                return;
             }
 
             const u64 waitStart = Time::GetHighResTicks();
-            DWORD waitResult = ::WaitForMultipleObjects(c_presentationBuffersPerWindow, availableEvents, FALSE, INFINITE);
+            DWORD waitResult = ::WaitForMultipleObjects(initializedCount, availableEvents, FALSE, INFINITE);
             AddWaitSince(waitStart);
 
             S_FAIL_IF(waitResult == WAIT_FAILED);
-            S_FAIL_IF(waitResult >= WAIT_ABANDONED_0 && waitResult < WAIT_ABANDONED_0 + c_presentationBuffersPerWindow);
-            S_FAIL_IF(waitResult >= c_presentationBuffersPerWindow);
+            S_FAIL_IF(waitResult >= WAIT_ABANDONED_0 && waitResult < WAIT_ABANDONED_0 + initializedCount);
+            S_FAIL_IF(waitResult >= initializedCount);
 
             target->Current = &target->Buffers[waitResult];
         }
@@ -854,7 +853,7 @@ namespace Renderer
         {
             target->AllocatedSize = desired;
             if (window) InitializeWindowPresentation(target, desired.Width, desired.Height);
-            else InitializeColorBuffers(target, desired.Width, desired.Height);
+            else InitializeColorBuffer(target, &target->Buffers[0], desired.Width, desired.Height);
         }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
 
@@ -1199,6 +1198,7 @@ namespace Renderer
             {
                 const MaterialPassData& pass = dl.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
+                EnsureNoiseTexture();
                 BindQuadPipeline();
                 BindTexture(1, g_rendererState->Material.BlurOutputSRV);
                 BindTexture(2, pl.NoiseTextureSRV);

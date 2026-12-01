@@ -79,7 +79,6 @@ namespace Runtime
             u64 lastTimeUs = 0;
             bool hasFrame = false;
             bool shown = false;
-            bool appearanceApplied = false;
             bool dark = true;
             for (;;)
             {
@@ -101,9 +100,8 @@ namespace Runtime
                 Windowing::SetCursor(last.Cursor);
                 Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
                 Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
-                if (!appearanceApplied || last.Dark != dark)
+                if (last.Dark != dark)
                 {
-                    appearanceApplied = true;
                     dark = last.Dark;
                     Windowing::RefreshAppearance(dark);
                     last.Reasons |= FrameReason::Window;
@@ -112,7 +110,7 @@ namespace Runtime
                 {
                     shown = true;
                     Windowing::ShowAndFocus(host->Window);
-                    last.Reasons |= FrameReason::Window;
+                    Log::Internal::FlushDeferred();
                 }
             }
 

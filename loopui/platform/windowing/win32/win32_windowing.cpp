@@ -27,6 +27,7 @@ namespace
     constexpr UINT c_msgDestroyWindow = WM_APP;
     constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
     constexpr UINT c_msgShowAndFocus = WM_APP + 2;
+    constexpr UINT c_msgPostShowInit = WM_APP + 3;
 
     struct RegionRegistry
     {
@@ -54,6 +55,8 @@ namespace
         bool WaitingForResize = false;
         bool WasMinimized = false;
         bool RenderThreadActive = false;
+        bool OleInitialized = false;
+        bool PostShowInitialized = false;
         HANDLE ResizePresentedEvent = nullptr;
         HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
@@ -106,7 +109,8 @@ namespace
         {
             SLockAcquire(&g_state->MetricsLock);
             const u64 nowMs = ::GetTickCount64();
-            if (!g_state->RenderThreadActive || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0 || nowMs >= deadlineMs)
+            if (!g_state->RenderThreadActive || g_state->PresentedGeneration == 0
+                || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0 || nowMs >= deadlineMs)
             {
                 g_state->WaitingForResize = false;
                 SLockRelease(&g_state->MetricsLock);
@@ -327,12 +331,6 @@ namespace
         f32 inverse = 1.0f / scale;
         return { (i32)((f32)physical.X * inverse), (i32)((f32)physical.Y * inverse) };
     }
-
-    void ApplyCurrentAppearance(HWND hwnd)
-    {
-        EnableCustomFrame(hwnd);
-        ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
-    }
 }
 
 void Windowing::Initialize(SArena* permanentArena)
@@ -436,13 +434,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     g_state->RenderThreadMain = renderThreadMain;
     g_state->RenderThreadUser = user;
 
-    ::SetProcessWorkingSetSize(::GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
-
     InitializeCursors();
-    ::ImmDisableIME(-1);
-
-    const HRESULT ole = ::OleInitialize(nullptr);
-    if (FAILED(ole)) Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed, 0x%08X)"), (u32)ole);
 
     g_state->ResizePresentedEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
@@ -452,10 +444,8 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     {
         if (mainWindow) ::DestroyWindow(mainWindow);
         CloseResizeEvent();
-        if (SUCCEEDED(ole)) ::OleUninitialize();
         return 1;
     }
-    if (SUCCEEDED(ole)) Windowing::Internal::RegisterDropTarget(mainWindow, config.Events);
 
     SChar threadDesc[128];
     SStr_Format(threadDesc, S("%s Render Thread"), config.AppName);
@@ -471,7 +461,11 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     ::WaitForSingleObject(renderThread, 5000);
     ::CloseHandle(renderThread);
     CloseResizeEvent();
-    if (SUCCEEDED(ole)) ::OleUninitialize();
+    if (g_state->OleInitialized)
+    {
+        ::OleUninitialize();
+        g_state->OleInitialized = false;
+    }
 
     return 0;
 }
@@ -519,8 +513,6 @@ namespace
         g_state->LastMonitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         g_state->ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
         SAtomicStore(&g_state->DPI, ::GetDpiForWindow(hwnd));
-        Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
-        ApplyCurrentAppearance(hwnd);
 
         return hwnd;
     }
@@ -546,13 +538,13 @@ namespace
         {
         case WM_CREATE:
         {
-            ApplyCurrentAppearance(hwnd);
+            EnableCustomFrame(hwnd);
+            ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
             Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
             break;
         }
         case WM_ACTIVATE:
         {
-            ApplyCurrentAppearance(hwnd);
             if (LOWORD(wParam) == WA_INACTIVE)
             {
                 ResetTrackedInput(hwnd);
@@ -692,18 +684,39 @@ namespace
         }
         case c_msgRefreshAppearance:
         {
-            ApplyCurrentAppearance(hwnd);
+            ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
             return 0;
         }
         case c_msgShowAndFocus:
         {
             ::ShowWindow(hwnd, SW_SHOW);
             ::SetForegroundWindow(hwnd);
+            if (!g_state->PostShowInitialized)
+            {
+                g_state->PostShowInitialized = true;
+                ::PostMessageW(hwnd, c_msgPostShowInit, 0, 0);
+            }
+            return 0;
+        }
+        case c_msgPostShowInit:
+        {
+            ::ImmDisableIME(-1);
+            const HRESULT ole = ::OleInitialize(nullptr);
+            if (SUCCEEDED(ole))
+            {
+                g_state->OleInitialized = true;
+                Windowing::Internal::RegisterDropTarget(hwnd, Events());
+            }
+            else
+            {
+                Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed, 0x%08X)"), (u32)ole);
+            }
+            ::SetProcessWorkingSetSize(::GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
             return 0;
         }
         case WM_DESTROY:
         {
-            Windowing::Internal::RevokeDropTarget(hwnd);
+            if (g_state->OleInitialized) Windowing::Internal::RevokeDropTarget(hwnd);
             ::PostQuitMessage(0);
             return 0;
         }
@@ -750,7 +763,7 @@ namespace
             if (!shouldPresent) return 0;
 
             RequestFrame();
-            if (w > 0 && h > 0) WaitForPresentedGeneration(generation);
+            if (w > 0 && h > 0 && ::IsWindowVisible(hwnd)) WaitForPresentedGeneration(generation);
             return 0;
         }
         case WM_MOVE:

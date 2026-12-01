@@ -67,6 +67,7 @@ namespace Http
         {
             SArena Arena;
             HINTERNET Session;
+            SChar UserAgent[128];
             Entry Entries[c_maxRequestSlots];
             u32 NextRequestId;
             u32 EntriesInUse;
@@ -708,6 +709,36 @@ namespace Http
             if (handleToClose) ::WinHttpCloseHandle(handleToClose);
             if (claimedCompletion) QueueClaimedCompletion(entry);
         }
+        bool EnsureSession()
+        {
+            if (IsShuttingDown()) return false;
+            HTTPSystem* system = g_httpSystem;
+            ::AcquireSRWLockExclusive(&system->Lock);
+            if (!system->Session && !IsShuttingDown())
+            {
+                g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                S_FAIL_IF(!g_drained);
+
+                // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
+                HINTERNET session = ::WinHttpOpen(ToWide(system->UserAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                    WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+                S_FAIL_IF(session == nullptr);
+
+                for (u32 i = 0; i < ARRAYSIZE(c_sessionOptions); i++)
+                {
+                    S_FAIL_IF(!::WinHttpSetOption(session, c_sessionOptions[i].Option, (void*)&c_sessionOptions[i].Value,
+                        sizeof(c_sessionOptions[i].Value)));
+                }
+
+                WINHTTP_STATUS_CALLBACK previous =
+                    ::WinHttpSetStatusCallback(session, WinHTTPCallback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+                S_FAIL_IF(previous == WINHTTP_INVALID_STATUS_CALLBACK);
+                system->Session = session;
+            }
+            const bool ready = system->Session != nullptr && !IsShuttingDown();
+            ::ReleaseSRWLockExclusive(&system->Lock);
+            return ready;
+        }
     }
 
     void Initialize(const SChar* appName)
@@ -718,29 +749,11 @@ namespace Http
         system->Arena = arena;
         system->NextRequestId = 1;
         ::InitializeConditionVariable(&system->ParseDone);
+        SStr_Format(system->UserAgent, S("%s/1.0"), appName && appName[0] ? appName : S("LoopUI"));
         g_shuttingDown = 0;
         g_outstanding = 0;
-        g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        S_FAIL_IF(!g_drained);
+        g_drained = nullptr;
         g_httpSystem = system;
-
-        SChar userAgent[128];
-        SStr_Format(userAgent, S("%s/1.0"), appName && appName[0] ? appName : S("LoopUI"));
-
-        // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
-        system->Session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-            WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
-        S_FAIL_IF(system->Session == nullptr);
-
-        for (u32 i = 0; i < ARRAYSIZE(c_sessionOptions); i++)
-        {
-            S_FAIL_IF(!::WinHttpSetOption(system->Session, c_sessionOptions[i].Option, (void*)&c_sessionOptions[i].Value,
-                sizeof(c_sessionOptions[i].Value)));
-        }
-
-        WINHTTP_STATUS_CALLBACK previous =
-            ::WinHttpSetStatusCallback(system->Session, WinHTTPCallback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
-        S_FAIL_IF(previous == WINHTTP_INVALID_STATUS_CALLBACK);
     }
 
     RequestId Start(const Request& request)
@@ -753,6 +766,7 @@ namespace Http
 
         Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
         S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
+        if (!EnsureSession()) return InvalidRequestId;
         Entry* entry = AcquireEntry();
         if (!entry) return InvalidRequestId;
         const RequestId requestId = entry->Public.Id;
@@ -941,35 +955,44 @@ namespace Http
         HINTERNET handles[c_maxRequestSlots * 2] = {};
         u32 handleCount = 0;
         ::AcquireSRWLockExclusive(&system->Lock);
-        for (Entry& entry : system->Entries)
+        HINTERNET session = system->Session;
+        if (session)
         {
-            if (entry.Public.Id == InvalidRequestId) continue;
-            entry.CloseRequested = true;
-            if (HINTERNET req = TakeRequestHandleForClose_LockHeld(&entry)) handles[handleCount++] = req;
-            if (entry.ConnectionHandle)
+            for (Entry& entry : system->Entries)
             {
-                handles[handleCount++] = entry.ConnectionHandle;
-                entry.ConnectionHandle = nullptr;
+                if (entry.Public.Id == InvalidRequestId) continue;
+                entry.CloseRequested = true;
+                if (HINTERNET req = TakeRequestHandleForClose_LockHeld(&entry)) handles[handleCount++] = req;
+                if (entry.ConnectionHandle)
+                {
+                    handles[handleCount++] = entry.ConnectionHandle;
+                    entry.ConnectionHandle = nullptr;
+                }
             }
         }
         ::ReleaseSRWLockExclusive(&system->Lock);
-        for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
 
-        // Freeing the system before WinHTTP and the thread pool are done with it would crash in
-        // their callbacks. If they never finish, its memory is left for the process's exit.
-        constexpr DWORD c_drainTimeoutMs = 2000;
-        if (::InterlockedCompareExchange(&g_outstanding, 0, 0) != 0 && ::WaitForSingleObject(g_drained, c_drainTimeoutMs) != WAIT_OBJECT_0)
+        if (session)
         {
-            Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
-            return;
+            for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
+
+            // Freeing the system before WinHTTP and the thread pool are done with it would crash in
+            // their callbacks. If they never finish, its memory is left for the process's exit.
+            constexpr DWORD c_drainTimeoutMs = 2000;
+            if (::InterlockedCompareExchange(&g_outstanding, 0, 0) != 0 && ::WaitForSingleObject(g_drained, c_drainTimeoutMs) != WAIT_OBJECT_0)
+            {
+                Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
+                return;
+            }
+
+            ::WinHttpSetStatusCallback(session, nullptr, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+            ::WinHttpCloseHandle(session);
+            for (Entry& entry : system->Entries) SArena_Release(&entry.Arena);
+            ::CloseHandle(g_drained);
+            g_drained = nullptr;
         }
 
-        ::WinHttpSetStatusCallback(system->Session, nullptr, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
-        ::WinHttpCloseHandle(system->Session);
-        for (Entry& entry : system->Entries) SArena_Release(&entry.Arena);
         g_httpSystem = nullptr;
-        ::CloseHandle(g_drained);
-        g_drained = nullptr;
         SArena arena = system->Arena;
         SArena_Release(&arena);
     }

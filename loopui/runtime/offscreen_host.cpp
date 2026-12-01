@@ -95,6 +95,7 @@ namespace Runtime::Offscreen
         context.Services = { host, SetClipboardText, GetClipboardText, RunWindowCommand };
         context.Environment = host->Environment;
         host->Context = CreateContext(context);
+        Log::Internal::FlushDeferred();
         return host;
     }
 

@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Changed
+
+- Reduced startup time to first frame (~276 ms → ~175 ms on Windows) by fixing a Win32 hidden-window
+  `WM_SIZE` resize-sync stall, deferring OLE drag-drop/IME/working-set setup and log file opening
+  until after the first frame is shown, lazily initializing HTTP sessions, frosted-material noise
+  textures, and secondary D3D11 presentation buffers, and delay-loading non-startup Windows DLLs.
+
 ## [0.3.4] - 2026-11-30
 
 ### Added
