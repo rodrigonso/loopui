@@ -5195,6 +5195,62 @@ namespace
         Close(app);
     }
 
+    struct OverflowScrollLayoutApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column());
+            {
+                UI::BeginContainer(S("list"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Overflow(UI::Overflow::Auto));
+                for (u32 i = 0; i < 20; i++)
+                {
+                    UI::BeginContainer(UI::KeyedID(S("card"), i), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(4).Padding(UI::Padding(8)));
+                    {
+                        UI::BeginContainer(S("hdr"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
+                        UI::Text(S("title"), SString_Literal(frame, S("Card")));
+                        UI::BeginContainer(S("sp"), UI::ElementOptions{}.Width(UI::SizeFill()));
+                        UI::EndContainer();
+                        UI::EndContainer();
+
+                        UI::Text(S("body"),
+                            SString_Literal(frame, S("Wrapped paragraph text long enough to span multiple lines across the card width.")));
+
+                        UI::BeginContainer(S("tags"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap().Gap(4));
+                        UI::Text(S("t0"), SString_Literal(frame, S("one")));
+                        UI::Text(S("t1"), SString_Literal(frame, S("two")));
+                        UI::EndContainer();
+                    }
+                    UI::EndContainer();
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("pct_host"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Column());
+                UI::BeginContainer(S("pct_child"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePercent(50)));
+                UI::EndContainer();
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void OverflowScrollSinglePassLayout()
+    {
+        Session* app = OpenFor<OverflowScrollLayoutApp>({ 320, 300 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 1");
+
+        const u64 bodyH = QueryNumber(engine, S("query body --in card:0 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        const u64 pctH = QueryNumber(engine, S("query pct_child --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        CHECK(bodyH >= 30);
+        CHECK(pctH == 50);
+        DO(engine, "perf layout.computed <= 200");
+        DO(engine, "perf layout.cached == 0");
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5292,6 +5348,7 @@ namespace
         { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "DiagnosticsFilterAndExplicitZero", DiagnosticsFilterAndExplicitZero },
+        { "OverflowScrollSinglePassLayout", OverflowScrollSinglePassLayout },
         { "PerfCounts", PerfCounts },
         { "Options", RunOptionsTests },
     };

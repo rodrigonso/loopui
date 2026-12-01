@@ -206,6 +206,8 @@ namespace UI
         u8 HasContentBaseline : 1 = 0;
         u8 HasContentMaxSize : 1 = 0;
         u8 NeedsBaseline : 1 = 0;
+        u8 ContentMinHeightIsNatural : 1 = 0;
+        u8 HasAbsoluteChild : 1 = 0;
 
         LayoutGeometry Geometry = {};
         LayoutScroll Scroll = {};

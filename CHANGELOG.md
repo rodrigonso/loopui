@@ -16,6 +16,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `WM_SIZE` resize-sync stall, deferring OLE drag-drop/IME/working-set setup and log file opening
   until after the first frame is shown, lazily initializing HTTP sessions, frosted-material noise
   textures, and secondary D3D11 presentation buffers, and delay-loading non-startup Windows DLLs.
+- Improved flex layout throughput (~3x faster on nested scrollable layouts) by tracking per-axis
+  `SizeSensitive` and `Shrinkable` masks in `LayoutMeasure`, fixing `MeasureText`'s `MinContent`
+  height clamping, compacting `MeasureCache` to one inline entry with lazy overflow slots, skipping
+  redundant settle/re-measure passes, using stack `FlexLine` storage for non-wrapping containers,
+  and gating absolute-child scans with `HasAbsoluteChild`.
 
 ## [0.3.4] - 2026-11-30
 

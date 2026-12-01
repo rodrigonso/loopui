@@ -257,6 +257,7 @@ namespace UI
             {
                 SetContentMaxSize(node, { metrics.Natural.Width, metrics.LineBox.Height });
                 SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, BaselineAnchorOf(data->Align));
+                if (constraints.MinContent) return { (u32)metrics.Natural.Width, (u32)metrics.LineBox.Height };
                 return { min((u32)metrics.Natural.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
             }
 
@@ -266,7 +267,9 @@ namespace UI
             SetContentBaseline(node, metrics.Baseline, layout->LineCount * metrics.LineBox.Height, BaselineAnchorOf(data->Align));
 
             const u32 width = (u32)ceilf(layout->ContentWidth);
-            const Size32 result = { constraints.MinContent ? width : min(width, constraints.MaxWidth), min(layout->LineCount * metrics.LineBox.Height, constraints.MaxHeight) };
+            const u32 height = layout->LineCount * metrics.LineBox.Height;
+            const Size32 result = { constraints.MinContent ? width : min(width, constraints.MaxWidth),
+                constraints.MinContent ? height : min(height, constraints.MaxHeight) };
             return result;
         }
     }
@@ -535,6 +538,7 @@ namespace UI
         }
 
         Element& element = MakeElement<TextResult>(id, elementOptions);
+        element.ContentMinHeightIsNatural = 1;
         element.DataAs<TextResult>() = frameData;
         return MakeResult<TextResult>(ResultFromElement(&element));
     }
