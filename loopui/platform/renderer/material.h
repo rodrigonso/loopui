@@ -22,6 +22,9 @@ namespace Renderer
 
     LoopUIDownscaleParams ComputeDownscaleParams(const MaterialPassData& pass, const BlurPlan& plan);
 
+    constexpr u32 c_noiseTextureDimension = 256;
+    void FillNoiseTexture(u8* outPixels, u32 dimension);
+
     namespace Backend
     {
         bool CanCaptureBackdrop();

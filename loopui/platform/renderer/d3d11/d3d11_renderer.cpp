@@ -2,6 +2,7 @@
 #include "loopui/core/time.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
+#include "loopui/platform/renderer/material.h"
 #include "loopui/platform/renderer/text_shaper.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
 #include "loopui/runtime/runtime.h"
@@ -402,27 +403,12 @@ namespace Renderer
             if (g_rendererState->Pipeline.NoiseTextureSRV) return;
 
             ID3D11Device* device = g_rendererState->DeviceResources.Device;
-            const u32 c_noiseDim = 256;
-            u8 noisePixels[c_noiseDim * c_noiseDim];
-            u32 rngState = 0x9E3779B9u;
-            auto NextRand = [&rngState]() -> f32
-            {
-                rngState ^= rngState << 13;
-                rngState ^= rngState >> 17;
-                rngState ^= rngState << 5;
-                return (f32)(rngState & 0xFFFFFF) / (f32)0xFFFFFF;
-            };
-
-            for (u32 i = 0; i < c_noiseDim * c_noiseDim; i++)
-            {
-                f32 avg = (NextRand() + NextRand() + NextRand() + NextRand()) * 0.25f;
-                i32 quantized = (i32)(avg * 255.0f + 0.5f);
-                noisePixels[i] = (u8)(quantized < 0 ? 0 : (quantized > 255 ? 255 : quantized));
-            }
+            u8 noisePixels[c_noiseTextureDimension * c_noiseTextureDimension];
+            FillNoiseTexture(noisePixels, c_noiseTextureDimension);
 
             D3D11_TEXTURE2D_DESC noiseDesc = {};
-            noiseDesc.Width = c_noiseDim;
-            noiseDesc.Height = c_noiseDim;
+            noiseDesc.Width = c_noiseTextureDimension;
+            noiseDesc.Height = c_noiseTextureDimension;
             noiseDesc.MipLevels = 1;
             noiseDesc.ArraySize = 1;
             noiseDesc.Format = DXGI_FORMAT_R8_UNORM;
@@ -431,7 +417,7 @@ namespace Renderer
             noiseDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             D3D11_SUBRESOURCE_DATA noiseData = {};
             noiseData.pSysMem = noisePixels;
-            noiseData.SysMemPitch = c_noiseDim;
+            noiseData.SysMemPitch = c_noiseTextureDimension;
             S_FAIL_IF_FAILED(device->CreateTexture2D(&noiseDesc, &noiseData, &g_rendererState->Pipeline.NoiseTexture));
             S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.NoiseTexture, nullptr,
                 &g_rendererState->Pipeline.NoiseTextureSRV));

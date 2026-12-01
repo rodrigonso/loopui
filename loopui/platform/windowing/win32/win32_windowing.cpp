@@ -513,7 +513,6 @@ namespace
         g_state->LastMonitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         g_state->ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
         SAtomicStore(&g_state->DPI, ::GetDpiForWindow(hwnd));
-        Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
 
         return hwnd;
     }

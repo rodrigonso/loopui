@@ -2,6 +2,7 @@
 #include "loopui/core/time.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
+#include "loopui/platform/renderer/material.h"
 #include "loopui/platform/renderer/metal/metal_renderer.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
@@ -253,28 +254,15 @@ namespace Renderer
             LoopUIMetalOwner* owner = MetalOwner();
             if (owner.NoiseTexture) return;
 
-            constexpr u32 noiseDimension = 256;
-            u8 noise[noiseDimension * noiseDimension];
-            u32 randomState = 0x9E3779B9u;
-            auto NextRandom = [&randomState]() -> f32
-            {
-                randomState ^= randomState << 13;
-                randomState ^= randomState >> 17;
-                randomState ^= randomState << 5;
-                return (f32)(randomState & 0xFFFFFFu) / (f32)0xFFFFFFu;
-            };
-            for (u32 index = 0; index < noiseDimension * noiseDimension; ++index)
-            {
-                const f32 average = (NextRandom() + NextRandom() + NextRandom() + NextRandom()) * 0.25f;
-                noise[index] = (u8)(average * 255.0f + 0.5f);
-            }
+            u8 noise[c_noiseTextureDimension * c_noiseTextureDimension];
+            FillNoiseTexture(noise, c_noiseTextureDimension);
 
-            owner.NoiseTexture =
-                CreateTexture(MTLPixelFormatR8Unorm, noiseDimension, noiseDimension, MTLTextureUsageShaderRead, MTLStorageModeShared);
-            [owner.NoiseTexture replaceRegion:MTLRegionMake2D(0, 0, noiseDimension, noiseDimension)
+            owner.NoiseTexture = CreateTexture(MTLPixelFormatR8Unorm, c_noiseTextureDimension, c_noiseTextureDimension,
+                MTLTextureUsageShaderRead, MTLStorageModeShared);
+            [owner.NoiseTexture replaceRegion:MTLRegionMake2D(0, 0, c_noiseTextureDimension, c_noiseTextureDimension)
                                   mipmapLevel:0
                                     withBytes:noise
-                                  bytesPerRow:noiseDimension];
+                                  bytesPerRow:c_noiseTextureDimension];
         }
     }
 

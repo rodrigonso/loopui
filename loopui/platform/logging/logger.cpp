@@ -42,22 +42,15 @@ namespace
     {
         SLockAcquire(&g_logLock);
 
-        if (g_pendingOpen)
+        if (g_pendingOpen && length <= c_pendingLogCapacity - g_pendingLength)
         {
-            if (length <= c_pendingLogCapacity - g_pendingLength)
-            {
-                memcpy(g_pendingBuffer + g_pendingLength, text, length);
-                g_pendingLength += length;
-            }
-            else
-            {
-                OpenLogFileLocked();
-                if (g_logFile.IsValid()) FileSystem::Write(g_logFile, text, length);
-            }
+            memcpy(g_pendingBuffer + g_pendingLength, text, length);
+            g_pendingLength += length;
         }
-        else if (g_logFile.IsValid())
+        else
         {
-            FileSystem::Write(g_logFile, text, length);
+            OpenLogFileLocked();
+            if (g_logFile.IsValid()) FileSystem::Write(g_logFile, text, length);
         }
 
 #ifdef _DEBUG

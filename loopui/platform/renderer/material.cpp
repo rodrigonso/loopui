@@ -110,6 +110,26 @@ namespace Renderer
         return params;
     }
 
+    void FillNoiseTexture(u8* outPixels, u32 dimension)
+    {
+        u32 rngState = 0x9E3779B9u;
+        auto NextRand = [&rngState]() -> f32
+        {
+            rngState ^= rngState << 13;
+            rngState ^= rngState >> 17;
+            rngState ^= rngState << 5;
+            return (f32)(rngState & 0xFFFFFFu) / (f32)0xFFFFFFu;
+        };
+
+        const u32 count = dimension * dimension;
+        for (u32 i = 0; i < count; i++)
+        {
+            const f32 avg = (NextRand() + NextRand() + NextRand() + NextRand()) * 0.25f;
+            const i32 quantized = (i32)(avg * 255.0f + 0.5f);
+            outPixels[i] = (u8)(quantized < 0 ? 0 : (quantized > 255 ? 255 : quantized));
+        }
+    }
+
     void DrawMaterial(Rect32 rect, const MaterialStyle& desc, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
     {
         Color tintColor = desc.TintColor;

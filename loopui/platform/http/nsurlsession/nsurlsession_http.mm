@@ -1148,25 +1148,27 @@ namespace Http
         NSURLSessionDataTask* tasks[c_maxRequestSlots] = {};
         u32 taskCount = 0;
 
-        LoopUIHTTPSession* nativeSession = nil;
         SLockAcquire(&system->Lock);
-        nativeSession = NativeSession();
-        for (u32 i = 0; i < c_maxRequestSlots; i++)
+        LoopUIHTTPSession* nativeSession = NativeSession();
+        if (nativeSession)
         {
-            Entry* entry = &system->Entries[i];
-            if (entry->Public.Id != InvalidRequestId && entry->NativeTask)
+            for (u32 i = 0; i < c_maxRequestSlots; i++)
             {
-                tasks[taskCount++] = (__bridge NSURLSessionDataTask*)entry->NativeTask;
+                Entry* entry = &system->Entries[i];
+                if (entry->Public.Id != InvalidRequestId && entry->NativeTask)
+                {
+                    tasks[taskCount++] = (__bridge NSURLSessionDataTask*)entry->NativeTask;
+                }
             }
         }
         SLockRelease(&system->Lock);
 
-        for (u32 i = 0; i < taskCount; i++)
-        {
-            [tasks[i] cancel];
-        }
         if (nativeSession)
         {
+            for (u32 i = 0; i < taskCount; i++)
+            {
+                [tasks[i] cancel];
+            }
             [nativeSession.Session invalidateAndCancel];
 
             // The delegate queue is serial and the session becomes invalid only after every task's
@@ -1179,19 +1181,17 @@ namespace Http
                 return;
             }
             [nativeSession.CallbackQueue waitUntilAllOperationsAreFinished];
-        }
 
-        for (Entry& entry : system->Entries)
-        {
-            ReleaseNativeTask(entry.NativeTask);
-            entry.NativeTask = nullptr;
-            SArena_Release(&entry.Arena);
-        }
-        if (system->NativeSession)
-        {
+            for (Entry& entry : system->Entries)
+            {
+                ReleaseNativeTask(entry.NativeTask);
+                entry.NativeTask = nullptr;
+                SArena_Release(&entry.Arena);
+            }
             (void)CFBridgingRelease(system->NativeSession);
             system->NativeSession = nullptr;
         }
+
         g_httpSystem = nullptr;
         g_sessionInvalid = nil;
         SArena arena = system->Arena;

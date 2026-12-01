@@ -954,45 +954,45 @@ namespace Http
         // Closing a handle cancels what it is doing; its HANDLE_CLOSING callback comes last.
         HINTERNET handles[c_maxRequestSlots * 2] = {};
         u32 handleCount = 0;
-        HINTERNET session = nullptr;
         ::AcquireSRWLockExclusive(&system->Lock);
-        session = system->Session;
-        for (Entry& entry : system->Entries)
+        HINTERNET session = system->Session;
+        if (session)
         {
-            if (entry.Public.Id == InvalidRequestId) continue;
-            entry.CloseRequested = true;
-            if (HINTERNET req = TakeRequestHandleForClose_LockHeld(&entry)) handles[handleCount++] = req;
-            if (entry.ConnectionHandle)
+            for (Entry& entry : system->Entries)
             {
-                handles[handleCount++] = entry.ConnectionHandle;
-                entry.ConnectionHandle = nullptr;
+                if (entry.Public.Id == InvalidRequestId) continue;
+                entry.CloseRequested = true;
+                if (HINTERNET req = TakeRequestHandleForClose_LockHeld(&entry)) handles[handleCount++] = req;
+                if (entry.ConnectionHandle)
+                {
+                    handles[handleCount++] = entry.ConnectionHandle;
+                    entry.ConnectionHandle = nullptr;
+                }
             }
         }
         ::ReleaseSRWLockExclusive(&system->Lock);
-        for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
-
-        // Freeing the system before WinHTTP and the thread pool are done with it would crash in
-        // their callbacks. If they never finish, its memory is left for the process's exit.
-        constexpr DWORD c_drainTimeoutMs = 2000;
-        if (g_drained && ::InterlockedCompareExchange(&g_outstanding, 0, 0) != 0
-            && ::WaitForSingleObject(g_drained, c_drainTimeoutMs) != WAIT_OBJECT_0)
-        {
-            Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
-            return;
-        }
 
         if (session)
         {
+            for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
+
+            // Freeing the system before WinHTTP and the thread pool are done with it would crash in
+            // their callbacks. If they never finish, its memory is left for the process's exit.
+            constexpr DWORD c_drainTimeoutMs = 2000;
+            if (::InterlockedCompareExchange(&g_outstanding, 0, 0) != 0 && ::WaitForSingleObject(g_drained, c_drainTimeoutMs) != WAIT_OBJECT_0)
+            {
+                Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
+                return;
+            }
+
             ::WinHttpSetStatusCallback(session, nullptr, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
             ::WinHttpCloseHandle(session);
-        }
-        for (Entry& entry : system->Entries) SArena_Release(&entry.Arena);
-        g_httpSystem = nullptr;
-        if (g_drained)
-        {
+            for (Entry& entry : system->Entries) SArena_Release(&entry.Arena);
             ::CloseHandle(g_drained);
             g_drained = nullptr;
         }
+
+        g_httpSystem = nullptr;
         SArena arena = system->Arena;
         SArena_Release(&arena);
     }
