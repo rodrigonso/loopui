@@ -12,6 +12,7 @@ namespace Log
 
     namespace Internal
     {
+        void FlushDeferred();
         enum class Level : u8
         {
             Info,

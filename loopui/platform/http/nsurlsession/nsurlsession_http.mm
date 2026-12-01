@@ -159,6 +159,7 @@ namespace Http
             SArena Arena;
             Entry Entries[c_maxRequestSlots];
             void* NativeSession;
+            SChar AppName[128];
             u32 NextRequestId;
             u32 EntriesInUse;
             SLock Lock;
@@ -885,6 +886,27 @@ namespace Http
             }
             return request;
         }
+        LoopUIHTTPSession* EnsureSession()
+        {
+            HTTPSystem* system = g_httpSystem;
+            if (!system || IsShuttingDown()) return nil;
+
+            SLockAcquire(&system->Lock);
+            if (!system->NativeSession && !IsShuttingDown())
+            {
+                g_sessionInvalid = dispatch_semaphore_create(0);
+                @autoreleasepool
+                {
+                    LoopUIHTTPSession* session = [[LoopUIHTTPSession alloc] initWithAppName:NSStringFromSChar(system->AppName)];
+                    S_FAIL_IF(session == nil);
+                    system->NativeSession = (__bridge_retained void*)session;
+                }
+            }
+            LoopUIHTTPSession* result =
+                system->NativeSession && !IsShuttingDown() ? (__bridge LoopUIHTTPSession*)system->NativeSession : nil;
+            SLockRelease(&system->Lock);
+            return result;
+        }
     }
 
     void Initialize(const SChar* appName)
@@ -894,17 +916,9 @@ namespace Http
         HTTPSystem* system = SArena_PushAndZeroStruct(&arena, HTTPSystem);
         system->Arena = arena;
         system->NextRequestId = 1;
+        SStr_Copy(system->AppName, appName && appName[0] ? appName : S("LoopUI"));
         SAtomicStore(&g_shuttingDown, 0);
-        g_sessionInvalid = dispatch_semaphore_create(0);
-
-        @autoreleasepool
-        {
-            NSString* nativeAppName = appName ? NSStringFromSChar(appName) : @"LoopUI";
-            LoopUIHTTPSession* session = [[LoopUIHTTPSession alloc] initWithAppName:nativeAppName];
-            S_FAIL_IF(session == nil);
-            system->NativeSession = (__bridge_retained void*)session;
-        }
-
+        g_sessionInvalid = nil;
         g_httpSystem = system;
     }
 
@@ -913,6 +927,8 @@ namespace Http
         if (!ValidateRequest(request)) return InvalidRequestId;
         Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
         S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
+        LoopUIHTTPSession* session = EnsureSession();
+        if (!session) return InvalidRequestId;
 
         Entry* entry = AcquireEntry();
         if (!entry) return InvalidRequestId;
@@ -926,8 +942,7 @@ namespace Http
             @try
             {
                 NSMutableURLRequest* nativeRequest = BuildNativeRequest(entry, request.Method);
-                LoopUIHTTPSession* session = NativeSession();
-                if (!nativeRequest || !session)
+                if (!nativeRequest)
                 {
                     QueueSyntheticCompletion(requestId, Error::Transport, NSURLErrorDomain, NSURLErrorBadURL);
                     return requestId;
@@ -1133,7 +1148,9 @@ namespace Http
         NSURLSessionDataTask* tasks[c_maxRequestSlots] = {};
         u32 taskCount = 0;
 
+        LoopUIHTTPSession* nativeSession = nil;
         SLockAcquire(&system->Lock);
+        nativeSession = NativeSession();
         for (u32 i = 0; i < c_maxRequestSlots; i++)
         {
             Entry* entry = &system->Entries[i];
@@ -1148,19 +1165,21 @@ namespace Http
         {
             [tasks[i] cancel];
         }
-        LoopUIHTTPSession* nativeSession = NativeSession();
-        [nativeSession.Session invalidateAndCancel];
-
-        // The delegate queue is serial and the session becomes invalid only after every task's
-        // last callback, so once it has, nothing is left to reach the system. If it never does,
-        // the system's memory is left for the process's exit.
-        constexpr i64 c_drainTimeoutNs = 2 * (i64)NSEC_PER_SEC;
-        if (dispatch_semaphore_wait(g_sessionInvalid, dispatch_time(DISPATCH_TIME_NOW, c_drainTimeoutNs)) != 0)
+        if (nativeSession)
         {
-            Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
-            return;
+            [nativeSession.Session invalidateAndCancel];
+
+            // The delegate queue is serial and the session becomes invalid only after every task's
+            // last callback, so once it has, nothing is left to reach the system. If it never does,
+            // the system's memory is left for the process's exit.
+            constexpr i64 c_drainTimeoutNs = 2 * (i64)NSEC_PER_SEC;
+            if (dispatch_semaphore_wait(g_sessionInvalid, dispatch_time(DISPATCH_TIME_NOW, c_drainTimeoutNs)) != 0)
+            {
+                Log::Warn(S("HTTP: requests were still running at shutdown; their memory is left in place"));
+                return;
+            }
+            [nativeSession.CallbackQueue waitUntilAllOperationsAreFinished];
         }
-        [nativeSession.CallbackQueue waitUntilAllOperationsAreFinished];
 
         for (Entry& entry : system->Entries)
         {
@@ -1168,8 +1187,11 @@ namespace Http
             entry.NativeTask = nullptr;
             SArena_Release(&entry.Arena);
         }
-        (void)CFBridgingRelease(system->NativeSession);
-        system->NativeSession = nullptr;
+        if (system->NativeSession)
+        {
+            (void)CFBridgingRelease(system->NativeSession);
+            system->NativeSession = nullptr;
+        }
         g_httpSystem = nullptr;
         g_sessionInvalid = nil;
         SArena arena = system->Arena;

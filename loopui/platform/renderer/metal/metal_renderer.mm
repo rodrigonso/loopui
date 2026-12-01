@@ -247,6 +247,35 @@ namespace Renderer
             state->MaterialFullShrinkPending = pending;
             state->MaterialDownShrinkPending = pending;
         }
+
+        void EnsureNoiseTexture()
+        {
+            LoopUIMetalOwner* owner = MetalOwner();
+            if (owner.NoiseTexture) return;
+
+            constexpr u32 noiseDimension = 256;
+            u8 noise[noiseDimension * noiseDimension];
+            u32 randomState = 0x9E3779B9u;
+            auto NextRandom = [&randomState]() -> f32
+            {
+                randomState ^= randomState << 13;
+                randomState ^= randomState >> 17;
+                randomState ^= randomState << 5;
+                return (f32)(randomState & 0xFFFFFFu) / (f32)0xFFFFFFu;
+            };
+            for (u32 index = 0; index < noiseDimension * noiseDimension; ++index)
+            {
+                const f32 average = (NextRandom() + NextRandom() + NextRandom() + NextRandom()) * 0.25f;
+                noise[index] = (u8)(average * 255.0f + 0.5f);
+            }
+
+            owner.NoiseTexture =
+                CreateTexture(MTLPixelFormatR8Unorm, noiseDimension, noiseDimension, MTLTextureUsageShaderRead, MTLStorageModeShared);
+            [owner.NoiseTexture replaceRegion:MTLRegionMake2D(0, 0, noiseDimension, noiseDimension)
+                                  mipmapLevel:0
+                                    withBytes:noise
+                                  bytesPerRow:noiseDimension];
+        }
     }
 
     void MetalEnsureCorePipeline()
@@ -276,29 +305,6 @@ namespace Renderer
         owner.WhiteTexture = CreateTexture(MTLPixelFormatBGRA8Unorm, 1, 1, MTLTextureUsageShaderRead, MTLStorageModeShared);
         const u32 white = 0xFFFFFFFFu;
         [owner.WhiteTexture replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:&white bytesPerRow:sizeof(white)];
-
-        constexpr u32 noiseDimension = 256;
-        u8 noise[noiseDimension * noiseDimension];
-        u32 randomState = 0x9E3779B9u;
-        auto NextRandom = [&randomState]() -> f32
-        {
-            randomState ^= randomState << 13;
-            randomState ^= randomState >> 17;
-            randomState ^= randomState << 5;
-            return (f32)(randomState & 0xFFFFFFu) / (f32)0xFFFFFFu;
-        };
-        for (u32 index = 0; index < noiseDimension * noiseDimension; ++index)
-        {
-            const f32 average = (NextRandom() + NextRandom() + NextRandom() + NextRandom()) * 0.25f;
-            noise[index] = (u8)(average * 255.0f + 0.5f);
-        }
-
-        owner.NoiseTexture =
-            CreateTexture(MTLPixelFormatR8Unorm, noiseDimension, noiseDimension, MTLTextureUsageShaderRead, MTLStorageModeShared);
-        [owner.NoiseTexture replaceRegion:MTLRegionMake2D(0, 0, noiseDimension, noiseDimension)
-                              mipmapLevel:0
-                                withBytes:noise
-                              bytesPerRow:noiseDimension];
 
         EnsureInstanceBufferCapacity(c_initialDrawInstanceCapacity);
         EnsureClipBufferCapacity(c_initialClipCapacity);
@@ -743,7 +749,7 @@ namespace Renderer
             id<MTLTexture> initialTextures[4] = {
                 owner.WhiteTexture,
                 owner.MaterialOutputTexture ? owner.MaterialOutputTexture : owner.WhiteTexture,
-                owner.NoiseTexture,
+                owner.NoiseTexture ? owner.NoiseTexture : owner.WhiteTexture,
                 owner.WhiteTexture,
             };
             for (u32 slot = 0; slot < 4; ++slot)
@@ -820,7 +826,10 @@ namespace Renderer
             {
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
-                DrawQuads(BindQuadPipeline(), pass.InstanceIndex, 1);
+                EnsureNoiseTexture();
+                id<MTLRenderCommandEncoder> current = BindQuadPipeline();
+                BindTexture(current, LoopUITextureIndexNoise, (__bridge TextureHandle)owner.NoiseTexture);
+                DrawQuads(current, pass.InstanceIndex, 1);
                 break;
             }
             }

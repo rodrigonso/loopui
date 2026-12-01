@@ -9,14 +9,53 @@
 
 namespace
 {
+    constexpr u32 c_pendingLogCapacity = 8192;
+
     FileSystem::File g_logFile = {};
     SLock g_logLock = {};
+    SChar g_pendingPath[FileSystem::MaxPathLength] = {};
+    SChar g_pendingOldPath[FileSystem::MaxPathLength] = {};
+    char g_pendingBuffer[c_pendingLogCapacity] = {};
+    u32 g_pendingLength = 0;
+    bool g_pendingOpen = false;
+
+    void OpenLogFileLocked()
+    {
+        if (!g_pendingOpen) return;
+        g_pendingOpen = false;
+
+        FileSystem::RenameFile(g_pendingPath, g_pendingOldPath);
+        g_logFile = FileSystem::CreateForWrite(g_pendingPath);
+        if (g_logFile.IsValid())
+        {
+            const unsigned char bom[] = { 0xEF, 0xBB, 0xBF };
+            FileSystem::Write(g_logFile, bom, sizeof(bom));
+            if (g_pendingLength > 0)
+            {
+                FileSystem::Write(g_logFile, g_pendingBuffer, g_pendingLength);
+            }
+        }
+        g_pendingLength = 0;
+    }
 
     void WriteToLog(const char* text, u32 length)
     {
         SLockAcquire(&g_logLock);
 
-        if (g_logFile.IsValid())
+        if (g_pendingOpen)
+        {
+            if (length <= c_pendingLogCapacity - g_pendingLength)
+            {
+                memcpy(g_pendingBuffer + g_pendingLength, text, length);
+                g_pendingLength += length;
+            }
+            else
+            {
+                OpenLogFileLocked();
+                if (g_logFile.IsValid()) FileSystem::Write(g_logFile, text, length);
+            }
+        }
+        else if (g_logFile.IsValid())
         {
             FileSystem::Write(g_logFile, text, length);
         }
@@ -121,18 +160,22 @@ void Log::Initialize(const SChar* appName, const SChar* appDataDirectory)
     if (!FileSystem::JoinPath(appDataDirectory, fileName, path, FileSystem::MaxPathLength)) return;
     if (!FileSystem::JoinPath(appDataDirectory, oldFileName, oldPath, FileSystem::MaxPathLength)) return;
 
-    FileSystem::RenameFile(path, oldPath);
-
-    g_logFile = FileSystem::CreateForWrite(path);
-
-    if (g_logFile.IsValid())
-    {
-        const unsigned char bom[] = { 0xEF, 0xBB, 0xBF };
-        FileSystem::Write(g_logFile, bom, sizeof(bom));
-    }
+    SLockAcquire(&g_logLock);
+    SStr_Copy(g_pendingPath, path);
+    SStr_Copy(g_pendingOldPath, oldPath);
+    g_pendingLength = 0;
+    g_pendingOpen = true;
+    SLockRelease(&g_logLock);
 
     Time::DateTime now = Time::Internal::GetSystemLocalDateTime();
     Info("Logger initialized %04d-%02d-%02d %02d:%02d:%02d", now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second);
+}
+
+void Log::Internal::FlushDeferred()
+{
+    SLockAcquire(&g_logLock);
+    OpenLogFileLocked();
+    SLockRelease(&g_logLock);
 }
 
 void Log::Shutdown()
@@ -140,6 +183,7 @@ void Log::Shutdown()
     Info("Logger shutting down");
 
     SLockAcquire(&g_logLock);
+    OpenLogFileLocked();
     if (g_logFile.IsValid())
     {
         FileSystem::Flush(g_logFile);
@@ -175,6 +219,7 @@ void Log::Error(const char* fmt, ...)
 void Log::Internal::WriteCrash(const char* text, u32 length)
 {
     if (!text || length == 0) return;
+    if (!g_logFile.IsValid() && g_pendingOpen) OpenLogFileLocked();
     if (g_logFile.IsValid())
     {
         FileSystem::Write(g_logFile, text, length);
