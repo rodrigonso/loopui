@@ -15,7 +15,9 @@ namespace Renderer
         static_assert(sizeof(SChar) == sizeof(UniChar));
 
         constexpr u32 c_maxCachedFonts = 64;
+        constexpr u32 c_maxPhysicalFonts = 64;
         constexpr u32 c_maxRegisteredFonts = 32;
+        constexpr u32 c_initialScratchDimension = 128;
 
         constexpr u32 c_stagingBufferBytes = 1u << 20;
         constexpr u32 c_blitRowAlignment = 256;
@@ -26,21 +28,35 @@ namespace Renderer
             u16 Size = 0;
             u16 StyleFlags = 0;
             void* FontHandle = nullptr;
-            f32 CharacterWidth = 0.0f;
-            f32 LineHeight = 0.0f;
-            f32 Ascent = 0.0f;
-            f32 Descent = 0.0f;
-            f32 CapHeight = 0.0f;
-            f32 UnderlineOffset = 0.0f;
-            f32 UnderlineThickness = 0.0f;
-            f32 StrikethroughOffset = 0.0f;
-            f32 StrikethroughThickness = 0.0f;
+            u64 FontId = 0;
+            FontMetrics Metrics = {};
+            bool IsColor = false;
+        };
+
+        struct PhysicalFontEntry
+        {
+            u64 FontId = 0;
+            u16 PhysicalSize64 = 0;
+            void* FontHandle = nullptr;
+        };
+
+        struct RasterScratch
+        {
+            CGContextRef Context = nullptr;
+            u8* Pixels = nullptr;
+            u32 Width = 0;
+            u32 Height = 0;
+            u32 Stride = 0;
         };
 
         struct TextState
         {
             FontCacheEntry Fonts[c_maxCachedFonts] = {};
             u32 FontCount = 0;
+            PhysicalFontEntry PhysicalFonts[c_maxPhysicalFonts] = {};
+            u32 PhysicalFontCount = 0;
+            RasterScratch GrayScratch = {};
+            RasterScratch ColorScratch = {};
             void* StagingBuffers[c_maxFramesInFlight] = {};
             u32 StagingSlot = 0;
             u32 StagingUsed = 0;
@@ -50,6 +66,45 @@ namespace Renderer
         static_assert(std::is_trivially_destructible_v<TextState>);
 
         TextState* g_textState = nullptr;
+
+        CGColorSpaceRef GrayColorSpace()
+        {
+            static CGColorSpaceRef s_space = CGColorSpaceCreateDeviceGray();
+            return s_space;
+        }
+
+        CGColorSpaceRef RgbColorSpace()
+        {
+            static CGColorSpaceRef s_space = CGColorSpaceCreateDeviceRGB();
+            return s_space;
+        }
+
+        FontMetrics MetricsOfFont(CTFontRef font)
+        {
+            FontMetrics metrics = {};
+            if (!font) return metrics;
+            metrics.Ascent = (f32)CTFontGetAscent(font);
+            metrics.Descent = (f32)CTFontGetDescent(font);
+            metrics.Leading = max(0.0f, (f32)CTFontGetLeading(font));
+            metrics.LineHeight = metrics.Ascent + metrics.Descent + metrics.Leading;
+            metrics.CapHeight = (f32)CTFontGetCapHeight(font);
+            metrics.UnderlineOffset = -(f32)CTFontGetUnderlinePosition(font);
+            metrics.UnderlineThickness = max(1.0f, (f32)CTFontGetUnderlineThickness(font));
+            metrics.StrikethroughOffset = -(f32)CTFontGetXHeight(font) * 0.5f;
+            metrics.StrikethroughThickness = metrics.UnderlineThickness;
+
+            UniChar character = u'M';
+            CGGlyph glyph = 0;
+            if (CTFontGetGlyphsForCharacters(font, &character, &glyph, 1))
+            {
+                CGSize advance = {};
+                CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
+                metrics.CharWidth = (f32)advance.width;
+            }
+            return metrics;
+        }
+
+        bool IsColorFont(CTFontRef font) { return font && (CTFontGetSymbolicTraits(font) & kCTFontColorGlyphsTrait) != 0; }
 
         u16 FontStyleFlags(u16 flags) { return flags & (TextStyle_Bold | TextStyle_Italic); }
 
@@ -106,6 +161,139 @@ namespace Renderer
                 entry->FontHandle = nullptr;
             }
             *entry = {};
+        }
+
+        void ClearPhysicalFontCache()
+        {
+            if (!g_textState) return;
+            for (u32 index = 0; index < g_textState->PhysicalFontCount; ++index)
+            {
+                if (g_textState->PhysicalFonts[index].FontHandle)
+                {
+                    CFRelease((CTFontRef)g_textState->PhysicalFonts[index].FontHandle);
+                    g_textState->PhysicalFonts[index].FontHandle = nullptr;
+                }
+            }
+            g_textState->PhysicalFontCount = 0;
+        }
+
+        void ReleaseRasterScratch(RasterScratch* scratch)
+        {
+            if (!scratch) return;
+            if (scratch->Context) CGContextRelease(scratch->Context);
+            if (scratch->Pixels) free(scratch->Pixels);
+            *scratch = {};
+        }
+
+        bool EnsureRasterScratch(RasterScratch* scratch, u32 width, u32 height, bool isColor)
+        {
+            if (scratch->Context && scratch->Width >= width && scratch->Height >= height) return true;
+
+            u32 allocW = scratch->Width ? scratch->Width : c_initialScratchDimension;
+            u32 allocH = scratch->Height ? scratch->Height : c_initialScratchDimension;
+            while (allocW < width) allocW = min((u32)GlyphAtlas::c_pageDimension, allocW * 2);
+            while (allocH < height) allocH = min((u32)GlyphAtlas::c_pageDimension, allocH * 2);
+            if (allocW < width || allocH < height) return false;
+
+            const u32 bytesPerPixel = isColor ? 4u : 1u;
+            const u32 stride = allocW * bytesPerPixel;
+            u8* pixels = (u8*)malloc((size_t)stride * allocH);
+            if (!pixels) return false;
+
+            const CGBitmapInfo colorBitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
+            CGContextRef context = isColor ? CGBitmapContextCreate(pixels, allocW, allocH, 8, stride, RgbColorSpace(), colorBitmapInfo)
+                                           : CGBitmapContextCreate(pixels, allocW, allocH, 8, stride, GrayColorSpace(), kCGImageAlphaNone);
+            if (!context)
+            {
+                free(pixels);
+                return false;
+            }
+
+            CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+            CGContextSetAllowsAntialiasing(context, true);
+            CGContextSetShouldAntialias(context, true);
+            CGContextSetAllowsFontSmoothing(context, false);
+            CGContextSetShouldSmoothFonts(context, false);
+            if (isColor) CGContextSetRGBFillColor(context, 1.0, 1.0, 1.0, 1.0);
+            else CGContextSetGrayFillColor(context, 1.0, 1.0);
+
+            ReleaseRasterScratch(scratch);
+            scratch->Context = context;
+            scratch->Pixels = pixels;
+            scratch->Width = allocW;
+            scratch->Height = allocH;
+            scratch->Stride = stride;
+            return true;
+        }
+
+        struct GlyphBox
+        {
+            i32 Left;
+            i32 TopOffset;
+            i32 BottomOffset;
+            u32 Width;
+            u32 Height;
+            f32 PhaseX;
+            f32 PhaseY;
+        };
+
+        GlyphBox ComputeGlyphBox(CGRect bounds, u8 phaseIndexX, u8 phaseIndexY)
+        {
+            const f32 phaseX = (f32)phaseIndexX / (f32)GlyphAtlas::c_subpixelPhaseCountX;
+            const f32 phaseY = (f32)phaseIndexY / (f32)GlyphAtlas::c_subpixelPhaseCountY;
+            const i32 left = (i32)floorf((f32)CGRectGetMinX(bounds) + phaseX) - 2;
+            const i32 right = (i32)ceilf((f32)CGRectGetMaxX(bounds) + phaseX) + 2;
+            const i32 topOffset = (i32)floorf(phaseY - (f32)CGRectGetMaxY(bounds)) - 2;
+            const i32 bottomOffset = (i32)ceilf(phaseY - (f32)CGRectGetMinY(bounds)) + 2;
+            return { left, topOffset, bottomOffset, (u32)max(1, right - left), (u32)max(1, bottomOffset - topOffset), phaseX, phaseY };
+        }
+
+        u8* CopyScratchRows(const RasterScratch& scratch, SArena* arena, u32 rowBytes, u32 height)
+        {
+            u8* pixels = (u8*)SArena_Alloc(arena, (size_t)rowBytes * height, 16);
+            for (u32 row = 0; row < height; ++row)
+            {
+                memcpy(pixels + (size_t)row * rowBytes, scratch.Pixels + (size_t)row * scratch.Stride, rowBytes);
+            }
+            return pixels;
+        }
+
+        CTFontRef GetPhysicalFont(CTFontRef logicalFont, u64 fontId, u16 physicalSize64, bool* outOwned)
+        {
+            *outOwned = false;
+            if (!logicalFont) return nullptr;
+            const CGFloat physicalSize = (CGFloat)physicalSize64 / 64.0;
+            if (fabs(CTFontGetSize(logicalFont) - physicalSize) < 0.001) return logicalFont;
+
+            if (g_textState && fontId != 0)
+            {
+                for (u32 index = 0; index < g_textState->PhysicalFontCount; ++index)
+                {
+                    const PhysicalFontEntry& entry = g_textState->PhysicalFonts[index];
+                    if (entry.FontId == fontId && entry.PhysicalSize64 == physicalSize64)
+                    {
+                        return (CTFontRef)entry.FontHandle;
+                    }
+                }
+            }
+
+            CTFontRef created = CTFontCreateCopyWithAttributes(logicalFont, physicalSize, nullptr, nullptr);
+            if (!created) return nullptr;
+            if (!g_textState || fontId == 0)
+            {
+                *outOwned = true;
+                return created;
+            }
+
+            if (g_textState->PhysicalFontCount >= c_maxPhysicalFonts)
+            {
+                if (g_textState->PhysicalFonts[0].FontHandle) CFRelease((CTFontRef)g_textState->PhysicalFonts[0].FontHandle);
+                memmove(&g_textState->PhysicalFonts[0], &g_textState->PhysicalFonts[1],
+                    sizeof(PhysicalFontEntry) * (c_maxPhysicalFonts - 1));
+                g_textState->PhysicalFontCount = c_maxPhysicalFonts - 1;
+            }
+            g_textState->PhysicalFonts[g_textState->PhysicalFontCount++] = { fontId, physicalSize64, (void*)created };
+            return created;
         }
 
         CTFontRef CreateFont(const SChar* family, u16 size, u16 styleFlags)
@@ -177,67 +365,16 @@ namespace Renderer
             entry->Size = size;
             entry->StyleFlags = style;
             entry->FontHandle = (void*)font;
-            entry->Ascent = (f32)CTFontGetAscent(font);
-            entry->Descent = (f32)CTFontGetDescent(font);
-            entry->LineHeight = entry->Ascent + entry->Descent + max(0.0f, (f32)CTFontGetLeading(font));
-            entry->CapHeight = (f32)CTFontGetCapHeight(font);
-            entry->UnderlineOffset = -(f32)CTFontGetUnderlinePosition(font);
-            entry->UnderlineThickness = max(1.0f, (f32)CTFontGetUnderlineThickness(font));
-            entry->StrikethroughOffset = -(f32)CTFontGetXHeight(font) * 0.5f;
-            entry->StrikethroughThickness = entry->UnderlineThickness;
-
-            UniChar character = u'M';
-            CGGlyph glyph = 0;
-            if (CTFontGetGlyphsForCharacters(font, &character, &glyph, 1))
-            {
-                CGSize advance = {};
-                CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
-                entry->CharacterWidth = (f32)advance.width;
-            }
+            entry->FontId = HashFont(font);
+            entry->Metrics = MetricsOfFont(font);
+            entry->IsColor = IsColorFont(font);
             return entry;
         }
 
-        u16 PhysicalSize64ForFont(CTFontRef font)
+        u16 PhysicalSize64ForLogicalSize(f32 logicalSize)
         {
-            const f32 physical = (f32)CTFontGetSize(font) * (g_frameState ? g_frameState->DpiScale : 1.0f);
+            const f32 physical = logicalSize * (g_frameState ? g_frameState->DpiScale : 1.0f);
             return (u16)min(65535u, (u32)lroundf(physical * 64.0f));
-        }
-
-        u16 PhysicalSize64ForLogicalSize(u16 logicalSize)
-        {
-            const f32 physical = (f32)logicalSize * (g_frameState ? g_frameState->DpiScale : 1.0f);
-            return (u16)min(65535u, (u32)lroundf(physical * 64.0f));
-        }
-
-        CGContextRef CreateTopDownGrayscaleContext(void* pixels, u32 width, u32 height, u32 stride)
-        {
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceGray();
-            CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, stride, colorSpace, kCGImageAlphaNone);
-            CGColorSpaceRelease(colorSpace);
-            if (!context) return nullptr;
-            CGContextSetTextMatrix(context, CGAffineTransformIdentity);
-            CGContextSetAllowsAntialiasing(context, true);
-            CGContextSetShouldAntialias(context, true);
-            CGContextSetAllowsFontSmoothing(context, false);
-            CGContextSetShouldSmoothFonts(context, false);
-            CGContextSetGrayFillColor(context, 1.0, 1.0);
-            return context;
-        }
-
-        CGContextRef CreateTopDownColorContext(void* pixels, u32 width, u32 height, u32 stride)
-        {
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-            CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, stride, colorSpace,
-                kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-            CGColorSpaceRelease(colorSpace);
-            if (!context) return nullptr;
-            CGContextSetTextMatrix(context, CGAffineTransformIdentity);
-            CGContextSetAllowsAntialiasing(context, true);
-            CGContextSetShouldAntialias(context, true);
-            CGContextSetAllowsFontSmoothing(context, false);
-            CGContextSetShouldSmoothFonts(context, false);
-            CGContextSetRGBFillColor(context, 1.0, 1.0, 1.0, 1.0);
-            return context;
         }
 
         static_assert(GlyphAtlas::c_pageDimension == LoopUIGlyphAtlasDimension);
@@ -253,61 +390,6 @@ namespace Renderer
         // They are not part of the symbol's size.
         constexpr u32 c_symbolPadding = 2;
         f32 SymbolContentExtent(u16 rasterExtent) { return (f32)(rasterExtent > 2u * c_symbolPadding ? rasterExtent - 2u * c_symbolPadding : 0u); }
-
-        // Draws the symbol at physicalSize points into a bitmap of one pixel per point. Asking AppKit
-        // for a CGImage without a context instead renders at the main screen's backing scale, which
-        // doubled every icon on a Retina display: physicalSize already includes the scale.
-        CGImageRef CopySystemSymbolImageOnMainThread(NSString* name, f32 physicalSize)
-        {
-            __block CGImageRef result = nullptr;
-            void (^acquireImage)() = ^{
-                @autoreleasepool
-                {
-                    NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
-                    if (!image) return;
-                    NSImageSymbolConfiguration* configuration =
-                        [NSImageSymbolConfiguration configurationWithPointSize:physicalSize
-                                                                        weight:NSFontWeightRegular
-                                                                         scale:NSImageSymbolScaleMedium];
-                    image = [image imageWithSymbolConfiguration:configuration];
-                    if (!image) return;
-
-                    const NSSize imageSize = image.size;
-                    const NSInteger pixelsWide = (NSInteger)ceil(std::max<CGFloat>(1.0, imageSize.width));
-                    const NSInteger pixelsHigh = (NSInteger)ceil(std::max<CGFloat>(1.0, imageSize.height));
-                    NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
-                                                                                       pixelsWide:pixelsWide
-                                                                                       pixelsHigh:pixelsHigh
-                                                                                    bitsPerSample:8
-                                                                                  samplesPerPixel:4
-                                                                                         hasAlpha:YES
-                                                                                         isPlanar:NO
-                                                                                   colorSpaceName:NSDeviceRGBColorSpace
-                                                                                      bytesPerRow:0
-                                                                                     bitsPerPixel:0];
-                    if (!bitmap) return;
-                    bitmap.size = NSMakeSize((CGFloat)pixelsWide, (CGFloat)pixelsHigh);
-                    NSGraphicsContext* context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
-                    if (!context) return;
-
-                    [NSGraphicsContext saveGraphicsState];
-                    [NSGraphicsContext setCurrentContext:context];
-                    [image drawInRect:NSMakeRect(0.0, 0.0, imageSize.width, imageSize.height)
-                             fromRect:NSZeroRect
-                            operation:NSCompositingOperationSourceOver
-                             fraction:1.0];
-                    [context flushGraphics];
-                    [NSGraphicsContext restoreGraphicsState];
-
-                    CGImageRef borrowed = bitmap.CGImage;
-                    if (borrowed) result = CGImageRetain(borrowed);
-                }
-            };
-
-            if ([NSThread isMainThread]) acquireImage();
-            else dispatch_sync(dispatch_get_main_queue(), acquireImage);
-            return result;
-        }
 
         void RecordSystemSymbol(const GlyphAtlas::Entry* entry, f32 logicalX, f32 logicalY, Color color)
         {
@@ -369,33 +451,6 @@ namespace Renderer
             return min(length, max(index + 1, (u32)std::min<u64>(end, UINT32_MAX)));
         }
 
-        FontMetrics MetricsOfFont(CTFontRef font)
-        {
-            FontMetrics metrics = {};
-            if (!font) return metrics;
-            metrics.Ascent = (f32)CTFontGetAscent(font);
-            metrics.Descent = (f32)CTFontGetDescent(font);
-            metrics.Leading = max(0.0f, (f32)CTFontGetLeading(font));
-            metrics.LineHeight = metrics.Ascent + metrics.Descent + metrics.Leading;
-            metrics.CapHeight = (f32)CTFontGetCapHeight(font);
-            metrics.UnderlineOffset = -(f32)CTFontGetUnderlinePosition(font);
-            metrics.UnderlineThickness = max(1.0f, (f32)CTFontGetUnderlineThickness(font));
-            metrics.StrikethroughOffset = -(f32)CTFontGetXHeight(font) * 0.5f;
-            metrics.StrikethroughThickness = metrics.UnderlineThickness;
-
-            UniChar character = u'M';
-            CGGlyph glyph = 0;
-            if (CTFontGetGlyphsForCharacters(font, &character, &glyph, 1))
-            {
-                CGSize advance = {};
-                CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
-                metrics.CharWidth = (f32)advance.width;
-            }
-            return metrics;
-        }
-
-        bool IsColorFont(CTFontRef font) { return font && (CTFontGetSymbolicTraits(font) & kCTFontColorGlyphsTrait) != 0; }
-
         void DestroyCoreTextOwner(CoreTextShapedOwner* owner)
         {
             if (!owner) return;
@@ -416,10 +471,11 @@ namespace Renderer
             if (owner && --owner->RefCount == 0) DestroyCoreTextOwner(owner);
         }
 
-        CoreTextShapedOwner* CreateCoreTextOwner(const Text::ShapeRequest& request)
+        CoreTextShapedOwner* CreateCoreTextOwner(const Text::ShapeRequest& request, const FontCacheEntry** outBaseFont)
         {
             FontCacheEntry* baseFont = GetFont(request.FontFamily, request.FontSize, request.StyleFlags);
             if (!baseFont || !baseFont->FontHandle) return nullptr;
+            if (outBaseFont) *outBaseFont = baseFont;
 
             CoreTextShapedOwner* owner = new CoreTextShapedOwner();
             owner->BaseFont = (CTFontRef)CFRetain((CTFontRef)baseFont->FontHandle);
@@ -441,20 +497,27 @@ namespace Renderer
             CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(0, request.Length), kCTLigatureAttributeName,
                 (__bridge CFNumberRef) @1);
 
-            for (u32 start = 0; start < request.Length;)
+            if (request.Spans && request.SpanCount > 0)
             {
-                const ResolvedTextStyle style = ResolveTextStyle(request, start);
-                u32 end = NextComposedBoundary(owner->String, request.Length, start);
-                while (end < request.Length)
+                for (u32 start = 0; start < request.Length;)
                 {
-                    const ResolvedTextStyle next = ResolveTextStyle(request, end);
-                    if (FontStyleFlags(next.StyleFlags) != FontStyleFlags(style.StyleFlags)) break;
-                    end = NextComposedBoundary(owner->String, request.Length, end);
-                }
+                    const ResolvedTextStyle style = ResolveTextStyle(request, start);
+                    u32 end = NextComposedBoundary(owner->String, request.Length, start);
+                    while (end < request.Length)
+                    {
+                        const ResolvedTextStyle next = ResolveTextStyle(request, end);
+                        if (FontStyleFlags(next.StyleFlags) != FontStyleFlags(style.StyleFlags)) break;
+                        end = NextComposedBoundary(owner->String, request.Length, end);
+                    }
 
-                FontCacheEntry* font = GetFont(request.FontFamily, request.FontSize, style.StyleFlags);
-                CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName, font->FontHandle);
-                start = end;
+                    if (FontStyleFlags(style.StyleFlags) != baseFont->StyleFlags)
+                    {
+                        FontCacheEntry* font = GetFont(request.FontFamily, request.FontSize, style.StyleFlags);
+                        CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName,
+                            font->FontHandle);
+                    }
+                    start = end;
+                }
             }
 
             owner->Line = CTLineCreateWithAttributedString(owner->Attributed);
@@ -466,9 +529,17 @@ namespace Renderer
             return owner;
         }
 
-        CFRange ComposedRangeForIndex(CFStringRef string, u32 length, CFIndex index)
+        inline bool IsPrintableAscii(SChar c) { return c >= 0x20 && c < 0x7F; }
+
+        CFRange ComposedRangeForIndex(const SChar* text, CFStringRef string, u32 length, CFIndex index)
         {
             if (!string || index < 0 || index >= (CFIndex)length) return CFRangeMake(kCFNotFound, 0);
+            const u32 pos = (u32)index;
+            if (text && IsPrintableAscii(text[pos]) && (pos == 0 || IsPrintableAscii(text[pos - 1]))
+                && (pos + 1 >= length || IsPrintableAscii(text[pos + 1])))
+            {
+                return CFRangeMake(index, 1);
+            }
             CFRange range = CFStringGetRangeOfComposedCharactersAtIndex(string, index);
             if (range.location == kCFNotFound || range.length <= 0) return CFRangeMake(index, 1);
             const CFIndex end = std::min<CFIndex>((CFIndex)length, range.location + range.length);
@@ -477,9 +548,10 @@ namespace Renderer
             return range;
         }
 
-        bool PopulateCoreTextShape(const Text::ShapeRequest& request, CFStringRef string, CTLineRef line, CTFontRef baseFont, SArena* arena,
-            Text::ShapedText* outText)
+        bool PopulateCoreTextShape(const Text::ShapeRequest& request, CFStringRef string, CTLineRef line,
+            const FontCacheEntry* baseFontEntry, SArena* arena, Text::ShapedText* outText)
         {
+            CTFontRef baseFont = baseFontEntry ? (CTFontRef)baseFontEntry->FontHandle : nullptr;
             if (!string || !line || !baseFont || !arena || !outText) return false;
 
             CFArrayRef nativeRuns = CTLineGetGlyphRuns(line);
@@ -507,7 +579,7 @@ namespace Renderer
             CGFloat descent = 0.0;
             CGFloat leading = 0.0;
             outText->Width = (f32)CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
-            outText->PrimaryMetrics = MetricsOfFont(baseFont);
+            outText->PrimaryMetrics = baseFontEntry->Metrics;
             outText->PrimaryMetrics.Ascent = (f32)ascent;
             outText->PrimaryMetrics.Descent = (f32)descent;
             outText->PrimaryMetrics.Leading = max(0.0f, (f32)leading);
@@ -515,41 +587,11 @@ namespace Renderer
                 outText->PrimaryMetrics.Ascent + outText->PrimaryMetrics.Descent + outText->PrimaryMetrics.Leading;
             outText->RasterGeneration = 0;
 
-            for (u32 position = 0; position <= request.Length; ++position)
-            {
-                CGFloat secondary = 0.0;
-                outText->CaretOffsets[position] = (f32)CTLineGetOffsetForStringIndex(line, position, &secondary);
-            }
-
-            for (u32 index = 0; index < request.Length;)
-            {
-                const u32 clusterLength = Emoji::MatchEmojiCluster(request.Text, request.Length, index);
-                if (clusterLength)
-                {
-                    for (u32 unit = 1; unit < clusterLength; ++unit)
-                    {
-                        outText->CaretOffsets[index + unit] = outText->CaretOffsets[index];
-                    }
-                    index += clusterLength;
-                    continue;
-                }
-
-                u32 codepoint = 0;
-                u32 units = 0;
-                Emoji::DecodeUtf16(request.Text, request.Length, index, &codepoint, &units);
-                (void)codepoint;
-                if (units == 0) units = 1;
-                if (units == 2)
-                {
-                    outText->CaretOffsets[index + 1] = outText->CaretOffsets[index];
-                }
-                index += units;
-            }
-
             SArenaScope temporary(arena);
             u32 glyphCount = 0;
             u32 clusterCount = 0;
             u32 runCount = 0;
+            bool hasRtl = false;
             for (CFIndex nativeRunIndex = 0; nativeRunIndex < nativeRunCount; ++nativeRunIndex)
             {
                 CTRunRef nativeRun = (CTRunRef)CFArrayGetValueAtIndex(nativeRuns, nativeRunIndex);
@@ -571,6 +613,13 @@ namespace Renderer
                     CTRunGetPositions(nativeRun, CFRangeMake(0, 0), copy);
                     nativePositions = copy;
                 }
+                const CGSize* nativeAdvances = CTRunGetAdvancesPtr(nativeRun);
+                if (!nativeAdvances)
+                {
+                    CGSize* copy = (CGSize*)SArena_Alloc(arena, (size_t)nativeGlyphCount * sizeof(CGSize), alignof(CGSize));
+                    CTRunGetAdvances(nativeRun, CFRangeMake(0, 0), copy);
+                    nativeAdvances = copy;
+                }
                 const CFIndex* nativeIndices = CTRunGetStringIndicesPtr(nativeRun);
                 if (!nativeIndices)
                 {
@@ -583,10 +632,13 @@ namespace Renderer
                 CTFontRef font = attributes ? (CTFontRef)CFDictionaryGetValue(attributes, kCTFontAttributeName) : nullptr;
                 if (!font) font = baseFont;
 
-                const u64 fontId = HashFont(font);
-                const FontMetrics metrics = MetricsOfFont(font);
-                const bool isColor = IsColorFont(font);
+                const bool isBaseFont = font == baseFont;
+                const u64 fontId = isBaseFont ? baseFontEntry->FontId : HashFont(font);
+                const FontMetrics metrics = isBaseFont ? baseFontEntry->Metrics : MetricsOfFont(font);
+                const f32 fontSize = isBaseFont ? (f32)baseFontEntry->Size : (f32)CTFontGetSize(font);
+                const bool isColor = isBaseFont ? baseFontEntry->IsColor : IsColorFont(font);
                 const bool isRightToLeft = (CTRunGetStatus(nativeRun) & kCTRunStatusRightToLeft) != 0;
+                if (isRightToLeft) hasRtl = true;
                 const u8 bidiLevel = isRightToLeft ? 1 : 0;
                 const CFRange nativeStringRange = CTRunGetStringRange(nativeRun);
                 const u32 nativeStart =
@@ -603,12 +655,12 @@ namespace Renderer
 
                 for (CFIndex groupStart = 0; groupStart < nativeGlyphCount;)
                 {
-                    const CFRange composed = ComposedRangeForIndex(string, request.Length, nativeIndices[groupStart]);
+                    const CFRange composed = ComposedRangeForIndex(request.Text, string, request.Length, nativeIndices[groupStart]);
                     const CFIndex clusterKey = composed.location;
                     CFIndex groupEnd = groupStart + 1;
                     while (groupEnd < nativeGlyphCount)
                     {
-                        const CFRange nextComposed = ComposedRangeForIndex(string, request.Length, nativeIndices[groupEnd]);
+                        const CFRange nextComposed = ComposedRangeForIndex(request.Text, string, request.Length, nativeIndices[groupEnd]);
                         if (nextComposed.location != clusterKey) break;
                         ++groupEnd;
                     }
@@ -630,7 +682,8 @@ namespace Renderer
                             textEnd = max(composedEnd, nativeEnd);
                             if (groupEnd < nativeGlyphCount)
                             {
-                                const CFRange nextComposed = ComposedRangeForIndex(string, request.Length, nativeIndices[groupEnd]);
+                                const CFRange nextComposed =
+                                    ComposedRangeForIndex(request.Text, string, request.Length, nativeIndices[groupEnd]);
                                 if (nextComposed.location != kCFNotFound && nextComposed.location > (CFIndex)textStart)
                                 {
                                     textEnd = min(textEnd, (u32)nextComposed.location);
@@ -657,7 +710,7 @@ namespace Renderer
                         outputRun.FontId = fontId;
                         outputRun.Metrics = metrics;
                         outputRun.GlyphStart = glyphCount;
-                        outputRun.FontSize = (f32)CTFontGetSize(font);
+                        outputRun.FontSize = fontSize;
                         outputRun.StyleFlags = style.StyleFlags;
                         outputRun.BidiLevel = bidiLevel;
                     }
@@ -668,6 +721,8 @@ namespace Renderer
                     {
                         return false;
                     }
+                    f32 clusterX = (f32)nativePositions[groupStart].x;
+                    f64 advanceSum = 0.0;
                     for (CFIndex glyphIndex = groupStart; glyphIndex < groupEnd; ++glyphIndex)
                     {
                         Text::ShapedGlyph& glyph = outText->Glyphs[glyphCount++];
@@ -676,16 +731,12 @@ namespace Renderer
                         glyph.Y = -(f32)nativePositions[glyphIndex].y;
                         glyph.GlyphIndex = (u16)nativeGlyphs[glyphIndex];
                         glyph.RunIndex = currentOutputRun;
+                        if (glyph.X < clusterX) clusterX = glyph.X;
+                        advanceSum += nativeAdvances[glyphIndex].width;
                     }
                     outText->Runs[currentOutputRun].GlyphCount += groupGlyphCount;
 
-                    f32 clusterX = (f32)nativePositions[groupStart].x;
-                    for (CFIndex glyphIndex = groupStart + 1; glyphIndex < groupEnd; ++glyphIndex)
-                    {
-                        clusterX = min(clusterX, (f32)nativePositions[glyphIndex].x);
-                    }
-                    f32 clusterAdvance = fabsf((f32)CTRunGetTypographicBounds(nativeRun, CFRangeMake(groupStart, groupEnd - groupStart),
-                        nullptr, nullptr, nullptr));
+                    f32 clusterAdvance = fabsf((f32)advanceSum);
                     u16 textLength = 0;
                     if (textStart < request.Length && textEnd > textStart)
                     {
@@ -697,8 +748,10 @@ namespace Renderer
                         textLength = (u16)rawTextLength;
                         if (clusterAdvance <= 0.0f)
                         {
-                            const f32 offsetA = outText->CaretOffsets[textStart];
-                            const f32 offsetB = outText->CaretOffsets[textEnd];
+                            CGFloat secA = 0.0;
+                            CGFloat secB = 0.0;
+                            const f32 offsetA = (f32)CTLineGetOffsetForStringIndex(line, textStart, &secA);
+                            const f32 offsetB = (f32)CTLineGetOffsetForStringIndex(line, textEnd, &secB);
                             clusterX = min(offsetA, offsetB);
                             clusterAdvance = fabsf(offsetB - offsetA);
                         }
@@ -745,12 +798,12 @@ namespace Renderer
             for (u32 clusterIndex = 0; clusterIndex < clusterCount; ++clusterIndex)
             {
                 Text::ShapedCluster& cluster = outText->Clusters[clusterIndex];
-                bool drawsAsColor = false;
-                if (cluster.TextLength > 0 && cluster.TextStart + cluster.TextLength <= request.Length)
+                if (cluster.IsColor || cluster.TextLength == 0 || cluster.TextStart + cluster.TextLength > request.Length) continue;
+                if (cluster.TextLength == 1 && request.Text[cluster.TextStart] < 0x80) continue;
+                if (Emoji::MatchEmojiCluster(request.Text, request.Length, cluster.TextStart) == cluster.TextLength)
                 {
-                    drawsAsColor = Emoji::MatchEmojiCluster(request.Text, request.Length, cluster.TextStart) == cluster.TextLength;
+                    cluster.IsColor = true;
                 }
-                if (drawsAsColor) cluster.IsColor = true;
             }
 
             if (clusterCount > 1)
@@ -778,6 +831,71 @@ namespace Renderer
                                || (left.TextStart == right.TextStart && left.TextLength < right.TextLength);
                     });
             }
+
+            if (hasRtl)
+            {
+                for (u32 position = 0; position <= request.Length; ++position)
+                {
+                    CGFloat secondary = 0.0;
+                    outText->CaretOffsets[position] = (f32)CTLineGetOffsetForStringIndex(line, position, &secondary);
+                }
+            }
+            else
+            {
+                u32 filled = 0;
+                f32 cursorX = 0.0f;
+                for (u32 i = 0; i < clusterCount; ++i)
+                {
+                    const Text::ShapedCluster& cluster = outText->Clusters[outText->LogicalClusters[i]];
+                    if (cluster.TextLength == 0 || cluster.TextStart >= request.Length) continue;
+                    while (filled < cluster.TextStart) outText->CaretOffsets[filled++] = cursorX;
+                    const u32 end = min(request.Length, cluster.TextStart + (u32)cluster.TextLength);
+                    const u32 span = end - cluster.TextStart;
+                    if (filled <= cluster.TextStart)
+                    {
+                        outText->CaretOffsets[cluster.TextStart] = cluster.X;
+                        for (u32 k = 1; k < span; ++k)
+                        {
+                            outText->CaretOffsets[cluster.TextStart + k] = cluster.X + cluster.Advance * ((f32)k / (f32)span);
+                        }
+                        filled = end;
+                    }
+                    cursorX = cluster.X + cluster.Advance;
+                }
+                while (filled < request.Length) outText->CaretOffsets[filled++] = cursorX;
+                outText->CaretOffsets[request.Length] = request.Length > 0 ? outText->Width : 0.0f;
+            }
+
+            for (u32 index = 0; index < request.Length;)
+            {
+                if (request.Text[index] < 0x80 && (index + 1 >= request.Length || request.Text[index + 1] < 0x80))
+                {
+                    index++;
+                    continue;
+                }
+
+                const u32 clusterLength = Emoji::MatchEmojiCluster(request.Text, request.Length, index);
+                if (clusterLength)
+                {
+                    for (u32 unit = 1; unit < clusterLength; ++unit)
+                    {
+                        outText->CaretOffsets[index + unit] = outText->CaretOffsets[index];
+                    }
+                    index += clusterLength;
+                    continue;
+                }
+
+                u32 codepoint = 0;
+                u32 units = 0;
+                Emoji::DecodeUtf16(request.Text, request.Length, index, &codepoint, &units);
+                (void)codepoint;
+                if (units == 0) units = 1;
+                if (units == 2)
+                {
+                    outText->CaretOffsets[index + 1] = outText->CaretOffsets[index];
+                }
+                index += units;
+            }
             return true;
         }
 
@@ -785,9 +903,10 @@ namespace Renderer
         {
             // The shaped text stays in the arena; a failure gives back what it took.
             const SArenaMark start = SArena_Mark(arena);
-            CoreTextShapedOwner* owner = CreateCoreTextOwner(request);
+            const FontCacheEntry* baseFont = nullptr;
+            CoreTextShapedOwner* owner = CreateCoreTextOwner(request, &baseFont);
             if (!owner) return false;
-            if (!PopulateCoreTextShape(request, owner->String, owner->Line, owner->BaseFont, arena, outText))
+            if (!PopulateCoreTextShape(request, owner->String, owner->Line, baseFont, arena, outText))
             {
                 ReleaseCoreTextOwner(owner);
                 SArena_PopTo(start);
@@ -797,23 +916,6 @@ namespace Renderer
             outText->BackendOwner = owner;
             outText->OwnsBackendOwner = true;
             return true;
-        }
-
-        FontMetrics FaceMetricsOf(const FontCacheEntry* font)
-        {
-            FontMetrics metrics = {};
-            if (!font) return metrics;
-            metrics.Ascent = font->Ascent;
-            metrics.Descent = font->Descent;
-            metrics.Leading = font->LineHeight - font->Ascent - font->Descent;
-            metrics.LineHeight = font->LineHeight;
-            metrics.CapHeight = font->CapHeight;
-            metrics.CharWidth = font->CharacterWidth;
-            metrics.UnderlineOffset = font->UnderlineOffset;
-            metrics.UnderlineThickness = font->UnderlineThickness;
-            metrics.StrikethroughOffset = font->StrikethroughOffset;
-            metrics.StrikethroughThickness = font->StrikethroughThickness;
-            return metrics;
         }
     }
 
@@ -829,7 +931,7 @@ namespace Renderer
 
         void RetainOwner(void* owner) { RetainCoreTextOwner((CoreTextShapedOwner*)owner); }
         void ReleaseOwner(void* owner) { ReleaseCoreTextOwner((CoreTextShapedOwner*)owner); }
-        u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForFont((CTFontRef)run.FontHandle); }
+        u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForLogicalSize(run.FontSize); }
         u32 MonochromeShading(bool) { return LoopUIShadingTypeGlyphGrayscale; }
     }
 
@@ -855,6 +957,9 @@ namespace Renderer
                 ReleaseFontEntry(&g_textState->Fonts[index]);
             }
             g_textState->FontCount = 0;
+            ClearPhysicalFontCache();
+            ReleaseRasterScratch(&g_textState->GrayScratch);
+            ReleaseRasterScratch(&g_textState->ColorScratch);
             for (u32 index = g_textState->RegisteredFontCount; index > 0; --index)
             {
                 CGFontRef font = (CGFontRef)g_textState->RegisteredFonts[index - 1];
@@ -985,6 +1090,7 @@ namespace Renderer
                 ReleaseFontEntry(&g_textState->Fonts[index]);
             }
             g_textState->FontCount = 0;
+            ClearPhysicalFontCache();
             return true;
         }
     }
@@ -1011,7 +1117,7 @@ namespace Renderer
 
     FontMetrics MeasureFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
     {
-        return FaceMetricsOf(GetFont(fontFamily, fontSize, styleFlags));
+        return GetFont(fontFamily, fontSize, styleFlags)->Metrics;
     }
 
     void DrawIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign alignment)
@@ -1081,7 +1187,7 @@ namespace Renderer
                 originX = rect.Right - (f32)CGRectGetMaxX(inkBounds);
             }
             const f32 baselineY =
-                TextPolicy::ResolveIconBaselineY(rect, FaceMetricsOf(GetFont(symbol.Glyph.Family, size, TextStyle_None)), vertical);
+                TextPolicy::ResolveIconBaselineY(rect, GetFont(symbol.Glyph.Family, size, TextStyle_None)->Metrics, vertical);
             Text::Draw(&shaped, characters, originX, baselineY, color);
             Text::Release(&shaped);
         }
@@ -1115,7 +1221,7 @@ namespace Renderer
             else
             {
                 natural = MeasureString(characters, length, symbol.Glyph.Family, size, TextStyle_None);
-                contentFace = FaceMetricsOf(GetFont(symbol.Glyph.Family, size, TextStyle_None));
+                contentFace = GetFont(symbol.Glyph.Family, size, TextStyle_None)->Metrics;
             }
 
             return TextPolicy::ResolveIconBox(natural, contentFace, strut);
@@ -1257,49 +1363,34 @@ namespace Renderer
             CTFontRef logicalFont = (CTFontRef)request.FontHandle;
             if (!logicalFont || !arena || !outRaster) return false;
 
-            const CGFloat physicalSize = (CGFloat)request.PhysicalSize64 / 64.0;
-            CTFontRef font = CTFontCreateCopyWithAttributes(logicalFont, physicalSize, nullptr, nullptr);
+            bool ownedFont = false;
+            CTFontRef font = GetPhysicalFont(logicalFont, request.FontId, request.PhysicalSize64, &ownedFont);
             if (!font) return false;
 
             CGGlyph glyph = (CGGlyph)request.GlyphIndex;
             CGRect bounds = CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph, nullptr, 1);
-            const f32 phaseX = (f32)request.PhaseX / (f32)c_subpixelPhaseCountX;
-            const f32 phaseY = (f32)request.PhaseY / (f32)c_subpixelPhaseCountY;
-            const i32 left = (i32)floorf((f32)CGRectGetMinX(bounds) + phaseX) - 2;
-            const i32 right = (i32)ceilf((f32)CGRectGetMaxX(bounds) + phaseX) + 2;
-            const i32 topOffset = (i32)floorf(phaseY - (f32)CGRectGetMaxY(bounds)) - 2;
-            const i32 bottomOffset = (i32)ceilf(phaseY - (f32)CGRectGetMinY(bounds)) + 2;
-            const u32 width = (u32)max(1, right - left);
-            const u32 height = (u32)max(1, bottomOffset - topOffset);
+            const GlyphBox box = ComputeGlyphBox(bounds, request.PhaseX, request.PhaseY);
             // The atlas can't hold a glyph larger than a page: refuse it before allocating its pixels.
-            if (width > GlyphAtlas::c_pageDimension || height > GlyphAtlas::c_pageDimension)
+            if (box.Width > GlyphAtlas::c_pageDimension || box.Height > GlyphAtlas::c_pageDimension
+                || !EnsureRasterScratch(&g_textState->GrayScratch, box.Width, box.Height, false))
             {
-                CFRelease(font);
+                if (ownedFont) CFRelease(font);
                 return false;
             }
 
-            const u32 stride = width;
-            u8* pixels = (u8*)SArena_Alloc(arena, (size_t)stride * height, 16);
-            memset(pixels, 0, (size_t)stride * height);
-            CGContextRef context = CreateTopDownGrayscaleContext(pixels, width, height, stride);
-            if (!context)
-            {
-                CFRelease(font);
-                return false;
-            }
-
-            const CGPoint position = { (CGFloat)(-left + phaseX), (CGFloat)(bottomOffset - phaseY) };
-            CTFontDrawGlyphs(font, &glyph, &position, 1, context);
-            CGContextFlush(context);
-            CGContextRelease(context);
-            CFRelease(font);
+            RasterScratch& scratch = g_textState->GrayScratch;
+            memset(scratch.Pixels, 0, (size_t)scratch.Stride * box.Height);
+            const CGPoint position = { (CGFloat)(-box.Left + box.PhaseX),
+                (CGFloat)((i32)(scratch.Height - box.Height) + box.BottomOffset - box.PhaseY) };
+            CTFontDrawGlyphs(font, &glyph, &position, 1, scratch.Context);
+            if (ownedFont) CFRelease(font);
 
             *outRaster = {};
-            outRaster->Pixels = pixels;
-            outRaster->Width = (u16)width;
-            outRaster->Height = (u16)height;
-            outRaster->OffsetX = (i16)left;
-            outRaster->OffsetY = (i16)topOffset;
+            outRaster->Pixels = CopyScratchRows(scratch, arena, box.Width, box.Height);
+            outRaster->Width = (u16)box.Width;
+            outRaster->Height = (u16)box.Height;
+            outRaster->OffsetX = (i16)box.Left;
+            outRaster->OffsetY = (i16)box.TopOffset;
             return true;
         }
 
@@ -1310,8 +1401,8 @@ namespace Renderer
                 || !outRaster)
                 return false;
 
-            const CGFloat physicalSize = (CGFloat)request.PhysicalSize64 / 64.0;
-            CTFontRef physicalFont = CTFontCreateCopyWithAttributes(logicalFont, physicalSize, nullptr, nullptr);
+            bool ownedFont = false;
+            CTFontRef physicalFont = GetPhysicalFont(logicalFont, request.FontId, request.PhysicalSize64, &ownedFont);
             if (!physicalFont) return false;
 
             CFStringRef string = CFStringCreateWithCharacters(kCFAllocatorDefault, (const UniChar*)request.Units, request.UnitCount);
@@ -1332,41 +1423,34 @@ namespace Renderer
                 bounds = CGRectMake(0.0, -descent, advance, ascent + descent);
             }
 
-            const f32 phaseX = (f32)request.PhaseX / (f32)c_subpixelPhaseCountX;
-            const f32 phaseY = (f32)request.PhaseY / (f32)c_subpixelPhaseCountY;
-            const i32 left = (i32)floorf((f32)CGRectGetMinX(bounds) + phaseX) - 2;
-            const i32 right = (i32)ceilf((f32)CGRectGetMaxX(bounds) + phaseX) + 2;
-            const i32 topOffset = (i32)floorf(phaseY - (f32)CGRectGetMaxY(bounds)) - 2;
-            const i32 bottomOffset = (i32)ceilf(phaseY - (f32)CGRectGetMinY(bounds)) + 2;
-            const u32 width = (u32)max(1, right - left);
-            const u32 height = (u32)max(1, bottomOffset - topOffset);
-            const bool fits = width <= GlyphAtlas::c_pageDimension && height <= GlyphAtlas::c_pageDimension;
+            const GlyphBox box = ComputeGlyphBox(bounds, request.PhaseX, request.PhaseY);
+            const bool ready = box.Width <= GlyphAtlas::c_pageDimension && box.Height <= GlyphAtlas::c_pageDimension
+                               && EnsureRasterScratch(&g_textState->ColorScratch, box.Width, box.Height, true);
 
-            const u32 stride = width * 4;
-            u8* pixels = fits ? (u8*)SArena_Alloc(arena, (size_t)stride * height, 16) : nullptr;
-            if (pixels) memset(pixels, 0, (size_t)stride * height);
-            CGContextRef context = pixels ? CreateTopDownColorContext(pixels, width, height, stride) : nullptr;
-            if (context)
+            u8* pixels = nullptr;
+            if (ready)
             {
-                CGContextSetTextPosition(context, (CGFloat)(-left + phaseX), (CGFloat)(bottomOffset - phaseY));
-                CTLineDraw(line, context);
-                CGContextFlush(context);
-                CGContextRelease(context);
+                RasterScratch& scratch = g_textState->ColorScratch;
+                memset(scratch.Pixels, 0, (size_t)scratch.Stride * box.Height);
+                CGContextSetTextPosition(scratch.Context, (CGFloat)(-box.Left + box.PhaseX),
+                    (CGFloat)((i32)(scratch.Height - box.Height) + box.BottomOffset - box.PhaseY));
+                CTLineDraw(line, scratch.Context);
+                pixels = CopyScratchRows(scratch, arena, box.Width * 4, box.Height);
             }
 
             CFRelease(line);
             CFRelease(attributed);
             CFRelease(attributes);
             CFRelease(string);
-            CFRelease(physicalFont);
-            if (!context) return false;
+            if (ownedFont) CFRelease(physicalFont);
+            if (!pixels) return false;
 
             *outRaster = {};
             outRaster->Pixels = pixels;
-            outRaster->Width = (u16)width;
-            outRaster->Height = (u16)height;
-            outRaster->OffsetX = (i16)left;
-            outRaster->OffsetY = (i16)topOffset;
+            outRaster->Width = (u16)box.Width;
+            outRaster->Height = (u16)box.Height;
+            outRaster->OffsetX = (i16)box.Left;
+            outRaster->OffsetY = (i16)box.TopOffset;
             outRaster->IsColor = true;
             return true;
         }
@@ -1380,42 +1464,59 @@ namespace Renderer
                 const u32 nameLength = (u32)SStr_Length(request.Name);
                 const f32 physicalSize = (f32)request.PhysicalSize64 / 64.0f;
                 NSString* name = StringFromSChars(request.Name, nameLength);
-                CGImageRef cgImage = CopySystemSymbolImageOnMainThread(name, physicalSize);
-                if (!cgImage)
+                NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+                if (image)
+                {
+                    NSImageSymbolConfiguration* configuration =
+                        [NSImageSymbolConfiguration configurationWithPointSize:physicalSize
+                                                                        weight:NSFontWeightRegular
+                                                                         scale:NSImageSymbolScaleMedium];
+                    image = [image imageWithSymbolConfiguration:configuration];
+                }
+                if (!image)
                 {
                     Log::Error("Metal renderer: SF Symbol '%s' is unavailable", name.UTF8String);
                     return false;
                 }
 
-                const u32 contentWidth = (u32)CGImageGetWidth(cgImage);
-                const u32 contentHeight = (u32)CGImageGetHeight(cgImage);
+                const NSSize imageSize = image.size;
+                const u32 contentWidth = (u32)ceil(std::max<CGFloat>(1.0, imageSize.width));
+                const u32 contentHeight = (u32)ceil(std::max<CGFloat>(1.0, imageSize.height));
                 if (contentWidth == 0 || contentHeight == 0 || contentWidth > GlyphAtlas::c_pageDimension - 2u * c_symbolPadding
                     || contentHeight > GlyphAtlas::c_pageDimension - 2u * c_symbolPadding)
                 {
-                    CGImageRelease(cgImage);
                     return false;
                 }
+                if (!EnsureRasterScratch(&g_textState->ColorScratch, contentWidth, contentHeight, true)) return false;
+
+                RasterScratch& scratch = g_textState->ColorScratch;
+                memset(scratch.Pixels, 0, (size_t)scratch.Stride * contentHeight);
+
+                CGContextSaveGState(scratch.Context);
+                NSGraphicsContext* nsContext = [NSGraphicsContext graphicsContextWithCGContext:scratch.Context flipped:NO];
+                if (nsContext)
+                {
+                    [NSGraphicsContext saveGraphicsState];
+                    [NSGraphicsContext setCurrentContext:nsContext];
+                    [image drawInRect:NSMakeRect(0.0, (CGFloat)(scratch.Height - contentHeight), imageSize.width, imageSize.height)
+                             fromRect:NSZeroRect
+                            operation:NSCompositingOperationSourceOver
+                             fraction:1.0];
+                    [NSGraphicsContext restoreGraphicsState];
+                }
+                CGContextRestoreGState(scratch.Context);
+                if (!nsContext) return false;
 
                 const u32 width = contentWidth + 2u * c_symbolPadding;
                 const u32 height = contentHeight + 2u * c_symbolPadding;
                 u8* pixels = (u8*)SArena_Alloc(arena, (size_t)width * height, 16);
                 memset(pixels, 0, (size_t)width * height);
-                CGContextRef context = CreateTopDownGrayscaleContext(pixels, width, height, width);
-                if (!context)
+                for (u32 row = 0; row < contentHeight; ++row)
                 {
-                    CGImageRelease(cgImage);
-                    return false;
+                    const u8* src = scratch.Pixels + (size_t)row * scratch.Stride;
+                    u8* dst = pixels + (size_t)(row + c_symbolPadding) * width + c_symbolPadding;
+                    for (u32 col = 0; col < contentWidth; ++col) dst[col] = src[col * 4 + 3];
                 }
-
-                const CGRect destination = CGRectMake(c_symbolPadding, c_symbolPadding, contentWidth, contentHeight);
-                CGContextSaveGState(context);
-                CGContextClipToMask(context, destination, cgImage);
-                CGContextSetGrayFillColor(context, 1.0, 1.0);
-                CGContextFillRect(context, destination);
-                CGContextRestoreGState(context);
-                CGContextFlush(context);
-                CGContextRelease(context);
-                CGImageRelease(cgImage);
 
                 *outRaster = {};
                 outRaster->Pixels = pixels;

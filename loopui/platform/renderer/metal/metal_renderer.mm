@@ -249,6 +249,19 @@ namespace Renderer
             state->MaterialDownShrinkPending = pending;
         }
 
+        void FinishFrame(LoopUIMetalOwner* owner)
+        {
+            ReleaseRetainedTextures();
+            owner.RenderEncoder = nil;
+            owner.CommandBuffer = nil;
+            owner.Drawable = nil;
+            owner.Target = nil;
+            owner.Layer = nil;
+            SArena_Reset(g_frameState->PathScratchArena);
+            g_rendererState->CurrentTarget = nullptr;
+            g_rendererState->FrameActive = false;
+        }
+
         void EnsureNoiseTexture()
         {
             LoopUIMetalOwner* owner = MetalOwner();
@@ -437,7 +450,7 @@ namespace Renderer
             layer.device = owner.Device;
             layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             layer.framebufferOnly = NO;
-            layer.maximumDrawableCount = c_maxFramesInFlight;
+            layer.maximumDrawableCount = 2;
             layer.presentsWithTransaction = NO;
             target->LayerHandle = MetalRetainObject(layer);
             return target;
@@ -485,6 +498,18 @@ namespace Renderer
             {
                 CAMetalLayer* layer = (__bridge CAMetalLayer*)target->LayerHandle;
                 owner.Layer = layer;
+                const u32 rgb = ((u32)clearColor.R << 16) | ((u32)clearColor.G << 8) | (u32)clearColor.B;
+                if (target->LastBackgroundRgb != rgb)
+                {
+                    target->LastBackgroundRgb = rgb;
+                    CGColorRef background = CGColorCreateSRGB((CGFloat)clearColor.R / 255.0, (CGFloat)clearColor.G / 255.0,
+                        (CGFloat)clearColor.B / 255.0, 1.0);
+                    if (background)
+                    {
+                        layer.backgroundColor = background;
+                        CGColorRelease(background);
+                    }
+                }
                 if (target->Width != size.Width || target->Height != size.Height)
                 {
                     layer.drawableSize = CGSizeMake(size.Width, size.Height);
@@ -545,6 +570,7 @@ namespace Renderer
             LoopUIMetalOwner* owner = MetalOwner();
 
             GlyphAtlas::EndFrame();
+            const bool hadUploads = owner.UploadEncoder != nil;
             if (owner.UploadEncoder)
             {
                 [owner.UploadEncoder endEncoding];
@@ -552,15 +578,37 @@ namespace Renderer
             }
 
             const Size32 size = g_frameState->CurrentFrameSize;
+            id<MTLCommandBuffer> commandBuffer = owner.CommandBuffer;
+            id<CAMetalDrawable> drawable = owner.Drawable;
+            Target* target = g_rendererState->CurrentTarget;
+            dispatch_semaphore_t semaphore = owner.FrameSemaphore;
+            const Windowing::Internal::ResizeSyncState resizeSync =
+                drawable ? Windowing::Internal::GetResizeSyncState(size) : Windowing::Internal::ResizeSyncState::None;
+
+            if (resizeSync == Windowing::Internal::ResizeSyncState::Stale)
+            {
+                if (hadUploads)
+                {
+                    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+                        dispatch_semaphore_signal(semaphore);
+                    }];
+                    [commandBuffer commit];
+                    g_rendererState->SubmittedFrameCount++;
+                }
+                else
+                {
+                    dispatch_semaphore_signal(semaphore);
+                }
+
+                FinishFrame(owner);
+                return;
+            }
+
             CountFrameDraws();
             SubmitFramePasses(size.Width, size.Height);
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder(false);
             MetalEndRenderEncoder();
 
-            id<MTLCommandBuffer> commandBuffer = owner.CommandBuffer;
-            id<CAMetalDrawable> drawable = owner.Drawable;
-            Target* target = g_rendererState->CurrentTarget;
-            dispatch_semaphore_t semaphore = owner.FrameSemaphore;
             __weak LoopUIMetalOwner* weakOwner = owner;
             [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
                 LoopUIMetalOwner* strongOwner = weakOwner;
@@ -572,21 +620,26 @@ namespace Renderer
                 }
                 dispatch_semaphore_signal(semaphore);
             }];
-            if (drawable) [commandBuffer presentDrawable:drawable];
-            [commandBuffer commit];
+
+            if (resizeSync == Windowing::Internal::ResizeSyncState::Matching)
+            {
+                [commandBuffer commit];
+                [commandBuffer waitUntilScheduled];
+                void* retained = MetalRetainObject(drawable);
+                if (!Windowing::Internal::PresentResizeDrawableOnMainTransaction(retained, size))
+                {
+                    MetalReleaseObject(&retained);
+                    [drawable present];
+                }
+            }
+            else
+            {
+                if (drawable) [commandBuffer presentDrawable:drawable];
+                [commandBuffer commit];
+            }
             g_rendererState->SubmittedFrameCount++;
             target->HasCompletedFrame = !target->NativeWindow;
-
-            ReleaseRetainedTextures();
-            owner.RenderEncoder = nil;
-            owner.CommandBuffer = nil;
-            owner.Drawable = nil;
-            owner.Target = nil;
-            owner.Layer = nil;
-
-            SArena_Reset(g_frameState->PathScratchArena);
-            g_rendererState->CurrentTarget = nullptr;
-            g_rendererState->FrameActive = false;
+            FinishFrame(owner);
         }
     }
 
@@ -608,17 +661,8 @@ namespace Renderer
                 owner.UploadEncoder = nil;
             }
             if (owner.RenderEncoder) [owner.RenderEncoder endEncoding];
-            ReleaseRetainedTextures();
-            owner.RenderEncoder = nil;
-            owner.CommandBuffer = nil;
-            owner.Drawable = nil;
-            owner.Target = nil;
-            owner.Layer = nil;
-
             dispatch_semaphore_signal(owner.FrameSemaphore);
-            SArena_Reset(g_frameState->PathScratchArena);
-            g_rendererState->CurrentTarget = nullptr;
-            g_rendererState->FrameActive = false;
+            FinishFrame(owner);
         }
     }
 

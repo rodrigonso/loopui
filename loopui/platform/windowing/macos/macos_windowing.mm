@@ -6,6 +6,7 @@
 #include <pthread.h>
 
 #include "loopui/platform/input/drop_internal.h"
+#include "loopui/platform/input/input.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/runtime.h"
@@ -36,22 +37,37 @@ namespace
         Size32 ClientSize = {};
         f32 ScaleFactor = 1.0f;
         Windowing::AppBarMetrics AppBarMetrics = {};
+        u32 MetricsGeneration = 0;
+        u32 PresentedGeneration = 0;
+        u32 WaitingGeneration = 0;
+        bool RenderThreadActive = false;
+        bool InLiveResize = false;
+        bool WaitingForResize = false;
+        void* PendingResizeDrawable = nullptr;
+        void* ResizeReadySemaphore = nullptr;
+        void* ResizePresentedSemaphore = nullptr;
         SLock MetricsLock = {};
         RegionRegistry DragAreas = {};
         u32 CurrentCursor = (u32)Windowing::Cursor::Arrow;
         u32 DarkTheme = 1;
         u32 SystemDark = 1;
         u32 ReducedMotion = 0;
+        u32 Maximized = 0;
         u32 DestroyScheduled = 0;
         Input::Internal::Drop::Feedback DropFeedback = {};
     };
+
+    constexpr u32 c_resizeSyncTimeoutMs = 50;
 
     State* g_state = nullptr;
 
     void RequestFrame();
     void RequestShutdownInFrame(void*);
     Runtime::EventQueue::Queue* Events();
-    void UpdateWindowMetrics(NSWindow* window);
+    void UpdateWindowMetrics(NSWindow* window, bool syncPresentation = false);
+    void UpdateMaximizedState(NSWindow* window);
+    void SetRenderThreadActive(bool active);
+    void WaitForResizeFrame(u32 targetGeneration);
     void AppearanceChanged();
     void ReducedMotionChanged();
     void DestroyWindowOnMain();
@@ -70,17 +86,6 @@ namespace
     NSDragOperation DropOperation(id<NSDraggingInfo> info, u32* outKinds);
     Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard);
     Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds);
-
-    void OnMainThreadSync(dispatch_block_t block)
-    {
-        if ([NSThread isMainThread])
-        {
-            block();
-            return;
-        }
-
-        dispatch_sync(dispatch_get_main_queue(), block);
-    }
 
     void OnMainThreadAsync(dispatch_block_t block)
     {
@@ -118,6 +123,7 @@ namespace
     {
         self.wantsLayer = YES;
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawNever;
+        self.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
     }
     return self;
 }
@@ -127,6 +133,14 @@ namespace
     CAMetalLayer* layer = [CAMetalLayer layer];
     layer.opaque = YES;
     layer.framebufferOnly = YES;
+    layer.contentsGravity = kCAGravityTopLeft;
+    layer.actions = @{
+        @"bounds": [NSNull null],
+        @"position": [NSNull null],
+        @"contentsScale": [NSNull null],
+        @"contents": [NSNull null],
+        @"backgroundColor": [NSNull null],
+    };
     return layer;
 }
 
@@ -538,14 +552,26 @@ namespace
     return NO;
 }
 
+- (void)windowWillStartLiveResize:(NSNotification*)notification
+{
+    (void)notification;
+    g_state->InLiveResize = true;
+}
+
+- (void)windowDidEndLiveResize:(NSNotification*)notification
+{
+    g_state->InLiveResize = false;
+    UpdateWindowMetrics((NSWindow*)notification.object);
+}
+
 - (void)windowDidResize:(NSNotification*)notification
 {
-    UpdateWindowMetrics((NSWindow*)notification.object);
+    UpdateWindowMetrics((NSWindow*)notification.object, true);
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification*)notification
 {
-    UpdateWindowMetrics((NSWindow*)notification.object);
+    UpdateWindowMetrics((NSWindow*)notification.object, true);
 }
 
 - (void)windowDidChangeScreen:(NSNotification*)notification
@@ -556,8 +582,17 @@ namespace
 
 - (void)windowDidMove:(NSNotification*)notification
 {
-    (void)notification;
-    RequestFrame();
+    if (!g_state->InLiveResize) UpdateMaximizedState((NSWindow*)notification.object);
+}
+
+- (void)windowDidEnterFullScreen:(NSNotification*)notification
+{
+    UpdateWindowMetrics((NSWindow*)notification.object);
+}
+
+- (void)windowDidExitFullScreen:(NSNotification*)notification
+{
+    UpdateWindowMetrics((NSWindow*)notification.object);
 }
 
 - (void)windowDidBecomeKey:(NSNotification*)notification
@@ -683,7 +718,66 @@ namespace
         return result;
     }
 
-    void UpdateWindowMetrics(NSWindow* window)
+    void SetRenderThreadActive(bool active)
+    {
+        dispatch_semaphore_t ready = nullptr;
+        SLockAcquire(&g_state->MetricsLock);
+        g_state->RenderThreadActive = active;
+        if (!active && g_state->WaitingForResize)
+        {
+            g_state->WaitingForResize = false;
+            ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
+        }
+        SLockRelease(&g_state->MetricsLock);
+        if (ready) dispatch_semaphore_signal(ready);
+    }
+
+    void WaitForResizeFrame(u32 targetGeneration)
+    {
+        dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
+        dispatch_semaphore_t presented = (__bridge dispatch_semaphore_t)g_state->ResizePresentedSemaphore;
+        CAMetalLayer* layer = (__bridge CAMetalLayer*)g_state->MetalLayer;
+        if (!ready || !presented || !layer) return;
+
+        while (dispatch_semaphore_wait(ready, DISPATCH_TIME_NOW) == 0) {}
+
+        SLockAcquire(&g_state->MetricsLock);
+        if (!g_state->RenderThreadActive || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0)
+        {
+            SLockRelease(&g_state->MetricsLock);
+            return;
+        }
+        g_state->WaitingForResize = true;
+        g_state->WaitingGeneration = targetGeneration;
+        SLockRelease(&g_state->MetricsLock);
+
+        const long timedOut = dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, (i64)c_resizeSyncTimeoutMs * NSEC_PER_MSEC));
+
+        SLockAcquire(&g_state->MetricsLock);
+        void* drawableHandle = g_state->PendingResizeDrawable;
+        g_state->PendingResizeDrawable = nullptr;
+        g_state->WaitingForResize = false;
+        SLockRelease(&g_state->MetricsLock);
+
+        if (drawableHandle)
+        {
+            if (timedOut != 0) dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
+            id<CAMetalDrawable> drawable = (__bridge_transfer id<CAMetalDrawable>)drawableHandle;
+            layer.presentsWithTransaction = YES;
+            [drawable present];
+            layer.presentsWithTransaction = NO;
+            dispatch_semaphore_signal(presented);
+        }
+    }
+
+    void UpdateMaximizedState(NSWindow* window)
+    {
+        if (!window) return;
+        const u32 maximized = window.isZoomed ? 1u : 0u;
+        if (SAtomicExchange(&g_state->Maximized, maximized) != maximized) RequestFrame();
+    }
+
+    void UpdateWindowMetrics(NSWindow* window, bool syncPresentation)
     {
         if (!window) return;
         LoopUIMetalView* view = MetalView();
@@ -695,25 +789,29 @@ namespace
             (u32)std::max(1.0, round(pointSize.width * scale)),
             (u32)std::max(1.0, round(pointSize.height * scale)),
         };
-        Windowing::AppBarMetrics appBar = MeasureAppBarMetrics(window, view);
 
         CAMetalLayer* layer = (CAMetalLayer*)view.layer;
         layer.contentsScale = scale;
-        layer.drawableSize = CGSizeMake(size.Width, size.Height);
 
+        const bool liveResize = g_state->InLiveResize;
+        const bool sizeChanged = g_state->ClientSize.Width != size.Width || g_state->ClientSize.Height != size.Height;
+        const bool scaleChanged = g_state->ScaleFactor != scale;
+        const bool updateAppBar = !liveResize || scaleChanged || g_state->AppBarMetrics.MinimumHeight == 0;
+        const Windowing::AppBarMetrics appBar = updateAppBar ? MeasureAppBarMetrics(window, view) : g_state->AppBarMetrics;
+
+        u32 generation = 0;
         SLockAcquire(&g_state->MetricsLock);
-        Size32 previousSize = g_state->ClientSize;
-        f32 previousScale = g_state->ScaleFactor;
         g_state->ClientSize = size;
         g_state->ScaleFactor = scale;
-        g_state->AppBarMetrics = appBar;
+        if (updateAppBar) g_state->AppBarMetrics = appBar;
+        if (sizeChanged || scaleChanged) generation = ++g_state->MetricsGeneration;
         SLockRelease(&g_state->MetricsLock);
 
-        bool sizeChanged = previousSize.Width != size.Width || previousSize.Height != size.Height;
-        bool scaleChanged = previousScale != scale;
+        if (!liveResize) UpdateMaximizedState(window);
         if (sizeChanged || scaleChanged)
         {
             RequestFrame();
+            if (syncPresentation) WaitForResizeFrame(generation);
         }
     }
 
@@ -841,23 +939,6 @@ namespace
             i += consumedUnits;
         }
         return pushed;
-    }
-
-    void RegistryClear(RegionRegistry* registry)
-    {
-        SLockAcquire(&registry->Lock);
-        registry->Count = 0;
-        SLockRelease(&registry->Lock);
-    }
-
-    void RegistryAdd(RegionRegistry* registry, Rect32 area)
-    {
-        SLockAcquire(&registry->Lock);
-        if (registry->Count < c_maxAppBarDragAreas)
-        {
-            registry->Regions[registry->Count++] = area;
-        }
-        SLockRelease(&registry->Lock);
     }
 
     Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info)
@@ -1017,9 +1098,11 @@ namespace
     void* RenderThreadMain(void*)
     {
         pthread_setname_np("LoopUI Render Thread");
+        SetRenderThreadActive(true);
         @autoreleasepool
         {
             g_state->RenderThreadMain(g_state->RenderThreadUser);
+            SetRenderThreadActive(false);
             ScheduleDestroy();
         }
         return nullptr;
@@ -1089,9 +1172,12 @@ void Windowing::Initialize(SArena* permanentArena)
     g_state->ScaleFactor = 1.0f;
     g_state->AppBarMetrics.ControlsAreNative = true;
     g_state->DarkTheme = 1;
+    g_state->ResizeReadySemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
+    g_state->ResizePresentedSemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
     [NSApplication sharedApplication];
     SAtomicStore(&g_state->SystemDark, SystemDarkOnMain() ? 1u : 0u);
     SAtomicStore(&g_state->ReducedMotion, ReducedMotionOnMain() ? 1u : 0u);
+    (void)Input::GetDoubleClickTimeMs();
 }
 
 int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user)
@@ -1152,8 +1238,8 @@ Size32 Windowing::GetClientSize(u32* outGeneration)
 {
     SLockAcquire(&g_state->MetricsLock);
     Size32 result = g_state->ClientSize;
+    if (outGeneration) *outGeneration = g_state->MetricsGeneration;
     SLockRelease(&g_state->MetricsLock);
-    if (outGeneration) *outGeneration = 0;
     return result;
 }
 
@@ -1165,13 +1251,27 @@ f32 Windowing::GetScaleFactor()
     return result;
 }
 
-void Windowing::NotifyFramePresented(u32) {}
+void Windowing::NotifyFramePresented(u32 generation)
+{
+    dispatch_semaphore_t ready = nullptr;
+    SLockAcquire(&g_state->MetricsLock);
+    if ((i32)(generation - g_state->PresentedGeneration) > 0) g_state->PresentedGeneration = generation;
+    if (g_state->WaitingForResize && !g_state->PendingResizeDrawable
+        && (i32)(g_state->PresentedGeneration - g_state->WaitingGeneration) >= 0)
+    {
+        g_state->WaitingForResize = false;
+        ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
+    }
+    SLockRelease(&g_state->MetricsLock);
+    if (ready) dispatch_semaphore_signal(ready);
+}
 
 void Windowing::ShowAndFocus(Handle window)
 {
     if (!window.IsValid()) return;
-    OnMainThreadSync(^{
-        NSWindow* nativeWindow = (__bridge NSWindow*)window.Value;
+    OnMainThreadAsync(^{
+        NSWindow* nativeWindow = MainWindow();
+        if (!nativeWindow || (__bridge void*)nativeWindow != window.Value) return;
         [nativeWindow makeKeyAndOrderFront:nil];
         [nativeWindow makeFirstResponder:MetalView()];
         [NSApp activateIgnoringOtherApps:YES];
@@ -1198,12 +1298,8 @@ void Windowing::ToggleMaximize(Handle window, bool isCurrentlyMaximized)
 
 bool Windowing::IsMaximized(Handle window)
 {
-    if (!window.IsValid()) return false;
-    __block bool result = false;
-    OnMainThreadSync(^{
-        result = ((__bridge NSWindow*)window.Value).isZoomed;
-    });
-    return result;
+    if (!g_state || !window.IsValid() || window != GetMainWindow()) return false;
+    return SAtomicLoad(&g_state->Maximized) != 0;
 }
 
 void Windowing::Close(Handle window)
@@ -1217,6 +1313,7 @@ void Windowing::Close(Handle window)
 void Windowing::Destroy(Handle window)
 {
     if (!window.IsValid()) return;
+    SetRenderThreadActive(false);
     ScheduleDestroy();
 }
 
@@ -1235,15 +1332,18 @@ Windowing::AppBarMetrics Windowing::GetAppBarMetrics()
 void Windowing::RefreshAppearance(bool isDarkTheme)
 {
     SAtomicStore(&g_state->DarkTheme, isDarkTheme ? 1u : 0u);
-    OnMainThreadSync(^{
+    OnMainThreadAsync(^{
         ApplyAppearanceOnMain();
     });
 }
 
 void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count)
 {
-    RegistryClear(&g_state->DragAreas);
-    for (u32 i = 0; i < count; i++) RegistryAdd(&g_state->DragAreas, areas[i]);
+    const u32 clamped = areas ? min(count, c_maxAppBarDragAreas) : 0;
+    SLockAcquire(&g_state->DragAreas.Lock);
+    g_state->DragAreas.Count = clamped;
+    for (u32 i = 0; i < clamped; i++) g_state->DragAreas.Regions[i] = areas[i];
+    SLockRelease(&g_state->DragAreas.Lock);
 }
 
 void Windowing::SetCursor(Cursor cursor)
@@ -1272,4 +1372,42 @@ void* Windowing::Internal::GetMetalLayer(Handle window)
 {
     if (window != Windowing::GetMainWindow()) return nullptr;
     return g_state->MetalLayer;
+}
+
+Windowing::Internal::ResizeSyncState Windowing::Internal::GetResizeSyncState(Size32 renderedSize)
+{
+    if (!g_state) return ResizeSyncState::None;
+    SLockAcquire(&g_state->MetricsLock);
+    ResizeSyncState state = ResizeSyncState::None;
+    if (g_state->WaitingForResize)
+    {
+        const bool sameSize = g_state->ClientSize.Width == renderedSize.Width && g_state->ClientSize.Height == renderedSize.Height;
+        state = sameSize ? ResizeSyncState::Matching : ResizeSyncState::Stale;
+    }
+    SLockRelease(&g_state->MetricsLock);
+    return state;
+}
+
+bool Windowing::Internal::PresentResizeDrawableOnMainTransaction(void* retainedDrawable, Size32 renderedSize)
+{
+    if (!g_state || !retainedDrawable) return false;
+    dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
+    dispatch_semaphore_t presented = (__bridge dispatch_semaphore_t)g_state->ResizePresentedSemaphore;
+    if (!ready || !presented) return false;
+
+    bool handedOff = false;
+    SLockAcquire(&g_state->MetricsLock);
+    if (g_state->WaitingForResize && !g_state->PendingResizeDrawable && g_state->ClientSize.Width == renderedSize.Width
+        && g_state->ClientSize.Height == renderedSize.Height)
+    {
+        g_state->PendingResizeDrawable = retainedDrawable;
+        g_state->WaitingForResize = false;
+        handedOff = true;
+    }
+    SLockRelease(&g_state->MetricsLock);
+
+    if (!handedOff) return false;
+    dispatch_semaphore_signal(ready);
+    dispatch_semaphore_wait(presented, DISPATCH_TIME_FOREVER);
+    return true;
 }

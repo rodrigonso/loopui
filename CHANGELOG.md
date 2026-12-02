@@ -35,11 +35,30 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     wiring, and skipped idle `Tabs` drag work.
 - `UI::CommandPalette::BeginBuild` now returns `bool` (matching `Modal`, `Sheet`, and `Popover`)
   and skips building its filter input and list when closed.
+- Improved macOS performance and memory footprint:
+  - Eliminated per-frame `dispatch_sync` / SkyLight IPC in `Windowing::IsMaximized` by caching
+    zoom state from `NSWindowDelegate` callbacks, primed `Input::GetDoubleClickTimeMs()` on the
+    main thread at init, made `RefreshAppearance` and `ShowAndFocus` async, and reduced
+    `SetAppBarDragAreas` to a single lock.
+  - Replaced the O(N²) `CTLineGetOffsetForStringIndex` caret loop in `metal_text.mm` with a
+    single-pass O(N) `CTRun` traversal for LTR text, skipped redundant span/composed-range/font
+    metric work, cached scaled physical `CTFontRef`s and reusable grayscale/color
+    `CGBitmapContext` scratch buffers, and rendered SF Symbols in a single pass off the main
+    thread.
+  - Fast-pathed ASCII key casing in `macos_input.mm`, dispatched immediate (`delayMs == 0`)
+    macOS tasks via `dispatch_group_async` instead of a GCD timer source, and set
+    `CAMetalLayer.maximumDrawableCount = 2` (lowering input latency and Retina `IOSurface`
+    memory).
 
 ### Fixed
 
 - Closed `CommandPalette` instances no longer build their hidden subtree, steal active keyboard
   focus, or trigger per-frame layout work.
+- Eliminated macOS window resize stretching and wobble by pinning `LoopUIMetalView` /
+  `CAMetalLayer` to top-left placement/gravity with implicit actions disabled, syncing
+  `layer.backgroundColor` to the clear color, wiring `MetricsGeneration` / `NotifyFramePresented`,
+  dropping stale-size drawables during live resize, and presenting matching-size drawables
+  atomically with `presentsWithTransaction` inside AppKit's resize `CATransaction`.
 
 ## [0.3.5] - 2026-12-01
 
