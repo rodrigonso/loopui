@@ -298,6 +298,8 @@ namespace Gallery
 
         void BuildPalette()
         {
+            if (!UI::CommandPalette::IsOpen(g->Palette)) return;
+
             const bool themes = UI::CommandPalette::CurrentPage(g->Palette) == c_themePage;
             const SChar* const* labels = themes ? c_themes : c_commands;
             const u32 total = themes ? c_themeCount : c_commandCount;
@@ -315,13 +317,15 @@ namespace Gallery
             UI::CommandPalette::Params params = {};
             params.Rows = { rows, count };
             params.Placeholder = themes ? S("Pick a theme") : S("Type a command");
-            UI::CommandPalette::BeginBuild(S("palette"), g->Palette, params);
-            for (i64 row = UI::CommandPalette::FirstVisibleRow(g->Palette); row < UI::CommandPalette::LastVisibleRow(g->Palette) && row < (i64)count; row++)
+            if (UI::CommandPalette::BeginBuild(S("palette"), g->Palette, params))
             {
-                UI::CommandPalette::BeginRow(g->Palette);
-                UI::Text(S("label"), Label(labels[shown[row]]), UI::TextOptions{}.Width(UI::SizeFill()));
-                if (!themes && shown[row] == 3) UI::Icon(S("more"), UI::IconId::ChevronRight);
-                UI::CommandPalette::EndRow(g->Palette);
+                for (i64 row = UI::CommandPalette::FirstVisibleRow(g->Palette); row < UI::CommandPalette::LastVisibleRow(g->Palette) && row < (i64)count; row++)
+                {
+                    UI::CommandPalette::BeginRow(g->Palette);
+                    UI::Text(S("label"), Label(labels[shown[row]]), UI::TextOptions{}.Width(UI::SizeFill()));
+                    if (!themes && shown[row] == 3) UI::Icon(S("more"), UI::IconId::ChevronRight);
+                    UI::CommandPalette::EndRow(g->Palette);
+                }
             }
             const UI::CommandPalette::Result result = UI::CommandPalette::EndBuild(g->Palette);
             if (result.ActivatedIndex < 0 || result.ActivatedIndex >= (i64)count) return;

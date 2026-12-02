@@ -69,6 +69,21 @@ namespace UI::ListView
             return (f32)pointer.Y - top + ListCore::ScrollPixels(state->Core, FlexDirection::Column);
         }
 
+        bool IsUniform(const Model& model) { return !model.Rows && model.Count > 0 && model.UniformRowHeight > 0.0f; }
+
+        bool IsValid(const Model& model) { return model.Count > 0 && (model.Rows != nullptr || model.UniformRowHeight > 0.0f); }
+
+        RowInfo RowAt(const Model& model, i64 rowIndex)
+        {
+            if (model.Rows) return model.Rows[rowIndex];
+            return { .Key = (u64)rowIndex + 1, .Height = model.UniformRowHeight };
+        }
+
+        u64 RowKeyAt(const Model& model, i64 rowIndex)
+        {
+            return model.Rows ? model.Rows[rowIndex].Key : (u64)rowIndex + 1;
+        }
+
         const ReorderCore::Model& ReorderModel(State* state)
         {
             if (!state->_FrameReorderModel.Items && state->_FrameModel.Count > 0)
@@ -76,7 +91,7 @@ namespace UI::ListView
                 auto* items = (ReorderCore::Item*)SArena_Alloc(GetArena(), sizeof(ReorderCore::Item) * state->_FrameModel.Count, alignof(ReorderCore::Item));
                 for (i64 i = 0; i < state->_FrameModel.Count; ++i)
                 {
-                    const RowInfo& row = state->_FrameModel.Rows[i];
+                    const RowInfo row = RowAt(state->_FrameModel, i);
                     items[i] = { .Key = row.Key, .Reorderable = row.Reorderable, .DropTarget = row.ReorderDropTarget };
                 }
                 state->_FrameReorderModel = { items, state->_FrameModel.Count };
@@ -98,16 +113,20 @@ namespace UI::ListView
             if (drag.SourceID != state->SourceElementID || drag.Cancelled) CancelReorder(state);
         }
 
-        bool IsValid(const Model& model) { return model.Rows && model.Count > 0; }
-
         bool IsSelectable(const Model& model, i64 rowIndex)
         {
-            return rowIndex >= 0 && rowIndex < model.Count && model.Rows[rowIndex].Selectable;
+            if (rowIndex < 0 || rowIndex >= model.Count) return false;
+            return model.Rows ? model.Rows[rowIndex].Selectable != 0 : model.UniformRowHeight > 0.0f;
         }
 
         i64 FindRow(const Model& model, u64 key)
         {
             if (!IsValid(model) || key == InvalidRowKey) return -1;
+            if (!model.Rows)
+            {
+                const u64 index = key - 1;
+                return index < (u64)model.Count ? (i64)index : -1;
+            }
             for (i64 index = 0; index < model.Count; index++)
             {
                 if (model.Rows[index].Key == key) return index;
@@ -118,6 +137,7 @@ namespace UI::ListView
         i64 FindSelectable(const Model& model, i64 start, i8 direction)
         {
             if (!IsValid(model) || direction == 0) return -1;
+            if (!model.Rows) return (start >= 0 && start < model.Count) ? start : -1;
             for (i64 index = start; index >= 0 && index < model.Count; index += direction)
             {
                 if (model.Rows[index].Selectable) return index;
@@ -154,14 +174,14 @@ namespace UI::ListView
         {
             if (!IsSelectable(state->_FrameModel, rowIndex)) return;
             state->CursorIndex = rowIndex;
-            state->CursorKey = state->_FrameModel.Rows[rowIndex].Key;
+            state->CursorKey = RowKeyAt(state->_FrameModel, rowIndex);
         }
 
         void ResolveCursor(State* state)
         {
             const Model& model = state->_FrameModel;
             i64 previous = state->CursorIndex;
-            const bool unmoved = previous >= 0 && previous < model.Count && state->CursorKey != InvalidRowKey && model.Rows[previous].Key == state->CursorKey;
+            const bool unmoved = previous >= 0 && previous < model.Count && state->CursorKey != InvalidRowKey && RowKeyAt(model, previous) == state->CursorKey;
             i64 resolved = unmoved ? previous : FindRow(model, state->CursorKey);
             if (IsSelectable(model, resolved))
             {
@@ -177,7 +197,7 @@ namespace UI::ListView
 
             resolved = NearestSelectable(model, max(0LL, min(previous, model.Count - 1)), 1);
             state->CursorIndex = resolved;
-            state->CursorKey = resolved >= 0 ? model.Rows[resolved].Key : InvalidRowKey;
+            state->CursorKey = resolved >= 0 ? RowKeyAt(model, resolved) : InvalidRowKey;
             state->_FrameRevealCursor = resolved >= 0;
         }
 
@@ -186,7 +206,7 @@ namespace UI::ListView
             if (!state || !state->_FrameActive || !IsValid(state->_FrameModel)) return false;
             i64 index = state->CursorIndex;
             const bool handled = ListCore::Navigate(state->Core, nav, &index,
-                [](const void* context, i64 row) { return ((const Model*)context)->Rows[row].Selectable != 0; }, &state->_FrameModel);
+                [](const void* context, i64 row) { return IsSelectable(*(const Model*)context, row); }, &state->_FrameModel);
             if (index != state->CursorIndex) SetCursorIndex(state, index);
             return handled;
         }
@@ -204,13 +224,14 @@ namespace UI::ListView
                 if (state->_FrameReorderActive) return true;
                 const i64 source = state->CursorIndex;
                 const i64 step = event->Action == actions.ReorderPrevious ? -1 : 1;
-                if (source >= 0 && state->_FrameModel.Rows[source].Reorderable)
+                if (source >= 0 && RowAt(state->_FrameModel, source).Reorderable)
                 {
                     state->_FrameReorderActive = true;
                     for (i64 i = source + step; i >= 0 && i < state->_FrameModel.Count; i += step)
                     {
-                        if (!state->_FrameModel.Rows[i].ReorderDropTarget) continue;
-                        state->_FrameMove = ReorderCore::Normalize(ReorderModel(state), state->CursorKey, 0, { state->_FrameModel.Rows[i].Key, step > 0 });
+                        const RowInfo candidate = RowAt(state->_FrameModel, i);
+                        if (!candidate.ReorderDropTarget) continue;
+                        state->_FrameMove = ReorderCore::Normalize(ReorderModel(state), state->CursorKey, 0, { candidate.Key, step > 0 });
                         if (state->_FrameMove.Valid) ListCore::EnsureRowVisible(core, i);
                         break;
                     }
@@ -286,7 +307,7 @@ namespace UI::ListView
         i64 CapturedIndex(const State* state)
         {
             const i64 hint = state->Reorder.SourceIndex;
-            if (hint >= 0 && hint < state->_FrameModel.Count && state->_FrameModel.Rows[hint].Key == state->CapturedKey) return hint;
+            if (hint >= 0 && hint < state->_FrameModel.Count && RowKeyAt(state->_FrameModel, hint) == state->CapturedKey) return hint;
             return FindRow(state->_FrameModel, state->CapturedKey);
         }
 
@@ -353,13 +374,18 @@ namespace UI::ListView
     void SelectFirstRow(State* state, const Model& model)
     {
         i64 index = FirstSelectable(model);
-        SetCursorKey(state, index >= 0 ? model.Rows[index].Key : InvalidRowKey);
+        SetCursorKey(state, index >= 0 ? RowKeyAt(model, index) : InvalidRowKey);
     }
 
     f32 DefaultRowHeight(ComponentSize size) { return ComputeControlHeight(size); }
 
     f32 MeasureContentHeight(const Model& rows, f32 dividerThickness)
     {
+        if (IsUniform(rows))
+        {
+            const f32 stride = (f32)(u16)min(max(0.0f, rows.UniformRowHeight), (f32)UINT16_MAX);
+            return (f32)rows.Count * stride;
+        }
         f32 height = 0.0f;
         for (i64 index = 0; index < rows.Count; index++)
         {
@@ -379,7 +405,7 @@ namespace UI::ListView
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options)
     {
         S_FAIL_IF(params.Rows.Count < 0);
-        S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows);
+        S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows && params.Rows.UniformRowHeight <= 0.0f);
 
         ElementOptions outerOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(FlexDirection::Row));
         outerOptions.Behavior.MouseClickable = outerOptions.Behavior.MouseClickable.Or(true);
@@ -423,15 +449,17 @@ namespace UI::ListView
         ResolveCursor(state);
         if (state->_FrameAllowReorder || state->Reorder.Arranged()) PrepareReorder(state);
 
+        const bool uniform = IsUniform(params.Rows);
         const u64 rowsRevision = params.Rows.Rows == state->RevisedRows ? params.RowsRevision : 0;
         state->RevisedRows = params.Rows.Rows;
         ListCore::Params coreParams = {
             .ItemCount = params.Rows.Count,
-            .DividerThickness = params.DividerThickness,
+            .RowHeight = uniform ? params.Rows.UniformRowHeight : 0.0f,
+            .DividerThickness = uniform ? 0.0f : params.DividerThickness,
             .DividerColor = params.DividerColor,
-            .ResolveRowMetrics = ResolveMetrics,
-            .RowMetricsContext = &state->_FrameModel,
-            .RowMetricsRevision = rowsRevision,
+            .ResolveRowMetrics = uniform ? nullptr : ResolveMetrics,
+            .RowMetricsContext = uniform ? nullptr : &state->_FrameModel,
+            .RowMetricsRevision = uniform ? 0 : rowsRevision,
             .AlternatingRows = params.AlternatingRows,
             .RowSnap = params.RowSnap,
         };
@@ -463,7 +491,7 @@ namespace UI::ListView
     {
         S_FAIL_IF(rowIndex < 0 || rowIndex >= state->_FrameModel.Count);
         state->_FrameCurrentRow = rowIndex;
-        const RowInfo& info = state->_FrameModel.Rows[rowIndex];
+        const RowInfo info = RowAt(state->_FrameModel, rowIndex);
         f32 height = ListCore::RowHeightAt(state->Core, rowIndex);
 
         ElementOptions defaults = {};
@@ -495,7 +523,7 @@ namespace UI::ListView
             merged.Behavior.SuppressPressedOverlay = true;
         }
 
-        Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), info.Key), merged);
+        Element& row = MakeElement<Collections::RowResult>(S("__row"), info.Key, merged);
         row.DataAs<Collections::RowResult>() = { info.Key, rowIndex, info.Selectable && rowIndex == state->CursorIndex };
         const DragState& drag = state->_FrameDrag;
         if (drag.Started && !drag.Released && !drag.Cancelled && row.ID == drag.SourceID && merged.Behavior.Draggable && !row.Behavior.Disabled
@@ -553,7 +581,7 @@ namespace UI::ListView
             if (!state->_FrameLabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
             SelectableLabels labels = { &state->_FrameModel, state->_FrameLabelAt, state->_FrameLabelContext };
             const i64 found = TypeAhead::Find(state->TypeAhead, state->_FrameModel.Count, state->CursorIndex, SelectableLabelAt, &labels);
-            if (found >= 0) RevealKey(state, state->_FrameModel.Rows[found].Key);
+            if (found >= 0) RevealKey(state, RowKeyAt(state->_FrameModel, found));
         }
     }
 

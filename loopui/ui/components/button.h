@@ -17,23 +17,25 @@ namespace UI
         Outline,
     };
 
-    struct ButtonAffix : ElementOptions
+    struct ButtonAffix
     {
-        S_UI_NO_FACE_BUILDERS
-        S_UI_NO_PARAGRAPH_BUILDERS
-        S_UI_BOX_BUILDERS(ButtonAffix)
-        S_UI_PLACE_BUILDERS(ButtonAffix)
-        S_UI_SURFACE_BUILDERS(ButtonAffix)
-        S_UI_GLYPH_BUILDERS(ButtonAffix)
-        S_UI_INTERACTION_BUILDERS(ButtonAffix)
-        S_UI_SIZE_BUILDERS(ButtonAffix)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         Icons::Icon _AffixIcon = {};
+        Opt<Color> _FontColor = {};
+        Opt<u16> _FontSize = {};
 
         ButtonAffix& Icon(Icons::Icon i)
         {
             _AffixIcon = i;
+            return *this;
+        }
+        ButtonAffix& FontColor(Color c)
+        {
+            _FontColor = c;
+            return *this;
+        }
+        ButtonAffix& FontSize(u16 s)
+        {
+            _FontSize = s;
             return *this;
         }
     };

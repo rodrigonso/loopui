@@ -43,13 +43,18 @@ namespace UI
     };
 
     template <typename TResult>
-    inline const ElementType ElementTypeOf = { TResult::TypeName, sizeof(typename TResult::Data), alignof(typename TResult::Data),
+    inline const ElementType ElementTypeOf = { TResult::TypeName,
+        __is_empty(typename TResult::Data) ? 0 : sizeof(typename TResult::Data),
+        __is_empty(typename TResult::Data) ? 1 : alignof(typename TResult::Data),
         [](void* data)
         {
             using Data = typename TResult::Data;
             static_assert(__is_trivially_copyable(Data), "Element data must be trivially copyable");
-            const Data initial = {};
-            memcpy(data, &initial, sizeof(Data));
+            if constexpr (!__is_empty(Data))
+            {
+                const Data initial = {};
+                memcpy(data, &initial, sizeof(Data));
+            }
         },
         [](void* data)
         {
@@ -60,7 +65,15 @@ namespace UI
         },
         [](const void* data, SArena* arena)
         {
-            return TResult::CaptureData(*static_cast<const typename TResult::Data*>(data), arena);
+            if constexpr (__is_empty(typename TResult::Data))
+            {
+                const typename TResult::Data empty = {};
+                return TResult::CaptureData(empty, arena);
+            }
+            else
+            {
+                return TResult::CaptureData(*static_cast<const typename TResult::Data*>(data), arena);
+            }
         },
     };
 
@@ -149,10 +162,10 @@ namespace UI
 
     struct ElementState
     {
-        ElementID KeyboardFocusTargetID = 0;
-        ElementID SuspendedKeyboardFocusTargetID = 0;
-        ElementID FloatingRootID = 0;
-        ElementID ParentKeyboardNavRootID = 0;
+        u64 KeyboardFocusTargetID = 0;
+        u64 SuspendedKeyboardFocusTargetID = 0;
+        u64 FloatingRootID = 0;
+        u64 ParentKeyboardNavRootID = 0;
 
         u32 LastFrameUsed = 0;
         f32 HotT = 0.0f;
@@ -178,7 +191,7 @@ namespace UI
         }
     };
     static_assert(__is_trivially_copyable(ElementState));
-    static_assert(sizeof(ElementState) == 88, "ElementState layout changed; audit hot-state padding");
+    static_assert(sizeof(ElementState) == 56, "ElementState layout changed; audit hot-state padding");
 
     struct Element : LayoutNode
     {
@@ -212,7 +225,7 @@ namespace UI
         }
     };
     static_assert(__is_trivially_copyable(Element));
-    static_assert(sizeof(Element) <= 544, "Element layout grew; audit hot-element padding");
+    static_assert(sizeof(Element) <= 496, "Element layout grew; audit hot-element padding");
 
     inline Element* AsElement(LayoutNode* node) { return static_cast<Element*>(node); }
     inline Element* FirstChildOf(const LayoutNode* n) { return n ? AsElement(n->Hierarchy.First) : nullptr; }
@@ -747,6 +760,13 @@ namespace UI
     Element& MakeElement(const SChar* id, const ElementOptions& options = {})
     {
         return MakeElement(id, options, ElementTypeOf<TResult>);
+    }
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options = {},
+        const ElementType& type = ElementTypeOf<ElementResult>);
+    template <typename TResult>
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options = {})
+    {
+        return MakeElement(prefix, key, options, ElementTypeOf<TResult>);
     }
     const SChar* KeyedID(const SChar* prefix, u64 key);
     SString CopyFrameString(SString value);

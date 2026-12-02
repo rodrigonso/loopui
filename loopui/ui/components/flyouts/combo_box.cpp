@@ -187,17 +187,8 @@ namespace UI::ComboBox
         flyout.DataAs<Result>() = { state->SelectedIndex, params.ItemCount, IsOpen(state), state->_FrameSelectedLabel };
         if (!FlyoutCore::AcceptsContent(state->Core)) return flyout;
 
-        ListView::RowInfo* rows = params.ItemCount > 0
-                                      ? (ListView::RowInfo*)SArena_Alloc(GetArena(), sizeof(ListView::RowInfo) * (size_t)params.ItemCount,
-                                            alignof(ListView::RowInfo))
-                                      : nullptr;
-        for (i64 index = 0; index < params.ItemCount; index++)
-        {
-            rows[index] = { .Key = RowKey(index), .Height = state->_FrameRowHeight };
-        }
-
         ListView::BeginBuild(S("__cb_list"), state->List,
-            ListView::Params{ .Rows = { .Rows = rows, .Count = params.ItemCount }, .LabelAt = params.LabelAt, .LabelContext = params.LabelContext, .RevealCursor = FlyoutCore::IsFreshOpen(state->Core) },
+            ListView::Params{ .Rows = { .Count = params.ItemCount, .UniformRowHeight = state->_FrameRowHeight }, .LabelAt = params.LabelAt, .LabelContext = params.LabelContext, .RevealCursor = FlyoutCore::IsFreshOpen(state->Core) },
             ListView::Options{}
                 .Width(SizeFill())
                 .Height(SizeFill())
@@ -254,7 +245,7 @@ namespace UI::ComboBox
     {
         if (!state->_FrameListViewStarted)
         {
-            return BeginContainer(KeyedID(S("__item"), (u64)index), ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)));
+            return BeginContainer(S("__item"), (u64)index, ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)));
         }
 
         ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Gap(CollectionItemGap()));

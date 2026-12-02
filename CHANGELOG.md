@@ -10,6 +10,37 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- `UI::ListView::Model::UniformRowHeight` for virtualized uniform-height lists without per-row
+  `RowInfo` arrays or Fenwick-tree indexing (also adopted by `ComboBox`).
+- `UI::MakeElement(prefix, key, ...)` and `UI::BeginContainer(prefix, key, ...)` numeric keyed ID
+  overloads that hash directly without per-frame string formatting.
+
+### Changed
+
+- Improved UI, text, and collection throughput and memory footprint:
+  - Shrank `UI::Element` (544 B → 496 B) via 8-byte `u64` focus/floating IDs in `ElementState` and
+    8-byte `ScrollOffset` scroll transforms, skipped `SPool` allocation for empty
+    `ElementResult::Data`, and used stack-first dynamic `FlexLine` growth in `BuildFlexLines`.
+  - Eliminated full `ElementPool` scans in `Cleanup()` on steady-state frames via `ActiveNavRoots`
+    and `BuiltThisFrame`, and skipped `InternString` lookups for existing elements.
+  - Added font-family interning and a cross-frame `LabelRun` cache on `TextResult::Data`, made
+    `TextCore` cluster/boundary/range-tree indexing lazy for whole-run labels, added O(1)
+    steady-state `TrimRuns`, lowered the text layout arena reserve floor from 64 MiB to 1 MiB,
+    batched undo-history eviction, and skipped redundant `TextEditor` layout resolution when no
+    edit occurred.
+  - Simplified `VirtualizationCore` to O(N) `Resize`/`SetExtent`/`Rebuild`, slimmed `ButtonAffix`,
+    removed shadowed `CheckboxButtonOptions::_Label`, deduplicated checkbox drawing and filter-bar
+    wiring, and skipped idle `Tabs` drag work.
+- `UI::CommandPalette::BeginBuild` now returns `bool` (matching `Modal`, `Sheet`, and `Popover`)
+  and skips building its filter input and list when closed.
+
+### Fixed
+
+- Closed `CommandPalette` instances no longer build their hidden subtree, steal active keyboard
+  focus, or trigger per-frame layout work.
+
 ## [0.3.5] - 2026-12-01
 
 ### Changed

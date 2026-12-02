@@ -10,8 +10,9 @@ namespace UI::VirtualizationCore
     State* MakeState(SArena* arena);
     void ReleaseState(State* state);
 
-    void SyncCount(State* state, i64 itemCount, f32 defaultExtent);
+    void Resize(State* state, i64 itemCount);
     void SetExtent(State* state, i64 index, f32 extent);
+    void Rebuild(State* state);
 
     f32 ItemStart(const State* state, i64 index);
     f32 ContentExtent(const State* state);

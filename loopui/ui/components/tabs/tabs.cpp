@@ -101,15 +101,26 @@ namespace UI::Tabs
             return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
 
-        bool DragSync(State* state, Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
+        void EnsureDragModel(Item* tabs, u32 count, DragFrame* frame)
         {
-            DragMachine* drag = &state->Drag;
-            auto* items = count > 0 ? (ReorderCore::Item*)SArena_Alloc(GetArena(), sizeof(ReorderCore::Item) * count, alignof(ReorderCore::Item)) : nullptr;
+            if (frame->Model.Items || count == 0) return;
+            auto* items = (ReorderCore::Item*)SArena_Alloc(GetArena(), sizeof(ReorderCore::Item) * count, alignof(ReorderCore::Item));
             for (u32 i = 0; i < count; ++i) items[i] = { .Key = tabs[i].StableID };
             frame->Items = items;
             frame->Model = { items, count };
+        }
 
+        bool DragSync(State* state, Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
+        {
+            DragMachine* drag = &state->Drag;
             const bool open = drag->Core.Active();
+            if (!open && !drag->Core.Arranged())
+            {
+                frame->DragIndex = -1;
+                return false;
+            }
+            EnsureDragModel(tabs, count, frame);
+
             const bool snap = ReorderCore::Sync(&drag->Core, frame->Model, dragAllowed);
             const DragState engine = GetDragState(drag->ElemID);
             if (open && (!engine.SourceID.IsValid() || engine.Cancelled)) ReorderCore::Cancel(&drag->Core);
@@ -123,7 +134,7 @@ namespace UI::Tabs
             return snap;
         }
 
-        void DragBegin(State* state, DragFrame* frame, ElementID tabID, u32 index, u32 stableID)
+        void DragBegin(State* state, Item* tabs, u32 count, DragFrame* frame, ElementID tabID, u32 index, u32 stableID)
         {
             state->Drag = {};
             Element* tab = GetElement(tabID);
@@ -131,6 +142,7 @@ namespace UI::Tabs
             const Axis axis = AxisOf(state);
             const DragState engine = GetDragState(tabID);
             if (!engine.SourceID.IsValid() || engine.Cancelled) return;
+            EnsureDragModel(tabs, count, frame);
             const f32 origin = (f32)axis.Main(TransformPoint(engine.PressPosition, tab->Geometry.CumulativeScrollTransform));
             ReorderCore::Begin(&state->Drag.Core, frame->Model, stableID, origin);
             state->Drag.ElemID = tabID;
@@ -216,6 +228,8 @@ namespace UI::Tabs
                 Element* tab = GetElement(tabElements[i]);
                 if (!tab) continue;
                 auto* anim = &tab->DataAs<TabResult>();
+                if (!arranged && (!anim->OffsetAnim.Initialized || (anim->OffsetAnim.Finished && anim->OffsetAnim.Value == 0.0f && anim->OffsetAnim.Target == 0.0f)))
+                    continue;
                 f32 offset = arranged ? offsets[i] : 0;
                 if (arranged && drag.Outside && (i32)i > frame.DragIndex) offset = -(f32)(drag.TabMainSize + tabGap);
                 const bool source = arranged && (i32)i == frame.DragIndex;
@@ -487,7 +501,7 @@ namespace UI::Tabs
                     state->Drag = {};
                     b->Drag.DragIndex = -1;
                 }
-                if (dragAllowed && tab.DragStarted) DragBegin(state, &b->Drag, tab.ID, index, item.StableID);
+                if (dragAllowed && tab.DragStarted) DragBegin(state, b->Tabs, b->Count, &b->Drag, tab.ID, index, item.StableID);
                 if (tab.Clicked)
                 {
                     b->ClickedIndex = (i32)index;

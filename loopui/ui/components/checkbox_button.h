@@ -17,7 +17,6 @@ namespace UI
         S_UI_SIZE_BUILDERS(CheckboxButtonOptions)
         Opt<Color> _CheckedColor = {};
         Opt<Color> _UncheckedColor = {};
-        TextOptions _Label;
 
         CheckboxButtonOptions& CheckedColor(Color c)
         {

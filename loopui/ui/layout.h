@@ -173,7 +173,7 @@ namespace UI
         Rect32 BorderRect = {};
         Rect32 PaddingRect = {};
         Rect32 ContentRect = {};
-        Transform32 CumulativeScrollTransform = {};
+        ScrollOffset CumulativeScrollTransform = {};
 
         Transform32 CumulativeVisualTransform = {};
     };
@@ -187,7 +187,7 @@ namespace UI
 
     struct LayoutScroll
     {
-        Transform32 Transform = {};
+        ScrollOffset Transform = {};
         f32 PositionX = 0;
         f32 PositionY = 0;
         f32 TargetX = 0;
@@ -219,7 +219,7 @@ namespace UI
         Transform32 VisualTransform = {};
         LayoutMeasureFn Measure = nullptr;
     };
-    static_assert(sizeof(LayoutNode) == 336, "LayoutNode layout changed; audit hot-node padding");
+    static_assert(sizeof(LayoutNode) == 320, "LayoutNode layout changed; audit hot-node padding");
 
     inline Rect32 LayoutMarginRect(const LayoutGeometry& geometry)
     {

@@ -14,26 +14,8 @@ namespace UI
         void DrawCheckboxBox(Element* outer, Rect32 boxRect)
         {
             auto* data = &outer->DataAs<CheckboxResult>();
-
-            Color targetBg = data->IsChecked ? data->CheckedColor : data->UncheckedColor;
-            Color bgColor = Animate(&data->BackgroundColor, targetBg, Motion::State);
-
-            u16 boxCR = SquareCornerRadius((f32)data->BoxSize);
-
-            const Border bw = ControlBorder();
-            Color borderColor = data->IsChecked ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
-            Renderer::DrawBorder(boxRect, bgColor, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom, boxCR, boxCR, boxCR, boxCR);
-
-            Chrome::DrawStateOverlays(outer, boxRect, boxCR);
-
-            f32 checkTarget = data->IsChecked ? 1.0f : 0.0f;
-            f32 checkOpacity = Animate(&data->CheckOpacity, checkTarget, Motion::State);
-
-            if (checkOpacity > 0.01f)
-            {
-                Color checkColor = Chrome::ContentOn(data->CheckedColor).ScaleAlpha(checkOpacity);
-                Renderer::DrawIcon(IconId::Checkmark, boxRect, checkColor, data->IconSize);
-            }
+            Chrome::DrawCheckBox(boxRect, ControlBorder(), SquareCornerRadius((f32)data->BoxSize), data->IsChecked, data->CheckedColor,
+                data->UncheckedColor, data->IconSize, &data->BackgroundColor, &data->CheckOpacity, outer);
         }
 
         void RenderCheckboxBox(Element* box)
