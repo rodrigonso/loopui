@@ -114,6 +114,8 @@ namespace UI
         u32 PercentBasisHeight = SizeUnbounded;
         u8 IndefiniteWidth : 1 = 0;
         u8 IndefiniteHeight : 1 = 0;
+        u8 TightWidth : 1 = 0;
+        u8 TightHeight : 1 = 0;
         u8 MinContent : 1 = 0;
     };
 
