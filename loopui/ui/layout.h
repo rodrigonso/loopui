@@ -185,6 +185,9 @@ namespace UI
         u8 Visible : 1 = false;
         u8 Scrollable : 1 = false;
         u8 ClipChildren : 1 = false;
+        u8 HasBaselineChild : 1 = 0;
+        u8 SizeSensitive : 2 = 0;
+        u8 Shrinkable : 2 = 0;
     };
 
     struct LayoutScroll
@@ -210,6 +213,7 @@ namespace UI
         u8 NeedsBaseline : 1 = 0;
         u8 ContentMinHeightIsNatural : 1 = 0;
         u8 HasAbsoluteChild : 1 = 0;
+        u8 HasAutoMarginChild : 1 = 0;
 
         LayoutGeometry Geometry = {};
         LayoutScroll Scroll = {};
