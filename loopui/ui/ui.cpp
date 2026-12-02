@@ -2012,31 +2012,45 @@ namespace UI
             return id;
         }
 
-        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptions& options, const ElementType& type)
+        Element* AcquireElement(Context* ctx, u64 textHash, u64* outIdValue)
         {
-            Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
+            S_FAIL_IF(!ctx || !ctx->FrameDataActive || ctx->FrameComplete, S("Elements can only be built during a UI frame"));
+            S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
+            const u64 parentValue = ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0;
+            const u64 combined = HashCombine(parentValue, textHash);
+            const u64 idValue = combined ? combined : 1;
+            Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, idValue);
+            S_FAIL_IF(element == nullptr, S("UI::MakeElement: the element pool has no room for another element."));
+            *outIdValue = idValue;
+            return element;
+        }
+    }
 
-            bool wasVisible = element->Internal.Visible;
-            bool wasScrollable = element->Internal.Scrollable;
-            u32 previousFrameUsed = element->State.LastFrameUsed;
-            bool isFirstFrame = (previousFrameUsed == 0) || (ctx->CurrentFrame - previousFrameUsed > 1);
-            if (previousFrameUsed == ctx->CurrentFrame)
-            {
-                SChar message[256];
-                SStr_Format(message, S("UI::MakeElement: element id '%s' was used twice in one frame (0x%llx)."),
-                    elementId.Text ? elementId.Text : S("(implicit)"), (unsigned long long)elementId.Value);
-                S_FAIL(message);
-            }
+    static Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptions& options, const ElementType& type)
+    {
+        Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
 
-            if (element->Type != &type || isFirstFrame)
-            {
-                ReleaseElementData(*element);
-                element->Type = &type;
-                element->Data = AllocateElementData(type);
-            }
-            element->ID = elementId;
-            ctx->BuiltThisFrame++;
-            Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
+        bool wasVisible = element->Internal.Visible;
+        bool wasScrollable = element->Internal.Scrollable;
+        u32 previousFrameUsed = element->State.LastFrameUsed;
+        bool isFirstFrame = (previousFrameUsed == 0) || (ctx->CurrentFrame - previousFrameUsed > 1);
+        if (previousFrameUsed == ctx->CurrentFrame)
+        {
+            SChar message[256];
+            SStr_Format(message, S("UI::MakeElement: element id '%s' was used twice in one frame (0x%llx)."),
+                elementId.Text ? elementId.Text : S("(implicit)"), (unsigned long long)elementId.Value);
+            S_FAIL(message);
+        }
+
+        if (element->Type != &type || isFirstFrame)
+        {
+            ReleaseElementData(*element);
+            element->Type = &type;
+            element->Data = AllocateElementData(type);
+        }
+        element->ID = elementId;
+        ctx->BuiltThisFrame++;
+        Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
 
         element->Hierarchy.First = nullptr;
         element->Hierarchy.Last = nullptr;
@@ -2222,22 +2236,15 @@ namespace UI
         }
 
         return *element;
-        }
     }
 
     Element& MakeElement(const SChar* id, const ElementOptions& options, const ElementType& type)
     {
-        Context* ctx = g_Context;
-        S_FAIL_IF(!ctx || !ctx->FrameDataActive || ctx->FrameComplete, S("Elements can only be built during a UI frame"));
-        S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
         S_FAIL_IF(!id || !id[0], S("An element ID is required"));
-        const u64 parentValue = ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0;
+        Context* ctx = g_Context;
         const u64 textHash = HashString(id);
-        const u64 combined = HashCombine(parentValue, textHash);
-        const u64 idValue = combined ? combined : 1;
-
-        Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, idValue);
-        S_FAIL_IF(element == nullptr, S("UI::MakeElement: the element pool has no room for another element."));
+        u64 idValue = 0;
+        Element* element = AcquireElement(ctx, textHash, &idValue);
 
         const SChar* internedText = element->ID.Text;
         if (internedText)
@@ -2255,17 +2262,11 @@ namespace UI
 
     Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
     {
-        Context* ctx = g_Context;
-        S_FAIL_IF(!ctx || !ctx->FrameDataActive || ctx->FrameComplete, S("Elements can only be built during a UI frame"));
-        S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
         S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
-        const u64 parentValue = ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0;
+        Context* ctx = g_Context;
         const u64 textHash = HashKeyed(prefix, key);
-        const u64 combined = HashCombine(parentValue, textHash);
-        const u64 idValue = combined ? combined : 1;
-
-        Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, idValue);
-        S_FAIL_IF(element == nullptr, S("UI::MakeElement: the element pool has no room for another element."));
+        u64 idValue = 0;
+        Element* element = AcquireElement(ctx, textHash, &idValue);
 
         const SChar* internedText = element->ID.Text;
         if (internedText)
@@ -3250,21 +3251,7 @@ namespace UI
     const SChar* KeyedID(const SChar* prefix, u64 key)
     {
         S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
-        const u32 prefixLength = SStr_Length(prefix);
-        SChar* id = (SChar*)SArena_Alloc(GetArena(), (size_t)(prefixLength + 22) * sizeof(SChar), alignof(SChar));
-        memcpy(id, prefix, (size_t)prefixLength * sizeof(SChar));
-        SChar digits[20];
-        u32 digitCount = 0;
-        do
-        {
-            digits[digitCount++] = (SChar)(u'0' + key % 10);
-            key /= 10;
-        } while (key);
-        SChar* out = id + prefixLength;
-        *out++ = u':';
-        while (digitCount) *out++ = digits[--digitCount];
-        *out = 0;
-        return id;
+        return FormatKeyedInto(prefix, key, nullptr, 0);
     }
 
     SString CopyFrameString(SString value)

@@ -227,7 +227,7 @@ namespace UI::FlyoutCore
 
         state->_FrameBackdrop =
             params.Backdrop
-                ? &MakeElement(KeyedID(id, 0), ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Position(Position::Absolute).Clickable())
+                ? &MakeElement(id, 0, ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Position(Position::Absolute).Clickable())
                 : nullptr;
 
         Size32 measured = {};

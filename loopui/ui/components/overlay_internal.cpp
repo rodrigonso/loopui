@@ -187,7 +187,7 @@ namespace UI::OverlayInternal
     {
         ElementOptions options = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Position(Position::Absolute).Clickable().RenderBackground(RenderScrim);
         if (scrim) options.BackgroundColor(Theme::GetColor(Theme::ColorToken::Scrim));
-        Element& element = MakeElement<ScrimResult>(KeyedID(id, 0), options);
+        Element& element = MakeElement<ScrimResult>(id, 0, options);
         element.Style.Opacity *= presence;
         return element;
     }

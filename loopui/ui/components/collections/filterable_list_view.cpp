@@ -26,7 +26,8 @@ namespace UI::FilterableListView
         u8 _FrameReseedCursor : 1 = false;
 
         Element* _FrameOuter = nullptr;
-        Options _FrameOptions = {};
+        Opt<ComponentSize> _FrameSize = {};
+        Opt<Padding> _FrameListPadding = {};
         Input::NavigateInfo _FrameInputNavigate = {};
         Result _FrameResult = {};
     };
@@ -124,7 +125,8 @@ namespace UI::FilterableListView
 
     Element& BeginBuild(const SChar* id, State* state, const Options& options)
     {
-        state->_FrameOptions = options;
+        state->_FrameSize = options._Size;
+        state->_FrameListPadding = options._ListPadding;
         state->_FrameListStarted = false;
         state->_FrameReseedCursor = false;
         state->_FrameInputNavigate = {};
@@ -171,7 +173,7 @@ namespace UI::FilterableListView
         }
 
         const bool fitHeight = state->_FrameOuter->Layout.Height.Kind == SizeKind::Fit;
-        const ComponentSize listSize = EffectiveComponentSize(state->_FrameOptions._Size);
+        const ComponentSize listSize = EffectiveComponentSize(state->_FrameSize);
         const bool suppressKeyboardFocusRing = state->_FrameOuter->Behavior.SuppressKeyboardFocusRing;
 
         ListView::Options listOpts = ListView::Options{}
@@ -184,9 +186,9 @@ namespace UI::FilterableListView
                                          .SuppressKeyboardFocusRing(suppressKeyboardFocusRing)
                                          .Size(listSize);
 
-        if (state->_FrameOptions._ListPadding)
+        if (state->_FrameListPadding)
         {
-            listOpts.Layout.Padding = *state->_FrameOptions._ListPadding;
+            listOpts.Layout.Padding = *state->_FrameListPadding;
         }
 
         ListView::Params listParams = params;

@@ -42,9 +42,7 @@ namespace UI::CommandPalette
         u8 _FrameCloseClicked : 1 = false;
         u8 _FrameEscaped : 1 = false;
         u8 _FrameEmitted : 1 = false;
-        u8 _FrameReseedCursor : 1 = false;
 
-        Input::NavigateInfo _FrameNavigate = {};
         Result _FrameResult = {};
     };
 
@@ -134,22 +132,16 @@ namespace UI::CommandPalette
         return false;
     }
 
-    void Open(State* state, u32 rootPageId)
-    {
-        if (!state) return;
-        state->PageStack[0] = rootPageId;
-        state->PageDepth = 1;
-        ResetInput(state);
-        Modal::Open(state->Modal);
-    }
+    void Open(State* state, u32 rootPageId) { OpenToPath(state, &rootPageId, 1); }
 
     void OpenToPath(State* state, const u32* pagePath, u32 pathCount)
     {
         if (!state) return;
+        const u32 defaultRoot = 0;
         if (!pagePath || pathCount == 0)
         {
-            Open(state, 0);
-            return;
+            pagePath = &defaultRoot;
+            pathCount = 1;
         }
         if (pathCount > c_maxPageDepth) pathCount = c_maxPageDepth;
 
@@ -185,20 +177,18 @@ namespace UI::CommandPalette
 
     static void PeekFrameEvents(State* state, const Options& options)
     {
-        bool filterFocused = TextInput::IsFocused(state->Filter);
-        bool filterEmpty = SString_IsEmpty(TextInput::GetText(state->Filter));
+        if (!TextInput::IsFocused(state->Filter)) return;
 
-        if (options._CaptureTab && filterFocused && TakeCompletionGesture(state))
+        if (options._CaptureTab && TakeCompletionGesture(state))
         {
             state->_FrameCompletionRequested = true;
         }
 
+        if (!SString_IsEmpty(TextInput::GetText(state->Filter))) return;
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             if (evt->Kind != EventKind::Action) continue;
-
-            if (filterFocused && filterEmpty && evt->Semantics.Kind == Input::Semantic::Edit && evt->Semantics.Op == Input::EditOp::Delete
-                && evt->Semantics.DeltaX < 0)
+            if (evt->Semantics.Kind == Input::Semantic::Edit && evt->Semantics.Op == Input::EditOp::Delete && evt->Semantics.DeltaX < 0)
             {
                 state->_FrameBackspaceOnEmpty = true;
                 ConsumeEvent(evt);
@@ -214,7 +204,6 @@ namespace UI::CommandPalette
         state->_FrameCloseClicked = false;
         state->_FrameEscaped = false;
         state->_FrameEmitted = false;
-        state->_FrameNavigate = {};
         state->_FrameResult = {};
 
         u16 widthSp = params.WidthSp ? params.WidthSp : c_defaultWidthDesign;
@@ -278,21 +267,19 @@ namespace UI::CommandPalette
         if (bar.Input.Box) state->FilterElementId = bar.Input.Box->ID;
         state->_FrameBackRequested = bar.Input.LeadingButtonClicked;
         state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
-        state->_FrameReseedCursor = bar.ReseedCursor;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
         state->_FrameEscaped = bar.Input.Cancelled;
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
-        state->_FrameNavigate = bar.Navigate;
 
-        if (state->_FrameReseedCursor) ListView::SelectFirstRow(state->List, params.Rows);
+        if (bar.ReseedCursor) ListView::SelectFirstRow(state->List, params.Rows);
 
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
         listParams.DividerThickness = params.DividerThickness;
         listParams.DividerColor = params.DividerColor;
-        listParams.InitialNavigation = state->_FrameNavigate;
-        listParams.RevealCursor = state->_FrameReseedCursor;
+        listParams.InitialNavigation = bar.Navigate;
+        listParams.RevealCursor = bar.ReseedCursor;
         listParams.Submit = state->_FrameResult.Submitted;
 
         ListView::BeginBuild(S("__cp_list"), state->List, listParams,

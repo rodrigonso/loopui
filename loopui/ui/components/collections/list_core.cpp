@@ -263,7 +263,8 @@ namespace UI::ListCore
         void RefreshIndexedExtents(State* state)
         {
             if (!state->ResolveRowMetricsFn) return;
-            for (i64 row = 0; row < state->ItemCount; row++) VirtualizationCore::SetExtentRaw(state->VCore, row, ResolveIndexedExtent(state, row));
+            VirtualizationCore::Resize(state->VCore, state->ItemCount);
+            for (i64 row = 0; row < state->ItemCount; row++) VirtualizationCore::SetExtent(state->VCore, row, ResolveIndexedExtent(state, row));
             VirtualizationCore::Rebuild(state->VCore);
         }
 
@@ -635,7 +636,6 @@ namespace UI::ListCore
 
             if (!unchanged)
             {
-                VirtualizationCore::SyncCount(state->VCore, state->ItemCount, params.RowHeight);
                 RefreshIndexedExtents(state);
             }
         }

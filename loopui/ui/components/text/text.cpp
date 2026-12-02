@@ -26,13 +26,8 @@ namespace UI
         u32 g_labelCheckedFrame = 0;
 
         constexpr u32 c_maxInternedFontFamilies = 32;
-        struct InternedFontFamily
-        {
-            const SChar* Text = nullptr;
-            u32 Length = 0;
-        };
         SArena* g_fontFamilyArena = nullptr;
-        InternedFontFamily g_fontFamilies[c_maxInternedFontFamilies] = {};
+        const SChar* g_fontFamilies[c_maxInternedFontFamilies] = {};
         u32 g_fontFamilyCount = 0;
         const SChar* g_lastFontFamilyIn = nullptr;
         const SChar* g_lastFontFamilyOut = nullptr;
@@ -43,10 +38,10 @@ namespace UI
             if (family == g_lastFontFamilyIn || family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
             for (u32 i = 0; i < g_fontFamilyCount; ++i)
             {
-                if (g_fontFamilies[i].Text == family || SStr_Compare(g_fontFamilies[i].Text, family) == 0)
+                if (g_fontFamilies[i] == family || SStr_Compare(g_fontFamilies[i], family) == 0)
                 {
                     g_lastFontFamilyIn = family;
-                    g_lastFontFamilyOut = g_fontFamilies[i].Text;
+                    g_lastFontFamilyOut = g_fontFamilies[i];
                     return g_lastFontFamilyOut;
                 }
             }
@@ -55,7 +50,7 @@ namespace UI
             const u32 length = SStr_Length(family);
             SChar* copy = (SChar*)SArena_Alloc(g_fontFamilyArena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
             memcpy(copy, family, ((size_t)length + 1) * sizeof(SChar));
-            g_fontFamilies[g_fontFamilyCount++] = { copy, length };
+            g_fontFamilies[g_fontFamilyCount++] = copy;
             g_lastFontFamilyIn = family;
             g_lastFontFamilyOut = copy;
             return copy;
@@ -547,6 +542,30 @@ namespace UI
         return value;
     }
 
+    namespace
+    {
+        void TryReuseCachedLabel(const TextResult::Data& prev, TextResult::Data* frameData)
+        {
+            if (frameData->MetricsResolved || frameData->HasHardBreak || !prev.LabelRun) return;
+            TextCore::State* labels = Labels();
+            const u32 textLen = frameData->String.Data ? frameData->String.Data->Length : 0;
+            const SChar* textBase = textLen ? frameData->String.Data->Base : nullptr;
+            if (prev.LabelEpoch != labels->ClearEpoch || !prev.LabelRun->HasWholeMetrics
+                || prev.FontFamily != frameData->FontFamily || prev.FontSize != frameData->FontSize
+                || prev.StyleFlags != frameData->StyleFlags || prev.LabelRun->Request.Length != textLen
+                || (textLen && memcmp(prev.LabelRun->Request.Text, textBase, (size_t)textLen * sizeof(SChar)) != 0))
+            {
+                return;
+            }
+            TextCore::Internal::TouchRun(labels, prev.LabelRun);
+            frameData->Metrics = prev.LabelRun->WholeMetrics;
+            frameData->MetricsResolved = true;
+            frameData->LabelRun = prev.LabelRun;
+            frameData->LabelEpoch = prev.LabelEpoch;
+            if (prev.Overflow == frameData->Overflow) frameData->Prepared = prev.Prepared;
+        }
+    }
+
     TextResult Text(const SChar* id, SString string, const TextOptions& options)
     {
         TextResult::Data frameData;
@@ -597,24 +616,7 @@ namespace UI
         Element& element = MakeElement<TextResult>(id, elementOptions);
         element.ContentMinHeightIsNatural = 1;
         TextResult::Data& slot = element.DataAs<TextResult>();
-        if (!frameData.MetricsResolved && !frameData.HasHardBreak && slot.LabelRun)
-        {
-            TextCore::State* labels = Labels();
-            const u32 textLen = frameData.String.Data ? frameData.String.Data->Length : 0;
-            const SChar* textBase = textLen ? frameData.String.Data->Base : nullptr;
-            if (slot.LabelEpoch == labels->ClearEpoch && slot.LabelRun->HasWholeMetrics
-                && slot.FontFamily == frameData.FontFamily && slot.FontSize == frameData.FontSize
-                && slot.StyleFlags == frameData.StyleFlags && slot.LabelRun->Request.Length == textLen
-                && (textLen == 0 || memcmp(slot.LabelRun->Request.Text, textBase, (size_t)textLen * sizeof(SChar)) == 0))
-            {
-                TextCore::Internal::TouchRun(labels, slot.LabelRun);
-                frameData.Metrics = slot.LabelRun->WholeMetrics;
-                frameData.MetricsResolved = true;
-                frameData.LabelRun = slot.LabelRun;
-                frameData.LabelEpoch = slot.LabelEpoch;
-                if (slot.Overflow == frameData.Overflow) frameData.Prepared = slot.Prepared;
-            }
-        }
+        TryReuseCachedLabel(slot, &frameData);
         slot = frameData;
         return MakeResult<TextResult>(ResultFromElement(&element));
     }

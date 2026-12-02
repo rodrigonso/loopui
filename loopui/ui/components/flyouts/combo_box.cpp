@@ -245,7 +245,7 @@ namespace UI::ComboBox
     {
         if (!state->_FrameListViewStarted)
         {
-            return BeginContainer(KeyedID(S("__item"), (u64)index), ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)));
+            return BeginContainer(S("__item"), (u64)index, ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)));
         }
 
         ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Gap(CollectionItemGap()));
