@@ -7,7 +7,6 @@ namespace UI::TextCore
 {
     namespace
     {
-        // A small state's halves reserve this much; a large document's reserve what its next layout can need.
         constexpr size_t c_layoutReserveFloor = 1u * 1024u * 1024u;
         constexpr size_t c_layoutReserveSlack = 64u * 1024u;
 
