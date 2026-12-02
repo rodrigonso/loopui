@@ -675,6 +675,8 @@ namespace Renderer
         return timings;
     }
 
+    void SetGpuTimingEnabled(bool) {}
+
     FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena)
     {
         @autoreleasepool

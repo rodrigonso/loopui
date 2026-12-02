@@ -54,7 +54,7 @@ namespace UI
             if (!box || box->Behavior.Disabled) return false;
             const bool interactive = box->Behavior.MouseClickable || box->Behavior.Hoverable;
             const bool pointerOver = interactive ? anchor.Hovering() : anchor.MouseOver();
-            const bool keyboardFocus = anchor.KeyboardFocus != KeyboardFocusState::None && box->State.FocusT > 0.0f;
+            const bool keyboardFocus = anchor.KeyboardFocus != KeyboardFocusState::None && box->State.SampleFocusT() > 0.0f;
             return pointerOver || keyboardFocus;
         }
 

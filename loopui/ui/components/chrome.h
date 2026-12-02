@@ -106,13 +106,15 @@ namespace UI::Chrome
     inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius)
     {
         if (!host || !host->Behavior.Hoverable) return;
-        if (host->State.HotT > 0.0f)
+        const f32 hotT = host->State.SampleHotT();
+        if (hotT > 0.0f)
         {
-            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(host->State.HotT), radius, radius, radius, radius);
+            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hotT), radius, radius, radius, radius);
         }
-        if (host->State.ActiveT > 0.0f)
+        const f32 activeT = host->State.SampleActiveT();
+        if (activeT > 0.0f)
         {
-            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(host->State.ActiveT), radius, radius, radius,
+            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(activeT), radius, radius, radius,
                 radius);
         }
     }

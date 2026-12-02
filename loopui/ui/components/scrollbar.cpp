@@ -128,13 +128,15 @@ namespace UI
 
             Renderer::FillRect(thumbRect, base.WithOpacity(0.4f), cr, cr, cr, cr);
 
-            if (element->State.HotT > 0.0f)
+            const f32 hotT = element->State.SampleHotT();
+            if (hotT > 0.0f)
             {
-                Renderer::FillRect(thumbRect, base.WithOpacity(0.3f).ScaleAlpha(element->State.HotT), cr, cr, cr, cr);
+                Renderer::FillRect(thumbRect, base.WithOpacity(0.3f).ScaleAlpha(hotT), cr, cr, cr, cr);
             }
-            if (element->State.ActiveT > 0.0f)
+            const f32 activeT = element->State.SampleActiveT();
+            if (activeT > 0.0f)
             {
-                Renderer::FillRect(thumbRect, base.ScaleAlpha(element->State.ActiveT), cr, cr, cr, cr);
+                Renderer::FillRect(thumbRect, base.ScaleAlpha(activeT), cr, cr, cr, cr);
             }
         }
 

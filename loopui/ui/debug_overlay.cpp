@@ -71,6 +71,7 @@ namespace UI::Internal::DebugOverlay
         if (Input::Use(g_state->Toggle))
         {
             g_state->Shown = !g_state->Shown;
+            Renderer::SetGpuTimingEnabled(g_state->Shown);
             g_state->FrameTimes = {};
             g_state->WorkTimes = {};
             g_state->GpuTimes = {};

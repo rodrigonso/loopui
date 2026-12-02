@@ -43,7 +43,7 @@ namespace UI::SplitView
             const f32 available = max(0.0f, MainExtent(root->Geometry.ContentRect, data.Vertical) - thin);
             if (available > 0.0f && available != root->DataAs<Result>().Available) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
 
-            f32 t = max(handle->State.EngagedT(), handle->State.FocusT);
+            f32 t = max(handle->State.EngagedT(), handle->State.SampleFocusT());
             if (data.Dragging) t = 1.0f;
 
             const f32 thickness = thin + (f32)Sp(Theme::Spacing::XXS) * t;

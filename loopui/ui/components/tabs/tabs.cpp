@@ -256,6 +256,7 @@ namespace UI::Tabs
                 {
                     Snap(&tab->DataAs<TabResult>().OffsetAnim, 0.0f);
                     tab->State.HotT = tab->State.ActiveT = 0.0f;
+                    tab->State.HotSettling = tab->State.ActiveSettling = false;
                 }
             }
         }

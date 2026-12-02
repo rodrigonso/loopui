@@ -88,7 +88,9 @@ namespace Runtime
                 u32 metricsGeneration = 0;
                 FrameInput input = {};
                 input.TimeUs = now;
-                input.DeltaUs = hasFrame && !waited ? now - lastTimeUs : 0;
+                constexpr u64 c_wakeFrameDeltaUs = 16667;
+                const u64 elapsedUs = hasFrame && now > lastTimeUs ? now - lastTimeUs : 0;
+                input.DeltaUs = waited && elapsedUs > c_wakeFrameDeltaUs ? c_wakeFrameDeltaUs : elapsedUs;
                 input.Environment = ReadEnvironment(host, &metricsGeneration);
                 input.Target = target;
                 last = Frame(context, input);

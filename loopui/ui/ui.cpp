@@ -1544,12 +1544,14 @@ namespace UI
 
         void RenderKeyboardFocusRing(Element* element, f32 opacity)
         {
-            if (element->Behavior.SuppressKeyboardFocusRing || element->State.FocusT <= 0.0f || !RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
+            if (element->Behavior.SuppressKeyboardFocusRing || !RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
             {
                 return;
             }
+            const f32 focusT = element->State.SampleFocusT();
+            if (focusT <= 0.0f) return;
 
-            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * element->State.FocusT);
+            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
         }
 
         bool RenderKeyboardFocusOverlayElement(Element* element, Element* focusTarget, f32 opacity)
@@ -1959,14 +1961,22 @@ namespace UI
         Color borderColor = element->Style.BorderColor;
         Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
 
-        if (element->Behavior.Hoverable && !element->Behavior.SuppressHoverOverlay && element->State.HotT > 0.0f)
+        if (element->Behavior.Hoverable && !element->Behavior.SuppressHoverOverlay)
         {
-            const f32 hover = element->State.HotT * (element->Behavior.Selected ? 0.5f : 1.0f);
-            Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hover), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            const f32 hotT = element->State.SampleHotT();
+            if (hotT > 0.0f)
+            {
+                const f32 hover = hotT * (element->Behavior.Selected ? 0.5f : 1.0f);
+                Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hover), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            }
         }
-        if (element->Behavior.Hoverable && !element->Behavior.SuppressPressedOverlay && element->State.ActiveT > 0.0f)
+        if (element->Behavior.Hoverable && !element->Behavior.SuppressPressedOverlay)
         {
-            Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(element->State.ActiveT), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            const f32 activeT = element->State.SampleActiveT();
+            if (activeT > 0.0f)
+            {
+                Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(activeT), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            }
         }
     }
 
@@ -2358,19 +2368,26 @@ namespace UI
 
         const bool activates = !elFlags.Disabled;
         KeyboardFocusState keyboardFocus = KeyboardFocusState::None;
-        bool mouseInputAllowed = IsHoverInputAllowed(element);
+        i8 hoverAllowedCache = -1;
+        auto hoverAllowed = [&]() -> bool
+        {
+            if (hoverAllowedCache < 0) hoverAllowedCache = IsHoverInputAllowed(element) ? 1 : 0;
+            return hoverAllowedCache != 0;
+        };
 
         Rect32 borderRect = elGeo.BorderRect;
         Rect32 clipRect = elGeo.ClipRect;
 
-        Element* navRoot = ResolveParentKeyboardNavRoot(element);
-
-        if (navRoot)
+        if (elFlags.KeyboardFocusable || elFlags.IsKeyboardNavRoot())
         {
-            ElementID activeRootID = EffectiveKeyboardNavRootID();
-            if (navRoot->ID == activeRootID && navRoot->State.KeyboardFocusTargetID == element->ID.Value)
+            Element* navRoot = ResolveParentKeyboardNavRoot(element);
+            if (navRoot)
             {
-                keyboardFocus = navRoot->State.KeyboardFocusTargetState;
+                ElementID activeRootID = EffectiveKeyboardNavRootID();
+                if (navRoot->ID == activeRootID && navRoot->State.KeyboardFocusTargetID == element->ID.Value)
+                {
+                    keyboardFocus = navRoot->State.KeyboardFocusTargetState;
+                }
             }
         }
 
@@ -2417,7 +2434,7 @@ namespace UI
             u8 btnIdx = isMouse ? (u8)MouseButtonFromPointer(evt->PointerButton) : 0;
             bool pointerTargetsElement = !needsGeometry || !ctx->PointerRoutingValid || evt->TargetID == element->ID;
 
-            if (isClickable && evt->Kind == EventKind::PointerDown && inBounds && isMouse && mouseInputAllowed && pointerTargetsElement)
+            if (isClickable && evt->Kind == EventKind::PointerDown && inBounds && isMouse && pointerTargetsElement && hoverAllowed())
             {
                 if (activates)
                 {
@@ -2471,7 +2488,7 @@ namespace UI
                 taken = true;
             }
 
-            if (elInternalFlags.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement && (ctx->PointerRoutingValid || (inBounds && mouseInputAllowed)))
+            if (elInternalFlags.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement && (ctx->PointerRoutingValid || (inBounds && hoverAllowed())))
             {
                 result.ScrollX += ScrollPixelsFromDelta(evt->ScrollDeltaX, evt->ScrollUnit);
                 result.ScrollY += ScrollPixelsFromDelta(evt->ScrollDeltaY, evt->ScrollUnit);
@@ -2609,7 +2626,7 @@ namespace UI
         bool mouseInBounds = PointInRect(mouse, borderRect) && PointInRect(mouse, clipRect);
         bool mouseTargetsElement = !ctx->PointerRoutingValid || ctx->HoverTarget == element;
 
-        if (mouseInBounds && mouseInputAllowed)
+        if (mouseInBounds && hoverAllowed())
         {
             result.Flags |= MouseOver;
 
@@ -2664,7 +2681,7 @@ namespace UI
         element->State.ActiveT += rate * (activeTarget - element->State.ActiveT);
         element->State.FocusT += rate * (focusTarget - element->State.FocusT);
 
-        constexpr f32 kSettleThreshold = 0.001f;
+        constexpr f32 kSettleThreshold = 0.01f;
         auto snapIfSettled = [&](f32* value, f32 target) -> bool
         {
             if (fabsf(*value - target) <= kSettleThreshold)
@@ -2675,14 +2692,14 @@ namespace UI
             return true;
         };
 
-        bool hotSettling = snapIfSettled(&element->State.HotT, hotTarget);
-        bool activeSettling = snapIfSettled(&element->State.ActiveT, activeTarget);
-        bool focusSettling = snapIfSettled(&element->State.FocusT, focusTarget);
-        bool settling = hotSettling || activeSettling || focusSettling;
-        if (settling) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        element->State.HotSettling = snapIfSettled(&element->State.HotT, hotTarget);
+        element->State.ActiveSettling = snapIfSettled(&element->State.ActiveT, activeTarget);
+        element->State.FocusSettling = snapIfSettled(&element->State.FocusT, focusTarget);
 
         return result;
     }
+
+    void RequestStateAnimation() { Runtime::RequestNextFrame(Runtime::FrameReason::Animation); }
 
     const Element* GetRootElement()
     {
