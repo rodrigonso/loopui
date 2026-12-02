@@ -230,7 +230,7 @@ namespace UI
             if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr);
             if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr);
 
-            if (owner) Chrome::DrawFocusRing(thumb, BorderRadius(cr), owner->State.FocusT);
+            if (owner) Chrome::DrawFocusRing(thumb, BorderRadius(cr), owner->State.SampleFocusT());
         }
 
         f32 AdvanceThumb(AnimFloat* anim, f32 target, bool snapping)

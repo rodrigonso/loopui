@@ -288,7 +288,7 @@ namespace UI::TagInput
         const i32 removeIndex = BuildChips(state, size, disabled);
         Element& field = TextInput::BeginBuild(S("__tag_input_field"), state->Field, FieldOptions(options, state->Count > 0, fontSize, fieldInset, disabled));
         const TextInput::Result fieldResult = TextInput::EndBuild(state->Field);
-        const f32 fieldFocusT = field.State.FocusT;
+        const f32 fieldFocusT = field.State.SampleFocusT();
 
         const ElementResult base = EndContainer();
 

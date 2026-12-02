@@ -230,7 +230,7 @@ namespace UI::TimePicker
         {
             DefaultRenderForeground(column);
             const bool keyed = column->DataAs<ColumnResult>().Keyed && column->State.KeyboardFocus != KeyboardFocusState::None;
-            Chrome::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.FocusT);
+            Chrome::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.SampleFocusT());
         }
 
         Outcome HandleColumnKeys(State* state, const Element& element, Column column, const Clock& clock)

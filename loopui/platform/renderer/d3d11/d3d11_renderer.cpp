@@ -1,4 +1,5 @@
 #include "loopui/pch_platform.h"
+#include "loopui/core/perf.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
@@ -713,7 +714,11 @@ namespace Renderer
             S_FAIL_IF_FAILED(D3D11CreateDevice(dxgiAdapter4, D3D_DRIVER_TYPE_UNKNOWN, 0, deviceCreationFlags, c_d3dFeatureLevels,
                 ARRAYSIZE(c_d3dFeatureLevels), D3D11_SDK_VERSION, &deviceResources->Device, &levelResult, &deviceResources->Context));
             S_RELEASE_AND_NULL(dxgiAdapter4);
+        }
 
+        void EnsureGpuTimingQueries(DeviceResources* deviceResources)
+        {
+            if (g_rendererState->GpuTiming[0].Disjoint) return;
             for (auto& frame : g_rendererState->GpuTiming)
             {
                 D3D11_QUERY_DESC disjointDesc = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
@@ -913,31 +918,39 @@ namespace Renderer
         ID3D11DeviceContext* ctx = deviceResources->Context;
         Target* target = g_rendererState->CurrentTarget;
 
-        constexpr u32 ringSize = RendererState::c_gpuTimingFrames;
-        const u32 writeIdx = g_rendererState->GpuTimingWriteIndex;
-        auto& writeFrame = g_rendererState->GpuTiming[writeIdx];
-        if (writeFrame.Issued)
+        const bool recordGpuTiming = Perf::IsEnabled() || g_rendererState->GpuTimingEnabled;
+        if (recordGpuTiming)
         {
-            const u64 waitStart = Time::GetHighResTicks();
-            auto WaitForQuery = [ctx](ID3D11Query* query, void* data, UINT size)
+            EnsureGpuTimingQueries(deviceResources);
+            auto& writeFrame = g_rendererState->GpuTiming[g_rendererState->GpuTimingWriteIndex];
+            if (writeFrame.Issued)
             {
-                HRESULT hr;
-                while ((hr = ctx->GetData(query, data, size, 0)) == S_FALSE) ::SwitchToThread();
-                return hr == S_OK;
-            };
-            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
-            UINT64 tsBegin = 0, tsEnd = 0;
-            if (WaitForQuery(writeFrame.Disjoint, &disjoint, sizeof(disjoint)) && WaitForQuery(writeFrame.TimestampBegin, &tsBegin, sizeof(tsBegin))
-                && WaitForQuery(writeFrame.TimestampEnd, &tsEnd, sizeof(tsEnd)) && !disjoint.Disjoint && disjoint.Frequency > 0)
-            {
-                g_rendererState->Timings.GpuMs = (f32)((f64)(tsEnd - tsBegin) / (f64)disjoint.Frequency * 1000.0);
+                const u64 waitStart = Time::GetHighResTicks();
+                auto WaitForQuery = [ctx](ID3D11Query* query, void* data, UINT size)
+                {
+                    HRESULT hr;
+                    while ((hr = ctx->GetData(query, data, size, 0)) == S_FALSE) ::SwitchToThread();
+                    return hr == S_OK;
+                };
+                D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
+                UINT64 tsBegin = 0, tsEnd = 0;
+                if (WaitForQuery(writeFrame.Disjoint, &disjoint, sizeof(disjoint)) && WaitForQuery(writeFrame.TimestampBegin, &tsBegin, sizeof(tsBegin))
+                    && WaitForQuery(writeFrame.TimestampEnd, &tsEnd, sizeof(tsEnd)) && !disjoint.Disjoint && disjoint.Frequency > 0)
+                {
+                    g_rendererState->Timings.GpuMs = (f32)((f64)(tsEnd - tsBegin) / (f64)disjoint.Frequency * 1000.0);
+                }
+                writeFrame.Issued = false;
+                AddWaitSince(waitStart);
             }
-            writeFrame.Issued = false;
-            AddWaitSince(waitStart);
+
+            ctx->Begin(writeFrame.Disjoint);
+            ctx->End(writeFrame.TimestampBegin);
+        }
+        else
+        {
+            for (auto& frame : g_rendererState->GpuTiming) frame.Issued = false;
         }
 
-        ctx->Begin(writeFrame.Disjoint);
-        ctx->End(writeFrame.TimestampBegin);
         ctx->ClearRenderTargetView(target->Current->RTV, g_rendererState->ClearColor);
 
         GlyphAtlas::EndFrame();
@@ -947,10 +960,15 @@ namespace Renderer
         SubmitFramePasses(sz.Width, sz.Height);
         ReleaseRetainedTextures();
 
-        ctx->End(writeFrame.TimestampEnd);
-        ctx->End(writeFrame.Disjoint);
-        writeFrame.Issued = true;
-        g_rendererState->GpuTimingWriteIndex = (writeIdx + 1) % ringSize;
+        if (recordGpuTiming)
+        {
+            const u32 writeIdx = g_rendererState->GpuTimingWriteIndex;
+            auto& writeFrame = g_rendererState->GpuTiming[writeIdx];
+            ctx->End(writeFrame.TimestampEnd);
+            ctx->End(writeFrame.Disjoint);
+            writeFrame.Issued = true;
+            g_rendererState->GpuTimingWriteIndex = (writeIdx + 1) % RendererState::c_gpuTimingFrames;
+        }
 
         if (target->NativeWindow)
         {
@@ -994,6 +1012,13 @@ namespace Renderer
     }
 
     FrameTimings GetFrameTimings() { return g_rendererState->Timings; }
+
+    void SetGpuTimingEnabled(bool enabled)
+    {
+        if (!g_rendererState) return;
+        g_rendererState->GpuTimingEnabled = enabled;
+        if (!enabled) g_rendererState->Timings.GpuMs = 0.0f;
+    }
 
     FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena)
     {

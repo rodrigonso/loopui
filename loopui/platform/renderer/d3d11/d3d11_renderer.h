@@ -208,6 +208,7 @@ namespace Renderer
         };
         GpuTimingFrame GpuTiming[c_gpuTimingFrames] = {};
         u32 GpuTimingWriteIndex = 0;
+        bool GpuTimingEnabled = false;
         FrameTimings Timings = {};
 
         f32 ClearColor[4] = {};

@@ -49,6 +49,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     macOS tasks via `dispatch_group_async` instead of a GCD timer source, and set
     `CAMetalLayer.maximumDrawableCount = 2` (lowering input latency and Retina `IOSurface`
     memory).
+- Reduced hover/input latency and per-frame UI overhead:
+  - Made `ElementState` `HotT`/`ActiveT`/`FocusT` animation requests demand-driven via `Sample*T()`
+    and `EngagedT()`, and raised `kSettleThreshold` from `0.001` to `0.01`, avoiding wasted
+    animation frames on elements that suppress default interaction overlays.
+  - Lazily created and gated D3D11 GPU timestamp queries on `Perf::IsEnabled()` or debug overlay
+    visibility (`Renderer::SetGpuTimingEnabled`), seeded wake-from-idle `DeltaUs` to a single
+    nominal frame instead of zero, and deferred `IsHoverInputAllowed` and
+    `ResolveParentKeyboardNavRoot` in `ResultFromElement`.
 
 ### Fixed
 

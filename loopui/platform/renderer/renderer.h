@@ -44,6 +44,7 @@ namespace Renderer
         f32 WaitMs = 0.0f;
     };
     FrameTimings GetFrameTimings();
+    void SetGpuTimingEnabled(bool enabled);
 
     void InvalidateTextRenderingParameters();
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize);

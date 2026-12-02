@@ -313,7 +313,7 @@ namespace UI::Calendar
         void RenderGridForeground(Element* grid)
         {
             const GridResult::Data& data = grid->DataAs<GridResult>();
-            const f32 focus = data.Keyed && grid->State.KeyboardFocus != KeyboardFocusState::None ? 1.0f : grid->State.FocusT;
+            const f32 focus = data.Keyed && grid->State.KeyboardFocus != KeyboardFocusState::None ? 1.0f : grid->State.SampleFocusT();
             if (focus <= 0.0f) return;
             const Date cursor = data.Cursor;
             for (Element* week = FirstChildOf(grid); week; week = NextSiblingOf(week))

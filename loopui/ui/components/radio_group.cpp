@@ -93,7 +93,7 @@ namespace UI
             }
 
             const Element* group = data.Cursor ? GetElement(data.Group) : nullptr;
-            if (group) Chrome::DrawFocusRing(item->Geometry.BorderRect, item->Style.BorderRadius, group->State.FocusT);
+            if (group) Chrome::DrawFocusRing(item->Geometry.BorderRect, item->Style.BorderRadius, group->State.SampleFocusT());
         }
 
         Size32 MeasureRadioItem(LayoutNode* node, Constraints)

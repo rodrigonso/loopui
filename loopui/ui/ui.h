@@ -160,6 +160,8 @@ namespace UI
         Renderer::ShadowStyle Shadow = {};
     };
 
+    void RequestStateAnimation();
+
     struct ElementState
     {
         u64 KeyboardFocusTargetID = 0;
@@ -180,13 +182,34 @@ namespace UI
         u8 KeyboardFocusInitialized : 1 = false;
         u8 ParentKeyboardFocusSuspended : 1 = false;
         u8 IsDropTarget : 1 = false;
+        u8 HotSettling : 1 = false;
+        u8 ActiveSettling : 1 = false;
+        u8 FocusSettling : 1 = false;
 
         inline bool IsKeyboardHot() const { return KeyboardFocus == KeyboardFocusState::Hot; }
         inline bool IsKeyboardActive() const { return KeyboardFocus == KeyboardFocusState::Active; }
 
+        inline f32 SampleHotT() const
+        {
+            if (HotSettling) RequestStateAnimation();
+            return HotT;
+        }
+
+        inline f32 SampleActiveT() const
+        {
+            if (ActiveSettling) RequestStateAnimation();
+            return ActiveT;
+        }
+
+        inline f32 SampleFocusT() const
+        {
+            if (FocusSettling) RequestStateAnimation();
+            return FocusT;
+        }
+
         inline f32 EngagedT() const
         {
-            const f32 t = HotT + ActiveT;
+            const f32 t = SampleHotT() + SampleActiveT();
             return t < 1.0f ? t : 1.0f;
         }
     };
