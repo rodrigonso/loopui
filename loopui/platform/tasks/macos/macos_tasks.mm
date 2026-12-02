@@ -29,24 +29,26 @@ namespace Tasks
 @end
 
 @implementation LoopUITaskNative
+{
+    u32 _Index;
+    u32 _Generation;
+}
 
 - (instancetype)initWithIndex:(u32)index generation:(u32)generation delayMs:(u32)delayMs
 {
     self = [super init];
     if (!self) return nil;
 
+    _Index = index;
+    _Generation = generation;
+    _CancellationGroup = dispatch_group_create();
+    if (!_CancellationGroup) return nil;
+
+    if (delayMs == 0) return self;
+
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     _Source = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
-    _CancellationGroup = dispatch_group_create();
-    if (!_Source || !_CancellationGroup)
-    {
-        if (_Source)
-        {
-            dispatch_source_cancel(_Source);
-            dispatch_activate(_Source);
-        }
-        return nil;
-    }
+    if (!_Source) return nil;
 
     dispatch_group_enter(_CancellationGroup);
 
@@ -65,19 +67,29 @@ namespace Tasks
     });
 
     const u64 delayNs = (u64)delayMs * (u64)NSEC_PER_MSEC;
-    const u64 leewayNs = delayMs > 0 ? (u64)NSEC_PER_MSEC : 0;
-    dispatch_source_set_timer(_Source, dispatch_time(DISPATCH_TIME_NOW, (i64)delayNs), DISPATCH_TIME_FOREVER, leewayNs);
+    dispatch_source_set_timer(_Source, dispatch_time(DISPATCH_TIME_NOW, (i64)delayNs), DISPATCH_TIME_FOREVER, (u64)NSEC_PER_MSEC);
     return self;
 }
 
 - (void)start
 {
-    dispatch_activate(_Source);
+    if (_Source)
+    {
+        dispatch_activate(_Source);
+        return;
+    }
+
+    const u32 index = _Index;
+    const u32 generation = _Generation;
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    dispatch_group_async(_CancellationGroup, queue, ^{
+        Tasks::DispatchFire(index, generation);
+    });
 }
 
 - (void)cancel
 {
-    dispatch_source_cancel(_Source);
+    if (_Source) dispatch_source_cancel(_Source);
 }
 
 - (void)waitForCancellation

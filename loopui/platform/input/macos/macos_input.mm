@@ -49,13 +49,22 @@ namespace
 
     u32 MapScalarCase(u32 scalar, bool uppercase)
     {
-        SChar source[3] = {};
-        const u32 sourceLength = SChar_EncodeUtf16(scalar, source);
-        NSString* value = [[NSString alloc] initWithCharacters:(const unichar*)source length:(NSUInteger)sourceLength];
-        NSLocale* invariant = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-        NSString* mapped = uppercase ? [value uppercaseStringWithLocale:invariant] : [value lowercaseStringWithLocale:invariant];
-        const u32 result = DecodeSingleBindableScalar(mapped);
-        return result != 0 ? result : scalar;
+        if (scalar < 0x80)
+        {
+            if (uppercase) return (scalar >= 'a' && scalar <= 'z') ? scalar - ('a' - 'A') : scalar;
+            return (scalar >= 'A' && scalar <= 'Z') ? scalar + ('a' - 'A') : scalar;
+        }
+
+        @autoreleasepool
+        {
+            SChar source[3] = {};
+            const u32 sourceLength = SChar_EncodeUtf16(scalar, source);
+            NSString* value = [[NSString alloc] initWithCharacters:(const unichar*)source length:(NSUInteger)sourceLength];
+            static NSLocale* const invariant = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+            NSString* mapped = uppercase ? [value uppercaseStringWithLocale:invariant] : [value lowercaseStringWithLocale:invariant];
+            const u32 result = DecodeSingleBindableScalar(mapped);
+            return result != 0 ? result : scalar;
+        }
     }
 
     u32 LowercaseScalar(u32 scalar) { return MapScalarCase(scalar, false); }

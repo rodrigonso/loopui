@@ -89,6 +89,7 @@ namespace Renderer
         void* TextureHandle = nullptr;
         u32 Width = 0;
         u32 Height = 0;
+        u32 LastBackgroundRgb = UINT32_MAX;
         bool HasCompletedFrame = false;
     };
 
