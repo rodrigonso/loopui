@@ -60,22 +60,24 @@ namespace UI::TextCore
             state->UndoArenaIndex = nextIndex;
         }
 
-        size_t LiveRecordBytes(const State* state)
+        size_t RecordBytes(const UndoRecord& record)
         {
-            size_t total = 0;
-            for (u32 i = 0; i < state->RecordCount; i++)
-            {
-                total += ((size_t)state->Records[i].RemovedLength + state->Records[i].InsertedCapacity) * sizeof(SChar);
-            }
-            return total;
+            return ((size_t)record.RemovedLength + record.InsertedCapacity) * sizeof(SChar);
         }
 
-        void DropOldestRecord(State* state)
+        void DropOldestRecords(State* state, u32 dropCount)
         {
-            if (state->RecordCount == 0) return;
-            for (u32 i = 1; i < state->RecordCount; i++) state->Records[i - 1] = state->Records[i];
-            state->RecordCount--;
-            if (state->RecordPosition > 0) state->RecordPosition--;
+            if (dropCount == 0 || state->RecordCount == 0) return;
+            if (dropCount >= state->RecordCount)
+            {
+                state->RecordCount = 0;
+                state->RecordPosition = 0;
+                return;
+            }
+            const u32 remaining = state->RecordCount - dropCount;
+            memmove(state->Records, state->Records + dropCount, (size_t)remaining * sizeof(UndoRecord));
+            state->RecordCount = remaining;
+            state->RecordPosition = state->RecordPosition > dropCount ? state->RecordPosition - dropCount : 0;
         }
 
         void PushRecord(State* state, u32 start, const SChar* removed, u32 removedLength, const SChar* inserted, u32 insertedLength,
@@ -112,15 +114,14 @@ namespace UI::TextCore
                 return;
             }
 
-            if (state->RecordCount == c_undoMax)
+            u32 drop = state->RecordCount == c_undoMax ? 1 : 0;
+            size_t liveBytes = 0;
+            for (u32 i = drop; i < state->RecordCount; i++) liveBytes += RecordBytes(state->Records[i]);
+            while (drop < state->RecordCount && liveBytes + recordBytes > state->UndoBudgetBytes)
             {
-                DropOldestRecord(state);
+                liveBytes -= RecordBytes(state->Records[drop++]);
             }
-
-            while (state->RecordCount > 0 && LiveRecordBytes(state) + recordBytes > state->UndoBudgetBytes)
-            {
-                DropOldestRecord(state);
-            }
+            DropOldestRecords(state, drop);
 
             EnsureUndoRecords(state);
             SArena* arena = ActiveUndoArena(state);

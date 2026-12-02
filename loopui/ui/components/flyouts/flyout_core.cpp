@@ -318,7 +318,7 @@ namespace UI::FlyoutCore
         if (!element) return {};
 
         const Rect32& box = element->Geometry.BorderRect;
-        const Transform32& scroll = element->Geometry.CumulativeScrollTransform;
+        const ScrollOffset scroll = element->Geometry.CumulativeScrollTransform;
         return {
             box.Left - scroll.TranslateX,
             box.Top - scroll.TranslateY,

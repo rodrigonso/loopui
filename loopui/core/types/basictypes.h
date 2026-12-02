@@ -161,6 +161,15 @@ struct Transform32
     bool IsIdentity() const { return !HasScale() && !HasTranslation(); }
 };
 
+struct ScrollOffset
+{
+    i32 TranslateX = 0;
+    i32 TranslateY = 0;
+
+    constexpr ScrollOffset operator+(ScrollOffset other) const { return { TranslateX + other.TranslateX, TranslateY + other.TranslateY }; }
+    constexpr operator Transform32() const { return { TranslateX, TranslateY, 1.0f, 1.0f }; }
+};
+
 struct Matrix3x2
 {
     f32 M11 = 1.0f;

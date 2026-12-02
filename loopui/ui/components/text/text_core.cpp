@@ -108,6 +108,8 @@ namespace UI::TextCore
 
         void BuildIndex(Run* run)
         {
+            if (run->BoundaryCount) return;
+            const size_t before = run->Storage->Arena.Used;
             auto& shaped = run->Shaped;
             if (shaped.ClusterCount && !shaped.LogicalClusters)
             {
@@ -147,16 +149,24 @@ namespace UI::TextCore
             }
 
             const u32 count = shaped.ClusterCount;
-            if (!count) return;
-            run->RangeTree = (Bounds*)SArena_Alloc(&run->Storage->Arena, (size_t)count * 2 * sizeof(Bounds), alignof(Bounds));
-            for (u32 i = 0; i < count; i++)
+            if (count)
             {
-                const auto& cluster = shaped.Clusters[shaped.LogicalClusters[i]];
-                run->RangeTree[count + i] = { cluster.X, cluster.X + cluster.Advance };
+                run->RangeTree = (Bounds*)SArena_Alloc(&run->Storage->Arena, (size_t)count * 2 * sizeof(Bounds), alignof(Bounds));
+                for (u32 i = 0; i < count; i++)
+                {
+                    const auto& cluster = shaped.Clusters[shaped.LogicalClusters[i]];
+                    run->RangeTree[count + i] = { cluster.X, cluster.X + cluster.Advance };
+                }
+                for (u32 i = count; --i > 0;)
+                    run->RangeTree[i] = Unite(run->RangeTree[i * 2], run->RangeTree[i * 2 + 1]);
             }
-            for (u32 i = count; --i > 0;)
-                run->RangeTree[i] = Unite(run->RangeTree[i * 2], run->RangeTree[i * 2 + 1]);
+            run->Bytes += run->Storage->Arena.Used - before;
         }
+    }
+
+    void Internal::EnsureIndex(const Run& run)
+    {
+        if (!run.BoundaryCount) BuildIndex(const_cast<Run*>(&run));
     }
 
     Run* Internal::MakeRun(const Renderer::Text::ShapeRequest& request, RunStorage* storage)
@@ -198,7 +208,6 @@ namespace UI::TextCore
             Internal::ReleaseStorage(storage);
             return nullptr;
         }
-        BuildIndex(&run);
         run.Bytes = arena->Used - start.Used;
         return owner;
     }
@@ -256,6 +265,7 @@ namespace UI::TextCore
 
     u32 BoundaryBefore(const Run& run, u32 position)
     {
+        Internal::EnsureIndex(run);
         if (!run.BoundaryCount) return 0;
         const u32 index = BoundaryIndex(run, position);
         return run.Boundaries[index].Position > position ? run.Boundaries[index - 1].Position : run.Boundaries[index].Position;
@@ -263,11 +273,13 @@ namespace UI::TextCore
 
     u32 BoundaryAfter(const Run& run, u32 position)
     {
+        Internal::EnsureIndex(run);
         return run.BoundaryCount ? run.Boundaries[BoundaryIndex(run, position)].Position : 0;
     }
 
     u32 NextBoundary(const Run& run, u32 position)
     {
+        Internal::EnsureIndex(run);
         if (!run.BoundaryCount) return 0;
         u32 index = BoundaryIndex(run, position);
         if (run.Boundaries[index].Position <= position && index + 1 < run.BoundaryCount) index++;
@@ -276,6 +288,8 @@ namespace UI::TextCore
 
     f32 Measure(const Run& run, u32 start, u32 length)
     {
+        if (start == 0 && length >= run.Request.Length) return max(0.0f, run.Shaped.Width);
+        Internal::EnsureIndex(run);
         if (!run.BoundaryCount) return 0.0f;
         const Bounds bounds = RangeBounds(run, Normalize(run, start, length));
         return max(0.0f, bounds.Right - bounds.Left);
@@ -283,6 +297,7 @@ namespace UI::TextCore
 
     u32 Fit(const Run& run, u32 start, u32 length, f32 width)
     {
+        Internal::EnsureIndex(run);
         if (!run.BoundaryCount) return 0;
         const Range range = Normalize(run, start, length);
         if (!(width > 0.0f)) return run.Boundaries[range.First].Position;
@@ -300,6 +315,7 @@ namespace UI::TextCore
 
     u32 HitTest(const Run& run, u32 start, u32 length, f32 x)
     {
+        Internal::EnsureIndex(run);
         if (!run.BoundaryCount) return 0;
         const Range range = Normalize(run, start, length);
         start = run.Boundaries[range.First].Position;
@@ -320,7 +336,13 @@ namespace UI::TextCore
 
     ShapedRange Internal::PrepareGeometry(Run* run, u32 start, u32 length)
     {
-        if (!run || !run->BoundaryCount) return {};
+        if (!run) return {};
+        if (start == 0 && length >= run->Request.Length)
+        {
+            return { run, 0, run->Request.Length, 0.0f, max(0.0f, run->Shaped.Width), nullptr, 0 };
+        }
+        Internal::EnsureIndex(*run);
+        if (!run->BoundaryCount) return {};
         const Range range = Normalize(*run, start, length);
         start = run->Boundaries[range.First].Position;
         length = run->Boundaries[range.Last].Position - start;
@@ -743,7 +765,11 @@ namespace UI::TextCore
         for (Run* candidate = head ? *head : nullptr; candidate; candidate = candidate->NextHashMatch)
         {
             if (!SameRequest(candidate->Request, request)) continue;
-            candidate->LastUsed = state->RunClock;
+            if (candidate->LastUsed != state->RunClock)
+            {
+                candidate->LastUsed = state->RunClock;
+                state->RunsTouchedThisClock++;
+            }
             return candidate;
         }
         Run* run = Internal::MakeRun(request, state->RetainedStorage);
@@ -758,6 +784,8 @@ namespace UI::TextCore
         run->LastUsed = state->RunClock;
         run->NextHashMatch = *head;
         *head = run;
+        state->LiveRunCount++;
+        state->RunsTouchedThisClock++;
         return run;
     }
 
@@ -776,6 +804,9 @@ namespace UI::TextCore
             }
         }
         state->Runs = {};
+        state->LiveRunCount = 0;
+        state->RunsTouchedThisClock = 0;
+        state->HasRunGarbage = false;
         Internal::ReleaseStorage(state->RetainedStorage);
         state->RetainedStorage = nullptr;
     }
@@ -783,8 +814,16 @@ namespace UI::TextCore
     void Internal::TrimRuns(State* state, u32 maxAge, size_t garbageFloor)
     {
         if (!state) return;
+        if (state->RunsTouchedThisClock == state->LiveRunCount && !state->HasRunGarbage)
+        {
+            state->RunsTouchedThisClock = 0;
+            state->RunClock++;
+            return;
+        }
+
         bool emptiedChain = false;
         size_t liveBytes = 0;
+        u32 liveCount = 0;
         for (u32 i = 0; i < state->Runs.HighWater; i++)
         {
             if (!state->Runs.Alive[i]) continue;
@@ -794,6 +833,7 @@ namespace UI::TextCore
                 if (state->RunClock - run->LastUsed <= maxAge)
                 {
                     liveBytes += run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0);
+                    liveCount++;
                     link = &run->NextHashMatch;
                     continue;
                 }
@@ -803,6 +843,7 @@ namespace UI::TextCore
             }
             emptiedChain |= state->Runs.Values[i] == nullptr;
         }
+        state->LiveRunCount = liveCount;
         if (emptiedChain) SSparseSet_Prune(&state->Runs, [](u64, Run* head) { return head == nullptr; });
 
         if (RunStorage* storage = state->RetainedStorage)
@@ -815,8 +856,10 @@ namespace UI::TextCore
                 + (size_t)runs.SparseCapacity * sizeof(SSparseSetInternal::Slot);
             const size_t used = storage->Arena.Used;
             const size_t garbage = used > liveBytes ? used - liveBytes : 0;
+            state->HasRunGarbage = garbage > garbageFloor;
             if (garbage > garbageFloor && garbage > liveBytes) ClearRuns(state);
         }
+        state->RunsTouchedThisClock = 0;
         state->RunClock++;
     }
 

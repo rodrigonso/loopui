@@ -99,6 +99,9 @@ namespace UI::TextCore
         u32 RunGeneration = 0;
         u32 RunFontGeneration = 0;
         u32 RunClock = 0;
+        u32 LiveRunCount = 0;
+        u32 RunsTouchedThisClock = 0;
+        u8 HasRunGarbage : 1 = false;
         ArenaPair Metrics = {};
         ParagraphShape* Shapes = nullptr;
         ArenaPair Layouts = {};
@@ -130,6 +133,7 @@ namespace UI::TextCore
 
     namespace Internal
     {
+        void EnsureIndex(const Run& run);
         Run* MakeRun(const Renderer::Text::ShapeRequest& request, RunStorage* storage = nullptr);
         State* MakeTransientState(SArena* arena);
         void ReleaseStorage(RunStorage* storage);

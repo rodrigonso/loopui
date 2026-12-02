@@ -79,6 +79,11 @@ inline Point32 TransformPoint(Point32 point, Transform32 transform)
     return { point.X + transform.TranslateX, point.Y + transform.TranslateY };
 }
 
+inline Point32 TransformPoint(Point32 point, ScrollOffset offset)
+{
+    return { point.X + offset.TranslateX, point.Y + offset.TranslateY };
+}
+
 inline bool RectIntersects(Rect32 a, Rect32 b)
 {
     return !(a.Right <= b.Left || a.Left >= b.Right || a.Bottom <= b.Top || a.Top >= b.Bottom);
@@ -98,6 +103,12 @@ inline Rect32 TransformRect(Rect32 rect, Transform32 transform)
 {
     return { rect.Left + transform.TranslateX, rect.Top + transform.TranslateY, rect.Right + transform.TranslateX,
         rect.Bottom + transform.TranslateY };
+}
+
+inline Rect32 TransformRect(Rect32 rect, ScrollOffset offset)
+{
+    return { rect.Left + offset.TranslateX, rect.Top + offset.TranslateY, rect.Right + offset.TranslateX,
+        rect.Bottom + offset.TranslateY };
 }
 
 inline void TransformPoint(f32 inX, f32 inY, const Matrix3x2& m, f32& outX, f32& outY)

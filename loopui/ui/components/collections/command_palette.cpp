@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/collections/command_palette.h"
+#include "loopui/ui/components/collections/filterable_list_view.h"
 
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
@@ -31,8 +32,7 @@ namespace UI::CommandPalette
         u32 PageStack[c_maxPageDepth] = {};
         u32 PageDepth = 1;
 
-        u8 AppearanceApplied : 1 = false;
-        u8 FocusRequested : 1 = false;
+        FilterableListView::Internal::FilterSession FilterSession = {};
 
         ElementID FilterElementId = 0;
 
@@ -41,9 +41,8 @@ namespace UI::CommandPalette
         u8 _FrameCompletionRequested : 1 = false;
         u8 _FrameCloseClicked : 1 = false;
         u8 _FrameEscaped : 1 = false;
-        Element* _FrameSink = nullptr;
+        u8 _FrameEmitted : 1 = false;
         u8 _FrameReseedCursor : 1 = false;
-        u32 LastFrameBuilt = 0;
 
         Input::NavigateInfo _FrameNavigate = {};
         Result _FrameResult = {};
@@ -93,15 +92,15 @@ namespace UI::CommandPalette
 
     i64 Cursor(const State* state) { return state ? ListView::GetCursorIndex(state->List) : -1; }
 
-    i64 FirstVisibleRow(const State* state) { return state ? ListView::FirstVisibleRow(state->List) : 0; }
+    i64 FirstVisibleRow(const State* state) { return state && state->_FrameEmitted ? ListView::FirstVisibleRow(state->List) : 0; }
 
-    i64 LastVisibleRow(const State* state) { return state ? ListView::LastVisibleRow(state->List) : 0; }
+    i64 LastVisibleRow(const State* state) { return state && state->_FrameEmitted ? ListView::LastVisibleRow(state->List) : 0; }
 
     static void ResetInput(State* state)
     {
         TextInput::Clear(state->Filter);
-        state->FocusRequested = true;
-        state->AppearanceApplied = false;
+        state->FilterSession.FocusRequested = true;
+        state->FilterSession.AppearanceApplied = false;
     }
 
     void DrillIn(State* state, u32 pageId)
@@ -207,21 +206,16 @@ namespace UI::CommandPalette
         }
     }
 
-    Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options)
+    bool BeginBuild(const SChar* id, State* state, const Params& params, const Options& options)
     {
         state->_FrameBackRequested = false;
         state->_FrameBackspaceOnEmpty = false;
         state->_FrameCompletionRequested = false;
         state->_FrameCloseClicked = false;
         state->_FrameEscaped = false;
+        state->_FrameEmitted = false;
         state->_FrameNavigate = {};
         state->_FrameResult = {};
-
-        u32 currentFrame = GetCurrentFrame();
-        if (state->LastFrameBuilt + 1 < currentFrame) state->AppearanceApplied = false;
-        state->LastFrameBuilt = currentFrame;
-
-        PeekFrameEvents(state, options);
 
         u16 widthSp = params.WidthSp ? params.WidthSp : c_defaultWidthDesign;
         i32 modalMaxHeight;
@@ -235,7 +229,6 @@ namespace UI::CommandPalette
             modalMaxHeight = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
         }
 
-        state->_FrameSink = nullptr;
         const bool open = Modal::BeginBuild(id, state->Modal,
             Modal::Options{}
                 .Padding(Padding(0))
@@ -247,12 +240,11 @@ namespace UI::CommandPalette
                 .MaxHeight(SizePixels((u16)modalMaxHeight))
                 .Scrim(false)
                 .LightDismiss(true));
-        if (!open)
-        {
-            state->_FrameSink = &MakeElement(KeyedID(id, 1),
-                ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden));
-            BeginParent(state->_FrameSink);
-        }
+        if (!open) return false;
+
+        state->_FrameEmitted = true;
+
+        PeekFrameEvents(state, options);
 
         ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -270,45 +262,28 @@ namespace UI::CommandPalette
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
         bool drilledIn = state->PageDepth > 1;
 
-        TextInput::Options inputOpts = {};
-        inputOpts._Size = options._Size;
-        inputOpts.Layout.Width = SizeFill();
-        inputOpts._Style = FieldStyle::Bare;
-        inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
-        inputOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
-        inputOpts.Style.BorderRadius = BorderRadius(0);
-        inputOpts.Behavior.SuppressKeyboardFocusRing = true;
-        if (options._CaptureTab) inputOpts.Behavior.KeyboardCapture = Input::KeyboardCapture::FocusNav;
-        inputOpts._Placeholder = params.Placeholder;
-        if (drilledIn) inputOpts._LeadingButton = IconId::Back;
-        else inputOpts._LeadingIcon = options._LeadingIcon;
-        if (options._ShowCloseButton)
-        {
-            inputOpts._TrailingButton = IconId::Close;
-            inputOpts._TrailingButtonDivider = true;
-        }
-
-        TextInput::Result inputResult = TextInput::Build(S("__cp_filter"), state->Filter, inputOpts);
-        if (inputResult.Box) state->FilterElementId = inputResult.Box->ID;
-        state->_FrameBackRequested = inputResult.LeadingButtonClicked;
-        state->_FrameCloseClicked = inputResult.TrailingButtonClicked;
-
-        bool firstAppearance = !state->AppearanceApplied;
-        bool requestFocus = state->FocusRequested || (firstAppearance && options._AutoFocus);
-        state->AppearanceApplied = true;
-        state->FocusRequested = false;
-        if (requestFocus && inputResult.Box)
-        {
-            SetKeyboardFocus(inputResult.Box->ID, KeyboardFocusState::Active);
-        }
-
-        state->_FrameReseedCursor = firstAppearance || inputResult.Changed;
-        state->_FrameResult.FilterChanged = inputResult.Changed;
-        state->_FrameResult.Submitted = inputResult.Submitted;
-        state->_FrameEscaped = inputResult.Cancelled;
-        state->_FrameResult.SubmitModifiers = inputResult.SubmitModifiers;
-
-        state->_FrameNavigate = inputResult.Navigate.DeltaY != 0 ? inputResult.Navigate : Input::NavigateInfo{};
+        const FilterableListView::Internal::FilterBarResult bar = FilterableListView::Internal::BuildFilterBar(
+            S("__cp_filter"), state->Filter, &state->FilterSession,
+            {
+                .Size = options._Size,
+                .Placeholder = params.Placeholder,
+                .LeadingIcon = drilledIn ? Icons::Icon{} : options._LeadingIcon,
+                .LeadingButton = drilledIn ? Icons::Icon(IconId::Back) : Icons::Icon{},
+                .Radius = BorderRadius(0),
+                .ShowCloseButton = options._ShowCloseButton,
+                .AutoFocus = options._AutoFocus,
+                .SuppressKeyboardFocusRing = true,
+                .CaptureTab = options._CaptureTab,
+            });
+        if (bar.Input.Box) state->FilterElementId = bar.Input.Box->ID;
+        state->_FrameBackRequested = bar.Input.LeadingButtonClicked;
+        state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
+        state->_FrameReseedCursor = bar.ReseedCursor;
+        state->_FrameResult.FilterChanged = bar.Input.Changed;
+        state->_FrameResult.Submitted = bar.Input.Submitted;
+        state->_FrameEscaped = bar.Input.Cancelled;
+        state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
+        state->_FrameNavigate = bar.Navigate;
 
         if (state->_FrameReseedCursor) ListView::SelectFirstRow(state->List, params.Rows);
 
@@ -330,7 +305,7 @@ namespace UI::CommandPalette
                 .SuppressKeyboardFocusRing()
                 .Size(size));
 
-        return outer;
+        return true;
     }
 
     Element& BeginRow(State* state, const ElementOptions& options) { return ListView::BeginRow(state->List, options); }
@@ -339,12 +314,19 @@ namespace UI::CommandPalette
 
     Result EndBuild(State* state)
     {
+        if (!state->_FrameEmitted)
+        {
+            Modal::Result modalResult = Modal::EndBuild(state->Modal);
+            Result closed = {};
+            closed.Cancelled = modalResult.Closed;
+            return closed;
+        }
+
         ListView::Result listResult = ListView::EndBuild(state->List);
         ElementResult content = EndContainer();
         auto& data = content.Box->DataAs<Result>();
         data.Filter = CopyFrameString(GetFilterText(state));
         data.CursorIndex = Cursor(state);
-        if (state->_FrameSink) EndParent();
         Modal::Result modalResult = Modal::EndBuild(state->Modal);
         data.Open = IsOpen(state);
 

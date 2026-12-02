@@ -12,6 +12,8 @@ namespace UI::VirtualizationCore
 
     void SyncCount(State* state, i64 itemCount, f32 defaultExtent);
     void SetExtent(State* state, i64 index, f32 extent);
+    void SetExtentRaw(State* state, i64 index, f32 extent);
+    void Rebuild(State* state);
 
     f32 ItemStart(const State* state, i64 index);
     f32 ContentExtent(const State* state);

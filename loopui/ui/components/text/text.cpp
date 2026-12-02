@@ -111,11 +111,10 @@ namespace UI
         {
             static const InheritedStyle s_none = {};
             const InheritedStyle& from = inherited ? *inherited : s_none;
-            const SChar* fontFamily = options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily;
             *data = {};
             data->String = frameString;
             data->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-            data->FontFamily = CopyFrameText(fontFamily);
+            data->FontFamily = options.Text.FontFamily ? CopyFrameText(options.Text.FontFamily) : from.FontFamily;
             data->FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
             data->StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
             data->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);

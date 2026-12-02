@@ -152,8 +152,8 @@ namespace UI
             if (options._Leading._AffixIcon)
             {
                 Icon(S("__leading"), options._Leading._AffixIcon, IconOptions{}
-                                                      .FontColor(options._Leading.Text.FontColor.Or(partColor))
-                                                      .FontSize(options._Leading.Text.FontSize.Or(fontSize)));
+                                                      .FontColor(options._Leading._FontColor.Or(partColor))
+                                                      .FontSize(options._Leading._FontSize.Or(fontSize)));
             }
 
             Text(S("__label"), label, TextOptions(textOpts).TextWrap(textOpts.Text.Wrapping.Or(TextWrap::NoWrap)));
@@ -161,8 +161,8 @@ namespace UI
             if (options._Trailing._AffixIcon)
             {
                 Icon(S("__trailing"), options._Trailing._AffixIcon, IconOptions{}
-                                                       .FontColor(options._Trailing.Text.FontColor.Or(partColor))
-                                                       .FontSize(options._Trailing.Text.FontSize.Or(fontSize)));
+                                                       .FontColor(options._Trailing._FontColor.Or(partColor))
+                                                       .FontSize(options._Trailing._FontSize.Or(fontSize)));
             }
 
             if (shortcut)

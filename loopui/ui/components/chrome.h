@@ -125,6 +125,21 @@ namespace UI::Chrome
             (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
     }
 
+    inline void DrawCheckBox(Rect32 rect, Border border, u16 radius, bool checked, Color checkedColor, Color uncheckedColor, u16 iconSize,
+        AnimColor* bgAnim, AnimFloat* checkAnim, const Element* overlayHost = nullptr)
+    {
+        const Color bgColor = Animate(bgAnim, checked ? checkedColor : uncheckedColor, Motion::State);
+        const Color borderColor = checked ? checkedColor : EdgeColor(Edge::Control);
+        Renderer::DrawBorder(rect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
+        if (overlayHost) DrawStateOverlays(overlayHost, rect, radius);
+
+        const f32 checkOpacity = Animate(checkAnim, checked ? 1.0f : 0.0f, Motion::State);
+        if (checkOpacity > 0.01f)
+        {
+            Renderer::DrawIcon(IconId::Checkmark, rect, ContentOn(checkedColor).ScaleAlpha(checkOpacity), iconSize);
+        }
+    }
+
     enum class Status : u8
     {
         Info,

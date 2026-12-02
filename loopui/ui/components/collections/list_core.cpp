@@ -263,7 +263,8 @@ namespace UI::ListCore
         void RefreshIndexedExtents(State* state)
         {
             if (!state->ResolveRowMetricsFn) return;
-            for (i64 row = 0; row < state->ItemCount; row++) VirtualizationCore::SetExtent(state->VCore, row, ResolveIndexedExtent(state, row));
+            for (i64 row = 0; row < state->ItemCount; row++) VirtualizationCore::SetExtentRaw(state->VCore, row, ResolveIndexedExtent(state, row));
+            VirtualizationCore::Rebuild(state->VCore);
         }
 
         struct RowLayout

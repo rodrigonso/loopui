@@ -104,7 +104,7 @@ namespace UI::CommandPalette
         u8 CompletionRequested : 1 = false;
     };
 
-    Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options = {});
+    bool BeginBuild(const SChar* id, State* state, const Params& params, const Options& options = {});
     Result EndBuild(State* state);
 
     Element& BeginRow(State* state, const ElementOptions& options = {});

@@ -422,7 +422,7 @@ namespace UI::TextEditor
         const TextInternal::EditOutcome outcome = TextInternal::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
         const bool changed = outcome.Changed;
 
-        layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
+        if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
         u32 cursor = TextCore::GetCursor(state->Edit);
         u32 mark = TextCore::GetMark(state->Edit);
 

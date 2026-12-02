@@ -233,22 +233,15 @@ namespace UI
             return wrap && lineChildCount > 0 && mainAxisAvailable != SizeUnbounded && (u64)lineSize + childSize + gap > mainAxisAvailable;
         }
 
-        void BuildFlexLines(LayoutNode* element, u32 mainAxisAvailable, SArena* scratch, FlexLines& lines, FlexLine* singleLine)
+        void BuildFlexLines(LayoutNode* element, u32 mainAxisAvailable, SArena* scratch, FlexLines& lines, FlexLine* inlineBuf, u32 inlineCapacity)
         {
             const u8 mainAxis = MainAxisOf(element);
             const u8 crossAxis = mainAxis ^ 1;
             const u16 gap = element->Layout.Gap;
             const bool wrap = element->Layout.Wrap;
 
-            if (!wrap || mainAxisAvailable == SizeUnbounded)
-            {
-                lines.Lines = singleLine;
-            }
-            else
-            {
-                const u32 lineCount = max(1u, element->Hierarchy.ChildCount);
-                lines.Lines = (FlexLine*)SArena_Alloc(scratch, sizeof(FlexLine) * lineCount, alignof(FlexLine));
-            }
+            u32 capacity = inlineCapacity;
+            lines.Lines = inlineBuf;
             lines.Count = 1;
             FlexLine* line = &lines.Lines[0];
             *line = {};
@@ -261,6 +254,14 @@ namespace UI
 
                 if (StartsNewFlexLine(wrap, mainAxisAvailable, line->MainAxisSize, line->ChildCount, childMainSize, gap))
                 {
+                    if (lines.Count == capacity)
+                    {
+                        const u32 nextCap = max(64u, capacity * 2);
+                        auto* grown = (FlexLine*)SArena_Alloc(scratch, sizeof(FlexLine) * nextCap, alignof(FlexLine));
+                        memcpy(grown, lines.Lines, sizeof(FlexLine) * lines.Count);
+                        lines.Lines = grown;
+                        capacity = nextCap;
+                    }
                     line = &lines.Lines[lines.Count++];
                     *line = {};
                 }
@@ -538,9 +539,9 @@ namespace UI
 
             SArena* scratch = g_pass.Scratch;
             SArenaScope scratchScope(scratch);
-            FlexLine singleLine;
+            FlexLine stackLines[16];
             FlexLines lines = {};
-            BuildFlexLines(element, contentMain, scratch, lines, &singleLine);
+            BuildFlexLines(element, contentMain, scratch, lines, stackLines, 16);
             FlexLine line = lines.Lines[0];
             u32 result;
             if (!line.First)
@@ -781,9 +782,9 @@ namespace UI
             }
 
             SArena* scratch = g_pass.Scratch;
-            FlexLine singleLine;
+            FlexLine stackLines[16];
             FlexLines lines = {};
-            BuildFlexLines(element, mainAvail, scratch, lines, &singleLine);
+            BuildFlexLines(element, mainAvail, scratch, lines, stackLines, 16);
 
             bool anyRemeasured = false;
             for (u32 li = 0; li < lines.Count; ++li)
@@ -1321,13 +1322,13 @@ namespace UI
                     {
                         parentClip = parentVisual.HasScale()
                                          ? parent->Geometry.PaddingRect
-                                         : RectIntersection(TransformRect(parentClip, { -parentVisual.TranslateX, -parentVisual.TranslateY }), parent->Geometry.PaddingRect);
+                                         : RectIntersection(TransformRect(parentClip, ScrollOffset{ -parentVisual.TranslateX, -parentVisual.TranslateY }), parent->Geometry.PaddingRect);
                     }
-                    const Transform32 parentScroll =
-                        (parent->Internal.Scrollable && !element->Layout.IgnoresParentScroll) ? parent->Scroll.Transform : Transform32{};
+                    const ScrollOffset parentScroll =
+                        (parent->Internal.Scrollable && !element->Layout.IgnoresParentScroll) ? parent->Scroll.Transform : ScrollOffset{};
 
                     element->Geometry.ClipRect = TransformRect(parentClip, parentScroll);
-                    element->Geometry.CumulativeScrollTransform = parent->Geometry.CumulativeScrollTransform * parentScroll;
+                    element->Geometry.CumulativeScrollTransform = parent->Geometry.CumulativeScrollTransform + parentScroll;
 
                     inheritedVisual = clipChildren ? Transform32{} : parent->Geometry.CumulativeVisualTransform;
                 }
@@ -1378,9 +1379,9 @@ namespace UI
 
                 const u32 mainAxisAvailable = contentSize[mainAxis];
                 SArenaScope lineScope(scratch);
-                FlexLine singleLine;
+                FlexLine stackLines[16];
                 FlexLines lines = {};
-                BuildFlexLines(element, mainAxisAvailable, scratch, lines, &singleLine);
+                BuildFlexLines(element, mainAxisAvailable, scratch, lines, stackLines, 16);
                 const u32 totalLineCross = GetLineTotals(lines, element->Layout.CrossGap).Cross;
                 const u32 crossAxisAvailable = contentSize[crossAxis];
 

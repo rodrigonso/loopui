@@ -15,20 +15,8 @@ namespace UI
             Element* owner = VisualParentOf(element);
             if (!owner) return;
             auto* d = &owner->DataAs<CheckboxButtonResult>();
-
-            Color bg = Animate(&d->BackgroundColor, d->IsChecked ? d->CheckedColor : d->UncheckedColor, Motion::State);
-            u16 boxCR = d->BorderRadius;
-            Rect32 borderRect = element->Geometry.BorderRect;
-            Border bw = element->Layout.Border;
-
-            Color bc = d->IsChecked ? d->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
-            Renderer::DrawBorder(borderRect, bg, bc, bw.Left, bw.Top, bw.Right, bw.Bottom, boxCR, boxCR, boxCR, boxCR);
-
-            f32 op = Animate(&d->CheckOpacity, d->IsChecked ? 1.0f : 0.0f, Motion::State);
-            if (op > 0.01f)
-            {
-                Renderer::DrawIcon(IconId::Checkmark, borderRect, Chrome::ContentOn(d->CheckedColor).ScaleAlpha(op), d->IconSize);
-            }
+            Chrome::DrawCheckBox(element->Geometry.BorderRect, element->Layout.Border, d->BorderRadius, d->IsChecked, d->CheckedColor,
+                d->UncheckedColor, d->IconSize, &d->BackgroundColor, &d->CheckOpacity);
         }
 
     }

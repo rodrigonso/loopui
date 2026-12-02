@@ -81,7 +81,7 @@ namespace UI::OverlayInternal
             Element* panel = GetElement(overlay->PanelID);
             if (!panel) return;
             const bool suspended = panel->State.ParentKeyboardFocusSuspended;
-            const ElementID target = panel->State.SuspendedKeyboardFocusTargetID;
+            const u64 target = panel->State.SuspendedKeyboardFocusTargetID;
             const KeyboardFocusState targetState = panel->State.SuspendedKeyboardFocusTargetState;
             EnterKeyboardNavRoot(overlay->PanelID);
             if (!suspended) return;

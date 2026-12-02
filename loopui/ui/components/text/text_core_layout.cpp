@@ -7,9 +7,8 @@ namespace UI::TextCore
 {
     namespace
     {
-        // A small state's halves reserve this much, which costs next to nothing; a large document's
-        // reserve what its next layout can need.
-        constexpr size_t c_layoutReserveFloor = 64u * 1024u * 1024u;
+        // A small state's halves reserve this much; a large document's reserve what its next layout can need.
+        constexpr size_t c_layoutReserveFloor = 1u * 1024u * 1024u;
         constexpr size_t c_layoutReserveSlack = 64u * 1024u;
 
         // The half the next layout is built in, emptied and able to hold `bytes`. One too small is
@@ -195,6 +194,7 @@ namespace UI::TextCore
         u32 BuildWrapUnits(SArena* scratch, const SChar* text, u32 length, const Run& run, WrapUnit** outUnits,
             u8** outFlags)
         {
+            Internal::EnsureIndex(run);
             const auto& shaped = run.Shaped;
             SArray<WrapUnit> units = SArray_Make<WrapUnit>(scratch, max(run.BoundaryCount, 1u));
             for (u32 i = 1; i < run.BoundaryCount; i++)

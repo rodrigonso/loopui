@@ -25,6 +25,7 @@ namespace UI::ListView
     {
         const RowInfo* Rows = nullptr;
         i64 Count = 0;
+        f32 UniformRowHeight = 0.0f;
     };
 
     State* MakeState(SArena* arena);

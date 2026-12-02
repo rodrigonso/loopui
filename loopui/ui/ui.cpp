@@ -277,6 +277,11 @@ namespace UI
         static constexpr u32 MAX_DEFERRED_EVENTS = 256;
         Event DeferredEvents[MAX_DEFERRED_EVENTS] = {};
         u32 DeferredEventCount = 0;
+        u32 BuiltThisFrame = 0;
+        static constexpr u32 MAX_ACTIVE_NAV_ROOTS = 64;
+        u64 ActiveNavRoots[MAX_ACTIVE_NAV_ROOTS] = {};
+        u32 ActiveNavRootCount = 0;
+        u8 ActiveNavRootsOverflowed : 1 = false;
         SSparseSet<Element> ElementPool;
         ElementDataPool* DataPools = nullptr;
     };
@@ -293,6 +298,7 @@ namespace UI
         // Each type's payloads have a pool of their own, so a slot is reused by the same type.
         void* AllocateElementData(const ElementType& type)
         {
+            if (type.DataSize == 0) return nullptr;
             auto* pool = FindDataPool(type);
             if (!pool)
             {
@@ -422,15 +428,6 @@ namespace UI
             return { id.Value, element ? element->ID.Text : nullptr };
         }
 
-        ElementID GenerateID(const SChar* text)
-        {
-            S_FAIL_IF(!text || !text[0], S("An element ID is required"));
-            const u64 parent = g_Context->CurrentParent ? g_Context->CurrentParent->ID.Value : 0;
-            const u64 textHash = HashString(text);
-            const u64 value = HashCombine(parent, textHash);
-            return { value ? value : 1, InternString(text, textHash) };
-        }
-
         S_FORCEINLINE void QueuePush(EventQueue* events, Event* evt)
         {
             evt->Next = nullptr;
@@ -516,8 +513,8 @@ namespace UI
         }
         S_FORCEINLINE Rect32 WindowRect(const Element* element, Rect32 rect)
         {
-            const Transform32 scroll = element->Geometry.CumulativeScrollTransform;
-            return TransformRect(rect, { .TranslateX = -scroll.TranslateX, .TranslateY = -scroll.TranslateY });
+            const ScrollOffset scroll = element->Geometry.CumulativeScrollTransform;
+            return TransformRect(rect, ScrollOffset{ -scroll.TranslateX, -scroll.TranslateY });
         }
 
         template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor, u16 depth = 0)
@@ -561,11 +558,11 @@ namespace UI
         S_FORCEINLINE bool ShouldDeferToAppBarControl(Element* element, bool mouseInAppBarControl)
         {
             if (!mouseInAppBarControl) return false;
-            if (element->State.FloatingRootID != element->ID) return false;
+            if (element->State.FloatingRootID != element->ID.Value) return false;
             if (VisualParentOf(element) != g_Context->RootElement) return false;
             return element->Behavior.MouseClickable || element->Behavior.Hoverable;
         }
-        S_FORCEINLINE bool MatchesFloatingScope(const Element* element, ElementID floatingRootID)
+        S_FORCEINLINE bool MatchesFloatingScope(const Element* element, u64 floatingRootID)
         {
             if (!element) return false;
             if (floatingRootID != 0) return element->State.FloatingRootID == floatingRootID;
@@ -644,7 +641,7 @@ namespace UI
         Element* ChainScrollTarget(const PointerTargets& targets, const Event& evt)
         {
             if (!targets.Scroll) return nullptr;
-            const ElementID floating = targets.Hover ? targets.Hover->State.FloatingRootID : ElementID{};
+            const u64 floating = targets.Hover ? targets.Hover->State.FloatingRootID : 0;
             for (Element* element = targets.Scroll; element; element = VisualParentOf(element))
             {
                 if (!element->Internal.Scrollable) continue;
@@ -882,7 +879,7 @@ namespace UI
             if (!element || element->State.ParentKeyboardNavRootID == 0) return nullptr;
             Context* ctx = g_Context;
             auto& memo = ctx->NavRootMemo;
-            const u64 id = element->State.ParentKeyboardNavRootID.Value;
+            const u64 id = element->State.ParentKeyboardNavRootID;
             if (id == memo.ID) return memo.Root;
             Element* root = SSparseSet_Find(&ctx->ElementPool, id);
             if (root) memo = { id, root };
@@ -915,12 +912,23 @@ namespace UI
             return ctx->KeyboardNavRootID;
         }
 
+        void RegisterActiveNavRoot(u64 id)
+        {
+            Context* ctx = g_Context;
+            if (ctx->ActiveNavRootsOverflowed) return;
+            for (u32 i = 0; i < ctx->ActiveNavRootCount; ++i)
+                if (ctx->ActiveNavRoots[i] == id) return;
+            if (ctx->ActiveNavRootCount < Context::MAX_ACTIVE_NAV_ROOTS) ctx->ActiveNavRoots[ctx->ActiveNavRootCount++] = id;
+            else ctx->ActiveNavRootsOverflowed = true;
+        }
+
         void SetKeyboardFocusTarget(Element* root, ElementID targetID, KeyboardFocusState state)
         {
             if (!root) return;
-            root->State.KeyboardFocusTargetID = targetID;
+            root->State.KeyboardFocusTargetID = targetID.Value;
             root->State.KeyboardFocusTargetState = state;
             root->State.KeyboardFocusInitialized = true;
+            if (state != KeyboardFocusState::None) RegisterActiveNavRoot(root->ID.Value);
         }
 
         void ClearKeyboardFocusTarget(Element* root) { SetKeyboardFocusTarget(root, 0, KeyboardFocusState::None); }
@@ -928,7 +936,7 @@ namespace UI
         bool IsValidKeyboardFocusTarget(Element* root, Element* target, KeyboardFocusState state, bool requireCurrentFrame)
         {
             if (!root || !target || state == KeyboardFocusState::None) return false;
-            if (target->State.ParentKeyboardNavRootID != root->ID) return false;
+            if (target->State.ParentKeyboardNavRootID != root->ID.Value) return false;
             if (requireCurrentFrame)
             {
                 if (target->State.LastFrameUsed != g_Context->CurrentFrame) return false;
@@ -947,7 +955,7 @@ namespace UI
             Element* root = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value);
             if (!root || !root->Behavior.IsKeyboardNavRoot()) return nullptr;
 
-            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.KeyboardFocusTargetID.Value);
+            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.KeyboardFocusTargetID);
             return IsValidKeyboardFocusTarget(root, target, root->State.KeyboardFocusTargetState, false) ? target : nullptr;
         }
 
@@ -962,7 +970,7 @@ namespace UI
         {
             if (!parent || !root || !root->Behavior.IsKeyboardNavRoot()) return;
 
-            if (root->Behavior.IsOpaqueKeyboardNavRoot() && !(parent->State.KeyboardFocusTargetID == root->ID && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
+            if (root->Behavior.IsOpaqueKeyboardNavRoot() && !(parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
             {
                 root->State.ParentKeyboardFocusSuspended = true;
                 root->State.SuspendedKeyboardFocusTargetID = parent->State.KeyboardFocusTargetID;
@@ -1000,7 +1008,7 @@ namespace UI
 
             for (Element *child = root, *parent = ResolveParentKeyboardNavRoot(child); parent; child = parent, parent = ResolveParentKeyboardNavRoot(parent))
             {
-                if (parent->State.KeyboardFocusTargetID != child->ID || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
+                if (parent->State.KeyboardFocusTargetID != child->ID.Value || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
                 {
                     return;
                 }
@@ -1009,8 +1017,8 @@ namespace UI
             Element* leaf = root;
             for (;;)
             {
-                Element* active = SSparseSet_Find(&g_Context->ElementPool, leaf->State.KeyboardFocusTargetID.Value);
-                if (leaf->State.KeyboardFocusTargetState != KeyboardFocusState::Active || !active || !active->Behavior.IsKeyboardNavRoot() || active->State.ParentKeyboardNavRootID != leaf->ID)
+                Element* active = SSparseSet_Find(&g_Context->ElementPool, leaf->State.KeyboardFocusTargetID);
+                if (leaf->State.KeyboardFocusTargetState != KeyboardFocusState::Active || !active || !active->Behavior.IsKeyboardNavRoot() || active->State.ParentKeyboardNavRootID != leaf->ID.Value)
                 {
                     break;
                 }
@@ -1027,13 +1035,13 @@ namespace UI
             }
 
             Element* parent = ResolveParentKeyboardNavRoot(root);
-            if (!parent || parent->State.KeyboardFocusTargetID != root->ID || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
+            if (!parent || parent->State.KeyboardFocusTargetID != root->ID.Value || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
             {
                 ClearSuspendedKeyboardFocus(root);
                 return false;
             }
 
-            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.SuspendedKeyboardFocusTargetID.Value);
+            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.SuspendedKeyboardFocusTargetID);
             if (IsValidKeyboardFocusTarget(parent, target, root->State.SuspendedKeyboardFocusTargetState, requireCurrentFrame))
             {
                 SetKeyboardFocusTarget(parent, target->ID, root->State.SuspendedKeyboardFocusTargetState);
@@ -1097,7 +1105,7 @@ namespace UI
         Rect32 VisibleRect(const Element* el)
         {
             const Rect32& r = el->Geometry.BorderRect;
-            const Transform32& scroll = el->Geometry.CumulativeScrollTransform;
+            const ScrollOffset scroll = el->Geometry.CumulativeScrollTransform;
             return { r.Left - scroll.TranslateX, r.Top - scroll.TranslateY, r.Right - scroll.TranslateX, r.Bottom - scroll.TranslateY };
         }
 
@@ -1265,7 +1273,7 @@ namespace UI
             const Input::Builtins::Handles& builtins = Input::Builtins::Get();
             Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
             const auto entered = [](const Element* parent, const Element* root) {
-                return parent && parent->State.KeyboardFocusTargetID == root->ID && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
+                return parent && parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
             };
             bool passedThrough = false;
             while (keyboardRoot->Behavior.KeyboardNavRootTransparent && !keyboardRoot->Behavior.KeyboardFocusable && entered(parentRoot, keyboardRoot))
@@ -1310,7 +1318,7 @@ namespace UI
                 }
             }
 
-            Element* focusBox = SSparseSet_Find(&ctx->ElementPool, keyboardRoot->State.KeyboardFocusTargetID.Value);
+            Element* focusBox = SSparseSet_Find(&ctx->ElementPool, keyboardRoot->State.KeyboardFocusTargetID);
             const Input::Builtins::Handles& builtins = Input::Builtins::Get();
 
             bool restoreActiveFocus = false;
@@ -1364,20 +1372,41 @@ namespace UI
 
         void PruneKeyboardNavFocus()
         {
-            SSparseSet_ForEach(&g_Context->ElementPool,
-                [](u64 id, Element& el)
-                {
-                    if (!el.Behavior.IsKeyboardNavRoot() || el.State.KeyboardFocusTargetState == KeyboardFocusState::None) return;
+            auto checkRoot = [](Element& el)
+            {
+                if (!el.Behavior.IsKeyboardNavRoot() || el.State.KeyboardFocusTargetState == KeyboardFocusState::None) return false;
 
-                    Element* target = SSparseSet_Find(&g_Context->ElementPool, el.State.KeyboardFocusTargetID.Value);
-                    if (!IsValidKeyboardFocusTarget(&el, target, el.State.KeyboardFocusTargetState, true))
+                Element* target = SSparseSet_Find(&g_Context->ElementPool, el.State.KeyboardFocusTargetID);
+                if (!IsValidKeyboardFocusTarget(&el, target, el.State.KeyboardFocusTargetState, true))
+                {
+                    if (!target || !RestoreSuspendedKeyboardFocus(target, true))
                     {
-                        if (!target || !RestoreSuspendedKeyboardFocus(target, true))
-                        {
-                            ClearKeyboardFocusTarget(&el);
-                        }
-                        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                        ClearKeyboardFocusTarget(&el);
                     }
+                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                }
+                return el.State.KeyboardFocusTargetState != KeyboardFocusState::None;
+            };
+
+            Context* ctx = g_Context;
+            if (!ctx->ActiveNavRootsOverflowed)
+            {
+                u32 kept = 0;
+                for (u32 i = 0; i < ctx->ActiveNavRootCount; ++i)
+                {
+                    Element* el = SSparseSet_Find(&ctx->ElementPool, ctx->ActiveNavRoots[i]);
+                    if (el && checkRoot(*el)) ctx->ActiveNavRoots[kept++] = ctx->ActiveNavRoots[i];
+                }
+                ctx->ActiveNavRootCount = kept;
+                return;
+            }
+
+            ctx->ActiveNavRootCount = 0;
+            ctx->ActiveNavRootsOverflowed = false;
+            SSparseSet_ForEach(&ctx->ElementPool,
+                [&](u64 id, Element& el)
+                {
+                    if (checkRoot(el)) RegisterActiveNavRoot(id);
                 });
         }
 
@@ -1573,6 +1602,11 @@ namespace UI
 
         void PruneElementPool()
         {
+            if (g_Context->BuiltThisFrame == SSparseSet_Count(&g_Context->ElementPool))
+            {
+                g_Context->NavRootMemo = {};
+                return;
+            }
             u32 currentFrame = g_Context->CurrentFrame;
             SSparseSet_Prune(&g_Context->ElementPool,
                 [=](u64, Element& element)
@@ -1761,6 +1795,7 @@ namespace UI
         }
         g_Context->AppBarControlAreaCount = 0;
         g_Context->AppBarDragAreaCount = 0;
+        g_Context->BuiltThisFrame = 0;
 
         g_Context->PreviousKeyboardNavRootID = g_Context->KeyboardNavRootID;
         g_Context->KeyboardNavRootID = 0;
@@ -1940,11 +1975,28 @@ namespace UI
         Context* ctx = g_Context;
         S_FAIL_IF(!ctx || !ctx->FrameDataActive || ctx->FrameComplete, S("Elements can only be built during a UI frame"));
         S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
-        ElementID elementId = GenerateID(id);
-        Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
+        S_FAIL_IF(!id || !id[0], S("An element ID is required"));
+        const u64 parentValue = ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0;
+        const u64 textHash = HashString(id);
+        const u64 combined = HashCombine(parentValue, textHash);
+        const u64 idValue = combined ? combined : 1;
 
-        Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, elementId.Value);
+        Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, idValue);
         S_FAIL_IF(element == nullptr, S("UI::MakeElement: the element pool has no room for another element."));
+
+        const SChar* internedText = element->ID.Text;
+        if (internedText)
+        {
+#if defined(_DEBUG)
+            S_FAIL_IF(SStr_Compare(internedText, id) != 0, S("Element ID hash collision"));
+#endif
+        }
+        else
+        {
+            internedText = InternString(id, textHash);
+        }
+        ElementID elementId = { idValue, internedText };
+        Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
 
         bool wasVisible = element->Internal.Visible;
         bool wasScrollable = element->Internal.Scrollable;
@@ -1958,7 +2010,6 @@ namespace UI
             S_FAIL(message);
         }
 
-        S_FAIL_IF(element->ID.Text && element->ID.Text != elementId.Text, S("Element ID hash collision"));
         if (element->Type != &type || isFirstFrame)
         {
             ReleaseElementData(*element);
@@ -1966,6 +2017,7 @@ namespace UI
             element->Data = AllocateElementData(type);
         }
         element->ID = elementId;
+        ctx->BuiltThisFrame++;
         Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
 
         element->Hierarchy.First = nullptr;
@@ -2087,7 +2139,7 @@ namespace UI
         {
             ctx->FloatingRootClaimID = elementId;
         }
-        element->State.FloatingRootID = ctx->FloatingRootClaimID;
+        element->State.FloatingRootID = ctx->FloatingRootClaimID.Value;
 
         element->Hierarchy.Parent = ctx->CurrentParent;
         element->LogicalParent = ctx->CurrentLogicalParent;
@@ -2124,7 +2176,7 @@ namespace UI
         }
         else if (logicalParent->Behavior.IsKeyboardNavRoot())
         {
-            element->State.ParentKeyboardNavRootID = logicalParent->ID;
+            element->State.ParentKeyboardNavRootID = logicalParent->ID.Value;
         }
         else
         {
@@ -2132,7 +2184,7 @@ namespace UI
         }
 
         Element* owningKeyboardRoot = ResolveParentKeyboardNavRoot(element);
-        if (owningKeyboardRoot && owningKeyboardRoot->State.KeyboardFocusTargetID == element->ID)
+        if (owningKeyboardRoot && owningKeyboardRoot->State.KeyboardFocusTargetID == element->ID.Value)
         {
             KeyboardFocusState state = owningKeyboardRoot->State.KeyboardFocusTargetState;
             bool valid = (state == KeyboardFocusState::Hot && element->Behavior.KeyboardFocusable) || (state == KeyboardFocusState::Active && (element->Behavior.KeyboardActivatable || element->Behavior.IsKeyboardNavRoot()));
@@ -2145,7 +2197,7 @@ namespace UI
         if (element->Behavior.IsKeyboardNavRoot())
         {
             Element* parentNavRoot = ResolveParentKeyboardNavRoot(element);
-            if (!parentNavRoot || (parentNavRoot->ID == g_Context->KeyboardNavRootID && parentNavRoot->State.KeyboardFocusTargetID == element->ID && parentNavRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
+            if (!parentNavRoot || (parentNavRoot->ID == g_Context->KeyboardNavRootID && parentNavRoot->State.KeyboardFocusTargetID == element->ID.Value && parentNavRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
             {
                 g_Context->KeyboardNavRootID = element->ID;
             }
@@ -2236,7 +2288,7 @@ namespace UI
         if (navRoot)
         {
             ElementID activeRootID = EffectiveKeyboardNavRootID();
-            if (navRoot->ID == activeRootID && navRoot->State.KeyboardFocusTargetID == element->ID)
+            if (navRoot->ID == activeRootID && navRoot->State.KeyboardFocusTargetID == element->ID.Value)
             {
                 keyboardFocus = navRoot->State.KeyboardFocusTargetState;
             }
@@ -2671,7 +2723,7 @@ namespace UI
         Element* parent = ResolveParentKeyboardNavRoot(root);
         if (parent)
         {
-            bool wasActive = parent->State.KeyboardFocusTargetID == root->ID && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
+            bool wasActive = parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
             ActivateKeyboardNavRootChain(root);
             if (!wasActive && root->State.KeyboardFocusTargetState == KeyboardFocusState::None)
             {
@@ -2695,7 +2747,7 @@ namespace UI
         Element* parent = ResolveParentKeyboardNavRoot(root);
         if (!parent) return false;
 
-        return parent->State.KeyboardFocusTargetID == navRootID && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
+        return parent->State.KeyboardFocusTargetID == navRootID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
     }
 
     KeyboardFocusInfo GetKeyboardFocus()
@@ -3100,7 +3152,7 @@ namespace UI
             S("Element data belongs to the UI thread"));
         S_FAIL_IF(!g_Context->FrameDataActive || element.State.LastFrameUsed != g_Context->CurrentFrame,
             S("Element data is outside its frame lifetime"));
-        if (element.Type != &type || !element.Data) [[unlikely]]
+        if (element.Type != &type || (type.DataSize > 0 && !element.Data)) [[unlikely]]
         {
             SChar message[384];
             SStr_Format(message, S("Expected a '%s' element, but '%s' is a '%s'. When this is a component's End, the element open is not the one it began: a Begin and End are unbalanced."),
@@ -3704,8 +3756,12 @@ namespace UI
             while (type < typeCount && types[type] != element->Type) ++type;
             if (type == typeCount)
             {
-                void* initial = SArena_Alloc(destination, element->Type->DataSize, element->Type->DataAlignment);
-                element->Type->Initialize(initial);
+                void* initial = nullptr;
+                if (element->Type->DataSize > 0)
+                {
+                    initial = SArena_Alloc(destination, element->Type->DataSize, element->Type->DataAlignment);
+                    element->Type->Initialize(initial);
+                }
                 types[typeCount] = element->Type;
                 typeDefaults[typeCount++] = element->Type->Capture(initial, destination);
             }
