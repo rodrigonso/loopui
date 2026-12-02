@@ -167,7 +167,6 @@ struct ScrollOffset
     i32 TranslateY = 0;
 
     constexpr ScrollOffset operator+(ScrollOffset other) const { return { TranslateX + other.TranslateX, TranslateY + other.TranslateY }; }
-    constexpr operator Transform32() const { return { TranslateX, TranslateY, 1.0f, 1.0f }; }
 };
 
 struct Matrix3x2
