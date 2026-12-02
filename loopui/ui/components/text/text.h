@@ -29,6 +29,7 @@ namespace UI
             TextCore::Run* LabelRun = nullptr;
             TextCore::PreparedRange* Prepared = nullptr;
             TextCore::State* Lines = nullptr;
+            u32 LabelEpoch = 0;
             TextWrap Wrapping = TextWrap::Wrap;
             bool HasHardBreak = false;
             bool Truncated = false;

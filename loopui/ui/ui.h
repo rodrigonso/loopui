@@ -761,6 +761,13 @@ namespace UI
     {
         return MakeElement(id, options, ElementTypeOf<TResult>);
     }
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options = {},
+        const ElementType& type = ElementTypeOf<ElementResult>);
+    template <typename TResult>
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options = {})
+    {
+        return MakeElement(prefix, key, options, ElementTypeOf<TResult>);
+    }
     const SChar* KeyedID(const SChar* prefix, u64 key);
     SString CopyFrameString(SString value);
     const SChar* CopyFrameText(const SChar* text);

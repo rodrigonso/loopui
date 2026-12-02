@@ -14,5 +14,12 @@ namespace UI
     {
         return BeginContainer(id, options, ElementTypeOf<TResult>);
     }
+    Element& BeginContainer(const SChar* prefix, u64 key, const ElementOptions& options = {},
+        const ElementType& type = ElementTypeOf<ContainerResult>);
+    template <typename TResult>
+    Element& BeginContainer(const SChar* prefix, u64 key, const ElementOptions& options = {})
+    {
+        return BeginContainer(prefix, key, options, ElementTypeOf<TResult>);
+    }
     ElementResult EndContainer();
 }

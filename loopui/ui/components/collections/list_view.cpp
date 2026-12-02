@@ -523,7 +523,7 @@ namespace UI::ListView
             merged.Behavior.SuppressPressedOverlay = true;
         }
 
-        Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), info.Key), merged);
+        Element& row = MakeElement<Collections::RowResult>(S("__row"), info.Key, merged);
         row.DataAs<Collections::RowResult>() = { info.Key, rowIndex, info.Selectable && rowIndex == state->CursorIndex };
         const DragState& drag = state->_FrameDrag;
         if (drag.Started && !drag.Released && !drag.Cancelled && row.ID == drag.SourceID && merged.Behavior.Draggable && !row.Behavior.Disabled

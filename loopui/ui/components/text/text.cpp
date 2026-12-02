@@ -4,6 +4,7 @@
 #include "loopui/ui/components/text/text_internal.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/platform/input/input.h"
+#include "loopui/platform/renderer/glyph_atlas.h"
 #include "loopui/runtime/runtime.h"
 namespace UI
 {
@@ -22,6 +23,43 @@ namespace UI
         // The label cache: one state for the process, so it needs no arena of its own.
         TextCore::State g_labelState;
         TextCore::State* g_labels = nullptr;
+        u32 g_labelCheckedFrame = 0;
+
+        constexpr u32 c_maxInternedFontFamilies = 32;
+        struct InternedFontFamily
+        {
+            const SChar* Text = nullptr;
+            u32 Length = 0;
+        };
+        SArena* g_fontFamilyArena = nullptr;
+        InternedFontFamily g_fontFamilies[c_maxInternedFontFamilies] = {};
+        u32 g_fontFamilyCount = 0;
+        const SChar* g_lastFontFamilyIn = nullptr;
+        const SChar* g_lastFontFamilyOut = nullptr;
+
+        const SChar* InternFontFamily(const SChar* family)
+        {
+            if (!family || !family[0]) return nullptr;
+            if (family == g_lastFontFamilyIn || family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
+            for (u32 i = 0; i < g_fontFamilyCount; ++i)
+            {
+                if (g_fontFamilies[i].Text == family || SStr_Compare(g_fontFamilies[i].Text, family) == 0)
+                {
+                    g_lastFontFamilyIn = family;
+                    g_lastFontFamilyOut = g_fontFamilies[i].Text;
+                    return g_lastFontFamilyOut;
+                }
+            }
+            if (g_fontFamilyCount >= c_maxInternedFontFamilies) return CopyFrameText(family);
+            if (!g_fontFamilyArena) g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
+            const u32 length = SStr_Length(family);
+            SChar* copy = (SChar*)SArena_Alloc(g_fontFamilyArena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            memcpy(copy, family, ((size_t)length + 1) * sizeof(SChar));
+            g_fontFamilies[g_fontFamilyCount++] = { copy, length };
+            g_lastFontFamilyIn = family;
+            g_lastFontFamilyOut = copy;
+            return copy;
+        }
 
         void EnsureFrameArrays()
         {
@@ -42,8 +80,20 @@ namespace UI
             if (!g_labels)
             {
                 memset(&g_labelState, 0, sizeof(g_labelState));
+                g_labelState.ClearEpoch = 1;
                 TextCore::SetConfig(&g_labelState, {});
                 g_labels = &g_labelState;
+            }
+            const u32 frame = GetCurrentFrame();
+            if (g_labelCheckedFrame != frame)
+            {
+                g_labelCheckedFrame = frame;
+                const u32 metricsGen = Renderer::GlyphAtlas::GetMetricsGeneration();
+                const u32 fontGen = Renderer::GetDefaultFontGeneration();
+                if (g_labels->RetainedStorage && (g_labels->RunGeneration != metricsGen || g_labels->RunFontGeneration != fontGen))
+                {
+                    TextCore::ClearRuns(g_labels);
+                }
             }
             return g_labels;
         }
@@ -100,6 +150,7 @@ namespace UI
             }
             data->Metrics = run->WholeMetrics;
             data->LabelRun = run;
+            data->LabelEpoch = Labels()->ClearEpoch;
 
             TextCore::Internal::AddRef(run);
             EnsureFrameArrays();
@@ -111,10 +162,11 @@ namespace UI
         {
             static const InheritedStyle s_none = {};
             const InheritedStyle& from = inherited ? *inherited : s_none;
+            const SChar* fontFamily = options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily;
             *data = {};
             data->String = frameString;
             data->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-            data->FontFamily = options.Text.FontFamily ? CopyFrameText(options.Text.FontFamily) : from.FontFamily;
+            data->FontFamily = InternFontFamily(fontFamily);
             data->FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
             data->StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
             data->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);
@@ -317,8 +369,14 @@ namespace UI
         ReleaseFrameResources();
         TextCore::ReleaseState(g_labels);
         g_labels = nullptr;
+        g_labelCheckedFrame = 0;
         SArena_Release(g_frameTextArena);
         g_frameTextArena = nullptr;
+        SArena_Release(g_fontFamilyArena);
+        g_fontFamilyArena = nullptr;
+        g_fontFamilyCount = 0;
+        g_lastFontFamilyIn = nullptr;
+        g_lastFontFamilyOut = nullptr;
         TextCore::Internal::ReleaseStoragePool();
         TextCore::Internal::ForgetThread();
     }
@@ -538,7 +596,26 @@ namespace UI
 
         Element& element = MakeElement<TextResult>(id, elementOptions);
         element.ContentMinHeightIsNatural = 1;
-        element.DataAs<TextResult>() = frameData;
+        TextResult::Data& slot = element.DataAs<TextResult>();
+        if (!frameData.MetricsResolved && !frameData.HasHardBreak && slot.LabelRun)
+        {
+            TextCore::State* labels = Labels();
+            const u32 textLen = frameData.String.Data ? frameData.String.Data->Length : 0;
+            const SChar* textBase = textLen ? frameData.String.Data->Base : nullptr;
+            if (slot.LabelEpoch == labels->ClearEpoch && slot.LabelRun->HasWholeMetrics
+                && slot.FontFamily == frameData.FontFamily && slot.FontSize == frameData.FontSize
+                && slot.StyleFlags == frameData.StyleFlags && slot.LabelRun->Request.Length == textLen
+                && (textLen == 0 || memcmp(slot.LabelRun->Request.Text, textBase, (size_t)textLen * sizeof(SChar)) == 0))
+            {
+                TextCore::Internal::TouchRun(labels, slot.LabelRun);
+                frameData.Metrics = slot.LabelRun->WholeMetrics;
+                frameData.MetricsResolved = true;
+                frameData.LabelRun = slot.LabelRun;
+                frameData.LabelEpoch = slot.LabelEpoch;
+                if (slot.Overflow == frameData.Overflow) frameData.Prepared = slot.Prepared;
+            }
+        }
+        slot = frameData;
         return MakeResult<TextResult>(ResultFromElement(&element));
     }
 }

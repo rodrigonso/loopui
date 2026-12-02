@@ -804,11 +804,22 @@ namespace UI::TextCore
             }
         }
         state->Runs = {};
+        state->ClearEpoch++;
         state->LiveRunCount = 0;
         state->RunsTouchedThisClock = 0;
         state->HasRunGarbage = false;
         Internal::ReleaseStorage(state->RetainedStorage);
         state->RetainedStorage = nullptr;
+    }
+
+    void Internal::TouchRun(State* state, Run* run)
+    {
+        if (!state || !run) return;
+        if (run->LastUsed != state->RunClock)
+        {
+            run->LastUsed = state->RunClock;
+            state->RunsTouchedThisClock++;
+        }
     }
 
     void Internal::TrimRuns(State* state, u32 maxAge, size_t garbageFloor)

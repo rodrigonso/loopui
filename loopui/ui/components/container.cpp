@@ -48,20 +48,31 @@ namespace UI
         }
     }
 
+    namespace
+    {
+        Element& FinishBeginContainer(Element& element, const ElementOptions& options)
+        {
+            const bool wantsScroll = (*options.Layout.Overflow == Overflow::Auto || *options.Layout.Overflow == Overflow::Scroll);
+            if (wantsScroll)
+            {
+                element.OwnsScroll = 1;
+                ResolveScrollInput(&element);
+            }
+            BeginParent(&element);
+
+            Internal::ApplyInheritedStyle(element, options);
+            return element;
+        }
+    }
+
     Element& BeginContainer(const SChar* id, const ElementOptions& options, const ElementType& type)
     {
-        Element& element = MakeElement(id, options, type);
+        return FinishBeginContainer(MakeElement(id, options, type), options);
+    }
 
-        const bool wantsScroll = (*options.Layout.Overflow == Overflow::Auto || *options.Layout.Overflow == Overflow::Scroll);
-        if (wantsScroll)
-        {
-            element.OwnsScroll = 1;
-            ResolveScrollInput(&element);
-        }
-        BeginParent(&element);
-
-        Internal::ApplyInheritedStyle(element, options);
-        return element;
+    Element& BeginContainer(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
+    {
+        return FinishBeginContainer(MakeElement(prefix, key, options, type), options);
     }
 
     ElementResult EndContainer()
