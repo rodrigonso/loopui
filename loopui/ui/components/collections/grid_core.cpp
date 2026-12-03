@@ -136,7 +136,7 @@ namespace UI::GridCore
     {
         if (layout.SizeKind == ColumnSizeKind::Flex)
         {
-            opts.Layout.Width = SizePixels(0);
+            opts.Layout.Width = SizePixels((u16)layout.MinVisualWidth);
             opts.Layout.FlexGrow = FlexGrowWeight(layout.FlexWeight);
             opts.Layout.FlexShrink = 0;
             opts.Layout.MinWidth = SizePixels((u16)layout.MinVisualWidth);

@@ -33,6 +33,7 @@ namespace UI
         constexpr u8 kAxisX = 1u << 0;
         constexpr u8 kAxisY = 1u << 1;
         constexpr u8 kBothAxes = kAxisX | kAxisY;
+        constexpr u32 c_noCache = UINT32_MAX;
 
         constexpr u8 kMeasureEntries = 4;
         struct MeasureCache
@@ -43,8 +44,6 @@ namespace UI
             u8 Next;
             u8 Live;
             u8 Last;
-            u8 SizeSensitive;
-            u8 Shrinkable;
 
             S_FORCEINLINE MeasureEntry& Entry(u8 index) { return index == 0 ? First : Extra[index - 1]; }
             S_FORCEINLINE const MeasureEntry& Entry(u8 index) const { return index == 0 ? First : Extra[index - 1]; }
@@ -59,7 +58,6 @@ namespace UI
             bool HasUnsettled = false;
             u32 (*PerfPlace)(LayoutNode*) = nullptr;
         };
-        PassState g_pass;
 
         struct FlexLine
         {
@@ -202,6 +200,7 @@ namespace UI
             LayoutNode* child = line.First;
             for (u32 ci = 0; ci < line.ChildCount && child != nullptr; child = child->Hierarchy.Next)
             {
+                if (child->Hierarchy.Next) S_PREFETCH(child->Hierarchy.Next);
                 if (child->Layout.Position == Position::Absolute) continue;
                 fn(child, ci);
                 ci++;
@@ -297,17 +296,40 @@ namespace UI
 
         S_FORCEINLINE u32 ConstraintMin(const Constraints& c, u8 axis) { return axis == 0 ? c.MinWidth : c.MinHeight; }
         S_FORCEINLINE u32 ConstraintMax(const Constraints& c, u8 axis) { return axis == 0 ? c.MaxWidth : c.MaxHeight; }
-        S_FORCEINLINE void SetConstraintAxis(Constraints& c, u8 axis, u32 lo, u32 hi)
+        S_FORCEINLINE bool ConstraintTight(const Constraints& c, u8 axis)
+        {
+            return (axis == 0 ? c.TightWidth : c.TightHeight) != 0;
+        }
+        S_FORCEINLINE void SetAxisLoose(Constraints& c, u8 axis, u32 maxAvail)
         {
             if (axis == 0)
             {
-                c.MinWidth = lo;
-                c.MaxWidth = hi;
+                c.MinWidth = 0;
+                c.MaxWidth = maxAvail;
+                c.TightWidth = 0;
             }
             else
             {
-                c.MinHeight = lo;
-                c.MaxHeight = hi;
+                c.MinHeight = 0;
+                c.MaxHeight = maxAvail;
+                c.TightHeight = 0;
+            }
+        }
+        S_FORCEINLINE void SetAxisTight(Constraints& c, u8 axis, u32 exact)
+        {
+            if (axis == 0)
+            {
+                c.MinWidth = exact;
+                c.MaxWidth = exact;
+                c.TightWidth = 1;
+                c.IndefiniteWidth = 0;
+            }
+            else
+            {
+                c.MinHeight = exact;
+                c.MaxHeight = exact;
+                c.TightHeight = 1;
+                c.IndefiniteHeight = 0;
             }
         }
         S_FORCEINLINE void SetConstraintIndefinite(Constraints& c, u8 axis, bool indefinite)
@@ -332,18 +354,14 @@ namespace UI
             const bool indefinite = axis == 0 ? c.IndefiniteWidth : c.IndefiniteHeight;
             return ConstraintMax(c, axis) != SizeUnbounded && !indefinite;
         }
-        S_FORCEINLINE bool ConstraintTight(const Constraints& c, u8 axis)
-        {
-            const u32 hi = ConstraintMax(c, axis);
-            return hi != SizeUnbounded && ConstraintMin(c, axis) >= hi;
-        }
         S_FORCEINLINE u32 SubSat(u32 a, u32 b) { return a > b ? a - b : 0; }
         S_FORCEINLINE u32 InnerAvailable(u32 outer, u16 frame) { return outer == SizeUnbounded ? SizeUnbounded : SubSat(outer, frame); }
         S_FORCEINLINE bool ConstraintsEqual(const Constraints& a, const Constraints& b)
         {
             return a.MinWidth == b.MinWidth && a.MaxWidth == b.MaxWidth && a.MinHeight == b.MinHeight && a.MaxHeight == b.MaxHeight
                    && a.PercentBasisWidth == b.PercentBasisWidth && a.PercentBasisHeight == b.PercentBasisHeight
-                   && a.IndefiniteWidth == b.IndefiniteWidth && a.IndefiniteHeight == b.IndefiniteHeight && a.MinContent == b.MinContent;
+                   && a.IndefiniteWidth == b.IndefiniteWidth && a.IndefiniteHeight == b.IndefiniteHeight
+                   && a.TightWidth == b.TightWidth && a.TightHeight == b.TightHeight && a.MinContent == b.MinContent;
         }
         S_FORCEINLINE bool ResolveSpec(const Size& spec, const LayoutNode* el, u8 axis, u32 avail, u32 basis, bool definite, u32* out)
         {
@@ -353,8 +371,8 @@ namespace UI
                 *out = OuterFromBorderBox((u32)spec.Value, el, axis);
                 return true;
             case SizeKind::Percent:
-                if (!definite) return false;
-                *out = OuterFromBorderBox(basis * spec.Value / 100, el, axis);
+                if (!definite || basis == SizeUnbounded) return false;
+                *out = OuterFromBorderBox((u32)((u64)basis * spec.Value / 100), el, axis);
                 return true;
             case SizeKind::Fill:
                 if (!definite) return false;
@@ -373,7 +391,7 @@ namespace UI
             return ResolveSpec(spec, el, axis, 0, basis, basis != SizeUnbounded, out);
         }
 
-        Size32 MeasureElement(LayoutNode* element, Constraints c);
+        Size32 MeasureElement(PassState& pass, LayoutNode* element, Constraints c);
 
         S_FORCEINLINE u32 ItemCrossOffset(const LayoutNode* parent, const LayoutNode* child, u8 crossAxis, const FlexLine& line)
         {
@@ -437,6 +455,24 @@ namespace UI
             return dist;
         }
 
+        CrossDistribution FinalizeFlexLines(const LayoutNode* element, FlexLines& lines, u32 crossAvailable)
+        {
+            CrossDistribution dist = {};
+            if (!element->Layout.Wrap)
+            {
+                if (lines.Count == 1) lines.Lines[0].CrossAxisSize = crossAvailable;
+                return dist;
+            }
+
+            const u32 totalLineCross = GetLineTotals(lines, element->Layout.CrossGap).Cross;
+            dist = DistributeLines(element->Layout.AlignContent, SubSat(crossAvailable, totalLineCross), lines.Count);
+            if (dist.LineExtra > 0)
+            {
+                for (u32 li = 0; li < lines.Count; ++li) lines.Lines[li].CrossAxisSize += dist.LineExtra;
+            }
+            return dist;
+        }
+
         struct MainDistribution
         {
             u32 AutoMargin = 0;
@@ -448,15 +484,20 @@ namespace UI
         MainDistribution DistributeItems(const LayoutNode* element, const FlexLine& line, u8 mainAxis, u32 available)
         {
             u16 autoMarginCount = 0;
-            ForEachLineChild(line,
-                [&](LayoutNode* child, u32)
-                {
-                    if (IsMarginAuto(EdgeLeading(child->Layout.Margin, mainAxis))) autoMarginCount++;
-                    if (IsMarginAuto(EdgeTrailing(child->Layout.Margin, mainAxis))) autoMarginCount++;
-                });
+            if (element->HasAutoMarginChild)
+            {
+                ForEachLineChild(line,
+                    [&](LayoutNode* child, u32)
+                    {
+                        if (IsMarginAuto(EdgeLeading(child->Layout.Margin, mainAxis))) autoMarginCount++;
+                        if (IsMarginAuto(EdgeTrailing(child->Layout.Margin, mainAxis))) autoMarginCount++;
+                    });
+            }
 
             const u32 free = SubSat(available, line.MainAxisSize);
             MainDistribution dist = {};
+            if (free == 0 && element->Layout.JustifyContent == JustifyContent::Start) return dist;
+
             dist.AutoMargin = autoMarginCount > 0 ? free / autoMarginCount : 0;
             const u32 justifyFree = autoMarginCount > 0 ? 0 : free;
 
@@ -523,7 +564,7 @@ namespace UI
             return min((u32)baseline, contentCross);
         }
 
-        u32 ResolveBaseline(LayoutNode* element, Size32 outer)
+        u32 ResolveBaseline(PassState& pass, LayoutNode* element, Size32 outer)
         {
             const u32 topFrame = FrameLeading(element, 1);
             const u32 bottomFrame = FrameTrailing(element, 1);
@@ -537,29 +578,26 @@ namespace UI
             const u8 crossAxis = mainAxis ^ 1;
             const u32 contentMain = SubSat(SizeAxis(outer, mainAxis), FrameSum(element, mainAxis));
 
-            SArena* scratch = g_pass.Scratch;
+            SArena* scratch = pass.Scratch;
             SArenaScope scratchScope(scratch);
             FlexLine stackLines[16];
             FlexLines lines = {};
             BuildFlexLines(element, contentMain, scratch, lines, stackLines, 16);
-            FlexLine line = lines.Lines[0];
-            u32 result;
-            if (!line.First)
+            if (!lines.Lines[0].First)
             {
-                result = SubSat(outer.Height, EffectiveMargin(element->Layout.Margin.Bottom));
+                return SubSat(outer.Height, EffectiveMargin(element->Layout.Margin.Bottom));
             }
-            else if (!horizontal)
+            if (!horizontal)
             {
-                result = topFrame + FirstItemMainOffset(element, line, mainAxis, contentMain) + line.First->Geometry.Baseline;
+                return topFrame + FirstItemMainOffset(element, lines.Lines[0], mainAxis, contentMain) + lines.Lines[0].First->Geometry.Baseline;
             }
-            else
-            {
-                const u32 totalLineCross = GetLineTotals(lines, element->Layout.CrossGap).Cross;
-                const CrossDistribution dist =
-                    DistributeLines(element->Layout.AlignContent, SubSat(contentCross, totalLineCross), lines.Count);
-                line.CrossAxisSize += dist.LineExtra;
 
-                const LayoutNode* onBaseline = nullptr;
+            const CrossDistribution dist = FinalizeFlexLines(element, lines, contentCross);
+            const FlexLine& line = lines.Lines[0];
+
+            const LayoutNode* onBaseline = nullptr;
+            if (element->Internal.HasBaselineChild)
+            {
                 ForEachLineChild(line,
                     [&](LayoutNode* child, u32)
                     {
@@ -568,13 +606,12 @@ namespace UI
                             onBaseline = child;
                         }
                     });
-
-                const bool shared = onBaseline != nullptr;
-                const LayoutNode* source = shared ? onBaseline : line.First;
-                const u32 ascent = shared ? ChildAscent(source, crossAxis) : source->Geometry.Baseline;
-                result = topFrame + dist.Start + ItemCrossOffset(element, source, crossAxis, line) + ascent;
             }
-            return result;
+
+            const bool shared = onBaseline != nullptr;
+            const LayoutNode* source = shared ? onBaseline : line.First;
+            const u32 ascent = shared ? ChildAscent(source, crossAxis) : source->Geometry.Baseline;
+            return topFrame + dist.Start + ItemCrossOffset(element, source, crossAxis, line) + ascent;
         }
 
         void ResolveScrollOverflow(LayoutNode* element, Size32 innerSize)
@@ -594,7 +631,7 @@ namespace UI
             element->Geometry.OverflowSize = needsScroll ? Size32{ overflow[0], overflow[1] } : Size32{};
         }
 
-        void AdvanceScroll(LayoutNode* element)
+        void AdvanceScroll(PassState& pass, LayoutNode* element)
         {
             if (!element->Internal.Scrollable)
             {
@@ -618,8 +655,8 @@ namespace UI
                 }
                 else
                 {
-                    current += diff * g_pass.AnimationRate;
-                    g_pass.NeedsAnotherFrame = true;
+                    current += diff * pass.AnimationRate;
+                    pass.NeedsAnotherFrame = true;
                 }
 
                 const i32 translated = (i32)roundf(current);
@@ -631,7 +668,7 @@ namespace UI
         S_FORCEINLINE i32 InsetLeading(const Inset& e, u8 axis) { return axis == 0 ? e.Left : e.Top; }
         S_FORCEINLINE i32 InsetTrailing(const Inset& e, u8 axis) { return axis == 0 ? e.Right : e.Bottom; }
 
-        void MeasureAbsoluteChildren(LayoutNode* element, Size32 paddingBox)
+        void MeasureAbsoluteChildren(PassState& pass, LayoutNode* element, Size32 paddingBox)
         {
             if (!element->HasAbsoluteChild) return;
             for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
@@ -639,8 +676,8 @@ namespace UI
                 if (child->Layout.Position != Position::Absolute) continue;
 
                 Constraints c;
-                c.MaxWidth = paddingBox.Width;
-                c.MaxHeight = paddingBox.Height;
+                SetAxisLoose(c, 0, paddingBox.Width);
+                SetAxisLoose(c, 1, paddingBox.Height);
                 c.PercentBasisWidth = paddingBox.Width;
                 c.PercentBasisHeight = paddingBox.Height;
                 for (u8 axis = 0; axis < 2; ++axis)
@@ -651,9 +688,10 @@ namespace UI
                     const i32 room = (i32)SizeAxis(paddingBox, axis) - (leading == InsetAuto ? 0 : leading) - (trailing == InsetAuto ? 0 : trailing);
                     const u32 size = (u32)max(0, room);
                     const bool stretched = leading != InsetAuto && trailing != InsetAuto;
-                    SetConstraintAxis(c, axis, stretched ? size : 0, size);
+                    if (stretched) SetAxisTight(c, axis, size);
+                    else SetAxisLoose(c, axis, size);
                 }
-                MeasureElement(child, c);
+                MeasureElement(pass, child, c);
             }
         }
 
@@ -687,44 +725,75 @@ namespace UI
             return 0;
         }
 
-        Size32 MeasureChildren(LayoutNode* element, Constraints cc)
+        S_FORCEINLINE bool CanShrinkMain(const LayoutNode* child, u8 mainAxis)
         {
-            const u8 mainAxis = MainAxisOf(element);
-            const u8 crossAxis = mainAxis ^ 1;
-            const u32 mainAvail = ConstraintMax(cc, mainAxis);
-            const u32 crossAvail = ConstraintMax(cc, crossAxis);
-            const bool mainDefinite = ConstraintDefinite(cc, mainAxis);
-            const bool crossDefinite = ConstraintDefinite(cc, crossAxis);
-            const u32 mainResolvable = ConstraintBasis(cc, mainAxis);
+            if (EffectiveFlexShrink(child, mainAxis) == 0) return false;
+            if (SizeSpec(child, mainAxis).Kind != SizeKind::Fit) return true;
+            return (child->Internal.Shrinkable & (1u << mainAxis)) != 0;
+        }
 
-            auto StretchesCross = [&](const LayoutNode* child)
-            { return EffectiveAlign(element, child) == AlignItems::Stretch && element->Layout.AlignContent == AlignContent::Stretch; };
+        S_FORCEINLINE u32 MainFlexBase(const LayoutNode* child, u8 mainAxis, u32 mainAvail, u32 mainResolvable, bool mainDefinite)
+        {
+            const Size& spec = SizeSpec(child, mainAxis);
+            if (spec.Kind == SizeKind::Fill) return MarginSum(child->Layout.Margin, mainAxis);
+            u32 base = 0;
+            if (ResolveSpec(spec, child, mainAxis, mainAvail, mainResolvable, mainDefinite, &base)) return base;
+            return SizeAxis(child->Geometry.DesiredSize, mainAxis);
+        }
 
-            auto WantsCrossSize = [&](const LayoutNode* child)
+        S_FORCEINLINE bool HasMainBound(const LayoutNode* child, u8 mainAxis, u32 mainResolvable)
+        {
+            u32 dummy = 0;
+            return ResolveBound(MinSpec(child, mainAxis), mainResolvable, child, mainAxis, &dummy)
+                   || ResolveBound(MaxSpec(child, mainAxis), mainResolvable, child, mainAxis, &dummy);
+        }
+
+        S_FORCEINLINE void AccumulateChildMaxContent(Size32& children, const LayoutNode* child, u8 mainAxis)
+        {
+            for (u8 axis = 0; axis < 2; ++axis)
             {
-                const SizeKind kind = SizeSpec(child, crossAxis).Kind;
-                return kind == SizeKind::Fill || kind == SizeKind::Percent || StretchesCross(child);
+                u32 childExtent;
+                if (!ResolveSpec(SizeSpec(child, axis), child, axis, 0, 0, false, &childExtent))
+                {
+                    childExtent = SizeAxis(child->Geometry.MaxContentSize, axis) + FrameSum(child, axis);
+                }
+                u32& total = SizeAxis(children, axis);
+                total = (axis == mainAxis) ? total + childExtent : max(total, childExtent);
+            }
+        }
+
+        template <typename T, u32 InlineCap> struct InlineBuffer
+        {
+            T Stack[InlineCap];
+            T* Data;
+
+            InlineBuffer(SArena* scratch, u32 count)
+            {
+                Data = count > InlineCap ? (T*)SArena_Alloc(scratch, sizeof(T) * count, alignof(T)) : Stack;
+            }
+            S_FORCEINLINE T& operator[](u32 index) { return Data[index]; }
+        };
+
+        S_NOINLINE void ResolveShrinkLine(
+            PassState& pass,
+            const FlexLine& line,
+            u8 mainAxis,
+            u8 crossAxis,
+            u32 mainResolvable,
+            u32 crossAvail,
+            bool crossDefinite,
+            const Constraints& cc,
+            u64 overflowAmount)
+        {
+            struct ShrinkItem
+            {
+                u32 Base;
+                u32 Floor;
+                bool Frozen;
             };
 
-            auto CanShrinkMain = [&](const LayoutNode* child) -> bool
-            {
-                if (EffectiveFlexShrink(child, mainAxis) == 0) return false;
-                if (SizeSpec(child, mainAxis).Kind != SizeKind::Fit) return true;
-                return (g_pass.Caches[child->MeasureIndex].Shrinkable & (1u << mainAxis)) != 0;
-            };
-
-            const bool wrap = element->Layout.Wrap;
-
-            auto ProbeLoose = [&](LayoutNode* child)
-            {
-                const bool stretches = crossDefinite && !wrap && StretchesCross(child);
-                Constraints probe;
-                SetConstraintAxis(probe, mainAxis, 0, SizeUnbounded);
-                SetConstraintAxis(probe, crossAxis, stretches ? crossAvail : 0, crossAvail);
-                SetConstraintIndefinite(probe, crossAxis, !crossDefinite);
-                InheritBasis(probe, cc);
-                MeasureElement(child, probe);
-            };
+            SArenaScope shrinkScope(pass.Scratch);
+            InlineBuffer<ShrinkItem, 16> items(pass.Scratch, line.ChildCount);
 
             auto MinContentFloor = [&](LayoutNode* child) -> u32
             {
@@ -735,26 +804,254 @@ namespace UI
                 {
                     const Size32 kept = child->Geometry.DesiredSize;
                     Constraints probe;
-                    SetConstraintAxis(probe, mainAxis, 0, 1);
-                    SetConstraintAxis(probe, crossAxis, 0, crossAvail);
+                    SetAxisLoose(probe, mainAxis, 1);
+                    SetAxisLoose(probe, crossAxis, crossAvail);
                     SetConstraintIndefinite(probe, crossAxis, !crossDefinite);
                     InheritBasis(probe, cc);
                     probe.MinContent = 1;
-                    MeasureElement(child, probe);
+                    MeasureElement(pass, child, probe);
                     floor = max(floor, SizeAxis(child->Geometry.DesiredSize, mainAxis));
                     child->Geometry.DesiredSize = kept;
                 }
                 return floor;
             };
 
+            ForEachLineChild(line,
+                [&](LayoutNode* child, u32 ci)
+                {
+                    const bool frozen = !CanShrinkMain(child, mainAxis);
+                    items[ci] = { SizeAxis(child->Geometry.DesiredSize, mainAxis), frozen ? 0u : MinContentFloor(child), frozen };
+                });
+
+            for (u32 round = 0; round <= line.ChildCount; ++round)
+            {
+                u64 given = 0;
+                u64 scaled = 0;
+                ForEachLineChild(line,
+                    [&](LayoutNode* child, u32 ci)
+                    {
+                        if (items[ci].Frozen) given += items[ci].Base - min(items[ci].Base, SizeAxis(child->Geometry.DesiredSize, mainAxis));
+                        else scaled += (u64)EffectiveFlexShrink(child, mainAxis) * items[ci].Base;
+                    });
+                const u64 remaining = given >= overflowAmount ? 0 : overflowAmount - given;
+                if (scaled == 0) break;
+
+                bool clamped = false;
+                ForEachLineChild(line,
+                    [&](LayoutNode* child, u32 ci)
+                    {
+                        if (items[ci].Frozen) return;
+                        const u64 weight = (u64)EffectiveFlexShrink(child, mainAxis) * items[ci].Base;
+                        u64 delta = 0;
+                        if (weight > 0)
+                        {
+                            if (remaining <= (UINT64_MAX - (scaled - 1)) / weight)
+                                delta = (remaining * weight + scaled - 1) / scaled;
+                            else
+                                delta = (u64)ceil((f64)remaining * ((f64)weight / (f64)scaled));
+                        }
+                        u32 next = SubSat(items[ci].Base, delta > UINT32_MAX ? UINT32_MAX : (u32)delta);
+                        if (next <= items[ci].Floor)
+                        {
+                            next = min(items[ci].Base, items[ci].Floor);
+                            items[ci].Frozen = true;
+                            clamped = true;
+                        }
+                        SizeAxis(child->Geometry.DesiredSize, mainAxis) = next;
+                    });
+                if (!clamped) break;
+            }
+        }
+
+        S_NOINLINE void ResolveGrowLineBounded(
+            PassState& pass,
+            const FlexLine& line,
+            u8 mainAxis,
+            u32 mainAvail,
+            u32 mainResolvable,
+            bool mainDefinite,
+            u64 gapsTotal)
+        {
+            struct GrowItem
+            {
+                u32 Base;
+                u32 Min;
+                u32 Max;
+                u32 Target;
+                i8 Violation;
+                bool Frozen;
+            };
+
+            SArenaScope growScope(pass.Scratch);
+            InlineBuffer<GrowItem, 16> items(pass.Scratch, line.ChildCount);
+
+            ForEachLineChild(line,
+                [&](LayoutNode* child, u32 ci)
+                {
+                    const u32 hyp = SizeAxis(child->Geometry.DesiredSize, mainAxis);
+                    const u32 flexBase = MainFlexBase(child, mainAxis, mainAvail, mainResolvable, mainDefinite);
+                    u32 lo = MarginSum(child->Layout.Margin, mainAxis);
+                    u32 hi = SizeUnbounded;
+                    u32 bound = 0;
+                    if (ResolveBound(MinSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) lo = max(lo, bound);
+                    if (ResolveBound(MaxSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) hi = bound;
+                    if (hi < lo) hi = lo;
+
+                    const u16 grow = EffectiveFlexGrow(child, mainAxis);
+                    items[ci] = { flexBase, lo, hi, hyp, 0, (grow == 0) || (flexBase > hyp) };
+                });
+
+            for (u32 round = 0; round <= line.ChildCount; ++round)
+            {
+                u64 used = gapsTotal;
+                u32 weightSum = 0;
+                ForEachLineChild(line,
+                    [&](LayoutNode* child, u32 ci)
+                    {
+                        if (items[ci].Frozen) used += items[ci].Target;
+                        else
+                        {
+                            used += items[ci].Base;
+                            weightSum += EffectiveFlexGrow(child, mainAxis);
+                        }
+                    });
+                if (weightSum == 0) break;
+
+                const u32 remFree = used < mainAvail ? (u32)(mainAvail - used) : 0;
+                u64 growAccum = 0;
+                i64 totalViolation = 0;
+                ForEachLineChild(line,
+                    [&](LayoutNode* child, u32 ci)
+                    {
+                        GrowItem& item = items[ci];
+                        if (item.Frozen)
+                        {
+                            item.Violation = 0;
+                            return;
+                        }
+                        const u16 grow = EffectiveFlexGrow(child, mainAxis);
+                        growAccum += (u64)remFree * grow;
+                        const u32 growAmt = (u32)(growAccum / weightSum);
+                        growAccum -= (u64)growAmt * weightSum;
+
+                        const u32 unclamped = AddSat(item.Base, growAmt);
+                        const u32 clamped = min(max(unclamped, item.Min), item.Max);
+                        item.Target = clamped;
+                        if (clamped > unclamped)
+                        {
+                            item.Violation = 1;
+                            totalViolation += (i64)(clamped - unclamped);
+                        }
+                        else if (clamped < unclamped)
+                        {
+                            item.Violation = -1;
+                            totalViolation -= (i64)(unclamped - clamped);
+                        }
+                        else
+                        {
+                            item.Violation = 0;
+                        }
+                    });
+
+                if (totalViolation == 0) break;
+                const i8 freezeSign = totalViolation > 0 ? 1 : -1;
+                bool anyFrozen = false;
+                for (u32 ci = 0; ci < line.ChildCount; ++ci)
+                {
+                    if (!items[ci].Frozen && items[ci].Violation == freezeSign)
+                    {
+                        items[ci].Frozen = true;
+                        anyFrozen = true;
+                    }
+                }
+                if (!anyFrozen) break;
+            }
+
+            ForEachLineChild(line,
+                [&](LayoutNode* child, u32 ci)
+                { SizeAxis(child->Geometry.DesiredSize, mainAxis) = items[ci].Target; });
+        }
+
+        Size32 FoldMaxContentSize(const LayoutNode* element, Size32 ownContent)
+        {
+            const u8 mainAxis = MainAxisOf(element);
+
+            Size32 children = {};
+            u32 inFlow = 0;
+            for (const LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
+            {
+                if (child->Layout.Position == Position::Absolute) continue;
+                AccumulateChildMaxContent(children, child, mainAxis);
+                inFlow++;
+            }
+
+            if (inFlow > 1) SizeAxis(children, mainAxis) += (u32)element->Layout.Gap * (inFlow - 1);
+
+            return { max(children.Width, ownContent.Width), max(children.Height, ownContent.Height) };
+        }
+
+        Size32 MeasureChildren(PassState& pass, LayoutNode* element, Constraints cc, Size32* outChildrenMaxContent)
+        {
+            const u8 mainAxis = MainAxisOf(element);
+            const u8 crossAxis = mainAxis ^ 1;
+            const u32 mainAvail = ConstraintMax(cc, mainAxis);
+            const u32 crossAvail = ConstraintMax(cc, crossAxis);
+            const bool mainDefinite = ConstraintDefinite(cc, mainAxis);
+            const bool crossDefinite = ConstraintDefinite(cc, crossAxis);
+            const u32 mainResolvable = ConstraintBasis(cc, mainAxis);
+            const bool wrap = element->Layout.Wrap != 0;
+            const u16 gap = element->Layout.Gap;
+
+            auto StretchesCross = [&](const LayoutNode* child)
+            { return EffectiveAlign(element, child) == AlignItems::Stretch && (!wrap || element->Layout.AlignContent == AlignContent::Stretch); };
+
+            auto WantsCrossSize = [&](const LayoutNode* child)
+            {
+                const SizeKind kind = SizeSpec(child, crossAxis).Kind;
+                if (kind == SizeKind::Fill || StretchesCross(child)) return true;
+                return kind == SizeKind::Percent && ConstraintBasis(cc, crossAxis) != SizeUnbounded;
+            };
+
+            auto ProbeLoose = [&](LayoutNode* child)
+            {
+                const bool stretches = crossDefinite && !wrap && StretchesCross(child);
+                Constraints probe;
+                SetAxisLoose(probe, mainAxis, SizeUnbounded);
+                if (stretches) SetAxisTight(probe, crossAxis, crossAvail);
+                else
+                {
+                    SetAxisLoose(probe, crossAxis, crossAvail);
+                    SetConstraintIndefinite(probe, crossAxis, !crossDefinite);
+                }
+                InheritBasis(probe, cc);
+                MeasureElement(pass, child, probe);
+            };
+
+            FlexLine stackLines[16];
+            FlexLines lines = {};
+            u64 singleConsumed = 0;
+            u32 singleGrowWeight = 0;
+            u64 singleShrinkScaled = 0;
+            bool singleGrowHasBounds = false;
+            bool anyWantsCross = false;
+
+            if (!wrap)
+            {
+                lines.Lines = stackLines;
+                lines.Count = 1;
+                stackLines[0] = {};
+            }
+
+            const bool checkBaseline = element->Internal.HasBaselineChild != 0;
             for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
             {
+                if (child->Hierarchy.Next) S_PREFETCH(child->Hierarchy.Next);
                 if (child->Layout.Position == Position::Absolute)
                 {
                     child->NeedsBaseline = 0;
                     continue;
                 }
-                child->NeedsBaseline = element->NeedsBaseline || ResolvedAlign(element, child, crossAxis) == AlignItems::Baseline;
+                child->NeedsBaseline = element->NeedsBaseline || (checkBaseline && ResolvedAlign(element, child, crossAxis) == AlignItems::Baseline);
 
                 const Size& spec = SizeSpec(child, mainAxis);
                 u32 base = 0;
@@ -772,96 +1069,88 @@ namespace UI
                 if (!resolved)
                 {
                     ProbeLoose(child);
-                    continue;
+                    base = SizeAxis(child->Geometry.DesiredSize, mainAxis);
+                }
+                else
+                {
+                    u32 bound;
+                    if (ResolveBound(MaxSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) base = min(base, bound);
+                    if (ResolveBound(MinSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) base = max(base, bound);
+                    SizeAxis(child->Geometry.DesiredSize, mainAxis) = base;
                 }
 
-                u32 bound;
-                if (ResolveBound(MaxSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) base = min(base, bound);
-                if (ResolveBound(MinSpec(child, mainAxis), mainResolvable, child, mainAxis, &bound)) base = max(base, bound);
-                SizeAxis(child->Geometry.DesiredSize, mainAxis) = base;
+                if (!crossDefinite && !anyWantsCross && WantsCrossSize(child)) anyWantsCross = true;
+
+                if (!wrap)
+                {
+                    FlexLine& line = stackLines[0];
+                    if (line.ChildCount == 0) line.First = child;
+                    line.ChildCount++;
+                    singleConsumed += base;
+                    const u16 grow = EffectiveFlexGrow(child, mainAxis);
+                    singleGrowWeight += grow;
+                    if (grow > 0 && !singleGrowHasBounds && HasMainBound(child, mainAxis, mainResolvable)) singleGrowHasBounds = true;
+                    if (CanShrinkMain(child, mainAxis)) singleShrinkScaled += (u64)EffectiveFlexShrink(child, mainAxis) * base;
+                }
             }
 
-            SArena* scratch = g_pass.Scratch;
-            FlexLine stackLines[16];
-            FlexLines lines = {};
-            BuildFlexLines(element, mainAvail, scratch, lines, stackLines, 16);
+            SArena* scratch = pass.Scratch;
+            SArenaScope lineScope(scratch);
+            if (wrap)
+            {
+                BuildFlexLines(element, mainAvail, scratch, lines, stackLines, 16);
+            }
 
-            bool anyRemeasured = false;
+            Size32 childrenMaxContent = {};
+            u32 totalInFlow = 0;
+
             for (u32 li = 0; li < lines.Count; ++li)
             {
                 FlexLine& line = lines.Lines[li];
+                const u64 gapsTotal = (line.ChildCount > 1) ? (u64)gap * (line.ChildCount - 1) : 0;
 
                 u64 consumed = 0;
                 u32 growWeight = 0;
                 u64 shrinkScaled = 0;
+                bool growHasBounds = false;
 
-                ForEachLineChild(line,
-                    [&](LayoutNode* child, u32)
-                    {
-                        const u32 base = SizeAxis(child->Geometry.DesiredSize, mainAxis);
-                        consumed += base;
-                        growWeight += EffectiveFlexGrow(child, mainAxis);
-                        if (CanShrinkMain(child)) shrinkScaled += (u64)EffectiveFlexShrink(child, mainAxis) * base;
-                    });
-
-                consumed += (line.ChildCount > 1) ? (u64)(element->Layout.Gap) * (line.ChildCount - 1) : 0;
+                if (!wrap)
+                {
+                    consumed = singleConsumed + gapsTotal;
+                    growWeight = singleGrowWeight;
+                    shrinkScaled = singleShrinkScaled;
+                    growHasBounds = singleGrowHasBounds;
+                }
+                else
+                {
+                    ForEachLineChild(line,
+                        [&](LayoutNode* child, u32)
+                        {
+                            const u32 base = SizeAxis(child->Geometry.DesiredSize, mainAxis);
+                            consumed += base;
+                            const u16 grow = EffectiveFlexGrow(child, mainAxis);
+                            growWeight += grow;
+                            if (grow > 0 && !growHasBounds && HasMainBound(child, mainAxis, mainResolvable)) growHasBounds = true;
+                            if (CanShrinkMain(child, mainAxis)) shrinkScaled += (u64)EffectiveFlexShrink(child, mainAxis) * base;
+                        });
+                    consumed += gapsTotal;
+                }
 
                 const u32 freeSpace = (mainDefinite && consumed < mainAvail) ? (u32)(mainAvail - consumed) : 0;
                 const u64 overflowAmount = (mainDefinite && consumed > mainAvail) ? (consumed - mainAvail) : 0;
 
                 const bool shrankLine = overflowAmount > 0 && shrinkScaled > 0;
+                const bool grewWithBounds = freeSpace > 0 && growWeight > 0 && growHasBounds;
                 if (shrankLine)
                 {
-                    u32* bases = (u32*)SArena_Alloc(scratch, sizeof(u32) * line.ChildCount, alignof(u32));
-                    u32* floors = (u32*)SArena_Alloc(scratch, sizeof(u32) * line.ChildCount, alignof(u32));
-                    bool* frozen = (bool*)SArena_Alloc(scratch, sizeof(bool) * line.ChildCount, alignof(bool));
-                    ForEachLineChild(line,
-                        [&](LayoutNode* child, u32 ci)
-                        {
-                            bases[ci] = SizeAxis(child->Geometry.DesiredSize, mainAxis);
-                            frozen[ci] = !CanShrinkMain(child);
-                            floors[ci] = frozen[ci] ? 0 : MinContentFloor(child);
-                        });
-                    for (u32 round = 0; round <= line.ChildCount; ++round)
-                    {
-                        u64 given = 0;
-                        u64 scaled = 0;
-                        ForEachLineChild(line,
-                            [&](LayoutNode* child, u32 ci)
-                            {
-                                if (frozen[ci]) given += bases[ci] - min(bases[ci], SizeAxis(child->Geometry.DesiredSize, mainAxis));
-                                else scaled += (u64)EffectiveFlexShrink(child, mainAxis) * bases[ci];
-                            });
-                        const u64 remaining = given >= overflowAmount ? 0 : overflowAmount - given;
-                        if (scaled == 0) break;
-                        bool clamped = false;
-                        ForEachLineChild(line,
-                            [&](LayoutNode* child, u32 ci)
-                            {
-                                if (frozen[ci]) return;
-                                const u64 weight = (u64)EffectiveFlexShrink(child, mainAxis) * bases[ci];
-                                u64 delta = 0;
-                                if (weight > 0)
-                                {
-                                    if (remaining <= (UINT64_MAX - (scaled - 1)) / weight)
-                                        delta = (remaining * weight + scaled - 1) / scaled;
-                                    else
-                                        delta = (u64)ceil((f64)remaining * ((f64)weight / (f64)scaled));
-                                }
-                                u32 next = SubSat(bases[ci], delta > UINT32_MAX ? UINT32_MAX : (u32)delta);
-                                if (next <= floors[ci])
-                                {
-                                    next = min(bases[ci], floors[ci]);
-                                    frozen[ci] = true;
-                                    clamped = true;
-                                }
-                                SizeAxis(child->Geometry.DesiredSize, mainAxis) = next;
-                            });
-                        if (!clamped) break;
-                    }
+                    ResolveShrinkLine(pass, line, mainAxis, crossAxis, mainResolvable, crossAvail, crossDefinite, cc, overflowAmount);
+                }
+                else if (grewWithBounds)
+                {
+                    ResolveGrowLineBounded(pass, line, mainAxis, mainAvail, mainResolvable, mainDefinite, gapsTotal);
                 }
 
-                if (freeSpace == 0 && !wrap && mainDefinite)
+                if (freeSpace == 0 && !wrap && mainDefinite && growWeight > 0)
                 {
                     ForEachLineChild(line,
                         [&](LayoutNode* child, u32)
@@ -871,6 +1160,11 @@ namespace UI
                 }
 
                 u64 growAccum = 0;
+                u64 lineMain = 0;
+                line.CrossAxisSize = 0;
+                line.MaxAscent = 0;
+                line.MaxDescent = 0;
+
                 ForEachLineChild(line,
                     [&](LayoutNode* child, u32)
                     {
@@ -878,7 +1172,7 @@ namespace UI
 
                         const u16 grow = EffectiveFlexGrow(child, mainAxis);
                         const bool grew = freeSpace > 0 && grow > 0 && growWeight > 0;
-                        if (grew)
+                        if (grew && !grewWithBounds)
                         {
                             growAccum += (u64)freeSpace * grow;
                             const u32 growAmt = (u32)(growAccum / growWeight);
@@ -888,28 +1182,39 @@ namespace UI
 
                         const bool stretchCross = crossDefinite && lines.Count == 1 && StretchesCross(child);
                         const bool probeStretched = crossDefinite && !wrap && StretchesCross(child);
-                        if (!shrankLine && !grew && stretchCross == probeStretched
-                            && SizeSpec(child, mainAxis).Kind == SizeKind::Fit
-                            && (g_pass.Caches[child->MeasureIndex].SizeSensitive & (1u << mainAxis)) == 0)
+                        const bool needsSettle = shrankLine || grew || stretchCross != probeStretched
+                                                 || SizeSpec(child, mainAxis).Kind != SizeKind::Fit
+                                                 || (child->Internal.SizeSensitive & (1u << mainAxis)) != 0;
+
+                        if (needsSettle)
                         {
-                            return;
+                            Constraints settled;
+                            SetAxisTight(settled, mainAxis, finalMain);
+                            if (stretchCross) SetAxisTight(settled, crossAxis, crossAvail);
+                            else
+                            {
+                                SetAxisLoose(settled, crossAxis, crossAvail);
+                                SetConstraintIndefinite(settled, crossAxis, !crossDefinite);
+                            }
+                            InheritBasis(settled, cc);
+                            MeasureElement(pass, child, settled);
                         }
 
-                        Constraints settled;
-                        SetConstraintAxis(settled, mainAxis, finalMain, finalMain);
-                        SetConstraintAxis(settled, crossAxis, stretchCross ? crossAvail : 0, crossAvail);
-                        SetConstraintIndefinite(settled, crossAxis, !stretchCross && !crossDefinite);
-                        InheritBasis(settled, cc);
-                        MeasureElement(child, settled);
-                        anyRemeasured = true;
+                        lineMain += SizeAxis(child->Geometry.DesiredSize, mainAxis);
+                        AccumulateLineCross(line, element, child, crossAxis);
+                        AccumulateChildMaxContent(childrenMaxContent, child, mainAxis);
+                        totalInFlow++;
                     });
+
+                lineMain += gapsTotal;
+                line.MainAxisSize = lineMain > SizeUnbounded ? SizeUnbounded : (u32)lineMain;
             }
 
-            LineTotals totals = anyRemeasured ? RecomputeLineSizes(lines, element, mainAxis) : GetLineTotals(lines, element->Layout.CrossGap);
+            LineTotals totals = GetLineTotals(lines, element->Layout.CrossGap);
 
-            if (!crossDefinite)
+            bool anyCrossRemeasured = false;
+            if (!crossDefinite && anyWantsCross)
             {
-                bool anyCrossRemeasured = false;
                 for (u32 li = 0; li < lines.Count; ++li)
                 {
                     FlexLine& line = lines.Lines[li];
@@ -923,7 +1228,7 @@ namespace UI
 
                             const u8 crossBit = (u8)(1u << crossAxis);
                             if (offer == SizeAxis(child->Geometry.DesiredSize, crossAxis)
-                                && (g_pass.Caches[child->MeasureIndex].SizeSensitive & crossBit) == 0
+                                && (child->Internal.SizeSensitive & crossBit) == 0
                                 && (DependsOnDefiniteSizeMask(child) & crossBit) == 0)
                             {
                                 return;
@@ -932,67 +1237,98 @@ namespace UI
                             const bool stretches = EffectiveAlign(element, child) == AlignItems::Stretch;
                             const u32 finalMain = SizeAxis(child->Geometry.DesiredSize, mainAxis);
                             Constraints resolved;
-                            SetConstraintAxis(resolved, mainAxis, finalMain, finalMain);
-                            SetConstraintAxis(resolved, crossAxis, stretches ? offer : 0, offer);
+                            SetAxisTight(resolved, mainAxis, finalMain);
+                            if (stretches) SetAxisTight(resolved, crossAxis, offer);
+                            else
+                            {
+                                SetAxisLoose(resolved, crossAxis, offer);
+                                SetConstraintIndefinite(resolved, crossAxis, true);
+                            }
                             InheritBasis(resolved, cc);
-                            MeasureElement(child, resolved);
+                            MeasureElement(pass, child, resolved);
                             anyCrossRemeasured = true;
                         });
                 }
-                if (anyCrossRemeasured) totals = RecomputeLineSizes(lines, element, mainAxis);
+                if (anyCrossRemeasured)
+                {
+                    totals = RecomputeLineSizes(lines, element, mainAxis);
+                    childrenMaxContent = FoldMaxContentSize(element, {});
+                }
+            }
+            if (!anyCrossRemeasured && totalInFlow > 1)
+            {
+                SizeAxis(childrenMaxContent, mainAxis) += (u32)gap * (totalInFlow - 1);
             }
 
+            if (outChildrenMaxContent) *outChildrenMaxContent = childrenMaxContent;
             Size32 content;
             SizeAxis(content, mainAxis) = totals.MaxMain;
             SizeAxis(content, crossAxis) = totals.Cross;
             return content;
         }
 
-        Size32 FoldMaxContentSize(const LayoutNode* element, Size32 ownContent)
-        {
-            const u8 mainAxis = MainAxisOf(element);
-
-            Size32 children = {};
-            u32 inFlow = 0;
-            for (const LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
-            {
-                if (child->Layout.Position == Position::Absolute) continue;
-
-                for (u8 axis = 0; axis < 2; ++axis)
-                {
-                    u32 childExtent;
-                    if (!ResolveSpec(SizeSpec(child, axis), child, axis, 0, 0, false, &childExtent))
-                    {
-                        childExtent = SizeAxis(child->Geometry.MaxContentSize, axis) + FrameSum(child, axis);
-                    }
-
-                    u32& total = SizeAxis(children, axis);
-                    total = (axis == mainAxis) ? total + childExtent : max(total, childExtent);
-                }
-                inFlow++;
-            }
-
-            if (inFlow > 1) SizeAxis(children, mainAxis) += (u32)element->Layout.Gap * (inFlow - 1);
-
-            return { max(children.Width, ownContent.Width), max(children.Height, ownContent.Height) };
-        }
-
-        void MeasureContent(LayoutNode* element, Constraints inner, Size32* content, Size32* ownMaxContent)
+        void MeasureContent(PassState& pass, LayoutNode* element, Constraints inner, Size32* content, Size32* maxContent)
         {
             *content = {};
+            Size32 childrenMax = {};
             if (element->Hierarchy.First)
             {
-                *content = MeasureChildren(element, inner);
+                *content = MeasureChildren(pass, element, inner, &childrenMax);
             }
-            *ownMaxContent = {};
+            Size32 ownMax = {};
             if (element->Measure)
             {
                 element->HasContentMaxSize = 0;
                 const Size32 own = element->Measure(element, inner);
                 content->Width = max(content->Width, own.Width);
                 content->Height = max(content->Height, own.Height);
-                *ownMaxContent = element->HasContentMaxSize ? element->ContentMaxSize : own;
+                ownMax = element->HasContentMaxSize ? element->ContentMaxSize : own;
             }
+            *maxContent = { max(childrenMax.Width, ownMax.Width), max(childrenMax.Height, ownMax.Height) };
+        }
+
+        S_FORCEINLINE Size32 MeasureLeaf(PassState& pass, LayoutNode* element, const Constraints& c)
+        {
+            Perf::Count(Perf::Counter::LayoutComputed);
+            if (pass.PerfPlace) [[unlikely]]
+            {
+                const u32 prev = Perf::EnterLayout(pass.PerfPlace(element));
+                Perf::SetScope(prev);
+            }
+
+            u32 outer[2];
+            for (u8 axis = 0; axis < 2; ++axis)
+            {
+                const u32 avail = ConstraintMax(c, axis);
+                const u32 basis = ConstraintBasis(c, axis);
+                u32 val;
+                if (ConstraintTight(c, axis))
+                {
+                    val = avail;
+                }
+                else if (!ResolveSpec(SizeSpec(element, axis), element, axis, avail, basis, ConstraintDefinite(c, axis), &val))
+                {
+                    val = FrameSum(element, axis);
+                }
+
+                u32 lo = 0;
+                u32 hi = SizeUnbounded;
+                u32 bound;
+                if (ResolveBound(MaxSpec(element, axis), basis, element, axis, &bound)) hi = bound;
+                if (ResolveBound(MinSpec(element, axis), basis, element, axis, &bound)) lo = bound;
+                outer[axis] = max(min(val, hi), lo);
+            }
+
+            const Size32 result = { outer[0], outer[1] };
+            element->Geometry.ChildrenSize = {};
+            element->Geometry.MaxContentSize = {};
+            element->Geometry.DesiredSize = result;
+            element->Geometry.Baseline = element->NeedsBaseline
+                                             ? (element->HasContentBaseline
+                                                     ? FrameLeading(element, 1) + ContentBaselineAt(element, SubSat(result.Height, FrameSum(element, 1)))
+                                                     : SubSat(result.Height, EffectiveMargin(element->Layout.Margin.Bottom)))
+                                             : 0;
+            return result;
         }
 
         Constraints CanonicalOffer(const LayoutNode* element, const Constraints& offer)
@@ -1010,21 +1346,21 @@ namespace UI
                 const u32 avail = ConstraintMax(offer, axis);
                 if (tight)
                 {
-                    SetConstraintAxis(c, axis, avail, avail);
+                    SetAxisTight(c, axis, avail);
                 }
                 else if (kind != SizeKind::Pixels)
                 {
-                    SetConstraintAxis(c, axis, 0, avail);
+                    SetAxisLoose(c, axis, avail);
                     if (kind != SizeKind::Fit) SetConstraintIndefinite(c, axis, !ConstraintDefinite(offer, axis));
                 }
             }
             return c;
         }
 
-        Size32 ComputeElement(LayoutNode* element, Constraints c)
+        Size32 ComputeElement(PassState& pass, LayoutNode* element, Constraints c)
         {
             Perf::Count(Perf::Counter::LayoutComputed);
-            const u32 previousScope = g_pass.PerfPlace ? Perf::EnterLayout(g_pass.PerfPlace(element)) : Perf::NoElement;
+            const u32 previousScope = pass.PerfPlace ? Perf::EnterLayout(pass.PerfPlace(element)) : Perf::NoElement;
             const u16 frame[2] = { FrameSum(element, 0), FrameSum(element, 1) };
 
             u32 outer[2] = { 0, 0 };
@@ -1057,15 +1393,15 @@ namespace UI
                 u32 offered = loose[axis] ? avail : outer[axis];
                 offered = max(min(offered, hi[axis]), lo[axis]);
                 const u32 innerAvail = InnerAvailable(offered, frame[axis]);
-                SetConstraintAxis(inner, axis, 0, innerAvail);
+                SetAxisLoose(inner, axis, innerAvail);
 
                 SetConstraintBasis(inner, axis, loose[axis] ? SizeUnbounded : innerAvail);
                 SetConstraintIndefinite(inner, axis, loose[axis]);
             }
 
             Size32 content = {};
-            Size32 ownMaxContent = {};
-            MeasureContent(element, inner, &content, &ownMaxContent);
+            Size32 maxContent = {};
+            MeasureContent(pass, element, inner, &content, &maxContent);
 
             u32 fitted[2];
             bool reflow = false;
@@ -1083,23 +1419,24 @@ namespace UI
                     if (!loose[axis] || outer[axis] == fitted[axis]) continue;
 
                     const u32 innerAvail = InnerAvailable(outer[axis], frame[axis]);
-                    SetConstraintAxis(inner, axis, 0, innerAvail);
+                    SetAxisLoose(inner, axis, innerAvail);
                     SetConstraintBasis(inner, axis, innerAvail);
                     SetConstraintIndefinite(inner, axis, false);
                 }
-                MeasureContent(element, inner, &content, &ownMaxContent);
+                MeasureContent(pass, element, inner, &content, &maxContent);
             }
 
             element->Geometry.ChildrenSize = content;
-            element->Geometry.MaxContentSize = FoldMaxContentSize(element, ownMaxContent);
+            element->Geometry.MaxContentSize = maxContent;
 
             const Size32 result = { outer[0], outer[1] };
             element->Geometry.DesiredSize = result;
-            element->Geometry.Baseline = element->NeedsBaseline ? ResolveBaseline(element, result) : 0;
+            element->Geometry.Baseline = element->NeedsBaseline ? ResolveBaseline(pass, element, result) : 0;
 
-            const u32 boxEdge[2] = { (u32)MarginSum(element->Layout.Margin, 0) + EdgeSum(element->Layout.Border, 0), (u32)MarginSum(element->Layout.Margin, 1) + EdgeSum(element->Layout.Border, 1) };
-            MeasureAbsoluteChildren(element, { SubSat(result.Width, boxEdge[0]), SubSat(result.Height, boxEdge[1]) });
-            if (g_pass.PerfPlace) Perf::SetScope(previousScope);
+            const u32 boxEdge[2] = { (u32)MarginSum(element->Layout.Margin, 0) + EdgeSum(element->Layout.Border, 0),
+                (u32)MarginSum(element->Layout.Margin, 1) + EdgeSum(element->Layout.Border, 1) };
+            MeasureAbsoluteChildren(pass, element, { SubSat(result.Width, boxEdge[0]), SubSat(result.Height, boxEdge[1]) });
+            if (pass.PerfPlace) Perf::SetScope(previousScope);
             return result;
         }
 
@@ -1115,6 +1452,7 @@ namespace UI
                 const bool axisSelfIndependent = (selfMask & bit) == 0;
                 if (ConstraintBasis(entry.Key, axis) != ConstraintBasis(c, axis)) return false;
                 if (ConstraintMin(entry.Key, axis) == ConstraintMin(c, axis) && ConstraintMax(entry.Key, axis) == ConstraintMax(c, axis)
+                    && ConstraintTight(entry.Key, axis) == ConstraintTight(c, axis)
                     && ((!axisSubtreeSensitive && axisSelfIndependent) || ConstraintIndefinite(entry.Key, axis) == ConstraintIndefinite(c, axis)))
                 {
                     continue;
@@ -1125,7 +1463,7 @@ namespace UI
                 {
                     continue;
                 }
-                if (axisSelfIndependent && ConstraintMin(c, axis) >= ConstraintMin(entry.Key, axis)
+                if (!ConstraintTight(c, axis) && axisSelfIndependent && ConstraintMin(c, axis) >= ConstraintMin(entry.Key, axis)
                     && ConstraintMin(c, axis) <= size && size <= ConstraintMax(c, axis))
                 {
                     const u32 maxContentOuter = SizeAxis(entry.MaxContentSize, axis) + FrameSum(element, axis);
@@ -1139,52 +1477,57 @@ namespace UI
             return true;
         }
 
-        S_FORCEINLINE void UseEntry(LayoutNode* element, MeasureCache& cache, u8 index)
+        S_FORCEINLINE void UseEntry(PassState& pass, LayoutNode* element, MeasureCache& cache, u8 index)
         {
             const MeasureEntry& entry = cache.Entry(index);
             element->Geometry.DesiredSize = entry.Size;
             element->Geometry.MaxContentSize = entry.MaxContentSize;
             element->Geometry.Baseline = entry.Baseline;
             cache.Last = index;
-            if (cache.Live != index) g_pass.HasUnsettled = true;
+            if (cache.Live != index) pass.HasUnsettled = true;
             Perf::Count(Perf::Counter::LayoutCached);
         }
 
-        S_NOINLINE bool TryReuseCached(LayoutNode* element, MeasureCache& cache, const Constraints& c)
+        S_NOINLINE bool TryReuseCached(PassState& pass, LayoutNode* element, MeasureCache& cache, const Constraints& c)
         {
             const u8 selfMask = DependsOnDefiniteSizeMask(element);
             for (u8 i = 0; i < cache.Count; ++i)
             {
-                if (!ReusableAt(element, cache.Entry(i), c, selfMask, cache.SizeSensitive)) continue;
-                UseEntry(element, cache, i);
+                if (!ReusableAt(element, cache.Entry(i), c, selfMask, element->Internal.SizeSensitive)) continue;
+                UseEntry(pass, element, cache, i);
                 return true;
             }
             return false;
         }
 
-        Size32 MeasureElement(LayoutNode* element, Constraints offer)
+        Size32 MeasureElement(PassState& pass, LayoutNode* element, Constraints offer)
         {
+            if (element->MeasureIndex == c_noCache)
+            {
+                return MeasureLeaf(pass, element, offer);
+            }
+
             const Constraints c = CanonicalOffer(element, offer);
-            MeasureCache& cache = g_pass.Caches[element->MeasureIndex];
+            MeasureCache& cache = pass.Caches[element->MeasureIndex];
             if (cache.Count > 0)
             {
                 for (u8 i = 0; i < cache.Count; ++i)
                 {
                     if (!ConstraintsEqual(cache.Entry(i).Key, c)) continue;
-                    UseEntry(element, cache, i);
+                    UseEntry(pass, element, cache, i);
                     return cache.Entry(i).Size;
                 }
-                if (cache.SizeSensitive != kBothAxes && TryReuseCached(element, cache, c))
+                if (element->Internal.SizeSensitive != kBothAxes && TryReuseCached(pass, element, cache, c))
                 {
                     return element->Geometry.DesiredSize;
                 }
             }
 
-            const Size32 result = ComputeElement(element, c);
+            const Size32 result = ComputeElement(pass, element, c);
             const u8 slot = cache.Next;
             if (slot > 0 && !cache.Extra)
             {
-                cache.Extra = (MeasureEntry*)SArena_Alloc(g_pass.Scratch, sizeof(MeasureEntry) * (kMeasureEntries - 1), alignof(MeasureEntry));
+                cache.Extra = (MeasureEntry*)SArena_Alloc(pass.Scratch, sizeof(MeasureEntry) * (kMeasureEntries - 1), alignof(MeasureEntry));
             }
             cache.Entry(slot) = { c, result, element->Geometry.MaxContentSize, element->Geometry.Baseline };
             cache.Next = (u8)((slot + 1) % kMeasureEntries);
@@ -1199,16 +1542,49 @@ namespace UI
             u8 Shrinkable;
         };
 
-        SubtreeFlags MarkSizeSensitive(LayoutNode* node)
+        S_FORCEINLINE SubtreeFlags PrepareLeaf(LayoutNode* node, u32& cachedCount)
         {
-            u8 sensitive = node->Layout.Wrap ? (u8)(1u << MainAxisOf(node)) : 0;
+            node->HasAbsoluteChild = 0;
+            node->HasAutoMarginChild = 0;
+            node->Internal.HasBaselineChild = 0;
+            node->Internal.SizeSensitive = 0;
+            const u8 selfDef = DependsOnDefiniteSizeMask(node);
+            u8 shrinkable = (node->Layout.Overflow != Overflow::Visible ? kBothAxes : 0) | selfDef;
+            if (node->Measure)
+            {
+                node->MeasureIndex = cachedCount++;
+                shrinkable |= node->ContentMinHeightIsNatural ? kAxisX : kBothAxes;
+            }
+            else
+            {
+                node->MeasureIndex = c_noCache;
+            }
+            node->Internal.Shrinkable = shrinkable;
+            return { selfDef, shrinkable };
+        }
+
+        SubtreeFlags PrepareSubtree(LayoutNode* node, u32& cachedCount)
+        {
+            if (!node->Hierarchy.First) return PrepareLeaf(node, cachedCount);
+
+            const u8 mainAxis = MainAxisOf(node);
+            const u8 crossAxis = mainAxis ^ 1;
+            u8 sensitive = node->Layout.Wrap ? (u8)(1u << mainAxis) : 0;
             u8 shrinkable = sensitive;
             if (node->Layout.Overflow != Overflow::Visible) shrinkable |= kBothAxes;
             if (node->Measure) shrinkable |= node->ContentMinHeightIsNatural ? kAxisX : kBothAxes;
+
             bool hasAbsolute = false;
+            bool hasAutoMargin = false;
+            bool hasBaseline = false;
+
+            node->MeasureIndex = cachedCount++;
             for (LayoutNode* child = node->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
             {
-                const SubtreeFlags childFlags = MarkSizeSensitive(child);
+                if (child->Hierarchy.Next) S_PREFETCH(child->Hierarchy.Next);
+                const SubtreeFlags childFlags =
+                    child->Hierarchy.First ? PrepareSubtree(child, cachedCount) : PrepareLeaf(child, cachedCount);
+
                 if (child->Layout.Position == Position::Absolute)
                 {
                     hasAbsolute = true;
@@ -1217,34 +1593,226 @@ namespace UI
                 {
                     sensitive |= childFlags.SizeSensitive;
                     shrinkable |= childFlags.Shrinkable;
+                    if (!hasAutoMargin
+                        && (IsMarginAuto(EdgeLeading(child->Layout.Margin, mainAxis))
+                            || IsMarginAuto(EdgeTrailing(child->Layout.Margin, mainAxis))))
+                    {
+                        hasAutoMargin = true;
+                    }
+                    if (!hasBaseline && ResolvedAlign(node, child, crossAxis) == AlignItems::Baseline)
+                    {
+                        hasBaseline = true;
+                    }
                 }
             }
+
             node->HasAbsoluteChild = hasAbsolute ? 1 : 0;
+            node->HasAutoMarginChild = hasAutoMargin ? 1 : 0;
+            node->Internal.HasBaselineChild = hasBaseline ? 1 : 0;
             const u8 selfDef = DependsOnDefiniteSizeMask(node);
             shrinkable |= selfDef;
-            MeasureCache& cache = g_pass.Caches[node->MeasureIndex];
-            cache.SizeSensitive = sensitive;
-            cache.Shrinkable = shrinkable;
+            node->Internal.SizeSensitive = sensitive;
+            node->Internal.Shrinkable = shrinkable;
             return { (u8)(sensitive | selfDef), shrinkable };
         }
 
-        void SettleSubtree(LayoutNode* element)
+        void SettleSubtree(PassState& pass, LayoutNode* element)
         {
-            MeasureCache& cache = g_pass.Caches[element->MeasureIndex];
-            if (cache.Count > 0 && cache.Live != cache.Last)
+            if (element->MeasureIndex != c_noCache)
             {
-                const Size32 desired = element->Geometry.DesiredSize;
-                ComputeElement(element, cache.Entry(cache.Last).Key);
-                element->Geometry.DesiredSize = desired;
-                cache.Live = cache.Last;
+                MeasureCache& cache = pass.Caches[element->MeasureIndex];
+                if (cache.Count > 0 && cache.Live != cache.Last)
+                {
+                    const Size32 desired = element->Geometry.DesiredSize;
+                    ComputeElement(pass, element, cache.Entry(cache.Last).Key);
+                    element->Geometry.DesiredSize = desired;
+                    cache.Live = cache.Last;
+                }
             }
 
             for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
             {
-                SettleSubtree(child);
+                if (child->Hierarchy.First || child->Measure) SettleSubtree(pass, child);
             }
         }
 
+        void ArrangeNode(PassState& pass, LayoutNode* element)
+        {
+            const LayoutNode* parent = element->Hierarchy.Parent;
+
+            const Rect32 marginRect = LayoutMarginRect(element->Geometry);
+            const Rect32 borderRect = DeflateRect(marginRect, EffectiveMargins(element->Layout.Margin));
+            const Rect32 paddingRect = DeflateRect(borderRect, element->Layout.Border);
+            const Rect32 contentRect = DeflateRect(paddingRect, element->Layout.Padding);
+
+            element->Geometry.BorderRect = borderRect;
+            element->Geometry.PaddingRect = paddingRect;
+            element->Geometry.ContentRect = contentRect;
+
+            if (element->Layout.Overflow == Overflow::Visible)
+            {
+                if (element->Internal.Scrollable) element->Scroll = {};
+                element->Internal.Scrollable = 0;
+                element->Internal.ClipChildren = 0;
+                element->Geometry.OverflowSize = {};
+            }
+            else
+            {
+                ResolveScrollOverflow(element, { (u32)RectExtent(contentRect, 0), (u32)RectExtent(contentRect, 1) });
+                AdvanceScroll(pass, element);
+            }
+
+            Rect32 clip = paddingRect;
+            Transform32 inheritedVisual = {};
+            if (parent)
+            {
+                const bool clipChildren = parent->Internal.ClipChildren;
+                const bool parentScrollable = parent->Internal.Scrollable && !element->Layout.IgnoresParentScroll;
+                if (!clipChildren && !parentScrollable)
+                {
+                    clip = parent->Geometry.ClipRect;
+                    element->Geometry.CumulativeScrollTransform = parent->Geometry.CumulativeScrollTransform;
+                    inheritedVisual = parent->Geometry.CumulativeVisualTransform;
+                }
+                else
+                {
+                    const Transform32 parentVisual = parent->Geometry.CumulativeVisualTransform;
+                    Rect32 parentClip = parent->Geometry.ClipRect;
+                    if (clipChildren)
+                    {
+                        parentClip = parentVisual.HasScale()
+                                         ? parent->Geometry.PaddingRect
+                                         : RectIntersection(TransformRect(parentClip, ScrollOffset{ -parentVisual.TranslateX, -parentVisual.TranslateY }),
+                                               parent->Geometry.PaddingRect);
+                    }
+                    const ScrollOffset parentScroll = parentScrollable ? parent->Scroll.Transform : ScrollOffset{};
+                    clip = TransformRect(parentClip, parentScroll);
+                    element->Geometry.CumulativeScrollTransform = parent->Geometry.CumulativeScrollTransform + parentScroll;
+                    inheritedVisual = clipChildren ? Transform32{} : parentVisual;
+                }
+            }
+            element->Geometry.ClipRect = clip;
+
+            const Transform32 effectiveVisual = inheritedVisual * element->VisualTransform;
+            element->Geometry.CumulativeVisualTransform = effectiveVisual;
+
+            const Rect32 visualBounds =
+                (effectiveVisual.TranslateX == 0 && effectiveVisual.TranslateY == 0) ? marginRect : TransformRect(marginRect, effectiveVisual);
+            element->Internal.Visible =
+                clip.Right > clip.Left && clip.Bottom > clip.Top && (effectiveVisual.HasScale() || RectIntersects(visualBounds, clip));
+
+            if (!element->Hierarchy.First) return;
+
+            const u8 mainAxis = MainAxisOf(element);
+            const u8 crossAxis = mainAxis ^ 1;
+            const u32 contentSize[2] = { (u32)RectExtent(contentRect, 0), (u32)RectExtent(contentRect, 1) };
+            const u16 layoutGap = element->Layout.Gap;
+
+            if (element->HasAbsoluteChild)
+            {
+                for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
+                {
+                    if (child->Hierarchy.Next) S_PREFETCH(child->Hierarchy.Next);
+                    if (child->Layout.Position != Position::Absolute) continue;
+
+                    Point32 childOrigin;
+                    for (u8 axis = 0; axis < 2; axis++)
+                    {
+                        const i32 offsetLeading = InsetLeading(child->Layout.Inset, axis);
+                        const i32 offsetTrailing = InsetTrailing(child->Layout.Inset, axis);
+                        const i32 contentMin = RectMin(paddingRect, axis);
+                        const i32 contentMax = RectMax(paddingRect, axis);
+                        const i32 childSize = (i32)SizeAxis(child->Geometry.DesiredSize, axis);
+
+                        i32 pos;
+                        if (offsetLeading != InsetAuto) pos = contentMin + offsetLeading;
+                        else if (offsetTrailing != InsetAuto) pos = contentMax - offsetTrailing - childSize;
+                        else if (IsMarginAuto(EdgeLeading(child->Layout.Margin, axis))
+                                 && IsMarginAuto(EdgeTrailing(child->Layout.Margin, axis)))
+                            pos = (contentMin + contentMax - childSize) / 2;
+                        else pos = contentMin;
+
+                        PointAxis(childOrigin, axis) = pos;
+                    }
+                    child->Geometry.Origin = childOrigin;
+                    ArrangeNode(pass, child);
+                }
+            }
+
+            const u32 mainAxisAvailable = contentSize[mainAxis];
+            const u32 crossAxisAvailable = contentSize[crossAxis];
+
+            SArenaScope lineScope(pass.Scratch);
+            FlexLine stackLines[16];
+            FlexLines lines = {};
+            CrossDistribution dist = {};
+
+            if (!element->Layout.Wrap && !element->Measure && !element->Internal.HasBaselineChild && !element->HasAbsoluteChild)
+            {
+                lines.Lines = stackLines;
+                lines.Count = 1;
+                stackLines[0] = { element->Hierarchy.First, element->Hierarchy.ChildCount,
+                    SizeAxis(element->Geometry.ChildrenSize, mainAxis), crossAxisAvailable, 0, 0 };
+            }
+            else
+            {
+                BuildFlexLines(element, mainAxisAvailable, pass.Scratch, lines, stackLines, 16);
+                dist = FinalizeFlexLines(element, lines, crossAxisAvailable);
+            }
+
+            const bool reverse = element->Layout.Reverse != 0;
+            u32 crossOffset = dist.Start;
+            for (u32 li = 0; li < lines.Count; ++li)
+            {
+                const FlexLine& line = lines.Lines[li];
+                const MainDistribution lineDist = DistributeItems(element, line, mainAxis, mainAxisAvailable);
+                u32 mainOffset = reverse ? (mainAxisAvailable - lineDist.Start) : lineDist.Start;
+                ForEachLineChild(line,
+                    [&](LayoutNode* child, u32 childIndex)
+                    {
+                        u32 autoMarginBefore = 0;
+                        u32 autoMarginAfter = 0;
+                        if (lineDist.AutoMargin > 0)
+                        {
+                            if (IsMarginAuto(EdgeLeading(child->Layout.Margin, mainAxis))) autoMarginBefore = lineDist.AutoMargin;
+                            if (IsMarginAuto(EdgeTrailing(child->Layout.Margin, mainAxis))) autoMarginAfter = lineDist.AutoMargin;
+                        }
+
+                        if (!reverse) mainOffset += autoMarginBefore;
+                        else mainOffset -= autoMarginAfter;
+
+                        const AlignItems align = ResolvedAlign(element, child, crossAxis);
+
+                        if (align == AlignItems::Stretch)
+                        {
+                            u32 stretched = line.CrossAxisSize;
+                            u32 bound = 0;
+                            if (ResolveBound(MaxSpec(child, crossAxis), crossAxisAvailable, child, crossAxis, &bound))
+                                stretched = min(stretched, bound);
+                            u32& childCrossSize = SizeAxis(child->Geometry.DesiredSize, crossAxis);
+                            childCrossSize = max(childCrossSize, stretched);
+                        }
+
+                        const u32 itemCrossOffset = ItemCrossOffset(element, child, crossAxis, line);
+
+                        const u32 childMainSize = SizeAxis(child->Geometry.DesiredSize, mainAxis);
+                        const u32 mainPos = reverse ? (mainOffset - childMainSize) : mainOffset;
+
+                        Point32 childOrigin;
+                        PointAxis(childOrigin, mainAxis) = RectMin(contentRect, mainAxis) + (i32)mainPos;
+                        PointAxis(childOrigin, crossAxis) = RectMin(contentRect, crossAxis) + (i32)(crossOffset + itemCrossOffset);
+                        child->Geometry.Origin = childOrigin;
+
+                        const u32 advance = childMainSize + (reverse ? autoMarginBefore : autoMarginAfter) + lineDist.Between
+                                            + ((!lineDist.Distributed && childIndex < line.ChildCount - 1) ? layoutGap : 0);
+                        mainOffset = reverse ? mainOffset - advance : mainOffset + advance;
+
+                        ArrangeNode(pass, child);
+                    });
+
+                crossOffset += line.CrossAxisSize + element->Layout.CrossGap + dist.Between;
+            }
+        }
     }
 
     void LayoutMeasure(LayoutNode* root, Constraints constraints, SArena* scratch, u32 (*perfPlace)(LayoutNode*))
@@ -1252,34 +1820,36 @@ namespace UI
         if (!root) return;
 
         SArenaScope scratchScope(scratch);
-        u32 nodeCount = 0;
-        TraversePreOrder(root,
-            [&nodeCount](LayoutNode* node, u16)
-            {
-                node->MeasureIndex = nodeCount++;
-                return true;
-            });
-        MeasureCache* caches = (MeasureCache*)SArena_Alloc(scratch, sizeof(MeasureCache) * nodeCount, alignof(MeasureCache));
-        for (u32 i = 0; i < nodeCount; ++i)
+        u32 cachedCount = 0;
+        PrepareSubtree(root, cachedCount);
+        MeasureCache* caches =
+            cachedCount ? (MeasureCache*)SArena_Alloc(scratch, sizeof(MeasureCache) * cachedCount, alignof(MeasureCache)) : nullptr;
+        for (u32 i = 0; i < cachedCount; ++i)
         {
             caches[i].Extra = nullptr;
             caches[i].Count = 0;
             caches[i].Next = 0;
         }
 
-        g_pass = {};
-        g_pass.Scratch = scratch;
-        g_pass.Caches = caches;
-        g_pass.PerfPlace = perfPlace;
-        MarkSizeSensitive(root);
+        PassState pass = {};
+        pass.Scratch = scratch;
+        pass.Caches = caches;
+        pass.PerfPlace = perfPlace;
 
-        if (constraints.PercentBasisWidth == SizeUnbounded) constraints.PercentBasisWidth = constraints.MaxWidth;
-        if (constraints.PercentBasisHeight == SizeUnbounded) constraints.PercentBasisHeight = constraints.MaxHeight;
+        if (constraints.MaxWidth != SizeUnbounded && !constraints.IndefiniteWidth)
+        {
+            if (constraints.MinWidth >= constraints.MaxWidth) constraints.TightWidth = 1;
+            if (constraints.PercentBasisWidth == SizeUnbounded) constraints.PercentBasisWidth = constraints.MaxWidth;
+        }
+        if (constraints.MaxHeight != SizeUnbounded && !constraints.IndefiniteHeight)
+        {
+            if (constraints.MinHeight >= constraints.MaxHeight) constraints.TightHeight = 1;
+            if (constraints.PercentBasisHeight == SizeUnbounded) constraints.PercentBasisHeight = constraints.MaxHeight;
+        }
 
         root->NeedsBaseline = 0;
-        MeasureElement(root, constraints);
-        if (g_pass.HasUnsettled) SettleSubtree(root);
-        g_pass = {};
+        MeasureElement(pass, root, constraints);
+        if (pass.HasUnsettled) SettleSubtree(pass, root);
     }
 
     LayoutResult LayoutArrange(LayoutNode* root, SArena* scratch, f32 animationRate)
@@ -1287,165 +1857,13 @@ namespace UI
         LayoutResult result;
         if (!root) return result;
 
-        g_pass = {};
-        g_pass.Scratch = scratch;
-        g_pass.AnimationRate = max(0.0f, min(animationRate, 1.0f));
+        PassState pass = {};
+        pass.Scratch = scratch;
+        pass.AnimationRate = max(0.0f, min(animationRate, 1.0f));
 
         SArenaScope scratchScope(scratch);
-        TraversePreOrder(root,
-            [scratch](LayoutNode* element, u16)
-            {
-                const u8 mainAxis = MainAxisOf(element);
-                const u8 crossAxis = mainAxis ^ 1;
-                LayoutNode* parent = element->Hierarchy.Parent;
-
-                const Rect32 marginRect = LayoutMarginRect(element->Geometry);
-                const Rect32 borderRect = DeflateRect(marginRect, EffectiveMargins(element->Layout.Margin));
-                const Rect32 paddingRect = DeflateRect(borderRect, element->Layout.Border);
-                const Rect32 contentRect = DeflateRect(paddingRect, element->Layout.Padding);
-
-                element->Geometry.BorderRect = borderRect;
-                element->Geometry.PaddingRect = paddingRect;
-                element->Geometry.ContentRect = contentRect;
-                element->Geometry.ClipRect = paddingRect;
-
-                ResolveScrollOverflow(element, { (u32)RectExtent(contentRect, 0), (u32)RectExtent(contentRect, 1) });
-                AdvanceScroll(element);
-
-                Transform32 inheritedVisual = {};
-                if (parent)
-                {
-                    const bool clipChildren = parent->Internal.ClipChildren;
-                    const Transform32 parentVisual = parent->Geometry.CumulativeVisualTransform;
-                    Rect32 parentClip = parent->Geometry.ClipRect;
-                    if (clipChildren)
-                    {
-                        parentClip = parentVisual.HasScale()
-                                         ? parent->Geometry.PaddingRect
-                                         : RectIntersection(TransformRect(parentClip, ScrollOffset{ -parentVisual.TranslateX, -parentVisual.TranslateY }), parent->Geometry.PaddingRect);
-                    }
-                    const ScrollOffset parentScroll =
-                        (parent->Internal.Scrollable && !element->Layout.IgnoresParentScroll) ? parent->Scroll.Transform : ScrollOffset{};
-
-                    element->Geometry.ClipRect = TransformRect(parentClip, parentScroll);
-                    element->Geometry.CumulativeScrollTransform = parent->Geometry.CumulativeScrollTransform + parentScroll;
-
-                    inheritedVisual = clipChildren ? Transform32{} : parent->Geometry.CumulativeVisualTransform;
-                }
-                element->Geometry.CumulativeVisualTransform = inheritedVisual * element->VisualTransform;
-
-                const Transform32 effectiveVisual = element->Geometry.CumulativeVisualTransform;
-                const Rect32 clip = element->Geometry.ClipRect;
-                element->Internal.Visible = clip.Right > clip.Left && clip.Bottom > clip.Top
-                                            && (effectiveVisual.HasScale() || RectIntersects(TransformRect(marginRect, effectiveVisual), clip));
-                if (!element->Hierarchy.First) return true;
-
-                u32 contentSize[2];
-                for (u8 axis = 0; axis < 2; axis++)
-                {
-                    contentSize[axis] = (u32)RectExtent(contentRect, axis);
-                }
-
-                const u16 layoutGap = element->Layout.Gap;
-
-                if (element->HasAbsoluteChild)
-                {
-                    for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
-                    {
-                        if (child->Layout.Position != Position::Absolute) continue;
-
-                        Point32 childOrigin;
-                        for (u8 axis = 0; axis < 2; axis++)
-                        {
-                            const i32 offsetLeading = InsetLeading(child->Layout.Inset, axis);
-                            const i32 offsetTrailing = InsetTrailing(child->Layout.Inset, axis);
-                            const i32 contentMin = RectMin(paddingRect, axis);
-                            const i32 contentMax = RectMax(paddingRect, axis);
-                            const i32 childSize = (i32)SizeAxis(child->Geometry.DesiredSize, axis);
-
-                            i32 pos;
-                            if (offsetLeading != InsetAuto) pos = contentMin + offsetLeading;
-                            else if (offsetTrailing != InsetAuto) pos = contentMax - offsetTrailing - childSize;
-                            else if (IsMarginAuto(EdgeLeading(child->Layout.Margin, axis))
-                                     && IsMarginAuto(EdgeTrailing(child->Layout.Margin, axis)))
-                                pos = (contentMin + contentMax - childSize) / 2;
-                            else pos = contentMin;
-
-                            PointAxis(childOrigin, axis) = pos;
-                        }
-                        child->Geometry.Origin = childOrigin;
-                    }
-                }
-
-                const u32 mainAxisAvailable = contentSize[mainAxis];
-                SArenaScope lineScope(scratch);
-                FlexLine stackLines[16];
-                FlexLines lines = {};
-                BuildFlexLines(element, mainAxisAvailable, scratch, lines, stackLines, 16);
-                const u32 totalLineCross = GetLineTotals(lines, element->Layout.CrossGap).Cross;
-                const u32 crossAxisAvailable = contentSize[crossAxis];
-
-                const CrossDistribution dist =
-                    DistributeLines(element->Layout.AlignContent, SubSat(crossAxisAvailable, totalLineCross), lines.Count);
-                if (dist.LineExtra > 0)
-                {
-                    for (u32 li = 0; li < lines.Count; ++li) lines.Lines[li].CrossAxisSize += dist.LineExtra;
-                }
-
-                const bool reverse = element->Layout.Reverse;
-                u32 crossOffset = dist.Start;
-                for (u32 li = 0; li < lines.Count; ++li)
-                {
-                    FlexLine& line = lines.Lines[li];
-                    const MainDistribution lineDist = DistributeItems(element, line, mainAxis, mainAxisAvailable);
-                    u32 mainOffset = reverse ? (mainAxisAvailable - lineDist.Start) : lineDist.Start;
-                    ForEachLineChild(line,
-                        [&](LayoutNode* child, u32 childIndex)
-                        {
-                            u32 autoMarginBefore = 0;
-                            u32 autoMarginAfter = 0;
-                            if (lineDist.AutoMargin > 0)
-                            {
-                                if (IsMarginAuto(EdgeLeading(child->Layout.Margin, mainAxis))) autoMarginBefore = lineDist.AutoMargin;
-                                if (IsMarginAuto(EdgeTrailing(child->Layout.Margin, mainAxis))) autoMarginAfter = lineDist.AutoMargin;
-                            }
-
-                            if (!reverse) mainOffset += autoMarginBefore;
-                            else mainOffset -= autoMarginAfter;
-
-                            const AlignItems align = ResolvedAlign(element, child, crossAxis);
-
-                            if (align == AlignItems::Stretch)
-                            {
-                                u32 stretched = line.CrossAxisSize;
-                                u32 bound = 0;
-                                if (ResolveBound(MaxSpec(child, crossAxis), (u32)RectExtent(contentRect, crossAxis), child, crossAxis, &bound))
-                                    stretched = min(stretched, bound);
-                                u32& childCrossSize = SizeAxis(child->Geometry.DesiredSize, crossAxis);
-                                childCrossSize = max(childCrossSize, stretched);
-                            }
-
-                            const u32 itemCrossOffset = ItemCrossOffset(element, child, crossAxis, line);
-
-                            const u32 childMainSize = SizeAxis(child->Geometry.DesiredSize, mainAxis);
-                            const u32 mainPos = reverse ? (mainOffset - childMainSize) : mainOffset;
-
-                            Point32 childOrigin;
-                            PointAxis(childOrigin, mainAxis) = RectMin(contentRect, mainAxis) + mainPos;
-                            PointAxis(childOrigin, crossAxis) = RectMin(contentRect, crossAxis) + crossOffset + itemCrossOffset;
-                            child->Geometry.Origin = childOrigin;
-
-                            const u32 advance = childMainSize + (reverse ? autoMarginBefore : autoMarginAfter) + lineDist.Between
-                                                + ((!lineDist.Distributed && childIndex < line.ChildCount - 1) ? layoutGap : 0);
-                            mainOffset = reverse ? mainOffset - advance : mainOffset + advance;
-                        });
-
-                    crossOffset += line.CrossAxisSize + element->Layout.CrossGap + dist.Between;
-                }
-                return true;
-            });
-        result.NeedsAnotherFrame = g_pass.NeedsAnotherFrame;
-        g_pass = {};
+        ArrangeNode(pass, root);
+        result.NeedsAnotherFrame = pass.NeedsAnotherFrame;
         return result;
     }
 }
