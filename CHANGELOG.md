@@ -59,9 +59,19 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     visibility (`Renderer::SetGpuTimingEnabled`), seeded wake-from-idle `DeltaUs` to a single
     nominal frame instead of zero, and deferred `IsHoverInputAllowed` and
     `ResolveParentKeyboardNavRoot` in `ResultFromElement`.
+- Optimized Flexbox layout throughput (25–48% faster on large trees) by skipping `MeasureCache`
+  allocation for trivial leaves with a `MeasureLeaf` fast path, merging pre-passes into
+  `PrepareSubtree`, fusing single-line child scans in `MeasureChildren` and `ArrangeNode`,
+  replacing global pass state with an explicit `PassState&`, and fast-pathing plain non-scrolling
+  nodes.
 
 ### Fixed
 
+- Fixed CSS Flexbox conformance issues in `loopui/ui/layout.cpp`: added CSS §9.7
+  freeze-and-redistribute resolution for `flex-grow` with `min`/`max` bounds, guarded percentage
+  resolution against `SizeUnbounded` in indefinite containers, added explicit tight-constraint
+  flags so `0px` parents do not clobber explicit pixel sizes on absolute children, and enforced
+  CSS single-line (`nowrap`) cross-axis stretch and `align-content` rules.
 - Closed `CommandPalette` instances no longer build their hidden subtree, steal active keyboard
   focus, or trigger per-frame layout work.
 - Eliminated macOS window resize stretching and wobble by pinning `LoopUIMetalView` /

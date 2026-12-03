@@ -3721,6 +3721,44 @@ namespace
                 UI::BeginContainer(S("badge"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(-5, UI::InsetAuto, UI::InsetAuto, -5)).Width(UI::SizePixels(8)).Height(UI::SizePixels(8)));
                 UI::EndContainer();
                 UI::EndContainer();
+
+                UI::BeginContainer(S("grow_max_row"), UI::ElementOptions{}.Row().Width(UI::SizePixels(100)).Height(UI::SizePixels(10)));
+                UI::BeginContainer(S("grow_max_a"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(10)).FlexGrow(1));
+                UI::EndContainer();
+                UI::BeginContainer(S("grow_max_b"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(10)).FlexGrow(1).MaxWidth(UI::SizePixels(40)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("grow_min_row"), UI::ElementOptions{}.Row().Width(UI::SizePixels(100)).Height(UI::SizePixels(10)));
+                UI::BeginContainer(S("grow_min_a"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(10)).FlexGrow(1));
+                UI::EndContainer();
+                UI::BeginContainer(S("grow_min_b"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(10)).FlexGrow(1).MinWidth(UI::SizePixels(60)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("auto_pct_parent"), UI::ElementOptions{}.Column().AlignSelf(UI::AlignSelf::Start).Width(UI::SizeFit()).Height(UI::SizeFit()));
+                UI::BeginContainer(S("auto_pct_fixed"), UI::ElementOptions{}.Width(UI::SizePixels(30)).Height(UI::SizePixels(20)));
+                UI::EndContainer();
+                UI::BeginContainer(S("auto_pct_child"), UI::ElementOptions{}.Width(UI::SizePercent(50)).Height(UI::SizePixels(20)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("zero_abs_parent"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
+                UI::BeginContainer(S("zero_abs_child"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(10, UI::InsetAuto, UI::InsetAuto, 10)).Width(UI::SizePixels(40)).Height(UI::SizePixels(25)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("fixed_cross_row"), UI::ElementOptions{}.Row().Width(UI::SizePixels(100)).Height(UI::SizePixels(40)));
+                UI::BeginContainer(S("fixed_cross_stretch"), UI::ElementOptions{}.Width(UI::SizePixels(20)).Height(UI::SizeFit()));
+                UI::EndContainer();
+                UI::BeginContainer(S("fixed_cross_tall"), UI::ElementOptions{}.Width(UI::SizePixels(20)).Height(UI::SizePixels(120)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("nowrap_ac_row"), UI::ElementOptions{}.Row().Width(UI::SizePixels(100)).Height(UI::SizePixels(50)).AlignItems(UI::AlignItems::Stretch).AlignContent(UI::AlignContent::Start));
+                UI::BeginContainer(S("nowrap_ac_child"), UI::ElementOptions{}.Width(UI::SizePixels(20)).Height(UI::SizeFit()));
+                UI::EndContainer();
+                UI::EndContainer();
             }
             UI::EndContainer();
         }
@@ -3757,6 +3795,13 @@ namespace
         CHECK(Border(S("cover"), S("x")) == boxX + 2 && Border(S("cover"), S("y")) == boxY + 2);
         CHECK(Border(S("cover"), S("width")) == 96 && Border(S("cover"), S("height")) == 36);
         CHECK(Border(S("badge"), S("x")) == boxX - 3 && Border(S("badge"), S("y")) == boxY - 3);
+
+        CHECK(Border(S("grow_max_a"), S("width")) == 60 && Border(S("grow_max_b"), S("width")) == 40);
+        CHECK(Border(S("grow_min_a"), S("width")) == 40 && Border(S("grow_min_b"), S("width")) == 60);
+        CHECK(Border(S("auto_pct_parent"), S("width")) == 30 && Border(S("auto_pct_child"), S("width")) == 0);
+        CHECK(Border(S("zero_abs_child"), S("width")) == 40 && Border(S("zero_abs_child"), S("height")) == 25);
+        CHECK(Border(S("fixed_cross_stretch"), S("height")) == 40);
+        CHECK(Border(S("nowrap_ac_child"), S("height")) == 50);
         Close(app);
     }
 
