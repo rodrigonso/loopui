@@ -12,6 +12,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- Reduced macOS input-to-present latency by pacing continuous frames with a dedicated
+  `CADisplayLink` aligned to WindowServer's composition deadline (with adaptive recent CPU+GPU
+  work lead time and `CAMetalLayer.displaySyncEnabled = NO` while pacing is active), disabling
+  AppKit mouse coalescing (`+[NSEvent setMouseCoalescingEnabled:NO]`), and dropping redundant
+  `invalidateCursorRectsForView:` rebuilds on cursor changes.
 - Reduced D3D11 and rounded-clip GPU fill cost across apps:
   - Bypassed the rounded-clip SDF shader (`LoopUIClipCoverage`) for quads, glyphs, materials, and
     paths that do not overlap a rounded clip corner, and split large sharp fills across rounded

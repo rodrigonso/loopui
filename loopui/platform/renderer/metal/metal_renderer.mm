@@ -259,7 +259,24 @@ namespace Renderer
             owner.Layer = nil;
             SArena_Reset(g_frameState->PathScratchArena);
             g_rendererState->CurrentTarget = nullptr;
+            g_rendererState->FrameWorkStartTick = 0;
             g_rendererState->FrameActive = false;
+        }
+
+        f32 EstimatedWorkMs()
+        {
+            f32 maxWork = 0.0f;
+            for (f32 sample : g_rendererState->RecentWorkMs)
+            {
+                if (sample > maxWork) maxWork = sample;
+            }
+            return maxWork;
+        }
+
+        void RecordFrameWorkMs(f32 workMs)
+        {
+            g_rendererState->RecentWorkMs[g_rendererState->RecentWorkIndex] = workMs;
+            g_rendererState->RecentWorkIndex = (g_rendererState->RecentWorkIndex + 1) % RendererState::c_workHistoryCount;
         }
 
         void EnsureNoiseTexture()
@@ -451,6 +468,7 @@ namespace Renderer
             layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             layer.framebufferOnly = NO;
             layer.maximumDrawableCount = 2;
+            layer.displaySyncEnabled = Windowing::Internal::IsDisplayPacingActive() ? NO : YES;
             layer.presentsWithTransaction = NO;
             target->LayerHandle = MetalRetainObject(layer);
             return target;
@@ -491,6 +509,7 @@ namespace Renderer
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
             LoopUIMetalOwner* owner = MetalOwner();
             u64 waitStart = Time::GetHighResTicks();
+            if (target->NativeWindow) Windowing::Internal::WaitForDisplayPacing(EstimatedWorkMs());
             dispatch_semaphore_wait(owner.FrameSemaphore, DISPATCH_TIME_FOREVER);
             g_rendererState->WaitMs = (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
 
@@ -554,6 +573,7 @@ namespace Renderer
 
             g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
             g_rendererState->CurrentTarget = target;
+            g_rendererState->FrameWorkStartTick = target->NativeWindow ? Time::GetHighResTicks() : 0;
             g_rendererState->FrameActive = true;
         }
     }
@@ -636,6 +656,13 @@ namespace Renderer
             {
                 if (drawable) [commandBuffer presentDrawable:drawable];
                 [commandBuffer commit];
+            }
+            if (target->NativeWindow && g_rendererState->FrameWorkStartTick != 0)
+            {
+                const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
+                const f32 cpuMs = (f32)((f64)(Time::GetHighResTicks() - g_rendererState->FrameWorkStartTick) * ticksToMs);
+                RecordFrameWorkMs(cpuMs + owner->GpuTimeMs.load(std::memory_order_relaxed));
+                Windowing::Internal::NoteFrameCommitted();
             }
             g_rendererState->SubmittedFrameCount++;
             target->HasCompletedFrame = !target->NativeWindow;

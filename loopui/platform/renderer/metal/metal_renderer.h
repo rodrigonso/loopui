@@ -114,6 +114,11 @@ namespace Renderer
         u32 FrameResourceIndex = 0;
         f32 WaitMs = 0.0f;
 
+        static constexpr u32 c_workHistoryCount = 8;
+        f32 RecentWorkMs[c_workHistoryCount] = {};
+        u32 RecentWorkIndex = 0;
+        u64 FrameWorkStartTick = 0;
+
         MaterialResources Material = {};
 
         u32 InstanceBufferCapacity[c_maxFramesInFlight] = {};

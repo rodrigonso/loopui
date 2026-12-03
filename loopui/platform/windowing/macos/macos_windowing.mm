@@ -2,6 +2,7 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include <pthread.h>
 
@@ -54,12 +55,46 @@ namespace
         u32 ReducedMotion = 0;
         u32 Maximized = 0;
         u32 DestroyScheduled = 0;
+        u32 WindowVisible = 1;
+        u32 ResizeBypass = 0;
+        u32 DisplayLinkStop = 0;
         Input::Internal::Drop::Feedback DropFeedback = {};
+    };
+
+    struct PacingState
+    {
+        pthread_mutex_t Mutex = PTHREAD_MUTEX_INITIALIZER;
+        pthread_cond_t Cond = PTHREAD_COND_INITIALIZER;
+        CFRunLoopRef RunLoop = nullptr;
+        bool Active = false;
+        u64 TickSeq = 0;
+        u64 LastPacedTickSeq = 0;
+        f64 TargetTimestamp = 0.0;
+        f64 Duration = 1.0 / 60.0;
+    };
+
+    PacingState g_pacing = {};
+
+    struct PacingLock
+    {
+        PacingLock() { pthread_mutex_lock(&g_pacing.Mutex); }
+        ~PacingLock() { pthread_mutex_unlock(&g_pacing.Mutex); }
+    };
+
+    struct DisplayLinkLaunch
+    {
+        void* LinkHandle = nullptr;
+        void* ReadySemaphore = nullptr;
     };
 
     constexpr u32 c_resizeSyncTimeoutMs = 50;
 
     State* g_state = nullptr;
+
+    void OnDisplayLinkTick(f64 targetTimestamp, f64 duration);
+    void WakeDisplayPacing();
+    void SetWindowVisible(bool visible);
+    void SyncResizeBypassLocked();
 
     void RequestFrame();
     void RequestShutdownInFrame(void*);
@@ -104,6 +139,17 @@ namespace
 @end
 
 @interface LoopUIApplicationDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
+@end
+
+@interface LoopUIDisplayLinkTarget : NSObject
+- (void)onDisplayLink:(CADisplayLink*)link;
+@end
+
+@implementation LoopUIDisplayLinkTarget
+- (void)onDisplayLink:(CADisplayLink*)link
+{
+    OnDisplayLinkTick(link.targetTimestamp, link.duration);
+}
 @end
 
 @implementation LoopUIMetalView
@@ -201,11 +247,6 @@ namespace
     _trackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil];
     [self addTrackingArea:_trackingArea];
     [super updateTrackingAreas];
-}
-
-- (void)resetCursorRects
-{
-    [self addCursorRect:self.bounds cursor:CursorForKind(Windowing::GetCursor())];
 }
 
 - (void)cursorUpdate:(NSEvent*)event
@@ -555,12 +596,19 @@ namespace
 - (void)windowWillStartLiveResize:(NSNotification*)notification
 {
     (void)notification;
+    SLockAcquire(&g_state->MetricsLock);
     g_state->InLiveResize = true;
+    SyncResizeBypassLocked();
+    SLockRelease(&g_state->MetricsLock);
+    WakeDisplayPacing();
 }
 
 - (void)windowDidEndLiveResize:(NSNotification*)notification
 {
+    SLockAcquire(&g_state->MetricsLock);
     g_state->InLiveResize = false;
+    SyncResizeBypassLocked();
+    SLockRelease(&g_state->MetricsLock);
     UpdateWindowMetrics((NSWindow*)notification.object);
 }
 
@@ -609,6 +657,7 @@ namespace
 - (void)windowDidMiniaturize:(NSNotification*)notification
 {
     (void)notification;
+    SetWindowVisible(false);
     RequestFrame();
 }
 
@@ -622,13 +671,15 @@ namespace
 
 - (void)windowDidDeminiaturize:(NSNotification*)notification
 {
+    SetWindowVisible(true);
     UpdateWindowMetrics((NSWindow*)notification.object);
     RequestFrame();
 }
 
 - (void)windowDidChangeOcclusionState:(NSNotification*)notification
 {
-    (void)notification;
+    NSWindow* window = (NSWindow*)notification.object;
+    SetWindowVisible(window && !window.miniaturized && ((window.occlusionState & NSWindowOcclusionStateVisible) != 0));
     RequestFrame();
 }
 
@@ -718,6 +769,66 @@ namespace
         return result;
     }
 
+    void OnDisplayLinkTick(f64 targetTimestamp, f64 duration)
+    {
+        PacingLock lock;
+        g_pacing.TickSeq++;
+        g_pacing.TargetTimestamp = targetTimestamp;
+        if (duration > 0.0) g_pacing.Duration = duration;
+        pthread_cond_broadcast(&g_pacing.Cond);
+    }
+
+    void WakeDisplayPacing()
+    {
+        PacingLock lock;
+        pthread_cond_broadcast(&g_pacing.Cond);
+    }
+
+    void SetWindowVisible(bool visible)
+    {
+        const u32 value = visible ? 1u : 0u;
+        if (SAtomicExchange(&g_state->WindowVisible, value) != value) WakeDisplayPacing();
+    }
+
+    void SyncResizeBypassLocked() { SAtomicStore(&g_state->ResizeBypass, (g_state->InLiveResize || g_state->WaitingForResize) ? 1u : 0u); }
+
+    void* DisplayLinkThreadMain(void* user)
+    {
+        pthread_setname_np("LoopUI DisplayLink Thread");
+        DisplayLinkLaunch* launch = (DisplayLinkLaunch*)user;
+        @autoreleasepool
+        {
+            CADisplayLink* link = (__bridge_transfer CADisplayLink*)launch->LinkHandle;
+            dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)launch->ReadySemaphore;
+            NSRunLoop* runLoop = [NSRunLoop currentRunLoop];
+            CFRunLoopRef cfRunLoop = [runLoop getCFRunLoop];
+            {
+                PacingLock lock;
+                g_pacing.RunLoop = cfRunLoop;
+                g_pacing.Active = link != nil;
+            }
+            if (link) [link addToRunLoop:runLoop forMode:NSRunLoopCommonModes];
+            dispatch_semaphore_signal(ready);
+
+            while (SAtomicLoad(&g_state->DisplayLinkStop) == 0)
+            {
+                @autoreleasepool
+                {
+                    [runLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+                }
+            }
+
+            if (link) [link invalidate];
+            {
+                PacingLock lock;
+                g_pacing.RunLoop = nullptr;
+                g_pacing.Active = false;
+                pthread_cond_broadcast(&g_pacing.Cond);
+            }
+        }
+        return nullptr;
+    }
+
     void SetRenderThreadActive(bool active)
     {
         dispatch_semaphore_t ready = nullptr;
@@ -726,9 +837,11 @@ namespace
         if (!active && g_state->WaitingForResize)
         {
             g_state->WaitingForResize = false;
+            SyncResizeBypassLocked();
             ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
         }
         SLockRelease(&g_state->MetricsLock);
+        if (!active) WakeDisplayPacing();
         if (ready) dispatch_semaphore_signal(ready);
     }
 
@@ -749,7 +862,9 @@ namespace
         }
         g_state->WaitingForResize = true;
         g_state->WaitingGeneration = targetGeneration;
+        SyncResizeBypassLocked();
         SLockRelease(&g_state->MetricsLock);
+        WakeDisplayPacing();
 
         const long timedOut = dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, (i64)c_resizeSyncTimeoutMs * NSEC_PER_MSEC));
 
@@ -757,6 +872,7 @@ namespace
         void* drawableHandle = g_state->PendingResizeDrawable;
         g_state->PendingResizeDrawable = nullptr;
         g_state->WaitingForResize = false;
+        SyncResizeBypassLocked();
         SLockRelease(&g_state->MetricsLock);
 
         if (drawableHandle)
@@ -1090,6 +1206,7 @@ namespace
     void ScheduleDestroy()
     {
         if (!SAtomicCompareExchange(&g_state->DestroyScheduled, 0, 1)) return;
+        WakeDisplayPacing();
         OnMainThreadAsync(^{
             DestroyWindowOnMain();
         });
@@ -1190,11 +1307,24 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     g_state->RenderThreadUser = user;
     g_state->Events = config.Events;
     SAtomicStore(&g_state->DestroyScheduled, 0);
+    SAtomicStore(&g_state->WindowVisible, 1);
+    SAtomicStore(&g_state->ResizeBypass, 0);
+    SAtomicStore(&g_state->DisplayLinkStop, 0);
+    {
+        PacingLock lock;
+        g_pacing.RunLoop = nullptr;
+        g_pacing.Active = false;
+        g_pacing.TickSeq = 0;
+        g_pacing.LastPacedTickSeq = 0;
+        g_pacing.TargetTimestamp = 0.0;
+        g_pacing.Duration = 1.0 / 60.0;
+    }
 
     @autoreleasepool
     {
         NSApplication* application = [NSApplication sharedApplication];
         [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSEvent setMouseCoalescingEnabled:NO];
 
         NSString* appName = StringFromSChar(config.AppName);
         LoopUIApplicationDelegate* delegate = [[LoopUIApplicationDelegate alloc] init];
@@ -1212,10 +1342,42 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
         [application finishLaunching];
 
+        LoopUIDisplayLinkTarget* displayLinkTarget = [[LoopUIDisplayLinkTarget alloc] init];
+        CADisplayLink* displayLink = [MetalView() displayLinkWithTarget:displayLinkTarget selector:@selector(onDisplayLink:)];
+        dispatch_semaphore_t displayLinkReady = dispatch_semaphore_create(0);
+        DisplayLinkLaunch displayLinkLaunch = {
+            displayLink ? (__bridge_retained void*)displayLink : nullptr,
+            (__bridge void*)displayLinkReady,
+        };
+        pthread_t displayLinkThread = {};
+        const bool displayLinkStarted =
+            displayLink && pthread_create(&displayLinkThread, nullptr, DisplayLinkThreadMain, &displayLinkLaunch) == 0;
+        if (displayLinkStarted)
+        {
+            dispatch_semaphore_wait(displayLinkReady, DISPATCH_TIME_FOREVER);
+        }
+        else if (displayLinkLaunch.LinkHandle)
+        {
+            CADisplayLink* unused = (__bridge_transfer CADisplayLink*)displayLinkLaunch.LinkHandle;
+            (void)unused;
+        }
+
+        auto StopDisplayLinkThread = [&]()
+        {
+            if (!displayLinkStarted) return;
+            SAtomicStore(&g_state->DisplayLinkStop, 1);
+            {
+                PacingLock lock;
+                if (g_pacing.RunLoop) CFRunLoopStop(g_pacing.RunLoop);
+            }
+            pthread_join(displayLinkThread, nullptr);
+        };
+
         pthread_t renderThread = {};
         int createResult = pthread_create(&renderThread, nullptr, RenderThreadMain, nullptr);
         if (createResult != 0)
         {
+            StopDisplayLinkThread();
             window.delegate = nil;
             [window close];
             StopObserving(application, delegate);
@@ -1226,6 +1388,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
         [application run];
 
         pthread_join(renderThread, nullptr);
+        StopDisplayLinkThread();
         StopObserving(application, delegate);
         application.delegate = nil;
     }
@@ -1275,6 +1438,7 @@ void Windowing::ShowAndFocus(Handle window)
         [nativeWindow makeKeyAndOrderFront:nil];
         [nativeWindow makeFirstResponder:MetalView()];
         [NSApp activateIgnoringOtherApps:YES];
+        SetWindowVisible(true);
         UpdateWindowMetrics(nativeWindow);
     });
 }
@@ -1354,12 +1518,11 @@ void Windowing::SetCursor(Cursor cursor)
 
     OnMainThreadAsync(^{
         LoopUIMetalView* view = MetalView();
-        if (!view) return;
-        [view.window invalidateCursorRectsForView:view];
+        if (!view || !view.window) return;
         NSPoint point = [view convertPoint:view.window.mouseLocationOutsideOfEventStream fromView:nil];
         if (NSPointInRect(point, view.bounds))
         {
-            [CursorForKind(cursor) set];
+            [CursorForKind(Windowing::GetCursor()) set];
         }
     });
 }
@@ -1410,4 +1573,71 @@ bool Windowing::Internal::PresentResizeDrawableOnMainTransaction(void* retainedD
     dispatch_semaphore_signal(ready);
     dispatch_semaphore_wait(presented, DISPATCH_TIME_FOREVER);
     return true;
+}
+
+bool Windowing::Internal::IsDisplayPacingActive()
+{
+    PacingLock lock;
+    return g_pacing.Active;
+}
+
+void Windowing::Internal::WaitForDisplayPacing(f32 estimatedWorkMs)
+{
+    if (!g_state) return;
+
+    auto ShouldBypass = []() -> bool
+    {
+        return !g_pacing.Active || SAtomicLoad(&g_state->DestroyScheduled) != 0 || SAtomicLoad(&g_state->ResizeBypass) != 0;
+    };
+
+    auto WaitRelativeSec = [](f64 seconds) -> int
+    {
+        if (seconds <= 0.0) return ETIMEDOUT;
+        const i64 totalNs = (i64)(seconds * 1e9);
+        timespec rel = { (time_t)(totalNs / 1000000000LL), (long)(totalNs % 1000000000LL) };
+        return pthread_cond_timedwait_relative_np(&g_pacing.Cond, &g_pacing.Mutex, &rel);
+    };
+
+    PacingLock lock;
+    if (ShouldBypass()) return;
+
+    const f64 duration = g_pacing.Duration > 0.0 ? g_pacing.Duration : (1.0 / 60.0);
+    if (SAtomicLoad(&g_state->WindowVisible) == 0)
+    {
+        WaitRelativeSec(duration);
+        return;
+    }
+
+    if (g_pacing.TickSeq == 0 || g_pacing.TickSeq != g_pacing.LastPacedTickSeq) return;
+
+    auto ShouldStopWaiting = [&]() -> bool { return ShouldBypass() || SAtomicLoad(&g_state->WindowVisible) == 0; };
+
+    const u64 prevSeq = g_pacing.TickSeq;
+    const f64 waitDeadline = CACurrentMediaTime() + std::clamp(duration * 2.5, 0.025, 0.050);
+    while (g_pacing.TickSeq == prevSeq && !ShouldStopWaiting())
+    {
+        const f64 remaining = waitDeadline - CACurrentMediaTime();
+        if (remaining <= 0.0 || WaitRelativeSec(remaining) == ETIMEDOUT) break;
+    }
+
+    if (ShouldStopWaiting() || g_pacing.TickSeq == prevSeq) return;
+
+    const f64 nextDuration = g_pacing.Duration > 0.0 ? g_pacing.Duration : (1.0 / 60.0);
+    constexpr f64 c_compositorMarginSec = 0.0045;
+    const f64 workSec = std::max(0.0, (f64)estimatedWorkMs * 0.001);
+    const f64 leadSec = std::clamp(c_compositorMarginSec + workSec, c_compositorMarginSec, std::max(c_compositorMarginSec, nextDuration - 0.0005));
+    const f64 wakeGoal = g_pacing.TargetTimestamp - leadSec;
+
+    while (!ShouldStopWaiting())
+    {
+        const f64 remaining = wakeGoal - CACurrentMediaTime();
+        if (remaining <= 0.0002 || remaining >= nextDuration || WaitRelativeSec(remaining) == ETIMEDOUT) break;
+    }
+}
+
+void Windowing::Internal::NoteFrameCommitted()
+{
+    if (!g_state) return;
+    PacingLock lock;
+    g_pacing.LastPacedTickSeq = g_pacing.TickSeq;
 }
