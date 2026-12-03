@@ -83,6 +83,7 @@ namespace Runtime
             for (;;)
             {
                 const bool waited = HostLoop::WaitForFrame(&host->Wake, last);
+                Renderer::WaitForTarget(target);
                 const u64 now = HostLoop::Now();
 
                 u32 metricsGeneration = 0;

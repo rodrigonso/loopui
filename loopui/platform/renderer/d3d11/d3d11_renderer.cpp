@@ -556,7 +556,7 @@ namespace Renderer
             g_rendererState->Timings.WaitMs += (f32)((f64)(Time::GetHighResTicks() - startTick) * ticksToMs);
         }
 
-        void AcquirePresentationBuffer(Target* target)
+        void AcquirePresentationBuffer(Target* target, bool recordWait)
         {
             HANDLE availableEvents[c_presentationBuffersPerWindow] = {};
             u32 initializedCount = 0;
@@ -583,9 +583,9 @@ namespace Renderer
                 return;
             }
 
-            const u64 waitStart = Time::GetHighResTicks();
+            const u64 waitStart = recordWait ? Time::GetHighResTicks() : 0;
             DWORD waitResult = ::WaitForMultipleObjects(initializedCount, availableEvents, FALSE, INFINITE);
-            AddWaitSince(waitStart);
+            if (recordWait) AddWaitSince(waitStart);
 
             S_FAIL_IF(waitResult == WAIT_FAILED);
             S_FAIL_IF(waitResult >= WAIT_ABANDONED_0 && waitResult < WAIT_ABANDONED_0 + initializedCount);
@@ -860,6 +860,12 @@ namespace Renderer
         *target = {};
     }
 
+    void WaitForTarget(Target* target)
+    {
+        if (!g_rendererState || !target || !target->NativeWindow || !target->Buffers[0].Texture || target->Current) return;
+        AcquirePresentationBuffer(target, false);
+    }
+
     void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
     {
         S_FAIL_IF(g_rendererState->CurrentTarget, S("A frame is already being recorded"));
@@ -900,7 +906,7 @@ namespace Renderer
 
         if (window)
         {
-            AcquirePresentationBuffer(target);
+            if (!target->Current) AcquirePresentationBuffer(target, true);
         }
         else
         {
@@ -1013,6 +1019,7 @@ namespace Renderer
         }
 
         SArena_Reset(g_frameState->PathScratchArena);
+        target->Current = nullptr;
         g_rendererState->CurrentTarget = nullptr;
     }
 

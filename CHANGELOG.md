@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed 2-VBlank `WM_SIZE` resize stalls on Windows by waiting for the next presentation buffer
+  (`Renderer::WaitForTarget`) before sampling the clock and window metrics in `WindowHost`, so
+  resizes arriving during a buffer wait are rendered on the immediately following frame instead of
+  after a stale-size frame.
+
 ### Changed
 
 - Reduced macOS input-to-present latency by pacing continuous frames with a dedicated
