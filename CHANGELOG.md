@@ -10,6 +10,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Fixed
+
+- App bar content now fills the bar's height, so a custom drag area registered with
+  `AppBarDragArea(id, true)` and `Height(SizeFill())` covers the full bar instead of collapsing
+  to zero height (which left the window with no draggable region).
+
 ## [0.3.7] - 2026-12-03
 
 ### Changed
