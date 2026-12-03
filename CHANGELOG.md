@@ -24,6 +24,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   - Added D3D11 opaque (`BlendEnable = FALSE` + minimal pixel shader) and single-source alpha
     fast paths for large opaque sharp quads and non-glyph batches, reserving dual-source
     `INV_SRC1_COLOR` blending for batches with ClearType glyphs.
+- Simplified core UI (`loopui/ui/ui.cpp`, −989 net LOC) and shrank `UI::Element` (496 B → 488 B) by
+  moving suspended keyboard nav-root focus onto `UI::Internal::Context`, outlining cold pointer and
+  keyboard event paths out of `ResultFromElement`, unifying tab-order and paint-child traversals,
+  and replacing the global `g_CapturingDefaults` flag with a local `CaptureCtx`.
 
 ## [0.3.6] - 2026-12-02
 

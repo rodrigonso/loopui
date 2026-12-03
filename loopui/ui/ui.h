@@ -165,7 +165,6 @@ namespace UI
     struct ElementState
     {
         u64 KeyboardFocusTargetID = 0;
-        u64 SuspendedKeyboardFocusTargetID = 0;
         u64 FloatingRootID = 0;
         u64 ParentKeyboardNavRootID = 0;
 
@@ -176,11 +175,9 @@ namespace UI
 
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
         KeyboardFocusState KeyboardFocusTargetState = KeyboardFocusState::None;
-        KeyboardFocusState SuspendedKeyboardFocusTargetState = KeyboardFocusState::None;
         u8 IsHot : 1 = false;
         u8 IsActive : 1 = false;
         u8 KeyboardFocusInitialized : 1 = false;
-        u8 ParentKeyboardFocusSuspended : 1 = false;
         u8 IsDropTarget : 1 = false;
         u8 HotSettling : 1 = false;
         u8 ActiveSettling : 1 = false;
@@ -214,7 +211,7 @@ namespace UI
         }
     };
     static_assert(__is_trivially_copyable(ElementState));
-    static_assert(sizeof(ElementState) == 56, "ElementState layout changed; audit hot-state padding");
+    static_assert(sizeof(ElementState) == 48, "ElementState layout changed; audit hot-state padding");
 
     struct Element : LayoutNode
     {
@@ -248,7 +245,7 @@ namespace UI
         }
     };
     static_assert(__is_trivially_copyable(Element));
-    static_assert(sizeof(Element) <= 496, "Element layout grew; audit hot-element padding");
+    static_assert(sizeof(Element) <= 488, "Element layout grew; audit hot-element padding");
 
     inline Element* AsElement(LayoutNode* node) { return static_cast<Element*>(node); }
     inline Element* FirstChildOf(const LayoutNode* n) { return n ? AsElement(n->Hierarchy.First) : nullptr; }

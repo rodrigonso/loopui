@@ -75,20 +75,6 @@ namespace UI::OverlayInternal
             FillRectIfValid({ scrim.Left, core.Top, core.Left, core.Bottom }, color);
             FillRectIfValid({ core.Right, core.Top, scrim.Right, core.Bottom }, color);
         }
-
-        void Retake(Lifecycle* overlay)
-        {
-            Element* panel = GetElement(overlay->PanelID);
-            if (!panel) return;
-            const bool suspended = panel->State.ParentKeyboardFocusSuspended;
-            const u64 target = panel->State.SuspendedKeyboardFocusTargetID;
-            const KeyboardFocusState targetState = panel->State.SuspendedKeyboardFocusTargetState;
-            EnterKeyboardNavRoot(overlay->PanelID);
-            if (!suspended) return;
-            panel->State.ParentKeyboardFocusSuspended = true;
-            panel->State.SuspendedKeyboardFocusTargetID = target;
-            panel->State.SuspendedKeyboardFocusTargetState = targetState;
-        }
     }
 
     bool Open(Lifecycle* overlay)
@@ -159,7 +145,7 @@ namespace UI::OverlayInternal
             return false;
         }
         const KeyboardFocusInfo focus = GetKeyboardFocus();
-        if (overlay->NavFocusSettled && (!focus.TargetID.IsValid() || focus.State == KeyboardFocusState::None)) Retake(overlay);
+        if (overlay->NavFocusSettled && (!focus.TargetID.IsValid() || focus.State == KeyboardFocusState::None)) EnterKeyboardNavRoot(overlay->PanelID);
         return false;
     }
 

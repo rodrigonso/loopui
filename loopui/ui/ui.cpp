@@ -23,129 +23,14 @@ namespace UI
         using Context = Internal::Context;
         Context* g_Context = nullptr;
 
-        enum class InputModality : u8
-        {
-            Pointer,
-            Keyboard,
-        };
+        enum class InputModality : u8 { Pointer, Keyboard };
+        enum class ScrollChildren : u8 { All, Scrolled, Exempt };
+
+        struct FrameContext { SArena* Arena = nullptr; Size32 WindowSize = {}; f32 Scale = 1.0f; };
+        struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
+        struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };
+
         void SetInputModality(InputModality modality);
-
-        S_FORCEINLINE bool IsPointerButton(::Input::PointerButton button)
-        {
-            return button == ::Input::PointerButton::Left || button == ::Input::PointerButton::Middle
-                   || button == ::Input::PointerButton::Right;
-        }
-        S_FORCEINLINE MouseButton MouseButtonFromPointer(::Input::PointerButton button)
-        {
-            switch (button)
-            {
-            case ::Input::PointerButton::Middle:
-                return MouseButton::Middle;
-            case ::Input::PointerButton::Right:
-                return MouseButton::Right;
-            default:
-                return MouseButton::Left;
-            }
-        }
-        S_FORCEINLINE bool IsActionPress(Event* evt, Input::ActionHandle action)
-        {
-            return evt->Kind == EventKind::Action && evt->Action == action;
-        }
-
-        S_FORCEINLINE bool IsUnmodified(Event* evt)
-        {
-            constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
-            return ((evt->Modifiers & ~evt->ConsumedModifiers) & c_blocking) == 0;
-        }
-
-        S_FORCEINLINE bool TakeRootNavAction(Input::ActionHandle action, bool requireUnmodified = true)
-        {
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (!IsActionPress(evt, action)) continue;
-                if (requireUnmodified && !IsUnmodified(evt)) continue;
-                SetInputModality(InputModality::Keyboard);
-                ConsumeEvent(evt);
-                return true;
-            }
-
-            return false;
-        }
-
-        S_FORCEINLINE bool HasRootNavAction(Input::ActionHandle action)
-        {
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (IsActionPress(evt, action)) return true;
-            }
-
-            return false;
-        }
-
-        S_FORCEINLINE Input::ActionHandle RootNavActivationAction()
-        {
-            const Input::Builtins::Handles& builtins = Input::Builtins::Get();
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Kind != EventKind::Action) continue;
-                if (evt->KeyPhase != ::Input::KeyPhase::Press) continue;
-                if (evt->Action == builtins.Accept || evt->Action == builtins.Activate)
-                {
-                    return evt->Action;
-                }
-            }
-
-            return {};
-        }
-
-        S_FORCEINLINE bool IsKeyboardNavCandidate(Element* el, Element* scope)
-        {
-            return el != scope && el->Behavior.KeyboardFocusable && el->State.LastFrameUsed + 1 >= GetCurrentFrame();
-        }
-
-        S_FORCEINLINE bool IsTabStop(Element* el, Element* scope) { return IsKeyboardNavCandidate(el, scope) && !el->Behavior.SkipTabOrder; }
-
-        S_FORCEINLINE bool IsNestedKeyboardNavRoot(Element* el, Element* scope)
-        {
-            return el != scope && el->Behavior.IsOpaqueKeyboardNavRoot();
-        }
-        Element* FindFirstKeyboardFocusCandidate(Element* root)
-        {
-            for (Element* child = FirstChildOf(root); child != nullptr; child = NextSiblingOf(child))
-            {
-                if (IsKeyboardNavCandidate(child, root))
-                {
-                    return child;
-                }
-
-                if (child->Behavior.IsOpaqueKeyboardNavRoot()) continue;
-                Element* descendant = FindFirstKeyboardFocusCandidate(child);
-                if (descendant) return descendant;
-            }
-
-            return nullptr;
-        }
-
-        struct FrameContext
-        {
-            SArena* Arena = nullptr;
-            Size32 WindowSize = {};
-            f32 Scale = 1.0f;
-        };
-
-        struct EventQueue
-        {
-            Event* First = nullptr;
-            Event* Last = nullptr;
-            u32 Count = 0;
-        };
-
-        struct ElementDataPool
-        {
-            const ElementType* Type = nullptr;
-            SPool* Slots = nullptr;
-            ElementDataPool* Next = nullptr;
-        };
     }
 
     struct Internal::Context
@@ -187,16 +72,9 @@ namespace UI
         Element* CurrentLogicalParent = nullptr;
 
         static constexpr u32 MAX_FLOATING_DEPTH = 16;
-        struct FloatingEntry
-        {
-            Element* Parent;
-            Element* LogicalParent;
-            ElementID FloatingRootID;
-            Layer FloatingLayer;
-        };
+        struct FloatingEntry { Element* Parent; Element* LogicalParent; ElementID FloatingRootID; Layer FloatingLayer; };
         FloatingEntry FloatingStack[MAX_FLOATING_DEPTH] = {};
         u8 FloatingStackDepth = 0;
-
         ElementID FloatingRootClaimID = 0;
         Layer CurrentFloatingLayer = Layer::Normal;
 
@@ -209,12 +87,7 @@ namespace UI
         Input::KeyboardCapture KeyboardCaptureStack[MAX_KEYBOARD_CAPTURE_DEPTH] = {};
         u8 KeyboardCaptureDepth = 0;
 
-        struct InternedString
-        {
-            InternedString* Next = nullptr;
-            u64 Hash = 0;
-            const SChar* Text = nullptr;
-        };
+        struct InternedString { InternedString* Next = nullptr; u64 Hash = 0; const SChar* Text = nullptr; };
         InternedString** Strings = nullptr;
         u32 StringBucketCount = 0;
         u32 StringCount = 0;
@@ -222,12 +95,7 @@ namespace UI
         u8 StringArenaIndex = 0;
         size_t StringBytesAfterCompaction = 0;
 
-        // The pool's values never move, so a pointer lasts until the next prune clears this.
-        struct
-        {
-            u64 ID = 0;
-            Element* Root = nullptr;
-        } NavRootMemo;
+        struct { u64 ID = 0; Element* Root = nullptr; } NavRootMemo;
         u64 OwnerThread = 0;
         bool FrameDataActive = false;
         bool FrameComplete = false;
@@ -239,8 +107,6 @@ namespace UI
         u8 CancelPressed : 1 = false;
         InputModality CurrentInputModality = InputModality::Pointer;
 
-        // Routed pointer state from the previous frame tree. The hover target is one of that tree's
-        // elements, so it outlives the prune at the end of this frame and is cleared before the next.
         Element* HoverTarget = nullptr;
         ElementID PressTargetID = 0;
         ElementID ScrollTargetID = 0;
@@ -248,23 +114,17 @@ namespace UI
         u32 UnconsumedEventMask = 0;
         u16 FrameModifiers = 0;
 
-        static constexpr u32 MAX_APP_BAR_CONTROL_AREAS = 16;
-        Rect32 AppBarControlAreas[MAX_APP_BAR_CONTROL_AREAS] = {};
+        static constexpr u32 MAX_APP_BAR_AREAS = 16;
+        Rect32 AppBarControlAreas[MAX_APP_BAR_AREAS] = {};
         u32 AppBarControlAreaCount = 0;
-
-        static constexpr u32 MAX_APP_BAR_DRAG_AREAS = 16;
-        Rect32 AppBarDragAreas[MAX_APP_BAR_DRAG_AREAS] = {};
+        Rect32 AppBarDragAreas[MAX_APP_BAR_AREAS] = {};
         u32 AppBarDragAreaCount = 0;
 
         static constexpr u32 MOUSE_BUTTON_COUNT = (u32)MouseButton::COUNT;
         ElementID ActiveID[MOUSE_BUTTON_COUNT] = {};
         ElementID HotID = 0;
         Point32 MousePosition = {};
-        struct MouseEdges
-        {
-            u8 Pressed : 1 = false;
-            u8 Down : 1 = false;
-        };
+        struct MouseEdges { u8 Pressed : 1 = false; u8 Down : 1 = false; };
         MouseEdges Mouse[MOUSE_BUTTON_COUNT] = {};
 
         static constexpr u32 PRESS_HISTORY_DEPTH = 3;
@@ -273,7 +133,6 @@ namespace UI
         Point32 PressPositionHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
 
         EventQueue Events = {};
-        // Keyboard events an element held back for the next frame, as it takes one operation a frame.
         static constexpr u32 MAX_DEFERRED_EVENTS = 256;
         Event DeferredEvents[MAX_DEFERRED_EVENTS] = {};
         u32 DeferredEventCount = 0;
@@ -282,12 +141,76 @@ namespace UI
         u64 ActiveNavRoots[MAX_ACTIVE_NAV_ROOTS] = {};
         u32 ActiveNavRootCount = 0;
         u8 ActiveNavRootsOverflowed : 1 = false;
+        static constexpr u32 MAX_SUSPENDED_FOCUS = 16;
+        struct SuspendedFocus { u64 RootID; u64 TargetID; KeyboardFocusState State; };
+        SuspendedFocus SuspendedFocuses[MAX_SUSPENDED_FOCUS] = {};
+        u32 SuspendedFocusCount = 0;
         SSparseSet<Element> ElementPool;
         ElementDataPool* DataPools = nullptr;
     };
 
     namespace
     {
+        constexpr u32 c_initialStringBuckets = 1024;
+        constexpr size_t c_internCompactionFloor = 256u * 1024u;
+
+        S_FORCEINLINE bool IsPointerButton(::Input::PointerButton b)
+        {
+            return b == ::Input::PointerButton::Left || b == ::Input::PointerButton::Middle || b == ::Input::PointerButton::Right;
+        }
+
+        S_FORCEINLINE MouseButton MouseButtonFromPointer(::Input::PointerButton b)
+        {
+            return b == ::Input::PointerButton::Middle ? MouseButton::Middle
+                 : (b == ::Input::PointerButton::Right ? MouseButton::Right : MouseButton::Left);
+        }
+
+        void SetInputModality(InputModality modality)
+        {
+            if (g_Context->CurrentInputModality == modality) return;
+            g_Context->CurrentInputModality = modality;
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        }
+
+        S_FORCEINLINE bool TakeRootNavAction(Input::ActionHandle action, bool requireUnmodified = true)
+        {
+            constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
+            for (Event* evt = nullptr; NextEvent(&evt);)
+            {
+                if (evt->Kind != EventKind::Action || evt->Action != action) continue;
+                if (requireUnmodified && ((evt->Modifiers & ~evt->ConsumedModifiers) & c_blocking) != 0) continue;
+                SetInputModality(InputModality::Keyboard);
+                ConsumeEvent(evt);
+                return true;
+            }
+            return false;
+        }
+
+        S_FORCEINLINE bool HasRootNavAction(Input::ActionHandle action)
+        {
+            for (Event* evt = nullptr; NextEvent(&evt);)
+                if (evt->Kind == EventKind::Action && evt->Action == action) return true;
+            return false;
+        }
+
+        S_FORCEINLINE bool IsKeyboardNavCandidate(Element* el, Element* scope)
+        {
+            return el != scope && el->Behavior.KeyboardFocusable && el->State.LastFrameUsed + 1 >= GetCurrentFrame();
+        }
+
+        S_FORCEINLINE bool IsNestedKeyboardNavRoot(Element* el, Element* scope) { return el != scope && el->Behavior.IsOpaqueKeyboardNavRoot(); }
+
+        Element* FindFirstKeyboardFocusCandidate(Element* root)
+        {
+            for (Element* child = FirstChildOf(root); child; child = NextSiblingOf(child))
+            {
+                if (IsKeyboardNavCandidate(child, root)) return child;
+                if (child->Behavior.IsOpaqueKeyboardNavRoot()) continue;
+                if (Element* d = FindFirstKeyboardFocusCandidate(child)) return d;
+            }
+            return nullptr;
+        }
+
         ElementDataPool* FindDataPool(const ElementType& type)
         {
             for (auto* pool = g_Context->DataPools; pool; pool = pool->Next)
@@ -295,7 +218,6 @@ namespace UI
             return nullptr;
         }
 
-        // Each type's payloads have a pool of their own, so a slot is reused by the same type.
         void* AllocateElementData(const ElementType& type)
         {
             if (type.DataSize == 0) return nullptr;
@@ -303,9 +225,8 @@ namespace UI
             if (!pool)
             {
                 pool = SArena_Push<ElementDataPool>(g_Context->Arena);
-                pool->Type = &type;
-                pool->Slots = SPool_Create({ .Name = "element data", .SlotSize = type.DataSize, .SlotAlignment = type.DataAlignment });
-                pool->Next = g_Context->DataPools;
+                *pool = { &type, SPool_Create({ .Name = "element data", .SlotSize = type.DataSize, .SlotAlignment = type.DataAlignment }),
+                    g_Context->DataPools };
                 g_Context->DataPools = pool;
             }
             void* data = SPool_Alloc(pool->Slots);
@@ -323,21 +244,10 @@ namespace UI
             element.Data = nullptr;
         }
 
-        void SetInputModality(InputModality modality)
-        {
-            if (g_Context->CurrentInputModality == modality) return;
-            g_Context->CurrentInputModality = modality;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
-        }
-
         constexpr u64 HashString(const SChar* str, u64 seed = 14695981039346656037ull)
         {
             u64 hash = seed;
-            while (*str)
-            {
-                hash ^= static_cast<u64>(*str++);
-                hash *= 1099511628211ull;
-            }
+            while (*str) { hash ^= (u64)(*str++); hash *= 1099511628211ull; }
             return hash;
         }
 
@@ -352,16 +262,11 @@ namespace UI
             return mixed;
         }
 
-        constexpr u32 c_initialStringBuckets = 1024;
-        constexpr size_t c_internCompactionFloor = 256u * 1024u;
-
         SArena* StringArena(Context* ctx) { return &ctx->StringArenas[ctx->StringArenaIndex]; }
 
         void ResizeStringBuckets(Context* ctx, u32 bucketCount)
         {
-            auto** buckets = (Context::InternedString**)SArena_Alloc(StringArena(ctx), sizeof(Context::InternedString*) * bucketCount,
-                alignof(Context::InternedString*));
-            memset(buckets, 0, sizeof(Context::InternedString*) * bucketCount);
+            auto** buckets = SArena_PushArray<Context::InternedString*>(StringArena(ctx), bucketCount);
             for (u32 i = 0; i < ctx->StringBucketCount; i++)
             {
                 for (auto* entry = ctx->Strings[i]; entry;)
@@ -381,9 +286,8 @@ namespace UI
         {
             Context* ctx = g_Context;
             for (auto* entry = ctx->Strings[hash & (ctx->StringBucketCount - 1)]; entry; entry = entry->Next)
-            {
                 if (entry->Hash == hash && SStr_Compare(entry->Text, text) == 0) return entry->Text;
-            }
+
             if (ctx->StringCount >= ctx->StringBucketCount) ResizeStringBuckets(ctx, ctx->StringBucketCount * 2);
 
             SArena* arena = StringArena(ctx);
@@ -419,75 +323,21 @@ namespace UI
             ctx->StringBytesAfterCompaction = StringArena(ctx)->Used;
         }
 
-        // Stored ids can outlive their element, and their interned text with it, so an id handed
-        // out to callers takes its text from the live element.
         ElementID LiveID(ElementID id)
         {
             if (!id.Value) return id;
-            Element* element = SSparseSet_Find(&g_Context->ElementPool, id.Value);
-            return { id.Value, element ? element->ID.Text : nullptr };
+            Element* el = SSparseSet_Find(&g_Context->ElementPool, id.Value);
+            return { id.Value, el ? el->ID.Text : nullptr };
         }
 
-        S_FORCEINLINE void QueuePush(EventQueue* events, Event* evt)
-        {
-            evt->Next = nullptr;
-            evt->Prev = events->Last;
-            if (events->Last) events->Last->Next = evt;
-            else events->First = evt;
-            events->Last = evt;
-            events->Count++;
-        }
-
-        S_FORCEINLINE void QueueConsume(EventQueue* events, Event* evt)
-        {
-            if (!evt) return;
-
-            S_FAIL_IF(evt->Prev == evt);
-            S_FAIL_IF(events->Count == 0);
-
-            if (evt->Prev)
-            {
-                evt->Prev->Next = evt->Next;
-            }
-            else
-            {
-                events->First = evt->Next;
-            }
-
-            if (evt->Next)
-            {
-                evt->Next->Prev = evt->Prev;
-            }
-            else
-            {
-                events->Last = evt->Prev;
-            }
-
-            events->Count--;
-            evt->Prev = evt;
-        }
-
-        S_FORCEINLINE void QueueClear(EventQueue* events)
-        {
-            events->First = nullptr;
-            events->Last = nullptr;
-            events->Count = 0;
-        }
-
-        enum class ScrollChildren : u8
-        {
-            All,
-            Scrolled,
-            Exempt,
-        };
-
-        S_FORCEINLINE bool DefersScrollExemptChildren(const Element* element) { return element->Internal.Scrollable && element->HasScrollExemptChild; }
+        S_FORCEINLINE bool DefersScrollExemptChildren(const Element* el) { return el->Internal.Scrollable && el->HasScrollExemptChild; }
 
         template <bool Reverse, typename Func> S_FORCEINLINE bool ForEachChildInPaintOrder(Element* element, ScrollChildren which, Func&& visit)
         {
             auto walk = [&](i32 layer) -> bool
             {
-                for (Element* child = Reverse ? LastChildOf(element) : FirstChildOf(element); child; child = Reverse ? PrevSiblingOf(child) : NextSiblingOf(child))
+                for (Element* child = Reverse ? LastChildOf(element) : FirstChildOf(element); child;
+                     child = Reverse ? PrevSiblingOf(child) : NextSiblingOf(child))
                 {
                     if (layer >= 0 && (i32)child->Style.Layer != layer) continue;
                     if (which != ScrollChildren::All && (child->Layout.IgnoresParentScroll != 0) != (which == ScrollChildren::Exempt)) continue;
@@ -496,31 +346,41 @@ namespace UI
                 return true;
             };
 
-            const u8 layerMask = element->ChildLayerMask;
-            if ((layerMask & (layerMask - 1)) == 0) return walk(-1);
+            const u8 mask = element->ChildLayerMask;
+            if ((mask & (mask - 1)) == 0) return walk(-1);
             for (i32 i = 0; i < (i32)Layer::Count; i++)
             {
                 const i32 layer = Reverse ? (i32)Layer::Count - 1 - i : i;
-                if ((layerMask & (1u << layer)) && !walk(layer)) return false;
+                if ((mask & (1u << layer)) && !walk(layer)) return false;
             }
             return true;
         }
 
-        S_FORCEINLINE bool PointerTargetCandidate(Element* element)
+        template <typename Func> S_FORCEINLINE bool VisitPaintChildren(Element* element, Func&& visit)
         {
-            return element->Behavior.MouseClickable || element->Behavior.Hoverable || element->Behavior.Draggable || element->Behavior.Droppable
-                   || element->Internal.Scrollable;
+            const bool scrollable = element->Internal.Scrollable;
+            const bool deferExempt = DefersScrollExemptChildren(element);
+            if (scrollable) Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
+            const bool cont = ForEachChildInPaintOrder<false>(element, deferExempt ? ScrollChildren::Scrolled : ScrollChildren::All, visit);
+            if (scrollable) Renderer::PopMatrix();
+            if (deferExempt && cont) return ForEachChildInPaintOrder<false>(element, ScrollChildren::Exempt, visit);
+            return cont;
         }
-        S_FORCEINLINE Rect32 WindowRect(const Element* element, Rect32 rect)
+
+        S_FORCEINLINE Rect32 WindowRect(const Element* el, Rect32 rect)
         {
-            const ScrollOffset scroll = element->Geometry.CumulativeScrollTransform;
-            return TransformRect(rect, ScrollOffset{ -scroll.TranslateX, -scroll.TranslateY });
+            const ScrollOffset s = el->Geometry.CumulativeScrollTransform;
+            return TransformRect(rect, ScrollOffset{ -s.TranslateX, -s.TranslateY });
+        }
+
+        S_FORCEINLINE Rect32 HitRect(const Element* el)
+        {
+            return WindowRect(el, RectIntersection(el->Geometry.BorderRect, el->Geometry.ClipRect));
         }
 
         template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor, u16 depth = 0)
         {
-            if (root == nullptr) return true;
-
+            if (!root) return true;
             const bool insideChildren = !root->Internal.ClipChildren
                 || PointInRect(position, WindowRect(root, RectIntersection(root->Geometry.PaddingRect, root->Geometry.ClipRect)));
             if (insideChildren)
@@ -531,211 +391,129 @@ namespace UI
                     if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Exempt, descend)) return false;
                     if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Scrolled, descend)) return false;
                 }
-                else if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::All, descend))
-                {
-                    return false;
-                }
+                else if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::All, descend)) return false;
             }
-
             return visitor(root, depth);
         }
-        S_FORCEINLINE Rect32 HitRect(const Element* element)
-        {
-            return WindowRect(element, RectIntersection(element->Geometry.BorderRect, element->Geometry.ClipRect));
-        }
-        S_FORCEINLINE bool PointHitsElement(Element* element, Point32 position)
-        {
-            return PointInRect(position, HitRect(element));
-        }
-        bool IsInAppBarControlArea(Point32 point)
-        {
-            for (u32 i = 0; i < g_Context->AppBarControlAreaCount; i++)
-            {
-                if (PointInRect(point, g_Context->AppBarControlAreas[i])) return true;
-            }
-            return false;
-        }
-        S_FORCEINLINE bool ShouldDeferToAppBarControl(Element* element, bool mouseInAppBarControl)
-        {
-            if (!mouseInAppBarControl) return false;
-            if (element->State.FloatingRootID != element->ID.Value) return false;
-            if (VisualParentOf(element) != g_Context->RootElement) return false;
-            return element->Behavior.MouseClickable || element->Behavior.Hoverable;
-        }
-        S_FORCEINLINE bool MatchesFloatingScope(const Element* element, u64 floatingRootID)
-        {
-            if (!element) return false;
-            if (floatingRootID != 0) return element->State.FloatingRootID == floatingRootID;
-            return element->State.FloatingRootID == 0;
-        }
+
         bool IsHoverInputAllowed(const Element* element)
         {
             if (!element) return false;
             if (!g_Context->PointerRoutingValid) return element->State.FloatingRootID == 0;
-
             for (u8 button = 0; button < Context::MOUSE_BUTTON_COUNT; button++)
             {
                 const ElementID id = g_Context->ActiveID[button];
                 if (!id.IsValid()) continue;
-                Element* active = SSparseSet_Find(&g_Context->ElementPool, id.Value);
-                if (active && MatchesFloatingScope(element, active->State.FloatingRootID))
-                {
-                    return true;
-                }
+                if (Element* active = SSparseSet_Find(&g_Context->ElementPool, id.Value))
+                    if (element->State.FloatingRootID == active->State.FloatingRootID) return true;
             }
-
             const Element* hover = g_Context->HoverTarget;
-            return MatchesFloatingScope(element, hover ? hover->State.FloatingRootID : 0);
+            return element->State.FloatingRootID == (hover ? hover->State.FloatingRootID : 0);
         }
 
-        struct PointerTargets
-        {
-            Element* Hover = nullptr;
-            Element* Press = nullptr;
-            Element* Scroll = nullptr;
-        };
+        struct PointerTargets { Element* Hover = nullptr; Element* Press = nullptr; Element* Scroll = nullptr; };
 
         PointerTargets FindPointerTargets(Point32 position)
         {
             PointerTargets targets;
             Element* root = g_Context->RootElement;
-            bool mouseInAppBarControl = IsInAppBarControlArea(position);
+            bool inAppBarControl = false;
+            for (u32 i = 0; i < g_Context->AppBarControlAreaCount; i++)
+                if (PointInRect(position, g_Context->AppBarControlAreas[i])) { inAppBarControl = true; break; }
 
             TraverseHitOrder(root, position,
-                [&](Element* element, u16)
+                [&](Element* el, u16)
                 {
-                    if (element == root) return true;
-                    if (!PointerTargetCandidate(element)) return true;
-                    if (!PointHitsElement(element, position)) return true;
-                    if (ShouldDeferToAppBarControl(element, mouseInAppBarControl)) return true;
-
-                    if (!targets.Hover) targets.Hover = element;
-                    if (!targets.Press && element->Behavior.MouseClickable) targets.Press = element;
-                    if (!targets.Scroll && element->Internal.Scrollable
-                        && MatchesFloatingScope(element, targets.Hover->State.FloatingRootID))
-                    {
-                        targets.Scroll = element;
-                    }
+                    const auto& b = el->Behavior;
+                    if (el == root || !(b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable)) return true;
+                    if (!PointInRect(position, HitRect(el))) return true;
+                    if (inAppBarControl && el->State.FloatingRootID == el->ID.Value && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
+                        return true;
+                    if (!targets.Hover) targets.Hover = el;
+                    if (!targets.Press && b.MouseClickable) targets.Press = el;
+                    if (!targets.Scroll && el->Internal.Scrollable && el->State.FloatingRootID == targets.Hover->State.FloatingRootID)
+                        targets.Scroll = el;
                     return !(targets.Press && targets.Scroll);
                 });
-
             return targets;
-        }
-
-        bool CanScrollToward(const Element* element, const Event& evt)
-        {
-            if (element->OwnsScroll)
-            {
-                const WheelDelta d = ResolveWheelDelta(evt, ScrollableAxes(element));
-                const f32 maxX = (f32)element->Geometry.OverflowSize.Width;
-                const f32 maxY = (f32)element->Geometry.OverflowSize.Height;
-                return (d.X < 0.0f && element->Scroll.TargetX > 0.0f) || (d.X > 0.0f && element->Scroll.TargetX < maxX)
-                       || (d.Y < 0.0f && element->Scroll.TargetY > 0.0f) || (d.Y > 0.0f && element->Scroll.TargetY < maxY);
-            }
-            const u8 ends = element->ScrollEnds;
-            if (evt.ScrollDeltaY != 0.0f) return !(ends & (evt.ScrollDeltaY < 0.0f ? 1 : 2));
-            if (evt.ScrollDeltaX != 0.0f) return !(ends & (evt.ScrollDeltaX < 0.0f ? 4 : 8));
-            return false;
         }
 
         Element* ChainScrollTarget(const PointerTargets& targets, const Event& evt)
         {
             if (!targets.Scroll) return nullptr;
             const u64 floating = targets.Hover ? targets.Hover->State.FloatingRootID : 0;
-            for (Element* element = targets.Scroll; element; element = VisualParentOf(element))
+            for (Element* el = targets.Scroll; el; el = VisualParentOf(el))
             {
-                if (!element->Internal.Scrollable) continue;
-                if (!MatchesFloatingScope(element, floating)) break;
-                if (CanScrollToward(element, evt)) return element;
+                if (!el->Internal.Scrollable) continue;
+                if (el->State.FloatingRootID != floating) break;
+                bool canScroll = false;
+                if (el->OwnsScroll)
+                {
+                    const WheelDelta d = ResolveWheelDelta(evt, ScrollableAxes(el));
+                    canScroll = (d.X < 0.0f && el->Scroll.TargetX > 0.0f) || (d.X > 0.0f && el->Scroll.TargetX < (f32)el->Geometry.OverflowSize.Width)
+                                || (d.Y < 0.0f && el->Scroll.TargetY > 0.0f) || (d.Y > 0.0f && el->Scroll.TargetY < (f32)el->Geometry.OverflowSize.Height);
+                }
+                else if (evt.ScrollDeltaY != 0.0f) canScroll = !(el->ScrollEnds & (evt.ScrollDeltaY < 0.0f ? 1 : 2));
+                else if (evt.ScrollDeltaX != 0.0f) canScroll = !(el->ScrollEnds & (evt.ScrollDeltaX < 0.0f ? 4 : 8));
+                if (canScroll) return el;
             }
             return targets.Scroll;
         }
 
         void RoutePointerInput()
         {
-            g_Context->PointerRoutingValid = false;
-            g_Context->HoverTarget = nullptr;
-            g_Context->PressTargetID = 0;
-            g_Context->ScrollTargetID = 0;
+            auto* ctx = g_Context;
+            ctx->PointerRoutingValid = false;
+            ctx->HoverTarget = nullptr;
+            ctx->PressTargetID = 0;
+            ctx->ScrollTargetID = 0;
+            if (!ctx->RootElement) return;
 
-            Element* root = g_Context->RootElement;
-            if (!root) return;
-
-            g_Context->PointerRoutingValid = true;
-
-            Point32 resolvedAt = g_Context->MousePosition;
+            ctx->PointerRoutingValid = true;
+            Point32 resolvedAt = ctx->MousePosition;
             PointerTargets targets = FindPointerTargets(resolvedAt);
-            g_Context->HoverTarget = targets.Hover;
-            g_Context->PressTargetID = targets.Press ? targets.Press->ID : 0;
-            g_Context->ScrollTargetID = targets.Scroll ? targets.Scroll->ID : 0;
+            ctx->HoverTarget = targets.Hover;
+            ctx->PressTargetID = targets.Press ? targets.Press->ID : 0;
+            ctx->ScrollTargetID = targets.Scroll ? targets.Scroll->ID : 0;
 
-            auto targetsAt = [&](Point32 position) -> const PointerTargets&
+            auto targetsAt = [&](Point32 pos) -> const PointerTargets&
             {
-                if (position.X != resolvedAt.X || position.Y != resolvedAt.Y)
-                {
-                    resolvedAt = position;
-                    targets = FindPointerTargets(position);
-                }
+                if (pos.X != resolvedAt.X || pos.Y != resolvedAt.Y) { resolvedAt = pos; targets = FindPointerTargets(pos); }
                 return targets;
             };
 
-            ElementID routedActive[Context::MOUSE_BUTTON_COUNT] = {};
-            for (u8 button = 0; button < Context::MOUSE_BUTTON_COUNT; button++)
-            {
-                routedActive[button] = g_Context->ActiveID[button];
-            }
+            ElementID routedActive[Context::MOUSE_BUTTON_COUNT];
+            memcpy(routedActive, ctx->ActiveID, sizeof(routedActive));
 
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind == EventKind::InputReset)
-                {
-                    for (ElementID& active : routedActive) active = 0;
-                    continue;
-                }
-
+                if (evt->Kind == EventKind::InputReset) { memset(routedActive, 0, sizeof(routedActive)); continue; }
                 if (evt->Kind == EventKind::Scroll)
                 {
                     Element* target = ChainScrollTarget(targetsAt(evt->Position), *evt);
                     evt->TargetID = target ? target->ID : 0;
                     continue;
                 }
+                if (!IsPointerButton(evt->PointerButton) || (evt->Kind != EventKind::PointerDown && evt->Kind != EventKind::PointerUp)) continue;
+                if (evt->Kind == EventKind::PointerDown) SetInputModality(InputModality::Pointer);
 
-                if (!IsPointerButton(evt->PointerButton)) continue;
-                if (evt->Kind != EventKind::PointerDown && evt->Kind != EventKind::PointerUp) continue;
-
-                if (evt->Kind == EventKind::PointerDown)
-                {
-                    SetInputModality(InputModality::Pointer);
-                }
-
-                u8 btnIdx = (u8)MouseButtonFromPointer(evt->PointerButton);
+                const u8 btnIdx = (u8)MouseButtonFromPointer(evt->PointerButton);
                 if (evt->Kind == EventKind::PointerUp && routedActive[btnIdx] != 0)
                 {
                     evt->TargetID = routedActive[btnIdx];
                     routedActive[btnIdx] = 0;
                     continue;
                 }
-
                 Element* target = targetsAt(evt->Position).Press;
                 evt->TargetID = target ? target->ID : 0;
-                if (evt->Kind == EventKind::PointerDown)
-                {
-                    routedActive[btnIdx] = evt->TargetID;
-                }
+                if (evt->Kind == EventKind::PointerDown) routedActive[btnIdx] = evt->TargetID;
             }
         }
 
-        void BeginDragFrame()
+        bool EligibleDragSource(const Element* src)
         {
-            auto& drag = g_Context->DragState;
-            if (drag.Released || drag.Cancelled) drag = {};
-            drag.Started = false;
-            drag.Samples = nullptr;
-        }
-
-        bool EligibleDragSource(const Element* source)
-        {
-            return source && source->Behavior.Draggable && source->Behavior.MouseClickable && !source->Behavior.Disabled && source->State.LastFrameUsed + 1 >= g_Context->CurrentFrame;
+            return src && src->Behavior.Draggable && src->Behavior.MouseClickable && !src->Behavior.Disabled
+                   && src->State.LastFrameUsed + 1 >= g_Context->CurrentFrame;
         }
 
         void ResolveDragInput()
@@ -744,39 +522,33 @@ namespace UI
             if (drag.DragID.IsValid() && !EligibleDragSource(GetElement(drag.SourceID))) CancelDrag(drag.SourceID);
 
             DragSample* last = nullptr;
-            for (Event* event = nullptr; NextEvent(&event);)
+            for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (!drag.SourceID.IsValid() && event->Kind == EventKind::PointerDown && event->PointerButton == ::Input::PointerButton::Left && EligibleDragSource(GetElement(event->TargetID)))
+                if (!drag.SourceID.IsValid() && evt->Kind == EventKind::PointerDown && evt->PointerButton == ::Input::PointerButton::Left
+                    && EligibleDragSource(GetElement(evt->TargetID)))
                 {
-                    drag.SourceID = drag.DragID = event->TargetID;
-                    drag.PressPosition = drag.Position = event->Position;
+                    drag.SourceID = drag.DragID = evt->TargetID;
+                    drag.PressPosition = drag.Position = evt->Position;
                     drag.Started = true;
                     g_Context->ActiveID[(u8)MouseButton::Left] = drag.SourceID;
                 }
-
                 if (!drag.DragID.IsValid()) continue;
 
-                if (event->Kind == EventKind::MouseMove || (event->Kind == EventKind::PointerUp && event->PointerButton == ::Input::PointerButton::Left))
+                if (evt->Kind == EventKind::MouseMove || (evt->Kind == EventKind::PointerUp && evt->PointerButton == ::Input::PointerButton::Left))
                 {
                     auto* sample = SArena_PushAndZeroStruct(GetArena(), DragSample);
-                    sample->Position = drag.Position = event->Position;
+                    sample->Position = drag.Position = evt->Position;
                     if (last) last->Next = sample;
                     else drag.Samples = sample;
                     last = sample;
-                    if (event->Kind == EventKind::PointerUp)
-                    {
-                        drag.Released = true;
-                        drag.DragID = 0;
-                    }
+                    if (evt->Kind == EventKind::PointerUp) { drag.Released = true; drag.DragID = 0; }
                 }
-
-                if (event->Kind == EventKind::InputReset || (event->Kind == EventKind::Action && event->Semantics.Kind == Input::Semantic::Cancel))
+                if (evt->Kind == EventKind::InputReset || (evt->Kind == EventKind::Action && evt->Semantics.Kind == Input::Semantic::Cancel))
                 {
                     drag.Cancelled = true;
                     drag.DragID = 0;
                 }
             }
-
             if (drag.Cancelled) CancelDrag(drag.SourceID);
         }
 
@@ -785,44 +557,30 @@ namespace UI
             Element* root = g_Context->RootElement;
             if (outHit) *outHit = nullptr;
             if (!root) return nullptr;
-            const bool inAppBarControl = IsInAppBarControlArea(position);
-            Element* hit = nullptr;
-            TraverseHitOrder(root, position,
-                [&](Element* element, u16)
-                {
-                    if (element == root || !PointerTargetCandidate(element) || !PointHitsElement(element, position)) return true;
-                    if (ShouldDeferToAppBarControl(element, inAppBarControl)) return true;
-                    hit = element;
-                    return false;
-                });
+            Element* hit = FindPointerTargets(position).Hover;
             if (outHit) *outHit = hit;
             if (!offeredKinds) return nullptr;
-            for (Element* element = hit; element && element != root; element = VisualParentOf(element))
-            {
-                if (element->Behavior.Droppable && !element->Behavior.Disabled
-                    && (element->Behavior.DropKinds & offeredKinds) != 0 && PointHitsElement(element, position))
-                {
-                    return element;
-                }
-            }
+            for (Element* el = hit; el && el != root; el = VisualParentOf(el))
+                if (el->Behavior.Droppable && !el->Behavior.Disabled && (el->Behavior.DropKinds & offeredKinds) != 0 && PointInRect(position, HitRect(el)))
+                    return el;
             return nullptr;
         }
 
         ElementID UpdateDropTarget(bool syncElementState)
         {
             auto& drop = g_Context->Drop;
-            const ElementID previousTarget = drop.TargetID;
+            const ElementID prev = drop.TargetID;
             Element* hit = nullptr;
             Element* target = drop.Active ? FindDropTarget(drop.Position, drop.Summary.Kinds, &hit) : nullptr;
             drop.TargetID = target ? target->ID : ElementID{};
             drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
             drop.HitID = hit ? hit->ID : ElementID{};
-            if (syncElementState && drop.TargetID != previousTarget)
+            if (syncElementState && drop.TargetID != prev)
             {
-                if (Element* old = GetElement(previousTarget)) old->State.IsDropTarget = false;
+                if (Element* old = GetElement(prev)) old->State.IsDropTarget = false;
                 if (target) target->State.IsDropTarget = true;
             }
-            return previousTarget;
+            return prev;
         }
 
         void ReleaseFrameDrops()
@@ -837,22 +595,14 @@ namespace UI
         void ResolveDropInput()
         {
             auto& drop = g_Context->Drop;
-            const ElementID previousTarget = drop.TargetID;
+            const ElementID prev = drop.TargetID;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 switch (evt->Kind)
                 {
-                case EventKind::DropEnter:
-                    drop.Active = true;
-                    drop.Summary = evt->DropSummary;
-                    drop.Position = evt->Position;
-                    break;
-                case EventKind::DropMove:
-                    drop.Position = evt->Position;
-                    break;
-                case EventKind::DropLeave:
-                    drop.Active = false;
-                    break;
+                case EventKind::DropEnter: drop.Active = true; drop.Summary = evt->DropSummary; drop.Position = evt->Position; break;
+                case EventKind::DropMove:  drop.Position = evt->Position; break;
+                case EventKind::DropLeave: drop.Active = false; break;
                 case EventKind::Drop:
                 {
                     drop.Active = false;
@@ -862,54 +612,34 @@ namespace UI
                     drop.Payload = target ? evt->DropPayload : nullptr;
                     break;
                 }
-                default:
-                    continue;
+                default: continue;
                 }
                 drop.EventsRead++;
                 ConsumeEvent(evt);
             }
-
             if (!drop.Active) drop.Summary = {};
             UpdateDropTarget(false);
-            if (drop.TargetID != previousTarget || drop.DroppedID.IsValid()) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            if (drop.TargetID != prev || drop.DroppedID.IsValid()) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         }
 
         Element* ResolveParentKeyboardNavRoot(Element* element)
         {
             if (!element || element->State.ParentKeyboardNavRootID == 0) return nullptr;
-            Context* ctx = g_Context;
-            auto& memo = ctx->NavRootMemo;
+            auto& memo = g_Context->NavRootMemo;
             const u64 id = element->State.ParentKeyboardNavRootID;
             if (id == memo.ID) return memo.Root;
-            Element* root = SSparseSet_Find(&ctx->ElementPool, id);
+            Element* root = SSparseSet_Find(&g_Context->ElementPool, id);
             if (root) memo = { id, root };
             return root;
-        }
-
-        bool IsKeyboardNavRootDescendantOf(Element* root, ElementID ancestorID)
-        {
-            if (!root || ancestorID == 0) return false;
-            for (Element* current = root; current; current = ResolveParentKeyboardNavRoot(current))
-            {
-                if (current->ID == ancestorID) return true;
-            }
-            return false;
         }
 
         ElementID EffectiveKeyboardNavRootID()
         {
             auto* ctx = g_Context;
-            if (ctx->KeyboardNavRootExplicitlyChanged)
-            {
-                return ctx->KeyboardNavRootID;
-            }
-
-            Element* currentRoot = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value);
-            if (ctx->PreviousKeyboardNavRootID != 0 && !IsKeyboardNavRootDescendantOf(currentRoot, ctx->PreviousKeyboardNavRootID))
-            {
-                return ctx->PreviousKeyboardNavRootID;
-            }
-            return ctx->KeyboardNavRootID;
+            if (ctx->KeyboardNavRootExplicitlyChanged || ctx->PreviousKeyboardNavRootID == 0) return ctx->KeyboardNavRootID;
+            for (Element* cur = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value); cur; cur = ResolveParentKeyboardNavRoot(cur))
+                if (cur->ID == ctx->PreviousKeyboardNavRootID) return ctx->KeyboardNavRootID;
+            return ctx->PreviousKeyboardNavRootID;
         }
 
         void RegisterActiveNavRoot(u64 id)
@@ -935,58 +665,56 @@ namespace UI
 
         bool IsValidKeyboardFocusTarget(Element* root, Element* target, KeyboardFocusState state, bool requireCurrentFrame)
         {
-            if (!root || !target || state == KeyboardFocusState::None) return false;
-            if (target->State.ParentKeyboardNavRootID != root->ID.Value) return false;
-            if (requireCurrentFrame)
-            {
-                if (target->State.LastFrameUsed != g_Context->CurrentFrame) return false;
-            }
-            else if (target->State.LastFrameUsed + 1 < g_Context->CurrentFrame)
-            {
+            if (!root || !target || state == KeyboardFocusState::None || target->State.ParentKeyboardNavRootID != root->ID.Value) return false;
+            if (requireCurrentFrame ? (target->State.LastFrameUsed != g_Context->CurrentFrame)
+                                    : (target->State.LastFrameUsed + 1 < g_Context->CurrentFrame))
                 return false;
-            }
-
-            if (state == KeyboardFocusState::Hot) return target->Behavior.KeyboardFocusable;
-            return target->Behavior.KeyboardActivatable || target->Behavior.IsKeyboardNavRoot();
+            return state == KeyboardFocusState::Hot ? target->Behavior.KeyboardFocusable
+                                                    : (target->Behavior.KeyboardActivatable || target->Behavior.IsKeyboardNavRoot());
         }
 
         Element* ResolveKeyboardFocusTarget()
         {
             Element* root = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value);
             if (!root || !root->Behavior.IsKeyboardNavRoot()) return nullptr;
-
             Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.KeyboardFocusTargetID);
             return IsValidKeyboardFocusTarget(root, target, root->State.KeyboardFocusTargetState, false) ? target : nullptr;
         }
 
-        void ClearSuspendedKeyboardFocus(Element* root)
+        i32 FindSuspendedFocus(u64 rootID)
         {
-            root->State.ParentKeyboardFocusSuspended = false;
-            root->State.SuspendedKeyboardFocusTargetID = 0;
-            root->State.SuspendedKeyboardFocusTargetState = KeyboardFocusState::None;
+            for (u32 i = 0; i < g_Context->SuspendedFocusCount; ++i)
+                if (g_Context->SuspendedFocuses[i].RootID == rootID) return (i32)i;
+            return -1;
         }
 
-        void ActivateChildKeyboardNavRoot(Element* parent, Element* root)
+        void EraseSuspendedFocus(u64 rootID)
         {
-            if (!parent || !root || !root->Behavior.IsKeyboardNavRoot()) return;
-
-            if (root->Behavior.IsOpaqueKeyboardNavRoot() && !(parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
-            {
-                root->State.ParentKeyboardFocusSuspended = true;
-                root->State.SuspendedKeyboardFocusTargetID = parent->State.KeyboardFocusTargetID;
-                root->State.SuspendedKeyboardFocusTargetState = parent->State.KeyboardFocusTargetState;
-            }
-
-            SetKeyboardFocusTarget(parent, root->ID, KeyboardFocusState::Active);
+            const i32 idx = FindSuspendedFocus(rootID);
+            if (idx >= 0) g_Context->SuspendedFocuses[idx] = g_Context->SuspendedFocuses[--g_Context->SuspendedFocusCount];
         }
 
         void ActivateKeyboardNavRootChain(Element* root)
         {
-            Element* childRoot = root;
-            for (Element* parent = ResolveParentKeyboardNavRoot(childRoot); parent; parent = ResolveParentKeyboardNavRoot(childRoot))
+            for (Element *child = root, *parent = ResolveParentKeyboardNavRoot(child); parent; child = parent, parent = ResolveParentKeyboardNavRoot(child))
             {
-                ActivateChildKeyboardNavRoot(parent, childRoot);
-                childRoot = parent;
+                if (child->Behavior.IsOpaqueKeyboardNavRoot()
+                    && !(parent->State.KeyboardFocusTargetID == child->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
+                {
+                    const i32 existing = FindSuspendedFocus(child->ID.Value);
+                    if (existing >= 0)
+                    {
+                        if (parent->State.KeyboardFocusTargetState != KeyboardFocusState::None)
+                            g_Context->SuspendedFocuses[existing] = { child->ID.Value, parent->State.KeyboardFocusTargetID, parent->State.KeyboardFocusTargetState };
+                    }
+                    else if (g_Context->SuspendedFocusCount < Context::MAX_SUSPENDED_FOCUS)
+                    {
+                        g_Context->SuspendedFocuses[g_Context->SuspendedFocusCount++] = {
+                            child->ID.Value, parent->State.KeyboardFocusTargetID, parent->State.KeyboardFocusTargetState
+                        };
+                    }
+                }
+                SetKeyboardFocusTarget(parent, child->ID, KeyboardFocusState::Active);
             }
             g_Context->KeyboardNavRootID = root->ID;
             g_Context->KeyboardNavRootExplicitlyChanged = true;
@@ -996,283 +724,163 @@ namespace UI
         {
             Element* root = ResolveParentKeyboardNavRoot(target);
             if (!IsValidKeyboardFocusTarget(root, target, state, false)) return false;
-
             SetKeyboardFocusTarget(root, target->ID, state);
             ActivateKeyboardNavRootChain(root);
             return true;
         }
 
-        void ClaimDeepestActiveKeyboardNavRoot(Element* root)
-        {
-            if (!root) return;
-
-            for (Element *child = root, *parent = ResolveParentKeyboardNavRoot(child); parent; child = parent, parent = ResolveParentKeyboardNavRoot(parent))
-            {
-                if (parent->State.KeyboardFocusTargetID != child->ID.Value || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
-                {
-                    return;
-                }
-            }
-
-            Element* leaf = root;
-            for (;;)
-            {
-                Element* active = SSparseSet_Find(&g_Context->ElementPool, leaf->State.KeyboardFocusTargetID);
-                if (leaf->State.KeyboardFocusTargetState != KeyboardFocusState::Active || !active || !active->Behavior.IsKeyboardNavRoot() || active->State.ParentKeyboardNavRootID != leaf->ID.Value)
-                {
-                    break;
-                }
-                leaf = active;
-            }
-            g_Context->KeyboardNavRootID = leaf->ID;
-        }
-
         bool RestoreSuspendedKeyboardFocus(Element* root, bool requireCurrentFrame)
         {
-            if (!root || !root->Behavior.IsOpaqueKeyboardNavRoot() || !root->State.ParentKeyboardFocusSuspended)
-            {
-                return false;
-            }
+            if (!root || !root->Behavior.IsOpaqueKeyboardNavRoot()) return false;
+            const i32 idx = FindSuspendedFocus(root->ID.Value);
+            if (idx < 0) return false;
+            const auto saved = g_Context->SuspendedFocuses[idx];
+            g_Context->SuspendedFocuses[idx] = g_Context->SuspendedFocuses[--g_Context->SuspendedFocusCount];
 
             Element* parent = ResolveParentKeyboardNavRoot(root);
             if (!parent || parent->State.KeyboardFocusTargetID != root->ID.Value || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
-            {
-                ClearSuspendedKeyboardFocus(root);
                 return false;
-            }
 
-            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.SuspendedKeyboardFocusTargetID);
-            if (IsValidKeyboardFocusTarget(parent, target, root->State.SuspendedKeyboardFocusTargetState, requireCurrentFrame))
-            {
-                SetKeyboardFocusTarget(parent, target->ID, root->State.SuspendedKeyboardFocusTargetState);
-            }
+            Element* target = SSparseSet_Find(&g_Context->ElementPool, saved.TargetID);
+            if (IsValidKeyboardFocusTarget(parent, target, saved.State, requireCurrentFrame))
+                SetKeyboardFocusTarget(parent, target->ID, saved.State);
             else
-            {
                 ClearKeyboardFocusTarget(parent);
-            }
 
-            ClearSuspendedKeyboardFocus(root);
-            ClaimDeepestActiveKeyboardNavRoot(parent);
+            bool activeChain = true;
+            for (Element *c = parent, *p = ResolveParentKeyboardNavRoot(c); p; c = p, p = ResolveParentKeyboardNavRoot(p))
+                if (p->State.KeyboardFocusTargetID != c->ID.Value || p->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
+                {
+                    activeChain = false;
+                    break;
+                }
+            if (activeChain)
+            {
+                Element* leaf = parent;
+                for (;;)
+                {
+                    Element* active = SSparseSet_Find(&g_Context->ElementPool, leaf->State.KeyboardFocusTargetID);
+                    if (leaf->State.KeyboardFocusTargetState != KeyboardFocusState::Active || !active || !active->Behavior.IsKeyboardNavRoot()
+                        || active->State.ParentKeyboardNavRootID != leaf->ID.Value)
+                        break;
+                    leaf = active;
+                }
+                g_Context->KeyboardNavRootID = leaf->ID;
+            }
             g_Context->KeyboardNavRootExplicitlyChanged = true;
             return true;
         }
 
-        struct NavRequest
-        {
-            bool Next = false;
-            bool Previous = false;
-            i32 DirX = 0;
-            i32 DirY = 0;
-        };
-
-        NavRequest TakeNavRequest(const Element* keyboardRoot)
-        {
-            const Input::Builtins::Handles& builtins = Input::Builtins::Get();
-            NavRequest nav;
-            if (TakeRootNavAction(builtins.FocusPrevious)) nav.Previous = true;
-            else if (TakeRootNavAction(builtins.FocusNext)) nav.Next = true;
-
-            if (keyboardRoot->Behavior.KeyboardNavRootX)
-            {
-                if (TakeRootNavAction(builtins.MoveCharacterNext))
-                {
-                    nav.DirX = 1;
-                    nav.Next = true;
-                }
-                else if (TakeRootNavAction(builtins.MoveCharacterPrevious))
-                {
-                    nav.DirX = -1;
-                    nav.Previous = true;
-                }
-            }
-
-            if (keyboardRoot->Behavior.KeyboardNavRootY)
-            {
-                if (TakeRootNavAction(builtins.MoveDown))
-                {
-                    nav.DirY = 1;
-                    nav.Next = true;
-                }
-                else if (TakeRootNavAction(builtins.MoveUp))
-                {
-                    nav.DirY = -1;
-                    nav.Previous = true;
-                }
-            }
-            return nav;
-        }
-
-        Rect32 VisibleRect(const Element* el)
-        {
-            const Rect32& r = el->Geometry.BorderRect;
-            const ScrollOffset scroll = el->Geometry.CumulativeScrollTransform;
-            return { r.Left - scroll.TranslateX, r.Top - scroll.TranslateY, r.Right - scroll.TranslateX, r.Bottom - scroll.TranslateY };
-        }
-
-        Element* ScrollScopeOf(Element* el, Element* root)
-        {
-            for (Element* p = VisualParentOf(el); p && p != root; p = VisualParentOf(p))
-                if (p->Internal.Scrollable) return p;
-            return nullptr;
-        }
-
-        bool IsInside(Element* el, Element* scope)
-        {
-            for (Element* p = VisualParentOf(el); p; p = VisualParentOf(p))
-                if (p == scope) return true;
-            return false;
-        }
-
         Element* FindDirectionalCandidate(Element* keyboardRoot, Element* focusBox, i32 dirX, i32 dirY)
         {
-            const Rect32 curRect = VisibleRect(focusBox);
-            const i32 curCX = (curRect.Left + curRect.Right) / 2;
-            const i32 curCY = (curRect.Top + curRect.Bottom) / 2;
-            Element* const scope = ScrollScopeOf(focusBox, keyboardRoot);
-            Element* best = nullptr;
-            Element* bestInScope = nullptr;
-            f32 bestScore = 1e18f;
-            f32 bestScopeScore = 1e18f;
+            const Rect32 curRect = WindowRect(focusBox, focusBox->Geometry.BorderRect);
+            const i32 curCX = (curRect.Left + curRect.Right) / 2, curCY = (curRect.Top + curRect.Bottom) / 2;
+            Element* scope = nullptr;
+            for (Element* p = VisualParentOf(focusBox); p && p != keyboardRoot; p = VisualParentOf(p))
+                if (p->Internal.Scrollable) { scope = p; break; }
 
+            Element *best = nullptr, *bestInScope = nullptr;
+            f32 bestScore = 1e18f, bestScopeScore = 1e18f;
             TraversePreOrder(keyboardRoot,
                 [&](Element* el, u16) -> bool
                 {
                     if (el == keyboardRoot) return true;
                     if (el == focusBox || !IsKeyboardNavCandidate(el, keyboardRoot)) return !el->Behavior.IsKeyboardNavRoot();
 
-                    const Rect32 rect = VisibleRect(el);
-                    const i32 dx = (rect.Left + rect.Right) / 2 - curCX;
-                    const i32 dy = (rect.Top + rect.Bottom) / 2 - curCY;
-                    const bool ahead = !((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0));
-                    if (ahead)
+                    const Rect32 rect = WindowRect(el, el->Geometry.BorderRect);
+                    const i32 dx = (rect.Left + rect.Right) / 2 - curCX, dy = (rect.Top + rect.Bottom) / 2 - curCY;
+                    if (!((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0)))
                     {
-                        const f32 primaryDist = dirX ? (f32)abs(dx) : (f32)abs(dy);
-                        const f32 crossDist = dirX ? (f32)abs(dy) : (f32)abs(dx);
-                        const bool crossOverlap = dirX ? !(rect.Bottom <= curRect.Top || rect.Top >= curRect.Bottom)
-                                                       : !(rect.Right <= curRect.Left || rect.Left >= curRect.Right);
-                        const f32 score = primaryDist + (crossOverlap ? 0.0f : crossDist * 4.0f);
-                        if (score < bestScore)
-                        {
-                            bestScore = score;
-                            best = el;
-                        }
-                        if (scope && score < bestScopeScore && IsInside(el, scope))
-                        {
-                            bestScopeScore = score;
-                            bestInScope = el;
-                        }
+                        const f32 primary = dirX ? (f32)abs(dx) : (f32)abs(dy), cross = dirX ? (f32)abs(dy) : (f32)abs(dx);
+                        const bool overlap = dirX ? !(rect.Bottom <= curRect.Top || rect.Top >= curRect.Bottom)
+                                                  : !(rect.Right <= curRect.Left || rect.Left >= curRect.Right);
+                        const f32 score = primary + (overlap ? 0.0f : cross * 4.0f);
+                        if (score < bestScore) { bestScore = score; best = el; }
+                        if (scope && score < bestScopeScore)
+                            for (Element* p = VisualParentOf(el); p; p = VisualParentOf(p))
+                                if (p == scope) { bestScopeScore = score; bestInScope = el; break; }
                     }
                     return !el->Behavior.IsKeyboardNavRoot();
                 });
             return bestInScope ? bestInScope : best;
         }
 
-        Element* FindNextInTabOrder(Element* tabScope, Element* searchStart)
+        Element* FindInTabOrder(Element* tabScope, Element* searchStart, bool forward)
         {
+            auto deepestLast = [tabScope](Element* box)
+            {
+                while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = LastChildOf(box);
+                return box;
+            };
             for (Element* box = searchStart;;)
             {
                 Element* prev = box;
-                if (FirstChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope))
+                if (forward)
                 {
-                    box = FirstChildOf(box);
-                }
-                else
-                {
-                    for (Element* p = box; p && p != tabScope; p = VisualParentOf(p))
-                    {
-                        if (NextSiblingOf(p))
-                        {
-                            box = NextSiblingOf(p);
-                            break;
-                        }
-                        Element* visualParent = VisualParentOf(p);
-                        if (visualParent == tabScope || !visualParent)
-                        {
-                            box = FirstChildOf(tabScope);
-                            break;
-                        }
-                    }
-                }
-                if (box == prev) return nullptr;
-                if (box != searchStart && box != tabScope && IsTabStop(box, tabScope)) return box;
-                if (box == searchStart) return nullptr;
-            }
-        }
-
-        Element* FindPreviousInTabOrder(Element* tabScope, Element* searchStart)
-        {
-            for (Element* box = searchStart;;)
-            {
-                Element* prev = box;
-                if (PrevSiblingOf(box))
-                {
-                    box = PrevSiblingOf(box);
-                    while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = LastChildOf(box);
-                }
-                else
-                {
-                    Element* visualParent = VisualParentOf(box);
-                    if (visualParent && visualParent != tabScope)
-                    {
-                        box = visualParent;
-                    }
+                    if (FirstChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = FirstChildOf(box);
                     else
                     {
-                        box = tabScope;
-                        while (LastChildOf(box) && !IsNestedKeyboardNavRoot(box, tabScope)) box = LastChildOf(box);
+                        for (Element* p = box; p && p != tabScope; p = VisualParentOf(p))
+                        {
+                            if (NextSiblingOf(p)) { box = NextSiblingOf(p); break; }
+                            Element* vp = VisualParentOf(p);
+                            if (vp == tabScope || !vp) { box = FirstChildOf(tabScope); break; }
+                        }
                     }
                 }
+                else
+                {
+                    if (PrevSiblingOf(box)) box = deepestLast(PrevSiblingOf(box));
+                    else { Element* vp = VisualParentOf(box); box = (vp && vp != tabScope) ? vp : deepestLast(tabScope); }
+                }
                 if (box == prev) return nullptr;
-                if (box != searchStart && box != tabScope && IsTabStop(box, tabScope)) return box;
+                if (box != searchStart && IsKeyboardNavCandidate(box, tabScope) && !box->Behavior.SkipTabOrder) return box;
                 if (box == searchStart) return nullptr;
             }
         }
 
         bool MoveKeyboardFocus(Element* keyboardRoot, Element* focusBox)
         {
-            const NavRequest nav = TakeNavRequest(keyboardRoot);
-            if (!nav.Next && !nav.Previous) return false;
+            const auto& b = Input::Builtins::Get();
+            bool next = false, prev = false;
+            i32 dirX = 0, dirY = 0;
+            if (TakeRootNavAction(b.FocusPrevious)) prev = true;
+            else if (TakeRootNavAction(b.FocusNext)) next = true;
+            if (keyboardRoot->Behavior.KeyboardNavRootX)
+            {
+                if (TakeRootNavAction(b.MoveCharacterNext)) { dirX = 1; next = true; }
+                else if (TakeRootNavAction(b.MoveCharacterPrevious)) { dirX = -1; prev = true; }
+            }
+            if (keyboardRoot->Behavior.KeyboardNavRootY)
+            {
+                if (TakeRootNavAction(b.MoveDown)) { dirY = 1; next = true; }
+                else if (TakeRootNavAction(b.MoveUp)) { dirY = -1; prev = true; }
+            }
+            if (!next && !prev) return false;
 
-            const bool useDirectional = (nav.DirX != 0 || nav.DirY != 0) && focusBox;
-            Element* best;
-            if (useDirectional)
-            {
-                best = FindDirectionalCandidate(keyboardRoot, focusBox, nav.DirX, nav.DirY);
-            }
-            else
-            {
-                Element* tabScope = keyboardRoot;
-                if (keyboardRoot->Behavior.KeyboardNavRootTransparent)
-                {
-                    if (Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot)) tabScope = parentRoot;
-                }
-                Element* searchStart = focusBox ? focusBox : tabScope;
-                best = nav.Next ? FindNextInTabOrder(tabScope, searchStart) : FindPreviousInTabOrder(tabScope, searchStart);
-            }
+            const bool directional = (dirX != 0 || dirY != 0) && focusBox;
+            Element* scope = keyboardRoot;
+            if (!directional && keyboardRoot->Behavior.KeyboardNavRootTransparent)
+                if (Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot)) scope = parentRoot;
+            Element* best = directional ? FindDirectionalCandidate(keyboardRoot, focusBox, dirX, dirY)
+                                        : FindInTabOrder(scope, focusBox ? focusBox : scope, next);
             if (!best) return false;
 
             const bool capturesFocusNav = best->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav);
-            const KeyboardFocusState state = !useDirectional && best->Behavior.KeyboardActivatable && !capturesFocusNav && !best->Behavior.IsKeyboardNavRoot() ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
+            const KeyboardFocusState state = (!directional && best->Behavior.KeyboardActivatable && !capturesFocusNav && !best->Behavior.IsKeyboardNavRoot())
+                                                 ? KeyboardFocusState::Active
+                                                 : KeyboardFocusState::Hot;
             if (!ApplyKeyboardFocus(best, state)) return false;
             ScrollIntoView(best->ID);
             return true;
         }
 
-        void ActivateFocusedNavRoot(Element* focusBox, Input::ActionHandle activation)
-        {
-            TakeRootNavAction(activation, false);
-            ActivateKeyboardNavRootChain(focusBox);
-            if (focusBox->State.KeyboardFocusTargetState != KeyboardFocusState::None) return;
-
-            focusBox->State.KeyboardFocusInitialized = false;
-            if (Element* firstCandidate = FindFirstKeyboardFocusCandidate(focusBox)) ApplyKeyboardFocus(firstCandidate, KeyboardFocusState::Hot);
-        }
-
         void HandleKeyboardNavCancel(Element* keyboardRoot)
         {
-            const Input::Builtins::Handles& builtins = Input::Builtins::Get();
+            const auto& builtins = Input::Builtins::Get();
             Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
-            const auto entered = [](const Element* parent, const Element* root) {
+            const auto entered = [](const Element* parent, const Element* root)
+            {
                 return parent && parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
             };
             bool passedThrough = false;
@@ -1284,8 +892,7 @@ namespace UI
             }
             if (entered(parentRoot, keyboardRoot))
             {
-                if (keyboardRoot->Behavior.KeyboardNavRootHoldsCancel) return;
-                if (!TakeRootNavAction(builtins.Cancel)) return;
+                if (keyboardRoot->Behavior.KeyboardNavRootHoldsCancel || !TakeRootNavAction(builtins.Cancel)) return;
                 if (!keyboardRoot->Behavior.KeyboardNavRootTransparent)
                 {
                     g_Context->CancelledNavRootID = keyboardRoot->ID;
@@ -1302,24 +909,19 @@ namespace UI
         void ProcessKeyboardNavFocus()
         {
             auto* ctx = g_Context;
-
-            ElementID navRootID = ctx->KeyboardNavRootID;
-            if (navRootID == 0) return;
-
-            Element* keyboardRoot = SSparseSet_Find(&ctx->ElementPool, navRootID.Value);
+            if (ctx->KeyboardNavRootID == 0) return;
+            Element* keyboardRoot = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value);
             if (!keyboardRoot) return;
 
             if (!keyboardRoot->State.KeyboardFocusInitialized)
             {
                 keyboardRoot->State.KeyboardFocusInitialized = true;
                 if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::None)
-                {
-                    if (Element* firstCandidate = FindFirstKeyboardFocusCandidate(keyboardRoot)) ApplyKeyboardFocus(firstCandidate, KeyboardFocusState::Hot);
-                }
+                    if (Element* first = FindFirstKeyboardFocusCandidate(keyboardRoot)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
             }
 
             Element* focusBox = SSparseSet_Find(&ctx->ElementPool, keyboardRoot->State.KeyboardFocusTargetID);
-            const Input::Builtins::Handles& builtins = Input::Builtins::Get();
+            const auto& builtins = Input::Builtins::Get();
 
             bool restoreActiveFocus = false;
             if (keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active && focusBox && !focusBox->Behavior.IsKeyboardNavRoot())
@@ -1329,27 +931,37 @@ namespace UI
                     keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Hot;
                     return;
                 }
-
-                const bool capturesCancel = focusBox->Behavior.HasKeyboardCapture(Input::KeyboardCapture::Cancel);
-                const bool capturesFocusNav = focusBox->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav);
-
-                const bool cancelled = !capturesCancel && HasRootNavAction(builtins.Cancel);
-                restoreActiveFocus = !cancelled && !capturesFocusNav && (HasRootNavAction(builtins.FocusNext) || HasRootNavAction(builtins.FocusPrevious));
-
+                const bool cancelled = !focusBox->Behavior.HasKeyboardCapture(Input::KeyboardCapture::Cancel) && HasRootNavAction(builtins.Cancel);
+                restoreActiveFocus = !cancelled && !focusBox->Behavior.HasKeyboardCapture(Input::KeyboardCapture::FocusNav)
+                                     && (HasRootNavAction(builtins.FocusNext) || HasRootNavAction(builtins.FocusPrevious));
                 if (!cancelled && !restoreActiveFocus) return;
-
                 SetInputModality(InputModality::Keyboard);
                 keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Hot;
-
                 if (cancelled) return;
             }
 
             if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
             {
-                const Input::ActionHandle activation = (focusBox && !restoreActiveFocus) ? RootNavActivationAction() : Input::ActionHandle{};
+                Input::ActionHandle activation = {};
+                if (focusBox && !restoreActiveFocus)
+                {
+                    for (Event* evt = nullptr; NextEvent(&evt);)
+                        if (evt->Kind == EventKind::Action && evt->KeyPhase == ::Input::KeyPhase::Press
+                            && (evt->Action == builtins.Accept || evt->Action == builtins.Activate))
+                        {
+                            activation = evt->Action;
+                            break;
+                        }
+                }
                 if (activation && focusBox->Behavior.IsKeyboardNavRoot())
                 {
-                    ActivateFocusedNavRoot(focusBox, activation);
+                    TakeRootNavAction(activation, false);
+                    ActivateKeyboardNavRootChain(focusBox);
+                    if (focusBox->State.KeyboardFocusTargetState == KeyboardFocusState::None)
+                    {
+                        focusBox->State.KeyboardFocusInitialized = false;
+                        if (Element* first = FindFirstKeyboardFocusCandidate(focusBox)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
+                    }
                 }
                 else if (activation && focusBox->Behavior.KeyboardActivatable)
                 {
@@ -1362,11 +974,7 @@ namespace UI
                 }
             }
 
-            if (restoreActiveFocus)
-            {
-                keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Active;
-            }
-
+            if (restoreActiveFocus) keyboardRoot->State.KeyboardFocusTargetState = KeyboardFocusState::Active;
             if (keyboardRoot->State.KeyboardFocusTargetState != KeyboardFocusState::Active) HandleKeyboardNavCancel(keyboardRoot);
         }
 
@@ -1375,14 +983,10 @@ namespace UI
             auto checkRoot = [](Element& el)
             {
                 if (!el.Behavior.IsKeyboardNavRoot() || el.State.KeyboardFocusTargetState == KeyboardFocusState::None) return false;
-
                 Element* target = SSparseSet_Find(&g_Context->ElementPool, el.State.KeyboardFocusTargetID);
                 if (!IsValidKeyboardFocusTarget(&el, target, el.State.KeyboardFocusTargetState, true))
                 {
-                    if (!target || !RestoreSuspendedKeyboardFocus(target, true))
-                    {
-                        ClearKeyboardFocusTarget(&el);
-                    }
+                    if (!target || !RestoreSuspendedKeyboardFocus(target, true)) ClearKeyboardFocusTarget(&el);
                     Runtime::RequestNextFrame(Runtime::FrameReason::Input);
                 }
                 return el.State.KeyboardFocusTargetState != KeyboardFocusState::None;
@@ -1403,203 +1007,96 @@ namespace UI
 
             ctx->ActiveNavRootCount = 0;
             ctx->ActiveNavRootsOverflowed = false;
-            SSparseSet_ForEach(&ctx->ElementPool,
-                [&](u64 id, Element& el)
-                {
-                    if (checkRoot(el)) RegisterActiveNavRoot(id);
-                });
+            SSparseSet_ForEach(&ctx->ElementPool, [&](u64 id, Element& el) { if (checkRoot(el)) RegisterActiveNavRoot(id); });
         }
 
-        bool PushElementVisualTransform(Element* element)
+        bool PushElementVisualTransform(Element* el)
         {
-            if (element->VisualTransform.IsIdentity()) return false;
-
-            Rect32 rect = element->Geometry.BorderRect;
-            f32 cx = (f32)(rect.Left + rect.Right) / 2.0f;
-            f32 cy = (f32)(rect.Top + rect.Bottom) / 2.0f;
-            Renderer::PushMatrix(Matrix3x2::Translation(-cx, -cy) * Matrix3x2::Scale(element->VisualTransform.ScaleX, element->VisualTransform.ScaleY) * Matrix3x2::Translation(cx + (f32)element->VisualTransform.TranslateX, cy + (f32)element->VisualTransform.TranslateY));
+            if (el->VisualTransform.IsIdentity()) return false;
+            const Rect32 r = el->Geometry.BorderRect;
+            const f32 cx = (f32)(r.Left + r.Right) * 0.5f;
+            const f32 cy = (f32)(r.Top + r.Bottom) * 0.5f;
+            Renderer::PushMatrix(Matrix3x2::Translation(-cx, -cy) * Matrix3x2::Scale(el->VisualTransform.ScaleX, el->VisualTransform.ScaleY)
+                                 * Matrix3x2::Translation(cx + (f32)el->VisualTransform.TranslateX, cy + (f32)el->VisualTransform.TranslateY));
             return true;
         }
 
-        Rect32 ElementPaintBounds(const Element* element)
+        bool ElementIsClippedOut(const Element* el)
         {
-            Rect32 bounds = LayoutMarginRect(element->Geometry);
-
-            if (element->Style.HasShadow)
+            Rect32 b = LayoutMarginRect(el->Geometry);
+            if (el->Style.HasShadow)
             {
-                const Renderer::ShadowStyle& shadow = element->Style.Shadow;
-                const f32 extent = shadow.BlurRadius + shadow.Spread;
-                const i32 left = (i32)ceilf(extent - shadow.OffsetX);
-                const i32 top = (i32)ceilf(extent - shadow.OffsetY);
-                const i32 right = (i32)ceilf(extent + shadow.OffsetX);
-                const i32 bottom = (i32)ceilf(extent + shadow.OffsetY);
-                bounds.Left -= max(0, left);
-                bounds.Top -= max(0, top);
-                bounds.Right += max(0, right);
-                bounds.Bottom += max(0, bottom);
+                const auto& s = el->Style.Shadow;
+                const f32 e = s.BlurRadius + s.Spread;
+                b.Left -= max(0, (i32)ceilf(e - s.OffsetX));
+                b.Top -= max(0, (i32)ceilf(e - s.OffsetY));
+                b.Right += max(0, (i32)ceilf(e + s.OffsetX));
+                b.Bottom += max(0, (i32)ceilf(e + s.OffsetY));
             }
-
-            constexpr i32 c_focusRingExtent = 2;
-            if (element->State.FocusT > 0.0f)
-            {
-                bounds.Left -= c_focusRingExtent;
-                bounds.Top -= c_focusRingExtent;
-                bounds.Right += c_focusRingExtent;
-                bounds.Bottom += c_focusRingExtent;
-            }
-
-            return bounds;
-        }
-
-        bool ElementIsClippedOut(const Element* element)
-        {
-            const Rect32 bounds = ElementPaintBounds(element);
-            if (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top) return false;
-
-            return !Renderer::LogicalRectIntersectsCurrentClip((f32)bounds.Left, (f32)bounds.Top, (f32)(bounds.Right - bounds.Left), (f32)(bounds.Bottom - bounds.Top));
+            if (el->State.FocusT > 0.0f) { b.Left -= 2; b.Top -= 2; b.Right += 2; b.Bottom += 2; }
+            if (b.Right <= b.Left || b.Bottom <= b.Top) return false;
+            return !Renderer::LogicalRectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
         }
 
         S_FORCEINLINE void RenderElement(Element* element)
         {
-            if (element == nullptr) return;
-
+            if (!element) return;
             const bool visible = element->Internal.Visible;
-            const bool scrollable = element->Internal.Scrollable;
             const bool clipChildren = element->Internal.ClipChildren;
-            const f32 opacity = (element->Style.Opacity);
+            const f32 opacity = element->Style.Opacity;
             const bool hasOpacity = opacity < 1.0f;
+            if (opacity <= 0.0f || (!visible && (clipChildren || !element->Hierarchy.First))) return;
 
-            if (opacity <= 0.0f || (!visible && (clipChildren || !element->Hierarchy.First)))
-            {
-                return;
-            }
-
-            bool hasVisualTransform = PushElementVisualTransform(element);
-
+            const bool hasTransform = PushElementVisualTransform(element);
             const bool paintsSelf = visible && (element->Geometry.CumulativeVisualTransform.IsIdentity() || !ElementIsClippedOut(element));
             if (!paintsSelf && (clipChildren || !element->Hierarchy.First))
             {
-                if (hasVisualTransform) Renderer::PopMatrix();
+                if (hasTransform) Renderer::PopMatrix();
                 return;
             }
 
-            if (hasOpacity)
-            {
-                Renderer::PushOpacity(opacity);
-            }
-
+            if (hasOpacity) Renderer::PushOpacity(opacity);
             if (paintsSelf && element->Style.RenderBackground)
             {
                 Perf::SetScope(element->PerfPlace);
                 element->Style.RenderBackground(element);
             }
-
             if (clipChildren)
             {
                 const BorderRadius clip = InnerClipRadii(element);
                 Renderer::PushClipRect(element->Geometry.PaddingRect, clip.TopLeft, clip.TopRight, clip.BottomRight, clip.BottomLeft);
             }
 
-            if (scrollable)
-            {
-                Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
-            }
+            VisitPaintChildren(element, [](Element* child) { RenderElement(child); return true; });
 
-            const bool deferExempt = DefersScrollExemptChildren(element);
-            auto render = [](Element* child)
-            {
-                RenderElement(child);
-                return true;
-            };
-            ForEachChildInPaintOrder<false>(element, deferExempt ? ScrollChildren::Scrolled : ScrollChildren::All, render);
-
-            if (scrollable)
-            {
-                Renderer::PopMatrix();
-            }
-
-            if (deferExempt) ForEachChildInPaintOrder<false>(element, ScrollChildren::Exempt, render);
-
-            if (clipChildren)
-            {
-                Renderer::PopClipRect();
-            }
-
+            if (clipChildren) Renderer::PopClipRect();
             if (paintsSelf && element->Style.RenderForeground)
             {
                 Perf::SetScope(element->PerfPlace);
                 element->Style.RenderForeground(element);
             }
-
-            if (hasOpacity)
-            {
-                Renderer::PopOpacity();
-            }
-
-            if (hasVisualTransform)
-            {
-                Renderer::PopMatrix();
-            }
-        }
-
-        void RenderKeyboardFocusRing(Element* element, f32 opacity)
-        {
-            if (element->Behavior.SuppressKeyboardFocusRing || !RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
-            {
-                return;
-            }
-            const f32 focusT = element->State.SampleFocusT();
-            if (focusT <= 0.0f) return;
-
-            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
+            if (hasOpacity) Renderer::PopOpacity();
+            if (hasTransform) Renderer::PopMatrix();
         }
 
         bool RenderKeyboardFocusOverlayElement(Element* element, Element* focusTarget, f32 opacity)
         {
             if (!element || element->Style.Opacity <= 0.0f || (!element->Internal.Visible && element->Internal.ClipChildren)) return false;
-
-            bool hasVisualTransform = PushElementVisualTransform(element);
-
+            const bool hasTransform = PushElementVisualTransform(element);
             opacity *= element->Style.Opacity;
             bool found = element == focusTarget;
-            if (found && element->Internal.Visible)
+            if (found && element->Internal.Visible && !element->Behavior.SuppressKeyboardFocusRing
+                && RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
             {
-                RenderKeyboardFocusRing(element, opacity);
+                const f32 focusT = element->State.SampleFocusT();
+                if (focusT > 0.0f) Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
             }
-
             if (!found)
             {
-                const bool scrollable = element->Internal.Scrollable;
-                const bool deferExempt = DefersScrollExemptChildren(element);
-                auto search = [&](Element* child)
-                {
-                    found = RenderKeyboardFocusOverlayElement(child, focusTarget, opacity);
-                    return !found;
-                };
-                if (scrollable) Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
-                ForEachChildInPaintOrder<false>(element, deferExempt ? ScrollChildren::Scrolled : ScrollChildren::All, search);
-                if (scrollable) Renderer::PopMatrix();
-                if (deferExempt && !found) ForEachChildInPaintOrder<false>(element, ScrollChildren::Exempt, search);
+                VisitPaintChildren(element, [&](Element* child) { found = RenderKeyboardFocusOverlayElement(child, focusTarget, opacity); return !found; });
             }
-
-            if (hasVisualTransform) Renderer::PopMatrix();
+            if (hasTransform) Renderer::PopMatrix();
             return found;
-        }
-
-        void RenderKeyboardFocusOverlay()
-        {
-            if (g_Context->CurrentInputModality != InputModality::Keyboard) return;
-            Element* focusTarget = ResolveKeyboardFocusTarget();
-            if (!focusTarget) return;
-            RenderKeyboardFocusOverlayElement(g_Context->RootElement, focusTarget, 1.0f);
-        }
-
-        void Render()
-        {
-            Element* root = g_Context->RootElement;
-            if (!root) return;
-            RenderElement(root);
-            RenderKeyboardFocusOverlay();
         }
 
         void PruneElementPool()
@@ -1609,415 +1106,46 @@ namespace UI
                 g_Context->NavRootMemo = {};
                 return;
             }
-            u32 currentFrame = g_Context->CurrentFrame;
+            const u32 currentFrame = g_Context->CurrentFrame;
             SSparseSet_Prune(&g_Context->ElementPool,
                 [=](u64, Element& element)
                 {
-                    bool stale = currentFrame - element.State.LastFrameUsed > 1;
-                    if (stale)
-                    {
-                        Perf::Count(Perf::Counter::ElementsRetired);
-                        ReleaseElementData(element);
-
-                        if (g_Context->DragState.DragID == element.ID) CancelDrag(element.ID);
-                        if (g_Context->HotID == element.ID) g_Context->HotID = 0;
-                        for (u8 k = 0; k < g_Context->MOUSE_BUTTON_COUNT; k++)
-                        {
-                            if (g_Context->ActiveID[k] == element.ID) g_Context->ActiveID[k] = 0;
-                        }
-                    }
-                    return stale;
+                    if (currentFrame - element.State.LastFrameUsed <= 1) return false;
+                    Perf::Count(Perf::Counter::ElementsRetired);
+                    ReleaseElementData(element);
+                    EraseSuspendedFocus(element.ID.Value);
+                    if (g_Context->DragState.DragID == element.ID) CancelDrag(element.ID);
+                    if (g_Context->HotID == element.ID) g_Context->HotID = 0;
+                    for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
+                        if (g_Context->ActiveID[k] == element.ID) g_Context->ActiveID[k] = 0;
+                    return true;
                 });
             g_Context->NavRootMemo = {};
         }
 
-        void Cleanup()
-        {
-            TextInternal::ReleaseFrameResources();
-            PruneKeyboardNavFocus();
-            PruneElementPool();
-            CompactInternedStrings();
-        }
-    }
-
-    void AddAppBarControlArea(Rect32 area)
-    {
-        if (g_Context->AppBarControlAreaCount >= Context::MAX_APP_BAR_CONTROL_AREAS) return;
-        g_Context->AppBarControlAreas[g_Context->AppBarControlAreaCount++] = area;
-    }
-
-    void AddAppBarDragArea(Rect32 area)
-    {
-        if (g_Context->AppBarDragAreaCount >= Context::MAX_APP_BAR_DRAG_AREAS) return;
-        g_Context->AppBarDragAreas[g_Context->AppBarDragAreaCount++] = area;
-    }
-
-    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes)
-    {
-        Context* context = SArena_PushAndZeroStruct(permanentArena, Context);
-        context->Theme = Theme::Internal::Create(permanentArena, themes);
-        Theme::Internal::Bind(context->Theme);
-        context->Settings = Settings::Internal::Create(permanentArena);
-        Settings::Internal::Bind(context->Settings);
-        Settings::Internal::Load();
-
-        context->Actions = Input::Internal::Create(permanentArena, { Runtime::Settings::Save, Runtime::Settings::RequestSaveAfterInitialization });
-        Input::Internal::Bind(context->Actions);
-        Runtime::Settings::RegisterSection({ S("hotkeys"), Input::Internal::LoadBindings, Input::Internal::SaveBindings, nullptr });
-        Input::Internal::RegisterBuiltins();
-        context->Overlay = DebugOverlay::Create(permanentArena);
-        DebugOverlay::Bind(context->Overlay);
-
-        context->Arena = permanentArena;
-        context->OwnerThread = SCurrentThreadId();
-        context->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
-        context->FrameContext->Arena = frameArena;
-        context->ElementPool = SSparseSet_Make<Element>(512, "element pool", 16ULL << 30);
-        context->StringArenas[0] = SArena_MakeSmall("element ids");
-        context->StringArenas[1] = SArena_MakeSmall("element ids");
-        ResizeStringBuckets(context, c_initialStringBuckets);
-        Bind(context);
-        return context;
-    }
-
-    void Internal::CompleteRegistration() { Input::Internal::CompleteRegistration(); }
-
-    void Internal::ShutdownProcess() { TextInternal::Shutdown(); }
-
-    void Internal::Destroy(Context* context)
-    {
-        S_FAIL_IF(SCurrentThreadId() != context->OwnerThread, S("UI shutdown belongs to the UI thread"));
-        Context* previous = g_Context;
-        g_Context = context;
-        SSparseSet_ForEach(&context->ElementPool, [](u64, Element& element)
-        {
-            ReleaseElementData(element);
-        });
-        for (u32 i = 0; i < context->FrameDropCount; ++i) ::Input::Internal::Drop::Release(context->FrameDrops[i]);
-        context->FrameDropCount = 0;
-        g_Context = previous == context ? nullptr : previous;
-        for (ElementDataPool* pool = context->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
-        context->DataPools = nullptr;
-        SArena_Release(&context->StringArenas[0]);
-        SArena_Release(&context->StringArenas[1]);
-        SSparseSet_Release(&context->ElementPool);
-    }
-
-    void Internal::Bind(Context* context)
-    {
-        g_Context = context;
-        Theme::Internal::Bind(context ? context->Theme : nullptr);
-        Settings::Internal::Bind(context ? context->Settings : nullptr);
-        Input::Internal::Bind(context ? context->Actions : nullptr);
-        DebugOverlay::Bind(context ? context->Overlay : nullptr);
-        if (context) Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
-    }
-
-    const Rect32* Internal::GetDragAreas(u32* outCount)
-    {
-        *outCount = g_Context->AppBarDragAreaCount;
-        return g_Context->AppBarDragAreas;
-    }
-
-    Internal::DropAnswer Internal::GetDropAnswer()
-    {
-        const auto& drop = g_Context->Drop;
-        return { drop.Active && drop.TargetID.IsValid() ? drop.TargetKinds : 0u, drop.EventsRead };
-    }
-
-    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
-    {
-        S_FAIL_IF(g_Context->FrameDataActive, S("Previous UI frame data was not closed"));
-        S_FAIL_IF(SCurrentThreadId() != g_Context->OwnerThread, S("UI frames run on the thread that created the context"));
-        g_Context->FrameDataActive = true;
-        g_Context->FrameComplete = false;
-        g_Context->CurrentFrame++;
-        Input::Internal::BeginFrame();
-        g_Context->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
-
-        f32 dt = Runtime::GetFrameDeltaMs() / 1000.0f;
-        const f32 rawRate = (dt > 0.0f && isfinite(dt)) ? 1.0f - powf(2.0f, -60.0f * dt) : 0.0f;
-        g_Context->AnimRate = Settings::IsMotionReduced() ? 1.0f : max(0.0f, min(rawRate, 1.0f));
-
-        const f32 safeScale = (scale > 0.0f && isfinite(scale)) ? scale : 1.0f;
-        g_Context->FrameContext->Scale = safeScale;
-        g_Context->FrameContext->WindowSize = {
-            (u32)(windowSize.Width / safeScale),
-            (u32)(windowSize.Height / safeScale),
-        };
-
-        g_Context->FrostEnabled = Settings::IsFrostedLayersEnabled();
-
-        QueueClear(&g_Context->Events);
-        // Events held back last frame come first, ahead of anything that arrived since.
-        const u32 deferredCount = g_Context->DeferredEventCount;
-        g_Context->DeferredEventCount = 0;
-        for (u32 i = 0; i < deferredCount; i++) PushEvent(g_Context->DeferredEvents[i]);
-        g_Context->HotID = 0;
-        g_Context->FrameCursor = Cursor::Arrow;
-        for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
-        {
-            if (g_Context->ActiveID[k] != 0 && !g_Context->Mouse[k].Down)
-            {
-                g_Context->ActiveID[k] = 0;
-            }
-        }
-
-        for (Context::MouseEdges& edges : g_Context->Mouse) edges.Pressed = false;
-        BeginDragFrame();
-        ReleaseFrameDrops();
-
-        g_Context->FloatingStackDepth = 0;
-        g_Context->FloatingRootClaimID = 0;
-        g_Context->CurrentFloatingLayer = Layer::Normal;
-        g_Context->PointerRoutingValid = false;
-        g_Context->HoverTarget = nullptr;
-        g_Context->PressTargetID = 0;
-        g_Context->ScrollTargetID = 0;
-        g_Context->UnconsumedEventMask = 0;
-        g_Context->FrameModifiers = 0;
-    }
-
-    void Build()
-    {
-        Input::Internal::ResolveEvents();
-        g_Context->CancelPressed = HasRootNavAction(Input::Builtins::Get().Cancel);
-
-        RoutePointerInput();
-        ResolveDragInput();
-        ResolveDropInput();
-        g_Context->CancelledNavRootID = 0;
-        ProcessKeyboardNavFocus();
-        g_Context->UnconsumedEventMask = 0;
-        g_Context->FrameModifiers = 0;
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            g_Context->UnconsumedEventMask |= (1u << (u8)evt->Kind);
-            g_Context->FrameModifiers |= evt->Modifiers;
-        }
-        g_Context->AppBarControlAreaCount = 0;
-        g_Context->AppBarDragAreaCount = 0;
-        g_Context->BuiltThisFrame = 0;
-
-        g_Context->PreviousKeyboardNavRootID = g_Context->KeyboardNavRootID;
-        g_Context->KeyboardNavRootID = 0;
-        g_Context->KeyboardNavRootExplicitlyChanged = false;
-        g_Context->StyleStackDepth = 0;
-        g_Context->CurrentStyle = {};
-        g_Context->KeyboardCaptureDepth = 0;
-
-        auto* frameCtx = g_Context->FrameContext;
-        g_Context->CurrentParent = nullptr;
-        g_Context->CurrentLogicalParent = nullptr;
-
-        MakeElement(S("__root"), ElementOptions{}
-                                     .Width(SizePixels(frameCtx->WindowSize.Width))
-                                     .Height(SizePixels(frameCtx->WindowSize.Height))
-                                     .KeyboardNavRootY());
-    }
-
-    static Element* KeyboardScrollTarget()
-    {
-        const KeyboardFocusInfo focus = GetKeyboardFocus();
-        Element* start = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : nullptr;
-        if (!start) start = GetElement(g_Context->ScrollTargetID);
-        for (Element* element = start; element; element = VisualParentOf(element))
-        {
-            if (element->OwnsScroll && element->Internal.Scrollable) return element;
-        }
-        return nullptr;
-    }
-
-    static void ApplyKeyboardScroll()
-    {
-        const Input::Builtins::Handles& keys = Input::Builtins::Get();
-        Element* target = nullptr;
-        bool resolved = false;
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            if (evt->Kind != EventKind::Action || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-            const Input::ActionHandle action = evt->Action;
-            const bool page = action == keys.MovePageUp || action == keys.MovePageDown || action == keys.Activate;
-            const bool edge = action == keys.MoveDocumentStart || action == keys.MoveDocumentEnd || action == keys.MoveLineStart || action == keys.MoveLineEnd;
-            const bool line = action == keys.MoveUp || action == keys.MoveDown;
-            const bool sideways = action == keys.MoveCharacterPrevious || action == keys.MoveCharacterNext;
-            if (!page && !edge && !line && !sideways) continue;
-
-            if (!resolved)
-            {
-                target = KeyboardScrollTarget();
-                resolved = true;
-            }
-            if (!target) return;
-
-            const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
-            const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
-            const bool back = action == keys.MovePageUp || action == keys.MoveDocumentStart || action == keys.MoveLineStart || action == keys.MoveUp || action == keys.MoveCharacterPrevious;
-            f32 x = target->Scroll.TargetX;
-            f32 y = target->Scroll.TargetY;
-            if (page) y += (back ? -1.0f : 1.0f) * max(view * 0.875f, step);
-            else if (edge) y = back ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
-            else if (line) y += back ? -step : step;
-            else x += back ? -step : step;
-            ScrollTo(target->ID, { (i32)x, (i32)y });
-            ConsumeEvent(evt);
-        }
-    }
-
-    void EndFrame()
-    {
-        Internal::CheckBalanced(S("The frame's build"));
-        S_FAIL_IF(g_Context->StyleStackDepth != 0);
-        S_FAIL_IF(g_Context->KeyboardCaptureDepth != 0);
-
-        Input::Internal::DispatchGlobal();
-        ApplyKeyboardScroll();
-
-        if (g_Context->Mouse[(u8)MouseButton::Left].Pressed && g_Context->ActiveID[(u8)MouseButton::Left] == 0)
-        {
-            Element* root = SSparseSet_Find(&g_Context->ElementPool, g_Context->KeyboardNavRootID.Value);
-            if (!root) root = g_Context->RootElement;
-            if (root && root->Behavior.IsKeyboardNavRoot())
-            {
-                ClearKeyboardFocusTarget(root);
-            }
-        }
-
-        constexpr f32 kSmoothing = 0.1f;
-        const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
-
-        const Size32 window = g_Context->FrameContext->WindowSize;
-        Constraints windowConstraints;
-        windowConstraints.MinWidth = windowConstraints.MaxWidth = window.Width;
-        windowConstraints.MinHeight = windowConstraints.MaxHeight = window.Height;
-
-        Perf::SetScope(Perf::NoElement);
-        u32 (*perfPlace)(LayoutNode*) = nullptr;
-        if (Perf::IsEnabled()) perfPlace = [](LayoutNode* node) { return AsElement(node)->PerfPlace; };
-        Crash::NotePhase(Crash::Phase::Layout);
-        const u64 measureStart = Time::GetHighResTicks();
-        LayoutMeasure(g_Context->RootElement, windowConstraints, GetArena(), perfPlace);
-        const u64 arrangeStart = Time::GetHighResTicks();
-        const LayoutResult layout = LayoutArrange(g_Context->RootElement, GetArena(), g_Context->AnimRate);
-        if (g_Context->Drop.Active && UpdateDropTarget(true) != g_Context->Drop.TargetID)
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
-        Crash::NotePhase(Crash::Phase::Render);
-        const u64 renderStart = Time::GetHighResTicks();
-        Render();
-        const u64 renderEnd = Time::GetHighResTicks();
-        Perf::SetScope(Perf::NoElement);
-
-        if (layout.NeedsAnotherFrame) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
-
-        const f32 measureMs = (f32)((arrangeStart - measureStart) * ticksToMs);
-        const f32 arrangeMs = (f32)((renderStart - arrangeStart) * ticksToMs);
-        const f32 renderMs = (f32)((renderEnd - renderStart) * ticksToMs);
-        Perf::RecordUiPhases(measureMs + arrangeMs, renderMs);
-        PhaseTimings& t = g_Context->Phases;
-        t.MeasureMs += (measureMs - t.MeasureMs) * kSmoothing;
-        t.ArrangeMs += (arrangeMs - t.ArrangeMs) * kSmoothing;
-        t.RenderMs += (renderMs - t.RenderMs) * kSmoothing;
-
-        Cleanup();
-        g_Context->FrameComplete = true;
-    }
-
-    static Color ClampToFrostOpacity(Color color)
-    {
-        u8 ceiling = (u8)(255.0f * Theme::MaxOverlayOpacity());
-        return color.A > ceiling ? Color(color.R, color.G, color.B, ceiling) : color;
-    }
-
-    void DefaultRenderBackground(Element* element)
-    {
-        BorderRadius cr = element->Style.BorderRadius;
-
-        const bool frosted = element->Style.Material == Material::Frost && IsFrostEnabled();
-        const bool onFrost = element->Style.SurfaceMaterial == Material::Frost && IsFrostEnabled();
-
-        if (element->Style.HasShadow && Settings::IsShadowsEnabled())
-        {
-            const bool fillsOwnRect = element->Style.BackgroundColor.A == 255 && !frosted && !onFrost;
-            Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
-        }
-
-        if (frosted)
-        {
-            Renderer::DrawMaterial(element->Geometry.BorderRect, Theme::FrostMaterial(), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-            return;
-        }
-
-        Color bgColor = element->Style.BackgroundColor;
-        if (bgColor.A == 0) return;
-        if (onFrost) bgColor = ClampToFrostOpacity(bgColor);
-        Renderer::FillRect(element->Geometry.BorderRect, bgColor, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-    }
-
-    void DefaultRenderForeground(Element* element)
-    {
-        BorderRadius cr = element->Style.BorderRadius;
-        Border bw = element->Layout.Border;
-
-        Color borderColor = element->Style.BorderColor;
-        Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-
-        if (element->Behavior.Hoverable && !element->Behavior.SuppressHoverOverlay)
-        {
-            const f32 hotT = element->State.SampleHotT();
-            if (hotT > 0.0f)
-            {
-                const f32 hover = hotT * (element->Behavior.Selected ? 0.5f : 1.0f);
-                Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hover), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-            }
-        }
-        if (element->Behavior.Hoverable && !element->Behavior.SuppressPressedOverlay)
-        {
-            const f32 activeT = element->State.SampleActiveT();
-            if (activeT > 0.0f)
-            {
-                Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(activeT), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-            }
-        }
-    }
-
-    namespace
-    {
         S_FORCEINLINE u64 HashKeyed(const SChar* prefix, u64 key, u64 seed = 14695981039346656037ull)
         {
             u64 hash = HashString(prefix, seed);
-            hash ^= static_cast<u64>(u':');
-            hash *= 1099511628211ull;
+            hash = (hash ^ (u64)u':') * 1099511628211ull;
             SChar digits[20];
-            u32 digitCount = 0;
-            do
-            {
-                digits[digitCount++] = (SChar)(u'0' + key % 10);
-                key /= 10;
-            } while (key);
-            while (digitCount)
-            {
-                hash ^= static_cast<u64>(digits[--digitCount]);
-                hash *= 1099511628211ull;
-            }
+            u32 n = 0;
+            do { digits[n++] = (SChar)(u'0' + key % 10); key /= 10; } while (key);
+            while (n) hash = (hash ^ (u64)digits[--n]) * 1099511628211ull;
             return hash;
         }
 
         const SChar* FormatKeyedInto(const SChar* prefix, u64 key, SChar* stackBuf, u32 stackCap)
         {
-            const u32 prefixLength = SStr_Length(prefix);
-            const u32 needed = prefixLength + 22;
+            const u32 prefixLen = SStr_Length(prefix);
+            const u32 needed = prefixLen + 22;
             SChar* id = needed <= stackCap ? stackBuf : (SChar*)SArena_Alloc(GetArena(), (size_t)needed * sizeof(SChar), alignof(SChar));
-            memcpy(id, prefix, (size_t)prefixLength * sizeof(SChar));
+            memcpy(id, prefix, (size_t)prefixLen * sizeof(SChar));
             SChar digits[20];
-            u32 digitCount = 0;
-            do
-            {
-                digits[digitCount++] = (SChar)(u'0' + key % 10);
-                key /= 10;
-            } while (key);
-            SChar* out = id + prefixLength;
+            u32 n = 0;
+            do { digits[n++] = (SChar)(u'0' + key % 10); key /= 10; } while (key);
+            SChar* out = id + prefixLen;
             *out++ = u':';
-            while (digitCount) *out++ = digits[--digitCount];
+            while (n) *out++ = digits[--n];
             *out = 0;
             return id;
         }
@@ -2026,280 +1154,184 @@ namespace UI
         {
             S_FAIL_IF(!ctx || !ctx->FrameDataActive || ctx->FrameComplete, S("Elements can only be built during a UI frame"));
             S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
-            const u64 parentValue = ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0;
-            const u64 combined = HashCombine(parentValue, textHash);
+            const u64 combined = HashCombine(ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0, textHash);
             const u64 idValue = combined ? combined : 1;
             Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, idValue);
-            S_FAIL_IF(element == nullptr, S("UI::MakeElement: the element pool has no room for another element."));
+            S_FAIL_IF(!element, S("UI::MakeElement: the element pool has no room for another element."));
             *outIdValue = idValue;
             return element;
         }
-    }
 
-    static Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptions& options, const ElementType& type)
-    {
-        Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
-
-        bool wasVisible = element->Internal.Visible;
-        bool wasScrollable = element->Internal.Scrollable;
-        u32 previousFrameUsed = element->State.LastFrameUsed;
-        bool isFirstFrame = (previousFrameUsed == 0) || (ctx->CurrentFrame - previousFrameUsed > 1);
-        if (previousFrameUsed == ctx->CurrentFrame)
+        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptions& options, const ElementType& type)
         {
-            SChar message[256];
-            SStr_Format(message, S("UI::MakeElement: element id '%s' was used twice in one frame (0x%llx)."),
-                elementId.Text ? elementId.Text : S("(implicit)"), (unsigned long long)elementId.Value);
-            S_FAIL(message);
-        }
+            Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
 
-        if (element->Type != &type || isFirstFrame)
-        {
-            ReleaseElementData(*element);
-            element->Type = &type;
-            element->Data = AllocateElementData(type);
-        }
-        element->ID = elementId;
-        ctx->BuiltThisFrame++;
-        Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
+            const bool wasVisible = element->Internal.Visible;
+            const bool wasScrollable = element->Internal.Scrollable;
+            const u32 prevFrame = element->State.LastFrameUsed;
+            const bool isFirstFrame = (prevFrame == 0) || (ctx->CurrentFrame - prevFrame > 1);
+            if (prevFrame == ctx->CurrentFrame)
+            {
+                SChar message[256];
+                SStr_Format(message, S("UI::MakeElement: element id '%s' was used twice in one frame (0x%llx)."),
+                    elementId.Text ? elementId.Text : S("(implicit)"), (unsigned long long)elementId.Value);
+                S_FAIL(message);
+            }
 
-        element->Hierarchy.First = nullptr;
-        element->Hierarchy.Last = nullptr;
-        element->Hierarchy.Next = nullptr;
-        element->Hierarchy.Prev = nullptr;
-        element->Hierarchy.Parent = nullptr;
-        element->LogicalParent = nullptr;
-        element->Hierarchy.ChildCount = 0;
-        element->ChildLayerMask = 0;
-        element->HasScrollExemptChild = 0;
-        element->OwnsScroll = 0;
-        element->ScrollEnds = 0;
-        element->State.LastFrameUsed = ctx->CurrentFrame;
+            if (element->Type != &type || isFirstFrame)
+            {
+                ReleaseElementData(*element);
+                element->Type = &type;
+                element->Data = AllocateElementData(type);
+            }
+            element->ID = elementId;
+            ctx->BuiltThisFrame++;
+            Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
 
-        {
-            const ElementLayout& layoutOpts = options.Layout;
-            LayoutSpec& layout = element->Layout;
-            layout.Direction = layoutOpts.Direction.Or(FlexDirection::Column);
-            layout.Position = layoutOpts.Position.Or(Position::Relative);
-            layout.JustifyContent = layoutOpts.JustifyContent.Or(JustifyContent::Start);
-            layout.AlignItems = layoutOpts.AlignItems.Or(AlignItems::Stretch);
-            layout.AlignSelf = layoutOpts.AlignSelf.Or(AlignSelf::Auto);
-            layout.AlignContent = layoutOpts.AlignContent.Or(AlignContent::Stretch);
-            layout.Overflow = layoutOpts.Overflow.Or(Overflow::Visible);
-            layout.Wrap = layoutOpts.Wrap.Or((u8)0);
-            layout.Reverse = layoutOpts.Reverse.Or((u8)0);
-            layout.Width = layoutOpts.Width.Or(SizeFit());
-            layout.Height = layoutOpts.Height.Or(SizeFit());
-            layout.MinWidth = layoutOpts.MinWidth.Or(Size{});
-            layout.MinHeight = layoutOpts.MinHeight.Or(Size{});
-            layout.MaxWidth = layoutOpts.MaxWidth.Or(Size{});
-            layout.MaxHeight = layoutOpts.MaxHeight.Or(Size{});
-            layout.Margin = layoutOpts.Margin.Or(Margin{});
-            layout.Padding = layoutOpts.Padding.Or(Padding{});
-            layout.Border = layoutOpts.Border.Or(Border{});
-            layout.Inset = layoutOpts.Inset.Or(Inset{});
-            const bool row = layout.Direction == FlexDirection::Row;
-            layout.Gap = (row ? layoutOpts.ColumnGap : layoutOpts.RowGap).Or((u16)0);
-            layout.CrossGap = (row ? layoutOpts.RowGap : layoutOpts.ColumnGap).Or((u16)0);
-            layout.FlexGrow = layoutOpts.FlexGrow.Or((u16)0);
-            layout.FlexShrink = layoutOpts.FlexShrink.Or((u8)1);
-            layout.IgnoresParentScroll = 0;
-        }
-        {
-            const ElementStyleOptions& renderOpts = options.Style;
-            ElementStyle& render = element->Style;
-            render.RenderBackground = renderOpts.RenderBackground ? renderOpts.RenderBackground : DefaultRenderBackground;
-            render.RenderForeground = renderOpts.RenderForeground ? renderOpts.RenderForeground : DefaultRenderForeground;
-            element->Measure = renderOpts.MeasureContent;
+            element->Hierarchy = {};
+            element->LogicalParent = nullptr;
+            element->ChildLayerMask = 0;
+            element->HasScrollExemptChild = 0;
+            element->OwnsScroll = 0;
+            element->ScrollEnds = 0;
+            element->State.LastFrameUsed = ctx->CurrentFrame;
+
+            const ElementLayout& lo = options.Layout;
+            const FlexDirection dir = lo.Direction.Or(FlexDirection::Column);
+            const bool row = dir == FlexDirection::Row;
+            element->Layout = {
+                .Margin = lo.Margin.Or(Margin{}),
+                .Padding = lo.Padding.Or(Padding{}),
+                .Border = lo.Border.Or(Border{}),
+                .Width = lo.Width.Or(SizeFit()),
+                .Height = lo.Height.Or(SizeFit()),
+                .MaxWidth = lo.MaxWidth.Or(Size{}),
+                .MaxHeight = lo.MaxHeight.Or(Size{}),
+                .MinWidth = lo.MinWidth.Or(Size{}),
+                .MinHeight = lo.MinHeight.Or(Size{}),
+                .Gap = (row ? lo.ColumnGap : lo.RowGap).Or((u16)0),
+                .CrossGap = (row ? lo.RowGap : lo.ColumnGap).Or((u16)0),
+                .Inset = lo.Inset.Or(Inset{}),
+                .FlexGrow = lo.FlexGrow.Or((u16)0),
+                .FlexShrink = lo.FlexShrink.Or((u8)1),
+                .Direction = dir,
+                .JustifyContent = lo.JustifyContent.Or(JustifyContent::Start),
+                .AlignItems = lo.AlignItems.Or(AlignItems::Stretch),
+                .AlignSelf = lo.AlignSelf.Or(AlignSelf::Auto),
+                .AlignContent = lo.AlignContent.Or(AlignContent::Stretch),
+                .Overflow = lo.Overflow.Or(Overflow::Visible),
+                .Position = lo.Position.Or(Position::Relative),
+                .Wrap = lo.Wrap.Or((u8)0),
+                .Reverse = lo.Reverse.Or((u8)0),
+                .IgnoresParentScroll = 0,
+            };
+
+            const ElementStyleOptions& so = options.Style;
+            ElementStyle& style = element->Style;
+            style.RenderBackground = so.RenderBackground ? so.RenderBackground : DefaultRenderBackground;
+            style.RenderForeground = so.RenderForeground ? so.RenderForeground : DefaultRenderForeground;
+            element->Measure = so.MeasureContent;
             element->HasContentBaseline = 0;
             element->ContentMinHeightIsNatural = 0;
-            render.BackgroundColor = renderOpts.BackgroundColor.Or(Color{});
-            render.BorderColor = renderOpts.BorderColor.Or(Color{});
-            render.BorderRadius = renderOpts.BorderRadius.Or(BorderRadius{});
-            render.Material = renderOpts.Material.Or(Material::Solid);
-            render.HasShadow = renderOpts.Shadow.Set;
-            if (render.HasShadow) render.Shadow = *renderOpts.Shadow;
+            style.BackgroundColor = so.BackgroundColor.Or(Color{});
+            style.BorderColor = so.BorderColor.Or(Color{});
+            style.BorderRadius = so.BorderRadius.Or(BorderRadius{});
+            style.Material = so.Material.Or(Material::Solid);
+            style.HasShadow = so.Shadow.Set;
+            if (style.HasShadow) style.Shadow = *so.Shadow;
+            style.SurfaceMaterial = ctx->CurrentParent ? ctx->CurrentParent->Style.Material : Material::Solid;
 
-            Element* parent = ctx->CurrentParent;
-            render.SurfaceMaterial = parent ? parent->Style.Material : Material::Solid;
-        }
-        {
-            const ElementBehaviorOptions& flagOpts = options.Behavior;
+            const ElementBehaviorOptions& bo = options.Behavior;
+            const u32 dropKinds = bo.DropKinds.Or(0u) & ::Input::DropKind::All;
+            const Input::KeyboardCapture capture = bo.KeyboardCapture.Or(Input::KeyboardCapture::None);
+            const bool activatable = bo.KeyboardActivatable.Or(false) || capture != Input::KeyboardCapture::None;
             ElementBehavior& flags = element->Behavior;
-            flags = {};
-            flags.Hoverable = flagOpts.Hoverable.Or(false);
-            flags.Draggable = flagOpts.Draggable.Or(false);
-            flags.HideScrollbar = flagOpts.HideScrollbar.Or(false);
-            flags.MouseClickable = flagOpts.MouseClickable.Or(false);
-            const u32 dropKinds = flagOpts.DropKinds.Or(0u) & ::Input::DropKind::All;
-            flags.DropKinds = dropKinds;
-            flags.Droppable = dropKinds != 0;
-            flags.KeyboardFocusable = flagOpts.KeyboardFocusable.Or(false);
-            flags.KeyboardActivatable = flagOpts.KeyboardActivatable.Or(false);
-            if (flags.KeyboardActivatable) flags.KeyboardFocusable = true;
-            flags.KeyboardNavRootX = flagOpts.KeyboardNavRootX.Or(false);
-            flags.KeyboardNavRootY = flagOpts.KeyboardNavRootY.Or(false);
-            flags.KeyboardNavRootTransparent = flagOpts.KeyboardNavRootTransparent.Or(false);
-            flags.Disabled = flagOpts.Disabled.Or(false);
-            flags.Selected = flagOpts.Selected.Or(false);
-            flags.SuppressHoverOverlay = flagOpts.SuppressHoverOverlay.Or(false);
-            flags.SuppressPressedOverlay = flagOpts.SuppressPressedOverlay.Or(false);
-            flags.SuppressKeyboardFocusRing = flagOpts.SuppressKeyboardFocusRing.Or(false);
-            flags.SkipTabOrder = flagOpts.SkipTabOrder.Or(false);
-            flags.KeyboardCapture = flagOpts.KeyboardCapture.Or(Input::KeyboardCapture::None);
-            if (flags.KeyboardCapture != Input::KeyboardCapture::None)
+            flags = {
+                .Hoverable = bo.Hoverable.Or(false),
+                .Draggable = bo.Draggable.Or(false),
+                .HideScrollbar = bo.HideScrollbar.Or(false),
+                .MouseClickable = bo.MouseClickable.Or(false),
+                .Droppable = dropKinds != 0,
+                .DropKinds = dropKinds,
+                .KeyboardFocusable = bo.KeyboardFocusable.Or(false) || activatable,
+                .KeyboardActivatable = activatable,
+                .KeyboardNavRootX = bo.KeyboardNavRootX.Or(false),
+                .KeyboardNavRootY = bo.KeyboardNavRootY.Or(false),
+                .KeyboardNavRootTransparent = bo.KeyboardNavRootTransparent.Or(false),
+                .Disabled = bo.Disabled.Or(false),
+                .Selected = bo.Selected.Or(false),
+                .SuppressHoverOverlay = bo.SuppressHoverOverlay.Or(false),
+                .SuppressPressedOverlay = bo.SuppressPressedOverlay.Or(false),
+                .SuppressKeyboardFocusRing = bo.SuppressKeyboardFocusRing.Or(false),
+                .SkipTabOrder = bo.SkipTabOrder.Or(false),
+                .KeyboardCapture = capture,
+            };
+
+            element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == elementId
+                && flags.Droppable && !flags.Disabled && (flags.DropKinds & ctx->Drop.Summary.Kinds) != 0;
+            style.Cursor = flags.Disabled ? Cursor::Arrow : so.Cursor.Or(Cursor::Arrow);
+            if (ctx->DragState.SourceID == element->ID && (!flags.Draggable || !flags.MouseClickable || flags.Disabled))
             {
-                flags.KeyboardActivatable = true;
-                flags.KeyboardFocusable = true;
+                ctx->DragState.Cancelled = true;
+                CancelDrag(element->ID);
             }
-        }
 
-        element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == elementId
-            && element->Behavior.Droppable && !element->Behavior.Disabled
-            && (element->Behavior.DropKinds & ctx->Drop.Summary.Kinds) != 0;
-        element->Style.Cursor = options.Style.Cursor.Or(Cursor::Arrow);
-        if (ctx->DragState.SourceID == element->ID && (!element->Behavior.Draggable || !element->Behavior.MouseClickable || element->Behavior.Disabled))
-        {
-            ctx->DragState.Cancelled = true;
-            CancelDrag(element->ID);
-        }
+            style.Layer = so.Layer.Or((ctx->FloatingStackDepth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->CurrentFloatingLayer : Layer::Normal);
+            S_FAIL_IF((u8)style.Layer >= (u8)Layer::Count, S("Invalid element layer"));
+            style.Opacity = so.Opacity.Or(flags.Disabled ? Theme::DisabledOpacity : 1.0f);
 
-        element->Style.Layer = options.Style.Layer.Or((ctx->FloatingStackDepth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->CurrentFloatingLayer : Layer::Normal);
-        S_FAIL_IF((u8)element->Style.Layer >= (u8)Layer::Count, S("Invalid element layer"));
+            element->Internal = {};
+            element->Internal.Visible = isFirstFrame ? false : wasVisible;
+            element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
+            element->VisualTransform = {};
 
-        if (element->Behavior.Disabled)
-        {
-            element->Style.Cursor = Cursor::Arrow;
-        }
+            if (ctx->FloatingRootClaimID == UINT64_MAX) ctx->FloatingRootClaimID = elementId;
+            element->State.FloatingRootID = ctx->FloatingRootClaimID.Value;
 
-        element->Style.Opacity = options.Style.Opacity.Or(element->Behavior.Disabled ? Theme::DisabledOpacity : 1.0f);
-        element->Internal = {};
-        element->Internal.Visible = isFirstFrame ? false : wasVisible;
-        element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
-        element->VisualTransform = {};
+            element->Hierarchy.Parent = ctx->CurrentParent;
+            element->LogicalParent = ctx->CurrentLogicalParent;
+            if (!ctx->CurrentParent)
+            {
+                element->State.ParentKeyboardNavRootID = 0;
+                ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
+                if (flags.IsKeyboardNavRoot()) ctx->KeyboardNavRootID = element->ID;
+                return *element;
+            }
 
-        if (ctx->FloatingRootClaimID == UINT64_MAX)
-        {
-            ctx->FloatingRootClaimID = elementId;
-        }
-        element->State.FloatingRootID = ctx->FloatingRootClaimID.Value;
+            if (ctx->CurrentParent->Hierarchy.Last)
+            {
+                ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
+                element->Hierarchy.Prev = ctx->CurrentParent->Hierarchy.Last;
+                ctx->CurrentParent->Hierarchy.Last = element;
+            }
+            else
+            {
+                ctx->CurrentParent->Hierarchy.First = ctx->CurrentParent->Hierarchy.Last = element;
+            }
+            ctx->CurrentParent->Hierarchy.ChildCount++;
+            ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
 
-        element->Hierarchy.Parent = ctx->CurrentParent;
-        element->LogicalParent = ctx->CurrentLogicalParent;
-        if (ctx->CurrentParent == nullptr)
-        {
-            element->State.ParentKeyboardNavRootID = 0;
-            ctx->RootElement = element;
-            ctx->CurrentParent = element;
-            ctx->CurrentLogicalParent = element;
-            if (element->Behavior.IsKeyboardNavRoot())
+            Element* lp = element->LogicalParent;
+            element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
+
+            Element* owningRoot = ResolveParentKeyboardNavRoot(element);
+            if (owningRoot && owningRoot->State.KeyboardFocusTargetID == element->ID.Value)
+            {
+                const KeyboardFocusState state = owningRoot->State.KeyboardFocusTargetState;
+                const bool valid = (state == KeyboardFocusState::Hot && flags.KeyboardFocusable)
+                                   || (state == KeyboardFocusState::Active && (flags.KeyboardActivatable || flags.IsKeyboardNavRoot()));
+                if (!valid && !RestoreSuspendedKeyboardFocus(element, false)) ClearKeyboardFocusTarget(owningRoot);
+            }
+            if (flags.IsKeyboardNavRoot()
+                && (!owningRoot
+                    || (owningRoot->ID == ctx->KeyboardNavRootID && owningRoot->State.KeyboardFocusTargetID == element->ID.Value
+                        && owningRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)))
             {
                 ctx->KeyboardNavRootID = element->ID;
             }
             return *element;
         }
-        else if (ctx->CurrentParent->Hierarchy.Last != nullptr)
-        {
-            ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
-            element->Hierarchy.Prev = ctx->CurrentParent->Hierarchy.Last;
-            ctx->CurrentParent->Hierarchy.Last = element;
-        }
-        else
-        {
-            ctx->CurrentParent->Hierarchy.First = element;
-            ctx->CurrentParent->Hierarchy.Last = element;
-        }
-        ctx->CurrentParent->Hierarchy.ChildCount++;
-        ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)element->Style.Layer);
 
-        Element* logicalParent = element->LogicalParent;
-        if (!logicalParent)
-        {
-            element->State.ParentKeyboardNavRootID = 0;
-        }
-        else if (logicalParent->Behavior.IsKeyboardNavRoot())
-        {
-            element->State.ParentKeyboardNavRootID = logicalParent->ID.Value;
-        }
-        else
-        {
-            element->State.ParentKeyboardNavRootID = logicalParent->State.ParentKeyboardNavRootID;
-        }
-
-        Element* owningKeyboardRoot = ResolveParentKeyboardNavRoot(element);
-        if (owningKeyboardRoot && owningKeyboardRoot->State.KeyboardFocusTargetID == element->ID.Value)
-        {
-            KeyboardFocusState state = owningKeyboardRoot->State.KeyboardFocusTargetState;
-            bool valid = (state == KeyboardFocusState::Hot && element->Behavior.KeyboardFocusable) || (state == KeyboardFocusState::Active && (element->Behavior.KeyboardActivatable || element->Behavior.IsKeyboardNavRoot()));
-            if (!valid && !RestoreSuspendedKeyboardFocus(element, false))
-            {
-                ClearKeyboardFocusTarget(owningKeyboardRoot);
-            }
-        }
-
-        if (element->Behavior.IsKeyboardNavRoot())
-        {
-            Element* parentNavRoot = ResolveParentKeyboardNavRoot(element);
-            if (!parentNavRoot || (parentNavRoot->ID == g_Context->KeyboardNavRootID && parentNavRoot->State.KeyboardFocusTargetID == element->ID.Value && parentNavRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
-            {
-                g_Context->KeyboardNavRootID = element->ID;
-            }
-        }
-
-        return *element;
-    }
-
-    Element& MakeElement(const SChar* id, const ElementOptions& options, const ElementType& type)
-    {
-        S_FAIL_IF(!id || !id[0], S("An element ID is required"));
-        Context* ctx = g_Context;
-        const u64 textHash = HashString(id);
-        u64 idValue = 0;
-        Element* element = AcquireElement(ctx, textHash, &idValue);
-
-        const SChar* internedText = element->ID.Text;
-        if (internedText)
-        {
-#if defined(_DEBUG)
-            S_FAIL_IF(SStr_Compare(internedText, id) != 0, S("Element ID hash collision"));
-#endif
-        }
-        else
-        {
-            internedText = InternString(id, textHash);
-        }
-        return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
-    }
-
-    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
-    {
-        S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
-        Context* ctx = g_Context;
-        const u64 textHash = HashKeyed(prefix, key);
-        u64 idValue = 0;
-        Element* element = AcquireElement(ctx, textHash, &idValue);
-
-        const SChar* internedText = element->ID.Text;
-        if (internedText)
-        {
-#if defined(_DEBUG)
-            SChar stackBuf[128];
-            const SChar* formatted = FormatKeyedInto(prefix, key, stackBuf, 128);
-            S_FAIL_IF(SStr_Compare(internedText, formatted) != 0, S("Element ID hash collision"));
-#endif
-        }
-        else
-        {
-            SChar stackBuf[128];
-            const SChar* formatted = FormatKeyedInto(prefix, key, stackBuf, 128);
-            internedText = InternString(formatted, textHash);
-        }
-        return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
-    }
-
-    Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
-
-    namespace
-    {
         bool MultiPress(const Context* ctx, u8 button, ElementID id, u32 count)
         {
             constexpr i32 c_multiClickDistanceSq = 10 * 10;
@@ -2322,209 +1354,112 @@ namespace UI
             ConsumeEvent(evt);
             Runtime::RequestNextFrame(Runtime::FrameReason::Input);
         }
-    }
 
-    ElementResult ResultFromElement(Element* element)
-    {
-        auto* ctx = g_Context;
-        ElementResult result = {};
-        result.Box = element;
-
-        if (!element) return result;
-
-        if (ctx->DragState.SourceID == element->ID)
+        S_NOINLINE void ProcessPointerAndScrollEvents(
+            Context* ctx, Element* element, ElementResult& result, KeyboardFocusState keyboardFocus, bool activates, i8& hoverAllowedCache)
         {
-            if (!EligibleDragSource(element))
+            const auto& elFlags = element->Behavior;
+            const auto& elGeo = element->Geometry;
+            const bool isClickable = elFlags.MouseClickable;
+            auto hoverAllowed = [&]() -> bool
             {
-                ctx->DragState.Cancelled = true;
-                CancelDrag(element->ID);
-            }
-            if (ctx->DragState.Started) result.Flags |= DragStarted;
-            if (ctx->DragState.Released || ctx->DragState.Cancelled) result.Flags |= DragEnded;
-        }
-        if (element->State.IsDropTarget) result.Flags |= DropHovering;
-        if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
+                if (hoverAllowedCache < 0) hoverAllowedCache = IsHoverInputAllowed(element) ? 1 : 0;
+                return hoverAllowedCache != 0;
+            };
 
-        const auto& elFlags = element->Behavior;
-        const auto& elInternalFlags = element->Internal;
-        const auto& elState = element->State;
-        const auto& elGeo = element->Geometry;
-
-        const bool anyInteractive = elFlags.MouseClickable || elFlags.Hoverable || elFlags.Draggable || elFlags.Droppable || elFlags.KeyboardFocusable || elInternalFlags.Scrollable;
-
-        if (!anyInteractive)
-        {
-            element->State.KeyboardFocus = KeyboardFocusState::None;
-
-            Point32 passiveMouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
-            if (PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
-            {
-                result.Flags |= MouseOver;
-            }
-            return result;
-        }
-
-        const bool isClickable = elFlags.MouseClickable;
-
-        const bool activates = !elFlags.Disabled;
-        KeyboardFocusState keyboardFocus = KeyboardFocusState::None;
-        i8 hoverAllowedCache = -1;
-        auto hoverAllowed = [&]() -> bool
-        {
-            if (hoverAllowedCache < 0) hoverAllowedCache = IsHoverInputAllowed(element) ? 1 : 0;
-            return hoverAllowedCache != 0;
-        };
-
-        Rect32 borderRect = elGeo.BorderRect;
-        Rect32 clipRect = elGeo.ClipRect;
-
-        if (elFlags.KeyboardFocusable || elFlags.IsKeyboardNavRoot())
-        {
-            Element* navRoot = ResolveParentKeyboardNavRoot(element);
-            if (navRoot)
-            {
-                ElementID activeRootID = EffectiveKeyboardNavRootID();
-                if (navRoot->ID == activeRootID && navRoot->State.KeyboardFocusTargetID == element->ID.Value)
-                {
-                    keyboardFocus = navRoot->State.KeyboardFocusTargetState;
-                }
-            }
-        }
-
-        bool canConsumeEvents = isClickable || elInternalFlags.Scrollable || keyboardFocus != KeyboardFocusState::None;
-        if (!canConsumeEvents) goto post_events;
-
-        {
-            u32 wantedEvents = (1u << (u8)EventKind::InputReset);
-            if (isClickable) wantedEvents |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
-            if (elInternalFlags.Scrollable) wantedEvents |= (1u << (u8)EventKind::Scroll);
-            if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
-                wantedEvents |= (1u << (u8)EventKind::Action);
-            if ((ctx->UnconsumedEventMask & wantedEvents) == 0)
-            {
-                result.Modifiers |= ctx->FrameModifiers;
-                goto keyboard_events;
-            }
-        }
-
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            bool taken = false;
-            result.Modifiers |= evt->Modifiers;
-            if (evt->Kind == EventKind::InputReset)
-            {
-                for (ElementID& active : ctx->ActiveID)
-                {
-                    if (active == element->ID) active = 0;
-                }
-            }
-
-            bool isMouse = IsPointerButton(evt->PointerButton);
-            bool needsGeometry = isMouse || evt->Kind == EventKind::Scroll;
-
-            Point32 evtMouse = {};
-            bool inBounds = false;
-
-            if (needsGeometry)
-            {
-                evtMouse = TransformPoint(evt->Position, elGeo.CumulativeScrollTransform);
-                inBounds = PointInRect(evtMouse, borderRect) && PointInRect(evtMouse, clipRect);
-            }
-
-            u8 btnIdx = isMouse ? (u8)MouseButtonFromPointer(evt->PointerButton) : 0;
-            bool pointerTargetsElement = !needsGeometry || !ctx->PointerRoutingValid || evt->TargetID == element->ID;
-
-            if (isClickable && evt->Kind == EventKind::PointerDown && inBounds && isMouse && pointerTargetsElement && hoverAllowed())
-            {
-                if (activates)
-                {
-                    ctx->HotID = element->ID;
-                    ctx->ActiveID[btnIdx] = element->ID;
-                    result.Flags |= (LeftPressed << btnIdx);
-                    result.PressPosition = evtMouse;
-
-                    for (u32 i = Context::PRESS_HISTORY_DEPTH - 1; i > 0; --i)
-                    {
-                        ctx->PressIDHistory[btnIdx][i] = ctx->PressIDHistory[btnIdx][i - 1];
-                        ctx->PressTimestampHistory[btnIdx][i] = ctx->PressTimestampHistory[btnIdx][i - 1];
-                        ctx->PressPositionHistory[btnIdx][i] = ctx->PressPositionHistory[btnIdx][i - 1];
-                    }
-                    ctx->PressIDHistory[btnIdx][0] = element->ID;
-                    ctx->PressTimestampHistory[btnIdx][0] = evt->TimestampUs;
-                    ctx->PressPositionHistory[btnIdx][0] = evtMouse;
-                }
-
-                taken = true;
-            }
-
-            if (isClickable && evt->Kind == EventKind::PointerUp && isMouse && ctx->ActiveID[btnIdx] == element->ID && inBounds && pointerTargetsElement)
-            {
-                ctx->ActiveID[btnIdx] = 0;
-                taken = true;
-
-                if (activates)
-                {
-                    result.Flags |= (LeftReleased << btnIdx);
-
-                    result.Flags |= (LeftClicked << btnIdx);
-
-                    if (MultiPress(ctx, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
-                    if (MultiPress(ctx, btnIdx, element->ID, 3)) result.Flags |= (LeftTripleClicked << btnIdx);
-                }
-            }
-
-            if (isClickable && evt->Kind == EventKind::PointerUp && isMouse && ctx->ActiveID[btnIdx] == element->ID && !inBounds && pointerTargetsElement)
-            {
-                ctx->HotID = 0;
-                ctx->ActiveID[btnIdx] = 0;
-                if (activates) result.Flags |= (LeftReleased << btnIdx);
-                taken = true;
-            }
-
-            if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Kind == EventKind::Action && (evt->Action == Input::Builtins::Get().Accept || evt->Action == Input::Builtins::Get().Activate))
-            {
-                SetInputModality(InputModality::Keyboard);
-                result.Flags |= KeyboardPressed;
-                taken = true;
-            }
-
-            if (elInternalFlags.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement && (ctx->PointerRoutingValid || (inBounds && hoverAllowed())))
-            {
-                result.ScrollX += ScrollPixelsFromDelta(evt->ScrollDeltaX, evt->ScrollUnit);
-                result.ScrollY += ScrollPixelsFromDelta(evt->ScrollDeltaY, evt->ScrollUnit);
-                taken = true;
-            }
-
-            if (taken) ConsumeEvent(evt);
-        }
-
-    keyboard_events:
-        if (keyboardFocus != KeyboardFocusState::None
-            && (ctx->UnconsumedEventMask & ((1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action))) != 0)
-        {
-            const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
-            SString textRun = {};
-            u32 textCapacity = 0;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0)
+                bool taken = false;
+                result.Modifiers |= evt->Modifiers;
+                if (evt->Kind == EventKind::InputReset)
+                    for (ElementID& active : ctx->ActiveID)
+                        if (active == element->ID) active = 0;
+
+                const bool isMouse = IsPointerButton(evt->PointerButton);
+                const bool needsGeometry = isMouse || evt->Kind == EventKind::Scroll;
+                Point32 evtMouse = {};
+                bool inBounds = false;
+                if (needsGeometry)
                 {
-                    textCapacity += evt->CodePoint >= 0x10000 ? 2 : 1;
+                    evtMouse = TransformPoint(evt->Position, elGeo.CumulativeScrollTransform);
+                    inBounds = PointInRect(evtMouse, elGeo.BorderRect) && PointInRect(evtMouse, elGeo.ClipRect);
                 }
-            }
 
-            if (textCapacity > 0)
-            {
-                textRun = SString_MakeEmpty(GetArena(), textCapacity + 1);
-            }
+                const u8 btnIdx = isMouse ? (u8)MouseButtonFromPointer(evt->PointerButton) : 0;
+                const bool pointerTargetsElement = !needsGeometry || !ctx->PointerRoutingValid || evt->TargetID == element->ID;
 
-            // An element takes one keyboard operation a frame, a run of typed text counting as one,
-            // because its result has one slot of each kind. What it would take after that is held
-            // back for the next frame, in order, so keys that arrive faster than frames are neither
-            // dropped nor reordered (typing x, Backspace, y still deletes x).
-            bool tookOperation = false;
-            bool tookText = false;
-            bool deferring = false;
+                if (isClickable && isMouse && pointerTargetsElement)
+                {
+                    if (evt->Kind == EventKind::PointerDown && inBounds && hoverAllowed())
+                    {
+                        if (activates)
+                        {
+                            ctx->HotID = element->ID;
+                            ctx->ActiveID[btnIdx] = element->ID;
+                            result.Flags |= (LeftPressed << btnIdx);
+                            result.PressPosition = evtMouse;
+                            for (u32 i = Context::PRESS_HISTORY_DEPTH - 1; i > 0; --i)
+                            {
+                                ctx->PressIDHistory[btnIdx][i] = ctx->PressIDHistory[btnIdx][i - 1];
+                                ctx->PressTimestampHistory[btnIdx][i] = ctx->PressTimestampHistory[btnIdx][i - 1];
+                                ctx->PressPositionHistory[btnIdx][i] = ctx->PressPositionHistory[btnIdx][i - 1];
+                            }
+                            ctx->PressIDHistory[btnIdx][0] = element->ID;
+                            ctx->PressTimestampHistory[btnIdx][0] = evt->TimestampUs;
+                            ctx->PressPositionHistory[btnIdx][0] = evtMouse;
+                        }
+                        taken = true;
+                    }
+                    else if (evt->Kind == EventKind::PointerUp && ctx->ActiveID[btnIdx] == element->ID)
+                    {
+                        ctx->ActiveID[btnIdx] = 0;
+                        if (!inBounds) ctx->HotID = 0;
+                        if (activates)
+                        {
+                            result.Flags |= (LeftReleased << btnIdx);
+                            if (inBounds)
+                            {
+                                result.Flags |= (LeftClicked << btnIdx);
+                                if (MultiPress(ctx, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
+                                if (MultiPress(ctx, btnIdx, element->ID, 3)) result.Flags |= (LeftTripleClicked << btnIdx);
+                            }
+                        }
+                        taken = true;
+                    }
+                }
+
+                if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot
+                    && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Kind == EventKind::Action
+                    && (evt->Action == Input::Builtins::Get().Accept || evt->Action == Input::Builtins::Get().Activate))
+                {
+                    SetInputModality(InputModality::Keyboard);
+                    result.Flags |= KeyboardPressed;
+                    taken = true;
+                }
+
+                if (element->Internal.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement
+                    && (ctx->PointerRoutingValid || (inBounds && hoverAllowed())))
+                {
+                    result.ScrollX += ScrollPixelsFromDelta(evt->ScrollDeltaX, evt->ScrollUnit);
+                    result.ScrollY += ScrollPixelsFromDelta(evt->ScrollDeltaY, evt->ScrollUnit);
+                    taken = true;
+                }
+
+                if (taken) ConsumeEvent(evt);
+            }
+        }
+
+        S_NOINLINE void ProcessKeyboardResultEvents(ElementResult& result, KeyboardFocusState keyboardFocus, bool activates)
+        {
+            const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
+            u32 textCapacity = 0;
+            for (Event* evt = nullptr; NextEvent(&evt);)
+                if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0) textCapacity += evt->CodePoint >= 0x10000 ? 2 : 1;
+
+            SString textRun = textCapacity > 0 ? SString_MakeEmpty(GetArena(), textCapacity + 1) : SString{};
+            // An element takes one keyboard operation a frame (a run of typed text counts as one);
+            // later events are held back in order for the next frame so fast bursts never reorder.
+            bool tookOperation = false, tookText = false, deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (keyboardActive && evt->Kind == EventKind::Key && evt->IsText)
@@ -2533,116 +1468,502 @@ namespace UI
                     else ConsumeEvent(evt);
                     continue;
                 }
-
                 if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0)
                 {
-                    if (deferring || (tookOperation && !tookText))
-                    {
-                        deferring = true;
-                        DeferEvent(evt);
-                        continue;
-                    }
+                    if (deferring || (tookOperation && !tookText)) { deferring = true; DeferEvent(evt); continue; }
                     SChar units[2];
-                    u32 unitCount = SChar_EncodeUtf16(evt->CodePoint, units);
+                    const u32 unitCount = SChar_EncodeUtf16(evt->CodePoint, units);
                     SStringInternal::AppendCounted(textRun, units, unitCount);
                     tookOperation = tookText = true;
                     ConsumeEvent(evt);
                     continue;
                 }
+                if (evt->Kind != EventKind::Action || evt->ActionScope != Input::ActionScope::ActiveElement) continue;
 
-                if (evt->Kind != EventKind::Action) continue;
-                if (evt->ActionScope != Input::ActionScope::ActiveElement) continue;
-
-                const Input::ActionSemantics& semantics = evt->Semantics;
-                const bool navigates = keyboardActive && semantics.Kind == Input::Semantic::Navigate;
-                const bool edits = keyboardActive && semantics.Kind == Input::Semantic::Edit;
-                const bool submits = keyboardActive && activates && semantics.Kind == Input::Semantic::Accept;
-                const bool cancels = semantics.Kind == Input::Semantic::Cancel;
+                const auto& sem = evt->Semantics;
+                const bool navigates = keyboardActive && sem.Kind == Input::Semantic::Navigate;
+                const bool edits = keyboardActive && sem.Kind == Input::Semantic::Edit;
+                const bool submits = keyboardActive && activates && sem.Kind == Input::Semantic::Accept;
+                const bool cancels = sem.Kind == Input::Semantic::Cancel;
                 if (!navigates && !edits && !submits && !cancels) continue;
 
-                if (deferring || tookOperation)
-                {
-                    deferring = true;
-                    DeferEvent(evt);
-                    continue;
-                }
+                if (deferring || tookOperation) { deferring = true; DeferEvent(evt); continue; }
                 tookOperation = true;
 
-                if (navigates)
-                {
-                    result.Navigate = {
-                        true,
-                        semantics.DeltaUnit,
-                        semantics.DeltaX,
-                        semantics.DeltaY,
-                        (evt->Modifiers & ::Input::Modifier::Shift) != 0,
-                    };
-                }
-                else if (edits)
-                {
-                    result.Edit = {
-                        true,
-                        semantics.Op,
-                        semantics.DeltaUnit,
-                        semantics.DeltaX,
-                    };
-                }
-                else if (submits)
-                {
-                    result.Submitted = true;
-                    result.SubmitModifiers = evt->Modifiers;
-                }
-                else
-                {
-                    result.Cancelled = true;
-                }
+                if (navigates) result.Navigate = { true, sem.DeltaUnit, sem.DeltaX, sem.DeltaY, (evt->Modifiers & ::Input::Modifier::Shift) != 0 };
+                else if (edits) result.Edit = { true, sem.Op, sem.DeltaUnit, sem.DeltaX };
+                else if (submits) { result.Submitted = true; result.SubmitModifiers = evt->Modifiers; }
+                else result.Cancelled = true;
                 ConsumeEvent(evt);
             }
-
             result.Text = textRun;
         }
 
-    post_events:
+        [[noreturn]] S_NOINLINE void FailUnbalanced(const SChar* builder)
+        {
+            constexpr u32 c_shown = 8;
+            const Element* open[c_shown];
+            u32 count = 0;
+            for (const Element* el = g_Context->CurrentParent; el && el != g_Context->RootElement; el = VisualParentOf(el))
+            {
+                if (count < c_shown) open[count] = el;
+                ++count;
+            }
+            SChar message[512];
+            SStr_Format(message, S("%s ended with %u element%s still open: "), builder, count, count == 1 ? S("") : S("s"));
+            if (count > c_shown) SStr_Append(message, S("... > "));
+            for (u32 i = min(count, c_shown); i > 0; --i)
+            {
+                SStr_Append(message, S("'"));
+                SStr_Append(message, open[i - 1]->ID.Text ? open[i - 1]->ID.Text : S("?"));
+                SStr_Append(message, i > 1 ? S("' > ") : S("'"));
+            }
+            SStr_Append(message, S(". A Begin is missing its End: the innermost may be the one, or may have been closed by an End meant for another."));
+            S_FAIL(message);
+        }
+
+        void ApplyKeyboardScroll()
+        {
+            const auto& keys = Input::Builtins::Get();
+            Element* target = nullptr;
+            bool resolved = false;
+            for (Event* evt = nullptr; NextEvent(&evt);)
+            {
+                if (evt->Kind != EventKind::Action || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
+                const Input::ActionHandle a = evt->Action;
+                const bool page = a == keys.MovePageUp || a == keys.MovePageDown || a == keys.Activate;
+                const bool edge = a == keys.MoveDocumentStart || a == keys.MoveDocumentEnd || a == keys.MoveLineStart || a == keys.MoveLineEnd;
+                const bool line = a == keys.MoveUp || a == keys.MoveDown;
+                const bool sideways = a == keys.MoveCharacterPrevious || a == keys.MoveCharacterNext;
+                if (!page && !edge && !line && !sideways) continue;
+
+                if (!resolved)
+                {
+                    const KeyboardFocusInfo focus = GetKeyboardFocus();
+                    Element* start = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : GetElement(g_Context->ScrollTargetID);
+                    if (!start) start = GetElement(g_Context->ScrollTargetID);
+                    for (Element* el = start; el; el = VisualParentOf(el))
+                        if (el->OwnsScroll && el->Internal.Scrollable) { target = el; break; }
+                    resolved = true;
+                }
+                if (!target) return;
+
+                const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
+                const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
+                const bool back = a == keys.MovePageUp || a == keys.MoveDocumentStart || a == keys.MoveLineStart || a == keys.MoveUp || a == keys.MoveCharacterPrevious;
+                f32 x = target->Scroll.TargetX, y = target->Scroll.TargetY;
+                if (page) y += (back ? -1.0f : 1.0f) * max(view * 0.875f, step);
+                else if (edge) y = back ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
+                else if (line) y += back ? -step : step;
+                else x += back ? -step : step;
+                ScrollTo(target->ID, { (i32)x, (i32)y });
+                ConsumeEvent(evt);
+            }
+        }
+    }
+
+    void AddAppBarControlArea(Rect32 area)
+    {
+        if (g_Context->AppBarControlAreaCount < Context::MAX_APP_BAR_AREAS)
+            g_Context->AppBarControlAreas[g_Context->AppBarControlAreaCount++] = area;
+    }
+
+    void AddAppBarDragArea(Rect32 area)
+    {
+        if (g_Context->AppBarDragAreaCount < Context::MAX_APP_BAR_AREAS)
+            g_Context->AppBarDragAreas[g_Context->AppBarDragAreaCount++] = area;
+    }
+
+    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes)
+    {
+        Context* ctx = SArena_PushAndZeroStruct(permanentArena, Context);
+        ctx->Theme = Theme::Internal::Create(permanentArena, themes);
+        Theme::Internal::Bind(ctx->Theme);
+        ctx->Settings = Settings::Internal::Create(permanentArena);
+        Settings::Internal::Bind(ctx->Settings);
+        Settings::Internal::Load();
+        ctx->Actions = Input::Internal::Create(permanentArena, { Runtime::Settings::Save, Runtime::Settings::RequestSaveAfterInitialization });
+        Input::Internal::Bind(ctx->Actions);
+        Runtime::Settings::RegisterSection({ S("hotkeys"), Input::Internal::LoadBindings, Input::Internal::SaveBindings, nullptr });
+        Input::Internal::RegisterBuiltins();
+        ctx->Overlay = DebugOverlay::Create(permanentArena);
+        DebugOverlay::Bind(ctx->Overlay);
+
+        ctx->Arena = permanentArena;
+        ctx->OwnerThread = SCurrentThreadId();
+        ctx->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
+        ctx->FrameContext->Arena = frameArena;
+        ctx->ElementPool = SSparseSet_Make<Element>(512, "element pool", 16ULL << 30);
+        ctx->StringArenas[0] = SArena_MakeSmall("element ids");
+        ctx->StringArenas[1] = SArena_MakeSmall("element ids");
+        ResizeStringBuckets(ctx, c_initialStringBuckets);
+        Bind(ctx);
+        return ctx;
+    }
+
+    void Internal::CompleteRegistration() { Input::Internal::CompleteRegistration(); }
+    void Internal::ShutdownProcess() { TextInternal::Shutdown(); }
+
+    void Internal::Destroy(Context* ctx)
+    {
+        S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("UI shutdown belongs to the UI thread"));
+        Context* previous = g_Context;
+        g_Context = ctx;
+        SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element) { ReleaseElementData(element); });
+        for (u32 i = 0; i < ctx->FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->FrameDrops[i]);
+        ctx->FrameDropCount = 0;
+        g_Context = previous == ctx ? nullptr : previous;
+        for (ElementDataPool* pool = ctx->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
+        ctx->DataPools = nullptr;
+        SArena_Release(&ctx->StringArenas[0]);
+        SArena_Release(&ctx->StringArenas[1]);
+        SSparseSet_Release(&ctx->ElementPool);
+    }
+
+    void Internal::Bind(Context* ctx)
+    {
+        g_Context = ctx;
+        Theme::Internal::Bind(ctx ? ctx->Theme : nullptr);
+        Settings::Internal::Bind(ctx ? ctx->Settings : nullptr);
+        Input::Internal::Bind(ctx ? ctx->Actions : nullptr);
+        DebugOverlay::Bind(ctx ? ctx->Overlay : nullptr);
+        if (ctx) Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
+    }
+
+    const Rect32* Internal::GetDragAreas(u32* outCount)
+    {
+        *outCount = g_Context->AppBarDragAreaCount;
+        return g_Context->AppBarDragAreas;
+    }
+
+    Internal::DropAnswer Internal::GetDropAnswer()
+    {
+        const auto& drop = g_Context->Drop;
+        return { drop.Active && drop.TargetID.IsValid() ? drop.TargetKinds : 0u, drop.EventsRead };
+    }
+
+    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
+    {
+        auto* ctx = g_Context;
+        S_FAIL_IF(ctx->FrameDataActive, S("Previous UI frame data was not closed"));
+        S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("UI frames run on the thread that created the context"));
+        ctx->FrameDataActive = true;
+        ctx->FrameComplete = false;
+        ctx->CurrentFrame++;
+        Input::Internal::BeginFrame();
+        ctx->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
+
+        const f32 dt = Runtime::GetFrameDeltaMs() / 1000.0f;
+        const f32 rawRate = (dt > 0.0f && isfinite(dt)) ? 1.0f - powf(2.0f, -60.0f * dt) : 0.0f;
+        ctx->AnimRate = Settings::IsMotionReduced() ? 1.0f : max(0.0f, min(rawRate, 1.0f));
+
+        const f32 safeScale = (scale > 0.0f && isfinite(scale)) ? scale : 1.0f;
+        ctx->FrameContext->Scale = safeScale;
+        ctx->FrameContext->WindowSize = { (u32)(windowSize.Width / safeScale), (u32)(windowSize.Height / safeScale) };
+        ctx->FrostEnabled = Settings::IsFrostedLayersEnabled();
+
+        ctx->Events = {};
+        const u32 deferredCount = ctx->DeferredEventCount;
+        ctx->DeferredEventCount = 0;
+        for (u32 i = 0; i < deferredCount; i++) PushEvent(ctx->DeferredEvents[i]);
+
+        ctx->HotID = 0;
+        ctx->FrameCursor = Cursor::Arrow;
+        for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
+            if (ctx->ActiveID[k] != 0 && !ctx->Mouse[k].Down) ctx->ActiveID[k] = 0;
+        for (Context::MouseEdges& edges : ctx->Mouse) edges.Pressed = false;
+
+        if (ctx->DragState.Released || ctx->DragState.Cancelled) ctx->DragState = {};
+        ctx->DragState.Started = false;
+        ctx->DragState.Samples = nullptr;
+        ReleaseFrameDrops();
+
+        ctx->FloatingStackDepth = 0;
+        ctx->FloatingRootClaimID = 0;
+        ctx->CurrentFloatingLayer = Layer::Normal;
+        ctx->PointerRoutingValid = false;
+        ctx->HoverTarget = nullptr;
+        ctx->PressTargetID = ctx->ScrollTargetID = 0;
+        ctx->UnconsumedEventMask = 0;
+        ctx->FrameModifiers = 0;
+    }
+
+    void Build()
+    {
+        auto* ctx = g_Context;
+        Input::Internal::ResolveEvents();
+        ctx->CancelPressed = HasRootNavAction(Input::Builtins::Get().Cancel);
+
+        RoutePointerInput();
+        ResolveDragInput();
+        ResolveDropInput();
+        ctx->CancelledNavRootID = 0;
+        ProcessKeyboardNavFocus();
+        ctx->UnconsumedEventMask = 0;
+        ctx->FrameModifiers = 0;
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            ctx->UnconsumedEventMask |= (1u << (u8)evt->Kind);
+            ctx->FrameModifiers |= evt->Modifiers;
+        }
+        ctx->AppBarControlAreaCount = ctx->AppBarDragAreaCount = ctx->BuiltThisFrame = 0;
+        ctx->PreviousKeyboardNavRootID = ctx->KeyboardNavRootID;
+        ctx->KeyboardNavRootID = 0;
+        ctx->KeyboardNavRootExplicitlyChanged = false;
+        ctx->StyleStackDepth = ctx->KeyboardCaptureDepth = 0;
+        ctx->CurrentStyle = {};
+        ctx->CurrentParent = ctx->CurrentLogicalParent = nullptr;
+
+        const Size32 win = ctx->FrameContext->WindowSize;
+        MakeElement(S("__root"), ElementOptions{}.Width(SizePixels(win.Width)).Height(SizePixels(win.Height)).KeyboardNavRootY());
+    }
+
+    void EndFrame()
+    {
+        auto* ctx = g_Context;
+        Internal::CheckBalanced(S("The frame's build"));
+        S_FAIL_IF(ctx->StyleStackDepth != 0);
+        S_FAIL_IF(ctx->KeyboardCaptureDepth != 0);
+
+        Input::Internal::DispatchGlobal();
+        ApplyKeyboardScroll();
+
+        if (ctx->Mouse[(u8)MouseButton::Left].Pressed && ctx->ActiveID[(u8)MouseButton::Left] == 0)
+        {
+            Element* root = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value);
+            if (!root) root = ctx->RootElement;
+            if (root && root->Behavior.IsKeyboardNavRoot()) ClearKeyboardFocusTarget(root);
+        }
+
+        const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
+        const Size32 window = ctx->FrameContext->WindowSize;
+        Constraints wc;
+        wc.MinWidth = wc.MaxWidth = window.Width;
+        wc.MinHeight = wc.MaxHeight = window.Height;
+
+        Perf::SetScope(Perf::NoElement);
+        u32 (*perfPlace)(LayoutNode*) = Perf::IsEnabled() ? +[](LayoutNode* n) { return AsElement(n)->PerfPlace; } : nullptr;
+        Crash::NotePhase(Crash::Phase::Layout);
+        const u64 measureStart = Time::GetHighResTicks();
+        LayoutMeasure(ctx->RootElement, wc, GetArena(), perfPlace);
+        const u64 arrangeStart = Time::GetHighResTicks();
+        const LayoutResult layout = LayoutArrange(ctx->RootElement, GetArena(), ctx->AnimRate);
+        if (ctx->Drop.Active && UpdateDropTarget(true) != ctx->Drop.TargetID)
+            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+
+        Crash::NotePhase(Crash::Phase::Render);
+        const u64 renderStart = Time::GetHighResTicks();
+        if (ctx->RootElement)
+        {
+            RenderElement(ctx->RootElement);
+            if (ctx->CurrentInputModality == InputModality::Keyboard)
+                if (Element* focusTarget = ResolveKeyboardFocusTarget())
+                    RenderKeyboardFocusOverlayElement(ctx->RootElement, focusTarget, 1.0f);
+        }
+        const u64 renderEnd = Time::GetHighResTicks();
+        Perf::SetScope(Perf::NoElement);
+        if (layout.NeedsAnotherFrame) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+
+        const f32 measureMs = (f32)((arrangeStart - measureStart) * ticksToMs);
+        const f32 arrangeMs = (f32)((renderStart - arrangeStart) * ticksToMs);
+        const f32 renderMs = (f32)((renderEnd - renderStart) * ticksToMs);
+        Perf::RecordUiPhases(measureMs + arrangeMs, renderMs);
+        constexpr f32 kSmoothing = 0.1f;
+        ctx->Phases.MeasureMs += (measureMs - ctx->Phases.MeasureMs) * kSmoothing;
+        ctx->Phases.ArrangeMs += (arrangeMs - ctx->Phases.ArrangeMs) * kSmoothing;
+        ctx->Phases.RenderMs += (renderMs - ctx->Phases.RenderMs) * kSmoothing;
+
+        TextInternal::ReleaseFrameResources();
+        PruneKeyboardNavFocus();
+        PruneElementPool();
+        CompactInternedStrings();
+        ctx->FrameComplete = true;
+    }
+
+    void DefaultRenderBackground(Element* element)
+    {
+        const BorderRadius cr = element->Style.BorderRadius;
+        const bool frost = IsFrostEnabled();
+        const bool frosted = element->Style.Material == Material::Frost && frost;
+        const bool onFrost = element->Style.SurfaceMaterial == Material::Frost && frost;
+
+        if (element->Style.HasShadow && Settings::IsShadowsEnabled())
+        {
+            const bool fillsOwnRect = element->Style.BackgroundColor.A == 255 && !frosted && !onFrost;
+            Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
+        }
+        if (frosted)
+        {
+            Renderer::DrawMaterial(element->Geometry.BorderRect, Theme::FrostMaterial(), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            return;
+        }
+        Color bg = element->Style.BackgroundColor;
+        if (bg.A == 0) return;
+        if (onFrost)
+        {
+            const u8 ceiling = (u8)(255.0f * Theme::MaxOverlayOpacity());
+            if (bg.A > ceiling) bg.A = ceiling;
+        }
+        Renderer::FillRect(element->Geometry.BorderRect, bg, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+    }
+
+    void DefaultRenderForeground(Element* element)
+    {
+        const BorderRadius cr = element->Style.BorderRadius;
+        const Border bw = element->Layout.Border;
+        Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, element->Style.BorderColor, bw.Left, bw.Top, bw.Right, bw.Bottom,
+            cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+
+        if (!element->Behavior.Hoverable) return;
+        if (!element->Behavior.SuppressHoverOverlay)
+        {
+            const f32 hotT = element->State.SampleHotT();
+            if (hotT > 0.0f)
+            {
+                const f32 hover = hotT * (element->Behavior.Selected ? 0.5f : 1.0f);
+                Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hover),
+                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            }
+        }
+        if (!element->Behavior.SuppressPressedOverlay)
+        {
+            const f32 activeT = element->State.SampleActiveT();
+            if (activeT > 0.0f)
+            {
+                Renderer::FillRect(element->Geometry.BorderRect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(activeT),
+                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            }
+        }
+    }
+
+    Element& MakeElement(const SChar* id, const ElementOptions& options, const ElementType& type)
+    {
+        S_FAIL_IF(!id || !id[0], S("An element ID is required"));
+        Context* ctx = g_Context;
+        const u64 textHash = HashString(id);
+        u64 idValue = 0;
+        Element* element = AcquireElement(ctx, textHash, &idValue);
+        const SChar* internedText = element->ID.Text;
+        if (!internedText) internedText = InternString(id, textHash);
+#if defined(_DEBUG)
+        else S_FAIL_IF(SStr_Compare(internedText, id) != 0, S("Element ID hash collision"));
+#endif
+        return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
+    }
+
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
+    {
+        S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
+        Context* ctx = g_Context;
+        const u64 textHash = HashKeyed(prefix, key);
+        u64 idValue = 0;
+        Element* element = AcquireElement(ctx, textHash, &idValue);
+        const SChar* internedText = element->ID.Text;
+        if (!internedText)
+        {
+            SChar stackBuf[128];
+            internedText = InternString(FormatKeyedInto(prefix, key, stackBuf, 128), textHash);
+        }
+#if defined(_DEBUG)
+        else
+        {
+            SChar stackBuf[128];
+            S_FAIL_IF(SStr_Compare(internedText, FormatKeyedInto(prefix, key, stackBuf, 128)) != 0, S("Element ID hash collision"));
+        }
+#endif
+        return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
+    }
+
+    Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
+
+    ElementResult ResultFromElement(Element* element)
+    {
+        auto* ctx = g_Context;
+        ElementResult result = {};
+        result.Box = element;
+        if (!element) return result;
+
+        if (ctx->DragState.SourceID == element->ID)
+        {
+            if (!EligibleDragSource(element)) { ctx->DragState.Cancelled = true; CancelDrag(element->ID); }
+            if (ctx->DragState.Started) result.Flags |= DragStarted;
+            if (ctx->DragState.Released || ctx->DragState.Cancelled) result.Flags |= DragEnded;
+        }
+        if (element->State.IsDropTarget) result.Flags |= DropHovering;
+        if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
+
+        const auto& elFlags = element->Behavior;
+        const auto& elGeo = element->Geometry;
+        const bool anyInteractive = elFlags.MouseClickable || elFlags.Hoverable || elFlags.Draggable || elFlags.Droppable
+                                    || elFlags.KeyboardFocusable || element->Internal.Scrollable;
+        if (!anyInteractive)
+        {
+            element->State.KeyboardFocus = KeyboardFocusState::None;
+            const Point32 passiveMouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
+            if (PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
+                result.Flags |= MouseOver;
+            return result;
+        }
+
+        const bool isClickable = elFlags.MouseClickable;
+        const bool activates = !elFlags.Disabled;
+        i8 hoverAllowedCache = -1;
+        auto hoverAllowed = [&]() -> bool
+        {
+            if (hoverAllowedCache < 0) hoverAllowedCache = IsHoverInputAllowed(element) ? 1 : 0;
+            return hoverAllowedCache != 0;
+        };
+
+        KeyboardFocusState keyboardFocus = KeyboardFocusState::None;
+        if (elFlags.KeyboardFocusable || elFlags.IsKeyboardNavRoot())
+        {
+            if (Element* navRoot = ResolveParentKeyboardNavRoot(element))
+                if (navRoot->ID == EffectiveKeyboardNavRootID() && navRoot->State.KeyboardFocusTargetID == element->ID.Value)
+                    keyboardFocus = navRoot->State.KeyboardFocusTargetState;
+        }
+
+        if (isClickable || element->Internal.Scrollable || keyboardFocus != KeyboardFocusState::None)
+        {
+            u32 wanted = (1u << (u8)EventKind::InputReset);
+            if (isClickable) wanted |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
+            if (element->Internal.Scrollable) wanted |= (1u << (u8)EventKind::Scroll);
+            if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
+                wanted |= (1u << (u8)EventKind::Action);
+
+            if ((ctx->UnconsumedEventMask & wanted) != 0)
+                ProcessPointerAndScrollEvents(ctx, element, result, keyboardFocus, activates, hoverAllowedCache);
+            else
+                result.Modifiers |= ctx->FrameModifiers;
+
+            if (keyboardFocus != KeyboardFocusState::None
+                && (ctx->UnconsumedEventMask & ((1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action))) != 0)
+            {
+                ProcessKeyboardResultEvents(result, keyboardFocus, activates);
+            }
+        }
 
         if (isClickable && activates)
         {
-            for (u8 k = 0; k < (u8)MouseButton::COUNT; k++)
+            for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
             {
-                if (ctx->ActiveID[k] == element->ID)
-                {
-                    result.Flags |= (LeftDragging << k);
-                }
-            }
-
-            for (u8 k = 0; k < (u8)MouseButton::COUNT; k++)
-            {
-                if (!(result.Flags & (LeftDragging << k))) continue;
+                if (ctx->ActiveID[k] != element->ID) continue;
+                result.Flags |= (LeftDragging << k);
                 if (MultiPress(ctx, k, element->ID, 2)) result.Flags |= (LeftDoubleDragging << k);
                 if (MultiPress(ctx, k, element->ID, 3)) result.Flags |= (LeftTripleDragging << k);
             }
         }
 
-        Point32 mouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
-        bool mouseInBounds = PointInRect(mouse, borderRect) && PointInRect(mouse, clipRect);
-        bool mouseTargetsElement = !ctx->PointerRoutingValid || ctx->HoverTarget == element;
-
-        if (mouseInBounds && hoverAllowed())
+        const Point32 mouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
+        if (PointInRect(mouse, elGeo.BorderRect) && PointInRect(mouse, elGeo.ClipRect) && hoverAllowed())
         {
             result.Flags |= MouseOver;
-
-            if (isClickable || elFlags.Hoverable)
+            if ((isClickable || elFlags.Hoverable) && (!ctx->PointerRoutingValid || ctx->HoverTarget == element)
+                && (ctx->HotID == 0 || ctx->HotID == element->ID))
             {
-                bool noActiveCapture = true;
-                for (u8 k = 0; k < (u8)MouseButton::COUNT; k++)
-                {
-                    if (ctx->ActiveID[k] != 0 && ctx->ActiveID[k] != element->ID)
-                    {
-                        noActiveCapture = false;
-                        break;
-                    }
-                }
-
-                if (mouseTargetsElement && noActiveCapture && (ctx->HotID == 0 || ctx->HotID == element->ID))
+                bool noOtherCapture = true;
+                for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
+                    if (ctx->ActiveID[k] != 0 && ctx->ActiveID[k] != element->ID) { noOtherCapture = false; break; }
+                if (noOtherCapture)
                 {
                     ctx->HotID = element->ID;
                     ctx->FrameCursor = element->Style.Cursor;
@@ -2653,49 +1974,34 @@ namespace UI
 
         if (result.Flags & LeftPressed)
         {
-            for (Element* candidate = element; candidate; candidate = VisualParentOf(candidate))
+            for (Element* c = element; c; c = VisualParentOf(c))
             {
-                if (!candidate->Behavior.KeyboardFocusable) continue;
-
-                KeyboardFocusState state = candidate->Behavior.KeyboardActivatable ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
-                if (!ApplyKeyboardFocus(candidate, state)) continue;
-
-                if (candidate == element) keyboardFocus = state;
+                if (!c->Behavior.KeyboardFocusable) continue;
+                const KeyboardFocusState state = c->Behavior.KeyboardActivatable ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
+                if (!ApplyKeyboardFocus(c, state)) continue;
+                if (c == element) keyboardFocus = state;
                 break;
             }
         }
 
-        element->State.KeyboardFocus = keyboardFocus;
-        result.KeyboardFocus = keyboardFocus;
+        auto& st = element->State;
+        st.KeyboardFocus = result.KeyboardFocus = keyboardFocus;
+        st.IsHot = (ctx->HotID == element->ID);
+        st.IsActive = (ctx->ActiveID[(u8)MouseButton::Left] == element->ID) && activates;
 
-        element->State.IsHot = (ctx->HotID == element->ID);
-        element->State.IsActive = (ctx->ActiveID[(u8)MouseButton::Left] == element->ID) && activates;
-
-        f32 hotTarget = (elState.IsHot && !elState.IsActive && elState.KeyboardFocus != KeyboardFocusState::Active) ? 1.0f : 0.0f;
-        f32 activeTarget = elState.IsActive ? 1.0f : 0.0f;
-        f32 focusTarget = (elState.KeyboardFocus != KeyboardFocusState::None && ctx->CurrentInputModality == InputModality::Keyboard) ? 1.0f : 0.0f;
-
-        f32 rate = ctx->AnimRate;
-
-        element->State.HotT += rate * (hotTarget - element->State.HotT);
-        element->State.ActiveT += rate * (activeTarget - element->State.ActiveT);
-        element->State.FocusT += rate * (focusTarget - element->State.FocusT);
-
-        constexpr f32 kSettleThreshold = 0.01f;
-        auto snapIfSettled = [&](f32* value, f32 target) -> bool
+        const f32 hotTarget = (st.IsHot && !st.IsActive && st.KeyboardFocus != KeyboardFocusState::Active) ? 1.0f : 0.0f;
+        const f32 activeTarget = st.IsActive ? 1.0f : 0.0f;
+        const f32 focusTarget = (st.KeyboardFocus != KeyboardFocusState::None && ctx->CurrentInputModality == InputModality::Keyboard) ? 1.0f : 0.0f;
+        const f32 rate = ctx->AnimRate;
+        auto advance = [rate](f32& value, f32 target) -> bool
         {
-            if (fabsf(*value - target) <= kSettleThreshold)
-            {
-                *value = target;
-                return false;
-            }
+            value += rate * (target - value);
+            if (fabsf(value - target) <= 0.01f) { value = target; return false; }
             return true;
         };
-
-        element->State.HotSettling = snapIfSettled(&element->State.HotT, hotTarget);
-        element->State.ActiveSettling = snapIfSettled(&element->State.ActiveT, activeTarget);
-        element->State.FocusSettling = snapIfSettled(&element->State.FocusT, focusTarget);
-
+        st.HotSettling = advance(st.HotT, hotTarget);
+        st.ActiveSettling = advance(st.ActiveT, activeTarget);
+        st.FocusSettling = advance(st.FocusT, focusTarget);
         return result;
     }
 
@@ -2710,38 +2016,10 @@ namespace UI
     const Element* FindChild(const Element* parent, const SChar* id)
     {
         if (!g_Context || !parent || parent->State.LastFrameUsed != g_Context->CurrentFrame || !id) return nullptr;
-
-        ElementID childID = HashCombine(parent->ID.Value, HashString(id));
+        u64 childID = HashCombine(parent->ID.Value, HashString(id));
         if (childID == 0) childID = 1;
-
-        const Element* child = SSparseSet_Find(&g_Context->ElementPool, childID.Value);
+        const Element* child = SSparseSet_Find(&g_Context->ElementPool, childID);
         return child && child->State.LastFrameUsed == g_Context->CurrentFrame && VisualParentOf(child) == parent ? child : nullptr;
-    }
-
-    namespace
-    {
-        [[noreturn]] S_NOINLINE void FailUnbalanced(const SChar* builder)
-        {
-            constexpr u32 c_shown = 8;
-            const Element* open[c_shown];
-            u32 count = 0;
-            for (const Element* element = g_Context->CurrentParent; element && element != g_Context->RootElement; element = VisualParentOf(element))
-            {
-                if (count < c_shown) open[count] = element;
-                ++count;
-            }
-            SChar message[512];
-            SStr_Format(message, S("%s ended with %u element%s still open: "), builder, count, count == 1 ? S("") : S("s"));
-            if (count > c_shown) SStr_Append(message, S("... > "));
-            for (u32 i = count < c_shown ? count : c_shown; i > 0; --i)
-            {
-                SStr_Append(message, S("'"));
-                SStr_Append(message, open[i - 1]->ID.Text ? open[i - 1]->ID.Text : S("?"));
-                SStr_Append(message, i > 1 ? S("' > ") : S("'"));
-            }
-            SStr_Append(message, S(". A Begin is missing its End: the innermost may be the one, or may have been closed by an End meant for another."));
-            S_FAIL(message);
-        }
     }
 
     void Internal::CheckBalanced(const SChar* builder)
@@ -2756,11 +2034,7 @@ namespace UI
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(builder);
     }
 
-    void BeginParent(Element* element)
-    {
-        g_Context->CurrentParent = element;
-        g_Context->CurrentLogicalParent = element;
-    }
+    void BeginParent(Element* element) { g_Context->CurrentParent = g_Context->CurrentLogicalParent = element; }
 
     void EndParent()
     {
@@ -2768,11 +2042,7 @@ namespace UI
         S_FAIL_IF(!ctx->CurrentParent || ctx->CurrentParent == ctx->RootElement,
             S("An End call has no matching Begin: no element is open. Look for an End called twice, or a Begin that was skipped."));
         ctx->CurrentParent = VisualParentOf(ctx->CurrentParent);
-
-        if (ctx->CurrentLogicalParent != nullptr)
-        {
-            ctx->CurrentLogicalParent = LogicalParentOf(ctx->CurrentLogicalParent);
-        }
+        if (ctx->CurrentLogicalParent) ctx->CurrentLogicalParent = LogicalParentOf(ctx->CurrentLogicalParent);
     }
 
     Element* GetCurrentParent() { return g_Context->CurrentParent; }
@@ -2781,15 +2051,7 @@ namespace UI
     {
         auto* ctx = g_Context;
         S_FAIL_IF(ctx->FloatingStackDepth >= Context::MAX_FLOATING_DEPTH);
-
-        ctx->FloatingStack[ctx->FloatingStackDepth] = {
-            ctx->CurrentParent,
-            ctx->CurrentLogicalParent,
-            ctx->FloatingRootClaimID,
-            ctx->CurrentFloatingLayer,
-        };
-        ctx->FloatingStackDepth++;
-
+        ctx->FloatingStack[ctx->FloatingStackDepth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, ctx->FloatingRootClaimID, ctx->CurrentFloatingLayer };
         ctx->CurrentParent = ctx->RootElement;
         ctx->CurrentFloatingLayer = layer;
         ctx->FloatingRootClaimID = UINT64_MAX;
@@ -2800,10 +2062,7 @@ namespace UI
         auto* ctx = g_Context;
         S_FAIL_IF(ctx->FloatingStackDepth == 0, S("EndFloatingLayer has no matching BeginFloatingLayer"));
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(S("A floating layer"));
-
-        ctx->FloatingStackDepth--;
-        auto& saved = ctx->FloatingStack[ctx->FloatingStackDepth];
-
+        const auto& saved = ctx->FloatingStack[--ctx->FloatingStackDepth];
         ctx->FloatingRootClaimID = saved.FloatingRootID;
         ctx->CurrentFloatingLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
@@ -2816,35 +2075,25 @@ namespace UI
     {
         Element* root = GetElement(navRootID);
         if (!root || !root->Behavior.IsKeyboardNavRoot()) return;
-
         Element* parent = ResolveParentKeyboardNavRoot(root);
-        if (parent)
-        {
-            bool wasActive = parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
-            ActivateKeyboardNavRootChain(root);
-            if (!wasActive && root->State.KeyboardFocusTargetState == KeyboardFocusState::None)
-            {
-                root->State.KeyboardFocusInitialized = false;
-            }
-        }
+        if (!parent) return;
+        const bool wasActive = parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
+        ActivateKeyboardNavRootChain(root);
+        if (!wasActive && root->State.KeyboardFocusTargetState == KeyboardFocusState::None) root->State.KeyboardFocusInitialized = false;
     }
 
     void ExitKeyboardNavRoot(ElementID navRootID)
     {
         Element* root = GetElement(navRootID);
-        if (!root || !root->Behavior.IsOpaqueKeyboardNavRoot()) return;
-        RestoreSuspendedKeyboardFocus(root, false);
+        if (root && root->Behavior.IsOpaqueKeyboardNavRoot()) RestoreSuspendedKeyboardFocus(root, false);
     }
 
     bool IsKeyboardNavRootActive(ElementID navRootID)
     {
         Element* root = GetElement(navRootID);
         if (!root || !root->Behavior.IsKeyboardNavRoot()) return false;
-
         Element* parent = ResolveParentKeyboardNavRoot(root);
-        if (!parent) return false;
-
-        return parent->State.KeyboardFocusTargetID == navRootID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
+        return parent && parent->State.KeyboardFocusTargetID == navRootID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
     }
 
     KeyboardFocusInfo GetKeyboardFocus()
@@ -2859,16 +2108,15 @@ namespace UI
     i32 GetActiveKeyboardNavRootDistance(const Element* element)
     {
         if (!element) return -1;
-
-        Element* navRoot = element->Behavior.IsKeyboardNavRoot() ? const_cast<Element*>(element) : ResolveParentKeyboardNavRoot(const_cast<Element*>(element));
+        Element* navRoot = element->Behavior.IsKeyboardNavRoot() ? const_cast<Element*>(element)
+                                                                 : ResolveParentKeyboardNavRoot(const_cast<Element*>(element));
         if (!navRoot) return -1;
-
         i32 distance = 0;
-        for (Element* activeRoot = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value); activeRoot; activeRoot = ResolveParentKeyboardNavRoot(activeRoot))
+        for (Element* active = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value); active;
+             active = ResolveParentKeyboardNavRoot(active), ++distance)
         {
-            if (activeRoot->ID == navRoot->ID) return distance;
-            if (activeRoot->Behavior.IsOpaqueKeyboardNavRoot()) return -1;
-            distance++;
+            if (active->ID == navRoot->ID) return distance;
+            if (active->Behavior.IsOpaqueKeyboardNavRoot()) return -1;
         }
         return -1;
     }
@@ -2876,26 +2124,23 @@ namespace UI
     void PushInheritedStyle(const InheritedStyle& style)
     {
         auto* ctx = g_Context;
-        S_FAIL_IF(ctx->StyleStackDepth >= ctx->MAX_STYLE_STACK_DEPTH);
-
+        S_FAIL_IF(ctx->StyleStackDepth >= Context::MAX_STYLE_STACK_DEPTH);
         ctx->StyleStack[ctx->StyleStackDepth++] = ctx->CurrentStyle;
-
-        InheritedStyle& current = ctx->CurrentStyle;
-        current.Size = style.Size.Or(current.Size);
-        current.FontColor = style.FontColor.Or(current.FontColor);
-        if (style.FontFamily) current.FontFamily = style.FontFamily;
-        current.FontSize = style.FontSize.Or(current.FontSize);
-        current.StyleFlags = style.StyleFlags.Or(current.StyleFlags);
-        current.TextAlign = style.TextAlign.Or(current.TextAlign);
-        current.Wrapping = style.Wrapping.Or(current.Wrapping);
-        current.Overflow = style.Overflow.Or(current.Overflow);
+        InheritedStyle& cur = ctx->CurrentStyle;
+        cur.Size = style.Size.Or(cur.Size);
+        cur.FontColor = style.FontColor.Or(cur.FontColor);
+        if (style.FontFamily) cur.FontFamily = style.FontFamily;
+        cur.FontSize = style.FontSize.Or(cur.FontSize);
+        cur.StyleFlags = style.StyleFlags.Or(cur.StyleFlags);
+        cur.TextAlign = style.TextAlign.Or(cur.TextAlign);
+        cur.Wrapping = style.Wrapping.Or(cur.Wrapping);
+        cur.Overflow = style.Overflow.Or(cur.Overflow);
     }
 
     void PopInheritedStyle()
     {
-        auto* ctx = g_Context;
-        S_FAIL_IF(ctx->StyleStackDepth == 0);
-        ctx->CurrentStyle = ctx->StyleStack[--ctx->StyleStackDepth];
+        S_FAIL_IF(g_Context->StyleStackDepth == 0);
+        g_Context->CurrentStyle = g_Context->StyleStack[--g_Context->StyleStackDepth];
     }
 
     const InheritedStyle& GetInheritedStyle() { return g_Context->CurrentStyle; }
@@ -2903,193 +2148,136 @@ namespace UI
     void PushEvent(const Event& evt)
     {
         auto* ctx = g_Context;
-        SArena* arena = ctx->FrameContext->Arena;
-        Event* e = SArena_PushStruct(arena, Event);
+        Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);
         *e = evt;
         e->Next = e->Prev = nullptr;
 
+        const f32 scale = ctx->FrameContext->Scale;
         if (evt.Kind == EventKind::MouseMove)
         {
-            f32 scale = ctx->FrameContext->Scale;
             ctx->MousePosition = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
             e->Position = ctx->MousePosition;
         }
-
-        if (evt.Kind == EventKind::DropEnter || evt.Kind == EventKind::DropMove || evt.Kind == EventKind::Drop)
+        else if (evt.Kind == EventKind::DropEnter || evt.Kind == EventKind::DropMove || evt.Kind == EventKind::Drop)
         {
-            const f32 scale = ctx->FrameContext->Scale;
             e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
+        }
+        else if (evt.Kind == EventKind::Scroll
+                 || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None))
+        {
+            e->Position = ctx->MousePosition;
         }
 
         if (evt.DropPayload)
         {
             if (ctx->FrameDropCount < Context::MAX_FRAME_DROPS) ctx->FrameDrops[ctx->FrameDropCount++] = evt.DropPayload;
-            else
-            {
-                ::Input::Internal::Drop::Release(evt.DropPayload);
-                e->DropPayload = nullptr;
-            }
+            else { ::Input::Internal::Drop::Release(evt.DropPayload); e->DropPayload = nullptr; }
         }
-
-        bool stampsPointerPosition = evt.Kind == EventKind::Scroll || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None);
-        if (stampsPointerPosition)
-        {
-            e->Position = ctx->MousePosition;
-        }
-
         if (evt.Kind == EventKind::InputReset)
         {
             for (ElementID& active : ctx->ActiveID) active = 0;
             for (Context::MouseEdges& edges : ctx->Mouse) edges = {};
         }
-
         if (IsPointerButton(evt.PointerButton))
         {
-            Context::MouseEdges& edges = ctx->Mouse[(u8)MouseButtonFromPointer(evt.PointerButton)];
-            if (evt.Kind == EventKind::PointerDown)
-            {
-                edges.Pressed = true;
-                edges.Down = true;
-            }
-
-            if (evt.Kind == EventKind::PointerUp)
-            {
-                edges.Down = false;
-            }
+            auto& edges = ctx->Mouse[(u8)MouseButtonFromPointer(evt.PointerButton)];
+            if (evt.Kind == EventKind::PointerDown) { edges.Pressed = true; edges.Down = true; }
+            if (evt.Kind == EventKind::PointerUp) edges.Down = false;
         }
 
-        QueuePush(&ctx->Events, e);
+        e->Prev = ctx->Events.Last;
+        if (ctx->Events.Last) ctx->Events.Last->Next = e;
+        else ctx->Events.First = e;
+        ctx->Events.Last = e;
+        ctx->Events.Count++;
         ctx->UnconsumedEventMask |= (1u << (u8)e->Kind);
         ctx->FrameModifiers |= e->Modifiers;
     }
 
-    static_assert(RightPressed == (LeftPressed << 2));
-    static_assert(RightDragging == (LeftDragging << 2));
-    static_assert(RightDoubleDragging == (LeftDoubleDragging << 2));
-    static_assert(RightTripleDragging == (LeftTripleDragging << 2));
-    static_assert(RightReleased == (LeftReleased << 2));
-    static_assert(RightClicked == (LeftClicked << 2));
-    static_assert(RightDoubleClicked == (LeftDoubleClicked << 2));
-    static_assert(RightTripleClicked == (LeftTripleClicked << 2));
-    static_assert(MiddlePressed == (LeftPressed << 1));
-    static_assert(MiddleDragging == (LeftDragging << 1));
-    static_assert(MiddleDoubleDragging == (LeftDoubleDragging << 1));
-    static_assert(MiddleTripleDragging == (LeftTripleDragging << 1));
-    static_assert(MiddleReleased == (LeftReleased << 1));
-    static_assert(MiddleClicked == (LeftClicked << 1));
-    static_assert(MiddleDoubleClicked == (LeftDoubleClicked << 1));
-    static_assert(MiddleTripleClicked == (LeftTripleClicked << 1));
-
-    static_assert((u8)MouseButton::Left == 0 && (u8)MouseButton::Middle == 1 && (u8)MouseButton::Right == 2);
-
-    Point32 GetMousePosition() { return g_Context->MousePosition; }
-
-    static bool NextQueuedEvent(Event** evt)
-    {
-        EventQueue* events = &g_Context->Events;
-        Event* start = events->First;
-        if (*evt != nullptr)
-        {
-            start = (*evt)->Next;
-            *evt = nullptr;
-        }
-
-        if (start != nullptr)
-        {
-            *evt = start;
-        }
-
-        return *evt != nullptr;
-    }
-
-    static bool IsReservedCaptureEvent(const Event& evt, Input::KeyboardCapture capture)
-    {
-        if (evt.Kind == EventKind::Action)
-        {
-            return Input::Internal::IsReservedCaptureAction(evt.Action, capture);
-        }
-
-        return evt.Kind == EventKind::Key && evt.IsGlobalChord;
-    }
+    static_assert((u8)MouseButton::Left == 0 && (u8)MouseButton::Middle == 1 && (u8)MouseButton::Right == 2
+        && MiddlePressed == (LeftPressed << 1) && RightPressed == (LeftPressed << 2)
+        && MiddleDragging == (LeftDragging << 1) && RightDragging == (LeftDragging << 2)
+        && MiddleDoubleDragging == (LeftDoubleDragging << 1) && RightDoubleDragging == (LeftDoubleDragging << 2)
+        && MiddleTripleDragging == (LeftTripleDragging << 1) && RightTripleDragging == (LeftTripleDragging << 2)
+        && MiddleReleased == (LeftReleased << 1) && RightReleased == (LeftReleased << 2)
+        && MiddleClicked == (LeftClicked << 1) && RightClicked == (LeftClicked << 2)
+        && MiddleDoubleClicked == (LeftDoubleClicked << 1) && RightDoubleClicked == (LeftDoubleClicked << 2)
+        && MiddleTripleClicked == (LeftTripleClicked << 1) && RightTripleClicked == (LeftTripleClicked << 2));
 
     bool NextEvent(Event** evt)
     {
         auto* ctx = g_Context;
-        while (NextQueuedEvent(evt))
+        for (Event* cur = *evt ? (*evt)->Next : ctx->Events.First; cur; cur = cur->Next)
         {
-            if (ctx->KeyboardCaptureDepth == 0) return true;
-            if (!IsReservedCaptureEvent(**evt, ctx->KeyboardCaptureStack[ctx->KeyboardCaptureDepth - 1])) return true;
+            if (ctx->KeyboardCaptureDepth > 0)
+            {
+                const auto cap = ctx->KeyboardCaptureStack[ctx->KeyboardCaptureDepth - 1];
+                const bool reserved = cur->Kind == EventKind::Action ? Input::Internal::IsReservedCaptureAction(cur->Action, cap)
+                                                                     : (cur->Kind == EventKind::Key && cur->IsGlobalChord);
+                if (reserved) continue;
+            }
+            *evt = cur;
+            return true;
         }
+        *evt = nullptr;
         return false;
     }
 
     void PushKeyboardCapture(ElementID elementId)
     {
         auto* ctx = g_Context;
-        S_FAIL_IF(ctx->KeyboardCaptureDepth >= ctx->MAX_KEYBOARD_CAPTURE_DEPTH);
-
-        const Element* element = GetElement(elementId);
-        ctx->KeyboardCaptureStack[ctx->KeyboardCaptureDepth++] = element ? element->Behavior.KeyboardCapture : Input::KeyboardCapture::None;
+        S_FAIL_IF(ctx->KeyboardCaptureDepth >= Context::MAX_KEYBOARD_CAPTURE_DEPTH);
+        const Element* el = GetElement(elementId);
+        ctx->KeyboardCaptureStack[ctx->KeyboardCaptureDepth++] = el ? el->Behavior.KeyboardCapture : Input::KeyboardCapture::None;
     }
 
     void PopKeyboardCapture()
     {
-        auto* ctx = g_Context;
-        S_FAIL_IF(ctx->KeyboardCaptureDepth == 0);
-        ctx->KeyboardCaptureDepth--;
+        S_FAIL_IF(g_Context->KeyboardCaptureDepth == 0);
+        g_Context->KeyboardCaptureDepth--;
     }
 
-    void ConsumeEvent(Event* evt) { QueueConsume(&g_Context->Events, evt); }
-
+    void ConsumeEvent(Event* evt)
+    {
+        if (!evt) return;
+        EventQueue& q = g_Context->Events;
+        S_FAIL_IF(evt->Prev == evt);
+        S_FAIL_IF(q.Count == 0);
+        if (evt->Prev) evt->Prev->Next = evt->Next;
+        else q.First = evt->Next;
+        if (evt->Next) evt->Next->Prev = evt->Prev;
+        else q.Last = evt->Prev;
+        q.Count--;
+        evt->Prev = evt;
+    }
     bool CancelPressed() { return g_Context->CancelPressed; }
 
     Input::NavigateInfo NavigateFromEvent(const Event& evt)
     {
-        if (evt.Kind != EventKind::Action || evt.Semantics.Kind != Input::Semantic::Navigate)
-        {
-            return {};
-        }
-
-        return {
-            true,
-            evt.Semantics.DeltaUnit,
-            evt.Semantics.DeltaX,
-            evt.Semantics.DeltaY,
-            (evt.Modifiers & ::Input::Modifier::Shift) != 0,
-        };
+        if (evt.Kind != EventKind::Action || evt.Semantics.Kind != Input::Semantic::Navigate) return {};
+        return { true, evt.Semantics.DeltaUnit, evt.Semantics.DeltaX, evt.Semantics.DeltaY, (evt.Modifiers & ::Input::Modifier::Shift) != 0 };
     }
 
+    Point32 GetMousePosition() { return g_Context->MousePosition; }
+    Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->MousePosition, el->Geometry.CumulativeScrollTransform); }
     ElementID GetHotID() { return LiveID(g_Context->HotID); }
-
     ElementID GetActiveID(MouseButton button) { return LiveID(g_Context->ActiveID[(u8)button]); }
-
-    bool IsMouseButtonDown(MouseButton button)
-    {
-        if ((u32)button >= Context::MOUSE_BUTTON_COUNT) return false;
-        return g_Context->Mouse[(u8)button].Down;
-    }
-
-    Point32 GetMousePositionInScrollSpace(const Element* element)
-    {
-        return TransformPoint(g_Context->MousePosition, element->Geometry.CumulativeScrollTransform);
-    }
+    bool IsMouseButtonDown(MouseButton button) { return (u32)button < Context::MOUSE_BUTTON_COUNT && g_Context->Mouse[(u8)button].Down; }
 
     void ScrollTo(ElementID scrollableID, Transform32 target)
     {
-        Element* element = GetElement(scrollableID);
-        if (!element) return;
-
-        element->Scroll.TargetX = (f32)max(0, min(target.TranslateX, (i32)element->Geometry.OverflowSize.Width));
-        element->Scroll.TargetY = (f32)max(0, min(target.TranslateY, (i32)element->Geometry.OverflowSize.Height));
+        Element* el = GetElement(scrollableID);
+        if (!el) return;
+        el->Scroll.TargetX = (f32)max(0, min(target.TranslateX, (i32)el->Geometry.OverflowSize.Width));
+        el->Scroll.TargetY = (f32)max(0, min(target.TranslateY, (i32)el->Geometry.OverflowSize.Height));
     }
 
     bool ScrollIntoView(ElementID id, ElementID outermost)
     {
-        Element* element = GetElement(id);
-        if (!element) return false;
-
-        Rect32 rect = element->Geometry.BorderRect;
-        for (Element* scroller = VisualParentOf(element); scroller; scroller = VisualParentOf(scroller))
+        Element* el = GetElement(id);
+        if (!el) return false;
+        Rect32 rect = el->Geometry.BorderRect;
+        for (Element* scroller = VisualParentOf(el); scroller; scroller = VisualParentOf(scroller))
         {
             if (scroller->Internal.Scrollable)
             {
@@ -3113,21 +2301,19 @@ namespace UI
                     scrolled[0] = (i32)scroller->Scroll.TargetX;
                     scrolled[1] = (i32)scroller->Scroll.TargetY;
                 }
-
                 rect = { rect.Left - scrolled[0], rect.Top - scrolled[1], rect.Right - scrolled[0], rect.Bottom - scrolled[1] };
-                const Rect32 port = scroller->Geometry.PaddingRect;
-                rect = { max(port.Left, min(rect.Left, port.Right)), max(port.Top, min(rect.Top, port.Bottom)),
-                    max(port.Left, min(rect.Right, port.Right)), max(port.Top, min(rect.Bottom, port.Bottom)) };
+                const Rect32 p = scroller->Geometry.PaddingRect;
+                rect = { clamp(rect.Left, p.Left, p.Right), clamp(rect.Top, p.Top, p.Bottom),
+                    clamp(rect.Right, p.Left, p.Right), clamp(rect.Bottom, p.Top, p.Bottom) };
             }
             if (scroller->ID == outermost) break;
         }
         return true;
     }
 
-    void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight)
+    void ReportScrollEnds(Element* el, bool atTop, bool atBottom, bool atLeft, bool atRight)
     {
-        if (!element) return;
-        element->ScrollEnds = (u8)((atTop ? 1 : 0) | (atBottom ? 2 : 0) | (atLeft ? 4 : 0) | (atRight ? 8 : 0));
+        if (el) el->ScrollEnds = (u8)((atTop ? 1 : 0) | (atBottom ? 2 : 0) | (atLeft ? 4 : 0) | (atRight ? 8 : 0));
     }
 
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
@@ -3136,47 +2322,26 @@ namespace UI
         return unit == ::Input::ScrollUnit::Line ? delta * (f32)Sp(c_wheelLinePixelsDesign) : delta;
     }
 
-    ScrollAxes ScrollableAxes(const Element* element)
+    ScrollAxes ScrollableAxes(const Element* el)
     {
-        if (!element || !element->Internal.Scrollable) return ScrollAxes::None;
-
+        if (!el || !el->Internal.Scrollable) return ScrollAxes::None;
         ScrollAxes axes = ScrollAxes::None;
-        if (element->Geometry.OverflowSize.Width > 0) axes = axes | ScrollAxes::Horizontal;
-        if (element->Geometry.OverflowSize.Height > 0) axes = axes | ScrollAxes::Vertical;
+        if (el->Geometry.OverflowSize.Width > 0) axes = axes | ScrollAxes::Horizontal;
+        if (el->Geometry.OverflowSize.Height > 0) axes = axes | ScrollAxes::Vertical;
         return axes;
     }
 
     WheelDelta ResolveWheelDelta(const Event& event, ScrollAxes available)
     {
-        WheelDelta resolved = {};
-        if (available == ScrollAxes::None) return resolved;
-
+        if (available == ScrollAxes::None) return {};
         const f32 x = ScrollPixelsFromDelta(event.ScrollDeltaX, event.ScrollUnit);
         const f32 y = ScrollPixelsFromDelta(event.ScrollDeltaY, event.ScrollUnit);
-        const bool horizontal = HasAxis(available, ScrollAxes::Horizontal);
-        const bool vertical = HasAxis(available, ScrollAxes::Vertical);
-
-        if (horizontal && !vertical)
-        {
-            resolved.X = x != 0.0f ? x : y;
-            return resolved;
-        }
-
-        if (!horizontal)
-        {
-            resolved.Y = y;
-            return resolved;
-        }
-
-        if (x == 0.0f && (event.Modifiers & ::Input::Modifier::Shift) != 0)
-        {
-            resolved.X = y;
-            return resolved;
-        }
-
-        resolved.X = x;
-        resolved.Y = y;
-        return resolved;
+        const bool h = HasAxis(available, ScrollAxes::Horizontal);
+        const bool v = HasAxis(available, ScrollAxes::Vertical);
+        if (h && !v) return { x != 0.0f ? x : y, 0.0f };
+        if (!h) return { 0.0f, y };
+        if (x == 0.0f && (event.Modifiers & ::Input::Modifier::Shift) != 0) return { y, 0.0f };
+        return { x, y };
     }
 
     void CancelDrag(ElementID id)
@@ -3187,32 +2352,27 @@ namespace UI
         drag.DragID = 0;
         if (g_Context->ActiveID[(u8)MouseButton::Left] == id) g_Context->ActiveID[(u8)MouseButton::Left] = 0;
         if (g_Context->HotID == id) g_Context->HotID = 0;
-        for (Event* event = nullptr; NextEvent(&event);)
-        {
-            if (event->TargetID == id && event->PointerButton == ::Input::PointerButton::Left && (event->Kind == EventKind::PointerDown || event->Kind == EventKind::PointerUp))
-            {
-                ConsumeEvent(event);
-            }
-        }
+        for (Event* e = nullptr; NextEvent(&e);)
+            if (e->TargetID == id && e->PointerButton == ::Input::PointerButton::Left && (e->Kind == EventKind::PointerDown || e->Kind == EventKind::PointerUp))
+                ConsumeEvent(e);
         Runtime::RequestNextFrame(Runtime::FrameReason::Input);
     }
 
     DropState GetDropState()
     {
-        const auto& drop = g_Context->Drop;
-        return { drop.Active, drop.Position, drop.Summary, LiveID(drop.TargetID) };
+        const auto& d = g_Context->Drop;
+        return { d.Active, d.Position, d.Summary, LiveID(d.TargetID) };
     }
 
     const ::Input::DropPayload* GetDropPayload(ElementID id)
     {
-        const auto& drop = g_Context->Drop;
-        return id.IsValid() && drop.DroppedID == id ? drop.Payload : nullptr;
+        return id.IsValid() && g_Context->Drop.DroppedID == id ? g_Context->Drop.Payload : nullptr;
     }
 
     DragState GetDragState(ElementID id)
     {
-        const auto& drag = g_Context->DragState;
-        return !id.IsValid() || drag.SourceID == id ? drag : DragState{};
+        const auto& d = g_Context->DragState;
+        return !id.IsValid() || d.SourceID == id ? d : DragState{};
     }
 
     void SetDragStartValue(ElementID id, f32 value)
@@ -3221,32 +2381,23 @@ namespace UI
     }
 
     SArena* GetArena() { return g_Context->FrameContext->Arena; }
-
     SArena* GetPermanentArena() { return g_Context->Arena; }
-
     Size32 GetWindowSize() { return g_Context->FrameContext->WindowSize; }
-
     Layer GetCurrentFloatingLayer() { return g_Context->CurrentFloatingLayer; }
-
-
     bool IsFrostEnabled() { return g_Context->FrostEnabled; }
-
     Cursor GetFrameCursor() { return g_Context->FrameCursor; }
-
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
-
     bool IsKeyboardModality() { return g_Context && g_Context->CurrentInputModality == InputModality::Keyboard; }
-
-    bool WasKeyboardNavRootCancelled(ElementID navRootID) { return g_Context && navRootID.IsValid() && g_Context->CancelledNavRootID == navRootID; }
-
+    bool WasKeyboardNavRootCancelled(ElementID id) { return g_Context && id.IsValid() && g_Context->CancelledNavRootID == id; }
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
-
     f32 GetAnimationRate() { return g_Context->AnimRate; }
+    u32 GetElementPoolCount() { return SSparseSet_Count(&g_Context->ElementPool); }
+    u32 GetElementPoolCapacity() { return g_Context->ElementPool.DenseCapacity; }
+    PhaseTimings GetPhaseTimings() { return g_Context->Phases; }
 
     void ValidateElementData(const Element& element, const ElementType& type)
     {
-        S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread,
-            S("Element data belongs to the UI thread"));
+        S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("Element data belongs to the UI thread"));
         S_FAIL_IF(!g_Context->FrameDataActive || element.State.LastFrameUsed != g_Context->CurrentFrame,
             S("Element data is outside its frame lifetime"));
         if (element.Type != &type || (type.DataSize > 0 && !element.Data)) [[unlikely]]
@@ -3261,8 +2412,7 @@ namespace UI
     void EndFrameData()
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("UI frames run on the thread that created the context"));
-        g_Context->FrameDataActive = false;
-        g_Context->FrameComplete = false;
+        g_Context->FrameDataActive = g_Context->FrameComplete = false;
     }
 
     const SChar* KeyedID(const SChar* prefix, u64 key)
@@ -3273,35 +2423,35 @@ namespace UI
 
     SString CopyFrameString(SString value)
     {
-        const u32 length = value.Data ? SString_Length(value) : 0;
-        return SString_Make(GetArena(), length + 1, length ? SString_Cstr(value) : S(""), length);
+        const u32 len = value.Data ? SString_Length(value) : 0;
+        return SString_Make(GetArena(), len + 1, len ? SString_Cstr(value) : S(""), len);
     }
 
     const SChar* CopyFrameText(const SChar* text)
     {
         if (!text) return nullptr;
-        const u32 length = SStr_Length(text);
-        SChar* copy = (SChar*)SArena_Alloc(GetArena(), ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
-        memcpy(copy, text, ((size_t)length + 1) * sizeof(SChar));
+        const u32 len = SStr_Length(text);
+        SChar* copy = (SChar*)SArena_Alloc(GetArena(), ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
+        memcpy(copy, text, ((size_t)len + 1) * sizeof(SChar));
         return copy;
     }
 
     Json::Value CaptureString(SArena* arena, SString value)
     {
-        const u32 length = value.Data ? SString_Length(value) : 0;
-        SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
-        if (length) memcpy(copy, SString_Cstr(value), length * sizeof(SChar));
-        copy[length] = 0;
-        Json::Value result = {};
-        result.Type = Json::Type::String;
-        result.StringValue = { copy, length };
-        return result;
+        const u32 len = value.Data ? SString_Length(value) : 0;
+        SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
+        if (len) memcpy(copy, SString_Cstr(value), len * sizeof(SChar));
+        copy[len] = 0;
+        Json::Value r = {};
+        r.Type = Json::Type::String;
+        r.StringValue = { copy, len };
+        return r;
     }
 
-    Json::Value CaptureColor(SArena* arena, Color color)
+    Json::Value CaptureColor(SArena* arena, Color c)
     {
         SChar text[10];
-        SStr_Format(text, S("#%02x%02x%02x%02x"), color.R, color.G, color.B, color.A);
+        SStr_Format(text, S("#%02x%02x%02x%02x"), c.R, c.G, c.B, c.A);
         return Json::MakeString(arena, text);
     }
 
@@ -3311,9 +2461,7 @@ namespace UI
         if (Image::IsValid(icon.Bitmap)) return Json::MakeString(arena, S("image"));
         const u32 value = Icons::GetValue(icon);
         if (Icons::GetCatalog(icon) == Icons::Catalog::Semantic)
-        {
             if (const SChar* name = Icons::GetName((Icons::Id)value)) return Json::MakeString(arena, name);
-        }
         SChar text[32];
         SStr_Format(text, S("catalog:%u:0x%x"), (u32)Icons::GetCatalog(icon), value);
         return Json::MakeString(arena, text);
@@ -3321,285 +2469,200 @@ namespace UI
 
     namespace
     {
-        bool g_CapturingDefaults = false;
-
-        Json::Value CaptureID(SArena* arena, ElementID id)
+        struct CaptureCtx
         {
-            if (!id.IsValid()) return Json::MakeNull();
-            SChar text[19];
-            SStr_Format(text, S("0x%016llx"), (unsigned long long)id.Value);
-            return Json::MakeString(arena, text);
-        }
+            SArena* Arena;
+            bool Defaults = false;
 
-        Json::Value CaptureRect(SArena* arena, Rect32 rect)
-        {
-            Json::Value result = Json::MakeObject(arena, 4);
-            Json::ObjectSet(arena, &result, S("x"), Json::MakeNumber(rect.Left));
-            Json::ObjectSet(arena, &result, S("y"), Json::MakeNumber(rect.Top));
-            Json::ObjectSet(arena, &result, S("width"), Json::MakeNumber(rect.Right - rect.Left));
-            Json::ObjectSet(arena, &result, S("height"), Json::MakeNumber(rect.Bottom - rect.Top));
-            return result;
-        }
+            void Set(Json::Value* o, const SChar* k, Json::Value v) const { Json::ObjectSet(Arena, o, k, v); }
+
+            Json::Value ID(ElementID id) const
+            {
+                if (!id.IsValid()) return Json::MakeNull();
+                SChar text[19];
+                SStr_Format(text, S("0x%016llx"), (unsigned long long)id.Value);
+                return Json::MakeString(Arena, text);
+            }
+
+            Json::Value Rect(Rect32 r) const
+            {
+                Json::Value o = Json::MakeObject(Arena, 4);
+                Set(&o, S("x"), Json::MakeNumber(r.Left));
+                Set(&o, S("y"), Json::MakeNumber(r.Top));
+                Set(&o, S("width"), Json::MakeNumber(r.Right - r.Left));
+                Set(&o, S("height"), Json::MakeNumber(r.Bottom - r.Top));
+                return o;
+            }
+
+            template <u32 N> void Name(Json::Value* o, const SChar* k, const SChar* const (&names)[N], u32 v) const
+            {
+                if (Defaults) v = 0;
+                else if (!v) return;
+                Set(o, k, Json::MakeString(Arena, v < N ? names[v] : S("unknown")));
+            }
+
+            void Flag(Json::Value* o, const SChar* k, bool v) const
+            {
+                if (v || Defaults) Set(o, k, Json::MakeBool(!Defaults));
+            }
+
+            void Num(Json::Value* o, const SChar* k, f64 v, f64 fb = 0) const
+            {
+                if (Defaults) v = fb;
+                else if (v == fb) return;
+                Set(o, k, Json::MakeNumber(v));
+            }
+
+            void Col(Json::Value* o, const SChar* k, Color c) const
+            {
+                if (Defaults) c = {};
+                else if (!c.A) return;
+                Set(o, k, CaptureColor(Arena, c));
+            }
+
+            void SizeField(Json::Value* o, const SChar* k, Size s) const
+            {
+                if (Defaults) { Set(o, k, Json::MakeNumber(0)); return; }
+                Json::Value v;
+                if (s.Kind == SizeKind::Fit) v = Json::MakeString(Arena, S("fit"));
+                else if (s.Kind == SizeKind::Fill) v = Json::MakeString(Arena, S("fill"));
+                else if (s.Kind == SizeKind::Percent) { SChar t[8]; SStr_Format(t, S("%u%%"), (u32)s.Value); v = Json::MakeString(Arena, t); }
+                else { if (!s.Value) return; v = Json::MakeNumber(s.Value); }
+                Set(o, k, v);
+            }
+
+            template <typename T> void FourSides(Json::Value* o, const SChar* k, const T (&vals)[4], T autoVal, T zeroVal) const
+            {
+                auto encode = [&](T v) { return v == autoVal ? Json::MakeString(Arena, S("auto")) : Json::MakeNumber(v); };
+                if (Defaults) { Set(o, k, encode(zeroVal)); return; }
+                if (vals[0] == zeroVal && vals[1] == zeroVal && vals[2] == zeroVal && vals[3] == zeroVal) return;
+                if (vals[0] == vals[1] && vals[1] == vals[2] && vals[2] == vals[3]) { Set(o, k, encode(vals[0])); return; }
+                Json::Value sides = Json::MakeArray(Arena, 4);
+                for (T s : vals) Json::ArrayPush(Arena, &sides, encode(s));
+                Set(o, k, sides);
+            }
+
+            Json::Value Transform(Transform32 t) const
+            {
+                Json::Value r = Json::MakeObject(Arena, 4);
+                Num(&r, S("translateX"), t.TranslateX); Num(&r, S("translateY"), t.TranslateY);
+                Num(&r, S("scaleX"), t.ScaleX, 1);      Num(&r, S("scaleY"), t.ScaleY, 1);
+                return r;
+            }
+
+            Json::Value Layout(const LayoutSpec& s) const
+            {
+                Json::Value l = Json::MakeObject(Arena, 8);
+                struct SizeEntry { const SChar* K; Size V; };
+                for (const SizeEntry& e : { SizeEntry{ S("width"), s.Width }, { S("height"), s.Height },
+                         { S("minWidth"), s.MinWidth }, { S("maxWidth"), s.MaxWidth }, { S("minHeight"), s.MinHeight }, { S("maxHeight"), s.MaxHeight } })
+                    SizeField(&l, e.K, e.V);
+                struct EdgeEntry { const SChar* K; Edges V; };
+                for (const EdgeEntry& e : { EdgeEntry{ S("margin"), s.Margin }, { S("padding"), s.Padding }, { S("border"), s.Border } })
+                {
+                    const u16 v[4] = { e.V.Top, e.V.Right, e.V.Bottom, e.V.Left };
+                    FourSides<u16>(&l, e.K, v, UINT16_MAX, 0);
+                }
+                const i16 iv[4] = { s.Inset.Top, s.Inset.Right, s.Inset.Bottom, s.Inset.Left };
+                FourSides<i16>(&l, S("inset"), iv, InsetAuto, InsetAuto);
+                const bool row = s.Direction == FlexDirection::Row;
+                Num(&l, S("rowGap"), row ? s.CrossGap : s.Gap);
+                Num(&l, S("columnGap"), row ? s.Gap : s.CrossGap);
+                Num(&l, S("flexGrow"), s.FlexGrow);
+                Num(&l, S("flexShrink"), s.FlexShrink, 1);
+                constexpr const SChar* dirs[] = { S("column"), S("row"), S("columnReverse"), S("rowReverse") };
+                constexpr const SChar* just[] = { S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
+                constexpr const SChar* items[] = { S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
+                constexpr const SChar* self[] = { S("auto"), S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
+                constexpr const SChar* content[] = { S("stretch"), S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
+                constexpr const SChar* ovf[] = { S("visible"), S("auto"), S("hidden"), S("scroll") };
+                constexpr const SChar* pos[] = { S("relative"), S("absolute") };
+                constexpr const SChar* wraps[] = { S("nowrap"), S("wrap") };
+                Name(&l, S("flexDirection"), dirs, (u32)s.Direction + (s.Reverse ? 2u : 0u));
+                Name(&l, S("justifyContent"), just, (u32)s.JustifyContent);
+                Name(&l, S("alignItems"), items, (u32)s.AlignItems);
+                Name(&l, S("alignSelf"), self, (u32)s.AlignSelf);
+                Name(&l, S("alignContent"), content, (u32)s.AlignContent);
+                Name(&l, S("overflow"), ovf, (u32)s.Overflow);
+                Name(&l, S("position"), pos, (u32)s.Position);
+                Name(&l, S("flexWrap"), wraps, s.Wrap ? 1u : 0u);
+                Flag(&l, S("ignoresParentScroll"), s.IgnoresParentScroll);
+                return l;
+            }
+
+            Json::Value Style(const ElementStyle& s) const
+            {
+                Json::Value r = Json::MakeObject(Arena, 6);
+                Col(&r, S("backgroundColor"), s.BackgroundColor);
+                Col(&r, S("borderColor"), s.BorderColor);
+                const BorderRadius& rad = s.BorderRadius;
+                if (Defaults || (rad.TopLeft == rad.TopRight && rad.TopRight == rad.BottomRight && rad.BottomRight == rad.BottomLeft))
+                    Num(&r, S("borderRadius"), rad.TopLeft);
+                else
+                {
+                    Json::Value c = Json::MakeArray(Arena, 4);
+                    for (u16 v : { rad.TopLeft, rad.TopRight, rad.BottomRight, rad.BottomLeft }) Json::ArrayPush(Arena, &c, Json::MakeNumber(v));
+                    Set(&r, S("borderRadius"), c);
+                }
+                Num(&r, S("opacity"), s.Opacity, 1);
+                constexpr const SChar* layers[] = { S("normal"), S("raised"), S("overlay"), S("drag"), S("chrome"), S("popup"), S("modal"), S("debug") };
+                constexpr const SChar* cursors[] = { S("arrow"), S("iBeam"), S("hand"), S("sizeNS"), S("sizeWE"), S("sizeNWSE"), S("sizeNESW"), S("sizeAll"), S("wait"), S("notAllowed") };
+                constexpr const SChar* mats[] = { S("solid"), S("frost") };
+                static_assert(sizeof(layers) / sizeof(layers[0]) == (u32)Layer::Count && sizeof(cursors) / sizeof(cursors[0]) == (u32)Cursor::Count);
+                Name(&r, S("layer"), layers, (u32)s.Layer);
+                Name(&r, S("cursor"), cursors, (u32)s.Cursor);
+                Name(&r, S("material"), mats, (u32)s.Material);
+                if (s.HasShadow || Defaults)
+                {
+                    Json::Value sh = Json::MakeObject(Arena, 5);
+                    Set(&sh, S("color"), CaptureColor(Arena, Defaults ? Color{} : s.Shadow.ShadowColor));
+                    Num(&sh, S("blurRadius"), s.Shadow.BlurRadius);
+                    Num(&sh, S("offsetX"), s.Shadow.OffsetX);
+                    Num(&sh, S("offsetY"), s.Shadow.OffsetY);
+                    Num(&sh, S("spread"), s.Shadow.Spread);
+                    Set(&r, S("boxShadow"), sh);
+                }
+                return r;
+            }
+
+            Json::Value Behavior(const ElementBehavior& b) const
+            {
+                Json::Value f = Json::MakeObject(Arena, 4);
+                struct FlagEntry { const SChar* K; u32 V; };
+                for (const FlagEntry& e : { FlagEntry{ S("disabled"), b.Disabled }, { S("selected"), b.Selected },
+                         { S("clickable"), b.MouseClickable }, { S("hoverable"), b.Hoverable }, { S("draggable"), b.Draggable },
+                         { S("droppable"), b.Droppable }, { S("keyboardFocusable"), b.KeyboardFocusable },
+                         { S("keyboardActivatable"), b.KeyboardActivatable }, { S("skipTabOrder"), b.SkipTabOrder },
+                         { S("hideScrollbar"), b.HideScrollbar } })
+                    Flag(&f, e.K, e.V != 0);
+                return f;
+            }
+
+            Json::Value State(const ElementState& st) const
+            {
+                constexpr const SChar* focusNames[] = { S("none"), S("hot"), S("active") };
+                Json::Value r = Json::MakeObject(Arena, 3);
+                Flag(&r, S("hot"), st.IsHot);
+                Flag(&r, S("active"), st.IsActive);
+                Flag(&r, S("dropTarget"), st.IsDropTarget);
+                Name(&r, S("keyboardFocus"), focusNames, (u32)st.KeyboardFocus);
+                return r;
+            }
+
+            Json::Value Scroll(f64 x, f64 y, f64 ow, f64 oh, f64 tx, f64 ty) const
+            {
+                Json::Value sc = Json::MakeObject(Arena, 6);
+                Set(&sc, S("x"), Json::MakeNumber(x));
+                Set(&sc, S("y"), Json::MakeNumber(y));
+                Set(&sc, S("overflowWidth"), Json::MakeNumber(ow));
+                Set(&sc, S("overflowHeight"), Json::MakeNumber(oh));
+                Num(&sc, S("targetX"), tx, x);
+                Num(&sc, S("targetY"), ty, y);
+                return sc;
+            }
+        };
 
         bool SameRect(Rect32 a, Rect32 b) { return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom; }
-
-        template <u32 N> void SetName(SArena* arena, Json::Value* object, const SChar* key, const SChar* const (&names)[N], u32 value)
-        {
-            if (g_CapturingDefaults) value = 0;
-            else if (!value) return;
-            Json::ObjectSet(arena, object, key, Json::MakeString(arena, value < N ? names[value] : S("unknown")));
-        }
-
-        void SetFlag(SArena* arena, Json::Value* object, const SChar* key, bool value)
-        {
-            if (value || g_CapturingDefaults) Json::ObjectSet(arena, object, key, Json::MakeBool(!g_CapturingDefaults));
-        }
-
-        void SetNumber(SArena* arena, Json::Value* object, const SChar* key, f64 value, f64 fallback = 0)
-        {
-            if (g_CapturingDefaults) value = fallback;
-            else if (value == fallback) return;
-            Json::ObjectSet(arena, object, key, Json::MakeNumber(value));
-        }
-
-        void SetColor(SArena* arena, Json::Value* object, const SChar* key, Color color)
-        {
-            if (g_CapturingDefaults) color = {};
-            else if (!color.A) return;
-            Json::ObjectSet(arena, object, key, CaptureColor(arena, color));
-        }
-
-        Json::Value CaptureTransform(SArena* arena, Transform32 transform)
-        {
-            Json::Value result = Json::MakeObject(arena, 4);
-            SetNumber(arena, &result, S("translateX"), transform.TranslateX);
-            SetNumber(arena, &result, S("translateY"), transform.TranslateY);
-            SetNumber(arena, &result, S("scaleX"), transform.ScaleX, 1);
-            SetNumber(arena, &result, S("scaleY"), transform.ScaleY, 1);
-            return result;
-        }
-
-        void SetSize(SArena* arena, Json::Value* object, const SChar* key, Size size)
-        {
-            if (g_CapturingDefaults)
-            {
-                Json::ObjectSet(arena, object, key, Json::MakeNumber(0));
-                return;
-            }
-            Json::Value value;
-            switch (size.Kind)
-            {
-            case SizeKind::Fit: value = Json::MakeString(arena, S("fit")); break;
-            case SizeKind::Fill: value = Json::MakeString(arena, S("fill")); break;
-            case SizeKind::Percent:
-            {
-                SChar text[8];
-                SStr_Format(text, S("%u%%"), (u32)size.Value);
-                value = Json::MakeString(arena, text);
-                break;
-            }
-            default:
-                if (!size.Value) return;
-                value = Json::MakeNumber(size.Value);
-                break;
-            }
-            Json::ObjectSet(arena, object, key, value);
-        }
-
-        Json::Value CaptureEdge(SArena* arena, u16 value)
-        {
-            return value == UINT16_MAX ? Json::MakeString(arena, S("auto")) : Json::MakeNumber(value);
-        }
-
-        void SetEdges(SArena* arena, Json::Value* object, const SChar* key, Edges edges)
-        {
-            if (g_CapturingDefaults)
-            {
-                Json::ObjectSet(arena, object, key, Json::MakeNumber(0));
-                return;
-            }
-            if (!edges.Left && !edges.Top && !edges.Right && !edges.Bottom) return;
-            if (edges.Left == edges.Top && edges.Top == edges.Right && edges.Right == edges.Bottom)
-            {
-                Json::ObjectSet(arena, object, key, CaptureEdge(arena, edges.Top));
-                return;
-            }
-            Json::Value sides = Json::MakeArray(arena, 4);
-            const u16 values[] = { edges.Top, edges.Right, edges.Bottom, edges.Left };
-            for (u16 side : values)
-                Json::ArrayPush(arena, &sides, CaptureEdge(arena, side));
-            Json::ObjectSet(arena, object, key, sides);
-        }
-
-        Json::Value CaptureInsetSide(SArena* arena, i16 value)
-        {
-            return value == InsetAuto ? Json::MakeString(arena, S("auto")) : Json::MakeNumber(value);
-        }
-
-        void SetInset(SArena* arena, Json::Value* object, const SChar* key, Inset inset)
-        {
-            if (g_CapturingDefaults)
-            {
-                Json::ObjectSet(arena, object, key, Json::MakeString(arena, S("auto")));
-                return;
-            }
-            const i16 values[] = { inset.Top, inset.Right, inset.Bottom, inset.Left };
-            if (values[0] == InsetAuto && values[1] == InsetAuto && values[2] == InsetAuto && values[3] == InsetAuto) return;
-            if (values[0] == values[1] && values[1] == values[2] && values[2] == values[3])
-            {
-                Json::ObjectSet(arena, object, key, CaptureInsetSide(arena, values[0]));
-                return;
-            }
-            Json::Value sides = Json::MakeArray(arena, 4);
-            for (i16 side : values)
-                Json::ArrayPush(arena, &sides, CaptureInsetSide(arena, side));
-            Json::ObjectSet(arena, object, key, sides);
-        }
-
-        constexpr const SChar* c_focusNames[] = { S("none"), S("hot"), S("active") };
-        const SChar* FocusName(KeyboardFocusState focus) { return c_focusNames[(u32)focus < 3 ? (u32)focus : 0]; }
-
-        Json::Value CaptureLayout(SArena* arena, const LayoutSpec& spec)
-        {
-            Json::Value layout = Json::MakeObject(arena, 8);
-            SetSize(arena, &layout, S("width"), spec.Width);
-            SetSize(arena, &layout, S("height"), spec.Height);
-            SetSize(arena, &layout, S("minWidth"), spec.MinWidth);
-            SetSize(arena, &layout, S("maxWidth"), spec.MaxWidth);
-            SetSize(arena, &layout, S("minHeight"), spec.MinHeight);
-            SetSize(arena, &layout, S("maxHeight"), spec.MaxHeight);
-            SetEdges(arena, &layout, S("margin"), spec.Margin);
-            SetEdges(arena, &layout, S("padding"), spec.Padding);
-            SetEdges(arena, &layout, S("border"), spec.Border);
-            SetInset(arena, &layout, S("inset"), spec.Inset);
-            const bool row = spec.Direction == FlexDirection::Row;
-            SetNumber(arena, &layout, S("rowGap"), row ? spec.CrossGap : spec.Gap);
-            SetNumber(arena, &layout, S("columnGap"), row ? spec.Gap : spec.CrossGap);
-            SetNumber(arena, &layout, S("flexGrow"), spec.FlexGrow);
-            SetNumber(arena, &layout, S("flexShrink"), spec.FlexShrink, 1);
-            constexpr const SChar* directions[] = { S("column"), S("row"), S("columnReverse"), S("rowReverse") };
-            constexpr const SChar* justify[] = { S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
-            constexpr const SChar* items[] = { S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
-            constexpr const SChar* self[] = { S("auto"), S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
-            constexpr const SChar* content[] = { S("stretch"), S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
-            constexpr const SChar* overflow[] = { S("visible"), S("auto"), S("hidden"), S("scroll") };
-            constexpr const SChar* position[] = { S("relative"), S("absolute") };
-            SetName(arena, &layout, S("flexDirection"), directions, (u32)spec.Direction + (spec.Reverse ? 2u : 0u));
-            SetName(arena, &layout, S("justifyContent"), justify, (u32)spec.JustifyContent);
-            SetName(arena, &layout, S("alignItems"), items, (u32)spec.AlignItems);
-            SetName(arena, &layout, S("alignSelf"), self, (u32)spec.AlignSelf);
-            SetName(arena, &layout, S("alignContent"), content, (u32)spec.AlignContent);
-            SetName(arena, &layout, S("overflow"), overflow, (u32)spec.Overflow);
-            SetName(arena, &layout, S("position"), position, (u32)spec.Position);
-            constexpr const SChar* wraps[] = { S("nowrap"), S("wrap") };
-            SetName(arena, &layout, S("flexWrap"), wraps, spec.Wrap ? 1u : 0u);
-            SetFlag(arena, &layout, S("ignoresParentScroll"), spec.IgnoresParentScroll);
-            return layout;
-        }
-
-        Json::Value CaptureStyle(SArena* arena, const ElementStyle& style)
-        {
-            Json::Value result = Json::MakeObject(arena, 6);
-            SetColor(arena, &result, S("backgroundColor"), style.BackgroundColor);
-            SetColor(arena, &result, S("borderColor"), style.BorderColor);
-            const BorderRadius& radius = style.BorderRadius;
-            if (g_CapturingDefaults || (radius.TopLeft == radius.TopRight && radius.TopRight == radius.BottomRight && radius.BottomRight == radius.BottomLeft))
-                SetNumber(arena, &result, S("borderRadius"), radius.TopLeft);
-            else
-            {
-                Json::Value corners = Json::MakeArray(arena, 4);
-                const u16 values[] = { radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft };
-                for (u16 corner : values)
-                    Json::ArrayPush(arena, &corners, Json::MakeNumber(corner));
-                Json::ObjectSet(arena, &result, S("borderRadius"), corners);
-            }
-            SetNumber(arena, &result, S("opacity"), style.Opacity, 1);
-            constexpr const SChar* layers[] = { S("normal"), S("raised"), S("overlay"), S("drag"), S("chrome"), S("popup"), S("modal"), S("debug") };
-            static_assert(sizeof(layers) / sizeof(layers[0]) == (u32)Layer::Count);
-            constexpr const SChar* cursors[] = { S("arrow"), S("iBeam"), S("hand"), S("sizeNS"), S("sizeWE"), S("sizeNWSE"), S("sizeNESW"),
-                S("sizeAll"), S("wait"), S("notAllowed") };
-            static_assert(sizeof(cursors) / sizeof(cursors[0]) == (u32)Cursor::Count);
-            constexpr const SChar* materials[] = { S("solid"), S("frost") };
-            SetName(arena, &result, S("layer"), layers, (u32)style.Layer);
-            SetName(arena, &result, S("cursor"), cursors, (u32)style.Cursor);
-            SetName(arena, &result, S("material"), materials, (u32)style.Material);
-            if (style.HasShadow || g_CapturingDefaults)
-            {
-                Json::Value shadow = Json::MakeObject(arena, 5);
-                Json::ObjectSet(arena, &shadow, S("color"), CaptureColor(arena, g_CapturingDefaults ? Color{} : style.Shadow.ShadowColor));
-                SetNumber(arena, &shadow, S("blurRadius"), style.Shadow.BlurRadius);
-                SetNumber(arena, &shadow, S("offsetX"), style.Shadow.OffsetX);
-                SetNumber(arena, &shadow, S("offsetY"), style.Shadow.OffsetY);
-                SetNumber(arena, &shadow, S("spread"), style.Shadow.Spread);
-                Json::ObjectSet(arena, &result, S("boxShadow"), shadow);
-            }
-            return result;
-        }
-
-        Json::Value CaptureBehavior(SArena* arena, const ElementBehavior& behavior)
-        {
-            Json::Value flags = Json::MakeObject(arena, 4);
-            SetFlag(arena, &flags, S("disabled"), behavior.Disabled);
-            SetFlag(arena, &flags, S("selected"), behavior.Selected);
-            SetFlag(arena, &flags, S("clickable"), behavior.MouseClickable);
-            SetFlag(arena, &flags, S("hoverable"), behavior.Hoverable);
-            SetFlag(arena, &flags, S("draggable"), behavior.Draggable);
-            SetFlag(arena, &flags, S("droppable"), behavior.Droppable);
-            SetFlag(arena, &flags, S("keyboardFocusable"), behavior.KeyboardFocusable);
-            SetFlag(arena, &flags, S("keyboardActivatable"), behavior.KeyboardActivatable);
-            SetFlag(arena, &flags, S("skipTabOrder"), behavior.SkipTabOrder);
-            SetFlag(arena, &flags, S("hideScrollbar"), behavior.HideScrollbar);
-            return flags;
-        }
-
-        Json::Value CaptureState(SArena* arena, const ElementState& state)
-        {
-            Json::Value result = Json::MakeObject(arena, 3);
-            SetFlag(arena, &result, S("hot"), state.IsHot);
-            SetFlag(arena, &result, S("active"), state.IsActive);
-            SetFlag(arena, &result, S("dropTarget"), state.IsDropTarget);
-            SetName(arena, &result, S("keyboardFocus"), c_focusNames, (u32)state.KeyboardFocus);
-            return result;
-        }
-
-        Json::Value CaptureScroll(SArena* arena, f64 x, f64 y, f64 overflowWidth, f64 overflowHeight, f64 targetX, f64 targetY)
-        {
-            Json::Value scroll = Json::MakeObject(arena, 6);
-            Json::ObjectSet(arena, &scroll, S("x"), Json::MakeNumber(x));
-            Json::ObjectSet(arena, &scroll, S("y"), Json::MakeNumber(y));
-            Json::ObjectSet(arena, &scroll, S("overflowWidth"), Json::MakeNumber(overflowWidth));
-            Json::ObjectSet(arena, &scroll, S("overflowHeight"), Json::MakeNumber(overflowHeight));
-            SetNumber(arena, &scroll, S("targetX"), targetX, x);
-            SetNumber(arena, &scroll, S("targetY"), targetY, y);
-            return scroll;
-        }
-
-        Json::Value CaptureElementDefaults(SArena* arena)
-        {
-            g_CapturingDefaults = true;
-            Json::Value result = Json::MakeObject(arena, 15);
-            Json::ObjectSet(arena, &result, S("id"), Json::MakeString(arena, S("")));
-            Json::ObjectSet(arena, &result, S("elementId"), Json::MakeNull());
-            Json::ObjectSet(arena, &result, S("type"), Json::MakeString(arena, S("")));
-            Json::ObjectSet(arena, &result, S("name"), Json::MakeNull());
-            Json::ObjectSet(arena, &result, S("parent"), Json::MakeNull());
-            Json::ObjectSet(arena, &result, S("visualParent"), Json::MakeNull());
-            Json::Value geometry = Json::MakeObject(arena, 4);
-            Json::ObjectSet(arena, &geometry, S("border"), CaptureRect(arena, {}));
-            Json::ObjectSet(arena, &geometry, S("content"), CaptureRect(arena, {}));
-            Json::ObjectSet(arena, &geometry, S("hit"), CaptureRect(arena, {}));
-            Json::ObjectSet(arena, &geometry, S("transform"), CaptureTransform(arena, {}));
-            Json::ObjectSet(arena, &result, S("geometry"), geometry);
-            Json::ObjectSet(arena, &result, S("layout"), CaptureLayout(arena, {}));
-            Json::ObjectSet(arena, &result, S("style"), CaptureStyle(arena, {}));
-            Json::ObjectSet(arena, &result, S("behavior"), CaptureBehavior(arena, {}));
-            Json::ObjectSet(arena, &result, S("state"), CaptureState(arena, {}));
-            Json::ObjectSet(arena, &result, S("scroll"), CaptureScroll(arena, 0, 0, 0, 0, 0, 0));
-            Json::ObjectSet(arena, &result, S("diagnostics"), Json::MakeArray(arena, 0));
-            Json::ObjectSet(arena, &result, S("data"), Json::MakeObject(arena, 0));
-            g_CapturingDefaults = false;
-            return result;
-        }
 
         void StripDefaults(Json::Value* data, const Json::Value* defaults, const SChar* type)
         {
@@ -3607,187 +2670,139 @@ namespace UI
             u32 kept = 0;
             for (u32 i = 0; i < data->ObjectValue.Count; ++i)
             {
-                Json::Member& member = data->ObjectValue.Members[i];
-                const Json::Value* fallback = Json::Get(defaults, member.Key);
-                if (!fallback)
+                Json::Member& m = data->ObjectValue.Members[i];
+                const Json::Value* fb = Json::Get(defaults, m.Key);
+                if (!fb)
                 {
-                    SChar message[256];
-                    SStr_Format(message, S("%s data has a field, %s, that its default data lacks: CaptureData must write every field"),
-                        type, member.Key);
-                    S_FAIL(message);
+                    SChar msg[256];
+                    SStr_Format(msg, S("%s data has a field, %s, that its default data lacks: CaptureData must write every field"), type, m.Key);
+                    S_FAIL(msg);
                 }
-                if (Json::IsObject(&member.Value) && Json::IsObject(fallback))
-                {
-                    StripDefaults(&member.Value, fallback, type);
-                    if (!member.Value.ObjectValue.Count) continue;
-                }
-                else if (Json::Equal(&member.Value, fallback)) continue;
-                data->ObjectValue.Members[kept++] = member;
+                if (Json::IsObject(&m.Value) && Json::IsObject(fb)) { StripDefaults(&m.Value, fb, type); if (!m.Value.ObjectValue.Count) continue; }
+                else if (Json::Equal(&m.Value, fb)) continue;
+                data->ObjectValue.Members[kept++] = m;
             }
             data->ObjectValue.Count = kept;
         }
 
-        bool ChildrenOverflow(const Element& element)
+        bool ChildrenOverflow(const Element& el)
         {
-            const Rect32 box = element.Geometry.PaddingRect;
-            for (const Element* child = FirstChildOf(&element); child; child = NextSiblingOf(child))
+            const Rect32 box = el.Geometry.PaddingRect;
+            for (const Element* c = FirstChildOf(&el); c; c = NextSiblingOf(c))
             {
-                if (child->Layout.Position == Position::Absolute) continue;
-                const Rect32 rect = child->Geometry.BorderRect;
-                if (rect.Left < box.Left || rect.Top < box.Top || rect.Right > box.Right || rect.Bottom > box.Bottom) return true;
+                if (c->Layout.Position == Position::Absolute) continue;
+                const Rect32 r = c->Geometry.BorderRect;
+                if (r.Left < box.Left || r.Top < box.Top || r.Right > box.Right || r.Bottom > box.Bottom) return true;
             }
             return false;
         }
 
-        Json::Value CaptureElement(SArena* arena, const Element& element, Rect32 viewport, Json::Value data, Json::Value name,
-            const Json::Value* dataDefaults)
-        {
-            Json::Value result = Json::MakeObject(arena, 14);
-            auto field = [&](const SChar* key, Json::Value value)
-            {
-                if (!Json::IsObject(&value) || value.ObjectValue.Count) Json::ObjectSet(arena, &result, key, value);
-            };
-            field(S("id"), Json::MakeString(arena, element.ID.Text));
-            field(S("elementId"), CaptureID(arena, element.ID));
-            field(S("type"), Json::MakeString(arena, element.Type->Name));
-            if (Json::IsString(&name)) field(S("name"), name);
-            const Element* parent = LogicalParentOf(&element);
-            const Element* visualParent = VisualParentOf(&element);
-            if (parent) field(S("parent"), CaptureID(arena, parent->ID));
-            if (visualParent && visualParent != parent) field(S("visualParent"), CaptureID(arena, visualParent->ID));
-
-            const Rect32 border = WindowRect(&element, element.Geometry.BorderRect);
-            const Rect32 content = WindowRect(&element, element.Geometry.ContentRect);
-            const Rect32 hit = RectIntersection(HitRect(&element), viewport);
-            Json::Value geometry = Json::MakeObject(arena, 4);
-            Json::ObjectSet(arena, &geometry, S("border"), CaptureRect(arena, border));
-            if (!SameRect(content, border)) Json::ObjectSet(arena, &geometry, S("content"), CaptureRect(arena, content));
-            if (!SameRect(hit, border)) Json::ObjectSet(arena, &geometry, S("hit"), CaptureRect(arena, hit));
-            if (!element.VisualTransform.IsIdentity())
-                Json::ObjectSet(arena, &geometry, S("transform"), CaptureTransform(arena, element.VisualTransform));
-            field(S("geometry"), geometry);
-            field(S("layout"), CaptureLayout(arena, element.Layout));
-            field(S("style"), CaptureStyle(arena, element.Style));
-            field(S("behavior"), CaptureBehavior(arena, element.Behavior));
-            field(S("state"), CaptureState(arena, element.State));
-            if (element.Internal.Scrollable)
-            {
-                field(S("scroll"), CaptureScroll(arena, element.Scroll.PositionX, element.Scroll.PositionY, element.Geometry.OverflowSize.Width,
-                    element.Geometry.OverflowSize.Height, element.Scroll.TargetX, element.Scroll.TargetY));
-            }
-
-            Json::Value diagnostics = Json::MakeArray(arena, 2);
-            auto diagnose = [&](const SChar* code) { Json::ArrayPush(arena, &diagnostics, Json::MakeString(arena, code)); };
-            const bool emptyWidth = border.Right <= border.Left;
-            const bool emptyHeight = border.Bottom <= border.Top;
-            const bool empty = emptyWidth || emptyHeight;
-            const bool intentionalWidthZero = element.Layout.Width.Kind == SizeKind::Pixels && element.Layout.Width.Value == 0
-                && element.Layout.FlexGrow == 0.0f;
-            const bool intentionalHeightZero = element.Layout.Height.Kind == SizeKind::Pixels && element.Layout.Height.Value == 0
-                && element.Layout.FlexGrow == 0.0f;
-            const bool intentionalZero = empty && (!emptyWidth || intentionalWidthZero) && (!emptyHeight || intentionalHeightZero);
-            bool inherited = false;
-            if (visualParent)
-            {
-                const Rect32 parentBorder = WindowRect(visualParent, visualParent->Geometry.BorderRect);
-                inherited = parentBorder.Right <= parentBorder.Left || parentBorder.Bottom <= parentBorder.Top
-                    || !SameRect(RectIntersection(HitRect(visualParent), viewport), parentBorder);
-            }
-            if (!inherited)
-            {
-                if (empty && !intentionalZero) diagnose(S("zeroSize"));
-                else if (!empty && hit.Right <= hit.Left) diagnose(S("clipped"));
-                else if (!empty && !SameRect(hit, border)) diagnose(S("partiallyClipped"));
-            }
-            if (!empty && !element.Internal.Scrollable && ChildrenOverflow(element)) diagnose(S("overflow"));
-            if (const Json::Value* truncated = Json::Get(&data, S("truncated")); truncated && Json::AsBool(truncated)) diagnose(S("truncated"));
-            if (diagnostics.ArrayValue.Count) field(S("diagnostics"), diagnostics);
-
-            StripDefaults(&data, dataDefaults, element.Type->Name);
-            field(S("data"), data);
-            return result;
-        }
+        struct CapturedElement { const Element* Source; u16 Depth; Json::Value Data; const Json::Value* Defaults; };
 
         const Json::Value* OwnName(const Json::Value& data)
         {
-            constexpr const SChar* keys[] = { S("label"), S("title"), S("text") };
-            for (const SChar* key : keys)
-            {
-                const Json::Value* value = Json::Get(&data, key);
-                if (value && Json::IsString(value) && value->StringValue.Length) return value;
-            }
+            for (const SChar* key : { S("label"), S("title"), S("text") })
+                if (const Json::Value* v = Json::Get(&data, key); v && Json::IsString(v) && v->StringValue.Length) return v;
             return nullptr;
         }
 
         const Json::Value* OwnIcon(const Json::Value& data)
         {
-            const Json::Value* icon = Json::Get(&data, S("icon"));
-            return icon && Json::IsString(icon) ? icon : nullptr;
+            const Json::Value* v = Json::Get(&data, S("icon"));
+            return v && Json::IsString(v) ? v : nullptr;
         }
 
-        struct CapturedElement
+        Json::Value AccessibleName(SArena* arena, const CapturedElement* cap, u32 count, u32 index)
         {
-            const Element* Source = nullptr;
-            u16 Depth = 0;
-            Json::Value Data = {};
-            const Json::Value* Defaults = nullptr;
-        };
-
-        Json::Value AccessibleName(SArena* arena, const CapturedElement* captured, u32 count, u32 index)
-        {
-            const Element& element = *captured[index].Source;
-            if (!element.Behavior.MouseClickable && !element.Behavior.KeyboardFocusable) return Json::MakeNull();
-            if (const Json::Value* own = OwnName(captured[index].Data)) return *own;
+            const Element& el = *cap[index].Source;
+            if (!el.Behavior.MouseClickable && !el.Behavior.KeyboardFocusable) return Json::MakeNull();
+            if (const Json::Value* own = OwnName(cap[index].Data)) return *own;
 
             constexpr u32 c_maxName = 160;
             SChar* text = (SChar*)SArena_Alloc(arena, (c_maxName + 1) * sizeof(SChar), alignof(SChar));
-            u32 length = 0;
-            const Json::Value* icon = OwnIcon(captured[index].Data);
-            for (u32 i = index + 1; i < count && captured[i].Depth > captured[index].Depth && length < c_maxName;)
+            u32 len = 0;
+            const Json::Value* icon = OwnIcon(cap[index].Data);
+            for (u32 i = index + 1; i < count && cap[i].Depth > cap[index].Depth && len < c_maxName;)
             {
-                const Json::Value* part = OwnName(captured[i].Data);
-                if (!part)
-                {
-                    if (!icon) icon = OwnIcon(captured[i].Data);
-                    ++i;
-                    continue;
-                }
-                if (length) text[length++] = u' ';
-                const u32 take = min(part->StringValue.Length, c_maxName - min(length, c_maxName));
-                memcpy(text + length, part->StringValue.Chars, take * sizeof(SChar));
-                length += take;
-                const u16 depth = captured[i].Depth;
-                for (++i; i < count && captured[i].Depth > depth; ++i) {}
+                const Json::Value* part = OwnName(cap[i].Data);
+                if (!part) { if (!icon) icon = OwnIcon(cap[i].Data); ++i; continue; }
+                if (len) text[len++] = u' ';
+                const u32 take = min(part->StringValue.Length, c_maxName - min(len, c_maxName));
+                memcpy(text + len, part->StringValue.Chars, take * sizeof(SChar));
+                len += take;
+                const u16 depth = cap[i].Depth;
+                for (++i; i < count && cap[i].Depth > depth; ++i) {}
             }
-            if (!length) return icon ? *icon : Json::MakeNull();
-            text[length] = 0;
-            Json::Value result = {};
-            result.Type = Json::Type::String;
-            result.StringValue = { text, length };
-            return result;
+            if (!len) return icon ? *icon : Json::MakeNull();
+            text[len] = 0;
+            Json::Value r = {};
+            r.Type = Json::Type::String;
+            r.StringValue = { text, len };
+            return r;
         }
-    }
 
-    namespace
-    {
-        Json::Value CaptureDrop(SArena* arena)
+        Json::Value CaptureElement(const CaptureCtx& w, const Element& el, Rect32 viewport, Json::Value data, Json::Value name,
+            const Json::Value* dataDefaults)
         {
-            const auto& drop = g_Context->Drop;
-            if (!drop.Active) return Json::MakeNull();
-            Json::Value result = Json::MakeObject(arena, 8);
-            Json::ObjectSet(arena, &result, S("x"), Json::MakeNumber(drop.Position.X));
-            Json::ObjectSet(arena, &result, S("y"), Json::MakeNumber(drop.Position.Y));
-            constexpr const SChar* c_kindNames[] = { S("files"), S("virtualFiles"), S("urls"), S("text"), S("html"), S("image") };
-            static_assert(::Input::DropKind::Files == 1 && ::Input::DropKind::Image == 1 << 5, "Kind names follow the kinds' bits");
-            Json::Value kinds = Json::MakeArray(arena, 6);
-            for (u32 i = 0; i < 6; ++i)
-                if (drop.Summary.Kinds & (1u << i)) Json::ArrayPush(arena, &kinds, Json::MakeString(arena, c_kindNames[i]));
-            Json::ObjectSet(arena, &result, S("kinds"), kinds);
-            Json::ObjectSet(arena, &result, S("fileCount"), Json::MakeNumber(drop.Summary.FileCount));
-            Json::ObjectSet(arena, &result, S("virtualFileCount"), Json::MakeNumber(drop.Summary.VirtualFileCount));
-            Json::ObjectSet(arena, &result, S("target"), CaptureID(arena, drop.TargetID));
-            Json::ObjectSet(arena, &result, S("hit"), CaptureID(arena, drop.HitID));
-            return result;
+            SArena* arena = w.Arena;
+            Json::Value r = Json::MakeObject(arena, 14);
+            auto field = [&](const SChar* key, Json::Value v)
+            {
+                if (!Json::IsObject(&v) || v.ObjectValue.Count) Json::ObjectSet(arena, &r, key, v);
+            };
+            field(S("id"), Json::MakeString(arena, el.ID.Text));
+            field(S("elementId"), w.ID(el.ID));
+            field(S("type"), Json::MakeString(arena, el.Type->Name));
+            if (Json::IsString(&name)) field(S("name"), name);
+            const Element* parent = LogicalParentOf(&el);
+            const Element* vp = VisualParentOf(&el);
+            if (parent) field(S("parent"), w.ID(parent->ID));
+            if (vp && vp != parent) field(S("visualParent"), w.ID(vp->ID));
+
+            const Rect32 border = WindowRect(&el, el.Geometry.BorderRect);
+            const Rect32 content = WindowRect(&el, el.Geometry.ContentRect);
+            const Rect32 hit = RectIntersection(HitRect(&el), viewport);
+            Json::Value geo = Json::MakeObject(arena, 4);
+            Json::ObjectSet(arena, &geo, S("border"), w.Rect(border));
+            if (!SameRect(content, border)) Json::ObjectSet(arena, &geo, S("content"), w.Rect(content));
+            if (!SameRect(hit, border)) Json::ObjectSet(arena, &geo, S("hit"), w.Rect(hit));
+            if (!el.VisualTransform.IsIdentity()) Json::ObjectSet(arena, &geo, S("transform"), w.Transform(el.VisualTransform));
+            field(S("geometry"), geo);
+            field(S("layout"), w.Layout(el.Layout));
+            field(S("style"), w.Style(el.Style));
+            field(S("behavior"), w.Behavior(el.Behavior));
+            field(S("state"), w.State(el.State));
+            if (el.Internal.Scrollable)
+            {
+                field(S("scroll"), w.Scroll(el.Scroll.PositionX, el.Scroll.PositionY, el.Geometry.OverflowSize.Width,
+                    el.Geometry.OverflowSize.Height, el.Scroll.TargetX, el.Scroll.TargetY));
+            }
+
+            Json::Value diag = Json::MakeArray(arena, 2);
+            auto diagnose = [&](const SChar* code) { Json::ArrayPush(arena, &diag, Json::MakeString(arena, code)); };
+            const bool emptyW = border.Right <= border.Left, emptyH = border.Bottom <= border.Top;
+            const bool empty = emptyW || emptyH;
+            const bool zeroW = el.Layout.Width.Kind == SizeKind::Pixels && el.Layout.Width.Value == 0 && el.Layout.FlexGrow == 0;
+            const bool zeroH = el.Layout.Height.Kind == SizeKind::Pixels && el.Layout.Height.Value == 0 && el.Layout.FlexGrow == 0;
+            bool inherited = false;
+            if (vp)
+            {
+                const Rect32 pb = WindowRect(vp, vp->Geometry.BorderRect);
+                inherited = pb.Right <= pb.Left || pb.Bottom <= pb.Top || !SameRect(RectIntersection(HitRect(vp), viewport), pb);
+            }
+            if (!inherited)
+            {
+                if (empty && !((!emptyW || zeroW) && (!emptyH || zeroH))) diagnose(S("zeroSize"));
+                else if (!empty && hit.Right <= hit.Left) diagnose(S("clipped"));
+                else if (!empty && !SameRect(hit, border)) diagnose(S("partiallyClipped"));
+            }
+            if (!empty && !el.Internal.Scrollable && ChildrenOverflow(el)) diagnose(S("overflow"));
+            if (const Json::Value* trunc = Json::Get(&data, S("truncated")); trunc && Json::AsBool(trunc)) diagnose(S("truncated"));
+            if (diag.ArrayValue.Count) field(S("diagnostics"), diag);
+
+            StripDefaults(&data, dataDefaults, el.Type->Name);
+            field(S("data"), data);
+            return r;
         }
     }
 
@@ -3797,116 +2812,135 @@ namespace UI
             S("Frame capture requires a separate destination arena"));
         S_FAIL_IF(SCurrentThreadId() != g_Context->OwnerThread || !g_Context->FrameDataActive || !g_Context->FrameComplete,
             S("Frame capture requires a completed UI frame, on the context's thread"));
-        FrameSnapshot snapshot = { g_Context->CurrentFrame, Json::MakeObject(destination, 12) };
-        Json::ObjectSet(destination, &snapshot.Root, S("schemaVersion"), Json::MakeNumber(2));
-        Json::ObjectSet(destination, &snapshot.Root, S("frame"), Json::MakeNumber(snapshot.Frame));
-        Json::ObjectSet(destination, &snapshot.Root, S("width"), Json::MakeNumber(GetWindowSize().Width));
-        Json::ObjectSet(destination, &snapshot.Root, S("height"), Json::MakeNumber(GetWindowSize().Height));
-        Json::ObjectSet(destination, &snapshot.Root, S("scale"), Json::MakeNumber(g_Context->FrameContext->Scale));
-        Json::ObjectSet(destination, &snapshot.Root, S("coordinateSpace"), Json::MakeString(destination, S("logical")));
-        Json::ObjectSet(destination, &snapshot.Root, S("hot"), CaptureID(destination, GetHotID()));
-        Json::ObjectSet(destination, &snapshot.Root, S("active"), CaptureID(destination, GetActiveID(MouseButton::Left)));
-        const KeyboardFocusInfo focus = GetKeyboardFocus();
-        Json::ObjectSet(destination, &snapshot.Root, S("focus"), CaptureID(destination, focus.TargetID));
-        Json::ObjectSet(destination, &snapshot.Root, S("focusState"), Json::MakeString(destination, FocusName(focus.State)));
 
-        const Point32 mouse = g_Context->MousePosition;
+        const CaptureCtx w = { destination, false };
+        constexpr const SChar* c_focusNames[] = { S("none"), S("hot"), S("active") };
+        FrameSnapshot snap = { g_Context->CurrentFrame, Json::MakeObject(destination, 12) };
+        Json::ObjectSet(destination, &snap.Root, S("schemaVersion"), Json::MakeNumber(2));
+        Json::ObjectSet(destination, &snap.Root, S("frame"), Json::MakeNumber(snap.Frame));
+        Json::ObjectSet(destination, &snap.Root, S("width"), Json::MakeNumber(GetWindowSize().Width));
+        Json::ObjectSet(destination, &snap.Root, S("height"), Json::MakeNumber(GetWindowSize().Height));
+        Json::ObjectSet(destination, &snap.Root, S("scale"), Json::MakeNumber(g_Context->FrameContext->Scale));
+        Json::ObjectSet(destination, &snap.Root, S("coordinateSpace"), Json::MakeString(destination, S("logical")));
+        Json::ObjectSet(destination, &snap.Root, S("hot"), w.ID(GetHotID()));
+        Json::ObjectSet(destination, &snap.Root, S("active"), w.ID(GetActiveID(MouseButton::Left)));
+        const KeyboardFocusInfo focus = GetKeyboardFocus();
+        Json::ObjectSet(destination, &snap.Root, S("focus"), w.ID(focus.TargetID));
+        Json::ObjectSet(destination, &snap.Root, S("focusState"), Json::MakeString(destination, c_focusNames[(u32)focus.State < 3 ? (u32)focus.State : 0]));
+
         Json::Value pointer = Json::MakeObject(destination, 6);
-        Json::ObjectSet(destination, &pointer, S("x"), Json::MakeNumber(mouse.X));
-        Json::ObjectSet(destination, &pointer, S("y"), Json::MakeNumber(mouse.Y));
+        Json::ObjectSet(destination, &pointer, S("x"), Json::MakeNumber(g_Context->MousePosition.X));
+        Json::ObjectSet(destination, &pointer, S("y"), Json::MakeNumber(g_Context->MousePosition.Y));
         Json::Value buttons = Json::MakeObject(destination, 3);
         Json::ObjectSet(destination, &buttons, S("left"), Json::MakeBool(IsMouseButtonDown(MouseButton::Left)));
         Json::ObjectSet(destination, &buttons, S("middle"), Json::MakeBool(IsMouseButtonDown(MouseButton::Middle)));
         Json::ObjectSet(destination, &buttons, S("right"), Json::MakeBool(IsMouseButtonDown(MouseButton::Right)));
         Json::ObjectSet(destination, &pointer, S("buttons"), buttons);
-        Json::ObjectSet(destination, &pointer, S("hover"), CaptureID(destination, g_Context->HoverTarget ? g_Context->HoverTarget->ID : ElementID{}));
-        Json::ObjectSet(destination, &pointer, S("press"), CaptureID(destination, g_Context->PressTargetID));
-        Json::ObjectSet(destination, &pointer, S("scroll"), CaptureID(destination, g_Context->ScrollTargetID));
-        Json::ObjectSet(destination, &snapshot.Root, S("pointer"), pointer);
-        Json::ObjectSet(destination, &snapshot.Root, S("drop"), CaptureDrop(destination));
+        Json::ObjectSet(destination, &pointer, S("hover"), w.ID(g_Context->HoverTarget ? g_Context->HoverTarget->ID : ElementID{}));
+        Json::ObjectSet(destination, &pointer, S("press"), w.ID(g_Context->PressTargetID));
+        Json::ObjectSet(destination, &pointer, S("scroll"), w.ID(g_Context->ScrollTargetID));
+        Json::ObjectSet(destination, &snap.Root, S("pointer"), pointer);
 
-        const u32 capacity = SSparseSet_Count(&g_Context->ElementPool);
-        auto* captured = (CapturedElement*)SArena_Alloc(destination, (size_t)capacity * sizeof(CapturedElement), alignof(CapturedElement));
-        auto* types = (const ElementType**)SArena_Alloc(destination, (size_t)capacity * sizeof(ElementType*), alignof(ElementType*));
-        auto* typeDefaults = (Json::Value*)SArena_Alloc(destination, (size_t)capacity * sizeof(Json::Value), alignof(Json::Value));
-        u32 typeCount = 0;
-        u32 count = 0;
-        TraversePreOrder(GetRootElement(), [&](const Element* element, u16 depth)
+        Json::Value dropJson = Json::MakeNull();
+        if (const auto& d = g_Context->Drop; d.Active)
         {
-            S_FAIL_IF(count >= capacity, S("Frame capture found more elements than the pool holds"));
-            ValidateElementData(*element, *element->Type);
-            u32 type = 0;
-            while (type < typeCount && types[type] != element->Type) ++type;
-            if (type == typeCount)
+            dropJson = Json::MakeObject(destination, 8);
+            Json::ObjectSet(destination, &dropJson, S("x"), Json::MakeNumber(d.Position.X));
+            Json::ObjectSet(destination, &dropJson, S("y"), Json::MakeNumber(d.Position.Y));
+            constexpr const SChar* c_kindNames[] = { S("files"), S("virtualFiles"), S("urls"), S("text"), S("html"), S("image") };
+            static_assert(::Input::DropKind::Files == 1 && ::Input::DropKind::Image == 1 << 5);
+            Json::Value kinds = Json::MakeArray(destination, 6);
+            for (u32 i = 0; i < 6; ++i)
+                if (d.Summary.Kinds & (1u << i)) Json::ArrayPush(destination, &kinds, Json::MakeString(destination, c_kindNames[i]));
+            Json::ObjectSet(destination, &dropJson, S("kinds"), kinds);
+            Json::ObjectSet(destination, &dropJson, S("fileCount"), Json::MakeNumber(d.Summary.FileCount));
+            Json::ObjectSet(destination, &dropJson, S("virtualFileCount"), Json::MakeNumber(d.Summary.VirtualFileCount));
+            Json::ObjectSet(destination, &dropJson, S("target"), w.ID(d.TargetID));
+            Json::ObjectSet(destination, &dropJson, S("hit"), w.ID(d.HitID));
+        }
+        Json::ObjectSet(destination, &snap.Root, S("drop"), dropJson);
+
+        const u32 cap = SSparseSet_Count(&g_Context->ElementPool);
+        auto* captured = SArena_PushArrayNoZero<CapturedElement>(destination, cap);
+        auto* types = SArena_PushArrayNoZero<const ElementType*>(destination, cap);
+        auto* typeDefaults = SArena_PushArrayNoZero<Json::Value>(destination, cap);
+        u32 typeCount = 0, count = 0;
+        TraversePreOrder(GetRootElement(), [&](const Element* el, u16 depth)
+        {
+            S_FAIL_IF(count >= cap, S("Frame capture found more elements than the pool holds"));
+            ValidateElementData(*el, *el->Type);
+            u32 t = 0;
+            while (t < typeCount && types[t] != el->Type) ++t;
+            if (t == typeCount)
             {
-                void* initial = nullptr;
-                if (element->Type->DataSize > 0)
-                {
-                    initial = SArena_Alloc(destination, element->Type->DataSize, element->Type->DataAlignment);
-                    element->Type->Initialize(initial);
-                }
-                types[typeCount] = element->Type;
-                typeDefaults[typeCount++] = element->Type->Capture(initial, destination);
+                void* initial = el->Type->DataSize > 0 ? SArena_Alloc(destination, el->Type->DataSize, el->Type->DataAlignment) : nullptr;
+                if (initial) el->Type->Initialize(initial);
+                types[typeCount] = el->Type;
+                typeDefaults[typeCount++] = el->Type->Capture(initial, destination);
             }
-            captured[count++] = { element, depth, element->Type->Capture(element->Data, destination), &typeDefaults[type] };
+            captured[count++] = { el, depth, el->Type->Capture(el->Data, destination), &typeDefaults[t] };
             return true;
         });
 
-        const Size32 window = GetWindowSize();
-        const Rect32 viewport = { 0, 0, (i32)window.Width, (i32)window.Height };
+        const Rect32 viewport = { 0, 0, (i32)GetWindowSize().Width, (i32)GetWindowSize().Height };
         Json::Value elements = Json::MakeArray(destination, count);
         for (u32 i = 0; i < count; ++i)
-        {
-            const Json::Value name = AccessibleName(destination, captured, count, i);
             Json::ArrayPush(destination, &elements,
-                CaptureElement(destination, *captured[i].Source, viewport, captured[i].Data, name, captured[i].Defaults));
-        }
-        Json::ObjectSet(destination, &snapshot.Root, S("elements"), elements);
-        snapshot.ElementDefaults = CaptureElementDefaults(destination);
-        snapshot.DataDefaults = Json::MakeObject(destination, typeCount);
-        for (u32 i = 0; i < typeCount; ++i) Json::ObjectSet(destination, &snapshot.DataDefaults, types[i]->Name, typeDefaults[i]);
-        return snapshot;
+                CaptureElement(w, *captured[i].Source, viewport, captured[i].Data, AccessibleName(destination, captured, count, i), captured[i].Defaults));
+        Json::ObjectSet(destination, &snap.Root, S("elements"), elements);
+
+        const CaptureCtx d = { destination, true };
+        Json::Value geoDef = Json::MakeObject(destination, 4);
+        for (const SChar* k : { S("border"), S("content"), S("hit") }) Json::ObjectSet(destination, &geoDef, k, d.Rect({}));
+        Json::ObjectSet(destination, &geoDef, S("transform"), d.Transform({}));
+        Json::Value elDef = Json::MakeObject(destination, 15);
+        for (const SChar* k : { S("id"), S("type") }) Json::ObjectSet(destination, &elDef, k, Json::MakeString(destination, S("")));
+        for (const SChar* k : { S("elementId"), S("name"), S("parent"), S("visualParent") }) Json::ObjectSet(destination, &elDef, k, Json::MakeNull());
+        Json::ObjectSet(destination, &elDef, S("geometry"), geoDef);
+        Json::ObjectSet(destination, &elDef, S("layout"), d.Layout({}));
+        Json::ObjectSet(destination, &elDef, S("style"), d.Style({}));
+        Json::ObjectSet(destination, &elDef, S("behavior"), d.Behavior({}));
+        Json::ObjectSet(destination, &elDef, S("state"), d.State({}));
+        Json::ObjectSet(destination, &elDef, S("scroll"), d.Scroll(0, 0, 0, 0, 0, 0));
+        Json::ObjectSet(destination, &elDef, S("diagnostics"), Json::MakeArray(destination, 0));
+        Json::ObjectSet(destination, &elDef, S("data"), Json::MakeObject(destination, 0));
+        snap.ElementDefaults = elDef;
+
+        snap.DataDefaults = Json::MakeObject(destination, typeCount);
+        for (u32 i = 0; i < typeCount; ++i) Json::ObjectSet(destination, &snap.DataDefaults, types[i]->Name, typeDefaults[i]);
+        return snap;
     }
 
-    namespace
+    PropertyLookup FindProperty(const FrameSnapshot& snapshot, const Json::Value* element, const Json::Value* path)
     {
-        struct PropertyAlias
-        {
-            const SChar* Section;
-            const SChar* Key;
-            const SChar* Target;
-        };
-        constexpr PropertyAlias c_propertyAliases[] = {
+        struct PropertyAlias { const SChar* Section; const SChar* Key; const SChar* Target; };
+        constexpr PropertyAlias c_aliases[] = {
             { nullptr, S("visualParent"), S("parent") },
             { S("geometry"), S("content"), S("border") },
             { S("geometry"), S("hit"), S("border") },
             { S("scroll"), S("targetX"), S("x") },
             { S("scroll"), S("targetY"), S("y") },
         };
+        auto memberOf = [](const Json::Value* o, const SChar* k) { return o ? Json::Get(o, k) : nullptr; };
 
-        const Json::Value* MemberOf(const Json::Value* object, const SChar* key) { return object ? Json::Get(object, key) : nullptr; }
-    }
-
-    PropertyLookup FindProperty(const FrameSnapshot& snapshot, const Json::Value* element, const Json::Value* path)
-    {
         const Json::Value* actual = element;
         const Json::Value* known = &snapshot.ElementDefaults;
         const u32 count = path && Json::IsArray(path) ? path->ArrayValue.Count : 0;
         for (u32 i = 0; i < count; ++i)
         {
             const SChar* key = Json::AsString(&path->ArrayValue.Items[i]);
-            const Json::Value* knownChild = MemberOf(known, key);
+            const Json::Value* knownChild = memberOf(known, key);
             if (i == 0 && !SStr_Compare(key, S("data")))
             {
-                const Json::Value* type = MemberOf(element, S("type"));
-                knownChild = type && Json::IsString(type) ? MemberOf(&snapshot.DataDefaults, Json::AsString(type)) : nullptr;
+                const Json::Value* type = memberOf(element, S("type"));
+                knownChild = type && Json::IsString(type) ? memberOf(&snapshot.DataDefaults, Json::AsString(type)) : nullptr;
             }
-            const Json::Value* actualChild = MemberOf(actual, key);
-            for (const PropertyAlias& alias : c_propertyAliases)
+            const Json::Value* actualChild = memberOf(actual, key);
+            for (const PropertyAlias& a : c_aliases)
             {
-                if (actualChild || i > 1 || SStr_Compare(alias.Key, key)) continue;
-                if (i == 0 ? !alias.Section : alias.Section && !SStr_Compare(alias.Section, Json::AsString(&path->ArrayValue.Items[0])))
-                    actualChild = MemberOf(actual, alias.Target);
+                if (actualChild || i > 1 || SStr_Compare(a.Key, key)) continue;
+                if (i == 0 ? !a.Section : a.Section && !SStr_Compare(a.Section, Json::AsString(&path->ArrayValue.Items[0])))
+                    actualChild = memberOf(actual, a.Target);
             }
             if (!actualChild && !knownChild) return { nullptr, known, i };
             actual = actualChild;
@@ -3914,10 +2948,4 @@ namespace UI
         }
         return { actual ? actual : known, known, count };
     }
-
-    u32 GetElementPoolCount() { return SSparseSet_Count(&g_Context->ElementPool); }
-
-    u32 GetElementPoolCapacity() { return g_Context->ElementPool.DenseCapacity; }
-
-    PhaseTimings GetPhaseTimings() { return g_Context->Phases; }
 }
