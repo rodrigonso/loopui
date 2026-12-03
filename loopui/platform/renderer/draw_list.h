@@ -47,6 +47,7 @@ namespace Renderer
     {
         Rect32 ScissorRect;
         u32 ClipIndex = 0;
+        u32 UnmaskedClipIndex = 0;
     };
 
     enum class DrawCommandKind : u8
@@ -56,9 +57,16 @@ namespace Renderer
         Material,
     };
 
+    enum class QuadBlend : u8
+    {
+        Blended = 0,
+        Opaque = 1,
+    };
+
     struct DrawCommand
     {
         DrawCommandKind Kind = DrawCommandKind::Quads;
+        QuadBlend Blend = QuadBlend::Blended;
         u32 Start = 0;
         u32 Count = 0;
         TextureHandle Texture = nullptr;
@@ -219,16 +227,27 @@ namespace Renderer
         return dl.ClipStack[dl.ClipDepth - 1];
     }
 
-    inline DrawCommand* DrawListAddQuads(DrawList* dl, u32 count, TextureHandle texture, TextureHandle glyphTexture)
+    u32 DrawListResolveRoundedClip(f32 x, f32 y, f32 w, f32 h);
+
+    inline u32 DrawListResolveClip(f32 x, f32 y, f32 w, f32 h)
+    {
+        const DrawList& dl = g_frameState->DrawList;
+        const u32 clipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
+        return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
+    }
+
+    inline DrawCommand* DrawListAddQuads(DrawList* dl, u32 count, TextureHandle texture, TextureHandle glyphTexture,
+        QuadBlend blend = QuadBlend::Blended)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
-        const bool joins = command && command->Kind == DrawCommandKind::Quads && command->Start + command->Count == dl->Instances.Count
+        const bool joins = command && command->Kind == DrawCommandKind::Quads && command->Blend == blend
+                           && command->Start + command->Count == dl->Instances.Count
                            && (!texture || !command->Texture || command->Texture == texture)
                            && (!glyphTexture || !command->GlyphTexture || command->GlyphTexture == glyphTexture);
         if (!joins)
         {
             command = SArray_PushEmpty(&dl->Commands);
-            *command = { DrawCommandKind::Quads, dl->Instances.Count, 0, nullptr, nullptr };
+            *command = { DrawCommandKind::Quads, blend, dl->Instances.Count, 0, nullptr, nullptr };
         }
         if (texture && !command->Texture)
         {
@@ -244,12 +263,13 @@ namespace Renderer
         return command;
     }
 
-    inline DrawInstance* DrawListPushQuad(TextureHandle texture = nullptr)
+    inline DrawInstance* DrawListPushQuad(TextureHandle texture = nullptr, u32 clipIndex = UINT32_MAX,
+        QuadBlend blend = QuadBlend::Blended)
     {
         DrawList* dl = &g_frameState->DrawList;
-        DrawListAddQuads(dl, 1, texture, nullptr);
+        DrawListAddQuads(dl, 1, texture, nullptr, blend);
         DrawInstance* inst = SArray_PushEmpty(&dl->Instances);
-        inst->ClipIndex = dl->ClipStack[dl->ClipDepth - 1].ClipIndex;
+        inst->ClipIndex = clipIndex != UINT32_MAX ? clipIndex : dl->ClipStack[dl->ClipDepth - 1].ClipIndex;
         return inst;
     }
 
@@ -268,6 +288,7 @@ namespace Renderer
         if (cull && !PhysicalRectIntersectsCurrentClip(x, y, (f32)width, (f32)height)) return;
 
         DrawList* dl = &g_frameState->DrawList;
+        const u32 clipIndex = DrawListResolveClip(x, y, (f32)width, (f32)height);
         DrawListAddQuads(dl, 1, nullptr, page);
         constexpr f32 c_atlasScale = 1.0f / (f32)LoopUIGlyphAtlasDimension;
         SArray_Push(&dl->Instances, DrawInstance{
@@ -281,7 +302,7 @@ namespace Renderer
                                         .TexH = (f32)height * c_atlasScale,
                                         .Color = color,
                                         .Flags = flags,
-                                        .ClipIndex = dl->ClipStack[dl->ClipDepth - 1].ClipIndex,
+                                        .ClipIndex = clipIndex,
                                     });
     }
 

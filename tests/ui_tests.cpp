@@ -2049,6 +2049,75 @@ namespace
         Close(app);
     }
 
+    struct RoundedClipOpaqueApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("bg"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).BackgroundColor(Color(0, 0, 0)));
+            {
+                UI::BeginContainer(S("clip"), UI::ElementOptions{}
+                                                  .Width(UI::SizePixels(400))
+                                                  .Height(UI::SizePixels(400))
+                                                  .Overflow(UI::Overflow::Hidden)
+                                                  .BorderRadius(UI::BorderRadius(24, 0, 0, 24)));
+                {
+                    UI::BeginContainer(S("fill"), UI::ElementOptions{}
+                                                      .Width(UI::SizeFill())
+                                                      .Height(UI::SizeFill())
+                                                      .BackgroundColor(Color(255, 0, 0)));
+                    {
+                        UI::MakeElement(S("overlay"), UI::ElementOptions{}
+                                                          .Position(UI::Position::Absolute)
+                                                          .Inset(UI::Inset(100, 100, UI::InsetAuto, UI::InsetAuto))
+                                                          .Width(UI::SizePixels(200))
+                                                          .Height(UI::SizePixels(200))
+                                                          .BackgroundColor(Color(0, 0, 255, 128)));
+                    }
+                    UI::EndContainer();
+                }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void RoundedClipSplitAndOpaqueFill()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = RoundedClipOpaqueApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait --frames 2");
+
+        auto hexAt = [&](u32 x, u32 y) -> const SChar*
+        {
+            SChar command[48];
+            SStr_Format(command, S("ink --at %u,%u"), x, y);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(app->Engine, command)), S("color"));
+            return color && Json::IsString(color) ? Json::AsString(color) : S("");
+        };
+
+        // Outside the TL and BL rounded arcs stays black; sharp TR/BR corners stay red.
+        CHECK(SStr_Compare(hexAt(2, 2), S("#000000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(2, 397), S("#000000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(397, 2), S("#ff0000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(397, 397), S("#ff0000ff")) == 0);
+
+        // Split boundaries and opaque interior have exact red with zero seams.
+        CHECK(SStr_Compare(hexAt(50, 24), S("#ff0000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(50, 25), S("#ff0000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(50, 26), S("#ff0000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(50, 200), S("#ff0000ff")) == 0);
+        CHECK(SStr_Compare(hexAt(50, 375), S("#ff0000ff")) == 0);
+
+        // Translucent overlay blends over the opaque red fill (neither pure red nor pure blue).
+        const SChar* blended = hexAt(200, 200);
+        CHECK(SStr_Compare(blended, S("#ff0000ff")) != 0);
+        CHECK(SStr_Compare(blended, S("#0000ffff")) != 0);
+        CHECK(SStr_Compare(blended, S("#000000ff")) != 0);
+        Close(app);
+    }
+
     struct OutOfViewApp
     {
         static inline bool Pushed = false;
@@ -5309,6 +5378,7 @@ namespace
         { "ColorClusterStaysCached", ColorClusterStaysCached },
         { "ShapeCacheFillsMidFrame", ShapeCacheFillsMidFrame },
         { "EllipseEdgesAndGradientAngles", EllipseEdgesAndGradientAngles },
+        { "RoundedClipSplitAndOpaqueFill", RoundedClipSplitAndOpaqueFill },
         { "OutOfViewElements", OutOfViewElements },
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },

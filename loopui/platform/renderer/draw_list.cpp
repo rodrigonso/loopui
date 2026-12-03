@@ -56,22 +56,40 @@ namespace Renderer
             ClipData* root = SArray_PushEmpty(&dl.Clips);
             root->Right = (f32)viewport.Right;
             root->Bottom = (f32)viewport.Bottom;
-            dl.ClipStack[0] = { viewport, 0 };
+            dl.ClipStack[0] = { viewport, 0, 0 };
             dl.ClipDepth = 1;
             dl.ClipOverflow = 0;
         }
 
-        u32 PushRectClip(DrawList& dl, f32 left, f32 top, f32 right, f32 bottom)
+        u32 PushRectClip(DrawList& dl, f32 left, f32 top, f32 right, f32 bottom, u32 mask)
         {
-            const u32 parentMask = dl.Clips.Data[dl.ClipStack[dl.ClipDepth - 1].ClipIndex].Mask;
             const u32 index = dl.Clips.Count;
             ClipData* clip = SArray_PushEmpty(&dl.Clips);
             clip->Left = left;
             clip->Top = top;
             clip->Right = right;
             clip->Bottom = bottom;
-            clip->Mask = parentMask;
+            clip->Mask = mask;
             return index;
+        }
+
+        bool RectAvoidsRoundedMask(const DrawList& dl, u32 mask, f32 qx0, f32 qy0, f32 qx1, f32 qy1)
+        {
+            for (u32 m = mask; m != 0;)
+            {
+                const ClipData& c = dl.Clips.Data[m];
+                const f32 cL = c.CenterX - c.HalfW;
+                const f32 cT = c.CenterY - c.HalfH;
+                const f32 cR = c.CenterX + c.HalfW;
+                const f32 cB = c.CenterY + c.HalfH;
+                if (qx0 < ceilf(cL) || qy0 < ceilf(cT) || qx1 > floorf(cR) || qy1 > floorf(cB)) return false;
+                if (c.Radii[0] > 0.0f && qx0 < cL + c.Radii[0] + 0.5f && qy0 < cT + c.Radii[0] + 0.5f) return false;
+                if (c.Radii[1] > 0.0f && qx1 > cR - c.Radii[1] - 0.5f && qy0 < cT + c.Radii[1] + 0.5f) return false;
+                if (c.Radii[2] > 0.0f && qx1 > cR - c.Radii[2] - 0.5f && qy1 > cB - c.Radii[2] - 0.5f) return false;
+                if (c.Radii[3] > 0.0f && qx0 < cL + c.Radii[3] + 0.5f && qy1 > cB - c.Radii[3] - 0.5f) return false;
+                m = c.ParentMask;
+            }
+            return true;
         }
 
         void UpdateShrinkTracker(u32 frameWidth, u32 frameHeight)
@@ -137,11 +155,13 @@ namespace Renderer
             rounded |= clamped[i] > 0.0f;
         }
 
-        ClipEntry entry = { inner, current.ClipIndex };
+        const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
+        ClipEntry entry = current;
+        entry.ScissorRect = inner;
         if (rounded)
         {
-            const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
-            entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom);
+            entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom, parentMask);
+            entry.UnmaskedClipIndex = UINT32_MAX;
             ClipData& clip = dl.Clips.Data[entry.ClipIndex];
             clip.CenterX = rect.Left + halfW;
             clip.CenterY = rect.Top + halfH;
@@ -153,7 +173,8 @@ namespace Renderer
         }
         else if (memcmp(&inner, &outer, sizeof(Rect32)) != 0)
         {
-            entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom);
+            entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom, parentMask);
+            entry.UnmaskedClipIndex = parentMask == 0 ? entry.ClipIndex : UINT32_MAX;
         }
         dl.ClipStack[dl.ClipDepth++] = entry;
     }
@@ -169,9 +190,32 @@ namespace Renderer
         if (dl.ClipDepth > 1) dl.ClipDepth--;
     }
 
+    u32 DrawListResolveRoundedClip(f32 x, f32 y, f32 w, f32 h)
+    {
+        DrawList& dl = g_frameState->DrawList;
+        ClipEntry& entry = dl.ClipStack[dl.ClipDepth - 1];
+        const u32 mask = dl.Clips.Data[entry.ClipIndex].Mask;
+
+        const f32 qx0 = fmaxf(fminf(x, x + w), (f32)entry.ScissorRect.Left);
+        const f32 qy0 = fmaxf(fminf(y, y + h), (f32)entry.ScissorRect.Top);
+        const f32 qx1 = fminf(fmaxf(x, x + w), (f32)entry.ScissorRect.Right);
+        const f32 qy1 = fminf(fmaxf(y, y + h), (f32)entry.ScissorRect.Bottom);
+        if (!RectAvoidsRoundedMask(dl, mask, qx0, qy0, qx1, qy1)) return entry.ClipIndex;
+
+        if (entry.UnmaskedClipIndex == UINT32_MAX)
+        {
+            entry.UnmaskedClipIndex = PushRectClip(dl, (f32)entry.ScissorRect.Left, (f32)entry.ScissorRect.Top,
+                (f32)entry.ScissorRect.Right, (f32)entry.ScissorRect.Bottom, 0);
+        }
+        return entry.UnmaskedClipIndex;
+    }
+
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom)
     {
-        return PushRectClip(g_frameState->DrawList, left, top, right, bottom);
+        DrawList& dl = g_frameState->DrawList;
+        const u32 parentMask = dl.Clips.Data[dl.ClipStack[dl.ClipDepth - 1].ClipIndex].Mask;
+        const u32 mask = (parentMask != 0 && RectAvoidsRoundedMask(dl, parentMask, left, top, right, bottom)) ? 0 : parentMask;
+        return PushRectClip(dl, left, top, right, bottom, mask);
     }
 
     void DrawListAppendPath(u32 firstVertex, u32 indexCount)
@@ -179,7 +223,23 @@ namespace Renderer
         if (indexCount == 0) return;
 
         DrawList& dl = g_frameState->DrawList;
-        const u32 clipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
+        u32 clipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
+        if (dl.Clips.Data[clipIndex].Mask != 0 && firstVertex < dl.PathVertices.Count)
+        {
+            f32 minX = dl.PathVertices.Data[firstVertex].X;
+            f32 minY = dl.PathVertices.Data[firstVertex].Y;
+            f32 maxX = minX;
+            f32 maxY = minY;
+            for (u32 i = firstVertex + 1; i < dl.PathVertices.Count; i++)
+            {
+                const PathInternal::MeshVertex& v = dl.PathVertices.Data[i];
+                if (v.X < minX) minX = v.X;
+                if (v.Y < minY) minY = v.Y;
+                if (v.X > maxX) maxX = v.X;
+                if (v.Y > maxY) maxY = v.Y;
+            }
+            clipIndex = DrawListResolveClip(minX, minY, maxX - minX, maxY - minY);
+        }
         for (u32 i = firstVertex; i < dl.PathVertices.Count; i++)
         {
             dl.PathVertices.Data[i].ClipIndex = clipIndex;
@@ -192,13 +252,13 @@ namespace Renderer
             last->Count += indexCount;
             return;
         }
-        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::Paths, start, indexCount });
+        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::Paths, QuadBlend::Blended, start, indexCount });
     }
 
     DrawInstance* DrawListPushMaterial(const MaterialPassData& pass)
     {
         DrawList& dl = g_frameState->DrawList;
-        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::Material, dl.MaterialPasses.Count, 1 });
+        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::Material, QuadBlend::Blended, dl.MaterialPasses.Count, 1 });
         MaterialPassData* stored = SArray_Push(&dl.MaterialPasses, pass);
         stored->InstanceIndex = dl.Instances.Count;
 

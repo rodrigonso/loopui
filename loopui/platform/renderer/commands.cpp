@@ -52,12 +52,16 @@ namespace Renderer
             inst->Flags = (u32)type;
         }
 
+        constexpr i64 c_minSplitArea = 256 * 256;
+        constexpr f32 c_minOpaqueFillArea = (f32)c_minSplitArea;
+
         DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii = {}, TextureHandle texture = nullptr)
         {
             PreparedPhysicalRect phys;
             if (!PreparePhysicalRectForDraw(x, y, w, h, &phys)) return nullptr;
 
-            DrawInstance* inst = DrawListPushQuad(texture);
+            const u32 clip = DrawListResolveClip(phys.X, phys.Y, phys.W, phys.H);
+            DrawInstance* inst = DrawListPushQuad(texture, clip);
             WriteRect(inst, phys.X, phys.Y, phys.W, phys.H, color, type, radii);
             return inst;
         }
@@ -68,24 +72,65 @@ namespace Renderer
                 (f32)(position.Bottom - position.Top), color, type, radii);
         }
 
+        void PushPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip)
+        {
+            const bool unmasked = g_frameState->DrawList.Clips.Data[clip].Mask == 0;
+            const bool opaque = color.A == 255 && g_frameState->CurrentOpacity >= 1.0f && unmasked && (w * h) >= c_minOpaqueFillArea;
+            DrawInstance* inst = DrawListPushQuad(nullptr, clip, opaque ? QuadBlend::Opaque : QuadBlend::Blended);
+            WriteRect(inst, x, y, w, h, color, ShadingType::SolidRect, {});
+            inst->Flags |= LoopUIDrawFlagNoSDF;
+        }
+
         void EmitPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color)
         {
             if (w <= 0.0f || h <= 0.0f) return;
             if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return;
 
-            DrawInstance* inst = DrawListPushQuad();
-            WriteRect(inst, x, y, w, h, color, ShadingType::SolidRect, {});
-            inst->Flags |= LoopUIDrawFlagNoSDF;
+            const u32 clip = DrawListResolveClip(x, y, w, h);
+            const DrawList& dl = g_frameState->DrawList;
+            const u32 mask = dl.Clips.Data[clip].Mask;
+            if (mask != 0 && (w * h) >= c_minOpaqueFillArea)
+            {
+                const ClipData& c = dl.Clips.Data[mask];
+                const f32 cT = c.CenterY - c.HalfH;
+                const f32 cB = c.CenterY + c.HalfH;
+                const f32 topR = max(c.Radii[0], c.Radii[1]);
+                const f32 botR = max(c.Radii[2], c.Radii[3]);
+                const f32 y0 = y;
+                const f32 y1 = y + h;
+                const f32 splitTop = topR > 0.0f ? min(y1, max(y0, ceilf(cT + topR + 0.5f))) : y0;
+                const f32 splitBot = botR > 0.0f ? max(splitTop, min(y1, floorf(cB - botR - 0.5f))) : y1;
+                const f32 midH = splitBot - splitTop;
+                if (midH >= 64.0f && midH < h)
+                {
+                    auto EmitStripPhysical = [&](f32 sy, f32 sh)
+                    {
+                        if (sh <= 0.0f || !PhysicalRectIntersectsCurrentClip(x, sy, w, sh)) return;
+                        PushPhysicalFillRect(x, sy, w, sh, color, DrawListResolveClip(x, sy, w, sh));
+                    };
+                    EmitStripPhysical(y0, splitTop - y0);
+                    EmitStripPhysical(splitTop, midH);
+                    EmitStripPhysical(splitBot, y1 - splitBot);
+                    return;
+                }
+            }
+
+            PushPhysicalFillRect(x, y, w, h, color, clip);
         }
 
-        DrawInstance* EmitFillRect(Rect32 position, Color color, Corners radii)
+        void EmitFillRect(Rect32 position, Color color, Corners radii)
         {
-            DrawInstance* inst = EmitRect(position, color, ShadingType::SolidRect, radii);
-            if (inst && (radii.TopLeft | radii.TopRight | radii.BottomRight | radii.BottomLeft) == 0)
+            if ((radii.TopLeft | radii.TopRight | radii.BottomRight | radii.BottomLeft) == 0)
             {
-                inst->Flags |= LoopUIDrawFlagNoSDF;
+                PreparedPhysicalRect phys;
+                if (PreparePhysicalRectForDraw((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
+                        (f32)(position.Bottom - position.Top), &phys))
+                {
+                    EmitPhysicalFillRect(phys.X, phys.Y, phys.W, phys.H, color);
+                }
+                return;
             }
-            return inst;
+            EmitRect(position, color, ShadingType::SolidRect, radii);
         }
 
         DrawInstance* EmitStrokedRect(Rect32 position, Color color, i16 strokeWidth, Corners radii)
@@ -161,8 +206,7 @@ namespace Renderer
             if ((i32)radii.TopLeft * 2 + (i32)radii.BottomLeft * 2 >= height) return false;
             if ((i32)radii.TopRight * 2 + (i32)radii.BottomRight * 2 >= height) return false;
 
-            constexpr i64 c_minRoundedSplitArea = 256 * 256;
-            return (i64)width * (i64)height >= c_minRoundedSplitArea;
+            return (i64)width * (i64)height >= c_minSplitArea;
         }
 
         struct CornerClip
@@ -214,7 +258,7 @@ namespace Renderer
             CornerClip clip;
             if (!ComputeCornerClip(cornerLogical, &clip)) return;
 
-            DrawInstance* inst = EmitFillRect(position, color, radii);
+            DrawInstance* inst = EmitRect(position, color, ShadingType::SolidRect, radii);
             if (!inst) return;
             ApplyCornerClip(inst, clip);
         }
@@ -436,7 +480,7 @@ namespace Renderer
         if (w <= 0.0f || h <= 0.0f) return;
         if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return;
 
-        DrawInstance* inst = DrawListPushQuad();
+        DrawInstance* inst = DrawListPushQuad(nullptr, DrawListResolveClip(x, y, w, h));
 
         inst->PosX = x;
         inst->PosY = y;

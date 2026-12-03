@@ -111,6 +111,8 @@ namespace Renderer
     {
         ID3D11VertexShader* VS = nullptr;
         ID3D11PixelShader* PS = nullptr;
+        ID3D11PixelShader* AlphaPS = nullptr;
+        ID3D11PixelShader* OpaquePS = nullptr;
         ID3D11InputLayout* InputLayout = nullptr;
         ID3D11Buffer* VertexBuffer = nullptr;
         ID3D11Buffer* IndexBuffer = nullptr;
@@ -121,6 +123,8 @@ namespace Renderer
         u32 ClipBufferCapacity = 0;
         ID3D11Buffer* ConstantBuffer = nullptr;
         ID3D11BlendState* BlendState = nullptr;
+        ID3D11BlendState* AlphaBlendState = nullptr;
+        ID3D11BlendState* OpaqueBlendState = nullptr;
         ID3D11RasterizerState* RasterizerState = nullptr;
         ID3D11SamplerState* Sampler = nullptr;
         ID3D11SamplerState* BackdropSampler = nullptr;

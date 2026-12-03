@@ -64,6 +64,9 @@ struct P
     nointerpolation uint clipMask : TEXCOORD7;
 };
 
+#ifdef LOOPUI_OPAQUE
+float4 main(P p) : SV_Target0 { return p.color; }
+#else
 struct O
 {
     float4 color : SV_Target0;
@@ -100,12 +103,17 @@ float CorrectGrayscaleCoverage(float coverage, float3 foreground)
     return DWriteApplyAlphaCorrection(contrasted, DWriteColorIntensity(foreground), GammaRatios);
 }
 
+#ifdef LOOPUI_SINGLE_SOURCE
+float4 main(P p) : SV_Target0
+#else
 O main(P p)
+#endif
 {
     uint shadingType = p.flags & LoopUIShadingTypeMask;
     float clipCoverage = LoopUIClipCoverage(p.pos.xy, p.clipMask);
     float4 result;
 
+#ifndef LOOPUI_SINGLE_SOURCE
     if (shadingType == LoopUIShadingTypeGlyphGrayscale)
     {
         float coverage = CorrectGrayscaleCoverage(glyphTex.Sample(samp, p.rectUV).a, p.color.rgb);
@@ -132,6 +140,7 @@ O main(P p)
         output.weights = float4(weights, alpha);
         return output;
     }
+#endif
 
     // Fast path: solid rect with no corner radii.
     // Quad matches the rect exactly; SDF AA is unnecessary.
@@ -254,19 +263,26 @@ O main(P p)
         float t = saturate(dot(center, dir) / (2.0 * halfLength) + 0.5);
         result = lerp(p.color, p.color2, t) * aa;
     }
+#ifndef LOOPUI_SINGLE_SOURCE
     else if (shadingType == LoopUIShadingTypeColorGlyph)
     {
         // Color emoji glyph: atlas holds premultiplied BGRA from Direct2D.
         // Apply opacity/alpha only (p.color.a), never tint by the text color.
         result = glyphTex.Sample(samp, p.rectUV) * p.color.a;
     }
+#endif
     else
     {
         result = rectTex.Sample(samp, p.rectUV);
     }
 
+#ifdef LOOPUI_SINGLE_SOURCE
+    return result * clipCoverage;
+#else
     O output;
     output.color = result * clipCoverage;
     output.weights = output.color.aaaa;
     return output;
+#endif
 }
+#endif
