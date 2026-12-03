@@ -16,4 +16,7 @@ namespace Windowing::Internal
 
     ResizeSyncState GetResizeSyncState(Size32 renderedSize);
     bool PresentResizeDrawableOnMainTransaction(void* retainedDrawable, Size32 renderedSize);
+    bool IsDisplayPacingActive();
+    void WaitForDisplayPacing(f32 estimatedWorkMs);
+    void NoteFrameCommitted();
 }
