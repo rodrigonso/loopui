@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Changed
+
+- Reduced D3D11 and rounded-clip GPU fill cost across apps:
+  - Bypassed the rounded-clip SDF shader (`LoopUIClipCoverage`) for quads, glyphs, materials, and
+    paths that do not overlap a rounded clip corner, and split large sharp fills across rounded
+    clip corner bands so their interior skips clip evaluation.
+  - Added D3D11 opaque (`BlendEnable = FALSE` + minimal pixel shader) and single-source alpha
+    fast paths for large opaque sharp quads and non-glyph batches, reserving dual-source
+    `INV_SRC1_COLOR` blending for batches with ClearType glyphs.
+
 ## [0.3.6] - 2026-12-02
 
 ### Added

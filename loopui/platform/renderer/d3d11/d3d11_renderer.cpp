@@ -20,6 +20,8 @@
 
 #include "quad_vs.h"
 #include "quad_ps.h"
+#include "quad_alpha_ps.h"
+#include "quad_opaque_ps.h"
 
 namespace Renderer
 {
@@ -262,6 +264,8 @@ namespace Renderer
             QuadPipeline& pl = g_rendererState->Pipeline;
             S_RELEASE_AND_NULL(pl.VS);
             S_RELEASE_AND_NULL(pl.PS);
+            S_RELEASE_AND_NULL(pl.AlphaPS);
+            S_RELEASE_AND_NULL(pl.OpaquePS);
             S_RELEASE_AND_NULL(pl.InputLayout);
             S_RELEASE_AND_NULL(pl.VertexBuffer);
             S_RELEASE_AND_NULL(pl.IndexBuffer);
@@ -270,6 +274,8 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.ClipBuffer);
             S_RELEASE_AND_NULL(pl.ConstantBuffer);
             S_RELEASE_AND_NULL(pl.BlendState);
+            S_RELEASE_AND_NULL(pl.AlphaBlendState);
+            S_RELEASE_AND_NULL(pl.OpaqueBlendState);
             S_RELEASE_AND_NULL(pl.RasterizerState);
             S_RELEASE_AND_NULL(pl.Sampler);
             S_RELEASE_AND_NULL(pl.BackdropSampler);
@@ -311,6 +317,9 @@ namespace Renderer
                 device->CreateInputLayout(layout, _countof(layout), g_quad_vs, sizeof(g_quad_vs), &g_rendererState->Pipeline.InputLayout));
 
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_ps, sizeof(g_quad_ps), nullptr, &g_rendererState->Pipeline.PS));
+            S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_alpha_ps, sizeof(g_quad_alpha_ps), nullptr, &g_rendererState->Pipeline.AlphaPS));
+            S_FAIL_IF_FAILED(
+                device->CreatePixelShader(g_quad_opaque_ps, sizeof(g_quad_opaque_ps), nullptr, &g_rendererState->Pipeline.OpaquePS));
 
             f32 quadVerts[] = { 0, 0, 1, 0, 1, 1, 0, 1 };
             D3D11_BUFFER_DESC vbDesc = {};
@@ -348,6 +357,16 @@ namespace Renderer
             blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
             blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
             S_FAIL_IF_FAILED(device->CreateBlendState(&blendDesc, &g_rendererState->Pipeline.BlendState));
+
+            D3D11_BLEND_DESC alphaBlendDesc = blendDesc;
+            alphaBlendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+            alphaBlendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+            S_FAIL_IF_FAILED(device->CreateBlendState(&alphaBlendDesc, &g_rendererState->Pipeline.AlphaBlendState));
+
+            D3D11_BLEND_DESC opaqueBlendDesc = {};
+            opaqueBlendDesc.RenderTarget[0].BlendEnable = FALSE;
+            opaqueBlendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+            S_FAIL_IF_FAILED(device->CreateBlendState(&opaqueBlendDesc, &g_rendererState->Pipeline.OpaqueBlendState));
 
             D3D11_RASTERIZER_DESC rastDesc = {};
             rastDesc.FillMode = D3D11_FILL_SOLID;
@@ -1159,25 +1178,51 @@ namespace Renderer
             Quad,
             Path
         } bound = BoundPipeline::None;
+        enum class QuadPassMode : u8
+        {
+            None,
+            Opaque,
+            Alpha,
+            DualSource
+        } quadMode = QuadPassMode::None;
         ID3D11ShaderResourceView* boundTextures[4] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
 
-        auto BindQuadPipeline = [&]()
+        auto BindQuadPipeline = [&](QuadPassMode mode)
         {
-            if (bound == BoundPipeline::Quad) return;
-            ctx->OMSetBlendState(pl.BlendState, nullptr, 0xFFFFFFFF);
-            ctx->IASetInputLayout(pl.InputLayout);
-            ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
-            const UINT strides[2] = { sizeof(f32) * 2, sizeof(DrawInstance) };
-            const UINT offsets[2] = { 0, 0 };
-            ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
-            ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
-            ctx->VSSetShader(pl.VS, nullptr, 0);
-            ctx->VSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
-            ctx->PSSetShader(pl.PS, nullptr, 0);
-            ctx->PSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
-            ID3D11SamplerState* samplers[4] = { pl.Sampler, pl.BackdropSampler, pl.NoiseSampler, pl.ImageSampler };
-            ctx->PSSetSamplers(0, 4, samplers);
-            bound = BoundPipeline::Quad;
+            if (bound != BoundPipeline::Quad)
+            {
+                ctx->IASetInputLayout(pl.InputLayout);
+                ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+                const UINT strides[2] = { sizeof(f32) * 2, sizeof(DrawInstance) };
+                const UINT offsets[2] = { 0, 0 };
+                ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
+                ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+                ctx->VSSetShader(pl.VS, nullptr, 0);
+                ctx->VSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
+                ctx->PSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
+                ID3D11SamplerState* samplers[4] = { pl.Sampler, pl.BackdropSampler, pl.NoiseSampler, pl.ImageSampler };
+                ctx->PSSetSamplers(0, 4, samplers);
+                bound = BoundPipeline::Quad;
+                quadMode = QuadPassMode::None;
+            }
+            if (quadMode == mode) return;
+            switch (mode)
+            {
+            case QuadPassMode::Opaque:
+                ctx->OMSetBlendState(pl.OpaqueBlendState, nullptr, 0xFFFFFFFF);
+                ctx->PSSetShader(pl.OpaquePS, nullptr, 0);
+                break;
+            case QuadPassMode::Alpha:
+                ctx->OMSetBlendState(pl.AlphaBlendState, nullptr, 0xFFFFFFFF);
+                ctx->PSSetShader(pl.AlphaPS, nullptr, 0);
+                break;
+            case QuadPassMode::DualSource:
+            default:
+                ctx->OMSetBlendState(pl.BlendState, nullptr, 0xFFFFFFFF);
+                ctx->PSSetShader(pl.PS, nullptr, 0);
+                break;
+            }
+            quadMode = mode;
         };
 
         auto BindPathPipeline = [&]()
@@ -1193,6 +1238,7 @@ namespace Renderer
             ctx->VSSetConstantBuffers(0, 1, &pp.ConstantBuffer);
             ctx->PSSetShader(pp.PS, nullptr, 0);
             bound = BoundPipeline::Path;
+            quadMode = QuadPassMode::None;
         };
 
         auto BindTexture = [&](u32 slot, ID3D11ShaderResourceView* texture)
@@ -1208,11 +1254,16 @@ namespace Renderer
             switch (command.Kind)
             {
             case DrawCommandKind::Quads:
-                BindQuadPipeline();
+            {
+                const QuadPassMode mode = command.Blend == QuadBlend::Opaque
+                                              ? QuadPassMode::Opaque
+                                              : (command.GlyphTexture ? QuadPassMode::DualSource : QuadPassMode::Alpha);
+                BindQuadPipeline(mode);
                 BindTexture(0, (ID3D11ShaderResourceView*)command.Texture);
                 BindTexture(3, (ID3D11ShaderResourceView*)command.GlyphTexture);
                 ctx->DrawIndexedInstanced(6, command.Count, 0, 0, command.Start);
                 break;
+            }
 
             case DrawCommandKind::Paths:
                 BindPathPipeline();
@@ -1224,7 +1275,7 @@ namespace Renderer
                 const MaterialPassData& pass = dl.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 EnsureNoiseTexture();
-                BindQuadPipeline();
+                BindQuadPipeline(QuadPassMode::Alpha);
                 BindTexture(1, g_rendererState->Material.BlurOutputSRV);
                 BindTexture(2, pl.NoiseTextureSRV);
                 ctx->DrawIndexedInstanced(6, 1, 0, 0, pass.InstanceIndex);

@@ -76,10 +76,15 @@ if ($peText -notmatch 'Type: ICON' -or
     throw "The Gallery resources do not contain icon, manifest, and packaged data entries."
 }
 
-$shaderSources = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'loopui\platform\renderer\d3d11\shaders') -File -Filter '*.hlsl')
-$shaderHeaders = @(Get-ChildItem -LiteralPath $shaderDirectory -File -Filter '*.h' -ErrorAction SilentlyContinue)
-if ($shaderSources.Count -eq 0 -or $shaderHeaders.Count -ne $shaderSources.Count) {
-    throw "Expected $($shaderSources.Count) generated shader headers, one per D3D11 shader, found $($shaderHeaders.Count)."
+$cmakeText = Get-Content -LiteralPath (Join-Path $repoRoot 'CMakeLists.txt') -Raw
+$expectedHeaders = @([regex]::Matches($cmakeText, '(?m)^\s*loopui_compile_shader\(([^\s\)]+)') |
+    ForEach-Object { "$($_.Groups[1].Value).h" } |
+    Sort-Object)
+$shaderHeaders = @(Get-ChildItem -LiteralPath $shaderDirectory -File -Filter '*.h' -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.Name } |
+    Sort-Object)
+if ($expectedHeaders.Count -eq 0 -or ($shaderHeaders -join ',') -ne ($expectedHeaders -join ',')) {
+    throw "Expected generated shader headers [$($expectedHeaders -join ', ')], found [$($shaderHeaders -join ', ')]."
 }
 
 $commands = & $ninja -C $buildRoot -f "build-$Configuration.ninja" -t commands

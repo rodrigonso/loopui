@@ -195,6 +195,7 @@ namespace Renderer
         inst->TexH = (f32)plan.DownHeight / (f32)pass.SrcH;
         inst->Color = PackPremulColor(Color(255, 255, 255, 255), g_frameState->CurrentOpacity);
         inst->BorderThickness = desc.NoiseStrength;
+        inst->ClipIndex = DrawListResolveClip(quadX, quadY, quadW, quadH);
 
         const f32 crScale = dpi * fabsf(g_frameState->CurrentTransform.M11);
         const f32 limit = 0.5f * min(quadW, quadH);

@@ -482,7 +482,15 @@ if(WIN32)
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
 
     function(loopui_compile_shader filename profile)
-        set(_source "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/d3d11/shaders/${filename}.hlsl")
+        cmake_parse_arguments(SHADER "" "SOURCE;DEFINE" "" ${ARGN})
+        if(NOT SHADER_SOURCE)
+            set(SHADER_SOURCE "${filename}")
+        endif()
+        set(_extra_defs)
+        if(SHADER_DEFINE)
+            set(_extra_defs /D "${SHADER_DEFINE}")
+        endif()
+        set(_source "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/d3d11/shaders/${SHADER_SOURCE}.hlsl")
         set(_header "${LOOPUI_SHADER_OUTPUT_DIR}/${filename}.h")
         add_custom_command(
             OUTPUT "${_header}"
@@ -490,7 +498,7 @@ if(WIN32)
             # FXC offers no way to tell HLSL apart from MSL or C++ inside the shared
             # ABI header, so the build says which language is compiling.
             COMMAND "${LOOPUI_FXC}" /nologo /E main /T "${profile}" /O3
-                    /I "${CMAKE_CURRENT_SOURCE_DIR}" /D LOOPUI_HLSL=1
+                    /I "${CMAKE_CURRENT_SOURCE_DIR}" /D LOOPUI_HLSL=1 ${_extra_defs}
                     /Fh "${_header}" /Vn "g_${filename}" "${_source}"
             DEPENDS "${_source}" "${LOOPUI_SHADER_ABI_HEADER}"
             VERBATIM)
@@ -499,6 +507,8 @@ if(WIN32)
 
     loopui_compile_shader(quad_vs vs_5_0)
     loopui_compile_shader(quad_ps ps_5_0)
+    loopui_compile_shader(quad_alpha_ps ps_5_0 SOURCE quad_ps DEFINE LOOPUI_SINGLE_SOURCE=1)
+    loopui_compile_shader(quad_opaque_ps ps_5_0 SOURCE quad_ps DEFINE LOOPUI_OPAQUE=1)
     loopui_compile_shader(path_vs vs_5_0)
     loopui_compile_shader(path_ps ps_5_0)
     loopui_compile_shader(kawase_blur_cs cs_5_0)
