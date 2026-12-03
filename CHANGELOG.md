@@ -59,14 +59,18 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     visibility (`Renderer::SetGpuTimingEnabled`), seeded wake-from-idle `DeltaUs` to a single
     nominal frame instead of zero, and deferred `IsHoverInputAllowed` and
     `ResolveParentKeyboardNavRoot` in `ResultFromElement`.
-- Optimized Flexbox layout throughput (25–48% faster on large trees) by skipping `MeasureCache`
-  allocation for trivial leaves with a `MeasureLeaf` fast path, merging pre-passes into
-  `PrepareSubtree`, fusing single-line child scans in `MeasureChildren` and `ArrangeNode`,
-  replacing global pass state with an explicit `PassState&`, and fast-pathing plain non-scrolling
-  nodes.
+- Optimized Flexbox layout throughput (1.5–2.9× faster on large trees) by skipping `MeasureCache`
+  allocation for trivial leaves with a `MeasureLeaf` fast path, using axis-indexed `AxisOffer`
+  requests (shrinking `MeasureCache`), merging pre-passes into `PrepareSubtree`, positioning
+  children in a single pass during `MeasureChildren`/`MeasureAbsoluteChildren`, unifying the CSS
+  §9.7 `ResolveFlexLine` solver, replacing global pass state with an explicit `PassState&`, and
+  fast-pathing plain non-scrolling nodes in `ArrangeNode`.
 
 ### Fixed
 
+- Fixed a scratch-arena lifetime bug where inner `SArenaScope` guards in `MeasureChildren` /
+  `ResolveFlexLine` could reclaim `MeasureCache::Extra` slots allocated during nested
+  `MeasureElement` calls.
 - Fixed CSS Flexbox conformance issues in `loopui/ui/layout.cpp`: added CSS §9.7
   freeze-and-redistribute resolution for `flex-grow` with `min`/`max` bounds, guarded percentage
   resolution against `SizeUnbounded` in indefinite containers, added explicit tight-constraint
