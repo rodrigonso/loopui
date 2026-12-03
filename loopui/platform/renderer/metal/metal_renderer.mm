@@ -418,6 +418,11 @@ namespace Renderer
             if (g_rendererState->FrameActive) CancelFrame();
 
             LoopUIMetalOwner* owner = MetalOwner();
+            if (g_rendererState->FrameSemaphoreAcquired)
+            {
+                dispatch_semaphore_signal(owner.FrameSemaphore);
+                g_rendererState->FrameSemaphoreAcquired = false;
+            }
             for (u32 index = 0; index < c_maxFramesInFlight; ++index) dispatch_semaphore_wait(owner.FrameSemaphore, DISPATCH_TIME_FOREVER);
             for (u32 index = 0; index < c_maxFramesInFlight; ++index) dispatch_semaphore_signal(owner.FrameSemaphore);
 
@@ -483,8 +488,21 @@ namespace Renderer
         @autoreleasepool
         {
             S_FAIL_IF(g_rendererState->CurrentTarget == target, S("A render target cannot be destroyed while it records a frame"));
+            if (target->NativeWindow && g_rendererState->FrameSemaphoreAcquired)
+            {
+                dispatch_semaphore_signal(MetalOwner().FrameSemaphore);
+                g_rendererState->FrameSemaphoreAcquired = false;
+            }
             ReleaseTarget(target);
         }
+    }
+
+    void WaitForTarget(Target* target)
+    {
+        if (!g_rendererState || !target || !target->InUse || !target->NativeWindow || g_rendererState->FrameSemaphoreAcquired) return;
+        Windowing::Internal::WaitForDisplayPacing(EstimatedWorkMs());
+        dispatch_semaphore_wait(MetalOwner().FrameSemaphore, DISPATCH_TIME_FOREVER);
+        g_rendererState->FrameSemaphoreAcquired = true;
     }
 
     void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
@@ -508,10 +526,17 @@ namespace Renderer
 
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
             LoopUIMetalOwner* owner = MetalOwner();
-            u64 waitStart = Time::GetHighResTicks();
-            if (target->NativeWindow) Windowing::Internal::WaitForDisplayPacing(EstimatedWorkMs());
-            dispatch_semaphore_wait(owner.FrameSemaphore, DISPATCH_TIME_FOREVER);
-            g_rendererState->WaitMs = (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
+            if (g_rendererState->FrameSemaphoreAcquired)
+            {
+                g_rendererState->FrameSemaphoreAcquired = false;
+            }
+            else
+            {
+                const u64 waitStart = Time::GetHighResTicks();
+                if (target->NativeWindow) Windowing::Internal::WaitForDisplayPacing(EstimatedWorkMs());
+                dispatch_semaphore_wait(owner.FrameSemaphore, DISPATCH_TIME_FOREVER);
+                g_rendererState->WaitMs = (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
+            }
 
             if (target->NativeWindow)
             {
@@ -536,7 +561,7 @@ namespace Renderer
                     target->Height = size.Height;
                 }
 
-                waitStart = Time::GetHighResTicks();
+                const u64 waitStart = Time::GetHighResTicks();
                 owner.Drawable = [layer nextDrawable];
                 g_rendererState->WaitMs += (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
                 if (!owner.Drawable)

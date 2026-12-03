@@ -110,6 +110,7 @@ namespace Renderer
         u64 SubmittedFrameCount = 0;
         Color CurrentClearColor = {};
         bool FrameActive = false;
+        bool FrameSemaphoreAcquired = false;
         bool RenderPassStarted = false;
         u32 FrameResourceIndex = 0;
         f32 WaitMs = 0.0f;

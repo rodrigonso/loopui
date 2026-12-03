@@ -32,6 +32,7 @@ namespace Renderer
     Target* CreateTextureTarget();
     void DestroyTarget(Target* target);
 
+    void WaitForTarget(Target* target);
     void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor);
     void EndFrame();
     void CancelFrame();
