@@ -10,12 +10,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
-### Fixed
-
-- Fixed 2-VBlank `WM_SIZE` resize stalls on Windows by waiting for the next presentation buffer
-  (`Renderer::WaitForTarget`) before sampling the clock and window metrics in `WindowHost`, so
-  resizes arriving during a buffer wait are rendered on the immediately following frame instead of
-  after a stale-size frame.
+## [0.3.7] - 2026-12-03
 
 ### Changed
 
@@ -31,10 +26,33 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   - Added D3D11 opaque (`BlendEnable = FALSE` + minimal pixel shader) and single-source alpha
     fast paths for large opaque sharp quads and non-glyph batches, reserving dual-source
     `INV_SRC1_COLOR` blending for batches with ClearType glyphs.
+- Optimized Flexbox layout throughput (1.5–2.9× faster on large trees) by skipping `MeasureCache`
+  allocation for trivial leaves with a `MeasureLeaf` fast path, using axis-indexed `AxisOffer`
+  requests (shrinking `MeasureCache`), merging pre-passes into `PrepareSubtree`, positioning
+  children in a single pass during `MeasureChildren`/`MeasureAbsoluteChildren`, unifying the CSS
+  §9.7 `ResolveFlexLine` solver, replacing global pass state with an explicit `PassState&`, and
+  fast-pathing plain non-scrolling nodes in `ArrangeNode`.
 - Simplified core UI (`loopui/ui/ui.cpp`, −989 net LOC) and shrank `UI::Element` (496 B → 488 B) by
   moving suspended keyboard nav-root focus onto `UI::Internal::Context`, outlining cold pointer and
   keyboard event paths out of `ResultFromElement`, unifying tab-order and paint-child traversals,
   and replacing the global `g_CapturingDefaults` flag with a local `CaptureCtx`.
+- Gave opened `UI::Accordion` content default top padding (`Theme::Spacing::M`) below the header
+  while preserving explicit `Content()` padding overrides.
+
+### Fixed
+
+- Fixed 2-VBlank `WM_SIZE` resize stalls on Windows by waiting for the next presentation buffer
+  (`Renderer::WaitForTarget`) before sampling the clock and window metrics in `WindowHost`, so
+  resizes arriving during a buffer wait are rendered on the immediately following frame instead of
+  after a stale-size frame.
+- Fixed a scratch-arena lifetime bug where inner `SArenaScope` guards in `MeasureChildren` /
+  `ResolveFlexLine` could reclaim `MeasureCache::Extra` slots allocated during nested
+  `MeasureElement` calls.
+- Fixed CSS Flexbox conformance issues in `loopui/ui/layout.cpp`: added CSS §9.7
+  freeze-and-redistribute resolution for `flex-grow` with `min`/`max` bounds, guarded percentage
+  resolution against `SizeUnbounded` in indefinite containers, added explicit tight-constraint
+  flags so `0px` parents do not clobber explicit pixel sizes on absolute children, and enforced
+  CSS single-line (`nowrap`) cross-axis stretch and `align-content` rules.
 
 ## [0.3.6] - 2026-12-02
 
@@ -85,23 +103,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     visibility (`Renderer::SetGpuTimingEnabled`), seeded wake-from-idle `DeltaUs` to a single
     nominal frame instead of zero, and deferred `IsHoverInputAllowed` and
     `ResolveParentKeyboardNavRoot` in `ResultFromElement`.
-- Optimized Flexbox layout throughput (1.5–2.9× faster on large trees) by skipping `MeasureCache`
-  allocation for trivial leaves with a `MeasureLeaf` fast path, using axis-indexed `AxisOffer`
-  requests (shrinking `MeasureCache`), merging pre-passes into `PrepareSubtree`, positioning
-  children in a single pass during `MeasureChildren`/`MeasureAbsoluteChildren`, unifying the CSS
-  §9.7 `ResolveFlexLine` solver, replacing global pass state with an explicit `PassState&`, and
-  fast-pathing plain non-scrolling nodes in `ArrangeNode`.
 
 ### Fixed
 
-- Fixed a scratch-arena lifetime bug where inner `SArenaScope` guards in `MeasureChildren` /
-  `ResolveFlexLine` could reclaim `MeasureCache::Extra` slots allocated during nested
-  `MeasureElement` calls.
-- Fixed CSS Flexbox conformance issues in `loopui/ui/layout.cpp`: added CSS §9.7
-  freeze-and-redistribute resolution for `flex-grow` with `min`/`max` bounds, guarded percentage
-  resolution against `SizeUnbounded` in indefinite containers, added explicit tight-constraint
-  flags so `0px` parents do not clobber explicit pixel sizes on absolute children, and enforced
-  CSS single-line (`nowrap`) cross-axis stretch and `align-content` rules.
 - Closed `CommandPalette` instances no longer build their hidden subtree, steal active keyboard
   focus, or trigger per-frame layout work.
 - Eliminated macOS window resize stretching and wobble by pinning `LoopUIMetalView` /
