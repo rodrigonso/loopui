@@ -164,7 +164,7 @@ namespace UI
         }
 
         ElementOptions contentDefaults =
-            ElementOptions{}.Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left)).Width(SizeFit()).Height(SizeFit());
+            ElementOptions{}.Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left)).Width(SizeFit()).Height(SizeFill());
         ElementOptions content = MergeElementOptions(options.Content, contentDefaults);
         content.Layout.Direction = FlexDirection::Row;
         content.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);

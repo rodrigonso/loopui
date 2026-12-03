@@ -5158,6 +5158,9 @@ namespace
 
         const u64 drag = QueryNumber(app->Engine, S("query drag --fields geometry.border"), { S("geometry"), S("border"), S("width") });
         CHECK(drag != UINT64_MAX && drag > 400);
+        const u64 dragHeight = QueryNumber(app->Engine, S("query drag --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        const u64 barHeight = QueryNumber(app->Engine, S("query bar --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        CHECK(barHeight != UINT64_MAX && barHeight > 0 && dragHeight == barHeight);
 
         auto inkWidth = [&](const SChar* line)
         {
