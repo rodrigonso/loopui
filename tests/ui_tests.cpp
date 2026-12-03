@@ -2993,6 +2993,9 @@ namespace
         DO(app->Engine, "assert single.expandedCount == 1");
         DO(app->Engine, "assert __item:3.expanded == false");
         DO(app->Engine, "assert __item:4.expanded == true");
+        const u64 contentBorderTop = QueryNumber(app->Engine, S("query --path root/multi/__item:1/__clip/__content --fields geometry.border"), { S("geometry"), S("border"), S("y") });
+        const u64 contentInnerTop = QueryNumber(app->Engine, S("query --path root/multi/__item:1/__clip/__content --fields geometry.content"), { S("geometry"), S("content"), S("y") });
+        CHECK(contentBorderTop != UINT64_MAX && contentInnerTop != UINT64_MAX && contentInnerTop > contentBorderTop);
 
         DO(app->Engine, "assert ellipsized.overflow == ellipsis");
         DO(app->Engine, "assert clipped.overflow == hidden");
