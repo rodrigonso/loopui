@@ -122,12 +122,13 @@ namespace UI::Accordion
             const Size clipHeight = settled ? SizeFit() : SizePixels((u16)(t * contentHeight + 0.5f));
             BeginContainer(S("__clip"), ElementOptions{}.Column().Width(SizeFill()).Height(clipHeight).Overflow(Overflow::Hidden));
             const u16 inset = Sp(Theme::Spacing::L);
+            const u16 top = Sp(Theme::Spacing::M);
             ElementOptions defaults = ElementOptions{}
                                           .Column()
                                           .Width(SizeFill())
                                           .Height(SizeFit())
                                           .Gap(Sp(Theme::Spacing::M))
-                                          .Padding(Padding(0, inset, inset, inset));
+                                          .Padding(Padding(top, inset, inset, inset));
             ElementOptions content = MergeElementOptions(state->Content, defaults);
             content.Layout.FlexShrink = 0;
             content.Behavior.KeyboardNavRootX = true;
