@@ -82,7 +82,8 @@ loopui <command> [arguments] [--session NAME]
 | `type [id] <text>` | Clicks the id to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
 | `key <chord>` | Presses and releases a key: `enter`, `escape`, `arrow-down`, `a`, `A`, `+`, `Primary+s`, `Shift+Tab`. |
 | `key --action <id> [--modifiers M]` | Presses the chord an action is bound to on this platform, such as `edit.deleteWordPrevious` (Ctrl+Backspace on Windows, Option+Backspace on macOS); `--modifiers Shift` extends a selection. The result gives the `chord`. |
-| `scroll <target> [--x N] [--y N]` | Scrolls by pixel deltas, positive right and down. |
+| `scroll <target> [--x N] [--y N] [--unit pixel\|line] [--phase P] [--modifiers M]` | Scrolls by pixel (default) or line deltas, positive right and down, with optional gesture phase (`none`, `began`, `changed`, `momentum`, `ended`, `cancelled`). |
+| `magnify <target> [--delta F] [--phase P] [--modifiers M]` | Sends a pinch-to-zoom magnify event (`--delta` fractional scale change, e.g. `0.25`) with optional gesture phase. |
 | `pointer <move\|down\|up> X Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
 | `wait [condition] [--max-frames N] [--timeout-ms N]` | Steps until the condition holds, or with none until the app settles. Returns `{"frames":N}`. |
 | `wait --frames N [--delta-us N]` | Steps exactly 1-600 frames of virtual time (default 16667 µs each), whatever happens. Takes no condition. Returns `{"frames":N}`. |

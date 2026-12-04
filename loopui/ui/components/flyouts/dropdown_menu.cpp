@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
 #include "loopui/ui/input/actions.h"
-#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/divider.h"
@@ -69,7 +68,7 @@ namespace UI::DropdownMenu
         u8 SeedFirst : 1 = false;
         u8 DragArmed : 1 = false;
         u8 DragMoved : 1 = false;
-        MouseButton DragButton = MouseButton::Left;
+        ::Input::PointerButton DragButton = ::Input::PointerButton::Left;
         Point32 DragStart = {};
         Point32 MouseAnchor = {};
         Point32 LastMousePosition = {};
@@ -128,8 +127,8 @@ namespace UI::DropdownMenu
 
         void ArmDrag(State* state)
         {
-            const MouseButton buttons[] = { MouseButton::Left, MouseButton::Right };
-            for (MouseButton button : buttons)
+            const ::Input::PointerButton buttons[] = { ::Input::PointerButton::Left, ::Input::PointerButton::Right };
+            for (::Input::PointerButton button : buttons)
             {
                 if (!IsMouseButtonDown(button)) continue;
                 state->DragArmed = true;
@@ -431,7 +430,7 @@ namespace UI::DropdownMenu
                                                 .Column()
                                                 .AlignItems(AlignItems::Stretch)
                                                 .AlignContent(AlignContent::Start);
-            if (focusContent) contentOptions.KeyboardActivatable().Clickable().KeyboardCapture(Input::KeyboardCapture::FocusNav);
+            if (focusContent) contentOptions.KeyboardActivatable().Clickable().CaptureTab();
 
             Element& content = MakeElement(S("__dm_content"), contentOptions);
             BeginParent(&content);
@@ -446,7 +445,6 @@ namespace UI::DropdownMenu
 
             if (focusContent && content.State.IsKeyboardActive())
             {
-                const Input::Builtins::Handles& builtins = Input::Builtins::Get();
                 for (Event* evt = nullptr; NextEvent(&evt);)
                 {
                     if (evt->Kind != EventKind::Action) continue;
@@ -477,12 +475,12 @@ namespace UI::DropdownMenu
                         ConsumeEvent(evt);
                     }
                     else if (menu->CursorIndex >= 0
-                             && (evt->Semantics.Kind == Input::Semantic::Accept || (evt->Action == builtins.Activate && !TypeAhead::IsActive(menu->TypeAhead))))
+                             && (evt->Semantics.Kind == Input::Semantic::Accept || (evt->Action == Input::Builtins::Activate && !TypeAhead::IsActive(menu->TypeAhead))))
                     {
                         menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
                         ConsumeEvent(evt);
                     }
-                    else if (evt->Action == builtins.FocusNext || evt->Action == builtins.FocusPrevious)
+                    else if (evt->Action == Input::Builtins::FocusNext || evt->Action == Input::Builtins::FocusPrevious)
                     {
                         Close(RootOf(menu));
                         ConsumeEvent(evt);
@@ -882,7 +880,7 @@ namespace UI::DropdownMenu
         bool disabled = options.Behavior.Disabled.Or(false);
         bool fromKeyboard = !disabled && row.Index >= 0
                             && (row.Index == menu->_FrameKeyboardOpenIndex || !!(row.Flags & ElementResultFlag::KeyboardPressed));
-        if (fromKeyboard || (!disabled && row.MouseClicked(MouseButton::Left)))
+        if (fromKeyboard || (!disabled && row.MouseClicked(::Input::PointerButton::Left)))
         {
             OpenSubmenu(menu, child, fromKeyboard);
         }

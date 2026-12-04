@@ -159,7 +159,6 @@ namespace
     Point32 _lastDragPoint;
     u32 _dropKinds;
     Input::Key _pressedKeys[128];
-    u16 _pressedConsumedModifiers[128];
 }
 
 - (instancetype)initWithFrame:(NSRect)frame
@@ -349,37 +348,35 @@ namespace
     bool precise = event.hasPreciseScrollingDeltas;
     f64 deltaX = precise ? event.scrollingDeltaX : event.deltaX;
     f64 deltaY = precise ? event.scrollingDeltaY : event.deltaY;
-    Input::ScrollDelta delta = Input::Internal::TranslateScrollDelta(deltaX, deltaY, precise);
+    Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase, (u64)event.momentumPhase);
+    Input::ScrollDelta delta = Input::Internal::TranslateScrollDelta(deltaX, deltaY, precise, phase);
     u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
     Runtime::EventQueue::PostScroll(Events(), delta, modifiers);
 }
 
+- (void)magnifyWithEvent:(NSEvent*)event
+{
+    PushMouseMove(self, event);
+    Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase);
+    Input::MagnifyDelta delta = { (f32)event.magnification, phase };
+    u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
+    Runtime::EventQueue::PostMagnify(Events(), delta, modifiers);
+}
+
 - (void)keyDown:(NSEvent*)event
 {
-    u16 consumedModifiers = 0;
     Input::Key key = {};
-    if (event.isARepeat && event.keyCode < 128)
-    {
-        key = _pressedKeys[event.keyCode];
-        consumedModifiers = _pressedConsumedModifiers[event.keyCode];
-    }
-    if (!Input::IsValidKey(key))
-    {
-        key = Input::Internal::TranslateEventKey(event, &consumedModifiers);
-    }
+    if (event.isARepeat && event.keyCode < 128) key = _pressedKeys[event.keyCode];
+    if (!Input::IsValidKey(key)) key = Input::Internal::TranslateEventKey(event);
     const u16 modifiers =
         Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
 
-    if (event.keyCode < 128 && !event.isARepeat)
-    {
-        _pressedKeys[event.keyCode] = key;
-        _pressedConsumedModifiers[event.keyCode] = consumedModifiers;
-    }
+    if (event.keyCode < 128 && !event.isARepeat) _pressedKeys[event.keyCode] = key;
 
     if (Input::IsValidKey(key))
     {
         const Input::KeyPhase phase = event.isARepeat ? Input::KeyPhase::Repeat : Input::KeyPhase::Press;
-        Runtime::EventQueue::PostKey(Events(), key, phase, modifiers, consumedModifiers);
+        Runtime::EventQueue::PostKey(Events(), key, phase, modifiers);
     }
 
     [self interpretKeyEvents:@[ event ]];
@@ -388,24 +385,18 @@ namespace
 - (void)keyUp:(NSEvent*)event
 {
     Input::Key key = {};
-    u16 consumedModifiers = 0;
     if (event.keyCode < 128)
     {
         key = _pressedKeys[event.keyCode];
-        consumedModifiers = _pressedConsumedModifiers[event.keyCode];
         _pressedKeys[event.keyCode] = {};
-        _pressedConsumedModifiers[event.keyCode] = 0;
     }
 
-    if (!Input::IsValidKey(key))
-    {
-        key = Input::Internal::TranslateKeyCode((u16)event.keyCode);
-    }
+    if (!Input::IsValidKey(key)) key = Input::Internal::TranslateKeyCode((u16)event.keyCode);
     if (!Input::IsValidKey(key)) return;
 
     const u16 modifiers =
         Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers, consumedModifiers);
+    Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers);
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
@@ -454,7 +445,6 @@ namespace
 - (void)resetInputState
 {
     for (Input::Key& key : _pressedKeys) key = {};
-    for (u16& modifiers : _pressedConsumedModifiers) modifiers = 0;
 }
 
 - (void)flagsChanged:(NSEvent*)event

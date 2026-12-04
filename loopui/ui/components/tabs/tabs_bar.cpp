@@ -401,8 +401,8 @@ namespace UI::Tabs
 
         out.ID = tabElement.ID;
         out.Clicked = res.Activated();
-        out.RightClicked = res.MouseClicked(MouseButton::Right);
-        out.MiddleClicked = res.MouseClicked(MouseButton::Middle);
+        out.RightClicked = res.MouseClicked(::Input::PointerButton::Right);
+        out.MiddleClicked = res.MouseClicked(::Input::PointerButton::Middle);
         out.DragStarted = res.DragStarted();
         out.DragEnded = res.DragEnded();
         out.RemoveKey = options._ShowCloseButtons && item.Closable && !m.Disabled && res.KeyboardFocus != KeyboardFocusState::None && TakeRemoveKey();

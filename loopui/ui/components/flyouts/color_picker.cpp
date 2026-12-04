@@ -390,7 +390,7 @@ namespace UI::ColorPicker
 
         bool PointerFraction(const ElementResult& result, Element& element, f32* fx, f32* fy)
         {
-            if (!result.MouseDragging(MouseButton::Left)) return false;
+            if (!result.MouseDragging(::Input::PointerButton::Left)) return false;
             const Rect32 rect = element.Geometry.BorderRect;
             const i32 width = rect.Right - rect.Left;
             const i32 height = rect.Bottom - rect.Top;

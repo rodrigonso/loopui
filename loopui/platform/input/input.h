@@ -2,6 +2,7 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/core/types/sstring.h"
+#include "loopui/platform/input/drop.h"
 
 struct SArena;
 
@@ -195,14 +196,86 @@ namespace Input
         Pixel,
     };
 
+    enum class GesturePhase : u8
+    {
+        None = 0,
+        Began,
+        Changed,
+        Momentum,
+        Ended,
+        Cancelled,
+    };
+
     struct ScrollDelta
     {
         f32 X = 0;
         f32 Y = 0;
         ScrollUnit Unit = ScrollUnit::Line;
+        GesturePhase Phase = GesturePhase::None;
     };
 
-    bool IsTextKey(Key key, u16 modifiers, u16 consumedModifiers);
+    struct MagnifyDelta
+    {
+        f32 Delta = 0;
+        GesturePhase Phase = GesturePhase::None;
+    };
+
+    enum class EventKind : u8
+    {
+        None = 0,
+        MouseMove,
+        PointerDown,
+        PointerUp,
+        Scroll,
+        Magnify,
+        Text,
+        Key,
+        Action,
+        InputReset,
+        DropEnter,
+        DropMove,
+        DropLeave,
+        Drop,
+    };
+
+    struct Event
+    {
+        EventKind Kind = EventKind::None;
+        u16 Modifiers = 0;
+        Key Key = {};
+        u8 IsText : 1 = false;
+        KeyPhase KeyPhase = KeyPhase::Press;
+        PointerButton PointerButton = PointerButton::None;
+        Point32 Position = {};
+        f32 ScrollDeltaX = 0;
+        f32 ScrollDeltaY = 0;
+        ScrollUnit ScrollUnit = ScrollUnit::Line;
+        GesturePhase GesturePhase = GesturePhase::None;
+        f32 MagnifyDelta = 0;
+        u32 CodePoint = 0;
+        u64 TimestampUs = 0;
+        DropSummary DropSummary = {};
+        DropPayload* DropPayload = nullptr;
+
+        bool IsPreciseScroll() const { return ScrollUnit == ScrollUnit::Pixel; }
+        bool IsMomentum() const { return GesturePhase == GesturePhase::Momentum; }
+    };
+
+    inline constexpr u32 LowercaseChar(u32 scalar)
+    {
+        if (scalar >= u'A' && scalar <= u'Z') return scalar + (u'a' - u'A');
+        if (scalar >= 0xC0 && scalar <= 0xDE && scalar != 0xD7) return scalar + 0x20;
+        return scalar;
+    }
+
+    inline constexpr u32 UppercaseChar(u32 scalar)
+    {
+        if (scalar >= u'a' && scalar <= u'z') return scalar - (u'a' - u'A');
+        if (scalar >= 0xE0 && scalar <= 0xFE && scalar != 0xF7) return scalar - 0x20;
+        return scalar;
+    }
+
+    bool IsTextKey(Key key, u16 modifiers);
 
     u32 GetDoubleClickTimeMs();
 

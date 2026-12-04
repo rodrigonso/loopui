@@ -96,14 +96,14 @@ namespace UI
                 BeginContainer(S("__platform_controls"), ElementOptions{}.Width(SizeFit()).Height(SizeFill()).Row().AlignItems(AlignItems::Stretch));
             {
                 ElementResult minimize = CaptionButton(S("__minimize"), IconId::WindowMinimize, false);
-                if (minimize.MouseReleased(MouseButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Minimize);
+                if (minimize.MouseReleased(::Input::PointerButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Minimize);
 
                 const bool isMaximized = Runtime::GetEnvironment().Maximized;
                 ElementResult primary = CaptionButton(S("__maximize"), isMaximized ? IconId::WindowRestore : IconId::WindowMaximize, false);
-                if (primary.MouseReleased(MouseButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::ToggleMaximize);
+                if (primary.MouseReleased(::Input::PointerButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::ToggleMaximize);
 
                 ElementResult close = CaptionButton(S("__close"), IconId::WindowClose, true);
-                if (close.MouseReleased(MouseButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Close);
+                if (close.MouseReleased(::Input::PointerButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Close);
             }
             EndContainer();
             AddAppBarControlArea(controls.Geometry.BorderRect);

@@ -286,7 +286,7 @@ namespace UI
         result.Behavior.SuppressPressedOverlay = caller.Behavior.SuppressPressedOverlay.Or(defaults.Behavior.SuppressPressedOverlay);
         result.Behavior.SuppressKeyboardFocusRing = caller.Behavior.SuppressKeyboardFocusRing.Or(defaults.Behavior.SuppressKeyboardFocusRing);
         result.Behavior.SkipTabOrder = caller.Behavior.SkipTabOrder.Or(defaults.Behavior.SkipTabOrder);
-        result.Behavior.KeyboardCapture = caller.Behavior.KeyboardCapture.Or(defaults.Behavior.KeyboardCapture);
+        result.Behavior.CaptureTab = caller.Behavior.CaptureTab.Or(defaults.Behavior.CaptureTab);
 
         result.Style.Cursor = caller.Style.Cursor.Or(defaults.Style.Cursor);
 
@@ -315,7 +315,7 @@ namespace UI
                            s.BorderRadius || s.Opacity || s.Material || s.Shadow;
         const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
                               b.KeyboardActivatable || b.KeyboardNavRootX || b.KeyboardNavRootY || b.KeyboardNavRootTransparent || b.Disabled ||
-                              b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.KeyboardCapture;
+                              b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.CaptureTab;
         return !layout && !style && !behavior;
     }
 

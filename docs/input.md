@@ -105,17 +105,18 @@ if (UI::Input::Use(openSettingsAction))
 ```
 
 `PrimaryChord` uses `Ctrl` on Windows and Command on macOS. Printable bindings store the logical
-Unicode character produced by the active layout, not a US key position. A binding to `z` therefore
-follows `z` across QWERTY, AZERTY and Dvorak layouts. Cased characters are lowercase plus a
-separate Shift modifier, so a binding to an uppercase letter is rejected (`RegisterAction` fails,
-`SetBindings` returns `InvalidBinding`): bind `z` with Shift instead of `Z`. Layout-required Shift
-is consumed for symbols: a binding to `1`
-still follows `1` onto the shifted AZERTY number row. Non-printable keys use
+Unicode character produced by the active layout (with top-row digits `0`–`9` resolving directly
+across shifted number rows like AZERTY, and non-Latin layouts falling back to Latin letter positions
+so shortcuts like `Ctrl+C` still fire in Cyrillic, Greek, Arabic, or CJK). A binding to `z` follows
+`z` across QWERTY, AZERTY and Dvorak layouts. Cased characters are lowercase plus a separate Shift
+modifier, so a binding to an uppercase letter is rejected (`RegisterAction` fails, `SetBindings`
+returns `InvalidBinding`): bind `z` with Shift instead of `Z`. Non-printable keys use
 `Input::KeyCode`; pointer buttons are not keyboard keys.
 
 ### Built-in actions
 
-The framework registers its own actions first, under `UI::Input::Builtins::Get()`: caret movement,
+The framework registers its own actions first, as compile-time handles in `UI::Input::Builtins`
+(such as `UI::Input::Builtins::Copy`): caret movement,
 word and document navigation, delete, clipboard, undo and redo, confirm and cancel, and focus
 navigation. It also owns browser-style tab management: next/previous, select tab 1 through 9,
 new tab and close tab. Their default chords come from the platform backend, so
@@ -142,7 +143,7 @@ fire:
 
 ```cpp
 UI::DropdownMenu::Item(S("copy"), menu, S("Copy"),
-    UI::DropdownMenu::ItemOptions{}.Action(UI::Input::Builtins::Get().Copy));
+    UI::DropdownMenu::ItemOptions{}.Action(UI::Input::Builtins::Copy));
 ```
 
 ### Showing a chord on a button
@@ -188,7 +189,7 @@ active, which is how the same key moves focus in one context and the caret in an
 | **Resolution** | Keys enter the frame unresolved. One pass at the top of the build matches each against the catalog and rewrites it into an action carrying its handle, scope and declared semantics. An action event does not carry the key that produced it. |
 | **Precedence** | The scope ladder, run in order. `Input` reports only whether a key produced text; what a key *means* is decided by the catalog, once, where focus is known. |
 | **Eligibility** | Global app actions are fallbacks. Register them once, then call `Use` on every frame where each action should be eligible to fire. Framework-scoped actions are consumed by their owning UI component instead. |
-| **Suppression** | A modal is a focus boundary, not an input sink: it scopes focus navigation and `NavRoot` actions, and a `Global` action behind it stays eligible. Withdraw it for the frame with `UseOptions::Enabled`, or stop building the component that calls `Use` at all. When several places call `Use` on one action in a frame, it is eligible if any of them enables it. |
+| **Suppression** | A modal is a focus boundary, not an input sink: it scopes focus navigation and `NavRoot` actions, and a `Global` action behind it stays eligible. Withdraw it for the frame with `UI::Input::Use(action, false)`, or stop building the component that calls `Use` at all. When several places call `Use` on one action in a frame, it is eligible if any of them enables it. |
 | **Uniqueness** | Bindings are globally unique across the catalog, built-ins included. Registering or rebinding onto a chord another action already owns is rejected; UI position and current eligibility do not create exceptions. |
 | **Repeat** | App actions fire once by default. Register with `.AllowRepeat()` only when holding the shortcut should repeat it. Built-ins repeat. |
 | **Bindings** | An action has any number of alternate chords. `GetBindings`, `GetDefaultBindings` and `GetBindingLabel` read the effective catalog state used for dispatch by `ActionHandle`. |
@@ -205,23 +206,31 @@ silently unbinds the existing action.
 
 `BeginCapture` consumes the next eligible chord before normal dispatch; `GetCaptureResult` reports
 whether it was applied, cancelled with Escape, or rejected by validation. By default the captured
-chord replaces all of the action's bindings; `CaptureOptions{}.Slot(i)` replaces only binding `i`,
-or adds one when `i` is the action's binding count. `GetActions` enumerates
+chord replaces all of the action's bindings; `BeginCapture(action, slot)` replaces only binding
+`slot`, or adds one when `slot` is the action's binding count. `GetActions` enumerates
 the complete catalog, including each action's handle, scope, lock state and persistence id, for a
 shortcut settings UI.
 
-Global dispatch occurs after every widget has had the chance to consume input, so `Use` reports a
-press on the following frame. Presses that arrive in the same frame aren't merged: `Use` reports
-one each frame until they are all reported, and drops any left when a frame goes by without a
-`Use` call. The runtime debug overlay is a normal catalog action under
-`runtime.toggleDebugOverlay`, bound by default to Primary+Alt+` (Ctrl+Alt+` on Windows,
+`Use(action)` consumes a matching `Global` action event directly from the frame's event queue.
+Presses that arrive in the same frame aren't merged: `Use` consumes one and defers any extras to
+subsequent frames so each press is reported cleanly. The runtime debug overlay is a normal catalog
+action under `runtime.toggleDebugOverlay`, bound by default to Primary+Alt+` (Ctrl+Alt+` on Windows,
 Cmd+Option+` on macOS, where Cmd+` belongs to the system's window switching), and can be rebound
 through the same API.
 
-Scroll events carry floating-point X/Y deltas with an explicit `Input::ScrollUnit`. `Line` input
-uses LoopUI's UI-owned wheel step and easing; `Pixel` input is applied directly so touchpad
-precision and native momentum are retained. Positive deltas increase the corresponding content
-scroll offset.
+Scroll events carry floating-point X/Y deltas with an explicit `Input::ScrollUnit` and
+`Input::GesturePhase` (`None` for discrete mouse wheels; `Began`, `Changed`, `Momentum`, `Ended`,
+`Cancelled` for precision touchpads on Windows via DirectManipulation and macOS via AppKit). `Line`
+input uses LoopUI's UI-owned wheel step and easing; `Pixel` input (`evt->IsPreciseScroll()`) is
+applied directly in logical pixels so 2D diagonal touchpad panning and native momentum are retained
+without OS rail-locking. Active touchpad scroll gestures stay latched to the container that accepted
+the gesture through momentum until `Ended`/`Cancelled`, so hitting a nested scroll edge mid-swipe
+does not bleed into an ancestor container. Positive deltas increase the corresponding content scroll
+offset.
+
+Two-finger pinch-to-zoom gestures arrive as `UI::EventKind::Magnify` events carrying `MagnifyDelta`
+(fractional scale change matching macOS `NSEvent.magnification`, e.g. `+0.1` for +10%),
+`GesturePhase`, and logical pointer `Position`.
 
 ## Dropping from other apps
 

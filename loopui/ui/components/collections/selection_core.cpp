@@ -133,7 +133,7 @@ namespace UI::SelectionCore
     void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect)
     {
         if (!state->DragSelecting || !multiSelect) return;
-        if (!scroll.State.IsKeyboardActive() || !IsMouseButtonDown(MouseButton::Left))
+        if (!scroll.State.IsKeyboardActive() || !IsMouseButtonDown(::Input::PointerButton::Left))
         {
             state->DragSelecting = false;
             return;

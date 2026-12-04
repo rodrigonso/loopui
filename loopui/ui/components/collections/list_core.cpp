@@ -674,8 +674,8 @@ namespace UI::ListCore
                 if (MaxScroll(state, FlexDirection::Row) > 0.0f) axes = axes | ScrollAxes::Horizontal;
 
                 const WheelDelta delta = ResolveWheelDelta(*event, axes);
-                const bool animate = event->ScrollUnit != ::Input::ScrollUnit::Pixel;
-                const bool byRows = event->ScrollUnit == ::Input::ScrollUnit::Line;
+                const bool animate = !event->IsPreciseScroll();
+                const bool byRows = !event->IsPreciseScroll();
 
                 ScrollBy(state, FlexDirection::Row, delta.X, animate);
                 ScrollBy(state, FlexDirection::Column, delta.Y, animate, byRows);

@@ -603,7 +603,7 @@ namespace UI::GridCore
                 }
             }
 
-            if (!handleResult.MouseDoubleClicked(MouseButton::Left)) continue;
+            if (!handleResult.MouseDoubleClicked(::Input::PointerButton::Left)) continue;
 
             f32 targetContentPx = state->_FrameRecords[col]->MaxContentWidth;
             if (targetContentPx <= 0.0f) continue;
@@ -765,7 +765,7 @@ namespace UI::GridCore
         Element* header = GetCurrentParent();
         EndParent();
         ElementResult result = ResultFromElement(header);
-        if (result.MouseClicked(MouseButton::Right))
+        if (result.MouseClicked(::Input::PointerButton::Right))
         {
             state->_FrameHeaderRightClicked = true;
         }
@@ -830,7 +830,7 @@ namespace UI::GridCore
             state->_FrameSortClickedDirection = NextSortDirection(col, params.SortColumnIndex, params.SortDirection);
         }
 
-        if (cellResult.MouseClicked(MouseButton::Right))
+        if (cellResult.MouseClicked(::Input::PointerButton::Right))
         {
             state->_FrameHeaderRightClicked = true;
         }

@@ -111,7 +111,7 @@ namespace Harness::Cli
                 "loopui/platform/renderer/image_cache.h", "loopui/platform/renderer/material.h",
                 "loopui/platform/renderer/shader_abi.h", "loopui/platform/renderer/text_policy.h",
                 "loopui/platform/renderer/text_shaper.h", "loopui/runtime/host_loop.h",
-                "loopui/ui/debug_overlay.h", "loopui/ui/input/router.h", "loopui/ui/components/component.h",
+                "loopui/ui/debug_overlay.h", "loopui/ui/components/component.h",
                 "loopui/ui/components/flyouts/picker_field.h",
                 "loopui/ui/components/scroll_core.h", "loopui/ui/components/reorder_core.h",
                 "loopui/ui/components/collections/collection_data.h",

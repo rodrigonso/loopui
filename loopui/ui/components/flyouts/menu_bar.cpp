@@ -3,7 +3,6 @@
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/container.h"
-#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/runtime/runtime.h"
 
 namespace UI::MenuBar
@@ -207,7 +206,7 @@ namespace UI::MenuBar
         if (focusLost && state->ReturnFocus.State != KeyboardFocusState::None) RestoreFocus(state);
 
         const bool altTap = TakeAltTap(state);
-        if (Input::Use(Input::Builtins::Get().FocusMenuBar) || altTap) ToggleBarFocus(state);
+        if (Input::Use(Input::Builtins::FocusMenuBar) || altTap) ToggleBarFocus(state);
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XXS));
         ElementOptions bar = MergeElementOptions(options, defaults);
@@ -250,7 +249,7 @@ namespace UI::MenuBar
 
         Entry* openAtStart = state->_FrameOpenAtStart;
         if (open && (trigger.Flags & ElementResultFlag::KeyboardPressed)) DropdownMenu::Close(entry->Menu);
-        else if (!open && (trigger.MousePressed(MouseButton::Left) || (trigger.Flags & ElementResultFlag::KeyboardPressed) || openDown))
+        else if (!open && (trigger.MousePressed(::Input::PointerButton::Left) || (trigger.Flags & ElementResultFlag::KeyboardPressed) || openDown))
             OpenFrom(entry, openAtStart);
         else if (!open && openAtStart && openAtStart != entry && state->_FrameMouseMoved && PointerOver(trigger.Box))
             OpenFrom(entry, openAtStart);

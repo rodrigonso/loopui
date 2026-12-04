@@ -4,7 +4,6 @@
 #include "loopui/ui/components/checkbox.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"
 #include "loopui/ui/components/flyouts/menu_bar.h"
-#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/components/flyouts/popover.h"
 #include "loopui/ui/components/flyouts/tooltip.h"
 #include "loopui/ui/components/sheet.h"
@@ -205,13 +204,12 @@ namespace Gallery
 
                 UI::DropdownMenu::State* edit = UI::MenuBar::BeginMenu(S("edit"), g->Bar, Label(S("Edit")));
                 {
-                    const UI::Input::Builtins::Handles& builtins = UI::Input::Builtins::Get();
-                    if (Item(S("e_undo"), edit, Label(S("Undo")), ItemOptions{}.Action(builtins.Undo)).Activated()) Picked(S("Undo"));
-                    if (Item(S("e_redo"), edit, Label(S("Redo")), ItemOptions{}.Action(builtins.Redo)).Activated()) Picked(S("Redo"));
+                    if (Item(S("e_undo"), edit, Label(S("Undo")), ItemOptions{}.Action(UI::Input::Builtins::Undo)).Activated()) Picked(S("Undo"));
+                    if (Item(S("e_redo"), edit, Label(S("Redo")), ItemOptions{}.Action(UI::Input::Builtins::Redo)).Activated()) Picked(S("Redo"));
                     Separator(edit);
-                    if (Item(S("e_cut"), edit, Label(S("Cut")), ItemOptions{}.Action(builtins.Cut)).Activated()) Picked(S("Cut"));
-                    if (Item(S("e_copy"), edit, Label(S("Copy")), ItemOptions{}.Action(builtins.Copy)).Activated()) Picked(S("Copy"));
-                    if (Item(S("e_paste"), edit, Label(S("Paste")), ItemOptions{}.Action(builtins.Paste)).Activated()) Picked(S("Paste"));
+                    if (Item(S("e_cut"), edit, Label(S("Cut")), ItemOptions{}.Action(UI::Input::Builtins::Cut)).Activated()) Picked(S("Cut"));
+                    if (Item(S("e_copy"), edit, Label(S("Copy")), ItemOptions{}.Action(UI::Input::Builtins::Copy)).Activated()) Picked(S("Copy"));
+                    if (Item(S("e_paste"), edit, Label(S("Paste")), ItemOptions{}.Action(UI::Input::Builtins::Paste)).Activated()) Picked(S("Paste"));
                 }
                 UI::MenuBar::EndMenu(g->Bar);
 
@@ -245,7 +243,7 @@ namespace Gallery
                 UI::BeginContainer(S("context_area"), UI::ElementOptions{}.Width(UI::SizePixels(160)).Height(UI::SizePixels(40)).AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center).BorderRadius(UI::BorderRadius(UI::Sp(6))).BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface)).Clickable());
                 UI::Text(S("hint"), Label(S("Right-click here")));
                 const UI::ElementResult area = UI::EndContainer();
-                if (area.MousePressed(UI::MouseButton::Right)) OpenAtMouse(g->Context);
+                if (area.MousePressed(Input::PointerButton::Right)) OpenAtMouse(g->Context);
                 BeginBuild(S("context_menu"), g->Context, Params{});
                 {
                     if (Item(S("c_cut"), g->Context, Label(S("Cut"))).Activated()) Picked(S("Cut"));

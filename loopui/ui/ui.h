@@ -136,11 +136,10 @@ namespace UI
         u32 SuppressPressedOverlay : 1 = false;
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
-        Input::KeyboardCapture KeyboardCapture = Input::KeyboardCapture::None;
+        u32 CaptureTab : 1 = false;
 
         inline bool IsKeyboardNavRoot() const { return KeyboardNavRootX || KeyboardNavRootY; }
         inline bool IsOpaqueKeyboardNavRoot() const { return IsKeyboardNavRoot() && !KeyboardNavRootTransparent; }
-        inline bool HasKeyboardCapture(Input::KeyboardCapture bit) const { return Input::HasKeyboardCapture(KeyboardCapture, bit); }
     };
 
     struct ElementStyle
@@ -255,13 +254,6 @@ namespace UI
     inline Element* VisualParentOf(const LayoutNode* element) { return element ? AsElement(element->Hierarchy.Parent) : nullptr; }
     inline Element* LogicalParentOf(const Element* element) { return element ? element->LogicalParent : nullptr; }
 
-    enum class MouseButton : u8
-    {
-        Left = 0,
-        Middle,
-        Right,
-        COUNT
-    };
     enum class ComponentSize : u8
     {
         Small = 0,
@@ -276,47 +268,14 @@ namespace UI
         Bare,
     };
 
-    enum class EventKind : u8
-    {
-        None = 0,
-        MouseMove,
-        PointerDown,
-        PointerUp,
-        Scroll,
-        Text,
-        Key,
-        Action,
-        InputReset,
-        DropEnter,
-        DropMove,
-        DropLeave,
-        Drop,
-    };
+    using EventKind = ::Input::EventKind;
 
-    struct Event
+    struct Event : ::Input::Event
     {
-        EventKind Kind = EventKind::None;
-        u16 Modifiers = 0;
-        u16 ConsumedModifiers = 0;
-        ::Input::Key Key = {};
-        u8 IsText : 1 = false;
-        u8 IsGlobalChord : 1 = false;
-
         Input::ActionHandle Action = {};
         Input::ActionScope ActionScope = Input::ActionScope::Global;
         Input::ActionSemantics Semantics = {};
-        ::Input::KeyPhase KeyPhase = ::Input::KeyPhase::Press;
-
-        ::Input::PointerButton PointerButton = ::Input::PointerButton::None;
-        Point32 Position = {};
-        f32 ScrollDeltaX = 0;
-        f32 ScrollDeltaY = 0;
-        ::Input::ScrollUnit ScrollUnit = ::Input::ScrollUnit::Line;
-        u32 CodePoint = 0;
-        u64 TimestampUs = 0;
         ElementID TargetID = 0;
-        ::Input::DropSummary DropSummary = {};
-        ::Input::DropPayload* DropPayload = nullptr;
 
         Event* Next = nullptr;
         Event* Prev = nullptr;
@@ -395,17 +354,18 @@ namespace UI
         inline bool Activated() const { return !!(Flags & ElementResultFlag::Activated); }
         inline bool Activating() const { return !!(Flags & ElementResultFlag::Activating); }
 
-        inline bool _MouseFlag(ElementResultFlag leftOfFamily, MouseButton button) const
+        inline bool _MouseFlag(ElementResultFlag leftOfFamily, ::Input::PointerButton button) const
         {
-            return button < MouseButton::COUNT && !!(Flags & ((u32)leftOfFamily << (u8)button));
+            return button >= ::Input::PointerButton::Left && button <= ::Input::PointerButton::Right
+                && !!(Flags & ((u32)leftOfFamily << ((u8)button - (u8)::Input::PointerButton::Left)));
         }
 
-        inline bool MousePressed(MouseButton b) const { return _MouseFlag(ElementResultFlag::LeftPressed, b); }
-        inline bool MouseReleased(MouseButton b) const { return _MouseFlag(ElementResultFlag::LeftReleased, b); }
-        inline bool MouseClicked(MouseButton b) const { return _MouseFlag(ElementResultFlag::LeftClicked, b); }
-        inline bool MouseDoubleClicked(MouseButton b) const { return _MouseFlag(ElementResultFlag::LeftDoubleClicked, b); }
-        inline bool MouseTripleClicked(MouseButton b) const { return _MouseFlag(ElementResultFlag::LeftTripleClicked, b); }
-        inline bool MouseDragging(MouseButton b) const { return _MouseFlag(ElementResultFlag::LeftDragging, b); }
+        inline bool MousePressed(::Input::PointerButton b) const { return _MouseFlag(ElementResultFlag::LeftPressed, b); }
+        inline bool MouseReleased(::Input::PointerButton b) const { return _MouseFlag(ElementResultFlag::LeftReleased, b); }
+        inline bool MouseClicked(::Input::PointerButton b) const { return _MouseFlag(ElementResultFlag::LeftClicked, b); }
+        inline bool MouseDoubleClicked(::Input::PointerButton b) const { return _MouseFlag(ElementResultFlag::LeftDoubleClicked, b); }
+        inline bool MouseTripleClicked(::Input::PointerButton b) const { return _MouseFlag(ElementResultFlag::LeftTripleClicked, b); }
+        inline bool MouseDragging(::Input::PointerButton b) const { return _MouseFlag(ElementResultFlag::LeftDragging, b); }
 
         inline bool Hovering() const { return !!(Flags & ElementResultFlag::Hovering); }
         inline bool MouseOver() const { return !!(Flags & ElementResultFlag::MouseOver); }
@@ -441,7 +401,7 @@ namespace UI
         Opt<bool> SuppressPressedOverlay = {};
         Opt<bool> SuppressKeyboardFocusRing = {};
         Opt<bool> SkipTabOrder = {};
-        Opt<Input::KeyboardCapture> KeyboardCapture = {};
+        Opt<bool> CaptureTab = {};
     };
 
     struct ElementLayout
@@ -623,7 +583,7 @@ namespace UI
     Type& KeyboardNavRoot(bool v = true) { Behavior.KeyboardNavRootX = v; Behavior.KeyboardNavRootY = v; return *this; }                   \
     Type& KeyboardNavRootTransparent(bool v = true) { Behavior.KeyboardNavRootTransparent = v; return *this; }                             \
     Type& SkipTabOrder(bool v = true) { Behavior.SkipTabOrder = v; return *this; }                                                         \
-    Type& KeyboardCapture(UI::Input::KeyboardCapture m) { Behavior.KeyboardCapture = m; return *this; }                                    \
+    Type& CaptureTab(bool v = true) { Behavior.CaptureTab = v; return *this; }                                                             \
     Type& Selected(bool v = true) { Behavior.Selected = v; return *this; }                                                                 \
     Type& SuppressHoverOverlay(bool v = true) { Behavior.SuppressHoverOverlay = v; return *this; }                                         \
     Type& SuppressPressedOverlay(bool v = true) { Behavior.SuppressPressedOverlay = v; return *this; }                                     \
@@ -684,7 +644,7 @@ namespace UI
     void KeyboardNavRoot(bool v = true) = delete;                                                                                          \
     void KeyboardNavRootTransparent(bool v = true) = delete;                                                                               \
     void SkipTabOrder(bool v = true) = delete;                                                                                             \
-    void KeyboardCapture(UI::Input::KeyboardCapture m) = delete;                                                                           \
+    void CaptureTab(bool v = true) = delete;                                                                                               \
     void Selected(bool v = true) = delete;                                                                                                 \
     void SuppressHoverOverlay(bool v = true) = delete;                                                                                     \
     void SuppressPressedOverlay(bool v = true) = delete;                                                                                   \
@@ -764,6 +724,7 @@ namespace UI
             u32 EventsRead = 0;
         };
         DropAnswer GetDropAnswer();
+        void DeferEvent(Event* evt);
         void ShutdownProcess();
     }
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
@@ -852,10 +813,8 @@ namespace UI
     void PopInheritedStyle();
     const InheritedStyle& GetInheritedStyle();
 
+    void PushEvent(const ::Input::Event& evt);
     void PushEvent(const Event& evt);
-
-    void PushKeyboardCapture(ElementID elementId);
-    void PopKeyboardCapture();
 
     bool NextEvent(Event** evt);
     void ConsumeEvent(Event* evt);
@@ -866,9 +825,9 @@ namespace UI
     Point32 GetMousePosition();
     Point32 GetMousePositionInScrollSpace(const Element* element);
     ElementID GetHotID();
-    ElementID GetActiveID(MouseButton button = MouseButton::Left);
+    ElementID GetActiveID(::Input::PointerButton button = ::Input::PointerButton::Left);
 
-    bool IsMouseButtonDown(MouseButton button = MouseButton::Left);
+    bool IsMouseButtonDown(::Input::PointerButton button = ::Input::PointerButton::Left);
     bool IsKeyboardModality();
 
     void ScrollTo(ElementID ID, Transform32 target);
@@ -895,6 +854,20 @@ namespace UI
 
     ScrollAxes ScrollableAxes(const Element* element);
     WheelDelta ResolveWheelDelta(const Event& event, ScrollAxes available);
+
+    template <typename Fn>
+    inline bool ConsumeScrollEvents(ElementID targetID, ScrollAxes axes, Fn&& onScroll)
+    {
+        bool consumed = false;
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            if (evt->Kind != EventKind::Scroll || evt->TargetID != targetID) continue;
+            onScroll(*evt, ResolveWheelDelta(*evt, axes));
+            ConsumeEvent(evt);
+            consumed = true;
+        }
+        return consumed;
+    }
 
     struct DragSample
     {

@@ -705,7 +705,7 @@ namespace UI::TreeView
         const SelectionCore::Rows rows = RowsOf(state);
         const bool multiSelect = state->_FrameParams.MultiSelect;
         if (result.Activated()) SelectionCore::Click(&state->Sel, rows, visibleIndex, result.Modifiers, multiSelect);
-        if (result.MouseDoubleClicked(MouseButton::Left) && visibleRow->HasChildren) Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
+        if (result.MouseDoubleClicked(::Input::PointerButton::Left) && visibleRow->HasChildren) Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
         if (result.Activating()) SelectionCore::PressRow(&state->Sel, rows, visibleIndex, result.Modifiers, multiSelect);
         return result;
     }

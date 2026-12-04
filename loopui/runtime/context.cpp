@@ -75,102 +75,18 @@ namespace Runtime
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
-                if (context->Headless)
-                {
-                    if (evt.Kind == EventQueue::EventKind::Call) evt.Fn(evt.Data);
-                    Input::Internal::Drop::Release(evt.DropPayload);
-                    continue;
-                }
-
-                switch (evt.Kind)
-                {
-                case EventQueue::EventKind::PointerMove:
-                {
-                    UI::PushEvent({
-                        .Kind = UI::EventKind::MouseMove,
-                        .Position = evt.PointerPosition,
-                        .TimestampUs = evt.TimestampUs,
-                    });
-                    break;
-                }
-                case EventQueue::EventKind::PointerButton:
-                {
-                    UI::PushEvent({
-                        .Kind = evt.PointerDown ? UI::EventKind::PointerDown : UI::EventKind::PointerUp,
-                        .Modifiers = evt.Modifiers,
-                        .PointerButton = evt.PointerButton,
-                        .TimestampUs = evt.TimestampUs,
-                    });
-                    break;
-                }
-                case EventQueue::EventKind::Scroll:
-                {
-                    UI::PushEvent({
-                        .Kind = UI::EventKind::Scroll,
-                        .Modifiers = evt.Modifiers,
-                        .ScrollDeltaX = evt.Scroll.X,
-                        .ScrollDeltaY = evt.Scroll.Y,
-                        .ScrollUnit = evt.Scroll.Unit,
-                        .TimestampUs = evt.TimestampUs,
-                    });
-                    break;
-                }
-                case EventQueue::EventKind::Key:
-                {
-                    UI::PushEvent({
-                        .Kind = UI::EventKind::Key,
-                        .Modifiers = evt.Modifiers,
-                        .ConsumedModifiers = evt.ConsumedModifiers,
-                        .Key = evt.Key,
-                        .IsText = evt.IsText,
-                        .KeyPhase = evt.KeyPhase,
-                        .TimestampUs = evt.TimestampUs,
-                    });
-                    break;
-                }
-                case EventQueue::EventKind::Text:
-                {
-                    if (evt.CodePoint >= 32 && evt.CodePoint != 0x7F)
-                    {
-                        UI::Event textEvent = {};
-                        textEvent.Kind = UI::EventKind::Text;
-                        textEvent.CodePoint = evt.CodePoint;
-                        textEvent.TimestampUs = evt.TimestampUs;
-                        UI::PushEvent(textEvent);
-                    }
-                    break;
-                }
-                case EventQueue::EventKind::InputReset:
-                {
-                    UI::PushEvent({
-                        .Kind = UI::EventKind::InputReset,
-                        .TimestampUs = evt.TimestampUs,
-                    });
-                    break;
-                }
-                case EventQueue::EventKind::Call:
+                if (evt.IsCall)
                 {
                     evt.Fn(evt.Data);
-                    break;
+                    continue;
                 }
-                case EventQueue::EventKind::DropEnter:
-                case EventQueue::EventKind::DropMove:
-                case EventQueue::EventKind::DropLeave:
-                case EventQueue::EventKind::Drop:
+                if (context->Headless)
                 {
-                    UI::Event dropEvent = {};
-                    dropEvent.Kind = evt.Kind == EventQueue::EventKind::DropEnter  ? UI::EventKind::DropEnter
-                                   : evt.Kind == EventQueue::EventKind::DropMove   ? UI::EventKind::DropMove
-                                   : evt.Kind == EventQueue::EventKind::DropLeave  ? UI::EventKind::DropLeave
-                                                                                   : UI::EventKind::Drop;
-                    dropEvent.Position = evt.PointerPosition;
-                    dropEvent.TimestampUs = evt.TimestampUs;
-                    dropEvent.DropSummary = evt.DropSummary;
-                    dropEvent.DropPayload = evt.DropPayload;
-                    UI::PushEvent(dropEvent);
-                    break;
+                    Input::Internal::Drop::Release(evt.Input.DropPayload);
+                    continue;
                 }
-                }
+                if (evt.Input.Kind == Input::EventKind::Text && (evt.Input.CodePoint < 32 || evt.Input.CodePoint == 0x7F)) continue;
+                UI::PushEvent(evt.Input);
             }
         }
 

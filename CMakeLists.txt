@@ -181,8 +181,7 @@ set(LOOPUI_RENDERER_SOURCES
 set(LOOPUI_UI_SOURCES
     loopui/ui/ui.cpp
     loopui/ui/input/actions.cpp
-    loopui/ui/input/builtin_actions.cpp
-    loopui/ui/input/router.cpp
+    loopui/ui/input/input_router.cpp
     loopui/ui/layout.cpp
     loopui/ui/animations.cpp
     loopui/ui/debug_overlay.cpp
@@ -262,6 +261,7 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/image/wic/wic_image.cpp
     loopui/platform/icons/win32/win32_icons.cpp
     loopui/platform/input/win32/win32_input.cpp
+    loopui/platform/windowing/win32/win32_direct_manipulation.cpp
     loopui/platform/windowing/win32/win32_drop.cpp
     loopui/platform/windowing/win32/win32_windowing.cpp
     loopui/platform/tasks/win32/win32_tasks.cpp
@@ -377,11 +377,10 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/settings.h
     loopui/ui/input/actions.h
     loopui/ui/input/actions_internal.h
-    loopui/ui/input/builtin_actions.h
-    loopui/ui/input/router.h
     loopui/ui/layout.h
     loopui/ui/theme.h
     loopui/ui/ui.h
+    loopui/ui/ui_internal.h
     loopui/ui/animations.h
     loopui/ui/debug_overlay.h
     loopui/ui/components/component.h

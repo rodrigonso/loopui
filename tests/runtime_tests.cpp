@@ -302,22 +302,23 @@ namespace
         Queue::Event event;
         while (Queue::Pop(queue, &event))
         {
-            if (event.Kind == Queue::EventKind::PointerMove)
-            {
-                ordered = ordered && event.PointerPosition.X > lastX && buttons == 1;
-                lastX = event.PointerPosition.X;
-                moves++;
-            }
-            else if (event.Kind == Queue::EventKind::PointerButton)
-            {
-                ordered = ordered && (buttons == 0 ? event.PointerDown : !event.PointerDown);
-                buttons++;
-            }
-            else if (event.Kind == Queue::EventKind::Call)
+            if (event.IsCall)
             {
                 ordered = ordered && buttons == 2;
                 event.Fn(event.Data);
                 calls++;
+            }
+            else if (event.Input.Kind == Input::EventKind::MouseMove)
+            {
+                ordered = ordered && event.Input.Position.X > lastX && buttons == 1;
+                lastX = event.Input.Position.X;
+                moves++;
+            }
+            else if (event.Input.Kind == Input::EventKind::PointerDown || event.Input.Kind == Input::EventKind::PointerUp)
+            {
+                ordered = ordered && (buttons == 0 ? event.Input.Kind == Input::EventKind::PointerDown
+                                                   : event.Input.Kind == Input::EventKind::PointerUp);
+                buttons++;
             }
         }
         Expect(buttons == 2 && calls == 1000 && g_calls == 1000, "a long stall keeps every press, release and call");

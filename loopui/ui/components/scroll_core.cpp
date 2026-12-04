@@ -212,6 +212,12 @@ namespace UI::ScrollCore
         return applied;
     }
 
+    f32 ApplyWheel(const Metrics& metrics, State* state, f32 deltaPixels, bool precise, bool rowSnap)
+    {
+        if (rowSnap && !precise) return ApplyDeltaByRows(metrics, state, deltaPixels, true);
+        return ApplyDelta(metrics, state, deltaPixels, !precise);
+    }
+
     void SnapTo(const Metrics& metrics, State* state, Pt pt)
     {
         if (!state) return;

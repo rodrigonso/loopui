@@ -5,7 +5,6 @@
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
 #include "loopui/ui/components/divider.h"
-#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/runtime/runtime.h"
 
 namespace UI::Tabs
@@ -301,20 +300,10 @@ namespace UI::Tabs
         static_assert(NumberedTabIndex(7, 8) == -1);
         static_assert(NumberedTabIndex(3, 9) == 2);
 
-        constexpr u32 c_selectTabCount = (u32)(sizeof(Input::Builtins::Handles::SelectTab) / sizeof(Input::Builtins::Handles::SelectTab[0]));
-
         bool IsTabAction(Input::ActionHandle action)
         {
-            const Input::Builtins::Handles& actions = Input::Builtins::Get();
-            if (action == actions.NewTab || action == actions.CloseTab || action == actions.NextTab || action == actions.PreviousTab)
-            {
-                return true;
-            }
-            for (u32 i = 0; i < c_selectTabCount; i++)
-            {
-                if (action == actions.SelectTab[i]) return true;
-            }
-            return false;
+            return action.Value >= Input::Builtins::NewTab.Value
+                && action.Value <= Input::Builtins::SelectTab[Input::Builtins::SelectTabCount - 1].Value;
         }
 
         bool ConsumeTabAction(Input::ActionHandle action)
@@ -358,9 +347,7 @@ namespace UI::Tabs
 
             if (!OwnsTabHotKeys(GetElement(state->_FrameRootElementID))) return;
 
-            const Input::Builtins::Handles& actions = Input::Builtins::Get();
-
-            if (options._ShowNewTabButton && ConsumeTabAction(actions.NewTab))
+            if (options._ShowNewTabButton && ConsumeTabAction(Input::Builtins::NewTab))
             {
                 result->NewTabClicked = true;
             }
@@ -372,7 +359,7 @@ namespace UI::Tabs
             const i32 selected = ConsumeHotkeys(count, activeIndex, options.HotKeys);
             if (selected >= 0 && result->ClickedIndex < 0) result->ClickedIndex = selected;
 
-            if (options._ShowCloseButtons && activeIndex >= 0 && activeIndex < (i32)count && state->_BarTabs && state->_BarTabs[activeIndex].Closable && ConsumeTabAction(actions.CloseTab) && result->ClosedIndex < 0)
+            if (options._ShowCloseButtons && activeIndex >= 0 && activeIndex < (i32)count && state->_BarTabs && state->_BarTabs[activeIndex].Closable && ConsumeTabAction(Input::Builtins::CloseTab) && result->ClosedIndex < 0)
             {
                 result->ClosedIndex = activeIndex;
             }
@@ -633,16 +620,14 @@ namespace UI::Tabs
     {
         if (count == 0 || !hotkeys._Enabled) return -1;
 
-        const Input::Builtins::Handles& actions = Input::Builtins::Get();
+        if (ConsumeTabAction(Input::Builtins::PreviousTab)) return PreviousTabIndex(count, activeIndex, hotkeys._Wrap);
+        if (ConsumeTabAction(Input::Builtins::NextTab)) return NextTabIndex(count, activeIndex, hotkeys._Wrap);
 
-        if (ConsumeTabAction(actions.PreviousTab)) return PreviousTabIndex(count, activeIndex, hotkeys._Wrap);
-        if (ConsumeTabAction(actions.NextTab)) return NextTabIndex(count, activeIndex, hotkeys._Wrap);
-
-        for (u32 number = 1; number <= c_selectTabCount; number++)
+        for (u32 number = 1; number <= Input::Builtins::SelectTabCount; number++)
         {
             const i32 target = NumberedTabIndex(count, number);
             if (target < 0) continue;
-            if (ConsumeTabAction(actions.SelectTab[number - 1])) return target;
+            if (ConsumeTabAction(Input::Builtins::SelectTab[number - 1])) return target;
         }
         return -1;
     }
@@ -728,7 +713,7 @@ namespace UI::Tabs
 
         ElementResult barResult = EndContainer();
         state->BarWasMouseOver = (isVertical && barResult.MouseOver()) ? 1 : 0;
-        if (options._BarRightClickable) result.BarRightClicked = barResult.MouseClicked(MouseButton::Right);
+        if (options._BarRightClickable) result.BarRightClicked = barResult.MouseClicked(::Input::PointerButton::Right);
 
         ProcessTabHotKeys(state, options, &result);
 

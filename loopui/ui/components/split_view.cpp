@@ -248,7 +248,7 @@ namespace UI::SplitView
 
         if (resolved && handleResult.Navigate.Valid) position = NavigatedPosition(state, handleResult.Navigate, position);
 
-        if (resolved && handleResult.MouseDoubleClicked(MouseButton::Left))
+        if (resolved && handleResult.MouseDoubleClicked(::Input::PointerButton::Left))
         {
             position = state->InitialFraction * state->Available;
             if (dragging) SetDragStartValue(handle.ID, ClampPosition(state, position));
