@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Changed
+
+- Stricter default compiler diagnostics across LoopUI and apps declared with `loopui_add_app`
+  (including SDK apps consuming `find_package(LoopUI)`): Windows now matches macOS with `/W4`
+  (`-Wall -Wextra`), both platforms enable `-Wshadow`, `-Wundef`, `-Wimplicit-fallthrough`,
+  `-Wunreachable-code*`, `-Wconditional-uninitialized`, `-Wunused-macros`, `-Wcomma`, `-Wformat=2`,
+  `-Wnon-virtual-dtor`, `-Wsuggest-override`, Debug stack pattern auto-initialization
+  (`-ftrivial-auto-var-init=pattern`), and warnings-as-errors (`LOOPUI_WARNINGS_AS_ERRORS=ON` by
+  default; pass `-DLOOPUI_WARNINGS_AS_ERRORS=OFF` to disable).
+
 ### Fixed
 
 - App bar content now fills the bar's height, so a custom drag area registered with

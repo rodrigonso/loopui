@@ -200,6 +200,11 @@ AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain disco
 configuration automatically using the SDK pinned in `loopui.json` (set `LOOPUI_SDK_DIR` to test
 against a local LoopUI checkout).
 
+`loopui_add_app` compiles apps with LoopUI's strict warning set and warnings-as-errors enabled
+by default (`LOOPUI_WARNINGS_AS_ERRORS=ON`). If an app includes noisy third-party headers, mark
+those include directories `SYSTEM` (`target_include_directories(MyApp SYSTEM PRIVATE ...)`) or
+configure with `-DLOOPUI_WARNINGS_AS_ERRORS=OFF`.
+
 ## Hot reload
 
 Debug builds of `HARNESS` apps support in-process hot reload (`LOOPUI_HOT_RELOAD=ON`, enabled by

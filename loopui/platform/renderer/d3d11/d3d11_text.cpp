@@ -276,6 +276,9 @@ namespace Renderer
 
         class TextRendererBase : public IDWriteTextRenderer
         {
+          protected:
+            ~TextRendererBase() = default;
+
           public:
             HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) noexcept override
             {

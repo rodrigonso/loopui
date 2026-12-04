@@ -160,7 +160,7 @@ namespace UI::MenuBar
             return out;
         }
 
-        void OpenFrom(State* state, Entry* entry, Entry* from)
+        void OpenFrom(Entry* entry, Entry* from)
         {
             if (from && from != entry) DropdownMenu::Close(from->Menu);
             DropdownMenu::Open(entry->Menu);
@@ -251,9 +251,9 @@ namespace UI::MenuBar
         Entry* openAtStart = state->_FrameOpenAtStart;
         if (open && (trigger.Flags & ElementResultFlag::KeyboardPressed)) DropdownMenu::Close(entry->Menu);
         else if (!open && (trigger.MousePressed(MouseButton::Left) || (trigger.Flags & ElementResultFlag::KeyboardPressed) || openDown))
-            OpenFrom(state, entry, openAtStart);
+            OpenFrom(entry, openAtStart);
         else if (!open && openAtStart && openAtStart != entry && state->_FrameMouseMoved && PointerOver(trigger.Box))
-            OpenFrom(state, entry, openAtStart);
+            OpenFrom(entry, openAtStart);
 
         DropdownMenu::BeginBuild(MenuID(id), entry->Menu, DropdownMenu::Params::FromResult(trigger, FlyoutCore::Anchor::Bottom), options);
         return entry->Menu;
@@ -293,7 +293,7 @@ namespace UI::MenuBar
             {
                 DropdownMenu::Close(from->Menu);
                 SetKeyboardFocus(to->TriggerID, KeyboardFocusState::Hot);
-                OpenFrom(state, to, nullptr);
+                OpenFrom(to, nullptr);
             }
         }
 

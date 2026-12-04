@@ -16,6 +16,21 @@ if(NOT CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
     message(FATAL_ERROR "LoopUI requires the Ninja Multi-Config generator.")
 endif()
 
+option(LOOPUI_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+set(_loopui_extra_warnings
+    -Wshadow
+    -Wundef
+    -Wimplicit-fallthrough
+    -Wunreachable-code
+    -Wunreachable-code-return
+    -Wunreachable-code-break
+    -Wconditional-uninitialized
+    -Wunused-macros
+    -Wcomma
+    -Wformat=2
+    -Wnon-virtual-dtor
+    -Wsuggest-override)
+
 if(WIN32)
     get_filename_component(_loopui_cxx_compiler "${CMAKE_CXX_COMPILER}" NAME)
     if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
@@ -45,17 +60,23 @@ if(WIN32)
     string(REPLACE "/Ob2" "/Ob3" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
     string(APPEND CMAKE_CXX_FLAGS_RELEASE " /EHs-c-")
 
-    set(LOOPUI_COMMON_COMPILE_OPTIONS
-        /W3
+    list(TRANSFORM _loopui_extra_warnings PREPEND "/clang:")
+    set(_loopui_common_compile_options
+        /W4
         /GS
         /permissive-
-        "$<$<CONFIG:Debug>:/clang:-gcodeview-ghash>")
+        ${_loopui_extra_warnings}
+        "$<$<CONFIG:Debug>:/clang:-gcodeview-ghash>"
+        "$<$<CONFIG:Debug>:/clang:-ftrivial-auto-var-init=pattern>")
+    if(LOOPUI_WARNINGS_AS_ERRORS)
+        list(APPEND _loopui_common_compile_options /WX)
+    endif()
     # Fast math, with two exceptions that keep Release giving the values Debug does. NaN and
     # infinity stay real values: under finite-math-only the compiler may assume no double is
     # either, which folds every isnan and isfinite to a constant. And a division stays a division:
     # reciprocal math turns x / 1000 into x * 0.001, which is a bit off, so a value rounded to
     # 0.291 reads as 0.29100000000000004 and no longer equals 0.291.
-    set(LOOPUI_RELEASE_COMPILE_OPTIONS
+    set(_loopui_release_compile_options
         /Gw
         /fp:fast
         /clang:-fno-finite-math-only
@@ -73,11 +94,16 @@ elseif(APPLE)
         message(FATAL_ERROR "LoopUI's macOS build requires CMAKE_OSX_DEPLOYMENT_TARGET=14.0.")
     endif()
 
-    set(LOOPUI_COMMON_COMPILE_OPTIONS
+    set(_loopui_common_compile_options
         -Wall
-        -Wextra)
+        -Wextra
+        ${_loopui_extra_warnings}
+        "$<$<CONFIG:Debug>:-ftrivial-auto-var-init=pattern>")
+    if(LOOPUI_WARNINGS_AS_ERRORS)
+        list(APPEND _loopui_common_compile_options -Werror)
+    endif()
     # As on Windows: fast math, with NaN and infinity kept and divisions exact.
-    set(LOOPUI_RELEASE_COMPILE_OPTIONS
+    set(_loopui_release_compile_options
         -ffast-math
         -fno-finite-math-only
         -fno-reciprocal-math
@@ -85,14 +111,22 @@ elseif(APPLE)
         -flto=full)
 endif()
 
+set_property(GLOBAL PROPERTY _LOOPUI_COMMON_COMPILE_OPTIONS ${_loopui_common_compile_options})
+set_property(GLOBAL PROPERTY _LOOPUI_RELEASE_COMPILE_OPTIONS ${_loopui_release_compile_options})
+unset(_loopui_extra_warnings)
+unset(_loopui_common_compile_options)
+unset(_loopui_release_compile_options)
+
 function(loopui_configure_compilation target)
+    get_property(_loopui_common_options GLOBAL PROPERTY _LOOPUI_COMMON_COMPILE_OPTIONS)
+    get_property(_loopui_release_options GLOBAL PROPERTY _LOOPUI_RELEASE_COMPILE_OPTIONS)
     if(WIN32)
         set_property(TARGET ${target} PROPERTY
             MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
     endif()
     target_compile_options(${target} PRIVATE
-        ${LOOPUI_COMMON_COMPILE_OPTIONS}
-        "$<$<CONFIG:Release>:${LOOPUI_RELEASE_COMPILE_OPTIONS}>"
+        ${_loopui_common_options}
+        "$<$<CONFIG:Release>:${_loopui_release_options}>"
         "$<$<AND:$<BOOL:${APPLE}>,$<COMPILE_LANGUAGE:OBJCXX>>:-fobjc-arc>")
     if(APPLE)
         get_target_property(_loopui_target_type ${target} TYPE)

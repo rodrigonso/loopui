@@ -336,7 +336,7 @@ namespace Image
                 return false;
             }
 
-            CGBitmapInfo bitmapInfo = kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst;
+            CGBitmapInfo bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
             CGContextRef context = ::CGBitmapContextCreate(pixels, width, height, 8, stride, colorSpace, bitmapInfo);
             ::CGColorSpaceRelease(colorSpace);
             if (!context)
@@ -389,13 +389,21 @@ namespace Image
             || height > Internal::c_maxImageDimension || stride < width * 4)
             return false;
 
-        CGBitmapInfo bitmapInfo = kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst;
+        CGBitmapInfo bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
         switch (format)
         {
-        case PixelFormat::BGRA8Premultiplied: bitmapInfo = kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst; break;
-        case PixelFormat::BGRA8Straight: bitmapInfo = kCGBitmapByteOrder32Little | kCGImageAlphaFirst; break;
-        case PixelFormat::RGBA8Premultiplied: bitmapInfo = kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast; break;
-        case PixelFormat::RGBA8Straight: bitmapInfo = kCGBitmapByteOrder32Big | kCGImageAlphaLast; break;
+        case PixelFormat::BGRA8Premultiplied:
+            bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
+            break;
+        case PixelFormat::BGRA8Straight:
+            bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaFirst;
+            break;
+        case PixelFormat::RGBA8Premultiplied:
+            bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
+            break;
+        case PixelFormat::RGBA8Straight:
+            bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaLast;
+            break;
         }
 
         CGDataProviderRef provider = ::CGDataProviderCreateWithData(nullptr, pixels, (size_t)stride * height, nullptr);

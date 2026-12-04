@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/core/compiler.h"
 #include "loopui/core/types/schar.h"
 
 namespace Log
@@ -6,9 +7,9 @@ namespace Log
     void Initialize(const SChar* appName, const SChar* appDataDirectory);
     void Shutdown();
 
-    void Info(const char* fmt, ...);
-    void Warn(const char* fmt, ...);
-    void Error(const char* fmt, ...);
+    void Info(const char* fmt, ...) S_PRINTF_FORMAT(1, 2);
+    void Warn(const char* fmt, ...) S_PRINTF_FORMAT(1, 2);
+    void Error(const char* fmt, ...) S_PRINTF_FORMAT(1, 2);
 
     namespace Internal
     {

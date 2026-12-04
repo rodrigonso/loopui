@@ -669,9 +669,9 @@ namespace Renderer
 
             const u32 localBase = cursor->VertexCount;
             const u32 absoluteBase = cursor->Block.VertexBase + localBase;
-            cursor->Block.Vertices[localBase] = { a.X, a.Y, color };
-            cursor->Block.Vertices[localBase + 1] = { b.X, b.Y, color };
-            cursor->Block.Vertices[localBase + 2] = { c.X, c.Y, color };
+            cursor->Block.Vertices[localBase] = { a.X, a.Y, color, 0 };
+            cursor->Block.Vertices[localBase + 1] = { b.X, b.Y, color, 0 };
+            cursor->Block.Vertices[localBase + 2] = { c.X, c.Y, color, 0 };
             cursor->Block.Indices[cursor->IndexCount] = absoluteBase;
             cursor->Block.Indices[cursor->IndexCount + 1] = absoluteBase + 1;
             cursor->Block.Indices[cursor->IndexCount + 2] = absoluteBase + 2;
@@ -690,10 +690,10 @@ namespace Renderer
 
             const u32 localBase = cursor->VertexCount;
             const u32 absoluteBase = cursor->Block.VertexBase + localBase;
-            cursor->Block.Vertices[localBase] = { a.X, a.Y, color };
-            cursor->Block.Vertices[localBase + 1] = { b.X, b.Y, color };
-            cursor->Block.Vertices[localBase + 2] = { c.X, c.Y, color };
-            cursor->Block.Vertices[localBase + 3] = { d.X, d.Y, color };
+            cursor->Block.Vertices[localBase] = { a.X, a.Y, color, 0 };
+            cursor->Block.Vertices[localBase + 1] = { b.X, b.Y, color, 0 };
+            cursor->Block.Vertices[localBase + 2] = { c.X, c.Y, color, 0 };
+            cursor->Block.Vertices[localBase + 3] = { d.X, d.Y, color, 0 };
             u32* indices = cursor->Block.Indices + cursor->IndexCount;
             indices[0] = absoluteBase;
             indices[1] = absoluteBase + 1;
@@ -721,13 +721,14 @@ namespace Renderer
 
             const u32 localBase = cursor->VertexCount;
             const u32 absoluteBase = cursor->Block.VertexBase + localBase;
-            cursor->Block.Vertices[localBase] = { center.X, center.Y, color };
+            cursor->Block.Vertices[localBase] = { center.X, center.Y, color, 0 };
             for (u32 i = 0; i < pointCount; i++)
             {
                 cursor->Block.Vertices[localBase + i + 1] = {
                     points[i].X,
                     points[i].Y,
                     color,
+                    0,
                 };
             }
             for (u32 i = 0; i + 1 < pointCount; i++)
@@ -1396,7 +1397,7 @@ namespace Renderer
             return sqrtf(eigenvalue);
         }
 
-        bool IntersectOffsetLines(Point point, Point previousDirection, Point nextDirection, Point previousOffset, Point nextOffset,
+        bool IntersectOffsetLines(Point previousDirection, Point nextDirection, Point previousOffset, Point nextOffset,
             Point* out)
         {
             const f32 denominator = Cross(previousDirection, nextDirection);
@@ -1631,7 +1632,7 @@ namespace Renderer
                 }
 
                 Point miter = {};
-                const bool usableMiter = IntersectOffsetLines(current, previousDirection, nextDirection, previousOuter, nextOuter, &miter)
+                const bool usableMiter = IntersectOffsetLines(previousDirection, nextDirection, previousOuter, nextOuter, &miter)
                                          && LengthSquared(Subtract(miter, current)) <= 16.0f;
                 if (usableMiter)
                 {
@@ -1677,11 +1678,13 @@ namespace Renderer
                     stations.Data[i].Core.X,
                     stations.Data[i].Core.Y,
                     opaqueColor,
+                    0,
                 };
                 block.Vertices[i * 2 + 1] = {
                     stations.Data[i].Outer.X,
                     stations.Data[i].Outer.Y,
                     transparentColor,
+                    0,
                 };
             }
             for (u32 i = 0; i < stations.Count; i++)
@@ -1853,7 +1856,7 @@ namespace Renderer
                 const Point nextInner = OffsetPoint(vertex, nextDirection, innerSide, nextHalfWidth);
                 Point innerJoin = {};
                 const bool hasInnerJoin =
-                    IntersectOffsetLines(vertex, previousDirection, nextDirection, previousInner, nextInner, &innerJoin);
+                    IntersectOffsetLines(previousDirection, nextDirection, previousInner, nextInner, &innerJoin);
                 const bool innerJoinUsable = hasInnerJoin && LengthSquared(Subtract(innerJoin, vertex)) <= miterLimitDistanceSquared;
                 if (innerJoinUsable)
                 {
@@ -1873,7 +1876,7 @@ namespace Renderer
                 const Point nextOuter = OffsetPoint(vertex, nextDirection, outerSide, nextHalfWidth);
                 Point outerMiter = {};
                 const bool hasOuterMiter =
-                    IntersectOffsetLines(vertex, previousDirection, nextDirection, previousOuter, nextOuter, &outerMiter);
+                    IntersectOffsetLines(previousDirection, nextDirection, previousOuter, nextOuter, &outerMiter);
                 const bool outerMiterUsable = hasOuterMiter && LengthSquared(Subtract(outerMiter, vertex)) <= miterLimitDistanceSquared;
 
                 if (style.Join == PathStrokeJoin::Miter && outerMiterUsable)

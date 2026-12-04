@@ -242,8 +242,8 @@ namespace Harness::Cli
         if (width && height) launch.Size = { Json::AsUInt(width), Json::AsUInt(height) };
         if (scale)
         {
-            const f32 value = (f32)Json::AsNumber(scale);
-            launch.Scale = value >= 1 && value <= 4 ? value : 0;
+            const f32 scaleValue = (f32)Json::AsNumber(scale);
+            launch.Scale = scaleValue >= 1 && scaleValue <= 4 ? scaleValue : 0;
         }
         bool light = false;
         if (Automation::ParseTheme(StringField(&value, S("theme")), &light)) launch.Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;

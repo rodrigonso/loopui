@@ -45,6 +45,12 @@
 #define S_PREFETCH(addr) ((void)0)
 #endif
 
+#if defined(__clang__) || defined(__GNUC__)
+#define S_PRINTF_FORMAT(fmtIdx, firstArgIdx) __attribute__((format(printf, fmtIdx, firstArgIdx)))
+#else
+#define S_PRINTF_FORMAT(fmtIdx, firstArgIdx)
+#endif
+
 // Wraps trailing zero-length array members, which MSVC warns about under C4200.
 #if defined(_MSC_VER) && !defined(__clang__)
 #define S_FLEXIBLE_ARRAY_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4200))

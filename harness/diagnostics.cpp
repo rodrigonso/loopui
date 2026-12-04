@@ -34,7 +34,11 @@ namespace Harness
 
         Slice Trim(Slice s)
         {
-            while (s.Length && Blank(s.Text[0])) ++s.Text, --s.Length;
+            while (s.Length && Blank(s.Text[0]))
+            {
+                ++s.Text;
+                --s.Length;
+            }
             while (s.Length && Blank(s.Text[s.Length - 1])) --s.Length;
             return s;
         }
