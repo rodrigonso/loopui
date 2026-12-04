@@ -312,8 +312,8 @@ namespace UI::Theme
 
         for (u32 i = 0; appThemes.AdditionalThemes && i < appThemes.AdditionalThemeCount; i++)
         {
-            const App& theme = appThemes.AdditionalThemes[i];
-            AddRegisteredTheme(theme.Id, theme.Value);
+            const App& appTheme = appThemes.AdditionalThemes[i];
+            AddRegisteredTheme(appTheme.Id, appTheme.Value);
         }
 
         theme->Active = c_darkTheme;

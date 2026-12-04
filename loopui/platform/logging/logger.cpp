@@ -71,7 +71,7 @@ namespace
         return (u32)length;
     }
 
-    void LogMessage(const char* prefix, const char* fmt, va_list args)
+    S_PRINTF_FORMAT(2, 0) void LogMessage(const char* prefix, const char* fmt, va_list args)
     {
         char buffer[4096];
         u32 prefixLen = CopyPrefix(buffer, (u32)sizeof(buffer) - 2, prefix);

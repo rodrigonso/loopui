@@ -445,9 +445,9 @@ namespace UI::TextEditor
         renderData->Frame.Placeholder = CopyFrameText(options._Placeholder);
         renderData->Frame.ScrollX = state->ScrollX;
         {
-            const ScrollCore::Pt pt = ScrollPt(state);
-            renderData->Frame.ScrollLine = (u32)max(0LL, pt.Idx);
-            renderData->Frame.ScrollOffsetY = pt.Off;
+            const ScrollCore::Pt framePt = ScrollPt(state);
+            renderData->Frame.ScrollLine = (u32)max(0LL, framePt.Idx);
+            renderData->Frame.ScrollOffsetY = framePt.Off;
             state->FrameViewport = {
                 .FirstVisibleLine = renderData->Frame.ScrollLine,
                 .ScrollOffsetY = renderData->Frame.ScrollOffsetY,
@@ -487,18 +487,19 @@ namespace UI::TextEditor
                                                                          });
         if (scrollbarResult.Changed)
         {
-            const ScrollCore::Metrics metrics = ScrollMetrics(state);
+            const ScrollCore::Metrics updatedMetrics = ScrollMetrics(state);
             if (options._RowSnap)
             {
-                ScrollCore::SnapTo(metrics, &state->Scroll, ScrollCore::AlignToRow(metrics, ScrollCore::FromPixels(metrics, scrollbarResult.ScrollPixels)));
+                ScrollCore::SnapTo(updatedMetrics, &state->Scroll,
+                    ScrollCore::AlignToRow(updatedMetrics, ScrollCore::FromPixels(updatedMetrics, scrollbarResult.ScrollPixels)));
             }
             else
             {
-                ScrollCore::SnapToPixels(metrics, &state->Scroll, scrollbarResult.ScrollPixels);
+                ScrollCore::SnapToPixels(updatedMetrics, &state->Scroll, scrollbarResult.ScrollPixels);
             }
-            const ScrollCore::Pt pt = ScrollPt(state);
-            renderData->Frame.ScrollLine = (u32)max(0LL, pt.Idx);
-            renderData->Frame.ScrollOffsetY = pt.Off;
+            const ScrollCore::Pt updatedPt = ScrollPt(state);
+            renderData->Frame.ScrollLine = (u32)max(0LL, updatedPt.Idx);
+            renderData->Frame.ScrollOffsetY = updatedPt.Off;
             state->FrameViewport.FirstVisibleLine = renderData->Frame.ScrollLine;
             state->FrameViewport.ScrollOffsetY = renderData->Frame.ScrollOffsetY;
         }

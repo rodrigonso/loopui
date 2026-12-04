@@ -59,12 +59,12 @@ namespace UI
         f32 r = 0.0f, g = 0.0f, b = 0.0f;
         switch ((i32)sector)
         {
-        case 0: r = chroma, g = x; break;
-        case 1: r = x, g = chroma; break;
-        case 2: g = chroma, b = x; break;
-        case 3: g = x, b = chroma; break;
-        case 4: r = x, b = chroma; break;
-        default: r = chroma, b = x; break;
+        case 0: r = chroma; g = x; break;
+        case 1: r = x; g = chroma; break;
+        case 2: g = chroma; b = x; break;
+        case 3: g = x; b = chroma; break;
+        case 4: r = x; b = chroma; break;
+        default: r = chroma; b = x; break;
         }
         const f32 m = value - chroma;
         return Color(ToByte(r + m), ToByte(g + m), ToByte(b + m), alpha);

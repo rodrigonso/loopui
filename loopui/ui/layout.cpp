@@ -644,9 +644,16 @@ namespace UI
 
                 const Size& spec = SizeSpec(child, mainAxis);
                 u32 base = 0;
-                const bool resolved = spec.Kind == SizeKind::Fill
-                                          ? (base = MarginSum(child->Layout.Margin, mainAxis), mainDefinite && !wrap)
-                                          : ResolveSpec(spec, child, mainAxis, mainOffer.Max, mainOffer.Basis, mainDefinite, &base);
+                bool resolved = false;
+                if (spec.Kind == SizeKind::Fill)
+                {
+                    base = MarginSum(child->Layout.Margin, mainAxis);
+                    resolved = mainDefinite && !wrap;
+                }
+                else
+                {
+                    resolved = ResolveSpec(spec, child, mainAxis, mainOffer.Max, mainOffer.Basis, mainDefinite, &base);
+                }
                 if (!resolved)
                 {
                     ProbeLoose(child);

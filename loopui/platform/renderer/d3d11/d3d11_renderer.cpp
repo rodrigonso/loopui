@@ -326,7 +326,7 @@ namespace Renderer
             vbDesc.ByteWidth = sizeof(quadVerts);
             vbDesc.Usage = D3D11_USAGE_IMMUTABLE;
             vbDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-            D3D11_SUBRESOURCE_DATA vbData = { quadVerts };
+            D3D11_SUBRESOURCE_DATA vbData = { quadVerts, 0, 0 };
             S_FAIL_IF_FAILED(device->CreateBuffer(&vbDesc, &vbData, &g_rendererState->Pipeline.VertexBuffer));
 
             u16 quadIndices[] = { 0, 1, 2, 0, 2, 3 };
@@ -334,7 +334,7 @@ namespace Renderer
             ibDesc.ByteWidth = sizeof(quadIndices);
             ibDesc.Usage = D3D11_USAGE_IMMUTABLE;
             ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-            D3D11_SUBRESOURCE_DATA ibData = { quadIndices };
+            D3D11_SUBRESOURCE_DATA ibData = { quadIndices, 0, 0 };
             S_FAIL_IF_FAILED(device->CreateBuffer(&ibDesc, &ibData, &g_rendererState->Pipeline.IndexBuffer));
 
             EnsureQuadInstanceBufferCapacity(c_initialDrawInstanceCapacity);
@@ -547,7 +547,6 @@ namespace Renderer
                 return &target;
             }
             S_FAIL(S("Renderer: ran out of render targets"));
-            return nullptr;
         }
 
         void AddWaitSince(u64 startTick)

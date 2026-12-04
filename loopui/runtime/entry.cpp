@@ -7,7 +7,7 @@ namespace
 {
     int RunApp()
     {
-#if LOOPUI_HEADLESS_ENTRY
+#if defined(LOOPUI_HEADLESS_ENTRY) && LOOPUI_HEADLESS_ENTRY
         return Runtime::RunHeadless(Runtime::MakeAppConfig());
 #else
         return Runtime::RunWindow(Runtime::MakeAppConfig());

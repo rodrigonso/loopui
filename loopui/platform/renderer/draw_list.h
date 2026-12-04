@@ -301,6 +301,9 @@ namespace Renderer
                                         .TexW = (f32)width * c_atlasScale,
                                         .TexH = (f32)height * c_atlasScale,
                                         .Color = color,
+                                        .Color2 = 0,
+                                        .CornerRadii = {},
+                                        .BorderThickness = 0.0f,
                                         .Flags = flags,
                                         .ClipIndex = clipIndex,
                                     });

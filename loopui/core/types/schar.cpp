@@ -324,6 +324,10 @@ namespace
                 bool isInteger = (conversion == u'd' || conversion == u'i' || conversion == u'u' || conversion == u'x' || conversion == u'X'
                                   || conversion == u'o');
 
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat-nonliteral"
+#endif
                 if (isFloat)
                 {
                     if (!take({{SFormatArg::Double}, 1, what})) break;
@@ -344,6 +348,9 @@ namespace
                     if (!take({{SFormatArg::Int32}, 1, what})) break;
                     written = snprintf(narrow, sizeof(narrow), spec, va_arg(args, int));
                 }
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
                 else if (types)
                 {
                     if constexpr (c_failOnMismatch) FailFormat(format, argIndex, "has a conversion SStr_Format doesn't know", nullptr);

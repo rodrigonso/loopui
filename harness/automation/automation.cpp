@@ -1720,27 +1720,27 @@ namespace Harness::Automation
         {
             enum : u8
             {
-                Unknown,
-                Inside,
-                Outside
+                StateUnknown,
+                StateInside,
+                StateOutside
             };
             u8* state = (u8*)SArena_Alloc(&g->Arena, elements.Count + 1, 1);
-            memset(state, Unknown, elements.Count + 1);
+            memset(state, StateUnknown, elements.Count + 1);
             u32* chain = (u32*)SArena_Alloc(&g->Arena, sizeof(u32) * (elements.Count + 1), alignof(u32));
-            state[target] = Inside;
+            state[target] = StateInside;
             for (u32 i = 0; i < elements.Count; ++i)
             {
                 u32 length = 0, at = i;
-                while (at != UINT32_MAX && state[at] == Unknown && length < elements.Count)
+                while (at != UINT32_MAX && state[at] == StateUnknown && length < elements.Count)
                 {
                     chain[length++] = at;
                     at = elements.Parents[at];
                 }
-                const u8 found = at != UINT32_MAX && state[at] == Inside ? Inside : Outside;
+                const u8 found = at != UINT32_MAX && state[at] == StateInside ? StateInside : StateOutside;
                 while (length) state[chain[--length]] = found;
             }
             bool* inside = (bool*)SArena_Alloc(&g->Arena, elements.Count + 1, 1);
-            for (u32 i = 0; i < elements.Count; ++i) inside[i] = state[i] == Inside;
+            for (u32 i = 0; i < elements.Count; ++i) inside[i] = state[i] == StateInside;
             return inside;
         }
 

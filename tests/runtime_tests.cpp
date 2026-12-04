@@ -375,7 +375,8 @@ namespace
 
     u32 MakeHtmlClip(char* out, u32 capacity, const char* sourceUrl, const char* before, const char* fragment, const char* after)
     {
-        const char* format = "Version:0.9\r\nStartHTML:%010u\r\nEndHTML:%010u\r\nStartFragment:%010u\r\nEndFragment:%010u\r\n%s%s%s";
+        static constexpr char format[] =
+            "Version:0.9\r\nStartHTML:%010u\r\nEndHTML:%010u\r\nStartFragment:%010u\r\nEndFragment:%010u\r\n%s%s%s";
         char source[256] = {};
         if (sourceUrl) snprintf(source, sizeof(source), "SourceURL:%s\r\n", sourceUrl);
         const u32 header = (u32)snprintf(nullptr, 0, format, 0u, 0u, 0u, 0u, source, "", "");

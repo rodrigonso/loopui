@@ -111,7 +111,7 @@ namespace UI::Tabs
             if (rd->IsLifted) fill(Theme::GetColor(Theme::ColorToken::Hover));
         }
 
-        Color ResolveTabBackground(const Options& options, const BarMetrics& m, bool isActive, bool isLifted, TabResult::Data* rd)
+        Color ResolveTabBackground(const Options& options, bool isActive, bool isLifted, TabResult::Data* rd)
         {
             Color bg = isActive ? options.Tab.ActiveBackgroundColor.Or(DefaultTabContentBackground()) : options.Tab.BackgroundColor.Or(Color{});
 
@@ -369,7 +369,7 @@ namespace UI::Tabs
         TabResult::Data frame = {};
 
         TabBuildResult out;
-        Color tabBg = ResolveTabBackground(options, m, isActive, isLifted, &frame);
+        Color tabBg = ResolveTabBackground(options, isActive, isLifted, &frame);
         BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
 
         ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isTabStop, isLifted, tabBg, radius);

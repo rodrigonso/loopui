@@ -716,14 +716,20 @@ namespace Harness::Cli
 
         const SChar* config = Has(OConfig) ? g_values[OConfig] : S("Debug");
         if (SStr_CompareIgnoreCaseAscii(config, S("Debug")) && SStr_CompareIgnoreCaseAscii(config, S("Release")))
-            return Invalid(S("--config must be Debug or Release.")), Usage();
+        {
+            Invalid(S("--config must be Debug or Release."));
+            return Usage();
+        }
         const bool isRelease = !SStr_CompareIgnoreCaseAscii(config, S("Release"));
         const SChar* canonicalConfig = isRelease ? S("Release") : S("Debug");
 
         const SChar* arch = Has(OArch) ? g_values[OArch] : DefaultArch();
         if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
             && SStr_CompareIgnoreCaseAscii(arch, S("arm64")))
-            return Invalid(S("--arch must be x64 or arm64.")), Usage();
+        {
+            Invalid(S("--arch must be x64 or arm64."));
+            return Usage();
+        }
 
         Project project;
         if (!FindProject(&project))
@@ -812,7 +818,10 @@ namespace Harness::Cli
         if (Is(action, S("remove")))
         {
             if (!versionArg || !ValidVersionString(StripLeadingV(versionArg)))
-                return Invalid(S("Usage: loopui sdk remove <version>")), Usage();
+            {
+                Invalid(S("Usage: loopui sdk remove <version>"));
+                return Usage();
+            }
             SChar base[c_maxPath], tag[96], dir[c_maxPath];
             if (!SdkBaseDir(base, c_maxPath)) return Emit(0);
             SStr_Format(tag, S("v%s"), StripLeadingV(versionArg));
@@ -912,7 +921,10 @@ namespace Harness::Cli
 
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
-                return Invalid(S("Topic must be a guide name such as api, css, ui, services or harness.")), Usage();
+            {
+                Invalid(S("Topic must be a guide name such as api, css, ui, services or harness."));
+                return Usage();
+            }
         SChar filePath[c_maxPath] = {};
         const char* content = nullptr;
         u32 contentLen = 0;
