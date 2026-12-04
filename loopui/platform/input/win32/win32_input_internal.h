@@ -10,14 +10,8 @@ namespace Input::Internal
         bool IsExtended = false;
     };
 
-    struct KeyTranslation
-    {
-        Key Key = {};
-        u16 ConsumedModifiers = 0;
-    };
-
     Key TranslateKeyCode(const NativeKey& nativeKey);
-    KeyTranslation TranslateKeyDown(const NativeKey& nativeKey, u16 modifiers);
+    Key TranslateKeyDown(const NativeKey& nativeKey);
     u16 QueryNativeModifiers();
     void SetActiveKeyboardLayout(void* nativeLayout);
     ScrollDelta TranslateWheelDelta(i32 nativeDelta, bool horizontal);

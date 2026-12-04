@@ -378,13 +378,10 @@ namespace UI::TextInput
         Element& textArea = MakeElement<TextAreaResult>(S("__text_input_text_area"), textAreaOpts);
         textArea.DataAs<TextAreaResult>().Owner = container.ID;
 
-        for (Event* evt = nullptr; NextEvent(&evt);)
+        ConsumeScrollEvents(textArea.ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta delta)
         {
-            if (evt->Kind != EventKind::Scroll || evt->TargetID != textArea.ID) continue;
-            const WheelDelta delta = ResolveWheelDelta(*evt, ScrollAxes::Vertical);
-            if (delta.Y != 0.0f) ScrollCore::ApplyDelta(&state->ScrollY, delta.Y, 0.0f, maxScrollY, evt->ScrollUnit != ::Input::ScrollUnit::Pixel);
-            ConsumeEvent(evt);
-        }
+            if (delta.Y != 0.0f) ScrollCore::ApplyDelta(&state->ScrollY, delta.Y, 0.0f, maxScrollY, !evt.IsPreciseScroll());
+        });
         ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
         ReportScrollEnds(&textArea, state->ScrollY.Target <= 0.0f, state->ScrollY.Target >= maxScrollY, true, true);
         if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);

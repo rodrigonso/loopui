@@ -7,7 +7,6 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/modal.h"
 #include "loopui/ui/components/text/text_input.h"
-#include "loopui/ui/input/builtin_actions.h"
 
 namespace UI::CommandPalette
 {
@@ -159,27 +158,24 @@ namespace UI::CommandPalette
 
     static bool TakeCompletionGesture(State* state)
     {
-        if (!state->FilterElementId.IsValid()) return false;
-
-        bool taken = false;
-        PushKeyboardCapture(state->FilterElementId);
+        Element* filter = GetElement(state->FilterElementId);
+        if (!filter || !filter->Behavior.CaptureTab) return false;
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
-            if (evt->Kind != EventKind::Action) continue;
-            if (evt->Action != Input::Builtins::Get().FocusNext) continue;
-            ConsumeEvent(evt);
-            taken = true;
-            break;
+            if (evt->Kind == EventKind::Action && evt->Action == Input::Builtins::FocusNext)
+            {
+                ConsumeEvent(evt);
+                return true;
+            }
         }
-        PopKeyboardCapture();
-        return taken;
+        return false;
     }
 
     static void PeekFrameEvents(State* state, const Options& options)
     {
         if (!TextInput::IsFocused(state->Filter)) return;
 
-        if (options._CaptureTab && TakeCompletionGesture(state))
+        if (options.Behavior.CaptureTab.Or(false) && TakeCompletionGesture(state))
         {
             state->_FrameCompletionRequested = true;
         }
@@ -262,7 +258,7 @@ namespace UI::CommandPalette
                 .ShowCloseButton = options._ShowCloseButton,
                 .AutoFocus = options._AutoFocus,
                 .SuppressKeyboardFocusRing = true,
-                .CaptureTab = options._CaptureTab,
+                .CaptureTab = options.Behavior.CaptureTab.Or(false),
             });
         if (bar.Input.Box) state->FilterElementId = bar.Input.Box->ID;
         state->_FrameBackRequested = bar.Input.LeadingButtonClicked;

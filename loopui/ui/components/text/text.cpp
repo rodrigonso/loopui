@@ -425,7 +425,7 @@ namespace UI
             line = max((i64)0, min(line, (i64)layout->LineCount - 1));
             return TextCore::IndexFromLineX(layout, (u32)line, relativeX);
         };
-        if (result.MouseTripleClicked(MouseButton::Left))
+        if (result.MouseTripleClicked(::Input::PointerButton::Left))
         {
             if (selectLineOnTripleClick)
             {
@@ -434,7 +434,7 @@ namespace UI
             }
             else TextCore::SelectAll(edit);
         }
-        else if (result.MouseDoubleClicked(MouseButton::Left))
+        else if (result.MouseDoubleClicked(::Input::PointerButton::Left))
             TextCore::SelectWordAt(edit, hitTest());
         else if (result.Flags & LeftPressed)
             TextCore::PlaceCursor(edit, hitTest(), (result.Modifiers & ::Input::Modifier::Shift) != 0);

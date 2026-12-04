@@ -21,7 +21,9 @@ namespace Harness::Automation
         Type,
         Key,
         Scroll,
+        Magnify,
         Pointer,
+        Touch,
         Wait,
         Assert,
         Perf,
@@ -74,6 +76,8 @@ namespace Harness::Automation
         // key --action: press the chord the action is bound to here, plus Modifiers.
         const SChar* ActionId = nullptr;
         PointerAction Action = PointerAction::Move;
+        Input::EventKind TouchKind = Input::EventKind::TouchDown;
+        u32 TouchId = 1;
         Input::PointerButton Button = Input::PointerButton::Left;
         u32 Count = 1;
         Json::Value Destination = {};
@@ -84,6 +88,9 @@ namespace Harness::Automation
         bool HasPoint = false;
         f32 ScrollX = 0;
         f32 ScrollY = 0;
+        Input::ScrollUnit ScrollUnit = Input::ScrollUnit::Pixel;
+        Input::GesturePhase GesturePhase = Input::GesturePhase::None;
+        f32 MagnifyDelta = 0;
         u32 Frames = 0;
         u32 DeltaUs = DefaultFrameDeltaUs;
         u32 MaxFrames = 600;

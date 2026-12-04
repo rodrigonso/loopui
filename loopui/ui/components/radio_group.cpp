@@ -4,7 +4,6 @@
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
-#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI
@@ -49,11 +48,10 @@ namespace UI
 
         bool TakeSpace()
         {
-            const Input::ActionHandle activate = Input::Builtins::Get().Activate;
             bool pressed = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->Action != activate) continue;
+                if (evt->Kind != EventKind::Action || evt->Action != Input::Builtins::Activate) continue;
                 pressed |= evt->KeyPhase == ::Input::KeyPhase::Press;
                 ConsumeEvent(evt);
             }

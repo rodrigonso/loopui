@@ -96,7 +96,7 @@ namespace UI
             data.Engaged = false;
             data.Suppressed = false;
         }
-        else if (anchor.MousePressed(MouseButton::Left) || anchor.Activated() || CancelPressed())
+        else if (anchor.MousePressed(::Input::PointerButton::Left) || anchor.Activated() || CancelPressed())
         {
             data.Suppressed = true;
         }

@@ -42,7 +42,6 @@
 #include "loopui/ui/components/toast.h"
 #include "loopui/ui/components/toolbar.h"
 #include "loopui/ui/input/actions.h"
-#include "loopui/ui/input/builtin_actions.h"
 #include "loopui/ui/settings.h"
 #include "loopui/ui/components/text/text_core_internal.h"
 #include <stdlib.h>
@@ -398,7 +397,7 @@ namespace
         static void Build()
         {
             if (UI::Input::Use(s_save)) ++s_saves;
-            if (s_disableFindFirst) UI::Input::Use(s_find, UI::Input::UseOptions{}.Enabled(false));
+            if (s_disableFindFirst) UI::Input::Use(s_find, false);
             if (UI::Input::Use(s_find)) ++s_finds;
             if (s_later && UI::Input::Use(s_later)) ++s_laters;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
@@ -867,8 +866,8 @@ namespace
         CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'L')).Status == UI::Input::BindingChangeStatus::InvalidBinding);
         CHECK(UI::Input::SetBinding(HotkeyApp::s_save, { Input::Key::FromCode(Input::KeyCode::ShiftLeft), 0 }).Status
               == UI::Input::BindingChangeStatus::InvalidBinding);
-        CHECK(UI::Input::SetBinding(UI::Input::Builtins::Get().Copy, Primary(u'l')).Status == UI::Input::BindingChangeStatus::Locked);
-        CHECK(!UI::Input::BeginCapture(UI::Input::Builtins::Get().Copy));
+        CHECK(UI::Input::SetBinding(UI::Input::Builtins::Copy, Primary(u'l')).Status == UI::Input::BindingChangeStatus::Locked);
+        CHECK(!UI::Input::BeginCapture(UI::Input::Builtins::Copy));
 
         CHECK(UI::Input::ClearBindings(HotkeyApp::s_save).Applied() && UI::Input::GetBindings(HotkeyApp::s_save).Count == 0);
         DO(app->Engine, "key Primary+l --wait");
@@ -905,15 +904,15 @@ namespace
         UI::Input::CancelCapture();
         CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled);
 
-        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save, UI::Input::CaptureOptions{}.Slot(1)));
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save, 1));
         DO(app->Engine, "key Primary+m --wait");
         UI::Input::BindingView bindings = UI::Input::GetBindings(HotkeyApp::s_save);
         CHECK(bindings.Count == 2 && bindings.Items[0].Chord == Primary(u'l') && bindings.Items[1].Chord == Primary(u'm'));
-        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save, UI::Input::CaptureOptions{}.Slot(0)));
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save, 0));
         DO(app->Engine, "key Primary+u --wait");
         bindings = UI::Input::GetBindings(HotkeyApp::s_save);
         CHECK(bindings.Count == 2 && bindings.Items[0].Chord == Primary(u'u') && bindings.Items[1].Chord == Primary(u'm'));
-        CHECK(!UI::Input::BeginCapture(HotkeyApp::s_save, UI::Input::CaptureOptions{}.Slot(3)));
+        CHECK(!UI::Input::BeginCapture(HotkeyApp::s_save, 3));
         Close(app);
     }
 
@@ -3282,12 +3281,12 @@ namespace
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(16)).Gap(16));
             const UI::ButtonResult target = UI::Button(S("target"), SString_Literal(UI::GetArena(), S("Target")));
-            Left += target.MouseClicked(UI::MouseButton::Left);
-            Right += target.MouseClicked(UI::MouseButton::Right);
-            Middle += target.MouseClicked(UI::MouseButton::Middle);
-            Double += target.MouseDoubleClicked(UI::MouseButton::Left);
-            Triple += target.MouseTripleClicked(UI::MouseButton::Left);
-            Shifted += target.MouseClicked(UI::MouseButton::Left) && (target.Modifiers & ::Input::Modifier::Shift);
+            Left += target.MouseClicked(Input::PointerButton::Left);
+            Right += target.MouseClicked(Input::PointerButton::Right);
+            Middle += target.MouseClicked(Input::PointerButton::Middle);
+            Double += target.MouseDoubleClicked(Input::PointerButton::Left);
+            Triple += target.MouseTripleClicked(Input::PointerButton::Left);
+            Shifted += target.MouseClicked(Input::PointerButton::Left) && (target.Modifiers & ::Input::Modifier::Shift);
             Hovered = target.Hovering();
             Value = UI::Slider(S("slider"), Value, UI::SliderOptions{}.Width(UI::SizePixels(200))).Value;
             UI::BeginContainer(S("marker"), UI::ElementOptions{}.Width(UI::SizePixels(10)).Height(UI::SizePixels(10)).Margin(UI::Margin(0, 0, 0, 145)));
@@ -4676,7 +4675,7 @@ namespace
             UI::Button(S("before"), label(S("Before")));
             UI::BeginContainer(S("area"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(60)).Clickable());
             const UI::ElementResult area = UI::EndContainer();
-            if (area.MousePressed(UI::MouseButton::Right)) OpenAtMouse(Context);
+            if (area.MousePressed(Input::PointerButton::Right)) OpenAtMouse(Context);
             UI::EndContainer();
 
             BeginBuild(S("context"), Context, Params{});
@@ -5371,6 +5370,336 @@ namespace
         Close(app);
     }
 
+    struct TouchpadGesturesApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline u32 MagnifyCount = 0;
+        static inline f32 MagnifyTotal = 0.0f;
+        static inline Input::GesturePhase LastMagnifyPhase = Input::GesturePhase::None;
+        static inline bool SawPreciseScroll = false;
+        static inline bool SawLineScroll = false;
+        static inline bool SawMomentum = false;
+        static inline f32 CanvasScrollX = 0.0f;
+        static inline f32 CanvasScrollY = 0.0f;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState(permanentArena, 4096);
+            SChar text[512] = {};
+            u32 len = 0;
+            for (u32 i = 0; i < 40; ++i)
+                len += SStr_Format(text + len, (u32)(sizeof(text) / sizeof(text[0])) - len, i + 1 < 40 ? S("row %u\n") : S("row %u"), i);
+            UI::TextEditor::SetText(Editor, text, len);
+            MagnifyCount = 0;
+            MagnifyTotal = 0.0f;
+            LastMagnifyPhase = Input::GesturePhase::None;
+            SawPreciseScroll = false;
+            SawLineScroll = false;
+            SawMomentum = false;
+            CanvasScrollX = 0.0f;
+            CanvasScrollY = 0.0f;
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Gap(UI::Sp(8)));
+            {
+                UI::BeginContainer(S("outer"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(220)).Column().Gap(UI::Sp(6)).Overflow(UI::Overflow::Auto));
+                for (u32 i = 0; i < 3; ++i) UI::Text(UI::KeyedID(S("top"), i), SString_Literal(frame, S("Top")));
+                UI::BeginContainer(S("inner"),
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(100)).FlexShrink(0).Column().Overflow(UI::Overflow::Auto));
+                UI::BeginContainer(S("inner_sheet"), UI::ElementOptions{}.Width(UI::SizePixels(400)).Height(UI::SizePixels(260)).FlexShrink(0));
+                UI::EndContainer();
+                UI::EndContainer();
+                for (u32 i = 0; i < 16; ++i) UI::Text(UI::KeyedID(S("bot"), i), SString_Literal(frame, S("Bot")));
+                UI::EndContainer();
+
+                UI::Element& canvas = UI::MakeElement(S("canvas"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(220)).Overflow(UI::Overflow::Scroll).HideScrollbar());
+                UI::ReportScrollEnds(&canvas, false, false, false, false);
+                UI::Event* evt = nullptr;
+                while (UI::NextEvent(&evt))
+                {
+                    if (evt->TargetID != canvas.ID) continue;
+                    if (evt->Kind == UI::EventKind::Scroll)
+                    {
+                        CanvasScrollX += evt->ScrollDeltaX;
+                        CanvasScrollY += evt->ScrollDeltaY;
+                        if (evt->IsPreciseScroll()) SawPreciseScroll = true;
+                        else SawLineScroll = true;
+                        if (evt->IsMomentum()) SawMomentum = true;
+                        UI::ConsumeEvent(evt);
+                    }
+                    else if (evt->Kind == UI::EventKind::Magnify)
+                    {
+                        ++MagnifyCount;
+                        MagnifyTotal += evt->MagnifyDelta;
+                        LastMagnifyPhase = evt->GesturePhase;
+                        UI::ConsumeEvent(evt);
+                    }
+                }
+
+                UI::TextEditor::Build(S("editor"), Editor,
+                    UI::TextEditor::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(220)).RowSnap());
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TouchpadGesturesAndMagnify()
+    {
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = TouchpadGesturesApp::Initialize;
+        config.Build = TouchpadGesturesApp::Build;
+        config.Shutdown = TouchpadGesturesApp::Shutdown;
+        Session* app = OpenApp(config, { 700, 320 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        auto ScrollPos = [&](const SChar* id, const SChar* axis)
+        {
+            SChar line[64];
+            SStr_Format(line, S("query %s --fields scroll"), id);
+            return QueryNumber(engine, line, { S("scroll"), axis });
+        };
+
+        // 1. Diagonal scroll chaining: even at inner's bottom Y edge, a diagonal swipe with X room stays on inner.
+        DO(engine, "scroll inner --y 5000 --wait");
+        const u64 innerBottom = ScrollPos(S("inner"), S("y"));
+        CHECK(innerBottom > 0 && ScrollPos(S("outer"), S("y")) == 0);
+        DO(engine, "scroll inner --x 60 --y 60 --wait");
+        CHECK(ScrollPos(S("inner"), S("x")) > 0 && ScrollPos(S("outer"), S("y")) == 0);
+
+        // 2. Scroll gesture latching: a touchpad gesture started inside inner stays latched on inner
+        //    through Changed, Ended, and macOS-style follow-on Momentum, even after hitting inner's edge.
+        DO(engine, "scroll inner --y -5000 --wait");
+        CHECK(ScrollPos(S("inner"), S("y")) == 0 && ScrollPos(S("outer"), S("y")) == 0);
+        DO(engine, "scroll inner --phase began --x 0 --y 0");
+        DO(engine, "scroll inner --phase changed --y 40");
+        DO(engine, "scroll inner --phase changed --y 5000");
+        CHECK(ScrollPos(S("inner"), S("y")) == innerBottom && ScrollPos(S("outer"), S("y")) == 0);
+        DO(engine, "scroll inner --phase ended --y 0");
+        DO(engine, "scroll inner --phase momentum --y 120");
+        CHECK(ScrollPos(S("outer"), S("y")) == 0);
+        DO(engine, "scroll inner --phase ended --y 0");
+        // Next distinct gesture at inner's bottom chains to outer.
+        DO(engine, "scroll inner --phase began --y 120");
+        DO(engine, "scroll inner --phase ended --y 0");
+        CHECK(ScrollPos(S("outer"), S("y")) > 0);
+
+        // 3. Custom canvas receives precise vs line scroll, momentum phase, and pinch Magnify events.
+        DO(engine, "scroll canvas --x 15 --y 25 --unit pixel --phase began");
+        DO(engine, "scroll canvas --y 10 --unit pixel --phase momentum");
+        DO(engine, "scroll canvas --unit pixel --phase ended");
+        DO(engine, "scroll canvas --y 3 --unit line");
+        CHECK(TouchpadGesturesApp::SawPreciseScroll && TouchpadGesturesApp::SawLineScroll && TouchpadGesturesApp::SawMomentum);
+        CHECK(TouchpadGesturesApp::CanvasScrollX == 15.0f && TouchpadGesturesApp::CanvasScrollY == 38.0f);
+
+        DO(engine, "magnify canvas --delta 0 --phase began");
+        DO(engine, "magnify canvas --delta 0.25 --phase changed");
+        DO(engine, "magnify canvas --delta -0.1 --phase changed");
+        DO(engine, "magnify canvas --delta 0 --phase ended");
+        CHECK(TouchpadGesturesApp::MagnifyCount == 4);
+        CHECK(TouchpadGesturesApp::MagnifyTotal > 0.14f && TouchpadGesturesApp::MagnifyTotal < 0.16f);
+        CHECK(TouchpadGesturesApp::LastMagnifyPhase == Input::GesturePhase::Ended);
+
+        // 4. TextEditor with RowSnap tracks pixel scrolls directly without snapping to a full row.
+        DO(engine, "scroll editor --y 5 --unit pixel --wait");
+        const UI::TextEditor::Viewport pixelView = UI::TextEditor::GetViewport(TouchpadGesturesApp::Editor);
+        CHECK(pixelView.FirstVisibleLine == 0 && pixelView.ScrollOffsetY > 0.0f && pixelView.ScrollOffsetY < pixelView.LineHeight);
+
+        Close(app);
+    }
+
+    struct TouchGesturesApp
+    {
+        static inline u32 RowClicks = 0;
+        static inline bool RowHovered = false;
+        static inline u32 ListMagnifyCount = 0;
+        static inline f32 ListMagnifyTotal = 0.0f;
+        static inline u32 CanvasPresses = 0;
+        static inline u32 CanvasDragStarts = 0;
+        static inline u32 CanvasScrollCount = 0;
+        static inline u32 CanvasMagnifyCount = 0;
+        static inline f32 CanvasMagnifyTotal = 0.0f;
+        static inline bool CanvasHovered = false;
+
+        static void Reset()
+        {
+            RowClicks = 0;
+            RowHovered = false;
+            ListMagnifyCount = 0;
+            ListMagnifyTotal = 0.0f;
+            CanvasPresses = 0;
+            CanvasDragStarts = 0;
+            CanvasScrollCount = 0;
+            CanvasMagnifyCount = 0;
+            CanvasMagnifyTotal = 0.0f;
+            CanvasHovered = false;
+        }
+
+        static void Build()
+        {
+            RowHovered = false;
+            CanvasHovered = false;
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).Height(UI::SizeFill()));
+            {
+                UI::Element& list = UI::BeginContainer(S("list"), UI::ElementOptions{}
+                                                                      .Column()
+                                                                      .Width(UI::SizePixels(300))
+                                                                      .Height(UI::SizePixels(300))
+                                                                      .Overflow(UI::Overflow::Scroll));
+                {
+                    for (u32 i = 0; i < 30; i++)
+                    {
+                        UI::Element& row = UI::MakeElement(UI::KeyedID(S("row"), i), UI::ElementOptions{}
+                                                                                         .Width(UI::SizeFill())
+                                                                                         .Height(UI::SizePixels(50))
+                                                                                         .Hoverable()
+                                                                                         .Clickable());
+                        UI::ElementResult rowRes = UI::ResultFromElement(&row);
+                        if (rowRes.Activated()) RowClicks++;
+                        if (rowRes.Hovering() || rowRes.MouseOver()) RowHovered = true;
+                    }
+                }
+                UI::EndContainer();
+                for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
+                {
+                    if (evt->Kind == UI::EventKind::Magnify && evt->TargetID == list.ID)
+                    {
+                        ListMagnifyCount++;
+                        ListMagnifyTotal += evt->MagnifyDelta;
+                        UI::ConsumeEvent(evt);
+                    }
+                }
+
+                UI::Element& canvas = UI::MakeElement(S("canvas"), UI::ElementOptions{}
+                                                                       .Width(UI::SizePixels(300))
+                                                                       .Height(UI::SizePixels(300))
+                                                                       .Overflow(UI::Overflow::Scroll)
+                                                                       .HideScrollbar()
+                                                                       .Clickable()
+                                                                       .Draggable()
+                                                                       .Hoverable()
+                                                                       .TouchAction(UI::TouchAction::None));
+                UI::ReportScrollEnds(&canvas, false, false, false, false);
+                UI::ElementResult canvasRes = UI::ResultFromElement(&canvas);
+                if (canvasRes.Flags & UI::LeftPressed) CanvasPresses++;
+                if (canvasRes.DragStarted()) CanvasDragStarts++;
+                if (canvasRes.ScrollX != 0.0f || canvasRes.ScrollY != 0.0f) CanvasScrollCount++;
+                if (canvasRes.Hovering() || canvasRes.MouseOver()) CanvasHovered = true;
+                for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
+                {
+                    if (evt->TargetID != canvas.ID) continue;
+                    if (evt->Kind == UI::EventKind::Magnify)
+                    {
+                        if (evt->MagnifyDelta != 0.0f) { CanvasMagnifyCount++; CanvasMagnifyTotal += evt->MagnifyDelta; }
+                        UI::ConsumeEvent(evt);
+                    }
+                }
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TouchGesturesAndTouchAction()
+    {
+        TouchGesturesApp::Reset();
+        Runtime::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = TouchGesturesApp::Build;
+        Session* app = OpenApp(config, { 640, 320 }, false);
+        Automation::Engine* engine = app->Engine;
+        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        DO(engine, "wait --frames 2");
+
+        auto ListScrollY = [&]()
+        {
+            return QueryNumber(engine, S("query list --fields scroll"), { S("scroll"), S("y") });
+        };
+
+        // 1. 1-finger tap inside a scrollable list clicks the row without scrolling or leaving sticky hover.
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 1, 100, 25, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 1, 102, 26, 0);
+        DO(engine, "wait --frames 2");
+        CHECK(TouchGesturesApp::RowClicks == 1 && ListScrollY() == 0 && !TouchGesturesApp::RowHovered);
+
+        // 2. 1-finger drag inside a scrollable list scrolls 1:1 (no click) and coasts with momentum after lift.
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 2, 100, 250, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 190, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 130, 0);
+        DO(engine, "wait --frames 1");
+        const u64 scrollAtLift = ListScrollY();
+        CHECK(TouchGesturesApp::RowClicks == 1 && scrollAtLift >= 110);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 2, 100, 130, 0);
+        DO(engine, "wait --frames 10");
+        CHECK(ListScrollY() > scrollAtLift + 20);
+        // Settling via a new tap stops momentum cleanly.
+        DO(engine, "wait --frames 40");
+
+        // 3. 2-finger pinch on an Auto scrollable list locks to Magnify and does NOT scroll the list.
+        const u64 scrollBeforePinch = ListScrollY();
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 10, 100, 150, 0);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 11, 200, 150, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 10, 80, 160, 0);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 11, 220, 160, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 10, 80, 160, 0);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 11, 220, 160, 0);
+        DO(engine, "wait --frames 1");
+        CHECK(TouchGesturesApp::ListMagnifyCount >= 1 && TouchGesturesApp::ListMagnifyTotal > 0.25f);
+        CHECK(ListScrollY() == scrollBeforePinch);
+
+        // 4. TouchAction::None canvas receives immediate 1-finger press/drag and simultaneous 2-finger pan + pinch.
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 20, 450, 150, 0);
+        DO(engine, "wait --frames 1");
+        CHECK(TouchGesturesApp::CanvasPresses == 1);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 20, 480, 150, 0);
+        DO(engine, "wait --frames 1");
+        CHECK(TouchGesturesApp::CanvasDragStarts == 1);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 20, 480, 150, 0);
+        DO(engine, "wait --frames 1");
+
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 30, 400, 150, 0);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 31, 500, 150, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 30, 380, 120, 0);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 31, 520, 120, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 30, 380, 120, 0);
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 31, 520, 120, 0);
+        DO(engine, "wait --frames 1");
+        CHECK(TouchGesturesApp::CanvasScrollCount >= 1 && TouchGesturesApp::CanvasMagnifyCount >= 1 && TouchGesturesApp::CanvasMagnifyTotal > 0.25f);
+        CHECK(!TouchGesturesApp::CanvasHovered);
+
+        // 5. Real mouse movement restores hover after touch suppressed it.
+        DO(engine, "pointer move 450 150");
+        DO(engine, "wait --frames 2");
+        CHECK(TouchGesturesApp::CanvasHovered);
+
+        // 6. Momentum stops immediately upon hitting a scroll boundary instead of burning frames.
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 40, 100, 40, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 180, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 290, 0);
+        DO(engine, "wait --frames 1");
+        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 40, 100, 290, 0);
+        const Json::Value* settle = Automation::Result(Automation::Run(engine, S("wait")));
+        const Json::Value* framesVal = settle ? Json::Get(settle, S("frames")) : nullptr;
+        CHECK(ListScrollY() == 0 && framesVal && Json::AsUInt(framesVal) < 40);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5470,6 +5799,8 @@ namespace
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "DiagnosticsFilterAndExplicitZero", DiagnosticsFilterAndExplicitZero },
         { "OverflowScrollSinglePassLayout", OverflowScrollSinglePassLayout },
+        { "TouchpadGesturesAndMagnify", TouchpadGesturesAndMagnify },
+        { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },
         { "PerfCounts", PerfCounts },
         { "Options", RunOptionsTests },
     };

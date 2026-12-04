@@ -23,11 +23,14 @@ namespace
 {
     constexpr u32 c_maxAppBarDragAreas = 16;
     constexpr u32 c_maxPressedNativeKeys = 64;
+    constexpr u32 c_maxTouchContacts = 8;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
     constexpr UINT c_msgDestroyWindow = WM_APP;
     constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
     constexpr UINT c_msgShowAndFocus = WM_APP + 2;
     constexpr UINT c_msgPostShowInit = WM_APP + 3;
+    constexpr UINT c_msgUpdateDirectManipulation = WM_APP + 4;
+    constexpr uintptr_t c_directManipulationTimerId = 1;
 
     struct RegionRegistry
     {
@@ -40,7 +43,6 @@ namespace
     {
         Input::Internal::NativeKey Native = {};
         Input::Key Logical = {};
-        u16 ConsumedModifiers = 0;
         bool Occupied = false;
     };
 
@@ -72,6 +74,8 @@ namespace
         // Written by the window thread on a settings change, read by the render thread.
         u32 SystemThemeDark = 1;
         u32 ReducedMotion = 0;
+        u32 ActiveTouchIds[c_maxTouchContacts] = {};
+        u32 ActiveTouchCount = 0;
         Windowing::LaunchConfig Launch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
@@ -228,7 +232,7 @@ namespace
         for (PressedNativeKey& entry : g_state->PressedKeys) entry = {};
     }
 
-    void RememberPressedKey(Input::Internal::NativeKey nativeKey, Input::Key logicalKey, u16 consumedModifiers)
+    void RememberPressedKey(Input::Internal::NativeKey nativeKey, Input::Key logicalKey)
     {
         i32 index = FindPressedKeyIndex(nativeKey);
         if (index < 0)
@@ -242,22 +246,18 @@ namespace
                 }
             }
         }
-
         if (index < 0) return;
 
         g_state->PressedKeys[index].Native = nativeKey;
         g_state->PressedKeys[index].Logical = logicalKey;
-        g_state->PressedKeys[index].ConsumedModifiers = consumedModifiers;
         g_state->PressedKeys[index].Occupied = true;
     }
 
-    bool LookupPressedKey(Input::Internal::NativeKey nativeKey, Input::Key* outLogicalKey, u16* outConsumedModifiers)
+    bool LookupPressedKey(Input::Internal::NativeKey nativeKey, Input::Key* outLogicalKey)
     {
         const i32 index = FindPressedKeyIndex(nativeKey);
         if (index < 0) return false;
-
         if (outLogicalKey) *outLogicalKey = g_state->PressedKeys[index].Logical;
-        if (outConsumedModifiers) *outConsumedModifiers = g_state->PressedKeys[index].ConsumedModifiers;
         return true;
     }
 
@@ -281,11 +281,46 @@ namespace
 
         g_state->HasInputFocus = false;
         g_state->PendingHighSurrogate = 0;
+        g_state->ActiveTouchCount = 0;
         ClearPressedKeys();
 
         ReleaseOwnCapture(hwnd);
+        Windowing::Internal::StopDirectManipulation();
 
         Runtime::EventQueue::PostInputReset(Events());
+    }
+
+    bool ForwardTouchPointer(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+    {
+        const u32 pointerId = (u32)GET_POINTERID_WPARAM(wParam);
+        u32 idx = g_state->ActiveTouchCount;
+        for (u32 i = 0; i < g_state->ActiveTouchCount; i++)
+            if (g_state->ActiveTouchIds[i] == pointerId) { idx = i; break; }
+
+        if (idx == g_state->ActiveTouchCount)
+        {
+            if (uMsg != WM_POINTERDOWN) return false;
+            POINTER_INPUT_TYPE pointerType = PT_POINTER;
+            if (!::GetPointerType(pointerId, &pointerType) || pointerType != PT_TOUCH) return false;
+            if (g_state->ActiveTouchCount < c_maxTouchContacts) g_state->ActiveTouchIds[g_state->ActiveTouchCount++] = pointerId;
+        }
+        else if (uMsg == WM_POINTERUP || uMsg == WM_POINTERCAPTURECHANGED)
+        {
+            g_state->ActiveTouchIds[idx] = g_state->ActiveTouchIds[--g_state->ActiveTouchCount];
+        }
+
+        POINT pt = { 0, 0 };
+        if (uMsg != WM_POINTERCAPTURECHANGED)
+        {
+            pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ::ScreenToClient(hwnd, &pt);
+        }
+        const Input::EventKind kind = uMsg == WM_POINTERDOWN   ? Input::EventKind::TouchDown
+                                    : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
+                                    : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
+                                                               : Input::EventKind::TouchCancel;
+        Runtime::EventQueue::PostTouch(Events(), kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
+        return true;
     }
 
     void InitializeCursors()
@@ -367,6 +402,7 @@ void Windowing::NotifyFramePresented(u32 generation)
     SLockRelease(&g_state->MetricsLock);
 
     if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+    Windowing::Internal::NotifyDirectManipulationFramePresented(g_state->MainWindow.Value);
 }
 
 bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemThemeDark) != 0; }
@@ -706,6 +742,8 @@ namespace
             {
                 g_state->OleInitialized = true;
                 Windowing::Internal::RegisterDropTarget(hwnd, Events());
+                Windowing::Internal::InitializeDirectManipulation(
+                    hwnd, Events(), c_msgUpdateDirectManipulation, c_directManipulationTimerId);
             }
             else
             {
@@ -714,8 +752,31 @@ namespace
             ::SetProcessWorkingSetSize(::GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
             return 0;
         }
+        case c_msgUpdateDirectManipulation:
+        {
+            Windowing::Internal::UpdateDirectManipulation();
+            return 0;
+        }
+        case WM_TIMER:
+        {
+            if (wParam == c_directManipulationTimerId)
+            {
+                Windowing::Internal::UpdateDirectManipulation();
+                return 0;
+            }
+            break;
+        }
+        case DM_POINTERHITTEST:
+        {
+            if (Windowing::Internal::HandleDirectManipulationHitTest(hwnd, (u32)GET_POINTERID_WPARAM(wParam)))
+            {
+                return 0;
+            }
+            break;
+        }
         case WM_DESTROY:
         {
+            Windowing::Internal::ShutdownDirectManipulation(hwnd);
             if (g_state->OleInitialized) Windowing::Internal::RevokeDropTarget(hwnd);
             ::PostQuitMessage(0);
             return 0;
@@ -746,6 +807,7 @@ namespace
             ::GetClientRect(hwnd, &clientRect);
             const u32 w = (u32)(clientRect.right - clientRect.left);
             const u32 h = (u32)(clientRect.bottom - clientRect.top);
+            Windowing::Internal::ResizeDirectManipulation(w, h);
             const Size32 newSize = { w, h };
 
             u32 generation = 0;
@@ -840,15 +902,29 @@ namespace
         }
         case WM_MOUSEWHEEL:
         {
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ::ScreenToClient(hwnd, &pt);
+            Runtime::EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
             Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), false);
             Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
             return 0;
         }
         case WM_MOUSEHWHEEL:
         {
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ::ScreenToClient(hwnd, &pt);
+            Runtime::EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
             Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), true);
             Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
             return 0;
+        }
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERCAPTURECHANGED:
+        {
+            if (ForwardTouchPointer(hwnd, uMsg, wParam, lParam)) return 0;
+            break;
         }
         case WM_SYSCOMMAND:
         {
@@ -863,19 +939,14 @@ namespace
             const bool wasKeyDown = (lParam & (1ll << 30)) != 0;
 
             Input::Key key = {};
-            u16 consumedModifiers = 0;
-
-            if (!wasKeyDown || !LookupPressedKey(nativeKey, &key, &consumedModifiers))
+            if (!wasKeyDown || !LookupPressedKey(nativeKey, &key))
             {
-                const Input::Internal::KeyTranslation translation = Input::Internal::TranslateKeyDown(nativeKey, modifiers);
-                key = translation.Key;
-                consumedModifiers = translation.ConsumedModifiers;
-
+                key = Input::Internal::TranslateKeyDown(nativeKey);
                 if (!Input::IsValidKey(key)) break;
-                RememberPressedKey(nativeKey, key, consumedModifiers);
+                RememberPressedKey(nativeKey, key);
             }
 
-            Runtime::EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers, consumedModifiers);
+            Runtime::EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
             if (uMsg == WM_SYSKEYDOWN) break;
             return 0;
         }
@@ -886,16 +957,11 @@ namespace
             const u16 modifiers = Input::Internal::QueryNativeModifiers();
 
             Input::Key key = {};
-            u16 consumedModifiers = 0;
-            if (!LookupPressedKey(nativeKey, &key, &consumedModifiers))
-            {
-                key = Input::Internal::TranslateKeyCode(nativeKey);
-            }
+            if (!LookupPressedKey(nativeKey, &key)) key = Input::Internal::TranslateKeyCode(nativeKey);
             ForgetPressedKey(nativeKey);
-
             if (!Input::IsValidKey(key)) break;
 
-            Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers, consumedModifiers);
+            Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers);
             if (uMsg == WM_SYSKEYUP) break;
             return 0;
         }

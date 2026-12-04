@@ -58,7 +58,6 @@ namespace UI::CommandPalette
         Icons::Icon _LeadingIcon = IconId::Search;
         u8 _ShowCloseButton : 1 = true;
         u8 _AutoFocus : 1 = true;
-        u8 _CaptureTab : 1 = false;
 
         Options& LeadingIcon(Icons::Icon i)
         {
@@ -73,11 +72,6 @@ namespace UI::CommandPalette
         Options& AutoFocus(bool v = true)
         {
             _AutoFocus = v;
-            return *this;
-        }
-        Options& CaptureTab(bool v = true)
-        {
-            _CaptureTab = v;
             return *this;
         }
     };

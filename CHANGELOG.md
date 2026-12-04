@@ -10,6 +10,20 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Windows Precision Touchpad support via DirectManipulation (without axis rail-locking), emitting
+  true 2D `ScrollUnit::Pixel` deltas in logical pixels with native inertia and `Input::GesturePhase`
+  lifecycle phases across both Windows and macOS.
+- First-class pinch-to-zoom `UI::EventKind::Magnify` events (`MagnifyDelta` + `GesturePhase`) on
+  both Windows (DirectManipulation) and macOS (`magnifyWithEvent:`), plus `UI::Event::IsPreciseScroll()`
+  and `UI::Event::IsMomentum()` helpers and `scroll --unit/--phase`, `magnify`, and `touch` CLI
+  harness commands.
+- UI-thread touchscreen gesture recognition (`loopui/ui/input/touch.cpp`) from raw Win32 `WM_POINTER`
+  touch contacts (`Input::EventKind::Touch*`): 1-finger tap with sticky-hover suppression, 1-finger
+  scroll with bounds-aware momentum, 2-finger pinch/pan, and `ElementOptions::TouchAction(UI::TouchAction::None)`
+  for direct-drag controls and canvases (applied to `Slider`, `SplitView`, `Scrollbar`, and `ColorPicker`).
+
 ### Changed
 
 - Stricter default compiler diagnostics across LoopUI and apps declared with `loopui_add_app`
@@ -19,9 +33,25 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `-Wnon-virtual-dtor`, `-Wsuggest-override`, Debug stack pattern auto-initialization
   (`-ftrivial-auto-var-init=pattern`), and warnings-as-errors (`LOOPUI_WARNINGS_AS_ERRORS=ON` by
   default; pass `-DLOOPUI_WARNINGS_AS_ERRORS=OFF` to disable).
+- Rewrote the platform input, action catalog, and UI input-routing stack:
+  - Simplified `Input::Key` and Win32/macOS key translation with top-row digit stability and
+    non-Latin QWERTY fallback, replacing `ToUnicodeEx` / `UCKeyTranslate` layout tables.
+  - Replaced `UI::Input::Builtins::Get()` with compile-time `UI::Input::Builtins::*` handles,
+    removed `builtin_actions.{h,cpp}` and `router.{h,cpp}`, simplified `UI::Input::Use(h, bool)`
+    and `BeginCapture(h, slot)` to consume directly from the frame event queue, and replaced
+    `KeyboardCapture` with `CaptureTab`.
+  - Extracted UI hit-testing, gesture/pointer/drag/drop routing, keyboard focus, and event queue
+    machinery out of `loopui/ui/ui.cpp` into `loopui/ui/input/input_router.cpp` and
+    `loopui/ui/ui_internal.h`, and unified `UI::MouseButton` into `Input::PointerButton`.
 
 ### Fixed
 
+- Diagonal scroll chaining no longer discards the horizontal axis when an inner scrollable container
+  is at its vertical boundary.
+- Touchpad scroll and magnify gestures now latch to their target container across the gesture and
+  momentum lifecycle so hitting a nested scroll edge mid-swipe does not bleed into parent containers.
+- `TextEditor` with `RowSnap` now scrolls smoothly on `ScrollUnit::Pixel` touchpad input instead of
+  snapping/easing per row, and Win32 mouse wheel messages sync pointer coordinates before dispatching.
 - App bar content now fills the bar's height, so a custom drag area registered with
   `AppBarDragArea(id, true)` and `Height(SizeFill())` covers the full bar instead of collapsing
   to zero height (which left the window with no draggable region).

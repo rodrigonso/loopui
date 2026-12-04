@@ -7,39 +7,12 @@ struct SArena;
 
 namespace Runtime::EventQueue
 {
-    enum class EventKind : u8
-    {
-        PointerMove = 0,
-        PointerButton,
-        Scroll,
-        Key,
-        Text,
-        InputReset,
-        Call,
-        DropEnter,
-        DropMove,
-        DropLeave,
-        Drop,
-    };
-
     struct Event
     {
-        u64 TimestampUs = 0;
-        EventKind Kind = EventKind::PointerMove;
-        u16 Modifiers = 0;
-        u16 ConsumedModifiers = 0;
-        Input::Key Key = {};
-        Input::KeyPhase KeyPhase = Input::KeyPhase::Press;
-        u8 IsText : 1 = false;
-        Input::PointerButton PointerButton = Input::PointerButton::None;
-        Point32 PointerPosition = {};
-        bool PointerDown = false;
-        Input::ScrollDelta Scroll = {};
-        u32 CodePoint = 0;
+        Input::Event Input = {};
         void (*Fn)(void* data) = nullptr;
         void* Data = nullptr;
-        Input::DropSummary DropSummary = {};
-        Input::DropPayload* DropPayload = nullptr;
+        bool IsCall = false;
     };
 
     struct Queue;
@@ -67,14 +40,16 @@ namespace Runtime::EventQueue
 
     // Any thread. The queue grows while the context's thread is busy; this returns false only
     // when 65536 events are already waiting, as when that thread has stopped running frames.
-    bool Post(Queue* queue, const Event& event);
+    bool Post(Queue* queue, const Input::Event& event);
 
     // Any thread. Past that limit, input is dropped with a warning in the log, and a Call fails:
     // work handed back from another thread can't be dropped.
     void PostPointerMove(Queue* queue, i32 x, i32 y);
     void PostPointerButton(Queue* queue, Input::PointerButton button, bool isDown, u16 modifiers);
     void PostScroll(Queue* queue, const Input::ScrollDelta& delta, u16 modifiers);
-    void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers, u16 consumedModifiers = 0);
+    void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers);
+    void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers);
+    void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers);
     void PostText(Queue* queue, u32 codePoint);
     void PostInputReset(Queue* queue);
 

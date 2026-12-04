@@ -210,7 +210,7 @@ namespace UI
         ElementResult ContainerBar(Element* content, bool isHorizontal, bool hasOverflow, bool crossBar)
         {
             const SChar* key = isHorizontal ? S("__hscrollbar") : S("__scrollbar");
-            Element& sb = MakeElement<ScrollbarResult>(key, content->ID.Value, ScrollbarOptions(isHorizontal, crossBar).Draggable(hasOverflow).RenderBackground(RenderContainerScrollbar));
+            Element& sb = MakeElement<ScrollbarResult>(key, content->ID.Value, ScrollbarOptions(isHorizontal, crossBar).Draggable(hasOverflow).TouchAction(TouchAction::None).RenderBackground(RenderContainerScrollbar));
             auto& data = sb.DataAs<ScrollbarResult>();
             data.ContentID = content->ID;
             data.IsHorizontal = isHorizontal;
@@ -226,20 +226,13 @@ namespace UI
 
             const u8 axis = isHorizontal ? 0 : 1;
             const u32 overflow = isHorizontal ? contentElement->Geometry.OverflowSize.Width : contentElement->Geometry.OverflowSize.Height;
-            const bool byPixel = event.ScrollUnit == ::Input::ScrollUnit::Pixel;
+            const bool byPixel = event.IsPreciseScroll();
             const LayoutScroll& scroll = contentElement->Scroll;
             const f32 base = byPixel ? (isHorizontal ? scroll.PositionX : scroll.PositionY) : (isHorizontal ? scroll.TargetX : scroll.TargetY);
             const f32 next = max(0.0f, min(base + delta, (f32)overflow));
 
             if (byPixel) contentElement->Scroll.Jump(axis, next);
             else (isHorizontal ? contentElement->Scroll.TargetX : contentElement->Scroll.TargetY) = next;
-        }
-
-        void ApplyScrollEvent(Element* contentElement, const Event& event)
-        {
-            const WheelDelta delta = ResolveWheelDelta(event, ScrollableAxes(contentElement));
-            ApplyAxisScroll(contentElement, event, true, delta.X);
-            ApplyAxisScroll(contentElement, event, false, delta.Y);
         }
     }
 
@@ -274,14 +267,11 @@ namespace UI
 
         if (!scrollbarChanged && contentElement->Internal.Scrollable)
         {
-            for (Event* evt = nullptr; NextEvent(&evt);)
+            ConsumeScrollEvents(contentElement->ID, ScrollableAxes(contentElement), [&](const Event& evt, WheelDelta delta)
             {
-                if (evt->Kind != EventKind::Scroll) continue;
-                if (evt->TargetID != contentElement->ID) continue;
-
-                ApplyScrollEvent(contentElement, *evt);
-                ConsumeEvent(evt);
-            }
+                ApplyAxisScroll(contentElement, evt, true, delta.X);
+                ApplyAxisScroll(contentElement, evt, false, delta.Y);
+            });
         }
     }
 
@@ -328,7 +318,7 @@ namespace UI
         const bool isHorizontal = IsHorizontal(params);
         const bool hasOverflow = params.ContentExtent > params.ViewportExtent;
 
-        Element& sb = MakeElement<ScrollbarResult>(id, ScrollbarOptions(isHorizontal).Draggable(hasOverflow).RenderBackground(RenderAxisScrollbar));
+        Element& sb = MakeElement<ScrollbarResult>(id, ScrollbarOptions(isHorizontal).Draggable(hasOverflow).TouchAction(TouchAction::None).RenderBackground(RenderAxisScrollbar));
         auto* renderData = &sb.DataAs<ScrollbarResult>();
         renderData->Params = params;
         renderData->ContentID = {};

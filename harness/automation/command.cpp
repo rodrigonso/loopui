@@ -12,6 +12,7 @@ namespace Harness::Automation
             OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics,
+            OUnit, OPhase, ODelta,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -24,6 +25,7 @@ namespace Harness::Automation
             { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true }, { S("--files"), true },
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false },
+            { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
@@ -464,15 +466,90 @@ namespace Harness::Automation
                                  "optional modifiers such as Primary+Shift+p."));
             }
 
+            bool ParseGesturePhase()
+            {
+                if (!Has(OPhase)) return true;
+                const SChar* phase = Value(OPhase);
+                if (Is(phase, S("none"))) Out->GesturePhase = Input::GesturePhase::None;
+                else if (Is(phase, S("began"))) Out->GesturePhase = Input::GesturePhase::Began;
+                else if (Is(phase, S("changed"))) Out->GesturePhase = Input::GesturePhase::Changed;
+                else if (Is(phase, S("momentum"))) Out->GesturePhase = Input::GesturePhase::Momentum;
+                else if (Is(phase, S("ended"))) Out->GesturePhase = Input::GesturePhase::Ended;
+                else if (Is(phase, S("cancelled"))) Out->GesturePhase = Input::GesturePhase::Cancelled;
+                else return Invalid(S("--phase takes none, began, changed, momentum, ended or cancelled."));
+                return true;
+            }
+
+            bool ParseSignedDecimal(const SChar* text, f32 low, f32 high, f32* result)
+            {
+                if (!text || !text[0]) return false;
+                u32 i = text[0] == u'-' ? 1 : 0;
+                const bool negative = i == 1;
+                if (!text[i]) return false;
+                f64 value = 0.0;
+                f64 frac = 0.1;
+                bool point = false;
+                u32 digits = 0;
+                for (; text[i]; ++i)
+                {
+                    const SChar c = text[i];
+                    if (c == u'.' && !point && digits > 0) point = true;
+                    else if (c >= u'0' && c <= u'9' && digits < 10)
+                    {
+                        if (!point) value = value * 10.0 + (f64)(c - u'0');
+                        else
+                        {
+                            value += (f64)(c - u'0') * frac;
+                            frac *= 0.1;
+                        }
+                        ++digits;
+                    }
+                    else return false;
+                }
+                if (digits == 0 || text[i - 1] == u'.') return false;
+                if (negative) value = -value;
+                if (value < (f64)low || value > (f64)high) return false;
+                *result = (f32)value;
+                return true;
+            }
+
             bool Scroll()
             {
                 i64 x = 0, y = 0;
-                if (!RequiredTarget() || !OptionInteger(OX, -10000, 10000, 0, &x, S("--x takes pixels from -10000 to 10000."))
+                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()
+                    || !OptionInteger(OX, -10000, 10000, 0, &x, S("--x takes pixels from -10000 to 10000."))
                     || !OptionInteger(OY, -10000, 10000, 0, &y, S("--y takes pixels from -10000 to 10000.")))
                     return false;
-                if (!Has(OX) && !Has(OY)) return Invalid(S("scroll needs --x or --y."));
+                if (Has(OUnit))
+                {
+                    const SChar* unit = Value(OUnit);
+                    if (Is(unit, S("pixel"))) Out->ScrollUnit = Input::ScrollUnit::Pixel;
+                    else if (Is(unit, S("line"))) Out->ScrollUnit = Input::ScrollUnit::Line;
+                    else return Invalid(S("--unit takes pixel or line."));
+                }
+                const bool zeroDeltaAllowed = Out->GesturePhase == Input::GesturePhase::Began
+                    || Out->GesturePhase == Input::GesturePhase::Ended
+                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
+                if (!Has(OX) && !Has(OY) && !zeroDeltaAllowed) return Invalid(S("scroll needs --x or --y."));
                 Out->ScrollX = (f32)x;
                 Out->ScrollY = (f32)y;
+                return true;
+            }
+
+            bool Magnify()
+            {
+                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()) return false;
+                const bool zeroDeltaAllowed = Out->GesturePhase == Input::GesturePhase::Began
+                    || Out->GesturePhase == Input::GesturePhase::Ended
+                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
+                if (!Has(ODelta))
+                {
+                    if (!zeroDeltaAllowed) return Invalid(S("magnify needs --delta, such as --delta 0.25."));
+                    Out->MagnifyDelta = 0.0f;
+                    return true;
+                }
+                if (!ParseSignedDecimal(Value(ODelta), -10.0f, 10.0f, &Out->MagnifyDelta))
+                    return Invalid(S("--delta takes a fractional scale change from -10 to 10, such as 0.25."));
                 return true;
             }
 
@@ -491,6 +568,25 @@ namespace Harness::Automation
                 if (Out->Action == PointerAction::Move && (Has(OButton) || Has(OModifiers)))
                     return Invalid(S("pointer move takes no --button or --modifiers."));
                 return PointerButton() && PointerModifiers();
+            }
+
+            bool Touch()
+            {
+                const SChar* action = Positionals[0];
+                if (Is(action, S("down"))) Out->TouchKind = Input::EventKind::TouchDown;
+                else if (Is(action, S("move"))) Out->TouchKind = Input::EventKind::TouchMove;
+                else if (Is(action, S("up"))) Out->TouchKind = Input::EventKind::TouchUp;
+                else if (Is(action, S("cancel"))) Out->TouchKind = Input::EventKind::TouchCancel;
+                else return Invalid(S("touch takes down, move, up or cancel."));
+                i64 id = 0, x = 0, y = 0;
+                if (!ParseInteger(Positionals[1], 1, 65535, &id))
+                    return Invalid(S("touch takes a contact id from 1 to 65535."));
+                if (!ParseInteger(Positionals[2], 0, 32767, &x) || !ParseInteger(Positionals[3], 0, 32767, &y))
+                    return Invalid(S("touch takes X and Y in logical pixels from 0 to 32767."));
+                Out->TouchId = (u32)id;
+                Out->Point = { (i32)x, (i32)y };
+                Out->HasPoint = true;
+                return PointerModifiers();
             }
 
             bool Wait()
@@ -593,8 +689,12 @@ namespace Harness::Automation
             { S("drop"), Verb::Drop, &Parser::Drop, c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
             { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
             { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
-            { S("scroll"), Verb::Scroll, &Parser::Scroll, c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY), 0, 1 },
+            { S("scroll"), Verb::Scroll, &Parser::Scroll,
+                c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
+            { S("magnify"), Verb::Magnify, &Parser::Magnify,
+                c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
             { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 3, 3 },
+            { S("touch"), Verb::Touch, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 4, 4 },
             { S("wait"), Verb::Wait, &Parser::Wait,
                 c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
             { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },

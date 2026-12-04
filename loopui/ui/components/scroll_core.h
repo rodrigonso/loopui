@@ -45,6 +45,7 @@ namespace UI::ScrollCore
     Pt Displayed(const Metrics& metrics, const State& state);
     f32 ApplyDelta(const Metrics& metrics, State* state, f32 deltaPixels, bool animate);
     f32 ApplyDeltaByRows(const Metrics& metrics, State* state, f32 deltaPixels, bool animate);
+    f32 ApplyWheel(const Metrics& metrics, State* state, f32 deltaPixels, bool precise, bool rowSnap = false);
     void SnapTo(const Metrics& metrics, State* state, Pt pt);
     void SnapToPixels(const Metrics& metrics, State* state, f32 pixels);
     bool Advance(State* state, f32 rate);

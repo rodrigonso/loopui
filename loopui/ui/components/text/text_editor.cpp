@@ -364,29 +364,15 @@ namespace UI::TextEditor
         Element& content = MakeElement<ViewportResult>(S("__te_content"), contentOpts);
         content.DataAs<ViewportResult>().Owner = outer.ID;
 
-        for (Event* evt = nullptr; NextEvent(&evt);)
+        ConsumeScrollEvents(content.ID, scrollAxes, [&](const Event& evt, WheelDelta delta)
         {
-            if (evt->Kind != EventKind::Scroll || evt->TargetID != content.ID) continue;
-
-            const WheelDelta delta = ResolveWheelDelta(*evt, scrollAxes);
-            if (delta.Y != 0.0f)
-            {
-                if (options._RowSnap)
-                {
-                    ScrollCore::ApplyDeltaByRows(scrollMetrics, &state->Scroll, delta.Y, true);
-                }
-                else
-                {
-                    ScrollCore::ApplyDelta(scrollMetrics, &state->Scroll, delta.Y, evt->ScrollUnit != ::Input::ScrollUnit::Pixel);
-                }
-            }
+            if (delta.Y != 0.0f) ScrollCore::ApplyWheel(scrollMetrics, &state->Scroll, delta.Y, evt.IsPreciseScroll(), options._RowSnap);
             if (delta.X != 0.0f)
             {
                 state->ScrollX = max(0.0f, min(state->ScrollX + delta.X, maxScrollX));
                 Runtime::RequestNextFrame(Runtime::FrameReason::Input);
             }
-            ConsumeEvent(evt);
-        }
+        });
 
         if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
         ReportScrollEnds(&content, ScrollCore::Compare(state->Scroll.Target, {}) <= 0, ScrollCore::Compare(state->Scroll.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,

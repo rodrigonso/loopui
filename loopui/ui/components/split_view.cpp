@@ -80,6 +80,7 @@ namespace UI::SplitView
                                          .SuppressHoverOverlay()
                                          .SuppressPressedOverlay()
                                          .SuppressKeyboardFocusRing()
+                                         .TouchAction(TouchAction::None)
                                          .SetCursor(state->Vertical ? Cursor::SizeNS : Cursor::SizeWE)
                                          .RenderBackground(RenderHandle);
             const u16 hit = HitThickness();
@@ -248,7 +249,7 @@ namespace UI::SplitView
 
         if (resolved && handleResult.Navigate.Valid) position = NavigatedPosition(state, handleResult.Navigate, position);
 
-        if (resolved && handleResult.MouseDoubleClicked(MouseButton::Left))
+        if (resolved && handleResult.MouseDoubleClicked(::Input::PointerButton::Left))
         {
             position = state->InitialFraction * state->Available;
             if (dragging) SetDragStartValue(handle.ID, ClampPosition(state, position));

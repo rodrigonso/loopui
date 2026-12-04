@@ -58,8 +58,8 @@ namespace Harness::Automation
 
     namespace
     {
-        using Runtime::EventQueue::Event;
-        using Runtime::EventQueue::EventKind;
+        using Input::Event;
+        using Input::EventKind;
         namespace FrameReason = Runtime::FrameReason;
 
         Engine* g = nullptr;
@@ -445,16 +445,22 @@ namespace Harness::Automation
                     c += u'a' - u'A';
                     event->Modifiers |= Input::Modifier::Shift;
                 }
+                text = c >= u'a' && c <= u'z' && (event->Modifiers & Input::Modifier::Shift) ? c - (u'a' - u'A') : c;
                 for (u32 i = 0; i + 1 < sizeof(c_shiftPairs) - 1; i += 2)
                 {
-                    if (c == (u32)c_shiftPairs[i + 1]) event->Modifiers |= Input::Modifier::Shift;
-                    else if (c == (u32)c_shiftPairs[i] && (event->Modifiers & Input::Modifier::Shift)) c = (u32)c_shiftPairs[i + 1];
-                    else continue;
-                    event->ConsumedModifiers = Input::Modifier::Shift;
-                    break;
+                    if (c == (u32)c_shiftPairs[i + 1])
+                    {
+                        event->Modifiers |= Input::Modifier::Shift;
+                        c = (u32)c_shiftPairs[i];
+                        break;
+                    }
+                    if (c == (u32)c_shiftPairs[i] && (event->Modifiers & Input::Modifier::Shift))
+                    {
+                        text = (u32)c_shiftPairs[i + 1];
+                        break;
+                    }
                 }
                 event->Key = Input::Keys::Character(c);
-                text = c >= u'a' && c <= u'z' && (event->Modifiers & Input::Modifier::Shift) ? c - (u'a' - u'A') : c;
             }
             else
             {
@@ -469,9 +475,8 @@ namespace Harness::Automation
                 else if (code == Input::KeyCode::NumpadDecimal) text = u'.';
             }
             if (event->KeyPhase == Input::KeyPhase::Release) return 0;
-            event->IsText = Input::IsTextKey(event->Key, event->Modifiers, event->ConsumedModifiers);
-            const u16 remaining = (u16)(event->Modifiers & ~event->ConsumedModifiers & ~Input::Modifier::Shift);
-            return remaining ? 0 : text;
+            event->IsText = Input::IsTextKey(event->Key, event->Modifiers);
+            return (event->Modifiers & ~Input::Modifier::Shift) ? 0 : text;
         }
 
         Event TextEvent(u32 codePoint)
@@ -492,16 +497,15 @@ namespace Harness::Automation
         {
             const f64 scale = Number(Root(), S("scale"));
             Event event = {};
-            event.Kind = EventKind::PointerMove;
-            event.PointerPosition = { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
+            event.Kind = EventKind::MouseMove;
+            event.Position = { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
             return Push(event);
         }
         bool Button(Input::PointerButton button, bool down, u16 modifiers)
         {
             Event event = {};
-            event.Kind = EventKind::PointerButton;
+            event.Kind = down ? EventKind::PointerDown : EventKind::PointerUp;
             event.PointerButton = button;
-            event.PointerDown = down;
             event.Modifiers = modifiers;
             return Push(event);
         }
@@ -921,21 +925,45 @@ namespace Harness::Automation
             }
             return (!pending || Step()) && Step() && Follow();
         }
-        bool Scroll(const Json::Value* selector, f32 x, f32 y)
+        bool Scroll(const Json::Value* selector, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
         {
             if (!PointerReleased()) return false;
             const auto* target = Resolve(selector);
             if (!target || !Aim(Keep(Field(target, S("elementId"))), S("scroll"))) return false;
             Event event = {};
             event.Kind = EventKind::Scroll;
-            event.Scroll.Unit = Input::ScrollUnit::Pixel;
-            event.Scroll.X = x;
-            event.Scroll.Y = y;
+            event.ScrollUnit = unit;
+            event.GesturePhase = phase;
+            event.ScrollDeltaX = x;
+            event.ScrollDeltaY = y;
+            event.Modifiers = modifiers;
+            return Push(event) && Step() && Follow();
+        }
+        bool Magnify(const Json::Value* selector, f32 delta, Input::GesturePhase phase, u16 modifiers)
+        {
+            if (!PointerReleased()) return false;
+            const auto* target = Resolve(selector);
+            if (!target || !Aim(Keep(Field(target, S("elementId"))), S("hover"))) return false;
+            Event event = {};
+            event.Kind = EventKind::Magnify;
+            event.MagnifyDelta = delta;
+            event.GesturePhase = phase;
+            event.Modifiers = modifiers;
             return Push(event) && Step() && Follow();
         }
         bool PointerAt(i32 x, i32 y, const Input::PointerButton* button, bool down, u16 modifiers)
         {
             return Move({ x, y }) && (!button || Button(*button, down, modifiers)) && Step() && Follow();
+        }
+        bool TouchAt(Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers)
+        {
+            const f64 scale = Number(Root(), S("scale"));
+            Event event = {};
+            event.Kind = kind;
+            event.TouchId = touchId;
+            event.Position = { (i32)(x * scale), (i32)(y * scale) };
+            event.Modifiers = modifiers;
+            return Push(event) && Step() && Follow();
         }
 
         const Json::Value* Property(const Json::Value* element, const Json::Value* given)
@@ -1388,13 +1416,23 @@ namespace Harness::Automation
 
         void ScrollCommand(const Command& c)
         {
-            if (Scroll(&c.Target, c.ScrollX, c.ScrollY)) Settle(c);
+            if (Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers)) Settle(c);
+        }
+
+        void MagnifyCommand(const Command& c)
+        {
+            if (Magnify(&c.Target, c.MagnifyDelta, c.GesturePhase, c.Modifiers)) Settle(c);
         }
 
         void PointerCommand(const Command& c)
         {
             const bool move = c.Action == PointerAction::Move;
             if (PointerAt(c.Point.X, c.Point.Y, move ? nullptr : &c.Button, c.Action == PointerAction::Down, c.Modifiers)) Settle(c);
+        }
+
+        void TouchCommand(const Command& c)
+        {
+            if (TouchAt(c.TouchKind, c.TouchId, c.Point.X, c.Point.Y, c.Modifiers)) Settle(c);
         }
 
         void AssertCommand(const Command& c)
@@ -2064,7 +2102,9 @@ namespace Harness::Automation
             case Verb::Type: TypeCommand(c); break;
             case Verb::Key: KeyCommand(c); break;
             case Verb::Scroll: ScrollCommand(c); break;
+            case Verb::Magnify: MagnifyCommand(c); break;
             case Verb::Pointer: PointerCommand(c); break;
+            case Verb::Touch: TouchCommand(c); break;
             case Verb::Wait: WaitCommand(c); break;
             case Verb::Assert: AssertCommand(c); break;
             case Verb::Perf: PerfCommand(c); break;

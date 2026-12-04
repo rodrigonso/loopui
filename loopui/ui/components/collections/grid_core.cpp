@@ -566,6 +566,7 @@ namespace UI::GridCore
                                                         .Draggable()
                                                         .Hoverable()
                                                         .SuppressInteractionOverlays()
+                                                        .TouchAction(TouchAction::None)
                                                         .SetCursor(Cursor::SizeWE)
                                                         .Layer(Layer::Overlay));
 
@@ -603,7 +604,7 @@ namespace UI::GridCore
                 }
             }
 
-            if (!handleResult.MouseDoubleClicked(MouseButton::Left)) continue;
+            if (!handleResult.MouseDoubleClicked(::Input::PointerButton::Left)) continue;
 
             f32 targetContentPx = state->_FrameRecords[col]->MaxContentWidth;
             if (targetContentPx <= 0.0f) continue;
@@ -765,15 +766,27 @@ namespace UI::GridCore
         Element* header = GetCurrentParent();
         EndParent();
         ElementResult result = ResultFromElement(header);
-        if (result.MouseClicked(MouseButton::Right))
+        if (result.MouseClicked(::Input::PointerButton::Right))
         {
             state->_FrameHeaderRightClicked = true;
         }
 
         if (state->_FrameFixedColumns)
         {
-            ListCore::ScrollBy(state->List, FlexDirection::Column, result.ScrollY, true);
-            ListCore::ScrollBy(state->List, FlexDirection::Row, result.ScrollX, true);
+            const f32 maxX = ListCore::MaxScroll(state->List, FlexDirection::Row);
+            const f32 maxY = ListCore::MaxScroll(state->List, FlexDirection::Column);
+            ScrollAxes axes = ScrollAxes::Vertical;
+            if (maxX > 0.0f) axes = axes | ScrollAxes::Horizontal;
+            ConsumeScrollEvents(header->ID, axes, [&](const Event& evt, WheelDelta delta)
+            {
+                const bool animate = !evt.IsPreciseScroll();
+                const bool byRows = !evt.IsPreciseScroll();
+                ListCore::ScrollBy(state->List, FlexDirection::Row, delta.X, animate);
+                ListCore::ScrollBy(state->List, FlexDirection::Column, delta.Y, animate, byRows);
+            });
+            const f32 scrollX = ListCore::ScrollPixels(state->List, FlexDirection::Row);
+            const f32 scrollY = ListCore::ScrollPixels(state->List, FlexDirection::Column);
+            ReportScrollEnds(header, scrollY <= 0.0f, scrollY >= maxY - 0.5f, scrollX <= 0.0f, scrollX >= maxX - 0.5f);
         }
 
         return result;
@@ -830,7 +843,7 @@ namespace UI::GridCore
             state->_FrameSortClickedDirection = NextSortDirection(col, params.SortColumnIndex, params.SortDirection);
         }
 
-        if (cellResult.MouseClicked(MouseButton::Right))
+        if (cellResult.MouseClicked(::Input::PointerButton::Right))
         {
             state->_FrameHeaderRightClicked = true;
         }

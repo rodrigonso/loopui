@@ -2,7 +2,6 @@
 #include "loopui/ui/components/collections/list_view.h"
 #include "loopui/ui/components/collections/list_core.h"
 #include "loopui/ui/components/component.h"
-#include "loopui/ui/input/builtin_actions.h"
 
 namespace UI::ListView
 {
@@ -218,12 +217,11 @@ namespace UI::ListView
             {
                 return false;
             }
-            const auto& actions = Input::Builtins::Get();
-            if (state->_FrameAllowReorder && (event->Action == actions.ReorderPrevious || event->Action == actions.ReorderNext))
+            if (state->_FrameAllowReorder && (event->Action == Input::Builtins::ReorderPrevious || event->Action == Input::Builtins::ReorderNext))
             {
                 if (state->_FrameReorderActive) return true;
                 const i64 source = state->CursorIndex;
-                const i64 step = event->Action == actions.ReorderPrevious ? -1 : 1;
+                const i64 step = event->Action == Input::Builtins::ReorderPrevious ? -1 : 1;
                 if (source >= 0 && RowAt(state->_FrameModel, source).Reorderable)
                 {
                     state->_FrameReorderActive = true;

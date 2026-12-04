@@ -47,7 +47,7 @@ namespace UI::FilterableListView
         inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
         inputOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
         inputOpts.Behavior.SuppressKeyboardFocusRing = params.SuppressKeyboardFocusRing;
-        if (params.CaptureTab) inputOpts.Behavior.KeyboardCapture = Input::KeyboardCapture::FocusNav;
+        if (params.CaptureTab) inputOpts.Behavior.CaptureTab = true;
         if (params.Placeholder) inputOpts._Placeholder = params.Placeholder;
         if (params.LeadingButton) inputOpts._LeadingButton = params.LeadingButton;
         else if (params.LeadingIcon) inputOpts._LeadingIcon = params.LeadingIcon;
