@@ -65,8 +65,8 @@ namespace Harness
             if (!sep) return false;
             exe[sep - 1] = 0;
             const SChar* file = exe + sep;
-            u32 stemLen = SStr_Length(file);
 #if S_PLATFORM_WINDOWS
+            u32 stemLen = SStr_Length(file);
             if (stemLen > 4 && !SStr_CompareIgnoreCaseAscii(file + stemLen - 4, S(".exe"))) stemLen -= 4;
             SChar stem[256];
             if (stemLen >= 256) return false;
