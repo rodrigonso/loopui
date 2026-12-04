@@ -116,6 +116,12 @@ namespace UI
     using ElementRenderFn = void (*)(Element* element);
     using ElementMeasureFn = LayoutMeasureFn;
 
+    enum class TouchAction : u8
+    {
+        Auto = 0,
+        None,
+    };
+
     struct ElementBehavior
     {
         u32 Hoverable : 1 = false;
@@ -137,6 +143,7 @@ namespace UI
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
         u32 CaptureTab : 1 = false;
+        u32 TouchActionNone : 1 = false;
 
         inline bool IsKeyboardNavRoot() const { return KeyboardNavRootX || KeyboardNavRootY; }
         inline bool IsOpaqueKeyboardNavRoot() const { return IsKeyboardNavRoot() && !KeyboardNavRootTransparent; }
@@ -402,6 +409,7 @@ namespace UI
         Opt<bool> SuppressKeyboardFocusRing = {};
         Opt<bool> SkipTabOrder = {};
         Opt<bool> CaptureTab = {};
+        Opt<UI::TouchAction> TouchAction = {};
     };
 
     struct ElementLayout
@@ -589,6 +597,7 @@ namespace UI
     Type& SuppressPressedOverlay(bool v = true) { Behavior.SuppressPressedOverlay = v; return *this; }                                     \
     Type& SuppressKeyboardFocusRing(bool v = true) { Behavior.SuppressKeyboardFocusRing = v; return *this; }                               \
     Type& SuppressInteractionOverlays(bool v = true) { Behavior.SuppressHoverOverlay = v; Behavior.SuppressPressedOverlay = v; Behavior.SuppressKeyboardFocusRing = v; return *this; }\
+    Type& TouchAction(UI::TouchAction a) { Behavior.TouchAction = a; return *this; }                                                       \
     Type& SetCursor(UI::Cursor c) { Style.Cursor = c; return *this; }
 
 #define S_UI_SIZE_BUILDERS(Type)                                                                                                           \
@@ -650,6 +659,7 @@ namespace UI
     void SuppressPressedOverlay(bool v = true) = delete;                                                                                   \
     void SuppressKeyboardFocusRing(bool v = true) = delete;                                                                                \
     void SuppressInteractionOverlays(bool v = true) = delete;                                                                              \
+    void TouchAction(UI::TouchAction a) = delete;                                                                                          \
     void SetCursor(UI::Cursor c) = delete;
 
 #define S_UI_NO_SIZE_BUILDERS                                                                                                              \

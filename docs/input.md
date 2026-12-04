@@ -232,6 +232,21 @@ Two-finger pinch-to-zoom gestures arrive as `UI::EventKind::Magnify` events carr
 (fractional scale change matching macOS `NSEvent.magnification`, e.g. `+0.1` for +10%),
 `GesturePhase`, and logical pointer `Position`.
 
+## Touch input
+
+Touch contacts (`Input::EventKind::TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` on Windows
+`WM_POINTER*`) are resolved on the UI thread against element hit targets:
+
+- **Default (`UI::TouchAction::Auto`):** A 1-finger tap synthesizes a primary pointer click without
+  leaving sticky hover (`HoverSuppressed` clears on the next real mouse move or press). Dragging
+  past the touch slop threshold scrolls scrollable containers 1:1 with `ScrollUnit::Pixel`, followed
+  by bounds-aware exponential deceleration momentum on release. Two fingers resolve to either
+  `Magnify` (pinch) or 2-finger `Scroll` (pan).
+- **Direct manipulation (`ElementOptions::TouchAction(UI::TouchAction::None)`):** Opts an element
+  out of 1-finger scroll interception so dragging delivers immediate pointer press/move/release
+  events (used by sliders, splitters, scrollbars, color pickers, and custom canvases), while two
+  fingers emit simultaneous pan (`Scroll`) and pinch (`Magnify`) events.
+
 ## Dropping from other apps
 
 Files from a file manager, and a link, text or an image from a browser, can be dropped on an

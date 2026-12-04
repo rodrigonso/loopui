@@ -24,9 +24,6 @@ namespace
     constexpr u32 c_maxAppBarDragAreas = 16;
     constexpr u32 c_maxPressedNativeKeys = 64;
     constexpr u32 c_maxTouchContacts = 8;
-    constexpr f32 c_minPinchDistance = 16.0f;
-    constexpr ULONG_PTR c_touchSignatureMask = 0xFFFFFF00u;
-    constexpr ULONG_PTR c_touchSignature = 0xFF515700u;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
     constexpr UINT c_msgDestroyWindow = WM_APP;
     constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
@@ -47,13 +44,6 @@ namespace
         Input::Internal::NativeKey Native = {};
         Input::Key Logical = {};
         bool Occupied = false;
-    };
-
-    struct TouchContact
-    {
-        u32 Id = 0;
-        i32 X = 0;
-        i32 Y = 0;
     };
 
     struct State
@@ -84,15 +74,8 @@ namespace
         // Written by the window thread on a settings change, read by the render thread.
         u32 SystemThemeDark = 1;
         u32 ReducedMotion = 0;
-        TouchContact TouchContacts[c_maxTouchContacts] = {};
-        u32 TouchContactCount = 0;
-        bool TouchPinchActive = false;
-        bool TouchHadMulti = false;
-        bool TouchSentMagnify = false;
-        bool TouchSentPan = false;
-        f32 TouchPinchLastDist = 0.0f;
-        f32 TouchPinchLastMidX = 0.0f;
-        f32 TouchPinchLastMidY = 0.0f;
+        u32 ActiveTouchIds[c_maxTouchContacts] = {};
+        u32 ActiveTouchCount = 0;
         Windowing::LaunchConfig Launch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
@@ -298,12 +281,7 @@ namespace
 
         g_state->HasInputFocus = false;
         g_state->PendingHighSurrogate = 0;
-        g_state->TouchContactCount = 0;
-        g_state->TouchPinchActive = false;
-        g_state->TouchHadMulti = false;
-        g_state->TouchSentMagnify = false;
-        g_state->TouchSentPan = false;
-        g_state->TouchPinchLastDist = 0.0f;
+        g_state->ActiveTouchCount = 0;
         ClearPressedKeys();
 
         ReleaseOwnCapture(hwnd);
@@ -312,138 +290,36 @@ namespace
         Runtime::EventQueue::PostInputReset(Events());
     }
 
-    bool IsTouchSynthesizedMouseMessage()
-    {
-        return ((ULONG_PTR)::GetMessageExtraInfo() & c_touchSignatureMask) == c_touchSignature;
-    }
-
-    void EndTouchGesture(bool cancelled)
-    {
-        if (g_state->TouchSentMagnify || g_state->TouchSentPan)
-        {
-            const Input::GesturePhase phase = cancelled ? Input::GesturePhase::Cancelled : Input::GesturePhase::Ended;
-            const u16 modifiers = Input::Internal::QueryNativeModifiers();
-            if (g_state->TouchSentMagnify) Runtime::EventQueue::PostMagnify(Events(), { 0.0f, phase }, modifiers);
-            if (g_state->TouchSentPan) Runtime::EventQueue::PostScroll(Events(), { 0.0f, 0.0f, Input::ScrollUnit::Pixel, phase }, modifiers);
-        }
-        g_state->TouchPinchActive = false;
-        g_state->TouchSentMagnify = false;
-        g_state->TouchSentPan = false;
-        g_state->TouchPinchLastDist = 0.0f;
-    }
-
-    void TrackTouchPointer(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+    bool ForwardTouchPointer(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         const u32 pointerId = (u32)GET_POINTERID_WPARAM(wParam);
-        u32 idx = g_state->TouchContactCount;
-        for (u32 i = 0; i < g_state->TouchContactCount; i++)
-        {
-            if (g_state->TouchContacts[i].Id == pointerId) { idx = i; break; }
-        }
+        u32 idx = g_state->ActiveTouchCount;
+        for (u32 i = 0; i < g_state->ActiveTouchCount; i++)
+            if (g_state->ActiveTouchIds[i] == pointerId) { idx = i; break; }
 
-        if (idx == g_state->TouchContactCount)
+        if (idx == g_state->ActiveTouchCount)
         {
-            if (uMsg != WM_POINTERDOWN) return;
+            if (uMsg != WM_POINTERDOWN) return false;
             POINTER_INPUT_TYPE pointerType = PT_POINTER;
-            if (!::GetPointerType(pointerId, &pointerType) || pointerType != PT_TOUCH) return;
+            if (!::GetPointerType(pointerId, &pointerType) || pointerType != PT_TOUCH) return false;
+            if (g_state->ActiveTouchCount < c_maxTouchContacts) g_state->ActiveTouchIds[g_state->ActiveTouchCount++] = pointerId;
+        }
+        else if (uMsg == WM_POINTERUP || uMsg == WM_POINTERCAPTURECHANGED)
+        {
+            g_state->ActiveTouchIds[idx] = g_state->ActiveTouchIds[--g_state->ActiveTouchCount];
         }
 
-        if (uMsg == WM_POINTERDOWN)
+        POINT pt = { 0, 0 };
+        if (uMsg != WM_POINTERCAPTURECHANGED)
         {
-            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
-            if (idx == g_state->TouchContactCount && g_state->TouchContactCount < c_maxTouchContacts)
-                g_state->TouchContacts[g_state->TouchContactCount++] = { pointerId, (i32)pt.x, (i32)pt.y };
-            else if (idx < g_state->TouchContactCount)
-                g_state->TouchContacts[idx] = { pointerId, (i32)pt.x, (i32)pt.y };
-
-            if (g_state->TouchContactCount >= 2 && !g_state->TouchPinchActive)
-            {
-                const TouchContact& a = g_state->TouchContacts[0];
-                const TouchContact& b = g_state->TouchContacts[1];
-                g_state->TouchPinchActive = true;
-                g_state->TouchHadMulti = true;
-                g_state->TouchSentMagnify = false;
-                g_state->TouchSentPan = false;
-                g_state->TouchPinchLastDist = hypotf((f32)(b.X - a.X), (f32)(b.Y - a.Y));
-                g_state->TouchPinchLastMidX = 0.5f * (f32)(a.X + b.X);
-                g_state->TouchPinchLastMidY = 0.5f * (f32)(a.Y + b.Y);
-                ReleaseOwnCapture(hwnd);
-                Runtime::EventQueue::PostInputReset(Events());
-            }
-            return;
         }
-
-        if (uMsg == WM_POINTERUPDATE)
-        {
-            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            ::ScreenToClient(hwnd, &pt);
-            g_state->TouchContacts[idx].X = (i32)pt.x;
-            g_state->TouchContacts[idx].Y = (i32)pt.y;
-
-            if (!g_state->TouchPinchActive || g_state->TouchContactCount < 2) return;
-
-            const TouchContact& a = g_state->TouchContacts[0];
-            const TouchContact& b = g_state->TouchContacts[1];
-            const f32 dist = hypotf((f32)(b.X - a.X), (f32)(b.Y - a.Y));
-            const f32 midX = 0.5f * (f32)(a.X + b.X);
-            const f32 midY = 0.5f * (f32)(a.Y + b.Y);
-            const u16 modifiers = Input::Internal::QueryNativeModifiers();
-
-            Runtime::EventQueue::PostPointerMove(Events(), (i32)midX, (i32)midY);
-
-            if (dist >= c_minPinchDistance)
-            {
-                if (g_state->TouchPinchLastDist < c_minPinchDistance)
-                {
-                    g_state->TouchPinchLastDist = dist;
-                }
-                else
-                {
-                    const f32 magnifyDelta = dist / g_state->TouchPinchLastDist - 1.0f;
-                    if (fabsf(magnifyDelta) >= 1e-4f)
-                    {
-                        const Input::GesturePhase phase = g_state->TouchSentMagnify ? Input::GesturePhase::Changed : Input::GesturePhase::Began;
-                        g_state->TouchSentMagnify = true;
-                        g_state->TouchPinchLastDist = dist;
-                        Runtime::EventQueue::PostMagnify(Events(), { magnifyDelta, phase }, modifiers);
-                    }
-                }
-            }
-
-            const f32 dpiScale = Windowing::GetScaleFactor();
-            const f32 invScale = dpiScale > 0.0f ? 1.0f / dpiScale : 1.0f;
-            const f32 dx = (g_state->TouchPinchLastMidX - midX) * invScale;
-            const f32 dy = (g_state->TouchPinchLastMidY - midY) * invScale;
-            if (fabsf(dx) >= 0.01f || fabsf(dy) >= 0.01f)
-            {
-                const Input::GesturePhase phase = g_state->TouchSentPan ? Input::GesturePhase::Changed : Input::GesturePhase::Began;
-                g_state->TouchSentPan = true;
-                g_state->TouchPinchLastMidX = midX;
-                g_state->TouchPinchLastMidY = midY;
-                Runtime::EventQueue::PostScroll(Events(), { dx, dy, Input::ScrollUnit::Pixel, phase }, modifiers);
-            }
-            return;
-        }
-
-        // WM_POINTERUP / WM_POINTERCAPTURECHANGED
-        if (idx < g_state->TouchContactCount)
-        {
-            for (u32 i = idx + 1; i < g_state->TouchContactCount; i++) g_state->TouchContacts[i - 1] = g_state->TouchContacts[i];
-            g_state->TouchContactCount--;
-        }
-        if (g_state->TouchContactCount < 2 && g_state->TouchPinchActive)
-            EndTouchGesture(uMsg == WM_POINTERCAPTURECHANGED);
-        if (g_state->TouchContactCount == 0) g_state->TouchHadMulti = false;
-    }
-
-    bool SuppressLegacyTouchGesture(LPARAM lParam)
-    {
-        GESTUREINFO gi = {};
-        gi.cbSize = sizeof(gi);
-        if (!::GetGestureInfo((HGESTUREINFO)lParam, &gi)) return false;
-        if (gi.dwID != GID_ZOOM && !g_state->TouchPinchActive && !g_state->TouchHadMulti) return false;
-        ::CloseGestureInfoHandle((HGESTUREINFO)lParam);
+        const Input::EventKind kind = uMsg == WM_POINTERDOWN   ? Input::EventKind::TouchDown
+                                    : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
+                                    : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
+                                                               : Input::EventKind::TouchCancel;
+        Runtime::EventQueue::PostTouch(Events(), kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
         return true;
     }
 
@@ -964,8 +840,6 @@ namespace
         }
         case WM_MOUSEMOVE:
         {
-            if ((g_state->TouchPinchActive || g_state->TouchHadMulti) && IsTouchSynthesizedMouseMessage()) return 0;
-
             TRACKMOUSEEVENT tme = {};
             tme.cbSize = sizeof(TRACKMOUSEEVENT);
             tme.dwFlags = TME_LEAVE;
@@ -981,13 +855,11 @@ namespace
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
         {
-            if ((g_state->TouchPinchActive || g_state->TouchHadMulti) && IsTouchSynthesizedMouseMessage()) return 0;
             PushPointerButtonEvent(hwnd, Input::PointerButton::Left, true, wParam);
             return 0;
         }
         case WM_LBUTTONUP:
         {
-            if ((g_state->TouchPinchActive || g_state->TouchHadMulti) && IsTouchSynthesizedMouseMessage()) return 0;
             PushPointerButtonEvent(hwnd, Input::PointerButton::Left, false, wParam);
             return 0;
         }
@@ -1051,12 +923,7 @@ namespace
         case WM_POINTERUP:
         case WM_POINTERCAPTURECHANGED:
         {
-            TrackTouchPointer(hwnd, uMsg, wParam, lParam);
-            break;
-        }
-        case WM_GESTURE:
-        {
-            if (SuppressLegacyTouchGesture(lParam)) return 0;
+            if (ForwardTouchPointer(hwnd, uMsg, wParam, lParam)) return 0;
             break;
         }
         case WM_SYSCOMMAND:

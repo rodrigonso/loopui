@@ -955,6 +955,16 @@ namespace Harness::Automation
         {
             return Move({ x, y }) && (!button || Button(*button, down, modifiers)) && Step() && Follow();
         }
+        bool TouchAt(Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers)
+        {
+            const f64 scale = Number(Root(), S("scale"));
+            Event event = {};
+            event.Kind = kind;
+            event.TouchId = touchId;
+            event.Position = { (i32)(x * scale), (i32)(y * scale) };
+            event.Modifiers = modifiers;
+            return Push(event) && Step() && Follow();
+        }
 
         const Json::Value* Property(const Json::Value* element, const Json::Value* given)
         {
@@ -1418,6 +1428,11 @@ namespace Harness::Automation
         {
             const bool move = c.Action == PointerAction::Move;
             if (PointerAt(c.Point.X, c.Point.Y, move ? nullptr : &c.Button, c.Action == PointerAction::Down, c.Modifiers)) Settle(c);
+        }
+
+        void TouchCommand(const Command& c)
+        {
+            if (TouchAt(c.TouchKind, c.TouchId, c.Point.X, c.Point.Y, c.Modifiers)) Settle(c);
         }
 
         void AssertCommand(const Command& c)
@@ -2089,6 +2104,7 @@ namespace Harness::Automation
             case Verb::Scroll: ScrollCommand(c); break;
             case Verb::Magnify: MagnifyCommand(c); break;
             case Verb::Pointer: PointerCommand(c); break;
+            case Verb::Touch: TouchCommand(c); break;
             case Verb::Wait: WaitCommand(c); break;
             case Verb::Assert: AssertCommand(c); break;
             case Verb::Perf: PerfCommand(c); break;

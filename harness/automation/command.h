@@ -23,6 +23,7 @@ namespace Harness::Automation
         Scroll,
         Magnify,
         Pointer,
+        Touch,
         Wait,
         Assert,
         Perf,
@@ -75,6 +76,8 @@ namespace Harness::Automation
         // key --action: press the chord the action is bound to here, plus Modifiers.
         const SChar* ActionId = nullptr;
         PointerAction Action = PointerAction::Move;
+        Input::EventKind TouchKind = Input::EventKind::TouchDown;
+        u32 TouchId = 1;
         Input::PointerButton Button = Input::PointerButton::Left;
         u32 Count = 1;
         Json::Value Destination = {};

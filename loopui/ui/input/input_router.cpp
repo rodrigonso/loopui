@@ -1,7 +1,9 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
+#include "loopui/ui/settings.h"
 #include "loopui/runtime/runtime.h"
 #include "loopui/platform/input/drop_internal.h"
+#include <cmath>
 
 namespace UI
 {
@@ -106,31 +108,45 @@ namespace UI
             return element->State.FloatingRootID == (hover ? hover->State.FloatingRootID : 0);
         }
 
-        struct PointerTargets { Element* Hover = nullptr; Element* Press = nullptr; Element* Scroll = nullptr; };
+        using Internal::PointerTargets;
+        using Internal::FindPointerTargets;
+        using Internal::CanElementScrollAxis;
 
-        PointerTargets FindPointerTargets(Point32 position)
+        bool HasTouchActionNone(Element* el)
         {
-            PointerTargets targets;
-            Element* root = g_Context->RootElement;
-            bool inAppBarControl = false;
-            for (u32 i = 0; i < g_Context->AppBarControlAreaCount; i++)
-                if (PointInRect(position, g_Context->AppBarControlAreas[i])) { inAppBarControl = true; break; }
+            for (Element* cur = el; cur; cur = VisualParentOf(cur))
+                if (cur->Behavior.TouchActionNone) return true;
+            return false;
+        }
 
-            TraverseHitOrder(root, position,
-                [&](Element* el, u16)
-                {
-                    const auto& b = el->Behavior;
-                    if (el == root || !(b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable)) return true;
-                    if (!PointInRect(position, HitRect(el))) return true;
-                    if (inAppBarControl && el->State.FloatingRootID == el->ID.Value && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
-                        return true;
-                    if (!targets.Hover) targets.Hover = el;
-                    if (!targets.Press && b.MouseClickable) targets.Press = el;
-                    if (!targets.Scroll && el->Internal.Scrollable && el->State.FloatingRootID == targets.Hover->State.FloatingRootID)
-                        targets.Scroll = el;
-                    return !(targets.Press && targets.Scroll);
-                });
-            return targets;
+        void TrackMouseButtonEdge(const Event& evt)
+        {
+            if (!IsMouseButton(evt.PointerButton)) return;
+            auto& edges = g_Context->Mouse[MouseButtonIndex(evt.PointerButton)];
+            if (evt.Kind == EventKind::PointerDown) { edges.Pressed = true; edges.Down = true; }
+            if (evt.Kind == EventKind::PointerUp) edges.Down = false;
+        }
+
+        void LinkEvent(Event* e, Event* before)
+        {
+            auto& q = g_Context->Events;
+            if (before)
+            {
+                e->Prev = before->Prev;
+                e->Next = before;
+                if (before->Prev) before->Prev->Next = e;
+                else q.First = e;
+                before->Prev = e;
+            }
+            else
+            {
+                e->Prev = q.Last;
+                e->Next = nullptr;
+                if (q.Last) q.Last->Next = e;
+                else q.First = e;
+                q.Last = e;
+            }
+            q.Count++;
         }
 
         Element* ChainScrollTarget(const PointerTargets& targets, const Event& evt)
@@ -141,20 +157,14 @@ namespace UI
             {
                 if (!el->Internal.Scrollable) continue;
                 if (el->State.FloatingRootID != floating) break;
-                bool canScroll = false;
+                f32 dx = evt.ScrollDeltaX, dy = evt.ScrollDeltaY;
                 if (el->OwnsScroll)
                 {
                     const WheelDelta d = ResolveWheelDelta(evt, ScrollableAxes(el));
-                    canScroll = (d.X < 0.0f && el->Scroll.TargetX > 0.0f) || (d.X > 0.0f && el->Scroll.TargetX < (f32)el->Geometry.OverflowSize.Width)
-                                || (d.Y < 0.0f && el->Scroll.TargetY > 0.0f) || (d.Y > 0.0f && el->Scroll.TargetY < (f32)el->Geometry.OverflowSize.Height);
+                    dx = d.X;
+                    dy = d.Y;
                 }
-                else
-                {
-                    const bool canY = evt.ScrollDeltaY != 0.0f && !(el->ScrollEnds & (evt.ScrollDeltaY < 0.0f ? 1 : 2));
-                    const bool canX = evt.ScrollDeltaX != 0.0f && !(el->ScrollEnds & (evt.ScrollDeltaX < 0.0f ? 4 : 8));
-                    canScroll = canY || canX;
-                }
-                if (canScroll) return el;
+                if (CanElementScrollAxis(el, dx, dy)) return el;
             }
             return targets.Scroll;
         }
@@ -736,7 +746,7 @@ namespace UI
                     {
                         if (activates)
                         {
-                            ctx->HotID = element->ID;
+                            if (!ctx->HoverSuppressed) ctx->HotID = element->ID;
                             ctx->ActiveID[btnIdx] = element->ID;
                             result.Flags |= (LeftPressed << btnIdx);
                             result.PressPosition = evtMouse;
@@ -898,9 +908,73 @@ namespace UI
             ctx->FrameModifiers = 0;
         }
 
+        PointerTargets FindPointerTargets(Point32 position)
+        {
+            PointerTargets targets;
+            Element* root = g_Context->RootElement;
+            bool inAppBarControl = false;
+            for (u32 i = 0; i < g_Context->AppBarControlAreaCount; i++)
+                if (PointInRect(position, g_Context->AppBarControlAreas[i])) { inAppBarControl = true; break; }
+
+            TraverseHitOrder(root, position,
+                [&](Element* el, u16)
+                {
+                    const auto& b = el->Behavior;
+                    if (el == root) return true;
+                    const bool interactive = b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable;
+                    if (!interactive && !b.TouchActionNone) return true;
+                    if (!PointInRect(position, HitRect(el))) return true;
+                    if (inAppBarControl && el->State.FloatingRootID == el->ID.Value && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
+                        return true;
+                    if (b.TouchActionNone && !targets.Hover) targets.TouchActionNone = true;
+                    if (!interactive) return true;
+                    if (!targets.Hover) targets.Hover = el;
+                    if (!targets.Press && b.MouseClickable) targets.Press = el;
+                    if (!targets.Scroll && el->Internal.Scrollable && el->State.FloatingRootID == targets.Hover->State.FloatingRootID)
+                        targets.Scroll = el;
+                    return !(targets.Press && targets.Scroll);
+                });
+            if (!targets.TouchActionNone && HasTouchActionNone(targets.Hover ? targets.Hover : targets.Scroll))
+                targets.TouchActionNone = true;
+            return targets;
+        }
+
+        bool CanElementScrollAxis(const Element* el, f32 dx, f32 dy, bool* outCanX, bool* outCanY)
+        {
+            bool canX = false, canY = false;
+            if (el && el->Internal.Scrollable)
+            {
+                if (el->OwnsScroll)
+                {
+                    canX = (dx < 0.0f && el->Scroll.TargetX > 0.0f) || (dx > 0.0f && el->Scroll.TargetX < (f32)el->Geometry.OverflowSize.Width);
+                    canY = (dy < 0.0f && el->Scroll.TargetY > 0.0f) || (dy > 0.0f && el->Scroll.TargetY < (f32)el->Geometry.OverflowSize.Height);
+                }
+                else
+                {
+                    canY = dy != 0.0f && !(el->ScrollEnds & (dy < 0.0f ? 1 : 2));
+                    canX = dx != 0.0f && !(el->ScrollEnds & (dx < 0.0f ? 4 : 8));
+                }
+            }
+            if (outCanX) *outCanX = canX;
+            if (outCanY) *outCanY = canY;
+            return canX || canY;
+        }
+
+        void InsertLogicalEventBefore(Event* before, const Event& evt)
+        {
+            auto* ctx = g_Context;
+            Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);
+            *e = evt;
+            e->Next = e->Prev = nullptr;
+            if (e->Kind == EventKind::MouseMove) ctx->MousePosition = e->Position;
+            TrackMouseButtonEdge(*e);
+            LinkEvent(e, before);
+        }
+
         void RouteFrameInput()
         {
             auto* ctx = g_Context;
+            ResolveTouchEvents();
             ResolveKeyEvents();
             ctx->CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
             RoutePointerInput();
@@ -1085,7 +1159,7 @@ namespace UI
         {
             element->State.KeyboardFocus = KeyboardFocusState::None;
             const Point32 passiveMouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
-            if (PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
+            if (!ctx->HoverSuppressed && PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
                 result.Flags |= MouseOver;
             return result;
         }
@@ -1139,7 +1213,7 @@ namespace UI
         }
 
         const Point32 mouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
-        if (PointInRect(mouse, elGeo.BorderRect) && PointInRect(mouse, elGeo.ClipRect) && hoverAllowed())
+        if (!ctx->HoverSuppressed && PointInRect(mouse, elGeo.BorderRect) && PointInRect(mouse, elGeo.ClipRect) && hoverAllowed())
         {
             result.Flags |= MouseOver;
             if ((isClickable || elFlags.Hoverable) && (!ctx->PointerRoutingValid || ctx->HoverTarget == element)
@@ -1259,6 +1333,7 @@ namespace UI
         const f32 scale = ctx->FrameContext->Scale;
         if (evt.Kind == EventKind::MouseMove)
         {
+            ctx->HoverSuppressed = false;
             ctx->MousePosition = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
             e->Position = ctx->MousePosition;
         }
@@ -1266,9 +1341,16 @@ namespace UI
         {
             e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
         }
+        else if (evt.Kind == EventKind::TouchDown || evt.Kind == EventKind::TouchMove
+                 || evt.Kind == EventKind::TouchUp || evt.Kind == EventKind::TouchCancel)
+        {
+            ctx->HoverSuppressed = true;
+            e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
+        }
         else if (evt.Kind == EventKind::Scroll || evt.Kind == EventKind::Magnify
                  || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None))
         {
+            if (evt.Kind == EventKind::PointerDown) ctx->HoverSuppressed = false;
             e->Position = ctx->MousePosition;
         }
 
@@ -1278,18 +1360,8 @@ namespace UI
             else { ::Input::Internal::Drop::Release(evt.DropPayload); e->DropPayload = nullptr; }
         }
         if (evt.Kind == EventKind::InputReset) ctx->ResetPointerInput();
-        if (IsMouseButton(evt.PointerButton))
-        {
-            auto& edges = ctx->Mouse[MouseButtonIndex(evt.PointerButton)];
-            if (evt.Kind == EventKind::PointerDown) { edges.Pressed = true; edges.Down = true; }
-            if (evt.Kind == EventKind::PointerUp) edges.Down = false;
-        }
-
-        e->Prev = ctx->Events.Last;
-        if (ctx->Events.Last) ctx->Events.Last->Next = e;
-        else ctx->Events.First = e;
-        ctx->Events.Last = e;
-        ctx->Events.Count++;
+        TrackMouseButtonEdge(*e);
+        LinkEvent(e, nullptr);
         ctx->UnconsumedEventMask |= (1u << (u8)e->Kind);
         ctx->FrameModifiers |= e->Modifiers;
     }

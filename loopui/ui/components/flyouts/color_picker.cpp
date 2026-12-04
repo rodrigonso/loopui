@@ -513,7 +513,7 @@ namespace UI::ColorPicker
             BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizePixels(editorWidth)).Gap(Sp(Theme::Spacing::M)));
 
             const ElementOptions surfaceOptions =
-                ElementOptions{}.Width(SizeFill()).Clickable().KeyboardActivatable().SuppressHoverOverlay().SuppressPressedOverlay();
+                ElementOptions{}.Width(SizeFill()).Clickable().KeyboardActivatable().SuppressHoverOverlay().SuppressPressedOverlay().TouchAction(TouchAction::None);
 
             Element& area = BeginContainer<AreaResult>(S("__area"),
                 ElementOptions(surfaceOptions)

@@ -48,6 +48,7 @@ namespace Runtime::EventQueue
     void PostPointerButton(Queue* queue, Input::PointerButton button, bool isDown, u16 modifiers);
     void PostScroll(Queue* queue, const Input::ScrollDelta& delta, u16 modifiers);
     void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers);
+    void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers);
     void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers);
     void PostText(Queue* queue, u32 codePoint);
     void PostInputReset(Queue* queue);

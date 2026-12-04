@@ -182,6 +182,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/ui.cpp
     loopui/ui/input/actions.cpp
     loopui/ui/input/input_router.cpp
+    loopui/ui/input/touch.cpp
     loopui/ui/layout.cpp
     loopui/ui/animations.cpp
     loopui/ui/debug_overlay.cpp

@@ -228,6 +228,10 @@ namespace Input
         PointerUp,
         Scroll,
         Magnify,
+        TouchDown,
+        TouchMove,
+        TouchUp,
+        TouchCancel,
         Text,
         Key,
         Action,
@@ -252,6 +256,7 @@ namespace Input
         ScrollUnit ScrollUnit = ScrollUnit::Line;
         GesturePhase GesturePhase = GesturePhase::None;
         f32 MagnifyDelta = 0;
+        u32 TouchId = 0;
         u32 CodePoint = 0;
         u64 TimestampUs = 0;
         DropSummary DropSummary = {};

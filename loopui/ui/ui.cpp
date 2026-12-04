@@ -404,6 +404,7 @@ namespace UI
                 .SuppressKeyboardFocusRing = bo.SuppressKeyboardFocusRing.Or(false),
                 .SkipTabOrder = bo.SkipTabOrder.Or(false),
                 .CaptureTab = captureTab,
+                .TouchActionNone = bo.TouchAction.Or(TouchAction::Auto) == TouchAction::None,
             };
 
             element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == elementId
@@ -521,6 +522,7 @@ namespace UI
         Input::Internal::RegisterBuiltins();
         ctx->Overlay = DebugOverlay::Create(permanentArena);
         DebugOverlay::Bind(ctx->Overlay);
+        ctx->Touch = CreateTouchState(permanentArena);
 
         ctx->Arena = permanentArena;
         ctx->OwnerThread = SCurrentThreadId();

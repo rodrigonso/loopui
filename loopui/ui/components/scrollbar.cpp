@@ -210,7 +210,7 @@ namespace UI
         ElementResult ContainerBar(Element* content, bool isHorizontal, bool hasOverflow, bool crossBar)
         {
             const SChar* key = isHorizontal ? S("__hscrollbar") : S("__scrollbar");
-            Element& sb = MakeElement<ScrollbarResult>(key, content->ID.Value, ScrollbarOptions(isHorizontal, crossBar).Draggable(hasOverflow).RenderBackground(RenderContainerScrollbar));
+            Element& sb = MakeElement<ScrollbarResult>(key, content->ID.Value, ScrollbarOptions(isHorizontal, crossBar).Draggable(hasOverflow).TouchAction(TouchAction::None).RenderBackground(RenderContainerScrollbar));
             auto& data = sb.DataAs<ScrollbarResult>();
             data.ContentID = content->ID;
             data.IsHorizontal = isHorizontal;
@@ -318,7 +318,7 @@ namespace UI
         const bool isHorizontal = IsHorizontal(params);
         const bool hasOverflow = params.ContentExtent > params.ViewportExtent;
 
-        Element& sb = MakeElement<ScrollbarResult>(id, ScrollbarOptions(isHorizontal).Draggable(hasOverflow).RenderBackground(RenderAxisScrollbar));
+        Element& sb = MakeElement<ScrollbarResult>(id, ScrollbarOptions(isHorizontal).Draggable(hasOverflow).TouchAction(TouchAction::None).RenderBackground(RenderAxisScrollbar));
         auto* renderData = &sb.DataAs<ScrollbarResult>();
         renderData->Params = params;
         renderData->ContentID = {};

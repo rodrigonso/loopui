@@ -17,7 +17,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   lifecycle phases across both Windows and macOS.
 - First-class pinch-to-zoom `UI::EventKind::Magnify` events (`MagnifyDelta` + `GesturePhase`) on
   both Windows (DirectManipulation) and macOS (`magnifyWithEvent:`), plus `UI::Event::IsPreciseScroll()`
-  and `UI::Event::IsMomentum()` helpers and `scroll --unit/--phase` / `magnify` CLI harness commands.
+  and `UI::Event::IsMomentum()` helpers and `scroll --unit/--phase`, `magnify`, and `touch` CLI
+  harness commands.
+- UI-thread touchscreen gesture recognition (`loopui/ui/input/touch.cpp`) from raw Win32 `WM_POINTER`
+  touch contacts (`Input::EventKind::Touch*`): 1-finger tap with sticky-hover suppression, 1-finger
+  scroll with bounds-aware momentum, 2-finger pinch/pan, and `ElementOptions::TouchAction(UI::TouchAction::None)`
+  for direct-drag controls and canvases (applied to `Slider`, `SplitView`, `Scrollbar`, and `ColorPicker`).
 
 ### Changed
 

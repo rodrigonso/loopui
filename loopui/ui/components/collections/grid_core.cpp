@@ -566,6 +566,7 @@ namespace UI::GridCore
                                                         .Draggable()
                                                         .Hoverable()
                                                         .SuppressInteractionOverlays()
+                                                        .TouchAction(TouchAction::None)
                                                         .SetCursor(Cursor::SizeWE)
                                                         .Layer(Layer::Overlay));
 

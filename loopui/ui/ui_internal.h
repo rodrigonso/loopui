@@ -15,6 +15,10 @@ namespace UI::Internal
     struct FrameContext { SArena* Arena = nullptr; Size32 WindowSize = {}; f32 Scale = 1.0f; };
     struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
     struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };
+    struct TouchState;
+    struct PointerTargets { Element* Hover = nullptr; Element* Press = nullptr; Element* Scroll = nullptr; bool TouchActionNone = false; };
+
+    void ResetTouchState(TouchState* touch);
 
     struct Context
     {
@@ -118,11 +122,16 @@ namespace UI::Internal
 
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
 
+        TouchState* Touch = nullptr;
+        u8 HoverSuppressed : 1 = false;
+
         void ResetPointerInput()
         {
             for (ElementID& active : ActiveID) active = 0;
             for (MouseEdges& edges : Mouse) edges = {};
             ResetGestures();
+            ResetTouchState(Touch);
+            HoverSuppressed = false;
         }
 
         static constexpr u32 PRESS_HISTORY_DEPTH = 3;
@@ -198,6 +207,11 @@ namespace UI::Internal
     void ApplyKeyboardScroll();
     void PruneKeyboardNavFocus();
     void RetireElementInput(ElementID id);
+    PointerTargets FindPointerTargets(Point32 position);
+    bool CanElementScrollAxis(const Element* el, f32 dx, f32 dy, bool* outCanX = nullptr, bool* outCanY = nullptr);
+    void InsertLogicalEventBefore(Event* before, const Event& evt);
+    TouchState* CreateTouchState(SArena* arena);
+    void ResolveTouchEvents();
     ElementID UpdateDropTarget(bool syncElementState);
     Element* ResolveParentKeyboardNavRoot(Element* element);
     Element* ResolveKeyboardFocusTarget();

@@ -166,7 +166,7 @@ namespace UI
 
         void TakePointer(ElementOptions* options)
         {
-            options->Clickable().Hoverable().Draggable().SuppressInteractionOverlays().SetCursor(Cursor::Hand);
+            options->Clickable().Hoverable().Draggable().SuppressInteractionOverlays().TouchAction(TouchAction::None).SetCursor(Cursor::Hand);
         }
 
         ElementOptions SliderRootOptions(const SliderOptions& options, ComponentSize size, const SliderMetrics& metrics, u16 labelSpace)

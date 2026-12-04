@@ -212,6 +212,16 @@ namespace Runtime::EventQueue
         });
     }
 
+    void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers)
+    {
+        ProduceInput(queue, {
+            .Kind = kind,
+            .Modifiers = modifiers,
+            .Position = { x, y },
+            .TouchId = touchId,
+        });
+    }
+
     void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers)
     {
         ProduceInput(queue, {

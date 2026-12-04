@@ -570,6 +570,25 @@ namespace Harness::Automation
                 return PointerButton() && PointerModifiers();
             }
 
+            bool Touch()
+            {
+                const SChar* action = Positionals[0];
+                if (Is(action, S("down"))) Out->TouchKind = Input::EventKind::TouchDown;
+                else if (Is(action, S("move"))) Out->TouchKind = Input::EventKind::TouchMove;
+                else if (Is(action, S("up"))) Out->TouchKind = Input::EventKind::TouchUp;
+                else if (Is(action, S("cancel"))) Out->TouchKind = Input::EventKind::TouchCancel;
+                else return Invalid(S("touch takes down, move, up or cancel."));
+                i64 id = 0, x = 0, y = 0;
+                if (!ParseInteger(Positionals[1], 1, 65535, &id))
+                    return Invalid(S("touch takes a contact id from 1 to 65535."));
+                if (!ParseInteger(Positionals[2], 0, 32767, &x) || !ParseInteger(Positionals[3], 0, 32767, &y))
+                    return Invalid(S("touch takes X and Y in logical pixels from 0 to 32767."));
+                Out->TouchId = (u32)id;
+                Out->Point = { (i32)x, (i32)y };
+                Out->HasPoint = true;
+                return PointerModifiers();
+            }
+
             bool Wait()
             {
                 i64 frames = 0, delta = 0, maxFrames = 0, timeoutMs = 0;
@@ -675,6 +694,7 @@ namespace Harness::Automation
             { S("magnify"), Verb::Magnify, &Parser::Magnify,
                 c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
             { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 3, 3 },
+            { S("touch"), Verb::Touch, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 4, 4 },
             { S("wait"), Verb::Wait, &Parser::Wait,
                 c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
             { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },

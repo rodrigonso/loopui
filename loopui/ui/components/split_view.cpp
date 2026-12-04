@@ -80,6 +80,7 @@ namespace UI::SplitView
                                          .SuppressHoverOverlay()
                                          .SuppressPressedOverlay()
                                          .SuppressKeyboardFocusRing()
+                                         .TouchAction(TouchAction::None)
                                          .SetCursor(state->Vertical ? Cursor::SizeNS : Cursor::SizeWE)
                                          .RenderBackground(RenderHandle);
             const u16 hit = HitThickness();
