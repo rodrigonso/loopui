@@ -119,7 +119,6 @@ namespace Renderer
                 return &target;
             }
             S_FAIL(S("Metal renderer ran out of render targets"));
-            return nullptr;
         }
 
         void ReleaseTarget(Target* target)
