@@ -76,7 +76,7 @@ _run_arch("check-fail" 1 "\"rule\": \"layer_order\"" check --cache "${_cur_cache
 _run_arch("diff-breaking" 1 "\"changed_api\": 1" diff "${_base_cache}" --cache "${_cur_cache}" --fail-on-breaking)
 
 set(_diff_html "${LOOPUI_TEST_TMP_DIR}/diff.html")
-_run_arch("html-diff" 0 "Wrote" html --cache "${_cur_cache}" --diff "${_base_cache}" --out "${_diff_html}")
+_run_arch("render-html-diff" 0 "Wrote" render html --cache "${_cur_cache}" --diff "${_base_cache}" --out "${_diff_html}")
 if(NOT EXISTS "${_diff_html}")
     message(FATAL_ERROR "test_loopui_arch: diff.html not written")
 endif()
@@ -90,5 +90,23 @@ if(_ns_pos EQUAL -1)
     message(FATAL_ERROR "test_loopui_arch: diff.html missing nodeStatus diff payload")
 endif()
 
+set(_api_md "${LOOPUI_TEST_TMP_DIR}/api.md")
+_run_arch("render-api" 0 "Wrote" render api --cache "${_cur_cache}" --out "${_api_md}")
+if(NOT EXISTS "${_api_md}")
+    message(FATAL_ERROR "test_loopui_arch: api.md not written")
+endif()
+file(READ "${_api_md}" _api_content)
+foreach(_expected IN ITEMS
+    "## Index"
+    "## Button (`loopui/ui/components/button.h`)"
+    "#include \"loopui/ui/components/button.h\""
+    "bool Button();"
+    "bool Step(int, float);")
+    string(FIND "${_api_content}" "${_expected}" _api_pos)
+    if(_api_pos EQUAL -1)
+        message(FATAL_ERROR "test_loopui_arch: api.md missing '${_expected}'\n${_api_content}")
+    endif()
+endforeach()
+
 file(REMOVE_RECURSE "${LOOPUI_TEST_TMP_DIR}")
-message(STATUS "test_loopui_arch: OK - all query, diff, check, and html cases passed.")
+message(STATUS "test_loopui_arch: OK - all query, diff, check, and render cases passed.")

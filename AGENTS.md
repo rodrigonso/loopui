@@ -6,7 +6,7 @@ the user to click through the app, and don't claim a UI change works until you h
 
 - Full CLI, target, assertion, timing and error reference: [docs/harness.md](docs/harness.md)
 - CSS-to-LoopUI layout mapping: [docs/css.md](docs/css.md)
-- API reference (`loopui docs api <query> --raw`), styling, services, input, architecture:
+- API reference (`loopui docs <query> --raw`), styling, services, input, architecture:
   [docs/styling.md](docs/styling.md), [docs/services.md](docs/services.md),
   [docs/input.md](docs/input.md), [docs/architecture.md](docs/architecture.md)
 
@@ -60,8 +60,9 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   When editing `templates/app`, run `loopui test LoopUITemplateApp templates/app/tests`.
 - **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - **Architecture queries (`loopui_arch`):** Extract compiler-verified dependencies and APIs into a
-  cache with `loopui_arch extract --cache build/arch_cache.json`, then run `query <summary|nodes|deps|api|impact|cycles>`,
-  `diff <base.json>`, `check`, or `html` (see [docs/architecture.md](docs/architecture.md#architecture-graph-loopui_arch)).
+  cache with `loopui_arch extract --cache build/arch_cache.json`, then run `render <html|api>`,
+  `query <summary|nodes|deps|api|impact|cycles>`, `diff <base.json>`, or `check`
+  (see [docs/architecture.md](docs/architecture.md#architecture-graph-loopui_arch)).
 
 ## Targets, timing & results
 

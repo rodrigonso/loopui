@@ -3,6 +3,7 @@
 #include "tools/arch/extract.h"
 #include "tools/arch/json.h"
 
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -104,4 +105,7 @@ namespace LoopUIArch
                            const RawGraph* baseRaw,
                            std::string_view baseLabel,
                            std::string_view viewerTemplate);
+
+    std::string FormatApiMarkdown(const RawGraph& raw,
+                                  const std::filesystem::path& repoRoot = {});
 }
