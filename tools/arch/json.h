@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -432,9 +433,10 @@ namespace LoopUIArch
                         return true;
                     }
                 }
-                double dval = 0.0;
-                auto [ptr, ec] = std::from_chars(begin, end, dval);
-                if (ec != std::errc{} || ptr != end)
+                const std::string numStr(begin, end);
+                char* endPtr = nullptr;
+                const double dval = std::strtod(numStr.c_str(), &endPtr);
+                if (endPtr != numStr.c_str() + numStr.size() || !std::isfinite(dval))
                 {
                     err = "invalid number at byte " + std::to_string(start);
                     return false;
