@@ -1914,6 +1914,50 @@ namespace LoopUIArch
             return out;
         }
 
+        std::string MethodSignatureKey(std::string_view member)
+        {
+            const std::size_t lp = member.find('(');
+            if (lp == std::string_view::npos) return {};
+            std::size_t nameStart = lp;
+            while (nameStart > 0 && (std::isalnum(static_cast<unsigned char>(member[nameStart - 1])) ||
+                                     member[nameStart - 1] == '_'))
+                --nameStart;
+            if (nameStart == lp) return {};
+            std::string_view raw = member.substr(nameStart);
+            std::string out;
+            out.reserve(raw.size());
+            bool skippingDefault = false;
+            int depth = 0;
+            for (std::size_t i = 0; i < raw.size(); ++i)
+            {
+                const char c = raw[i];
+                if (skippingDefault)
+                {
+                    if (c == '(' || c == '{' || c == '[') ++depth;
+                    else if (c == ')' || c == '}' || c == ']')
+                    {
+                        if (depth == 0) { skippingDefault = false; out.push_back(c); }
+                        else --depth;
+                    }
+                    else if (c == ',' && depth == 0)
+                    {
+                        skippingDefault = false;
+                        out.push_back(c);
+                    }
+                    continue;
+                }
+                if (c == '=')
+                {
+                    while (!out.empty() && out.back() == ' ') out.pop_back();
+                    skippingDefault = true;
+                    depth = 0;
+                    continue;
+                }
+                out.push_back(c);
+            }
+            return out;
+        }
+
         void FormatDeclMarkdown(std::string& out,
                                 const ApiDecl& d,
                                 const std::string& indent,
@@ -1925,9 +1969,11 @@ namespace LoopUIArch
                 const std::size_t lp = s.find('(');
                 if (lp != std::string::npos)
                 {
-                    const std::string ret = TrimView(std::string_view(s.data(), lp));
+                    const std::string head = TrimView(std::string_view(s.data(), lp));
                     const std::string params = s.substr(lp);
-                    out += indent + (ret.empty() ? "" : (ret + " ")) + d.Name + params + ";\n";
+                    std::string prefix = head;
+                    if (!prefix.empty() && prefix.back() != '*' && prefix.back() != '&') prefix.push_back(' ');
+                    out += indent + prefix + d.Name + params + ";\n";
                 }
                 else
                 {
@@ -2014,42 +2060,90 @@ namespace LoopUIArch
                 out += indent + d.Kind + " " + d.Name + "; // opaque\n";
                 return;
             }
-            if (s.front() != '{' || s.back() != '}')
+
+            std::string_view sv(s);
+            std::string templateHdr;
+            if (sv.starts_with("template <"))
             {
-                out += indent + d.Kind + " " + d.Name + " " + s + ";\n";
+                int depth = 0;
+                for (std::size_t i = 9; i < sv.size(); ++i)
+                {
+                    if (sv[i] == '<') ++depth;
+                    else if (sv[i] == '>')
+                    {
+                        --depth;
+                        if (depth == 0)
+                        {
+                            templateHdr = std::string(sv.substr(0, i + 1)) + " ";
+                            sv = sv.substr(i + 1);
+                            while (!sv.empty() && sv.front() == ' ') sv.remove_prefix(1);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            const std::size_t brace = sv.find('{');
+            if (brace == std::string_view::npos || !sv.ends_with("}"))
+            {
+                out += indent + templateHdr + d.Kind + " " + d.Name + " " + std::string(sv) + ";\n";
                 return;
             }
-            const std::string inner = TrimView(std::string_view(s.data() + 1, s.size() - 2));
+            const std::string baseClause = TrimView(sv.substr(0, brace));
+            const std::string declHead = indent + templateHdr + d.Kind + " " + d.Name +
+                                         (baseClause.empty() ? "" : (" " + baseClause));
+            const std::string inner = TrimView(sv.substr(brace + 1, sv.size() - brace - 2));
             if (inner.empty())
             {
-                out += indent + d.Kind + " " + d.Name + " {};\n";
+                out += declHead + " {};\n";
                 return;
             }
             std::vector<std::string> members;
             for (auto& part : SplitBy(inner, ";"))
             {
                 std::string t = TrimView(part);
-                if (!t.empty()) members.push_back(std::move(t));
+                if (t.empty()) continue;
+                const std::string key = MethodSignatureKey(t);
+                if (key.starts_with("CaptureData(")) continue;
+                members.push_back(std::move(t));
+            }
+            if (members.empty())
+            {
+                out += declHead + " {};\n";
+                return;
             }
             const std::string fq = d.Ns.empty() ? d.Name : (d.Ns + "::" + d.Name);
             std::size_t inheritedCount = 0;
             if (fq != "UI::ElementOptions" && !elementOptionMembers.empty())
             {
                 for (const auto& m : members)
-                    if (elementOptionMembers.count(m)) ++inheritedCount;
+                {
+                    const std::string key = MethodSignatureKey(m);
+                    if (!key.empty() && elementOptionMembers.count(key)) ++inheritedCount;
+                }
             }
             const bool elideElementBuilders = inheritedCount >= 15;
             if (!elideElementBuilders && members.size() <= 3 && inner.size() <= 96)
             {
-                out += indent + d.Kind + " " + d.Name + " { " + inner + "; };\n";
+                std::string flat;
+                for (std::size_t i = 0; i < members.size(); ++i)
+                {
+                    if (i > 0) flat += "; ";
+                    flat += members[i];
+                }
+                out += declHead + " { " + flat + "; };\n";
                 return;
             }
-            out += indent + d.Kind + " " + d.Name + " {\n";
+            out += declHead + " {\n";
             if (elideElementBuilders)
                 out += indent + "  // + UI::ElementOptions builders\n";
             for (const auto& m : members)
             {
-                if (elideElementBuilders && elementOptionMembers.count(m)) continue;
+                if (elideElementBuilders)
+                {
+                    const std::string key = MethodSignatureKey(m);
+                    if (!key.empty() && elementOptionMembers.count(key)) continue;
+                }
                 out += indent + "  " + m + ";\n";
             }
             out += indent + "};\n";
@@ -2062,15 +2156,17 @@ namespace LoopUIArch
         for (const auto& [usr, d] : raw.Api)
         {
             (void)usr;
-            if (d.Ns == "UI" && d.Name == "ElementOptions" && d.Sig.size() >= 2 &&
-                d.Sig.front() == '{' && d.Sig.back() == '}')
+            if (d.Ns == "UI" && d.Name == "ElementOptions")
             {
-                const std::string inner = TrimView(std::string_view(d.Sig.data() + 1, d.Sig.size() - 2));
-                for (auto& part : SplitBy(inner, ";"))
+                const std::size_t brace = d.Sig.find('{');
+                if (brace != std::string::npos && d.Sig.ends_with("}"))
                 {
-                    std::string t = TrimView(part);
-                    if (!t.empty() && t.find('(') != std::string::npos)
-                        elementOptionMembers.insert(std::move(t));
+                    const std::string inner = TrimView(std::string_view(d.Sig.data() + brace + 1, d.Sig.size() - brace - 2));
+                    for (auto& part : SplitBy(inner, ";"))
+                    {
+                        const std::string key = MethodSignatureKey(TrimView(part));
+                        if (!key.empty()) elementOptionMembers.insert(key);
+                    }
                 }
             }
         }

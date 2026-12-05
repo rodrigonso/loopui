@@ -43,7 +43,9 @@ file(WRITE "${_cur_cache}" [[{
   "api": {
     "usr:ctx": ["loopui/runtime/context.h", "Runtime", "Step", "fn", "bool (int, float)"],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", "fn", "void ()"],
-    "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", "fn", "bool ()"]
+    "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", "fn", "bool ()"],
+    "usr:btn_res": ["loopui/ui/components/button.h", "UI", "IconButtonResult", "struct", ": ElementResult { void CaptureData(const Data &data, SArena *arena) }"],
+    "usr:arr_make": ["loopui/core/types/sarray.h", "", "SArray_Make", "fn", "template <typename T> SArray<T> (SArena *arena, u32 capacity = 16)"]
   }
 }]])
 
@@ -101,12 +103,18 @@ foreach(_expected IN ITEMS
     "## Button (`loopui/ui/components/button.h`)"
     "#include \"loopui/ui/components/button.h\""
     "bool Button();"
+    "struct IconButtonResult : ElementResult {};"
+    "template <typename T> SArray<T> SArray_Make(SArena *arena, u32 capacity = 16);"
     "bool Step(int, float);")
     string(FIND "${_api_content}" "${_expected}" _api_pos)
     if(_api_pos EQUAL -1)
         message(FATAL_ERROR "test_loopui_arch: api.md missing '${_expected}'\n${_api_content}")
     endif()
 endforeach()
+string(FIND "${_api_content}" "CaptureData" _cd_pos)
+if(NOT _cd_pos EQUAL -1)
+    message(FATAL_ERROR "test_loopui_arch: api.md should elide internal CaptureData method")
+endif()
 
 file(REMOVE_RECURSE "${LOOPUI_TEST_TMP_DIR}")
 message(STATUS "test_loopui_arch: OK - all query, diff, check, and render cases passed.")
