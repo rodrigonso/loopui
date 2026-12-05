@@ -191,6 +191,30 @@ jobs:
           retention-days: 7
           path: dist/*.zip
 
+      - name: Generate API docs
+        if: github.ref_type == 'tag' && matrix.architecture == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archExe = 'build/cmake/windows-x64/tools/Release/loopui_arch.exe'
+          & $archExe extract --build-dir build/cmake/windows-x64 --config Release --scope framework --skip-bodies --cache build/api_cache.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
+          & $archExe render api --cache build/api_cache.json --out dist/api.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath 'dist/api.md') -or (Get-Item -LiteralPath 'dist/api.md').Length -lt 10000) {
+            throw 'Generated dist/api.md is missing or unexpectedly small'
+          }
+
+      - name: Upload API docs artifact
+        if: github.ref_type == 'tag' && matrix.architecture == 'x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: loopui-api-docs
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/api.md
+
   macos-release:
     name: macOS ARM64 Release
     if: github.event_name == 'push'
@@ -274,7 +298,13 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          git archive --format=tar.gz --prefix="LoopUI-${version}/" HEAD -o "dist/LoopUI-${version}-src.tar.gz"
+          test -s "dist/api.md"
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          git archive --format=tar --prefix="LoopUI-${version}/" HEAD | tar -xf - -C "$stage"
+          cp "dist/api.md" "$stage/LoopUI-${version}/docs/api.md"
+          tar -czf "dist/LoopUI-${version}-src.tar.gz" -C "$stage" "LoopUI-${version}"
+          rm -f "dist/api.md"
 
       - name: Verify release assets
         shell: bash

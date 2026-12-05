@@ -864,6 +864,26 @@ namespace Harness::Cli
         return Usage();
     }
 
+    namespace
+    {
+        bool FindApiDoc(const SChar* sdkDir, SChar* pathOut, u32 capacity)
+        {
+            SChar docsDir[c_maxPath] = {};
+            if (FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath)
+                && FileSystem::JoinPath(docsDir, S("api.md"), pathOut, capacity)
+                && FileSystem::Exists(pathOut))
+                return true;
+            SChar buildDir[c_maxPath] = {};
+            SChar buildDocsDir[c_maxPath] = {};
+            if (FileSystem::JoinPath(sdkDir, S("build"), buildDir, c_maxPath)
+                && FileSystem::JoinPath(buildDir, S("docs"), buildDocsDir, c_maxPath)
+                && FileSystem::JoinPath(buildDocsDir, S("api.md"), pathOut, capacity)
+                && FileSystem::Exists(pathOut))
+                return true;
+            return false;
+        }
+    }
+
     int Docs(const Platform::Arguments& arguments)
     {
         Reset();
@@ -889,7 +909,9 @@ namespace Harness::Cli
             const SChar** files = nullptr;
             u32 count = 0;
             auto topics = Json::MakeArray(&g_arena, 16);
-            Json::ArrayPush(&g_arena, &topics, Text(S("api")));
+            SChar apiPath[c_maxPath] = {};
+            if (FindApiDoc(sdkDir, apiPath, c_maxPath))
+                Json::ArrayPush(&g_arena, &topics, Text(S("api")));
             if (Platform::ListFiles(docsDir, S(".md"), false, &g_arena, &files, &count))
             {
                 SortNames(files, count);
@@ -922,22 +944,36 @@ namespace Harness::Cli
         for (const SChar* c = topic; *c; ++c)
             if (*c == u'/' || *c == u'\\' || *c == u'.')
             {
-                Invalid(S("Topic must be a guide name such as api, css, ui, services or harness."));
+                Invalid(S("Topic must be a guide name or API symbol (e.g. api, styling, css, harness, TextInput)."));
                 return Usage();
             }
+
         SChar filePath[c_maxPath] = {};
         const char* content = nullptr;
         u32 contentLen = 0;
+        const SChar* effectiveTopic = topic;
+        const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
+        bool alreadyFiltered = false;
+
         if (isApi)
         {
-            FileSystem::JoinPath(sdkDir, S("loopui"), filePath, c_maxPath);
-            if (!GenerateApiDocs(sdkDir, &g_arena, &content, &contentLen))
+            byte* data = nullptr;
+            u64 size = 0;
+            if (!FindApiDoc(sdkDir, filePath, c_maxPath)
+                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
             {
+                SChar expectedDocs[c_maxPath] = {};
+                SChar expected[c_maxPath] = {};
+                FileSystem::JoinPath(sdkDir, S("docs"), expectedDocs, c_maxPath);
+                FileSystem::JoinPath(expectedDocs, S("api.md"), expected, c_maxPath);
                 Detail(S("topic"), Text(topic));
-                Detail(S("path"), Text(filePath));
+                Detail(S("path"), Text(expected));
+                Detail(S("hint"), Text(S("Generate build/docs/api.md with 'loopui_arch extract --skip-bodies --scope framework && loopui_arch render api', or use a packaged LoopUI SDK.")));
                 FailTransport(S("docs_missing"));
                 return Emit(0);
             }
+            content = (const char*)data;
+            contentLen = (u32)size;
         }
         else
         {
@@ -945,23 +981,46 @@ namespace Harness::Cli
             SStr_Format(fileName, S("%s.md"), topic);
             byte* data = nullptr;
             u64 size = 0;
-            if (!FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
-                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 1 << 20))
+            if (FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
+                && FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
             {
-                Detail(S("topic"), Text(topic));
-                Detail(S("docsDir"), Text(docsDir));
-                FailTransport(S("unknown_topic"));
-                return Emit(0);
+                content = (const char*)data;
+                contentLen = (u32)size;
             }
-            content = (const char*)data;
-            contentLen = (u32)size;
+            else
+            {
+                bool matchedApi = false;
+                if (!query)
+                {
+                    SChar apiPath[c_maxPath] = {};
+                    byte* apiData = nullptr;
+                    u64 apiSize = 0;
+                    if (FindApiDoc(sdkDir, apiPath, c_maxPath)
+                        && FileSystem::ReadEntireFile(apiPath, &g_arena, &apiData, &apiSize, 4 << 20)
+                        && FilterMarkdownSections(&g_arena, (const char*)apiData, (u32)apiSize, topic, &content, &contentLen))
+                    {
+                        SStr_Copy(filePath, c_maxPath, apiPath);
+                        effectiveTopic = S("api");
+                        query = topic;
+                        alreadyFiltered = true;
+                        matchedApi = true;
+                    }
+                }
+                if (!matchedApi)
+                {
+                    Detail(S("topic"), Text(topic));
+                    Detail(S("docsDir"), Text(docsDir));
+                    FailTransport(S("unknown_topic"));
+                    return Emit(0);
+                }
+            }
         }
-        const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
-        if (query && query[0])
+
+        if (!alreadyFiltered && query && query[0])
         {
             if (!FilterMarkdownSections(&g_arena, content, contentLen, query, &content, &contentLen))
             {
-                Detail(S("topic"), Text(topic));
+                Detail(S("topic"), Text(effectiveTopic));
                 Detail(S("query"), Text(query));
                 FailTransport(S("unknown_section"));
                 return Emit(0);
@@ -974,7 +1033,7 @@ namespace Harness::Cli
             return 0;
         }
         g_result = Object();
-        Set(&g_result, S("topic"), Text(topic));
+        Set(&g_result, S("topic"), Text(effectiveTopic));
         if (query && query[0]) Set(&g_result, S("query"), Text(query));
         Set(&g_result, S("path"), Text(filePath));
         Set(&g_result, S("content"), Text(content, contentLen));

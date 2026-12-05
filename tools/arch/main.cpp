@@ -19,6 +19,7 @@ namespace
 {
     constexpr const char* kDefaultCachePath = "build/arch_cache.json";
     constexpr const char* kDefaultHtmlPath = "build/loopui_arch.html";
+    constexpr const char* kDefaultApiMdPath = "build/docs/api.md";
 
     std::string DefaultBuildDir()
     {
@@ -83,7 +84,7 @@ namespace
             "Usage: loopui_arch <command> [options]\n"
             "\n"
             "Commands:\n"
-            "  extract [options]            Parse LoopUI TUs with libclang and write cache (and optional HTML)\n"
+            "  extract [options]            Parse LoopUI TUs with libclang and write cache JSON\n"
             "    --repo-root DIR            Repo root (default: auto-detected)\n"
             "    --build-dir DIR            CMake build dir (default: %s)\n"
             "    --config Debug|Release     Build configuration (default: Debug)\n"
@@ -93,13 +94,10 @@ namespace
             "    --skip-bodies              Parse signatures/types only (faster)\n"
             "    --workers N                Worker threads (default: auto, up to 8)\n"
             "    --cache FILE               Output cache JSON (default: %s)\n"
-            "    --out HTML                 Also render HTML diagram to FILE\n"
-            "    --diff BASE.json           Baseline cache JSON for diff HTML (with --out)\n"
             "\n"
-            "  html [options]               Render interactive HTML diagram from cache\n"
-            "    --cache FILE               Input cache JSON (default: %s)\n"
-            "    --diff BASE.json           Baseline cache JSON for Before/Split/After diff view\n"
-            "    --out HTML                 Output HTML path (default: %s)\n"
+            "  render <html|api> [options]  Render artifacts from a cache JSON\n"
+            "    html [--cache FILE] [--diff BASE.json] [--out HTML]   (default out: %s)\n"
+            "    api  [--cache FILE] [--repo-root DIR]  [--out MD]     (default out: %s)\n"
             "\n"
             "  query <subcmd> [options]     Query architecture graph (JSON stdout)\n"
             "    summary                    High-level layer & dependency summary\n"
@@ -121,8 +119,8 @@ namespace
             "    --rules FILE               Optional JSON rules file overriding LoopUI defaults\n"
             "    --dump-rules               Print effective rules JSON and exit\n"
             "    --include-tests            Include tests/ nodes\n",
-            DefaultBuildDir().c_str(), kDefaultCachePath, kDefaultCachePath,
-            kDefaultHtmlPath, kDefaultCachePath, kDefaultCachePath);
+            DefaultBuildDir().c_str(), kDefaultCachePath, kDefaultHtmlPath,
+            kDefaultApiMdPath, kDefaultCachePath, kDefaultCachePath);
     }
 
     bool RequireValue(int argc, char** argv, int& i, std::string& out, std::string_view flag)
@@ -218,8 +216,6 @@ namespace
         opts.RepoRoot = FindRepoRoot();
         std::string buildDirStr = DefaultBuildDir();
         std::string cachePath = kDefaultCachePath;
-        std::string outHtml;
-        std::string diffPath;
 
         for (int i = 2; i < argc; ++i)
         {
@@ -240,8 +236,6 @@ namespace
                     return CliError("invalid_argument", { { "flag", "--workers" }, { "value", val } });
             }
             else if (arg == "--cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
-            else if (arg == "--out") { if (!RequireValue(argc, argv, i, outHtml, arg)) return 1; }
-            else if (arg == "--diff") { if (!RequireValue(argc, argv, i, diffPath, arg)) return 1; }
             else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
@@ -258,32 +252,38 @@ namespace
                      raw.Edges.size(), raw.Owners.size(), raw.Api.size(),
                      stats.ElapsedSec, stats.TotalTUs, stats.TUsWithDiagnostics, stats.FailedTUs);
 
-        if (!cachePath.empty())
-        {
-            if (!SaveCache(cachePath, raw, err))
-                return CliError("save_cache_failed", { { "path", cachePath }, { "detail", err } });
-            std::fprintf(stderr, "Saved AST cache to %s\n", cachePath.c_str());
-        }
-
-        if (!outHtml.empty() && !WriteHtmlDiagram(raw, diffPath, outHtml))
-            return 1;
-
+        if (!SaveCache(cachePath, raw, err))
+            return CliError("save_cache_failed", { { "path", cachePath }, { "detail", err } });
+        std::fprintf(stderr, "Saved AST cache to %s\n", cachePath.c_str());
         return 0;
     }
 
-    int CmdHtml(int argc, char** argv)
+    int CmdRender(int argc, char** argv)
     {
+        if (argc < 3 || std::string_view(argv[2]) == "-h" || std::string_view(argv[2]) == "--help")
+        {
+            PrintUsage();
+            return argc < 3 ? 1 : 0;
+        }
+
+        const std::string_view target = argv[2];
+        if (target != "html" && target != "api")
+            return CliError("unknown_render_target", { { "target", std::string(target) } });
+
         std::string cachePath = kDefaultCachePath;
         std::string diffPath;
-        std::string outHtml = kDefaultHtmlPath;
+        std::string outPath = (target == "html") ? kDefaultHtmlPath : kDefaultApiMdPath;
+        fs::path repoRoot = FindRepoRoot();
 
-        for (int i = 2; i < argc; ++i)
+        for (int i = 3; i < argc; ++i)
         {
             std::string_view arg = argv[i];
+            std::string val;
             if (arg == "-h" || arg == "--help") { PrintUsage(); return 0; }
             else if (arg == "--cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
-            else if (arg == "--diff") { if (!RequireValue(argc, argv, i, diffPath, arg)) return 1; }
-            else if (arg == "--out") { if (!RequireValue(argc, argv, i, outHtml, arg)) return 1; }
+            else if (arg == "--out") { if (!RequireValue(argc, argv, i, outPath, arg)) return 1; }
+            else if (target == "html" && arg == "--diff") { if (!RequireValue(argc, argv, i, diffPath, arg)) return 1; }
+            else if (target == "api" && arg == "--repo-root") { if (!RequireValue(argc, argv, i, val, arg)) return 1; repoRoot = val; }
             else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
@@ -292,7 +292,14 @@ namespace
         if (!LoadCache(cachePath, curRaw, err))
             return CliError("invalid_cache", { { "path", cachePath }, { "detail", err } });
 
-        return WriteHtmlDiagram(curRaw, diffPath, outHtml) ? 0 : 1;
+        if (target == "html")
+            return WriteHtmlDiagram(curRaw, diffPath, outPath) ? 0 : 1;
+
+        const std::string md = FormatApiMarkdown(curRaw, repoRoot);
+        if (!WriteTextFile(outPath, md, err))
+            return CliError("write_failed", { { "path", outPath }, { "detail", err } });
+        std::fprintf(stderr, "Wrote %s\n", outPath.c_str());
+        return 0;
     }
 
     int CmdQuery(int argc, char** argv)
@@ -517,7 +524,7 @@ int main(int argc, char** argv)
     const std::string_view cmd = argv[1];
     if (cmd == "-h" || cmd == "--help") { PrintUsage(); return 0; }
     if (cmd == "extract") return CmdExtract(argc, argv);
-    if (cmd == "html") return CmdHtml(argc, argv);
+    if (cmd == "render") return CmdRender(argc, argv);
     if (cmd == "query") return CmdQuery(argc, argv);
     if (cmd == "diff") return CmdDiff(argc, argv);
     if (cmd == "check") return CmdCheck(argc, argv);

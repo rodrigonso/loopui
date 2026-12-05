@@ -13,9 +13,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 ### Added
 
 - Added `loopui_arch` (`tools/arch/`), a native C++20 architecture graph tool that extracts
-  compiler-verified dependencies and public APIs via dynamically loaded `libclang`, generates
-  interactive HTML architecture/diff diagrams, and exposes structured JSON `query`, `diff`, and
-  `check` subcommands for agents and scripts.
+  compiler-verified dependencies and public APIs via dynamically loaded `libclang`, renders
+  interactive HTML architecture/diff diagrams (`render html`) and compiler-verified API reference
+  Markdown (`render api`), and exposes structured JSON `query`, `diff`, and `check` subcommands
+  for agents and scripts.
+
+### Changed
+
+- Replaced the hand-rolled C++ header parser in `loopui docs` (`harness/cli/apidocs.cpp`) with
+  compiler-generated `docs/api.md` produced by `loopui_arch render api` and bundled into SDK
+  release archives; `loopui docs <symbol> --raw` now queries `api.md` directly when the argument
+  is not a guide name.
 
 ## [0.4.0] - 2026-12-03
 

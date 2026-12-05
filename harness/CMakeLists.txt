@@ -39,7 +39,6 @@ if(LOOPUI_BUILD_CLI)
     add_executable(LoopUICli
         cli/cli.cpp
         cli/activity.cpp
-        cli/apidocs.cpp
         cli/build.cpp
         cli/dev.cpp
         cli/doctor.cpp

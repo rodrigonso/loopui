@@ -232,9 +232,10 @@ dynamically loaded `libclang` (no build-time LLVM dependency).
 # 1. Extract an AST cache (explicit cache file, reusable across commands)
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe extract --cache build\arch_cache.json
 
-# 2. Generate an interactive HTML diagram (optionally diffed against a baseline cache)
-.\build\cmake\windows-x64\tools\Release\loopui_arch.exe html --cache build\arch_cache.json --out build\loopui_arch.html
-.\build\cmake\windows-x64\tools\Release\loopui_arch.exe html --cache build\after.json --diff build\before.json --out build\loopui_diff.html
+# 2. Render an interactive HTML diagram or API reference Markdown from the cache
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe render html --cache build\arch_cache.json --out build\loopui_arch.html
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe render html --cache build\after.json --diff build\before.json --out build\loopui_diff.html
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe render api --cache build\arch_cache.json --out build\docs\api.md
 
 # 3. Query, diff, or check rules as structured JSON (for agents and CI)
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe query summary --cache build\arch_cache.json

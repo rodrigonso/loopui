@@ -1772,4 +1772,425 @@ namespace LoopUIArch
         out.append(viewerTemplate.data() + pos + marker.size(), viewerTemplate.size() - pos - marker.size());
         return out;
     }
+
+    namespace
+    {
+        bool IsExcludedApiHeader(std::string_view rel)
+        {
+            if (!rel.starts_with("loopui/") || !rel.ends_with(".h") ||
+                rel.ends_with("_internal.h") || rel.ends_with("_internals.h"))
+                return true;
+            if (IsBackendPath(rel)) return true;
+            static constexpr std::string_view kExcluded[] = {
+                "loopui/pch.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
+                "loopui/layering_assertions.h", "loopui/core/compiler.h", "loopui/core/emoji.h",
+                "loopui/platform/memory/memory.h", "loopui/platform/windowing/windowing.h",
+                "loopui/platform/renderer/draw_list.h", "loopui/platform/renderer/glyph_atlas.h",
+                "loopui/platform/renderer/image_cache.h", "loopui/platform/renderer/material.h",
+                "loopui/platform/renderer/shader_abi.h", "loopui/platform/renderer/text_policy.h",
+                "loopui/platform/renderer/text_shaper.h", "loopui/runtime/host_loop.h",
+                "loopui/ui/debug_overlay.h", "loopui/ui/components/component.h",
+                "loopui/ui/components/flyouts/picker_field.h",
+                "loopui/ui/components/scroll_core.h", "loopui/ui/components/reorder_core.h",
+                "loopui/ui/components/collections/collection_data.h",
+                "loopui/ui/components/collections/id_table.h",
+                "loopui/ui/components/collections/list_core.h", "loopui/ui/components/collections/selection_core.h",
+                "loopui/ui/components/collections/virtualization_core.h", "loopui/ui/components/text/text_core.h",
+            };
+            for (std::string_view ex : kExcluded)
+                if (rel == ex) return true;
+            return false;
+        }
+
+        int ApiHeaderCategory(std::string_view rel)
+        {
+            if (rel.starts_with("loopui/core/")) return 0;
+            if (rel.starts_with("loopui/runtime/") || rel.starts_with("loopui/platform/")) return 1;
+            if (rel == "loopui/ui/components/chrome.h" ||
+                (rel.starts_with("loopui/ui/") && !rel.starts_with("loopui/ui/components/")))
+                return 2;
+            return 3;
+        }
+
+        const char* ApiCategoryLabel(int cat)
+        {
+            switch (cat)
+            {
+            case 0: return "Core";
+            case 1: return "Runtime & Services";
+            case 2: return "UI Foundation";
+            default: return "UI Components";
+            }
+        }
+
+        std::string ApiHeaderTitle(std::string_view rel)
+        {
+            const std::size_t slash = rel.rfind('/');
+            std::string_view stem = (slash == std::string_view::npos) ? rel : rel.substr(slash + 1);
+            if (stem.ends_with(".h")) stem.remove_suffix(2);
+
+            struct Override { std::string_view Stem; const char* Title; };
+            static constexpr Override kOverrides[] = {
+                { "ui", "UI Core" }, { "schar", "SChar & String Utilities" }, { "sstring", "SString" },
+                { "sarray", "SArray" }, { "spool", "SPool" }, { "ssparseset", "SSparseSet" },
+                { "basictypes", "Basic Types" }, { "http", "HTTP" }, { "json", "JSON" },
+                { "filesystem", "FileSystem" }, { "toolbar", "Toolbar & StatusBar" },
+            };
+            for (const auto& o : kOverrides)
+                if (stem == o.Stem) return o.Title;
+
+            std::string out;
+            bool cap = true;
+            for (char c : stem)
+            {
+                if (c == '_') { cap = true; continue; }
+                out.push_back(cap ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c);
+                cap = false;
+            }
+            return out;
+        }
+
+        int MarkdownKindRank(std::string_view kind)
+        {
+            if (kind == "alias") return 0;
+            if (kind == "enum") return 1;
+            if (kind == "struct") return 2;
+            if (kind == "class") return 3;
+            if (kind == "union") return 4;
+            if (kind == "const") return 5;
+            if (kind == "fn") return 6;
+            return 9;
+        }
+
+        std::string TrimView(std::string_view s)
+        {
+            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
+            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
+            return std::string(s);
+        }
+
+        std::vector<std::string> ExtractPublicMacroLines(const std::filesystem::path& repoRoot,
+                                                         std::string_view relHeader)
+        {
+            std::vector<std::string> out;
+            if (repoRoot.empty()) return out;
+            static constexpr std::string_view kPublicMacros[] = {
+                "S", "S_FAIL", "S_FAIL_IF", "SString_Literal", "SArena_PushStruct", "SArena_PushAndZeroStruct"
+            };
+            std::string content, err;
+            if (!ReadTextFile(repoRoot / relHeader, content, err)) return out;
+
+            std::size_t pos = 0;
+            while (pos < content.size())
+            {
+                std::size_t nl = content.find('\n', pos);
+                if (nl == std::string::npos) nl = content.size();
+                std::string_view line(content.data() + pos, nl - pos);
+                if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+                pos = nl + 1;
+
+                std::size_t p = 0;
+                while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+                if (!line.substr(p).starts_with("#define ")) continue;
+                p += 8;
+                while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+                std::size_t nameStart = p;
+                while (p < line.size() && (std::isalnum(static_cast<unsigned char>(line[p])) || line[p] == '_')) ++p;
+                const std::string_view name = line.substr(nameStart, p - nameStart);
+                bool wanted = false;
+                for (std::string_view m : kPublicMacros)
+                    if (name == m) { wanted = true; break; }
+                if (!wanted) continue;
+
+                std::string sig = "#define " + std::string(name);
+                if (p < line.size() && line[p] == '(')
+                {
+                    const std::size_t close = line.find(')', p);
+                    if (close != std::string_view::npos)
+                        sig.append(line.data() + p, close - p + 1);
+                }
+                out.push_back(std::move(sig));
+            }
+            return out;
+        }
+
+        void FormatDeclMarkdown(std::string& out,
+                                const ApiDecl& d,
+                                const std::string& indent,
+                                const std::unordered_set<std::string>& elementOptionMembers)
+        {
+            const std::string& s = d.Sig;
+            if (d.Kind == "fn")
+            {
+                const std::size_t lp = s.find('(');
+                if (lp != std::string::npos)
+                {
+                    const std::string ret = TrimView(std::string_view(s.data(), lp));
+                    const std::string params = s.substr(lp);
+                    out += indent + (ret.empty() ? "" : (ret + " ")) + d.Name + params + ";\n";
+                }
+                else
+                {
+                    out += indent + d.Name + "();\n";
+                }
+                return;
+            }
+            if (d.Kind == "alias")
+            {
+                out += indent + "using " + d.Name + (s.empty() ? ";\n" : (" = " + s + ";\n"));
+                return;
+            }
+            if (d.Kind == "const")
+            {
+                if (s.empty())
+                {
+                    out += indent + "constexpr auto " + d.Name + ";\n";
+                }
+                else if (s.starts_with("constexpr ") || s.starts_with("const "))
+                {
+                    out += indent + s + " " + d.Name + ";\n";
+                }
+                else
+                {
+                    out += indent + "constexpr " + s + " " + d.Name + ";\n";
+                }
+                return;
+            }
+            if (d.Kind == "enum")
+            {
+                const std::size_t brace = s.find('{');
+                if (brace == std::string::npos || !s.ends_with("}"))
+                {
+                    out += indent + "enum class " + d.Name + (s.empty() ? ";\n" : (" " + s + ";\n"));
+                    return;
+                }
+                const std::string hdr = TrimView(std::string_view(s.data(), brace));
+                const std::string inner = TrimView(std::string_view(s.data() + brace + 1, s.size() - brace - 2));
+                const std::string prefix = indent + "enum class " + d.Name + (hdr.empty() ? "" : (" " + hdr));
+                if (inner.empty())
+                {
+                    out += prefix + " {};\n";
+                    return;
+                }
+                std::vector<std::string> items;
+                for (auto& part : SplitBy(inner, ","))
+                {
+                    std::string t = TrimView(part);
+                    if (!t.empty()) items.push_back(std::move(t));
+                }
+                if (items.size() <= 8 && inner.size() <= 96)
+                {
+                    out += prefix + " { " + inner + " };\n";
+                    return;
+                }
+                out += prefix + " {\n";
+                std::string row = indent + "  ";
+                for (std::size_t i = 0; i < items.size(); ++i)
+                {
+                    const std::string tok = items[i] + (i + 1 < items.size() ? ", " : "");
+                    if (row.size() > indent.size() + 2 && row.size() + tok.size() > 100)
+                    {
+                        while (!row.empty() && row.back() == ' ') row.pop_back();
+                        out += row + "\n";
+                        row = indent + "  ";
+                    }
+                    row += tok;
+                }
+                if (row.size() > indent.size() + 2)
+                {
+                    while (!row.empty() && row.back() == ' ') row.pop_back();
+                    out += row + "\n";
+                }
+                out += indent + "};\n";
+                return;
+            }
+            if (s.empty())
+            {
+                out += indent + d.Kind + " " + d.Name + ";\n";
+                return;
+            }
+            if (s == "opaque")
+            {
+                out += indent + d.Kind + " " + d.Name + "; // opaque\n";
+                return;
+            }
+            if (s.front() != '{' || s.back() != '}')
+            {
+                out += indent + d.Kind + " " + d.Name + " " + s + ";\n";
+                return;
+            }
+            const std::string inner = TrimView(std::string_view(s.data() + 1, s.size() - 2));
+            if (inner.empty())
+            {
+                out += indent + d.Kind + " " + d.Name + " {};\n";
+                return;
+            }
+            std::vector<std::string> members;
+            for (auto& part : SplitBy(inner, ";"))
+            {
+                std::string t = TrimView(part);
+                if (!t.empty()) members.push_back(std::move(t));
+            }
+            const std::string fq = d.Ns.empty() ? d.Name : (d.Ns + "::" + d.Name);
+            std::size_t inheritedCount = 0;
+            if (fq != "UI::ElementOptions" && !elementOptionMembers.empty())
+            {
+                for (const auto& m : members)
+                    if (elementOptionMembers.count(m)) ++inheritedCount;
+            }
+            const bool elideElementBuilders = inheritedCount >= 15;
+            if (!elideElementBuilders && members.size() <= 3 && inner.size() <= 96)
+            {
+                out += indent + d.Kind + " " + d.Name + " { " + inner + "; };\n";
+                return;
+            }
+            out += indent + d.Kind + " " + d.Name + " {\n";
+            if (elideElementBuilders)
+                out += indent + "  // + UI::ElementOptions builders\n";
+            for (const auto& m : members)
+            {
+                if (elideElementBuilders && elementOptionMembers.count(m)) continue;
+                out += indent + "  " + m + ";\n";
+            }
+            out += indent + "};\n";
+        }
+    }
+
+    std::string FormatApiMarkdown(const RawGraph& raw, const std::filesystem::path& repoRoot)
+    {
+        std::unordered_set<std::string> elementOptionMembers;
+        for (const auto& [usr, d] : raw.Api)
+        {
+            (void)usr;
+            if (d.Ns == "UI" && d.Name == "ElementOptions" && d.Sig.size() >= 2 &&
+                d.Sig.front() == '{' && d.Sig.back() == '}')
+            {
+                const std::string inner = TrimView(std::string_view(d.Sig.data() + 1, d.Sig.size() - 2));
+                for (auto& part : SplitBy(inner, ";"))
+                {
+                    std::string t = TrimView(part);
+                    if (!t.empty() && t.find('(') != std::string::npos)
+                        elementOptionMembers.insert(std::move(t));
+                }
+            }
+        }
+
+        struct DeclKey
+        {
+            std::string File, Ns, Name, Kind, Sig;
+            bool operator<(const DeclKey& o) const
+            {
+                return std::tie(File, Ns, Name, Kind, Sig) < std::tie(o.File, o.Ns, o.Name, o.Kind, o.Sig);
+            }
+        };
+        std::map<std::tuple<std::string, std::string, std::string, std::string>, bool> hasDef;
+        for (const auto& [usr, d] : raw.Api)
+        {
+            (void)usr;
+            if (IsExcludedApiHeader(d.File) || IsInternalSymbol(d.File, d.Ns)) continue;
+            if (d.IsDef) hasDef[{ d.File, d.Ns, d.Name, d.Kind }] = true;
+        }
+
+        std::map<std::string, std::vector<ApiDecl>> byFile;
+        std::set<DeclKey> seen;
+        for (const auto& [usr, d] : raw.Api)
+        {
+            (void)usr;
+            if (IsExcludedApiHeader(d.File) || IsInternalSymbol(d.File, d.Ns)) continue;
+            if (!d.IsDef && hasDef.count({ d.File, d.Ns, d.Name, d.Kind })) continue;
+            if (!seen.insert({ d.File, d.Ns, d.Name, d.Kind, d.Sig }).second) continue;
+            byFile[d.File].push_back(d);
+        }
+
+        struct HeaderSec
+        {
+            int Category = 0;
+            std::string File;
+            std::string Title;
+            std::vector<ApiDecl> Decls;
+            std::vector<std::string> Macros;
+        };
+        std::vector<HeaderSec> sections;
+        sections.reserve(byFile.size());
+        for (auto& [file, decls] : byFile)
+        {
+            HeaderSec sec;
+            sec.Category = ApiHeaderCategory(file);
+            sec.File = file;
+            sec.Title = ApiHeaderTitle(file);
+            sec.Decls = std::move(decls);
+            sec.Macros = ExtractPublicMacroLines(repoRoot, file);
+            sections.push_back(std::move(sec));
+        }
+
+        std::sort(sections.begin(), sections.end(), [](const HeaderSec& a, const HeaderSec& b) {
+            if (a.Category != b.Category) return a.Category < b.Category;
+            return a.File < b.File;
+        });
+
+        std::string out;
+        out.reserve(128 * 1024);
+        out += "# LoopUI API Reference\n\n";
+        out += "Generated by `loopui_arch` from LoopUI public headers.\n";
+        out += "Query a single section with `loopui docs api <query> --raw` (or `loopui docs <query> --raw`).\n\n";
+        out += "## Index\n\n";
+
+        for (int cat = 0; cat < 4; ++cat)
+        {
+            bool any = false;
+            for (const auto& s : sections)
+            {
+                if (s.Category != cat) continue;
+                if (!any)
+                {
+                    out += "- **";
+                    out += ApiCategoryLabel(cat);
+                    out += "**: ";
+                    any = true;
+                }
+                else
+                {
+                    out += ", ";
+                }
+                out += s.Title + " (`" + s.File + "`)";
+            }
+            if (any) out += "\n";
+        }
+        out += "\n";
+
+        for (auto& sec : sections)
+        {
+            out += "## " + sec.Title + " (`" + sec.File + "`)\n\n";
+            out += "`#include \"" + sec.File + "\"`\n\n";
+            out += "```cpp\n";
+            for (const auto& m : sec.Macros)
+                out += m + "\n";
+
+            std::map<std::string, std::vector<const ApiDecl*>> byNs;
+            for (const auto& d : sec.Decls)
+                byNs[d.Ns].push_back(&d);
+
+            bool firstBlock = sec.Macros.empty();
+            for (auto& [ns, list] : byNs)
+            {
+                std::sort(list.begin(), list.end(), [](const ApiDecl* a, const ApiDecl* b) {
+                    const int ka = MarkdownKindRank(a->Kind);
+                    const int kb = MarkdownKindRank(b->Kind);
+                    if (ka != kb) return ka < kb;
+                    if (a->Name != b->Name) return a->Name < b->Name;
+                    return a->Sig < b->Sig;
+                });
+                if (!firstBlock) out += "\n";
+                firstBlock = false;
+                if (!ns.empty()) out += "namespace " + ns + " {\n";
+                const std::string indent = ns.empty() ? "" : "  ";
+                for (const ApiDecl* d : list)
+                    FormatDeclMarkdown(out, *d, indent, elementOptionMembers);
+                if (!ns.empty()) out += "}\n";
+            }
+            out += "```\n\n";
+        }
+
+        return out;
+    }
 }
