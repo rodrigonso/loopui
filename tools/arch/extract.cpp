@@ -696,6 +696,220 @@ namespace LoopUIArch
                 return FileCache.emplace(fp, std::move(val)).first->second;
             }
 
+            static std::string JoinTokensCompact(const std::vector<std::string>& toks)
+            {
+                std::string out;
+                for (std::size_t i = 0; i < toks.size(); ++i)
+                {
+                    const std::string& tok = toks[i];
+                    if (tok.empty()) continue;
+                    if (!out.empty())
+                    {
+                        const std::string& prev = toks[i - 1];
+                        const bool noSpaceBefore = (tok == "," || tok == ")" || tok == "]" || tok == "}" ||
+                                                    tok == ";" || tok == "." || tok == "->" || tok == "::" ||
+                                                    tok == "(" || tok == "[" || tok == ">" || tok == "...");
+                        const bool noSpaceAfter = (prev == "(" || prev == "[" || prev == "{" || prev == "." ||
+                                                   prev == "->" || prev == "::" || prev == "!" || prev == "~" ||
+                                                   prev == "<" ||
+                                                   ((prev == "-" || prev == "+" || prev == "&" || prev == "*") &&
+                                                    (i == 1 || toks[i - 2] == "(" || toks[i - 2] == "," || toks[i - 2] == "{")));
+                        const bool templateOpen = (tok == "<" && !prev.empty() &&
+                                                   (std::isalnum(static_cast<unsigned char>(prev.back())) || prev.back() == '_'));
+                        if (!noSpaceBefore && !noSpaceAfter && !templateOpen)
+                            out.push_back(' ');
+                    }
+                    out += tok;
+                }
+                return out;
+            }
+
+            std::vector<std::string> TokenizeCursor(CXCursor cursor) const
+            {
+                std::vector<std::string> out;
+                CXTranslationUnit tu = Lc->Cursor_getTranslationUnit(cursor);
+                if (!tu) return out;
+                CXSourceRange range = Lc->getCursorExtent(cursor);
+                CXToken* toks = nullptr;
+                unsigned nToks = 0;
+                Lc->tokenize(tu, range, &toks, &nToks);
+                if (!toks || nToks == 0) return out;
+                out.reserve(nToks);
+                for (unsigned i = 0; i < nToks; ++i)
+                    out.push_back(Lc->TakeString(Lc->getTokenSpelling(tu, toks[i])));
+                Lc->disposeTokens(tu, toks, nToks);
+                return out;
+            }
+
+            static int HasDefaultExprVisitor(CXCursor cur, CXCursor, CXClientData data)
+            {
+                if (cur.kind >= 100)
+                {
+                    *static_cast<bool*>(data) = true;
+                    return 0;
+                }
+                return CXChildVisit_Continue;
+            }
+
+            std::string ExtractDefaultArg(CXCursor parmCursor) const
+            {
+                bool hasDefault = false;
+                Lc->visitChildren(parmCursor, &HasDefaultExprVisitor, &hasDefault);
+                if (!hasDefault) return {};
+
+                const std::vector<std::string> toks = TokenizeCursor(parmCursor);
+                int depth = 0;
+                std::size_t eqPos = std::string::npos;
+                for (std::size_t i = 0; i < toks.size(); ++i)
+                {
+                    const std::string& t = toks[i];
+                    if (t == "(" || t == "{" || t == "[") ++depth;
+                    else if (t == ")" || t == "}" || t == "]") { if (depth > 0) --depth; }
+                    else if (t == "=" && depth == 0) { eqPos = i; break; }
+                }
+                if (eqPos == std::string::npos || eqPos + 1 >= toks.size()) return {};
+
+                std::vector<std::string> defToks;
+                depth = 0;
+                for (std::size_t i = eqPos + 1; i < toks.size(); ++i)
+                {
+                    const std::string& t = toks[i];
+                    if (depth == 0 && (t == "," || t == ")" || t == ";")) break;
+                    if (t == "(" || t == "{" || t == "[") ++depth;
+                    else if (t == ")" || t == "}" || t == "]") { if (depth > 0) --depth; }
+                    defToks.push_back(t);
+                }
+                std::string val = JoinTokensCompact(defToks);
+                if (val.empty() || val == "delete" || val == "default" ||
+                    val.size() > 48 || val.find('\n') != std::string::npos)
+                    return {};
+                return val;
+            }
+
+            std::string FormatParmDecl(CXCursor arg) const
+            {
+                std::string ptype = Lc->TakeString(Lc->getTypeSpelling(Lc->getCursorType(arg)));
+                std::string pname = Lc->TakeString(Lc->getCursorSpelling(arg));
+                std::string out = ptype;
+                if (!pname.empty())
+                {
+                    if (!ptype.empty() && ptype.back() != '*' && ptype.back() != '&') out.push_back(' ');
+                    out += pname;
+                }
+                const std::string defVal = ExtractDefaultArg(arg);
+                if (!defVal.empty()) out += " = " + defVal;
+                return out;
+            }
+
+            std::string FormatTemplateParam(CXCursor cur) const
+            {
+                const int k = cur.kind;
+                std::string name = Lc->TakeString(Lc->getCursorSpelling(cur));
+                const std::vector<std::string> toks = TokenizeCursor(cur);
+                const bool isPack = std::find(toks.begin(), toks.end(), "...") != toks.end();
+                if (k == CXCursor_TemplateTypeParameter)
+                {
+                    std::string out = isPack ? "typename..." : "typename";
+                    if (!name.empty()) { out.push_back(' '); out += name; }
+                    return out;
+                }
+                if (k == CXCursor_NonTypeTemplateParameter)
+                {
+                    std::string t = Lc->TakeString(Lc->getTypeSpelling(Lc->getCursorType(cur)));
+                    if (isPack) t += "...";
+                    if (!name.empty())
+                    {
+                        if (!t.empty() && t.back() != '*' && t.back() != '&') t.push_back(' ');
+                        t += name;
+                    }
+                    return t;
+                }
+                return name.empty() ? "template<...> typename" : ("template<...> typename " + name);
+            }
+
+            struct TemplateFnCtx
+            {
+                const TuWalkContext* Self = nullptr;
+                std::vector<std::string> TParams;
+                std::vector<std::string> Params;
+            };
+
+            static int TemplateFnVisitor(CXCursor cur, CXCursor, CXClientData data)
+            {
+                auto* tctx = static_cast<TemplateFnCtx*>(data);
+                const int k = cur.kind;
+                if (k == CXCursor_TemplateTypeParameter ||
+                    k == CXCursor_NonTypeTemplateParameter ||
+                    k == CXCursor_TemplateTemplateParameter)
+                {
+                    tctx->TParams.push_back(tctx->Self->FormatTemplateParam(cur));
+                }
+                else if (k == CXCursor_ParmDecl)
+                {
+                    tctx->Params.push_back(tctx->Self->FormatParmDecl(cur));
+                }
+                return CXChildVisit_Continue;
+            }
+
+            std::string ExtractTemplateReturnType(CXCursor fnCursor) const
+            {
+                std::string ret = Lc->TakeString(Lc->getTypeSpelling(Lc->getCursorResultType(fnCursor)));
+                if (!ret.empty()) return ret;
+
+                const std::string fnName = Lc->TakeString(Lc->getCursorSpelling(fnCursor));
+                const std::vector<std::string> toks = TokenizeCursor(fnCursor);
+                std::size_t start = 0;
+                if (toks.size() >= 2 && toks[0] == "template" && toks[1] == "<")
+                {
+                    int depth = 0;
+                    for (std::size_t i = 1; i < toks.size(); ++i)
+                    {
+                        if (toks[i] == "<") ++depth;
+                        else if (toks[i] == ">")
+                        {
+                            --depth;
+                            if (depth == 0) { start = i + 1; break; }
+                        }
+                    }
+                }
+                std::vector<std::string> retToks;
+                for (std::size_t i = start; i < toks.size(); ++i)
+                {
+                    if (toks[i] == fnName) break;
+                    if (toks[i] == "{" || toks[i] == ";") break;
+                    if (toks[i] == "inline") continue;
+                    retToks.push_back(toks[i]);
+                }
+                return JoinTokensCompact(retToks);
+            }
+
+            std::string FormatTemplateFnSig(CXCursor fnCursor, bool includeReturn) const
+            {
+                TemplateFnCtx tctx;
+                tctx.Self = this;
+                Lc->visitChildren(fnCursor, &TemplateFnVisitor, &tctx);
+
+                std::string header = "template <";
+                for (std::size_t i = 0; i < tctx.TParams.size(); ++i)
+                {
+                    if (i > 0) header += ", ";
+                    header += tctx.TParams[i];
+                }
+                header += ">";
+
+                std::string params = "(";
+                for (std::size_t i = 0; i < tctx.Params.size(); ++i)
+                {
+                    if (i > 0) params += ", ";
+                    params += tctx.Params[i];
+                }
+                params.push_back(')');
+
+                if (!includeReturn) return header + " " + params;
+                const std::string ret = ExtractTemplateReturnType(fnCursor);
+                return ret.empty() ? (header + " " + params) : (header + " " + ret + " " + params);
+            }
+
             std::string FormatFnSig(CXCursor fnCursor, bool includeReturn) const
             {
                 const int nArgs = Lc->Cursor_getNumArguments(fnCursor);
@@ -711,14 +925,7 @@ namespace LoopUIArch
                 {
                     if (idx > 0) params += ", ";
                     CXCursor arg = Lc->Cursor_getArgument(fnCursor, static_cast<unsigned>(idx));
-                    std::string ptype = Lc->TakeString(Lc->getTypeSpelling(Lc->getCursorType(arg)));
-                    std::string pname = Lc->TakeString(Lc->getCursorSpelling(arg));
-                    params += ptype;
-                    if (!pname.empty())
-                    {
-                        if (!ptype.empty() && ptype.back() != '*' && ptype.back() != '&') params.push_back(' ');
-                        params += pname;
-                    }
+                    params += FormatParmDecl(arg);
                 }
                 params.push_back(')');
                 if (!includeReturn) return params;
@@ -730,6 +937,9 @@ namespace LoopUIArch
             {
                 const TuWalkContext* Self = nullptr;
                 int ParentKind = 0;
+                std::string ParentName;
+                std::vector<std::string> TemplateParams;
+                std::vector<std::string> Bases;
                 std::vector<std::string> Items;
                 int Extra = 0;
                 static constexpr std::size_t kLimit = 256;
@@ -756,6 +966,28 @@ namespace LoopUIArch
                     return CXChildVisit_Continue;
                 }
 
+                if (mk == CXCursor_TemplateTypeParameter ||
+                    mk == CXCursor_NonTypeTemplateParameter ||
+                    mk == CXCursor_TemplateTemplateParameter)
+                {
+                    if (mctx->ParentKind == CXCursor_ClassTemplate)
+                        mctx->TemplateParams.push_back(mctx->Self->FormatTemplateParam(cur));
+                    return CXChildVisit_Continue;
+                }
+
+                if (mk == CXCursor_CXXBaseSpecifier)
+                {
+                    const int bacc = lc->getCXXAccessSpecifier(cur);
+                    if (bacc == 0 || bacc == 1)
+                    {
+                        std::string btype = lc->TakeString(lc->getTypeSpelling(lc->getCursorType(cur)));
+                        if (btype.starts_with("struct ")) btype.erase(0, 7);
+                        else if (btype.starts_with("class ")) btype.erase(0, 6);
+                        if (!btype.empty()) mctx->Bases.push_back(std::move(btype));
+                    }
+                    return CXChildVisit_Continue;
+                }
+
                 const int access = lc->getCXXAccessSpecifier(cur);
                 if (access != 0 && access != 1) return CXChildVisit_Continue;
 
@@ -778,15 +1010,69 @@ namespace LoopUIArch
                         }
                     }
                 }
+                else if (mk == CXCursor_Constructor)
+                {
+                    const int nArgs = lc->Cursor_getNumArguments(cur);
+                    if (nArgs == 1)
+                    {
+                        CXCursor a0 = lc->Cursor_getArgument(cur, 0);
+                        std::string t0 = lc->TakeString(lc->getTypeSpelling(lc->getCursorType(a0)));
+                        if (t0 == ("const " + mctx->ParentName + " &") ||
+                            t0 == (mctx->ParentName + " &&") ||
+                            t0.ends_with("::" + mctx->ParentName + " &") ||
+                            t0.ends_with("::" + mctx->ParentName + " &&"))
+                            return CXChildVisit_Continue;
+                    }
+                    if (mctx->Items.size() < MemberSummaryCtx::kLimit)
+                        mctx->Items.push_back(mctx->ParentName + mctx->Self->FormatFnSig(cur, false));
+                    else
+                        ++mctx->Extra;
+                }
                 else if (mk == CXCursor_CXXMethod)
                 {
                     std::string mname = lc->TakeString(lc->getCursorSpelling(cur));
                     if (!mname.empty() && mname[0] != '_' && !mname.starts_with("operator"))
                     {
                         if (mctx->Items.size() < MemberSummaryCtx::kLimit)
-                            mctx->Items.push_back(mname + mctx->Self->FormatFnSig(cur, false));
+                        {
+                            std::string ret = lc->TakeString(lc->getTypeSpelling(lc->getCursorResultType(cur)));
+                            std::string prefix = lc->CXXMethod_isStatic(cur) ? "static " : "";
+                            if (!ret.empty())
+                            {
+                                prefix += ret;
+                                if (ret.back() != '*' && ret.back() != '&') prefix.push_back(' ');
+                            }
+                            mctx->Items.push_back(prefix + mname + mctx->Self->FormatFnSig(cur, false));
+                        }
                         else
+                        {
                             ++mctx->Extra;
+                        }
+                    }
+                }
+                else if (mk == CXCursor_FunctionTemplate)
+                {
+                    std::string mname = lc->TakeString(lc->getCursorSpelling(cur));
+                    if (!mname.empty() && mname[0] != '_' && !mname.starts_with("operator"))
+                    {
+                        if (mctx->Items.size() < MemberSummaryCtx::kLimit)
+                        {
+                            const std::string tsig = mctx->Self->FormatTemplateFnSig(cur, true);
+                            const std::size_t lp = tsig.find('(');
+                            if (lp != std::string::npos)
+                            {
+                                std::string head = tsig.substr(0, lp);
+                                while (!head.empty() && head.back() == ' ') head.pop_back();
+                                std::string item = head;
+                                if (!item.empty() && item.back() != '*' && item.back() != '&') item.push_back(' ');
+                                item += mname + tsig.substr(lp);
+                                mctx->Items.push_back(std::move(item));
+                            }
+                        }
+                        else
+                        {
+                            ++mctx->Extra;
+                        }
                     }
                 }
                 return CXChildVisit_Continue;
@@ -797,13 +1083,34 @@ namespace LoopUIArch
                 MemberSummaryCtx mctx;
                 mctx.Self = this;
                 mctx.ParentKind = parentKind;
+                mctx.ParentName = Lc->TakeString(Lc->getCursorSpelling(parentCursor));
                 Lc->visitChildren(parentCursor, &MemberVisitor, &mctx);
 
                 std::string prefix;
+                if (!mctx.TemplateParams.empty())
+                {
+                    prefix = "template <";
+                    for (std::size_t i = 0; i < mctx.TemplateParams.size(); ++i)
+                    {
+                        if (i > 0) prefix += ", ";
+                        prefix += mctx.TemplateParams[i];
+                    }
+                    prefix += "> ";
+                }
                 if (parentKind == CXCursor_EnumDecl)
                 {
                     std::string baseT = Lc->TakeString(Lc->getTypeSpelling(Lc->getEnumDeclIntegerType(parentCursor)));
-                    if (!baseT.empty()) prefix = ": " + baseT + " ";
+                    if (!baseT.empty()) prefix += ": " + baseT + " ";
+                }
+                else if (!mctx.Bases.empty())
+                {
+                    prefix += ": ";
+                    for (std::size_t i = 0; i < mctx.Bases.size(); ++i)
+                    {
+                        if (i > 0) prefix += ", ";
+                        prefix += mctx.Bases[i];
+                    }
+                    prefix += " ";
                 }
                 if (mctx.Items.empty()) return prefix + "{ }";
 
@@ -948,7 +1255,7 @@ namespace LoopUIArch
                                         }
                                         else if (kind == CXCursor_FunctionTemplate)
                                         {
-                                            sig = "template";
+                                            sig = FormatTemplateFnSig(cursor, true);
                                         }
                                         else if (kind == CXCursor_TypedefDecl || kind == CXCursor_TypeAliasDecl)
                                         {

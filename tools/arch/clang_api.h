@@ -26,6 +26,19 @@ namespace LoopUIArch
         unsigned int_data;
     };
 
+    struct CXSourceRange
+    {
+        const void* ptr_data[2];
+        unsigned begin_int_data;
+        unsigned end_int_data;
+    };
+
+    struct CXToken
+    {
+        unsigned int_data[4];
+        void* ptr_data;
+    };
+
     struct CXCursor
     {
         int kind;
@@ -54,10 +67,15 @@ namespace LoopUIArch
     inline constexpr int CXCursor_EnumConstantDecl = 7;
     inline constexpr int CXCursor_FunctionDecl = 8;
     inline constexpr int CXCursor_VarDecl = 9;
+    inline constexpr int CXCursor_ParmDecl = 10;
     inline constexpr int CXCursor_TypedefDecl = 20;
     inline constexpr int CXCursor_CXXMethod = 21;
     inline constexpr int CXCursor_Namespace = 22;
     inline constexpr int CXCursor_LinkageSpec = 23;
+    inline constexpr int CXCursor_Constructor = 24;
+    inline constexpr int CXCursor_TemplateTypeParameter = 27;
+    inline constexpr int CXCursor_NonTypeTemplateParameter = 28;
+    inline constexpr int CXCursor_TemplateTemplateParameter = 29;
     inline constexpr int CXCursor_FunctionTemplate = 30;
     inline constexpr int CXCursor_ClassTemplate = 31;
     inline constexpr int CXCursor_TypeAliasDecl = 36;
@@ -120,6 +138,12 @@ namespace LoopUIArch
         CXString (*getTypeSpelling)(CXType) = nullptr;
         CXCursor (*getCursorSemanticParent)(CXCursor) = nullptr;
         int (*Location_isInSystemHeader)(CXSourceLocation) = nullptr;
+        CXSourceRange (*getCursorExtent)(CXCursor) = nullptr;
+        CXTranslationUnit (*Cursor_getTranslationUnit)(CXCursor) = nullptr;
+        void (*tokenize)(CXTranslationUnit, CXSourceRange, CXToken**, unsigned*) = nullptr;
+        void (*disposeTokens)(CXTranslationUnit, CXToken*, unsigned) = nullptr;
+        CXString (*getTokenSpelling)(CXTranslationUnit, CXToken) = nullptr;
+        unsigned (*CXXMethod_isStatic)(CXCursor) = nullptr;
 
         ~LibClang() { Unload(); }
         LibClang() = default;
@@ -208,6 +232,12 @@ namespace LoopUIArch
             ok = ok && Resolve(getTypeSpelling, "clang_getTypeSpelling", err);
             ok = ok && Resolve(getCursorSemanticParent, "clang_getCursorSemanticParent", err);
             ok = ok && Resolve(Location_isInSystemHeader, "clang_Location_isInSystemHeader", err);
+            ok = ok && Resolve(getCursorExtent, "clang_getCursorExtent", err);
+            ok = ok && Resolve(Cursor_getTranslationUnit, "clang_Cursor_getTranslationUnit", err);
+            ok = ok && Resolve(tokenize, "clang_tokenize", err);
+            ok = ok && Resolve(disposeTokens, "clang_disposeTokens", err);
+            ok = ok && Resolve(getTokenSpelling, "clang_getTokenSpelling", err);
+            ok = ok && Resolve(CXXMethod_isStatic, "clang_CXXMethod_isStatic", err);
             if (!ok) Unload();
             return ok;
         }
