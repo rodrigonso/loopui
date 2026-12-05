@@ -12,10 +12,7 @@
 #include <thread>
 #include <unordered_set>
 
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -89,6 +86,7 @@ namespace LoopUIArch
             return out;
         }
 
+#if defined(_WIN32)
         std::vector<int> ParseVersionKey(std::string_view name)
         {
             std::vector<int> parts;
@@ -111,6 +109,7 @@ namespace LoopUIArch
             }
             return parts;
         }
+#endif
 
         std::string ReadCMakeCacheVar(const fs::path& buildDir, std::string_view varName)
         {
@@ -461,6 +460,7 @@ namespace LoopUIArch
             if (ec) resolved = fs::path(rawPath).lexically_normal();
             std::string g = resolved.generic_string();
 #if defined(_WIN32)
+            (void)repoRootGeneric;
             std::string gLow = ToLowerAscii(g);
             if (gLow.size() > repoRootLower.size() &&
                 gLow.starts_with(repoRootLower) &&
