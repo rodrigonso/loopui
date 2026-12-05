@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Added `loopui_arch` (`tools/arch/`), a native C++20 architecture graph tool that extracts
+  compiler-verified dependencies and public APIs via dynamically loaded `libclang`, generates
+  interactive HTML architecture/diff diagrams, and exposes structured JSON `query`, `diff`, and
+  `check` subcommands for agents and scripts.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

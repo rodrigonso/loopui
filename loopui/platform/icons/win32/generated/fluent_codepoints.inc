@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit by hand.
-// Source: tools/icon_catalog.txt
-// Regenerate: pwsh -File tools/gen_icon_catalog.ps1
+// Source: tools/icons/icon_catalog.txt
+// Regenerate: pwsh -File tools/icons/gen_icon_catalog.ps1
         0, // None
         0xE921, // WindowMinimize -> ChromeMinimize
         0xE922, // WindowMaximize -> ChromeMaximize

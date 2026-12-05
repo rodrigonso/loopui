@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $architectureName = if ($Architecture -eq 'AMD64') { 'x64' } else { $Architecture.ToLower() }
 $targetArchitecture = if ($architectureName -eq 'x64') { 'AMD64' } else { 'ARM64' }
 $buildRoot = Join-Path $repoRoot "build\cmake\windows-$architectureName"

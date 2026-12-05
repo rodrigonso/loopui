@@ -724,7 +724,7 @@ namespace Harness::Cli
                     }
                     else
                     {
-                        header.Append(" { None = 0, /* see tools/icon_catalog.txt */, Count };");
+                        header.Append(" { None = 0, /* see tools/icons/icon_catalog.txt */, Count };");
                         SArray_Push(&out, header.View());
                         return;
                     }

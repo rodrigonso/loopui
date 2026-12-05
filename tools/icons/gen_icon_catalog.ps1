@@ -7,9 +7,9 @@ param(
     [string]$MarkdownPath = '',
     [string]$FontPath = '',
     [switch]$EmitMacOS,
-    [string]$IconIdsOutPath = (Join-Path $PSScriptRoot '..\loopui\platform\icons\generated\icon_ids.inc'),
-    [string]$FluentCodepointsOutPath = (Join-Path $PSScriptRoot '..\loopui\platform\icons\win32\generated\fluent_codepoints.inc'),
-    [string]$SymbolOutPath = (Join-Path $PSScriptRoot '..\loopui\platform\icons\macos\macos_icon_symbols.h'),
+    [string]$IconIdsOutPath = (Join-Path $PSScriptRoot '..\..\loopui\platform\icons\generated\icon_ids.inc'),
+    [string]$FluentCodepointsOutPath = (Join-Path $PSScriptRoot '..\..\loopui\platform\icons\win32\generated\fluent_codepoints.inc'),
+    [string]$SymbolOutPath = (Join-Path $PSScriptRoot '..\..\loopui\platform\icons\macos\macos_icon_symbols.h'),
     [int]$MinimumFluentIconCount = 1533,
     [string]$SourceUrl = 'https://raw.githubusercontent.com/MicrosoftDocs/windows-dev-docs/docs/hub/apps/design/iconography/segoe-fluent-icons-font.md'
 )
@@ -51,7 +51,7 @@ function Assert-NoProblems(
 
 function New-GeneratedText(
     [string]$Source,
-    [string]$Command = 'pwsh -File tools/gen_icon_catalog.ps1'
+    [string]$Command = 'pwsh -File tools/icons/gen_icon_catalog.ps1'
 ) {
     $text = [System.Text.StringBuilder]::new()
     $null = $text.AppendLine('// GENERATED FILE - do not edit by hand.')
@@ -216,7 +216,7 @@ print('MISSING:' + ','.join(hex(c) for c in missing))
 }
 
 # ── Generate platform tables ─────────────────────────────────────────────
-$iconIds = New-GeneratedText 'tools/icon_catalog.txt'
+$iconIds = New-GeneratedText 'tools/icons/icon_catalog.txt'
 foreach ($entry in $entries) {
     $null = $iconIds.AppendLine("LOOPUI_ICON($($entry.Portable))")
 }
@@ -228,7 +228,7 @@ foreach ($row in $fluentRows) {
     $null = $fluentCatalogCodepoints.AppendLine(('        0x{0:X4},' -f $row.Code))
 }
 
-$fluentCodepoints = New-GeneratedText 'tools/icon_catalog.txt'
+$fluentCodepoints = New-GeneratedText 'tools/icons/icon_catalog.txt'
 $null = $fluentCodepoints.AppendLine('        0, // None')
 foreach ($entry in $entries) {
     $note = if ($entry.Portable -eq $entry.Platform) {
@@ -258,7 +258,7 @@ if ($EmitMacOS) {
         throw "gen_icon_catalog: refusing to emit a macOS table with undecided icons."
     }
 
-    $symbols = New-GeneratedText 'tools/icon_catalog.txt' 'pwsh -File tools/gen_icon_catalog.ps1 -EmitMacOS'
+    $symbols = New-GeneratedText 'tools/icons/icon_catalog.txt' 'pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS'
     $null = $symbols.Insert(0, @'
 #pragma once
 #include "loopui/platform/icons/icons.h"

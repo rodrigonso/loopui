@@ -63,7 +63,7 @@ jobs:
 
       - name: Verify
         shell: pwsh
-        run: ./tools/verify-build.ps1 -Architecture x64 -Configuration Debug
+        run: ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
 
       - name: Build and test (HotReload)
         shell: pwsh
@@ -71,7 +71,7 @@ jobs:
 
       - name: Verify (HotReload)
         shell: pwsh
-        run: ./tools/verify-build.ps1 -Architecture x64 -Configuration Debug
+        run: ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
 
   macos-canary:
     name: macOS ARM64 Debug canary
@@ -85,7 +85,7 @@ jobs:
         run: ./tools/build.sh Debug --test
 
       - name: Verify
-        run: ./tools/verify-build.sh Debug
+        run: ./tools/ci/verify-build.sh Debug
 
       # A Gallery to try on a Mac, from every run.
       - name: Package the Gallery
@@ -105,7 +105,7 @@ jobs:
         run: ./tools/build.sh Debug --hot-reload --test
 
       - name: Verify (HotReload)
-        run: ./tools/verify-build.sh Debug
+        run: ./tools/ci/verify-build.sh Debug
 
   windows-release:
     name: Windows ${{ matrix.architecture }} Release
@@ -141,7 +141,7 @@ jobs:
 
       - name: Verify
         shell: pwsh
-        run: ./tools/verify-build.ps1 -Architecture ${{ matrix.architecture }} -Configuration Release
+        run: ./tools/ci/verify-build.ps1 -Architecture ${{ matrix.architecture }} -Configuration Release
 
       - name: Package
         if: github.ref_type == 'tag'
@@ -205,7 +205,7 @@ jobs:
         run: ./tools/build.sh Release
 
       - name: Verify
-        run: ./tools/verify-build.sh Release
+        run: ./tools/ci/verify-build.sh Release
 
       - name: Package
         if: github.ref_type == 'tag'

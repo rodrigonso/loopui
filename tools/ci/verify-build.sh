@@ -12,7 +12,7 @@ esac
     exit 1
 }
 
-repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 build_root="$repo_root/build/cmake/macos-arm64"
 cache="$build_root/CMakeCache.txt"
 hot_reload=0

@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LoopUI Architecture Visualizer</title>
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js" integrity="sha384-KO35c6PFq7tFxAEx6FtATwL9vOBOmCzQYr7GM0iTr3oO22s7Jc9OkclOH4AV7jwK" crossorigin="anonymous"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --cycle: #f85149;
+    --internal: #d29922;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12.5px;
+  }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+  header {
+    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+    padding: 7px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+    z-index: 20;
+  }
+  .ctrl { display: flex; align-items: center; gap: 5px; }
+  .ctrl label { color: var(--muted); font-size: 11.5px; }
+  input[type="text"], input[type="number"], select, button {
+    background: #0d1117; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 12px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+  #stats { margin-left: auto; color: var(--muted); font-size: 11.5px; font-family: Consolas, monospace; white-space: nowrap; }
+  .popover-wrap { position: relative; }
+  .popover {
+    position: absolute; top: calc(100% + 6px); left: 0; min-width: 215px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; display: none; flex-direction: column; gap: 8px;
+    box-shadow: 0 12px 28px rgba(0,0,0,.45); z-index: 30;
+  }
+  .popover.open { display: flex; }
+  .popover label { color: var(--text); font-size: 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  main { flex: 1; display: flex; min-height: 0; position: relative; }
+  #canvas-wrap { flex: 1; display: flex; position: relative; overflow: hidden; cursor: grab; min-width: 0; }
+  #canvas-wrap.dragging { cursor: grabbing; }
+  .pane { flex: 1; position: relative; min-width: 0; height: 100%; overflow: hidden; }
+  #pane-before { border-right: 1px solid var(--border); }
+  .pane-tag {
+    position: absolute; top: 10px; left: 12px; z-index: 6; pointer-events: none;
+    background: rgba(22,27,34,.9); border: 1px solid var(--border); border-radius: 999px;
+    padding: 2px 9px; font-size: 11px; font-weight: 600; color: var(--muted);
+    backdrop-filter: blur(6px);
+  }
+  .pane-tag.before { border-color: rgba(248,81,73,.4); color: #ffa198; }
+  .pane-tag.after { border-color: rgba(63,185,80,.4); color: #7ee787; }
+  svg { width: 100%; height: 100%; display: block; }
+  #inspector {
+    position: absolute; top: 12px; right: 12px; width: 320px; min-width: 260px; max-width: 82vw;
+    max-height: calc(100% - 24px);
+    background: rgba(22,27,34,.96); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 10px;
+    display: none; flex-direction: column; overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 15;
+  }
+  #inspector.api-wide { width: min(480px, 50vw); }
+  #insp-resize {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+    cursor: ew-resize; z-index: 20;
+  }
+  #insp-resize:hover, #insp-resize.active { background: rgba(88,166,255,.35); }
+  #inspector.open { display: flex; }
+  #inspector-header {
+    padding: 9px 11px; border-bottom: 1px solid var(--border);
+    font-weight: 600; display: flex; align-items: center; gap: 8px;
+  }
+  #insp-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insp-close { padding: 2px 6px; border: none; background: transparent; color: var(--muted); font-size: 14px; line-height: 1; }
+  #insp-close:hover { color: #fff; }
+  #inspector-body { padding: 10px 11px; overflow-y: auto; flex: 1; line-height: 1.4; }
+  .badge {
+    display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 11px;
+    background: #21262d; color: var(--muted); border: 1px solid var(--border);
+  }
+  .badge.cycle { color: var(--cycle); border-color: rgba(248,81,73,.4); background: rgba(248,81,73,.12); }
+  .badge.internal { color: var(--internal); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.12); }
+  .edge-row {
+    padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    margin-bottom: 5px; background: #0d1117;
+  }
+  .api-toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; }
+  .api-toolbar input[type="text"] { flex: 1; min-width: 0; }
+  .api-toolbar label { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+  .api-toolbar button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
+  .hdr-code {
+    background: #0d1117; border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px 0; overflow-x: auto; font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 11.5px; line-height: 1.5; tab-size: 2;
+  }
+  .hdr-line {
+    display: flex; padding: 0 10px 0 0; white-space: pre; min-width: max-content;
+  }
+  .hdr-line.added { background: rgba(63,185,80,.13); }
+  .hdr-line.removed { background: rgba(248,81,73,.14); }
+  .hdr-gutter {
+    display: inline-block; width: 18px; flex: 0 0 18px; text-align: center;
+    user-select: none; color: var(--muted); font-weight: 700;
+  }
+  .hdr-line.added .hdr-gutter { color: #3fb950; }
+  .hdr-line.removed .hdr-gutter { color: #f85149; }
+  .hdr-blank { height: 7px; }
+  .hdr-details { margin: 0; }
+  .hdr-details > summary { list-style: none; cursor: pointer; }
+  .hdr-details > summary::-webkit-details-marker { display: none; }
+  .hdr-details > summary:hover { background: rgba(255,255,255,.04); }
+  .hdr-fold { color: #8b949e; font-style: italic; }
+  .tok-kw { color: #ff7b72; }
+  .tok-ns { color: #79c0ff; }
+  .tok-type { color: #ffa657; }
+  .tok-fn { color: #d2a8ff; }
+  .tok-const { color: #79c0ff; }
+  .tok-punct { color: #8b949e; }
+  .tok-param { color: #c9d1d9; }
+  .tok-cmt { color: #6e7681; font-style: italic; }
+  .mono { font-family: Consolas, "Cascadia Code", monospace; font-size: 11px; }
+  .sym-list { color: var(--muted); font-size: 10.5px; margin-top: 3px; word-break: break-word; }
+  .action-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .seg-ctrl {
+    display: inline-flex; align-items: center; background: #0d1117;
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px;
+  }
+  .seg-btn {
+    border: none; background: transparent; color: var(--muted);
+    padding: 3px 9px; border-radius: 4px; font-size: 11.5px; font-weight: 500;
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active { background: #21262d; color: #fff; }
+  .legend {
+    position: absolute; left: 12px; bottom: 10px;
+    display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted);
+    pointer-events: none; opacity: 0.78;
+  }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+  .node-g, .container-hdr, .toggle-btn { cursor: pointer; }
+  .edge-path { fill: none; cursor: pointer; transition: opacity .15s; }
+  .dim { opacity: 0.1 !important; }
+  .edge-label { font-family: Consolas, monospace; font-size: 9.5px; fill: #e6edf3; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <input id="search" type="text" placeholder="Search..." style="width:155px" />
+    <div class="popover-wrap">
+      <button id="filtersBtn">Filters &#9662;</button>
+      <div id="filtersMenu" class="popover">
+        <label><input id="hideUtils" type="checkbox" checked /> Hide core &amp; utilities</label>
+        <label><input id="hideTests" type="checkbox" checked /> Hide tests</label>
+        <label><input id="cyclesOnly" type="checkbox" /> Cycles only</label>
+      </div>
+    </div>
+    <div id="blinkWrap" class="ctrl" style="display:none">
+      <div class="seg-ctrl" role="group" aria-label="Diff view mode">
+        <button id="viewBeforeBtn" class="seg-btn" title="Show baseline (Space to toggle)">Before</button>
+        <button id="viewSplitBtn" class="seg-btn" title="Side-by-side comparison">Split</button>
+        <button id="viewAfterBtn" class="seg-btn active" title="Show current (Space to toggle)">After</button>
+      </div>
+    </div>
+    <div class="sep"></div>
+    <button id="collapseAllBtn" title="Collapse all expanded containers">Collapse</button>
+    <button id="fitBtn" title="Fit diagram to viewport">Fit</button>
+    <div id="stats"></div>
+  </header>
+  <main>
+    <div id="canvas-wrap">
+      <div class="pane" id="pane-before" style="display:none">
+        <div class="pane-tag before" id="paneBeforeTag">Before</div>
+        <svg id="svg-before">
+          <g id="viewport-before"></g>
+        </svg>
+      </div>
+      <div class="pane" id="pane-main">
+        <div class="pane-tag after" id="paneMainTag" style="display:none">After</div>
+        <svg id="svg">
+          <defs>
+            <marker id="arr-normal" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 2.2 L 9.5 5 L 1 7.8 L 3 5 z" fill="#6e7681" /></marker>
+            <marker id="arr-focus" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 1 2.2 L 9.5 5 L 1 7.8 L 3 5 z" fill="#e6edf3" /></marker>
+            <marker id="arr-cycle" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 1 2.2 L 9.5 5 L 1 7.8 L 3 5 z" fill="#f85149" /></marker>
+          </defs>
+          <g id="viewport"></g>
+        </svg>
+      </div>
+      <div class="legend" id="legend"></div>
+      <aside id="inspector">
+        <div id="insp-resize" title="Drag to resize"></div>
+        <div id="inspector-header">
+          <span id="insp-title"></span>
+          <span id="insp-badge" class="badge"></span>
+          <button id="insp-close" title="Close (Esc)">&times;</button>
+        </div>
+        <div id="inspector-body"></div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<script>
+const DATA = __PAYLOAD__;
+const CUR_TREE = DATA.tree;
+const BASE = DATA.base || null;
+const NODE_STATUS = DATA.nodeStatus || null;
+const HAS_DIFF = Boolean(BASE);
+let TREE = CUR_TREE;
+const $ = id => document.getElementById(id);
+
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function svgEl(tag, attrs = {}, text = null) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (text !== null) el.textContent = text;
+  return el;
+}
+
+const NEUTRAL_STYLE = {
+  fill: "#161b22", container: "rgba(139,148,158,0.04)", stroke: "#484f58", text: "#e6edf3",
+};
+
+const TOP_RANK = { apps: 0, harness: 0, tests: 0, host: 1, ui: 2, runtime: 3, platform: 4, core: 5, OS: 6 };
+
+const state = {
+  expanded: new Set(),
+  viewMode: "after",
+  selectedSide: "after",
+  apiSearch: "",
+  apiChangesOnly: false,
+  inspCustomWidth: null,
+  hideUtils: true,
+  hideTests: true,
+  cyclesOnly: false,
+  search: "",
+  selectedNode: null,
+  selectedEdge: null,
+  transform: { x: 40, y: 40, k: 1 },
+};
+
+const vp = $("viewport");
+const vpBefore = $("viewport-before");
+const paneBefore = $("pane-before");
+const paneMain = $("pane-main");
+const paneBeforeTag = $("paneBeforeTag");
+const paneMainTag = $("paneMainTag");
+const wrap = $("canvas-wrap");
+const inspectorEl = $("inspector");
+const inspBody = $("inspector-body");
+const filtersMenu = $("filtersMenu");
+
+if (HAS_DIFF) {
+  $("blinkWrap").style.display = "";
+}
+
+const GIT_BADGES = {
+  A: { text: "#56d364", label: "Added" },
+  M: { text: "#e3b341", label: "Modified" },
+  D: { text: "#ff7b72", label: "Deleted" },
+};
+
+function getNodeStatus(nodeId, side = (TREE === CUR_TREE ? "after" : "before")) {
+  if (!HAS_DIFF || !NODE_STATUS) return null;
+  return NODE_STATUS[side]?.[nodeId] || null;
+}
+
+function makeGitBadgeEl(st, x, y) {
+  const cfg = GIT_BADGES[st.code] || GIT_BADGES.M;
+  const g = svgEl("g", { transform: `translate(${x},${y})` });
+  g.append(
+    svgEl("title", {}, st.tip || cfg.label),
+    svgEl("rect", { width: 16, height: 18, fill: "transparent" }),
+    svgEl("text", {
+      x: 8, y: 13, "text-anchor": "middle", fill: cfg.text,
+      "font-size": 11.5, "font-weight": 700, "font-family": "Consolas, monospace",
+    }, st.code),
+  );
+  return g;
+}
+
+function renderLegend() {
+  const parts = [];
+  if (HAS_DIFF) {
+    parts.push(...Object.entries(GIT_BADGES).map(([code, cfg]) =>
+      `<span><b style="font-family:Consolas,monospace;color:${cfg.text};margin-right:3px">${code}</b>${cfg.label}</span>`
+    ));
+    parts.push(`<span style="opacity:.45">|</span>`);
+  }
+  parts.push(`<span><i class="swatch" style="background:#f85149"></i>Cycle</span>`);
+  $("legend").innerHTML = parts.join("");
+}
+
+function isFilteredOut(id) {
+  const n = TREE.nodes[id];
+  return !n || (state.hideUtils && (n.isUtil || n.isCore)) || (state.hideTests && n.isTest);
+}
+
+const visibleChildren = id => (TREE.nodes[id]?.children || []).filter(c => !isFilteredOut(c));
+const isExpandable = id => visibleChildren(id).length > 0;
+const isExpanded = id => state.expanded.has(id) && isExpandable(id);
+
+function isDescendantOrSelf(nodeId, ancestorId) {
+  for (let cur = nodeId; cur; cur = TREE.nodes[cur]?.parent || null) {
+    if (cur === ancestorId) return true;
+  }
+  return false;
+}
+
+function visibleRep(leafId) {
+  const chain = [];
+  for (let cur = leafId; cur; cur = TREE.nodes[cur]?.parent || null) chain.push(cur);
+  chain.reverse();
+  let rep = chain[0];
+  for (let i = 0; i < chain.length - 1 && isExpanded(chain[i]); i++) rep = chain[i + 1];
+  return rep;
+}
+
+function collapseSubtree(id) {
+  state.expanded.delete(id);
+  const trees = BASE ? [CUR_TREE, BASE.tree] : [CUR_TREE];
+  const kids = new Set();
+  for (const t of trees) for (const c of (t.nodes[id]?.children || [])) kids.add(c);
+  for (const c of kids) collapseSubtree(c);
+}
+
+function toggleExpand(id) {
+  const prev = TREE;
+  let canExpand = isExpandable(id);
+  if (!canExpand && state.viewMode === "split" && BASE) {
+    TREE = TREE === CUR_TREE ? BASE.tree : CUR_TREE;
+    canExpand = isExpandable(id);
+    TREE = prev;
+  }
+  if (!canExpand) return;
+  if (state.expanded.has(id)) collapseSubtree(id);
+  else state.expanded.add(id);
+  render(true);
+}
+
+function tarjanSCC(nodes, getNeighbors) {
+  let nextIdx = 0, sccCount = 0;
+  const stack = [], onStack = new Set(), idx = new Map(), low = new Map(), sccOf = new Map();
+  function visit(v) {
+    idx.set(v, nextIdx);
+    low.set(v, nextIdx++);
+    stack.push(v);
+    onStack.add(v);
+    for (const w of getNeighbors(v)) {
+      if (!idx.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v), low.get(w)));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v), idx.get(w)));
+      }
+    }
+    if (low.get(v) === idx.get(v)) {
+      const cid = sccCount++;
+      while (true) {
+        const w = stack.pop();
+        onStack.delete(w);
+        sccOf.set(w, cid);
+        if (w === v) break;
+      }
+    }
+  }
+  for (const v of nodes) if (!idx.has(v)) visit(v);
+  return { sccOf, sccCount };
+}
+
+function applyTransitiveReduction(edges) {
+  const weightByKey = new Map(edges.map(e => [e.from + "->" + e.to, e.refs]));
+  const alwaysKeep = new Set();
+  const backbone = [];
+  const verts = new Set();
+  const adj = new Map();
+
+  for (const e of edges) {
+    const k = e.from + "->" + e.to;
+    const revW = weightByKey.get(e.to + "->" + e.from);
+    if (revW !== undefined && (e.refs < revW || (e.refs === revW && e.from > e.to))) {
+      alwaysKeep.add(k);
+      continue;
+    }
+    backbone.push(e);
+    verts.add(e.from);
+    verts.add(e.to);
+    if (!adj.has(e.from)) adj.set(e.from, []);
+    adj.get(e.from).push(e.to);
+  }
+
+  const { sccOf, sccCount } = tarjanSCC(verts, v => adj.get(v) || []);
+  const dagAdj = Array.from({ length: sccCount }, () => new Set());
+  for (const e of backbone) {
+    const su = sccOf.get(e.from), sv = sccOf.get(e.to);
+    if (su !== sv) dagAdj[su].add(sv);
+  }
+
+  const reach = new Array(sccCount).fill(null);
+  function getReach(s) {
+    if (reach[s]) return reach[s];
+    const r = new Set();
+    for (const nxt of dagAdj[s]) {
+      r.add(nxt);
+      for (const x of getReach(nxt)) r.add(x);
+    }
+    return (reach[s] = r);
+  }
+  for (let i = 0; i < sccCount; i++) getReach(i);
+
+  return edges.filter(e => {
+    if (alwaysKeep.has(e.from + "->" + e.to)) return true;
+    const su = sccOf.get(e.from), sv = sccOf.get(e.to);
+    if (su === sv) return true;
+    for (const mid of dagAdj[su]) {
+      if (mid !== sv && reach[mid].has(sv)) return false;
+    }
+    return true;
+  });
+}
+
+function rollupLeafEdges(leafEdges) {
+  const edgeMap = new Map();
+  for (const le of leafEdges) {
+    if (isFilteredOut(le.from) || isFilteredOut(le.to)) continue;
+    const s = visibleRep(le.from), d = visibleRep(le.to);
+    if (s === d || isFilteredOut(s) || isFilteredOut(d)) continue;
+    const k = s + "->" + d;
+    let rec = edgeMap.get(k);
+    if (!rec) {
+      rec = {
+        from: s, to: d, refs: 0, calls: 0, internal_refs: 0, unique_symbols: 0,
+        sample_symbols: [], internal_symbols: [],
+      };
+      edgeMap.set(k, rec);
+    }
+    rec.refs += le.refs;
+    rec.calls += le.calls;
+    rec.internal_refs += le.internal_refs;
+    rec.unique_symbols += le.unique_symbols;
+    for (const sym of le.sample_symbols) {
+      if (rec.sample_symbols.length < 6 && !rec.sample_symbols.includes(sym)) rec.sample_symbols.push(sym);
+    }
+    for (const sym of le.internal_symbols) {
+      if (rec.internal_symbols.length < 6 && !rec.internal_symbols.includes(sym)) rec.internal_symbols.push(sym);
+    }
+  }
+  return edgeMap;
+}
+
+function collectApi(nodeId, treeObj) {
+  const seen = new Set();
+  const out = [];
+  const visit = id => {
+    const n = treeObj.nodes[id];
+    if (!n) return;
+    for (const item of (n.api || [])) {
+      const k = `${item.kind}|${item.name}|${item.sig || ""}`;
+      if (!seen.has(k)) { seen.add(k); out.push(item); }
+    }
+    for (const c of (n.children || [])) {
+      if (!isFilteredOut(c)) visit(c);
+    }
+  };
+  visit(nodeId);
+  return out;
+}
+
+function diffApi(nodeId) {
+  const cur = collectApi(nodeId, TREE);
+  if (!HAS_DIFF) return cur.map(item => ({ ...item, diff: "same" }));
+  const base = collectApi(nodeId, BASE.tree);
+  const exactKey = x => `${x.kind}|${x.name}|${x.sig || ""}`;
+  const curExact = new Set(cur.map(exactKey));
+  const baseExact = new Set(base.map(exactKey));
+
+  const curOnly = cur.filter(x => !baseExact.has(exactKey(x)));
+  const baseOnly = base.filter(x => !curExact.has(exactKey(x)));
+  const baseByName = new Map();
+  for (const b of baseOnly) {
+    const nk = `${b.kind}|${b.name}`;
+    if (!baseByName.has(nk)) baseByName.set(nk, []);
+    baseByName.get(nk).push(b);
+  }
+
+  const rows = [];
+  const matchedBase = new Set();
+  for (const c of curOnly) {
+    const nk = `${c.kind}|${c.name}`;
+    const cands = baseByName.get(nk);
+    if (cands && cands.length === 1 && !matchedBase.has(cands[0])) {
+      matchedBase.add(cands[0]);
+      rows.push({ ...c, diff: "changed", oldSig: cands[0].sig || "" });
+    } else {
+      rows.push({ ...c, diff: "added" });
+    }
+  }
+  for (const b of baseOnly) {
+    if (!matchedBase.has(b)) rows.push({ ...b, diff: "removed" });
+  }
+  for (const c of cur) {
+    if (baseExact.has(exactKey(c))) rows.push({ ...c, diff: "same" });
+  }
+  return rows;
+}
+
+function buildVisibleGraph() {
+  const curMap = rollupLeafEdges(TREE.leafEdges);
+  let edges = [...curMap.values()];
+  edges.sort((a, b) => b.refs - a.refs);
+
+  const edgeSet = new Set(edges.map(e => e.from + "->" + e.to));
+  const cycleSet = new Set(edges.filter(e => edgeSet.has(e.to + "->" + e.from)).map(e => e.from + "->" + e.to));
+
+  if (state.cyclesOnly) {
+    edges = edges.filter(e => cycleSet.has(e.from + "->" + e.to));
+  } else {
+    edges = applyTransitiveReduction(edges);
+  }
+
+  const q = state.search.trim().toLowerCase();
+  let matchedSet = null;
+  if (q) {
+    matchedSet = new Set(
+      Object.keys(TREE.nodes).filter(nid =>
+        !isFilteredOut(nid) &&
+        (nid.toLowerCase().includes(q) || TREE.nodes[nid].label.toLowerCase().includes(q))
+      )
+    );
+  }
+
+  return { edges, allEdges: edges, cycleSet, matchedSet };
+}
+
+const BOX_H = 40, HDR_H = 30;
+const elk = typeof ELK !== "undefined" ? new ELK() : null;
+const elkCache = new Map();
+
+function leafBoxWidth(nodeId, side) {
+  const node = TREE.nodes[nodeId];
+  const badgeExtra = getNodeStatus(nodeId, side) ? 22 : 0;
+  const extra = visibleChildren(nodeId).length > 0 ? 34 : 0;
+  return Math.max(132, Math.min(256, Math.ceil(node.label.length * 7.8 + 30 + extra + badgeExtra)));
+}
+
+function buildElkNode(nodeId, side, isTop) {
+  const kids = visibleChildren(nodeId);
+  const expanded = isExpanded(nodeId) && kids.length > 0;
+  const opts = {};
+  if (isTop && TOP_RANK[nodeId] !== undefined) {
+    opts["elk.partitioning.partition"] = String(TOP_RANK[nodeId]);
+  }
+  if (!expanded) {
+    return { id: nodeId, width: leafBoxWidth(nodeId, side), height: BOX_H, layoutOptions: opts };
+  }
+  const badgeExtra = getNodeStatus(nodeId, side) ? 22 : 0;
+  const minW = Math.max(180, Math.ceil(nodeId.length * 8 + 70 + badgeExtra));
+  opts["elk.padding"] = "[top=42,left=18,bottom=18,right=18]";
+  opts["elk.nodeSize.constraints"] = "MINIMUM_SIZE";
+  opts["elk.nodeSize.minimum"] = `(${minW}, 80)`;
+  opts["elk.spacing.nodeNode"] = "26";
+  opts["elk.layered.spacing.nodeNodeBetweenLayers"] = "42";
+  return {
+    id: nodeId,
+    layoutOptions: opts,
+    children: kids.slice().sort().map(c => buildElkNode(c, side, false)),
+  };
+}
+
+async function runElkLayout(treeObj, graph, side) {
+  TREE = treeObj;
+  const { edges } = graph;
+  const roots = TREE.roots
+    .filter(r => !isFilteredOut(r))
+    .slice()
+    .sort((a, b) => (TOP_RANK[a] ?? 3) - (TOP_RANK[b] ?? 3) || a.localeCompare(b));
+
+  const children = roots.map(r => buildElkNode(r, side, true));
+  const edgeSpec = edges.map(e => ({ id: e.from + "->" + e.to, sources: [e.from], targets: [e.to] }));
+  const cacheKey = side + "|" + JSON.stringify(children) + "|" + edgeSpec.map(e => e.id).join(",");
+  if (elkCache.has(cacheKey)) return elkCache.get(cacheKey);
+
+  if (!elk) {
+    return { rects: {}, containers: [], leaves: [], routes: new Map(), error: "ELK layout engine failed to load" };
+  }
+
+  const elkGraph = {
+    id: "root",
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+      "elk.partitioning.activate": "true",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "54",
+      "elk.spacing.nodeNode": "36",
+      "elk.spacing.edgeNode": "18",
+      "elk.spacing.edgeEdge": "12",
+      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
+      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      "elk.layered.mergeEdges": "false",
+    },
+    children,
+    edges: edgeSpec,
+  };
+
+  let out;
+  try {
+    out = await elk.layout(elkGraph);
+  } catch (err) {
+    return { rects: {}, containers: [], leaves: [], routes: new Map(), error: "ELK layout error: " + (err && err.message ? err.message : String(err)) };
+  }
+  const shiftX = -(out.width || 0) / 2;
+  const rects = {}, absTopLeft = { root: { x: shiftX, y: 0 } }, containers = [], leaves = [];
+
+  function walk(node, ox, oy) {
+    const x = ox + (node.x || 0), y = oy + (node.y || 0);
+    const w = node.width || 0, h = node.height || 0;
+    const isCont = Boolean(node.children && node.children.length > 0);
+    absTopLeft[node.id] = { x, y };
+    rects[node.id] = { x: x + w / 2, y: y + h / 2, w, h, expanded: isCont };
+    if (isCont) {
+      containers.push(node.id);
+      for (const ch of node.children) walk(ch, x, y);
+    } else {
+      leaves.push(node.id);
+    }
+  }
+  for (const ch of (out.children || [])) walk(ch, shiftX, 0);
+
+  const routes = new Map();
+  function collectEdges(containerNode) {
+    const off = absTopLeft[containerNode.id] || { x: shiftX, y: 0 };
+    for (const e of (containerNode.edges || [])) {
+      const sec = e.sections && e.sections[0];
+      if (!sec) continue;
+      const eOff = e.container ? (absTopLeft[e.container] || off) : off;
+      const rawPts = [sec.startPoint, ...(sec.bendPoints || []), sec.endPoint]
+        .map(pt => ({ x: pt.x + eOff.x, y: pt.y + eOff.y }));
+      routes.set(e.id, buildRoundedOrthoD(rawPts, 6));
+    }
+    for (const ch of (containerNode.children || [])) collectEdges(ch);
+  }
+  collectEdges(out);
+
+  const result = { rects, containers, leaves, routes };
+  if (elkCache.size > 40) elkCache.clear();
+  elkCache.set(cacheKey, result);
+  return result;
+}
+
+function applyTransform() {
+  const t = `translate(${state.transform.x},${state.transform.y}) scale(${state.transform.k})`;
+  vp.setAttribute("transform", t);
+  if (vpBefore) vpBefore.setAttribute("transform", t);
+}
+
+function fitToView(rectSets) {
+  const sets = Array.isArray(rectSets) ? rectSets : [rectSets];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, count = 0;
+  for (const rects of sets) {
+    if (!rects) continue;
+    for (const p of Object.values(rects)) {
+      count++;
+      minX = Math.min(minX, p.x - p.w / 2); maxX = Math.max(maxX, p.x + p.w / 2);
+      minY = Math.min(minY, p.y - p.h / 2); maxY = Math.max(maxY, p.y + p.h / 2);
+    }
+  }
+  if (!count) return;
+  const { width, height } = (paneMain || wrap).getBoundingClientRect();
+  const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
+  const pad = state.viewMode === "split" ? 64 : 96;
+  const k = Math.min(1.25, Math.min(Math.max(40, width - pad) / bw, Math.max(40, height - pad) / bh));
+  state.transform = { k, x: (width - bw * k) / 2 - minX * k, y: (height - bh * k) / 2 - minY * k };
+  applyTransform();
+}
+
+function buildRoundedOrthoD(rawPts, radius = 6) {
+  const pts = [];
+  for (const p of rawPts) {
+    if (!pts.length || Math.hypot(p.x - pts[pts.length - 1].x, p.y - pts[pts.length - 1].y) >= 0.5) pts.push(p);
+  }
+  const clean = [];
+  for (const p of pts) {
+    if (clean.length >= 2) {
+      const a = clean[clean.length - 2], b = clean[clean.length - 1];
+      if (Math.abs((b.x - a.x) * (p.y - b.y) - (b.y - a.y) * (p.x - b.x)) < 0.5) {
+        clean[clean.length - 1] = p;
+        continue;
+      }
+    }
+    clean.push(p);
+  }
+  if (clean.length < 2) return { d: "", lx: 0, ly: 0 };
+
+  let bestLen = -1, lx = 0, ly = 0;
+  for (let i = 0; i < clean.length - 1; i++) {
+    const len = Math.hypot(clean[i + 1].x - clean[i].x, clean[i + 1].y - clean[i].y);
+    if (len > bestLen) {
+      bestLen = len;
+      lx = (clean[i].x + clean[i + 1].x) / 2;
+      ly = (clean[i].y + clean[i + 1].y) / 2 - 4;
+    }
+  }
+
+  let d = `M ${clean[0].x} ${clean[0].y}`;
+  for (let i = 1; i < clean.length - 1; i++) {
+    const prev = clean[i - 1], cur = clean[i], next = clean[i + 1];
+    const d1 = Math.hypot(cur.x - prev.x, cur.y - prev.y) || 1;
+    const d2 = Math.hypot(next.x - cur.x, next.y - cur.y) || 1;
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    const sx = cur.x - ((cur.x - prev.x) / d1) * r, sy = cur.y - ((cur.y - prev.y) / d1) * r;
+    const ex = cur.x + ((next.x - cur.x) / d2) * r, ey = cur.y + ((next.y - cur.y) / d2) * r;
+    d += ` L ${sx} ${sy} Q ${cur.x} ${cur.y} ${ex} ${ey}`;
+  }
+  const last = clean[clean.length - 1];
+  return { d: d + ` L ${last.x} ${last.y}`, lx, ly };
+}
+
+function attachNodeSelect(el, nodeId, side = "after") {
+  el.addEventListener("dblclick", ev => { ev.stopPropagation(); toggleExpand(nodeId); });
+  el.addEventListener("click", ev => {
+    if (ev.target.closest(".toggle-btn")) return;
+    ev.stopPropagation();
+    state.selectedEdge = null;
+    if (state.selectedNode === nodeId && state.selectedSide === side) {
+      state.selectedNode = null;
+    } else {
+      state.selectedNode = nodeId;
+      state.selectedSide = side;
+      state.apiSearch = "";
+    }
+    state.apiSearch = "";
+    render(false);
+  });
+}
+
+let currentLayout = null;
+let currentRectSets = [];
+let renderSeq = 0;
+
+function drawTreeLayout(treeObj, graph, layout, targetVp, side) {
+  TREE = treeObj;
+  const { edges, cycleSet, matchedSet } = graph;
+  const { rects, containers, leaves, routes } = layout;
+
+  targetVp.innerHTML = "";
+  const containerLayer = svgEl("g");
+  const edgeLayer = svgEl("g");
+  const nodeLayer = svgEl("g");
+  targetVp.append(containerLayer, edgeLayer, nodeLayer);
+
+  const selN = state.selectedNode;
+  const renderedEdges = [];
+  const renderedLeaves = [];
+
+  for (const cid of containers) {
+    const node = TREE.nodes[cid], p = rects[cid];
+    const gSt = getNodeStatus(cid, side);
+    const st = NEUTRAL_STYLE;
+    const g = svgEl("g", { transform: `translate(${p.x - p.w / 2},${p.y - p.h / 2})` });
+    g.append(svgEl("rect", {
+      width: p.w, height: p.h, rx: 10, fill: st.container,
+      stroke: selN === cid ? "#ffffff" : "#30363d",
+      "stroke-opacity": selN === cid ? "0.95" : "0.85",
+      "stroke-width": selN === cid ? 2 : 1.2,
+      "stroke-dasharray": "5 3",
+    }));
+
+    const hdr = svgEl("g", { class: "container-hdr" });
+    hdr.append(
+      svgEl("rect", { width: p.w, height: HDR_H, rx: 10, fill: st.fill, "fill-opacity": "0.92" }),
+      svgEl("text", { x: gSt ? 28 : 12, y: 19, fill: st.text, "font-size": 12, "font-weight": 600 }, node.id),
+    );
+    if (gSt) hdr.append(makeGitBadgeEl(gSt, 8, 6));
+
+    const btn = svgEl("g", { class: "toggle-btn", transform: `translate(${p.w - 28}, 5)` });
+    btn.append(
+      svgEl("rect", { width: 20, height: 20, rx: 5, fill: "#0d1117", stroke: "#484f58", "stroke-width": 1 }),
+      svgEl("text", { x: 10, y: 14, "text-anchor": "middle", fill: "#e6edf3", "font-size": 13 }, "−"),
+    );
+    btn.addEventListener("mousedown", ev => ev.stopPropagation());
+    btn.addEventListener("click", ev => { ev.stopPropagation(); toggleExpand(cid); });
+    hdr.append(btn);
+    attachNodeSelect(hdr, cid, side);
+
+    g.append(hdr);
+    containerLayer.append(g);
+  }
+
+  for (const e of edges) {
+    const key = e.from + "->" + e.to;
+    const geom = routes.get(key);
+    if (!geom || !geom.d) continue;
+    const isCycle = cycleSet.has(key);
+    const baseWidth = Math.max(1.0, Math.min(2.1, 0.8 + Math.log10(e.refs + 1) * 0.32));
+
+    const path = svgEl("path", { d: geom.d, "stroke-linejoin": "round" });
+
+    const hit = svgEl("path", { d: geom.d, fill: "none", stroke: "transparent", "stroke-width": 12 });
+    hit.style.cursor = "pointer";
+    hit.addEventListener("click", ev => {
+      ev.stopPropagation();
+      state.selectedNode = null;
+      state.selectedEdge = e;
+      state.selectedSide = side;
+      render(false);
+    });
+
+    const lbl = svgEl("text", { x: geom.lx, y: geom.ly, "text-anchor": "middle", class: "edge-label" }, String(e.refs));
+    edgeLayer.append(path, hit, lbl);
+    renderedEdges.push({ e, path, hit, lbl, isCycle, baseWidth });
+  }
+
+  for (const nid of leaves) {
+    const node = TREE.nodes[nid], p = rects[nid];
+    const kids = visibleChildren(nid);
+    const gSt = getNodeStatus(nid, side);
+    const st = NEUTRAL_STYLE;
+    const g = svgEl("g", { class: "node-g", transform: `translate(${p.x - p.w / 2},${p.y - p.h / 2})` });
+
+    const rect = svgEl("rect", {
+      width: p.w, height: p.h, rx: 8, fill: st.fill,
+      stroke: selN === nid ? "#ffffff" : st.stroke,
+      "stroke-width": selN === nid ? 2.5 : 1.2,
+    });
+    if (node.isInternal) rect.setAttribute("stroke-dasharray", "4 2.5");
+    const leftPad = gSt ? 22 : 0;
+    const rightPad = kids.length ? 34 : 0;
+    const textX = leftPad + (p.w - leftPad - rightPad) / 2;
+    g.append(
+      rect,
+      svgEl("text", {
+        x: textX, y: p.h / 2 + 4,
+        "text-anchor": "middle", fill: st.text, "font-size": 12, "font-weight": 500,
+      }, node.label),
+    );
+    if (gSt) g.append(makeGitBadgeEl(gSt, 7, (p.h - 18) / 2));
+
+    if (kids.length) {
+      const pill = svgEl("g", { class: "toggle-btn", transform: `translate(${p.w - 34}, 10)` });
+      pill.append(
+        svgEl("rect", { width: 26, height: 20, rx: 10, fill: "#0d1117", stroke: "#484f58", "stroke-width": 1 }),
+        svgEl("text", { x: 13, y: 13.5, "text-anchor": "middle", fill: "#8b949e", "font-size": 10.5, "font-weight": 600 }, "+" + kids.length),
+      );
+      pill.addEventListener("mousedown", ev => ev.stopPropagation());
+      pill.addEventListener("click", ev => { ev.stopPropagation(); toggleExpand(nid); });
+      g.append(pill);
+    }
+
+    attachNodeSelect(g, nid, side);
+    nodeLayer.append(g);
+    renderedLeaves.push({ id: nid, g });
+  }
+
+  const focusNode = state.selectedNode && TREE.nodes[state.selectedNode] ? state.selectedNode : null;
+  const focusEdge = state.selectedEdge && edges.some(e => e.from === state.selectedEdge.from && e.to === state.selectedEdge.to)
+    ? state.selectedEdge : null;
+  const hasFilter = Boolean(focusNode || focusEdge || matchedSet);
+  const hiLeaves = new Set();
+  if (focusNode) {
+    for (const lid of leaves) if (isDescendantOrSelf(lid, focusNode)) hiLeaves.add(lid);
+    for (const e of edges) {
+      if (isDescendantOrSelf(e.from, focusNode)) hiLeaves.add(e.to);
+      if (isDescendantOrSelf(e.to, focusNode)) hiLeaves.add(e.from);
+    }
+  } else if (focusEdge) {
+    hiLeaves.add(focusEdge.from);
+    hiLeaves.add(focusEdge.to);
+  } else if (matchedSet) {
+    for (const lid of leaves) if (matchedSet.has(lid)) hiLeaves.add(lid);
+    for (const e of edges) if (matchedSet.has(e.from) || matchedSet.has(e.to)) { hiLeaves.add(e.from); hiLeaves.add(e.to); }
+  }
+
+  const quietOp = edges.length > 14 ? 0.34 : 0.65;
+  const toRaise = [];
+  for (const item of renderedEdges) {
+    const { e, path, lbl, isCycle, baseWidth } = item;
+    const isSelE = focusEdge && focusEdge.from === e.from && focusEdge.to === e.to;
+    const isOut = focusNode && isDescendantOrSelf(e.from, focusNode) && !isDescendantOrSelf(e.to, focusNode);
+    const isIn = focusNode && isDescendantOrSelf(e.to, focusNode) && !isDescendantOrSelf(e.from, focusNode);
+    const isInner = focusNode && isDescendantOrSelf(e.from, focusNode) && isDescendantOrSelf(e.to, focusNode);
+    const active = !hasFilter || isSelE || isOut || isIn || isInner || Boolean(matchedSet && (matchedSet.has(e.from) || matchedSet.has(e.to)));
+    const focused = Boolean(isSelE || isOut || isIn);
+
+    let color = "#6e7681", marker = "url(#arr-normal)";
+    if (isCycle)      { color = "#f85149"; marker = "url(#arr-cycle)"; }
+    else if (focused) { color = "#e6edf3"; marker = "url(#arr-focus)"; }
+
+    const restOp = isCycle ? 0.85 : quietOp;
+    path.setAttribute("class", "edge-path" + (active ? "" : " dim"));
+    path.setAttribute("stroke", color);
+    path.setAttribute("stroke-width", focused ? baseWidth + 0.6 : baseWidth);
+    path.setAttribute("stroke-opacity", active ? (focused ? 0.96 : restOp) : 0.07);
+    path.setAttribute("marker-end", marker);
+    lbl.style.display = (active && focused) ? "" : "none";
+    if (focused) toRaise.push(item);
+  }
+  for (const item of toRaise) edgeLayer.append(item.path, item.hit, item.lbl);
+  for (const lf of renderedLeaves) lf.g.setAttribute("class", "node-g" + (!hasFilter || hiLeaves.has(lf.id) ? "" : " dim"));
+}
+
+async function render(shouldFit = false) {
+  const seq = ++renderSeq;
+  renderLegend();
+
+  const isSplit = HAS_DIFF && state.viewMode === "split";
+  paneBefore.style.display = isSplit ? "" : "none";
+
+  let inspGraph, inspTree;
+  if (isSplit) {
+    paneBeforeTag.textContent = `Before · ${BASE.label}`;
+    paneMainTag.textContent = "After · current";
+    paneMainTag.className = "pane-tag after";
+    paneMainTag.style.display = "";
+
+    TREE = BASE.tree;
+    const bGraph = buildVisibleGraph();
+    TREE = CUR_TREE;
+    const aGraph = buildVisibleGraph();
+    const [bLayout, aLayout] = await Promise.all([
+      runElkLayout(BASE.tree, bGraph, "before"),
+      runElkLayout(CUR_TREE, aGraph, "after"),
+    ]);
+    if (seq !== renderSeq) return;
+    if (bLayout.error || aLayout.error) { $("stats").textContent = bLayout.error || aLayout.error; return; }
+
+    drawTreeLayout(BASE.tree, bGraph, bLayout, vpBefore, "before");
+    drawTreeLayout(CUR_TREE, aGraph, aLayout, vp, "after");
+    currentLayout = aLayout;
+    currentRectSets = [bLayout.rects, aLayout.rects];
+
+    const bCyc = bGraph.cycleSet.size / 2, aCyc = aGraph.cycleSet.size / 2;
+    $("stats").textContent = [
+      `Split`,
+      `Before: ${bLayout.leaves.length} boxes · ${bGraph.edges.length} edges${bCyc ? ` · ${bCyc} cyc` : ""}`,
+      `After: ${aLayout.leaves.length} boxes · ${aGraph.edges.length} edges${aCyc ? ` · ${aCyc} cyc` : ""}`,
+    ].join("  |  ");
+
+    const useBefore = state.selectedSide === "before" && (
+      (state.selectedNode && Boolean(BASE.tree.nodes[state.selectedNode])) ||
+      (state.selectedEdge && bGraph.allEdges.some(e => e.from === state.selectedEdge.from && e.to === state.selectedEdge.to))
+    );
+    inspGraph = useBefore ? bGraph : aGraph;
+    inspTree = useBefore ? BASE.tree : CUR_TREE;
+  } else {
+    const activeSide = HAS_DIFF && state.viewMode === "before" ? "before" : "after";
+    const activeTree = activeSide === "before" ? BASE.tree : CUR_TREE;
+    if (HAS_DIFF) {
+      paneMainTag.textContent = activeSide === "before" ? `Before · ${BASE.label}` : "After · current";
+      paneMainTag.className = `pane-tag ${activeSide}`;
+      paneMainTag.style.display = "";
+    } else {
+      paneMainTag.style.display = "none";
+    }
+
+    TREE = activeTree;
+    const graph = buildVisibleGraph();
+    const layout = await runElkLayout(activeTree, graph, activeSide);
+    if (seq !== renderSeq) return;
+    if (layout.error) { $("stats").textContent = layout.error; return; }
+
+    drawTreeLayout(activeTree, graph, layout, vp, activeSide);
+    currentLayout = layout;
+    currentRectSets = [layout.rects];
+    inspGraph = graph;
+    inspTree = activeTree;
+
+    const cycleCount = graph.cycleSet.size / 2;
+    const viewPrefix = HAS_DIFF ? (activeSide === "before" ? `Before (${BASE.label})` : "After (current)") : null;
+    $("stats").textContent = [
+      ...(viewPrefix ? [viewPrefix] : []),
+      `${layout.leaves.length} boxes`,
+      `${graph.edges.length} edges`,
+      ...(cycleCount > 0 ? [`${cycleCount} cycles`] : []),
+    ].join(" · ");
+  }
+
+  TREE = inspTree;
+  renderInspector(inspGraph);
+  if (shouldFit) fitToView(currentRectSets);
+  else applyTransform();
+}
+
+function renderEdgeCard(e, cycleSet) {
+  const isCycle = cycleSet.has(e.from + "->" + e.to);
+  const syms = (e.sample_symbols || []).map(escHtml).join(", ");
+  const intSyms = (e.internal_symbols || []).map(escHtml).join(", ");
+  return `
+    <div class="edge-row" data-from="${escHtml(e.from)}" data-to="${escHtml(e.to)}">
+      <div class="mono"><b>${escHtml(e.from)}</b> &rarr; <b>${escHtml(e.to)}</b></div>
+      <div style="margin-top:3px; display:flex; gap:6px; flex-wrap:wrap">
+        <span class="badge">${e.refs} refs</span>
+        <span class="badge">${e.unique_symbols} syms</span>
+        <span class="badge">${e.calls} calls</span>
+        ${isCycle ? '<span class="badge cycle">cycle</span>' : ''}
+        ${e.internal_refs ? `<span class="badge internal">${e.internal_refs} internal</span>` : ''}
+      </div>
+      ${syms ? `<div class="sym-list mono">e.g. ${syms}</div>` : ''}
+      ${intSyms ? `<div class="sym-list mono" style="color:var(--internal)">internal: ${intSyms}</div>` : ''}
+    </div>`;
+}
+
+const HDR_KIND_ORDER = { alias: 0, enum: 1, struct: 2, class: 3, union: 4, const: 5, fn: 6 };
+
+function splitNsName(fullName) {
+  const idx = fullName.lastIndexOf("::");
+  if (idx === -1) return { ns: "", shortName: fullName };
+  return { ns: fullName.slice(0, idx), shortName: fullName.slice(idx + 2) };
+}
+
+function parseFnSig(sig) {
+  const s = (sig || "").trim();
+  const closeIdx = s.lastIndexOf(")");
+  if (closeIdx === -1) return null;
+  let depth = 0, openIdx = -1;
+  for (let i = closeIdx; i >= 0; --i) {
+    if (s[i] === ")") depth++;
+    else if (s[i] === "(" && --depth === 0) { openIdx = i; break; }
+  }
+  if (openIdx === -1) return null;
+  return {
+    ret: s.slice(0, openIdx).trim(),
+    params: s.slice(openIdx + 1, closeIdx).trim(),
+    qual: s.slice(closeIdx + 1).trim(),
+  };
+}
+
+function hdrLineHtml(contentHtml, diffClass = "", indent = "") {
+  const g = diffClass === "added" ? "+" : diffClass === "removed" ? "−" : " ";
+  return `<div class="hdr-line ${diffClass}"><span class="hdr-gutter">${g}</span><span>${indent}${contentHtml}</span></div>`;
+}
+
+function formatDeclHtml(kind, shortName, sig, diffClass, indent, openMatch) {
+  const s = (sig || "").trim();
+  if (kind === "alias") {
+    return hdrLineHtml(
+      `<span class="tok-kw">using</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-punct">=</span> <span class="tok-param">${escHtml(s)}</span><span class="tok-punct">;</span>`,
+      diffClass, indent
+    );
+  }
+  if (kind === "const") {
+    return hdrLineHtml(
+      `<span class="tok-param">${escHtml(s)}</span> <span class="tok-const">${escHtml(shortName)}</span><span class="tok-punct">;</span>`,
+      diffClass, indent
+    );
+  }
+  if (kind === "fn") {
+    const parsed = parseFnSig(s);
+    if (parsed) {
+      const qual = parsed.qual ? ` <span class="tok-kw">${escHtml(parsed.qual)}</span>` : "";
+      return hdrLineHtml(
+        `<span class="tok-type">${escHtml(parsed.ret)}</span> <span class="tok-fn">${escHtml(shortName)}</span><span class="tok-punct">(</span><span class="tok-param">${escHtml(parsed.params)}</span><span class="tok-punct">)</span>${qual}<span class="tok-punct">;</span>`,
+        diffClass, indent
+      );
+    }
+    return hdrLineHtml(`<span class="tok-fn">${escHtml(shortName)}</span> <span class="tok-param">${escHtml(s)}</span><span class="tok-punct">;</span>`, diffClass, indent);
+  }
+  if (kind === "enum") {
+    const m = s.match(/^(?::\s*([^{]+?)\s*)?\{([\s\S]*)\}$/);
+    if (!m) {
+      return hdrLineHtml(`<span class="tok-kw">enum</span> <span class="tok-type">${escHtml(shortName)}</span>${s ? ` <span class="tok-param">${escHtml(s)}</span>` : ""}<span class="tok-punct">;</span>`, diffClass, indent);
+    }
+    const base = m[1] ? ` <span class="tok-punct">:</span> <span class="tok-type">${escHtml(m[1].trim())}</span>` : "";
+    const items = m[2].split(",").map(x => x.trim()).filter(Boolean);
+    if (items.length <= 5 && m[2].length <= 58) {
+      return hdrLineHtml(
+        `<span class="tok-kw">enum</span> <span class="tok-type">${escHtml(shortName)}</span>${base} <span class="tok-punct">{</span> <span class="tok-param">${escHtml(items.join(", "))}</span> <span class="tok-punct">};</span>`,
+        diffClass, indent
+      );
+    }
+    const bodyIndent = indent + "  ";
+    const summaryLine = hdrLineHtml(
+      `<span class="tok-kw">enum</span> <span class="tok-type">${escHtml(shortName)}</span>${base} <span class="tok-punct">{</span> <span class="hdr-fold">${items.length} values ▸</span> <span class="tok-punct">};</span>`,
+      diffClass, indent
+    );
+    const bodyLines = items.map((it, idx) =>
+      hdrLineHtml(`<span class="tok-param">${escHtml(it)}</span>${idx + 1 < items.length ? '<span class="tok-punct">,</span>' : ""}`, diffClass, bodyIndent)
+    ).join("") + hdrLineHtml(`<span class="tok-punct">};</span>`, diffClass, indent);
+    return `<details class="hdr-details"${openMatch ? " open" : ""}><summary>${summaryLine}</summary>${bodyLines}</details>`;
+  }
+  if (!s) {
+    return hdrLineHtml(`<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span><span class="tok-punct">;</span>`, diffClass, indent);
+  }
+  if (s === "opaque") {
+    return hdrLineHtml(`<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span><span class="tok-punct">;</span> <span class="tok-cmt">// opaque</span>`, diffClass, indent);
+  }
+  const bm = s.match(/^\{([\s\S]*)\}$/);
+  if (!bm) {
+    return hdrLineHtml(`<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-param">${escHtml(s)}</span><span class="tok-punct">;</span>`, diffClass, indent);
+  }
+  const members = bm[1].split(";").map(x => x.trim()).filter(Boolean);
+  if (members.length <= 3 && bm[1].length <= 56) {
+    const inline = members.map(m => `${escHtml(m)}<span class="tok-punct">;</span>`).join(" ");
+    return hdrLineHtml(
+      `<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-punct">{</span> <span class="tok-param">${inline}</span> <span class="tok-punct">};</span>`,
+      diffClass, indent
+    );
+  }
+  const bodyIndent = indent + "  ";
+  const summaryLine = hdrLineHtml(
+    `<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-punct">{</span> <span class="hdr-fold">${members.length} members ▸</span> <span class="tok-punct">};</span>`,
+    diffClass, indent
+  );
+  const bodyLines = members.map(mem =>
+    hdrLineHtml(`<span class="tok-param">${escHtml(mem)}</span><span class="tok-punct">;</span>`, diffClass, bodyIndent)
+  ).join("") + hdrLineHtml(`<span class="tok-punct">};</span>`, diffClass, indent);
+  return `<details class="hdr-details"${openMatch ? " open" : ""}><summary>${summaryLine}</summary>${bodyLines}</details>`;
+}
+
+function formatDeclText(kind, shortName, sig, indent) {
+  const s = (sig || "").trim();
+  if (kind === "alias") return `${indent}using ${shortName} = ${s};`;
+  if (kind === "const") return `${indent}${s} ${shortName};`;
+  if (kind === "fn") {
+    const parsed = parseFnSig(s);
+    if (parsed) return `${indent}${parsed.ret} ${shortName}(${parsed.params})${parsed.qual ? " " + parsed.qual : ""};`;
+    return `${indent}${shortName} ${s};`;
+  }
+  if (kind === "enum") return `${indent}enum ${shortName}${s ? " " + s : ""};`;
+  if (s === "opaque") return `${indent}${kind} ${shortName}; // opaque`;
+  return `${indent}${kind} ${shortName}${s ? " " + s : ""};`;
+}
+
+function groupFilteredApi(apiRows) {
+  const q = state.apiSearch.trim().toLowerCase();
+  const filtered = apiRows.filter(r => {
+    if (state.apiChangesOnly && r.diff === "same") return false;
+    if (!q) return true;
+    return r.name.toLowerCase().includes(q) || r.kind.includes(q)
+      || (r.sig || "").toLowerCase().includes(q)
+      || (r.oldSig || "").toLowerCase().includes(q);
+  });
+  const byNs = new Map();
+  for (const r of filtered) {
+    const { ns, shortName } = splitNsName(r.name);
+    if (!byNs.has(ns)) byNs.set(ns, []);
+    byNs.get(ns).push({ ...r, ns, shortName });
+  }
+  const groups = [...byNs.entries()].map(([ns, items]) => {
+    items.sort((a, b) =>
+      (HDR_KIND_ORDER[a.kind] ?? 9) - (HDR_KIND_ORDER[b.kind] ?? 9)
+      || a.shortName.localeCompare(b.shortName)
+      || (a.sig || "").localeCompare(b.sig || "")
+    );
+    const hasChanges = items.some(x => x.diff !== "same");
+    return { ns, items, hasChanges };
+  });
+  groups.sort((a, b) => {
+    if (HAS_DIFF && a.hasChanges !== b.hasChanges) return a.hasChanges ? -1 : 1;
+    if (a.ns === "" && b.ns !== "") return -1;
+    if (b.ns === "" && a.ns !== "") return 1;
+    return a.ns.localeCompare(b.ns);
+  });
+  return { groups, count: filtered.length, q };
+}
+
+function renderApiList(apiRows) {
+  const { groups, count, q } = groupFilteredApi(apiRows);
+  if (!count) return '<div style="color:var(--muted)">No matching public header symbols</div>';
+  const parts = [];
+  groups.forEach((grp, gIdx) => {
+    if (gIdx > 0) parts.push('<div class="hdr-blank"></div>');
+    const indent = grp.ns ? "  " : "";
+    if (grp.ns) {
+      const cmt = (HAS_DIFF && grp.hasChanges) ? ' <span class="tok-cmt">// changed</span>' : "";
+      parts.push(hdrLineHtml(`<span class="tok-kw">namespace</span> <span class="tok-ns">${escHtml(grp.ns)}</span> <span class="tok-punct">{</span>${cmt}`));
+    }
+    let prevIsFn = false;
+    grp.items.forEach((item, idx) => {
+      const isFn = item.kind === "fn";
+      if (idx > 0 && isFn && !prevIsFn) parts.push('<div class="hdr-blank"></div>');
+      prevIsFn = isFn;
+      const openMatch = Boolean(q && (
+        (item.sig || "").toLowerCase().includes(q) || (item.oldSig || "").toLowerCase().includes(q)
+      ) && !item.shortName.toLowerCase().includes(q));
+      if (item.diff === "changed") {
+        parts.push(formatDeclHtml(item.kind, item.shortName, item.oldSig || "", "removed", indent, openMatch));
+        parts.push(formatDeclHtml(item.kind, item.shortName, item.sig || "", "added", indent, openMatch));
+      } else {
+        const cls = item.diff === "added" ? "added" : item.diff === "removed" ? "removed" : "";
+        parts.push(formatDeclHtml(item.kind, item.shortName, item.sig || "", cls, indent, openMatch));
+      }
+    });
+    if (grp.ns) {
+      parts.push(hdrLineHtml(`<span class="tok-punct">}</span> <span class="tok-cmt">// namespace ${escHtml(grp.ns)}</span>`));
+    }
+  });
+  return `<div class="hdr-code">${parts.join("")}</div>`;
+}
+
+function renderApiPlainText(apiRows) {
+  const { groups } = groupFilteredApi(apiRows);
+  const lines = [];
+  groups.forEach((grp, gIdx) => {
+    if (gIdx > 0) lines.push("");
+    const indent = grp.ns ? "  " : "";
+    if (grp.ns) lines.push(`namespace ${grp.ns} {`);
+    let prevIsFn = false;
+    grp.items.forEach((item, idx) => {
+      const isFn = item.kind === "fn";
+      if (idx > 0 && isFn && !prevIsFn) lines.push("");
+      prevIsFn = isFn;
+      if (item.diff === "changed") {
+        lines.push(`- ${formatDeclText(item.kind, item.shortName, item.oldSig || "", indent)}`);
+        lines.push(`+ ${formatDeclText(item.kind, item.shortName, item.sig || "", indent)}`);
+      } else {
+        const pfx = item.diff === "added" ? "+ " : item.diff === "removed" ? "- " : "";
+        lines.push(`${pfx}${formatDeclText(item.kind, item.shortName, item.sig || "", indent)}`);
+      }
+    });
+    if (grp.ns) lines.push(`} // namespace ${grp.ns}`);
+  });
+  return lines.join("\n");
+}
+
+function applyInspectorWidth() {
+  if (state.inspCustomWidth !== null) {
+    inspectorEl.classList.remove("api-wide");
+    inspectorEl.style.width = `${state.inspCustomWidth}px`;
+  } else {
+    inspectorEl.style.width = "";
+    inspectorEl.classList.toggle("api-wide", Boolean(state.selectedNode));
+  }
+}
+
+function renderInspector({ allEdges: edges, cycleSet }) {
+  if (!state.selectedEdge && !state.selectedNode) {
+    inspectorEl.classList.remove("open");
+    return;
+  }
+  inspectorEl.classList.add("open");
+  applyInspectorWidth();
+
+  if (state.selectedEdge) {
+    const e = state.selectedEdge;
+    $("insp-title").textContent = `${e.from} → ${e.to}`;
+    $("insp-badge").textContent = `${e.refs} refs`;
+    const btns = [e.from, e.to]
+      .filter(id => isExpandable(id) && !isExpanded(id))
+      .map(id => `<button data-expand="${escHtml(id)}">Expand ${escHtml(id)}</button>`)
+      .join("");
+    inspBody.innerHTML = `${btns ? `<div class="action-bar">${btns}</div>` : ""}${renderEdgeCard(e, cycleSet)}`;
+  } else {
+    const id = state.selectedNode;
+    const kids = visibleChildren(id);
+    const isAfterTree = TREE === CUR_TREE;
+    const apiRows = isAfterTree ? diffApi(id) : collectApi(id, TREE).map(x => ({ ...x, diff: "same" }));
+    const apiChanges = HAS_DIFF && isAfterTree ? apiRows.filter(r => r.diff !== "same").length : 0;
+
+    $("insp-title").textContent = HAS_DIFF && state.viewMode === "split"
+      ? `${id} (${isAfterTree ? "After" : "Before"})` : id;
+    $("insp-badge").textContent = `${apiRows.length} API${apiChanges ? ` · ${apiChanges}Δ` : ""}`;
+    const expBtn = kids.length ? `<div class="action-bar"><button data-toggle="${escHtml(id)}">${isExpanded(id) ? "Collapse" : "Expand (" + kids.length + ")"}</button></div>` : "";
+    const diffToggle = apiChanges > 0
+      ? `<label title="Show only added, removed, or changed symbols"><input id="apiChangesOnly" type="checkbox" ${state.apiChangesOnly ? "checked" : ""} /> Δ only</label>`
+      : "";
+    const copyBtn = apiRows.length > 0 ? `<button id="apiCopyBtn" title="Copy pseudo-header as C++">Copy</button>` : "";
+    const toolbar = apiRows.length > 0
+      ? `<div class="api-toolbar"><input id="apiFilter" type="text" placeholder="Filter symbols, types, params..." value="${escHtml(state.apiSearch)}" />${diffToggle}${copyBtn}</div>`
+      : "";
+
+    inspBody.innerHTML = `${expBtn}${toolbar}<div id="apiList">${renderApiList(apiRows)}</div>`;
+
+    const apiFilter = $("apiFilter");
+    if (apiFilter) {
+      apiFilter.addEventListener("input", ev => {
+        state.apiSearch = ev.target.value;
+        $("apiList").innerHTML = renderApiList(apiRows);
+      });
+    }
+    const apiChangesCb = $("apiChangesOnly");
+    if (apiChangesCb) {
+      apiChangesCb.addEventListener("change", ev => {
+        state.apiChangesOnly = ev.target.checked;
+        $("apiList").innerHTML = renderApiList(apiRows);
+      });
+    }
+    const apiCopyBtn = $("apiCopyBtn");
+    if (apiCopyBtn) {
+      apiCopyBtn.addEventListener("click", () => {
+        const text = renderApiPlainText(apiRows);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            apiCopyBtn.textContent = "Copied";
+            setTimeout(() => { if ($("apiCopyBtn")) $("apiCopyBtn").textContent = "Copy"; }, 1200);
+          });
+        }
+      });
+    }
+  }
+
+  inspBody.querySelectorAll("button[data-toggle]").forEach(el => el.addEventListener("click", () => toggleExpand(el.dataset.toggle)));
+  inspBody.querySelectorAll("button[data-expand]").forEach(el => el.addEventListener("click", () => { state.selectedEdge = null; toggleExpand(el.dataset.expand); }));
+}
+
+function setViewMode(mode, shouldFit = null) {
+  if (!HAS_DIFF) return;
+  const prev = state.viewMode;
+  const next = mode === "before" ? "before" : mode === "split" ? "split" : "after";
+  state.viewMode = next;
+  if (next !== "split") state.selectedSide = next;
+  TREE = next === "before" ? BASE.tree : CUR_TREE;
+  $("viewBeforeBtn").classList.toggle("active", next === "before");
+  $("viewSplitBtn").classList.toggle("active", next === "split");
+  $("viewAfterBtn").classList.toggle("active", next === "after");
+  if (next !== "split") {
+    if (state.selectedNode && !TREE.nodes[state.selectedNode]) state.selectedNode = null;
+    if (state.selectedEdge && (!TREE.nodes[state.selectedEdge.from] || !TREE.nodes[state.selectedEdge.to])) {
+      state.selectedEdge = null;
+    }
+  }
+  const autoFit = shouldFit !== null ? shouldFit : ((prev === "split") !== (next === "split"));
+  return render(autoFit);
+}
+
+wrap.addEventListener("wheel", ev => {
+  if (ev.target.closest("#inspector")) return;
+  ev.preventDefault();
+  const pane = ev.target.closest(".pane") || paneMain || wrap;
+  const rect = pane.getBoundingClientRect();
+  const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+  const newK = Math.max(0.15, Math.min(4, state.transform.k * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+  state.transform.x = mx - (mx - state.transform.x) * (newK / state.transform.k);
+  state.transform.y = my - (my - state.transform.y) * (newK / state.transform.k);
+  state.transform.k = newK;
+  applyTransform();
+}, { passive: false });
+
+wrap.addEventListener("mousedown", ev => {
+  if (ev.target.closest(".node-g, .container-hdr, #inspector")) return;
+  wrap.classList.add("dragging");
+  const start = { mx: ev.clientX, my: ev.clientY, x: state.transform.x, y: state.transform.y };
+  let dragged = false;
+  const onMove = mv => {
+    const dx = mv.clientX - start.mx, dy = mv.clientY - start.my;
+    if (Math.hypot(dx, dy) > 3) dragged = true;
+    state.transform.x = start.x + dx;
+    state.transform.y = start.y + dy;
+    applyTransform();
+  };
+  const onUp = () => {
+    wrap.classList.remove("dragging");
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+    if (!dragged && (state.selectedNode || state.selectedEdge)) {
+      state.selectedNode = null;
+      state.selectedEdge = null;
+      render(false);
+    }
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
+const inspResize = $("insp-resize");
+inspResize.addEventListener("mousedown", ev => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const startX = ev.clientX;
+  const startW = inspectorEl.getBoundingClientRect().width;
+  inspResize.classList.add("active");
+  const onMove = mv => {
+    const maxW = Math.max(320, Math.floor(window.innerWidth * 0.82));
+    state.inspCustomWidth = Math.max(260, Math.min(maxW, Math.round(startW + (startX - mv.clientX))));
+    applyInspectorWidth();
+  };
+  const onUp = () => {
+    inspResize.classList.remove("active");
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
+$("filtersBtn").addEventListener("click", ev => { ev.stopPropagation(); filtersMenu.classList.toggle("open"); });
+document.addEventListener("click", ev => { if (!ev.target.closest(".popover-wrap")) filtersMenu.classList.remove("open"); });
+$("insp-close").addEventListener("click", () => { state.selectedNode = null; state.selectedEdge = null; render(false); });
+$("collapseAllBtn").addEventListener("click", () => {
+  state.expanded.clear();
+  state.selectedNode = null; state.selectedEdge = null; render(true);
+});
+$("viewBeforeBtn").addEventListener("click", () => setViewMode("before"));
+$("viewSplitBtn").addEventListener("click", () => setViewMode("split"));
+$("viewAfterBtn").addEventListener("click", () => setViewMode("after"));
+$("fitBtn").addEventListener("click", () => fitToView(currentRectSets));
+$("search").addEventListener("input", e => { state.search = e.target.value; render(false); });
+
+for (const [id, key] of [
+  ["hideUtils", "hideUtils"],
+  ["hideTests", "hideTests"],
+  ["cyclesOnly", "cyclesOnly"],
+]) {
+  $(id).addEventListener("change", e => {
+    state[key] = e.target.checked;
+    render(true);
+  });
+}
+
+window.addEventListener("keydown", ev => {
+  if (ev.key === " " && HAS_DIFF && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName || "")) {
+    ev.preventDefault();
+    setViewMode(state.viewMode === "before" ? "after" : "before");
+    return;
+  }
+  if (ev.key !== "Escape") return;
+  filtersMenu.classList.remove("open");
+  if (state.selectedNode || state.selectedEdge) { state.selectedNode = null; state.selectedEdge = null; render(false); }
+});
+
+render(true);
+</script>
+</body>
+</html>
