@@ -1,5 +1,3 @@
-# Standalone native developer tools (top-level LoopUI builds only).
-
 string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" _loopui_host_arch)
 string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _loopui_target_arch)
 string(REPLACE "x86_64" "amd64" _loopui_host_arch "${_loopui_host_arch}")
@@ -11,7 +9,6 @@ if(NOT _loopui_host_arch STREQUAL _loopui_target_arch)
     return()
 endif()
 
-# ── loopui_check: fast lexical layering & convention checker ──────────────────
 add_executable(loopui_check check/main.cpp)
 target_compile_features(loopui_check PRIVATE cxx_std_20)
 target_compile_definitions(loopui_check PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
@@ -37,7 +34,6 @@ add_custom_command(
     VERBATIM)
 add_custom_target(loopui_source_checks DEPENDS "${LOOPUI_CHECK_STAMP}")
 
-# ── loopui_arch: libclang AST architecture graph, diff & rule checker ─────────
 set(_loopui_arch_gen_dir "${PROJECT_BINARY_DIR}/generated/arch")
 set(_loopui_arch_viewer_hdr "${_loopui_arch_gen_dir}/arch_viewer_html.h")
 add_custom_command(

@@ -351,7 +351,6 @@ namespace LoopUIArch
             return obj;
         }
 
-        // Iterative Tarjan SCC (returns cycles of size >= 2).
         std::vector<std::vector<std::string>> FindSccs(const std::vector<AggEdge>& edges)
         {
             std::map<std::string, std::vector<std::string>> adj;
@@ -775,7 +774,7 @@ namespace LoopUIArch
             out.Set("after", buildSide(curTree, true));
             return out;
         }
-    } // namespace
+    }
 
     ArchTree BuildHierarchy(const RawGraph& raw, bool compact)
     {
@@ -829,7 +828,6 @@ namespace LoopUIArch
         };
         std::map<std::pair<std::string, std::string>, TempEdge> edgeData;
 
-        // Deterministic iteration order over raw.Edges for reproducible sample_symbols.
         std::vector<const std::pair<const RawEdgeKey, RawEdgeVal>*> sortedRawEdges;
         sortedRawEdges.reserve(raw.Edges.size());
         for (const auto& kv : raw.Edges) sortedRawEdges.push_back(&kv);
@@ -868,7 +866,6 @@ namespace LoopUIArch
                 MergeSampleOne(rec.SampleSymbols, symLabel, 5);
         }
 
-        // Fold single-child leaf wrappers into their parent (keeping top-level roots intact).
         std::unordered_map<std::string, std::string> collapsedRemap;
         bool changed = true;
         while (changed)
@@ -934,7 +931,6 @@ namespace LoopUIArch
             return a.To < b.To;
         });
 
-        // Index non-backend definitions & dominant declaring file per namespace for foreign forward decls.
         std::unordered_map<std::string, std::set<std::string>> defFilesByUsr;
         for (const auto& [effUsr, o] : raw.Owners)
         {
@@ -1454,7 +1450,6 @@ namespace LoopUIArch
         for (const auto& c : curCycles) if (!baseCycles.count(c)) jAddedCycles.Push(StringArrayJson(c));
         for (const auto& c : baseCycles) if (!curCycles.count(c)) jRemovedCycles.Push(StringArrayJson(c));
 
-        // Diff direct public API symbols per node.
         std::set<std::string> allNodes = curNodes;
         allNodes.insert(baseNodes.begin(), baseNodes.end());
         JsonValue jApiAdded = JsonValue::MakeArray();

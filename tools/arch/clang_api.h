@@ -14,7 +14,6 @@
 
 namespace LoopUIArch
 {
-    // Minimal ABI-stable libclang C API declarations (avoids build-time LLVM header dependency).
     struct CXString
     {
         const void* data;
@@ -70,7 +69,6 @@ namespace LoopUIArch
     inline constexpr int CXCursor_CallExpr = 103;
     inline constexpr int CXCursor_TranslationUnit = 350;
 
-    inline constexpr int CXChildVisit_Break = 0;
     inline constexpr int CXChildVisit_Continue = 1;
     inline constexpr int CXChildVisit_Recurse = 2;
 
@@ -277,7 +275,6 @@ namespace LoopUIArch
         const fs::path pf = (pfEnv && *pfEnv) ? fs::path(pfEnv) : fs::path("C:\\Program Files");
         candidates.push_back(pf / "LLVM" / "bin" / "libclang.dll");
 
-        // Visual Studio bundled LLVM
         const fs::path vsRoot = pf / "Microsoft Visual Studio";
         if (fs::is_directory(vsRoot, ec))
         {

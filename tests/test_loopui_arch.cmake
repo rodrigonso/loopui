@@ -8,7 +8,6 @@ endif()
 file(REMOVE_RECURSE "${LOOPUI_TEST_TMP_DIR}")
 file(MAKE_DIRECTORY "${LOOPUI_TEST_TMP_DIR}")
 
-# Synthetic baseline cache: clean layering (ui -> runtime -> platform/renderer -> core)
 set(_base_cache "${LOOPUI_TEST_TMP_DIR}/base.json")
 file(WRITE "${_base_cache}" [[{
   "edges": [
@@ -27,7 +26,6 @@ file(WRITE "${_base_cache}" [[{
   }
 }]])
 
-# Synthetic current cache: modified signature + new node + layer violation (platform -> ui)
 set(_cur_cache "${LOOPUI_TEST_TMP_DIR}/cur.json")
 file(WRITE "${_cur_cache}" [[{
   "edges": [
@@ -65,7 +63,6 @@ function(_run_arch case_name expected_rc expected_sub)
     endif()
 endfunction()
 
-# 1. query summary / deps / api / impact / cycles
 _run_arch("query-summary" 0 "\"total_leaf_edges\": 3" query summary --cache "${_base_cache}")
 _run_arch("query-deps" 0 "\"node\": \"runtime/context\"" query deps context --cache "${_base_cache}")
 _run_arch("query-api" 0 "Runtime::Step" query api runtime/context --cache "${_base_cache}")
@@ -73,14 +70,11 @@ _run_arch("query-impact" 0 "\"direct_dependent_count\": 1" query impact runtime/
 _run_arch("query-cycles-clean" 0 "\"cycle_count\": 0" query cycles --level top --cache "${_base_cache}")
 _run_arch("query-cycles-detected" 0 "\"cycle_count\": 1" query cycles --level top --cache "${_cur_cache}")
 
-# 2. check rules: base passes, cur fails on layer_order + cycle
 _run_arch("check-pass" 0 "\"ok\": true" check --cache "${_base_cache}")
 _run_arch("check-fail" 1 "\"rule\": \"layer_order\"" check --cache "${_cur_cache}")
 
-# 3. diff: detects API change + new cycle and exits 1 with --fail-on-breaking
 _run_arch("diff-breaking" 1 "\"changed_api\": 1" diff "${_base_cache}" --cache "${_cur_cache}" --fail-on-breaking)
 
-# 4. html: generates standalone HTML with embedded payload & SRI ELK tag
 set(_diff_html "${LOOPUI_TEST_TMP_DIR}/diff.html")
 _run_arch("html-diff" 0 "Wrote" html --cache "${_cur_cache}" --diff "${_base_cache}" --out "${_diff_html}")
 if(NOT EXISTS "${_diff_html}")

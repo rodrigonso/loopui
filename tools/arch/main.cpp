@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cstdio>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -68,6 +69,14 @@ namespace
         return 1;
     }
 
+    int CliError(std::string_view code,
+                 std::initializer_list<std::pair<std::string_view, std::string>> fields)
+    {
+        JsonValue extra = JsonValue::MakeObject();
+        for (const auto& [k, v] : fields) extra.Set(std::string(k), JsonValue::String(v));
+        return CliError(code, std::move(extra));
+    }
+
     void PrintUsage()
     {
         std::fprintf(stderr,
@@ -120,9 +129,7 @@ namespace
     {
         if (i + 1 >= argc)
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("flag", JsonValue::String(std::string(flag)));
-            CliError("missing_argument", std::move(extra));
+            CliError("missing_argument", { { "flag", std::string(flag) } });
             return false;
         }
         out = argv[++i];
@@ -134,20 +141,17 @@ namespace
         std::error_code ec;
         if (!fs::is_regular_file(cachePath, ec))
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(cachePath.string()));
-            extra.Set("hint", JsonValue::String("Generate cache with: loopui_arch extract --cache " + cachePath.string()));
-            CliError("cache_not_found", std::move(extra));
+            CliError("cache_not_found", {
+                { "path", cachePath.string() },
+                { "hint", "Generate cache with: loopui_arch extract --cache " + cachePath.string() },
+            });
             return false;
         }
         RawGraph raw;
         std::string err;
         if (!LoadCache(cachePath, raw, err))
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(cachePath.string()));
-            extra.Set("detail", JsonValue::String(err));
-            CliError("invalid_cache", std::move(extra));
+            CliError("invalid_cache", { { "path", cachePath.string() }, { "detail", err } });
             return false;
         }
         outTree = BuildHierarchy(raw, compact);
@@ -160,30 +164,51 @@ namespace
         std::error_code ec;
         if (!fs::is_regular_file(rulesPath, ec))
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(rulesPath));
-            CliError("rules_not_found", std::move(extra));
+            CliError("rules_not_found", { { "path", rulesPath } });
             return false;
         }
         std::string text, err;
         if (!ReadTextFile(rulesPath, text, err))
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(rulesPath));
-            extra.Set("detail", JsonValue::String(err));
-            CliError("invalid_rules", std::move(extra));
+            CliError("invalid_rules", { { "path", rulesPath }, { "detail", err } });
             return false;
         }
         JsonValue parsed;
         if (!ParseJson(text, parsed, err) || !parsed.IsObject())
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(rulesPath));
-            extra.Set("detail", JsonValue::String(err.empty() ? "rules JSON root must be an object" : err));
-            CliError("invalid_rules", std::move(extra));
+            CliError("invalid_rules", {
+                { "path", rulesPath },
+                { "detail", err.empty() ? "rules JSON root must be an object" : err },
+            });
             return false;
         }
         outRules = std::move(parsed);
+        return true;
+    }
+
+    bool WriteHtmlDiagram(const RawGraph& curRaw, const std::string& diffPath, const std::string& outHtml)
+    {
+        std::string err;
+        RawGraph baseRaw;
+        const RawGraph* basePtr = nullptr;
+        std::string baseLabel;
+        if (!diffPath.empty())
+        {
+            if (!LoadCache(diffPath, baseRaw, err))
+            {
+                CliError("invalid_cache", { { "path", diffPath }, { "detail", err } });
+                return false;
+            }
+            basePtr = &baseRaw;
+            baseLabel = fs::path(diffPath).filename().string();
+        }
+        const std::string html = FormatHtml(curRaw, basePtr, baseLabel, ArchViewerHtml());
+        if (!WriteTextFile(outHtml, html, err))
+        {
+            CliError("write_failed", { { "path", outHtml }, { "detail", err } });
+            return false;
+        }
+        std::fprintf(stderr, "Wrote %s\n", outHtml.c_str());
         return true;
     }
 
@@ -212,22 +237,12 @@ namespace
             {
                 if (!RequireValue(argc, argv, i, val, arg)) return 1;
                 if (!ParseIntArg(val, opts.Workers) || opts.Workers < 1)
-                {
-                    JsonValue extra = JsonValue::MakeObject();
-                    extra.Set("flag", JsonValue::String("--workers"));
-                    extra.Set("value", JsonValue::String(val));
-                    return CliError("invalid_argument", std::move(extra));
-                }
+                    return CliError("invalid_argument", { { "flag", "--workers" }, { "value", val } });
             }
-            else if (arg == "--cache" || arg == "--save-cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
+            else if (arg == "--cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
             else if (arg == "--out") { if (!RequireValue(argc, argv, i, outHtml, arg)) return 1; }
             else if (arg == "--diff") { if (!RequireValue(argc, argv, i, diffPath, arg)) return 1; }
-            else
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("argument", JsonValue::String(std::string(arg)));
-                return CliError("unknown_argument", std::move(extra));
-            }
+            else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
         fs::path bd(buildDirStr);
@@ -237,11 +252,7 @@ namespace
         ExtractStats stats;
         std::string err;
         if (!ExtractGraph(opts, raw, stats, err))
-        {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("detail", JsonValue::String(err));
-            return CliError("extract_failed", std::move(extra));
-        }
+            return CliError("extract_failed", { { "detail", err } });
 
         std::fprintf(stderr, "Extracted %zu refs, %zu symbols, %zu public API decls in %.1fs across %d TUs (%d had diagnostics, %d failed).\n",
                      raw.Edges.size(), raw.Owners.size(), raw.Api.size(),
@@ -250,42 +261,12 @@ namespace
         if (!cachePath.empty())
         {
             if (!SaveCache(cachePath, raw, err))
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("path", JsonValue::String(cachePath));
-                extra.Set("detail", JsonValue::String(err));
-                return CliError("save_cache_failed", std::move(extra));
-            }
+                return CliError("save_cache_failed", { { "path", cachePath }, { "detail", err } });
             std::fprintf(stderr, "Saved AST cache to %s\n", cachePath.c_str());
         }
 
-        if (!outHtml.empty())
-        {
-            RawGraph baseRaw;
-            const RawGraph* basePtr = nullptr;
-            std::string baseLabel;
-            if (!diffPath.empty())
-            {
-                if (!LoadCache(diffPath, baseRaw, err))
-                {
-                    JsonValue extra = JsonValue::MakeObject();
-                    extra.Set("path", JsonValue::String(diffPath));
-                    extra.Set("detail", JsonValue::String(err));
-                    return CliError("invalid_cache", std::move(extra));
-                }
-                basePtr = &baseRaw;
-                baseLabel = fs::path(diffPath).filename().string();
-            }
-            const std::string html = FormatHtml(raw, basePtr, baseLabel, ArchViewerHtml());
-            if (!WriteTextFile(outHtml, html, err))
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("path", JsonValue::String(outHtml));
-                extra.Set("detail", JsonValue::String(err));
-                return CliError("write_failed", std::move(extra));
-            }
-            std::fprintf(stderr, "Wrote %s\n", outHtml.c_str());
-        }
+        if (!outHtml.empty() && !WriteHtmlDiagram(raw, diffPath, outHtml))
+            return 1;
 
         return 0;
     }
@@ -300,53 +281,18 @@ namespace
         {
             std::string_view arg = argv[i];
             if (arg == "-h" || arg == "--help") { PrintUsage(); return 0; }
-            else if (arg == "--cache" || arg == "--from-cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
+            else if (arg == "--cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
             else if (arg == "--diff") { if (!RequireValue(argc, argv, i, diffPath, arg)) return 1; }
             else if (arg == "--out") { if (!RequireValue(argc, argv, i, outHtml, arg)) return 1; }
-            else
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("argument", JsonValue::String(std::string(arg)));
-                return CliError("unknown_argument", std::move(extra));
-            }
+            else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
         RawGraph curRaw;
         std::string err;
         if (!LoadCache(cachePath, curRaw, err))
-        {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(cachePath));
-            extra.Set("detail", JsonValue::String(err));
-            return CliError("invalid_cache", std::move(extra));
-        }
+            return CliError("invalid_cache", { { "path", cachePath }, { "detail", err } });
 
-        RawGraph baseRaw;
-        const RawGraph* basePtr = nullptr;
-        std::string baseLabel;
-        if (!diffPath.empty())
-        {
-            if (!LoadCache(diffPath, baseRaw, err))
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("path", JsonValue::String(diffPath));
-                extra.Set("detail", JsonValue::String(err));
-                return CliError("invalid_cache", std::move(extra));
-            }
-            basePtr = &baseRaw;
-            baseLabel = fs::path(diffPath).filename().string();
-        }
-
-        const std::string html = FormatHtml(curRaw, basePtr, baseLabel, ArchViewerHtml());
-        if (!WriteTextFile(outHtml, html, err))
-        {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("path", JsonValue::String(outHtml));
-            extra.Set("detail", JsonValue::String(err));
-            return CliError("write_failed", std::move(extra));
-        }
-        std::fprintf(stderr, "Wrote %s\n", outHtml.c_str());
-        return 0;
+        return WriteHtmlDiagram(curRaw, diffPath, outHtml) ? 0 : 1;
     }
 
     int CmdQuery(int argc, char** argv)
@@ -414,12 +360,7 @@ namespace
             {
                 nodeArg = std::string(arg);
             }
-            else
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("argument", JsonValue::String(std::string(arg)));
-                return CliError("unknown_argument", std::move(extra));
-            }
+            else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
         ArchTree tree;
@@ -442,11 +383,7 @@ namespace
         else if (qcmd == "deps" || qcmd == "api" || qcmd == "impact")
         {
             if (nodeArg.empty())
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("subcommand", JsonValue::String(std::string(qcmd)));
-                return CliError("missing_node", std::move(extra));
-            }
+                return CliError("missing_node", { { "subcommand", std::string(qcmd) } });
             std::string resolved;
             std::vector<std::string> suggestions;
             if (!ResolveNodeId(tree, nodeArg, resolved, suggestions))
@@ -474,9 +411,7 @@ namespace
         }
         else
         {
-            JsonValue extra = JsonValue::MakeObject();
-            extra.Set("subcommand", JsonValue::String(std::string(qcmd)));
-            return CliError("unknown_query", std::move(extra));
+            return CliError("unknown_query", { { "subcommand", std::string(qcmd) } });
         }
 
         const std::string out = DumpJson(res, true);
@@ -501,12 +436,7 @@ namespace
             else if (arg == "--include-tests") { includeTests = true; }
             else if (arg == "--fail-on-breaking") { failOnBreaking = true; }
             else if (!arg.starts_with("-") && basePath.empty()) { basePath = std::string(arg); }
-            else
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("argument", JsonValue::String(std::string(arg)));
-                return CliError("unknown_argument", std::move(extra));
-            }
+            else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
         if (basePath.empty()) return CliError("missing_base_cache");
@@ -548,12 +478,7 @@ namespace
             else if (arg == "--rules") { if (!RequireValue(argc, argv, i, rulesPath, arg)) return 1; }
             else if (arg == "--dump-rules") { dumpRules = true; }
             else if (arg == "--include-tests") { includeTests = true; }
-            else
-            {
-                JsonValue extra = JsonValue::MakeObject();
-                extra.Set("argument", JsonValue::String(std::string(arg)));
-                return CliError("unknown_argument", std::move(extra));
-            }
+            else { return CliError("unknown_argument", { { "argument", std::string(arg) } }); }
         }
 
         std::optional<JsonValue> rulesOverride;
@@ -580,7 +505,7 @@ namespace
         const bool ok = res.Find("ok") && res.Find("ok")->BoolVal;
         return ok ? 0 : 1;
     }
-} // namespace
+}
 
 int main(int argc, char** argv)
 {
@@ -597,7 +522,5 @@ int main(int argc, char** argv)
     if (cmd == "diff") return CmdDiff(argc, argv);
     if (cmd == "check") return CmdCheck(argc, argv);
 
-    JsonValue extra = JsonValue::MakeObject();
-    extra.Set("command", JsonValue::String(std::string(cmd)));
-    return CliError("unknown_command", std::move(extra));
+    return CliError("unknown_command", { { "command", std::string(cmd) } });
 }

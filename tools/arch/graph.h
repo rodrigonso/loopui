@@ -22,7 +22,7 @@ namespace LoopUIArch
     {
         std::string Id;
         std::string Label;
-        std::string Parent; // empty if root
+        std::string Parent;
         std::string Top;
         int Depth = 0;
         bool IsCore = false;
@@ -45,7 +45,7 @@ namespace LoopUIArch
         int UniqueSymbols = 0;
         std::vector<std::string> SampleSymbols;
         std::vector<std::string> InternalSymbols;
-        std::vector<std::string> AllSymbols; // populated when compact == false
+        std::vector<std::string> AllSymbols;
     };
 
     struct ArchTree

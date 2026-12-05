@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <set>
-#include <sstream>
 #include <thread>
 #include <unordered_set>
 
@@ -453,7 +452,6 @@ namespace LoopUIArch
             return true;
         }
 
-        // Canonical repo-relative POSIX path (empty if outside repoRoot).
         std::string NormalizePath(std::string_view rawPath, const std::string& repoRootGeneric,
                                   const std::string& repoRootLower)
         {
@@ -848,7 +846,6 @@ namespace LoopUIArch
                     isSys = fce.IsSys;
                 }
 
-                // Prefer portable header declaration over backend .cpp/.mm definition as contract owner.
                 if (isDef && !dstRel.empty() && EndsWithAny(dstRel, { ".cpp", ".mm" }))
                 {
                     const CXSourceLocation cLoc = Lc->getCursorLocation(canon);
@@ -1098,7 +1095,7 @@ namespace LoopUIArch
 
             lc.disposeIndex(index);
         }
-    } // namespace
+    }
 
     bool ExtractGraph(const ExtractOptions& opts, RawGraph& outGraph, ExtractStats& outStats, std::string& err)
     {
@@ -1108,7 +1105,6 @@ namespace LoopUIArch
         const std::string repoRootGeneric = repoRoot.generic_string();
         const std::string repoRootLower = ToLowerAscii(repoRootGeneric);
 
-        // Locate libclang (also check next to CMAKE_CXX_COMPILER in CMakeCache.txt)
         fs::path libclangPath;
         if (!FindLibClangPath(libclangPath, err))
         {
@@ -1242,7 +1238,6 @@ namespace LoopUIArch
 
     bool SaveCache(const fs::path& path, const RawGraph& graph, std::string& err)
     {
-        // Sort keys for deterministic cache output.
         std::vector<const std::pair<const RawEdgeKey, RawEdgeVal>*> edges;
         edges.reserve(graph.Edges.size());
         for (const auto& kv : graph.Edges) edges.push_back(&kv);

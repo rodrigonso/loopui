@@ -37,7 +37,7 @@ namespace LoopUIArch
     struct RawEdgeVal
     {
         std::string SrcNs;
-        std::string Kind; // "call" | "type" | "ref"
+        std::string Kind;
     };
 
     struct UsrOwner
@@ -53,7 +53,7 @@ namespace LoopUIArch
         std::string File;
         std::string Ns;
         std::string Name;
-        std::string Kind; // "struct" | "union" | "class" | "enum" | "fn" | "alias" | "const"
+        std::string Kind;
         std::string Sig;
         bool IsDef = false;
     };
@@ -70,11 +70,11 @@ namespace LoopUIArch
         std::filesystem::path RepoRoot;
         std::filesystem::path BuildDir;
         std::string Config = "Debug";
-        std::filesystem::path CompDbPath; // optional override
+        std::filesystem::path CompDbPath;
         std::string Scope = "all";
         bool IncludeOs = false;
         bool SkipBodies = false;
-        int Workers = 0; // 0 = auto
+        int Workers = 0;
     };
 
     struct ExtractStats

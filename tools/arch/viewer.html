@@ -49,7 +49,6 @@
   }
   .popover.open { display: flex; }
   .popover label { color: var(--text); font-size: 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
-  .popover .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
   main { flex: 1; display: flex; min-height: 0; position: relative; }
   #canvas-wrap { flex: 1; display: flex; position: relative; overflow: hidden; cursor: grab; min-width: 0; }
   #canvas-wrap.dragging { cursor: grabbing; }
@@ -65,12 +64,19 @@
   .pane-tag.after { border-color: rgba(63,185,80,.4); color: #7ee787; }
   svg { width: 100%; height: 100%; display: block; }
   #inspector {
-    position: absolute; top: 12px; right: 12px; width: 310px; max-height: calc(100% - 24px);
+    position: absolute; top: 12px; right: 12px; width: 320px; min-width: 260px; max-width: 82vw;
+    max-height: calc(100% - 24px);
     background: rgba(22,27,34,.96); backdrop-filter: blur(8px);
     border: 1px solid var(--border); border-radius: 10px;
     display: none; flex-direction: column; overflow: hidden;
     box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 15;
   }
+  #inspector.api-wide { width: min(480px, 50vw); }
+  #insp-resize {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+    cursor: ew-resize; z-index: 20;
+  }
+  #insp-resize:hover, #insp-resize.active { background: rgba(88,166,255,.35); }
   #inspector.open { display: flex; }
   #inspector-header {
     padding: 9px 11px; border-bottom: 1px solid var(--border);
@@ -86,39 +92,44 @@
   }
   .badge.cycle { color: var(--cycle); border-color: rgba(248,81,73,.4); background: rgba(248,81,73,.12); }
   .badge.internal { color: var(--internal); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.12); }
-  .badge.added { color: #3fb950; border-color: rgba(63,185,80,.4); background: rgba(63,185,80,.12); }
-  .badge.removed { color: var(--cycle); border-color: rgba(248,81,73,.4); background: rgba(248,81,73,.12); }
-  .badge.changed { color: var(--internal); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.12); }
-  .section-title {
-    margin: 10px 0 5px; font-size: 10.5px; text-transform: uppercase;
-    letter-spacing: .05em; color: var(--muted); font-weight: 600;
-  }
   .edge-row {
     padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
-    margin-bottom: 5px; background: #0d1117; cursor: pointer;
+    margin-bottom: 5px; background: #0d1117;
   }
-  .edge-row:hover { border-color: var(--accent); }
-  .tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
-  .tab-btn {
-    flex: 1; padding: 4px 8px; border-radius: 6px; border: 1px solid transparent;
-    background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 500;
+  .api-toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; }
+  .api-toolbar input[type="text"] { flex: 1; min-width: 0; }
+  .api-toolbar label { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+  .api-toolbar button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
+  .hdr-code {
+    background: #0d1117; border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px 0; overflow-x: auto; font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 11.5px; line-height: 1.5; tab-size: 2;
   }
-  .tab-btn:hover { color: var(--text); border-color: var(--border); }
-  .tab-btn.active { background: #21262d; color: var(--text); border-color: var(--border); }
-  .api-row {
-    padding: 4px 7px; border: 1px solid var(--border); border-radius: 5px;
-    margin-bottom: 4px; background: #0d1117; word-break: break-word;
+  .hdr-line {
+    display: flex; padding: 0 10px 0 0; white-space: pre; min-width: max-content;
   }
-  .api-row.added { border-color: rgba(63,185,80,.45); }
-  .api-row.removed { border-color: rgba(248,81,73,.45); opacity: 0.85; }
-  .api-row.changed { border-color: rgba(210,153,34,.45); }
-  .api-kind { font-size: 10px; padding: 0 4px; border-radius: 4px; margin-right: 4px; background: #21262d; color: #79c0ff; }
-  .api-kind.k-struct, .api-kind.k-class, .api-kind.k-union { color: #d2a8ff; }
-  .api-kind.k-enum { color: #ffa657; }
-  .api-kind.k-alias { color: #a5d6ff; }
-  .api-kind.k-const { color: #f2cc60; }
-  .api-kind.k-fn { color: #7ee787; }
-  .api-sig { color: var(--muted); font-size: 10px; margin-top: 2px; }
+  .hdr-line.added { background: rgba(63,185,80,.13); }
+  .hdr-line.removed { background: rgba(248,81,73,.14); }
+  .hdr-gutter {
+    display: inline-block; width: 18px; flex: 0 0 18px; text-align: center;
+    user-select: none; color: var(--muted); font-weight: 700;
+  }
+  .hdr-line.added .hdr-gutter { color: #3fb950; }
+  .hdr-line.removed .hdr-gutter { color: #f85149; }
+  .hdr-blank { height: 7px; }
+  .hdr-details { margin: 0; }
+  .hdr-details > summary { list-style: none; cursor: pointer; }
+  .hdr-details > summary::-webkit-details-marker { display: none; }
+  .hdr-details > summary:hover { background: rgba(255,255,255,.04); }
+  .hdr-fold { color: #8b949e; font-style: italic; }
+  .tok-kw { color: #ff7b72; }
+  .tok-ns { color: #79c0ff; }
+  .tok-type { color: #ffa657; }
+  .tok-fn { color: #d2a8ff; }
+  .tok-const { color: #79c0ff; }
+  .tok-punct { color: #8b949e; }
+  .tok-param { color: #c9d1d9; }
+  .tok-cmt { color: #6e7681; font-style: italic; }
   .mono { font-family: Consolas, "Cascadia Code", monospace; font-size: 11px; }
   .sym-list { color: var(--muted); font-size: 10.5px; margin-top: 3px; word-break: break-word; }
   .action-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -189,6 +200,7 @@
       </div>
       <div class="legend" id="legend"></div>
       <aside id="inspector">
+        <div id="insp-resize" title="Drag to resize"></div>
         <div id="inspector-header">
           <span id="insp-title"></span>
           <span id="insp-badge" class="badge"></span>
@@ -224,15 +236,15 @@ const NEUTRAL_STYLE = {
   fill: "#161b22", container: "rgba(139,148,158,0.04)", stroke: "#484f58", text: "#e6edf3",
 };
 
-// Top-to-bottom dependency waterfall: apps/harness/tests -> host -> ui -> runtime -> platform -> core -> OS
 const TOP_RANK = { apps: 0, harness: 0, tests: 0, host: 1, ui: 2, runtime: 3, platform: 4, core: 5, OS: 6 };
 
 const state = {
   expanded: new Set(),
   viewMode: "after",
   selectedSide: "after",
-  inspTab: "deps",
   apiSearch: "",
+  apiChangesOnly: false,
+  inspCustomWidth: null,
   hideUtils: true,
   hideTests: true,
   cyclesOnly: false,
@@ -371,9 +383,6 @@ function tarjanSCC(nodes, getNeighbors) {
   return { sccOf, sccCount };
 }
 
-// Transitive reduction preserving cycles: keeps the lighter direction of mutual pairs
-// outside backbone reachability, condenses remaining cycles into SCCs, and drops
-// cross-SCC shortcut edges implied by a longer path.
 function applyTransitiveReduction(edges) {
   const weightByKey = new Map(edges.map(e => [e.from + "->" + e.to, e.refs]));
   const alwaysKeep = new Set();
@@ -454,8 +463,6 @@ function rollupLeafEdges(leafEdges) {
   return edgeMap;
 }
 
-const API_KIND_RANK = { struct: 0, class: 1, union: 2, enum: 3, alias: 4, const: 5, fn: 6 };
-
 function collectApi(nodeId, treeObj) {
   const seen = new Set();
   const out = [];
@@ -471,7 +478,6 @@ function collectApi(nodeId, treeObj) {
     }
   };
   visit(nodeId);
-  out.sort((a, b) => (API_KIND_RANK[a.kind] ?? 9) - (API_KIND_RANK[b.kind] ?? 9) || a.name.localeCompare(b.name));
   return out;
 }
 
@@ -510,12 +516,6 @@ function diffApi(nodeId) {
   for (const c of cur) {
     if (baseExact.has(exactKey(c))) rows.push({ ...c, diff: "same" });
   }
-  const diffRank = { added: 0, removed: 1, changed: 2, same: 3 };
-  rows.sort((a, b) =>
-    diffRank[a.diff] - diffRank[b.diff] ||
-    (API_KIND_RANK[a.kind] ?? 9) - (API_KIND_RANK[b.kind] ?? 9) ||
-    a.name.localeCompare(b.name)
-  );
   return rows;
 }
 
@@ -744,6 +744,7 @@ function attachNodeSelect(el, nodeId, side = "after") {
     } else {
       state.selectedNode = nodeId;
       state.selectedSide = side;
+      state.apiSearch = "";
     }
     state.apiSearch = "";
     render(false);
@@ -868,7 +869,6 @@ function drawTreeLayout(treeObj, graph, layout, targetVp, side) {
     renderedLeaves.push({ id: nid, g });
   }
 
-  // Click/search focus highlighting (apply only if target exists in this tree)
   const focusNode = state.selectedNode && TREE.nodes[state.selectedNode] ? state.selectedNode : null;
   const focusEdge = state.selectedEdge && edges.some(e => e.from === state.selectedEdge.from && e.to === state.selectedEdge.to)
     ? state.selectedEdge : null;
@@ -1017,25 +1017,227 @@ function renderEdgeCard(e, cycleSet) {
     </div>`;
 }
 
-function renderApiList(apiRows) {
+const HDR_KIND_ORDER = { alias: 0, enum: 1, struct: 2, class: 3, union: 4, const: 5, fn: 6 };
+
+function splitNsName(fullName) {
+  const idx = fullName.lastIndexOf("::");
+  if (idx === -1) return { ns: "", shortName: fullName };
+  return { ns: fullName.slice(0, idx), shortName: fullName.slice(idx + 2) };
+}
+
+function parseFnSig(sig) {
+  const s = (sig || "").trim();
+  const closeIdx = s.lastIndexOf(")");
+  if (closeIdx === -1) return null;
+  let depth = 0, openIdx = -1;
+  for (let i = closeIdx; i >= 0; --i) {
+    if (s[i] === ")") depth++;
+    else if (s[i] === "(" && --depth === 0) { openIdx = i; break; }
+  }
+  if (openIdx === -1) return null;
+  return {
+    ret: s.slice(0, openIdx).trim(),
+    params: s.slice(openIdx + 1, closeIdx).trim(),
+    qual: s.slice(closeIdx + 1).trim(),
+  };
+}
+
+function hdrLineHtml(contentHtml, diffClass = "", indent = "") {
+  const g = diffClass === "added" ? "+" : diffClass === "removed" ? "−" : " ";
+  return `<div class="hdr-line ${diffClass}"><span class="hdr-gutter">${g}</span><span>${indent}${contentHtml}</span></div>`;
+}
+
+function formatDeclHtml(kind, shortName, sig, diffClass, indent, openMatch) {
+  const s = (sig || "").trim();
+  if (kind === "alias") {
+    return hdrLineHtml(
+      `<span class="tok-kw">using</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-punct">=</span> <span class="tok-param">${escHtml(s)}</span><span class="tok-punct">;</span>`,
+      diffClass, indent
+    );
+  }
+  if (kind === "const") {
+    return hdrLineHtml(
+      `<span class="tok-param">${escHtml(s)}</span> <span class="tok-const">${escHtml(shortName)}</span><span class="tok-punct">;</span>`,
+      diffClass, indent
+    );
+  }
+  if (kind === "fn") {
+    const parsed = parseFnSig(s);
+    if (parsed) {
+      const qual = parsed.qual ? ` <span class="tok-kw">${escHtml(parsed.qual)}</span>` : "";
+      return hdrLineHtml(
+        `<span class="tok-type">${escHtml(parsed.ret)}</span> <span class="tok-fn">${escHtml(shortName)}</span><span class="tok-punct">(</span><span class="tok-param">${escHtml(parsed.params)}</span><span class="tok-punct">)</span>${qual}<span class="tok-punct">;</span>`,
+        diffClass, indent
+      );
+    }
+    return hdrLineHtml(`<span class="tok-fn">${escHtml(shortName)}</span> <span class="tok-param">${escHtml(s)}</span><span class="tok-punct">;</span>`, diffClass, indent);
+  }
+  if (kind === "enum") {
+    const m = s.match(/^(?::\s*([^{]+?)\s*)?\{([\s\S]*)\}$/);
+    if (!m) {
+      return hdrLineHtml(`<span class="tok-kw">enum</span> <span class="tok-type">${escHtml(shortName)}</span>${s ? ` <span class="tok-param">${escHtml(s)}</span>` : ""}<span class="tok-punct">;</span>`, diffClass, indent);
+    }
+    const base = m[1] ? ` <span class="tok-punct">:</span> <span class="tok-type">${escHtml(m[1].trim())}</span>` : "";
+    const items = m[2].split(",").map(x => x.trim()).filter(Boolean);
+    if (items.length <= 5 && m[2].length <= 58) {
+      return hdrLineHtml(
+        `<span class="tok-kw">enum</span> <span class="tok-type">${escHtml(shortName)}</span>${base} <span class="tok-punct">{</span> <span class="tok-param">${escHtml(items.join(", "))}</span> <span class="tok-punct">};</span>`,
+        diffClass, indent
+      );
+    }
+    const bodyIndent = indent + "  ";
+    const summaryLine = hdrLineHtml(
+      `<span class="tok-kw">enum</span> <span class="tok-type">${escHtml(shortName)}</span>${base} <span class="tok-punct">{</span> <span class="hdr-fold">${items.length} values ▸</span> <span class="tok-punct">};</span>`,
+      diffClass, indent
+    );
+    const bodyLines = items.map((it, idx) =>
+      hdrLineHtml(`<span class="tok-param">${escHtml(it)}</span>${idx + 1 < items.length ? '<span class="tok-punct">,</span>' : ""}`, diffClass, bodyIndent)
+    ).join("") + hdrLineHtml(`<span class="tok-punct">};</span>`, diffClass, indent);
+    return `<details class="hdr-details"${openMatch ? " open" : ""}><summary>${summaryLine}</summary>${bodyLines}</details>`;
+  }
+  if (!s) {
+    return hdrLineHtml(`<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span><span class="tok-punct">;</span>`, diffClass, indent);
+  }
+  if (s === "opaque") {
+    return hdrLineHtml(`<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span><span class="tok-punct">;</span> <span class="tok-cmt">// opaque</span>`, diffClass, indent);
+  }
+  const bm = s.match(/^\{([\s\S]*)\}$/);
+  if (!bm) {
+    return hdrLineHtml(`<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-param">${escHtml(s)}</span><span class="tok-punct">;</span>`, diffClass, indent);
+  }
+  const members = bm[1].split(";").map(x => x.trim()).filter(Boolean);
+  if (members.length <= 3 && bm[1].length <= 56) {
+    const inline = members.map(m => `${escHtml(m)}<span class="tok-punct">;</span>`).join(" ");
+    return hdrLineHtml(
+      `<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-punct">{</span> <span class="tok-param">${inline}</span> <span class="tok-punct">};</span>`,
+      diffClass, indent
+    );
+  }
+  const bodyIndent = indent + "  ";
+  const summaryLine = hdrLineHtml(
+    `<span class="tok-kw">${kind}</span> <span class="tok-type">${escHtml(shortName)}</span> <span class="tok-punct">{</span> <span class="hdr-fold">${members.length} members ▸</span> <span class="tok-punct">};</span>`,
+    diffClass, indent
+  );
+  const bodyLines = members.map(mem =>
+    hdrLineHtml(`<span class="tok-param">${escHtml(mem)}</span><span class="tok-punct">;</span>`, diffClass, bodyIndent)
+  ).join("") + hdrLineHtml(`<span class="tok-punct">};</span>`, diffClass, indent);
+  return `<details class="hdr-details"${openMatch ? " open" : ""}><summary>${summaryLine}</summary>${bodyLines}</details>`;
+}
+
+function formatDeclText(kind, shortName, sig, indent) {
+  const s = (sig || "").trim();
+  if (kind === "alias") return `${indent}using ${shortName} = ${s};`;
+  if (kind === "const") return `${indent}${s} ${shortName};`;
+  if (kind === "fn") {
+    const parsed = parseFnSig(s);
+    if (parsed) return `${indent}${parsed.ret} ${shortName}(${parsed.params})${parsed.qual ? " " + parsed.qual : ""};`;
+    return `${indent}${shortName} ${s};`;
+  }
+  if (kind === "enum") return `${indent}enum ${shortName}${s ? " " + s : ""};`;
+  if (s === "opaque") return `${indent}${kind} ${shortName}; // opaque`;
+  return `${indent}${kind} ${shortName}${s ? " " + s : ""};`;
+}
+
+function groupFilteredApi(apiRows) {
   const q = state.apiSearch.trim().toLowerCase();
-  const filtered = q ? apiRows.filter(r =>
-    r.name.toLowerCase().includes(q) || r.kind.includes(q) || (r.sig || "").toLowerCase().includes(q)
-  ) : apiRows;
-  if (!filtered.length) return '<div style="color:var(--muted)">No public header symbols</div>';
-  return filtered.map(r => {
-    const prefix = r.diff === "added" ? '<span style="color:#3fb950;font-weight:700">+ </span>'
-      : r.diff === "removed" ? '<span style="color:#f85149;font-weight:700">− </span>'
-      : r.diff === "changed" ? '<span style="color:#d29922;font-weight:700">~ </span>' : "";
-    const sigHtml = r.diff === "changed"
-      ? `<div class="api-sig mono"><span style="color:#f85149">− ${escHtml(r.oldSig)}</span><br><span style="color:#3fb950">+ ${escHtml(r.sig)}</span></div>`
-      : (r.sig ? `<div class="api-sig mono">${escHtml(r.sig)}</div>` : "");
-    return `
-      <div class="api-row ${r.diff !== "same" ? r.diff : ""}">
-        <div class="mono">${prefix}<span class="api-kind k-${r.kind}">${r.kind}</span><b>${escHtml(r.name)}</b></div>
-        ${sigHtml}
-      </div>`;
-  }).join("");
+  const filtered = apiRows.filter(r => {
+    if (state.apiChangesOnly && r.diff === "same") return false;
+    if (!q) return true;
+    return r.name.toLowerCase().includes(q) || r.kind.includes(q)
+      || (r.sig || "").toLowerCase().includes(q)
+      || (r.oldSig || "").toLowerCase().includes(q);
+  });
+  const byNs = new Map();
+  for (const r of filtered) {
+    const { ns, shortName } = splitNsName(r.name);
+    if (!byNs.has(ns)) byNs.set(ns, []);
+    byNs.get(ns).push({ ...r, ns, shortName });
+  }
+  const groups = [...byNs.entries()].map(([ns, items]) => {
+    items.sort((a, b) =>
+      (HDR_KIND_ORDER[a.kind] ?? 9) - (HDR_KIND_ORDER[b.kind] ?? 9)
+      || a.shortName.localeCompare(b.shortName)
+      || (a.sig || "").localeCompare(b.sig || "")
+    );
+    const hasChanges = items.some(x => x.diff !== "same");
+    return { ns, items, hasChanges };
+  });
+  groups.sort((a, b) => {
+    if (HAS_DIFF && a.hasChanges !== b.hasChanges) return a.hasChanges ? -1 : 1;
+    if (a.ns === "" && b.ns !== "") return -1;
+    if (b.ns === "" && a.ns !== "") return 1;
+    return a.ns.localeCompare(b.ns);
+  });
+  return { groups, count: filtered.length, q };
+}
+
+function renderApiList(apiRows) {
+  const { groups, count, q } = groupFilteredApi(apiRows);
+  if (!count) return '<div style="color:var(--muted)">No matching public header symbols</div>';
+  const parts = [];
+  groups.forEach((grp, gIdx) => {
+    if (gIdx > 0) parts.push('<div class="hdr-blank"></div>');
+    const indent = grp.ns ? "  " : "";
+    if (grp.ns) {
+      const cmt = (HAS_DIFF && grp.hasChanges) ? ' <span class="tok-cmt">// changed</span>' : "";
+      parts.push(hdrLineHtml(`<span class="tok-kw">namespace</span> <span class="tok-ns">${escHtml(grp.ns)}</span> <span class="tok-punct">{</span>${cmt}`));
+    }
+    let prevIsFn = false;
+    grp.items.forEach((item, idx) => {
+      const isFn = item.kind === "fn";
+      if (idx > 0 && isFn && !prevIsFn) parts.push('<div class="hdr-blank"></div>');
+      prevIsFn = isFn;
+      const openMatch = Boolean(q && (
+        (item.sig || "").toLowerCase().includes(q) || (item.oldSig || "").toLowerCase().includes(q)
+      ) && !item.shortName.toLowerCase().includes(q));
+      if (item.diff === "changed") {
+        parts.push(formatDeclHtml(item.kind, item.shortName, item.oldSig || "", "removed", indent, openMatch));
+        parts.push(formatDeclHtml(item.kind, item.shortName, item.sig || "", "added", indent, openMatch));
+      } else {
+        const cls = item.diff === "added" ? "added" : item.diff === "removed" ? "removed" : "";
+        parts.push(formatDeclHtml(item.kind, item.shortName, item.sig || "", cls, indent, openMatch));
+      }
+    });
+    if (grp.ns) {
+      parts.push(hdrLineHtml(`<span class="tok-punct">}</span> <span class="tok-cmt">// namespace ${escHtml(grp.ns)}</span>`));
+    }
+  });
+  return `<div class="hdr-code">${parts.join("")}</div>`;
+}
+
+function renderApiPlainText(apiRows) {
+  const { groups } = groupFilteredApi(apiRows);
+  const lines = [];
+  groups.forEach((grp, gIdx) => {
+    if (gIdx > 0) lines.push("");
+    const indent = grp.ns ? "  " : "";
+    if (grp.ns) lines.push(`namespace ${grp.ns} {`);
+    let prevIsFn = false;
+    grp.items.forEach((item, idx) => {
+      const isFn = item.kind === "fn";
+      if (idx > 0 && isFn && !prevIsFn) lines.push("");
+      prevIsFn = isFn;
+      if (item.diff === "changed") {
+        lines.push(`- ${formatDeclText(item.kind, item.shortName, item.oldSig || "", indent)}`);
+        lines.push(`+ ${formatDeclText(item.kind, item.shortName, item.sig || "", indent)}`);
+      } else {
+        const pfx = item.diff === "added" ? "+ " : item.diff === "removed" ? "- " : "";
+        lines.push(`${pfx}${formatDeclText(item.kind, item.shortName, item.sig || "", indent)}`);
+      }
+    });
+    if (grp.ns) lines.push(`} // namespace ${grp.ns}`);
+  });
+  return lines.join("\n");
+}
+
+function applyInspectorWidth() {
+  if (state.inspCustomWidth !== null) {
+    inspectorEl.classList.remove("api-wide");
+    inspectorEl.style.width = `${state.inspCustomWidth}px`;
+  } else {
+    inspectorEl.style.width = "";
+    inspectorEl.classList.toggle("api-wide", Boolean(state.selectedNode));
+  }
 }
 
 function renderInspector({ allEdges: edges, cycleSet }) {
@@ -1044,6 +1246,7 @@ function renderInspector({ allEdges: edges, cycleSet }) {
     return;
   }
   inspectorEl.classList.add("open");
+  applyInspectorWidth();
 
   if (state.selectedEdge) {
     const e = state.selectedEdge;
@@ -1056,8 +1259,6 @@ function renderInspector({ allEdges: edges, cycleSet }) {
     inspBody.innerHTML = `${btns ? `<div class="action-bar">${btns}</div>` : ""}${renderEdgeCard(e, cycleSet)}`;
   } else {
     const id = state.selectedNode;
-    const out = edges.filter(e => isDescendantOrSelf(e.from, id) && !isDescendantOrSelf(e.to, id));
-    const inc = edges.filter(e => isDescendantOrSelf(e.to, id) && !isDescendantOrSelf(e.from, id));
     const kids = visibleChildren(id);
     const isAfterTree = TREE === CUR_TREE;
     const apiRows = isAfterTree ? diffApi(id) : collectApi(id, TREE).map(x => ({ ...x, diff: "same" }));
@@ -1065,30 +1266,17 @@ function renderInspector({ allEdges: edges, cycleSet }) {
 
     $("insp-title").textContent = HAS_DIFF && state.viewMode === "split"
       ? `${id} (${isAfterTree ? "After" : "Before"})` : id;
-    $("insp-badge").textContent = `${out.length} out · ${inc.length} in`;
+    $("insp-badge").textContent = `${apiRows.length} API${apiChanges ? ` · ${apiChanges}Δ` : ""}`;
     const expBtn = kids.length ? `<div class="action-bar"><button data-toggle="${escHtml(id)}">${isExpanded(id) ? "Collapse" : "Expand (" + kids.length + ")"}</button></div>` : "";
-    const apiTabLabel = `API (${apiRows.length}${apiChanges ? `, ${apiChanges}Δ` : ""})`;
-    const tabsHtml = `
-      <div class="tabs">
-        <button class="tab-btn ${state.inspTab === "deps" ? "active" : ""}" data-tab="deps">Deps (${out.length + inc.length})</button>
-        <button class="tab-btn ${state.inspTab === "api" ? "active" : ""}" data-tab="api">${apiTabLabel}</button>
-      </div>`;
+    const diffToggle = apiChanges > 0
+      ? `<label title="Show only added, removed, or changed symbols"><input id="apiChangesOnly" type="checkbox" ${state.apiChangesOnly ? "checked" : ""} /> Δ only</label>`
+      : "";
+    const copyBtn = apiRows.length > 0 ? `<button id="apiCopyBtn" title="Copy pseudo-header as C++">Copy</button>` : "";
+    const toolbar = apiRows.length > 0
+      ? `<div class="api-toolbar"><input id="apiFilter" type="text" placeholder="Filter symbols, types, params..." value="${escHtml(state.apiSearch)}" />${diffToggle}${copyBtn}</div>`
+      : "";
 
-    let bodyContent;
-    if (state.inspTab === "api") {
-      const filterInput = apiRows.length > 10
-        ? `<input id="apiFilter" type="text" placeholder="Filter API symbols..." value="${escHtml(state.apiSearch)}" style="width:100%;margin-bottom:6px" />`
-        : "";
-      bodyContent = `${filterInput}<div id="apiList">${renderApiList(apiRows)}</div>`;
-    } else {
-      const listHtml = list => list.length ? list.map(e => renderEdgeCard(e, cycleSet)).join("") : '<div style="color:var(--muted)">None</div>';
-      bodyContent = `
-        <div class="section-title">Depends on (${out.length})</div>${listHtml(out)}
-        <div class="section-title">Used by (${inc.length})</div>${listHtml(inc)}
-      `;
-    }
-
-    inspBody.innerHTML = `${expBtn}${tabsHtml}${bodyContent}`;
+    inspBody.innerHTML = `${expBtn}${toolbar}<div id="apiList">${renderApiList(apiRows)}</div>`;
 
     const apiFilter = $("apiFilter");
     if (apiFilter) {
@@ -1097,19 +1285,27 @@ function renderInspector({ allEdges: edges, cycleSet }) {
         $("apiList").innerHTML = renderApiList(apiRows);
       });
     }
-    inspBody.querySelectorAll("button[data-tab]").forEach(el => el.addEventListener("click", () => {
-      state.inspTab = el.dataset.tab;
-      state.apiSearch = "";
-      renderInspector({ allEdges: edges, cycleSet });
-    }));
+    const apiChangesCb = $("apiChangesOnly");
+    if (apiChangesCb) {
+      apiChangesCb.addEventListener("change", ev => {
+        state.apiChangesOnly = ev.target.checked;
+        $("apiList").innerHTML = renderApiList(apiRows);
+      });
+    }
+    const apiCopyBtn = $("apiCopyBtn");
+    if (apiCopyBtn) {
+      apiCopyBtn.addEventListener("click", () => {
+        const text = renderApiPlainText(apiRows);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            apiCopyBtn.textContent = "Copied";
+            setTimeout(() => { if ($("apiCopyBtn")) $("apiCopyBtn").textContent = "Copy"; }, 1200);
+          });
+        }
+      });
+    }
   }
 
-  inspBody.querySelectorAll(".edge-row[data-from]").forEach(el => {
-    el.addEventListener("click", () => {
-      const e = edges.find(x => x.from === el.dataset.from && x.to === el.dataset.to);
-      if (e) { state.selectedNode = null; state.selectedEdge = e; render(false); }
-    });
-  });
   inspBody.querySelectorAll("button[data-toggle]").forEach(el => el.addEventListener("click", () => toggleExpand(el.dataset.toggle)));
   inspBody.querySelectorAll("button[data-expand]").forEach(el => el.addEventListener("click", () => { state.selectedEdge = null; toggleExpand(el.dataset.expand); }));
 }
@@ -1134,7 +1330,6 @@ function setViewMode(mode, shouldFit = null) {
   return render(autoFit);
 }
 
-// Pan & zoom (synchronized across panes in Split mode)
 wrap.addEventListener("wheel", ev => {
   if (ev.target.closest("#inspector")) return;
   ev.preventDefault();
@@ -1174,7 +1369,27 @@ wrap.addEventListener("mousedown", ev => {
   window.addEventListener("mouseup", onUp);
 });
 
-// Controls
+const inspResize = $("insp-resize");
+inspResize.addEventListener("mousedown", ev => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const startX = ev.clientX;
+  const startW = inspectorEl.getBoundingClientRect().width;
+  inspResize.classList.add("active");
+  const onMove = mv => {
+    const maxW = Math.max(320, Math.floor(window.innerWidth * 0.82));
+    state.inspCustomWidth = Math.max(260, Math.min(maxW, Math.round(startW + (startX - mv.clientX))));
+    applyInspectorWidth();
+  };
+  const onUp = () => {
+    inspResize.classList.remove("active");
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
 $("filtersBtn").addEventListener("click", ev => { ev.stopPropagation(); filtersMenu.classList.toggle("open"); });
 document.addEventListener("click", ev => { if (!ev.target.closest(".popover-wrap")) filtersMenu.classList.remove("open"); });
 $("insp-close").addEventListener("click", () => { state.selectedNode = null; state.selectedEdge = null; render(false); });
