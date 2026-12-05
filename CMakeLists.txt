@@ -472,40 +472,7 @@ endif()
 
 if(PROJECT_IS_TOP_LEVEL)
     list(APPEND LOOPUI_CORE_SOURCES loopui/layering_check.cpp)
-
-    string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" _loopui_host_arch)
-    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _loopui_target_arch)
-    string(REPLACE "x86_64" "amd64" _loopui_host_arch "${_loopui_host_arch}")
-    string(REPLACE "aarch64" "arm64" _loopui_host_arch "${_loopui_host_arch}")
-    string(REPLACE "x86_64" "amd64" _loopui_target_arch "${_loopui_target_arch}")
-    string(REPLACE "aarch64" "arm64" _loopui_target_arch "${_loopui_target_arch}")
-
-    if(_loopui_host_arch STREQUAL _loopui_target_arch)
-        add_executable(loopui_check tools/loopui_check.cpp)
-        target_compile_features(loopui_check PRIVATE cxx_std_20)
-        target_compile_definitions(loopui_check PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
-        if(WIN32)
-            target_compile_definitions(loopui_check PRIVATE UNICODE _UNICODE)
-        endif()
-        loopui_configure_compilation(loopui_check)
-
-        set(_loopui_check_globs "${CMAKE_CURRENT_SOURCE_DIR}/loopui/*")
-        foreach(_dir IN ITEMS harness examples tests templates/app/src)
-            foreach(_ext IN ITEMS c cc cpp h hpp m mm)
-                list(APPEND _loopui_check_globs "${CMAKE_CURRENT_SOURCE_DIR}/${_dir}/*.${_ext}")
-            endforeach()
-        endforeach()
-        file(GLOB_RECURSE LOOPUI_CHECK_INPUTS CONFIGURE_DEPENDS ${_loopui_check_globs})
-
-        set(LOOPUI_CHECK_STAMP "${CMAKE_CURRENT_BINARY_DIR}/loopui_check.stamp")
-        add_custom_command(
-            OUTPUT "${LOOPUI_CHECK_STAMP}"
-            COMMAND $<TARGET_FILE:loopui_check> "${CMAKE_CURRENT_SOURCE_DIR}" --since "${LOOPUI_CHECK_STAMP}"
-            COMMAND "${CMAKE_COMMAND}" -E touch "${LOOPUI_CHECK_STAMP}"
-            DEPENDS loopui_check ${LOOPUI_CHECK_INPUTS}
-            VERBATIM)
-        add_custom_target(loopui_source_checks DEPENDS "${LOOPUI_CHECK_STAMP}")
-    endif()
+    add_subdirectory(tools)
 endif()
 
 set(LOOPUI_SHADER_ABI_HEADER

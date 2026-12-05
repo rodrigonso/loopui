@@ -2,8 +2,8 @@
 #include "loopui/platform/icons/icons.h"
 #include "loopui/core/types/schar.h"
 // GENERATED FILE - do not edit by hand.
-// Source: tools/icon_catalog.txt
-// Regenerate: pwsh -File tools/gen_icon_catalog.ps1 -EmitMacOS
+// Source: tools/icons/icon_catalog.txt
+// Regenerate: pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS
 
 namespace Icons
 {

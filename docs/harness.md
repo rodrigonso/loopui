@@ -350,7 +350,7 @@ To drive a Release build, to measure it or to test what ships, build with the ha
 
 The switch sets the CMake option `LOOPUI_RELEASE_HARNESS` for the build tree, and `loopui dev`
 and `loopui test` keep it. A build script run without the switch takes the harness back out,
-so build what you ship without it. `tools/verify-build` fails if the Release Gallery links the
+so build what you ship without it. `tools/ci/verify-build` fails if the Release Gallery links the
 harness while the option is off.
 
 An app registers its `.test` files with CTest through `loopui_add_harness_test`, which leaves

@@ -75,7 +75,7 @@ backend directory, exactly as `core/time.cpp` selects `localtime_s`/`localtime_r
 
 | Check | Catches |
 |---|---|
-| `tools/loopui_check.cpp` (`loopui_source_checks`) — in the build, whenever a source or header changes | Runs both layering and AI-slop/convention checks in one native pass: portable files including platform/backend headers or `platform/` including `ui/` (`LOOPUI001`), STL containers/utilities in `loopui/` (`LOOPUI010`), raw heap allocations (`LOOPUI011`), `wchar_t`/`L"..."` in portable code (`LOOPUI012`), C++ exceptions (`LOOPUI013`), failure-path bypasses (`LOOPUI020`), stray debug prints (`LOOPUI021`), `TODO`/stub markers (`LOOPUI030`), banner/emoji clutter (`LOOPUI031`), `#if 0` dead code and `using namespace std` in headers (`LOOPUI032`), backend file naming (`LOOPUI040`), and `SString_FromCStr` on literals (`LOOPUI041`). |
+| `tools/check/main.cpp` (`loopui_source_checks`) — in the build, whenever a source or header changes | Runs both layering and AI-slop/convention checks in one native pass: portable files including platform/backend headers or `platform/` including `ui/` (`LOOPUI001`), STL containers/utilities in `loopui/` (`LOOPUI010`), raw heap allocations (`LOOPUI011`), `wchar_t`/`L"..."` in portable code (`LOOPUI012`), C++ exceptions (`LOOPUI013`), failure-path bypasses (`LOOPUI020`), stray debug prints (`LOOPUI021`), `TODO`/stub markers (`LOOPUI030`), banner/emoji clutter (`LOOPUI031`), `#if 0` dead code and `using namespace std` in headers (`LOOPUI032`), backend file naming (`LOOPUI040`), and `SString_FromCStr` on literals (`LOOPUI041`). |
 | `loopui/pch_platform.h` — precompiled for `LoopUIWin32` | The same rule by construction: the backend PCH omits the UI headers, so `UI::` does not resolve in a backend even without an include. |
 | `loopui/layering_check.cpp` — compiled into the lib | Transitive leakage: compiles the whole portable surface in one TU with no PCH, so a platform header pulled in indirectly still trips an `#error`. |
 | `LoopUIHeaderChecks` — one generated TU per header | Headers that aren't self-contained. Each portable header is compiled *alone*, which `layering_check.cpp` cannot do. Built when LoopUI is the top-level project; an app that adds LoopUI as a subdirectory opts in with `LOOPUI_BUILD_HEADER_CHECKS=ON`. |
@@ -218,3 +218,32 @@ LoopUI uses ClearType for text and font icons in windows, switching to grayscale
 for offscreen targets, non-unit transforms, or monitors reporting flat pixel geometry. Rendering follows the active monitor's DirectWrite gamma, contrast, ClearType
 level and RGB/BGR geometry. There is intentionally no application compatibility switch or
 text-antialiasing configuration API.
+
+## Architecture graph (`loopui_arch`)
+
+`tools/arch/` builds **`loopui_arch`**, a standalone C++20 developer tool that extracts
+compiler-verified dependencies and public APIs from LoopUI's Ninja compilation database via
+dynamically loaded `libclang` (no build-time LLVM dependency).
+
+```powershell
+# Build the tool
+.\tools\build.ps1 -Architecture x64 -Configuration Release -Target loopui_arch
+
+# 1. Extract an AST cache (explicit cache file, reusable across commands)
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe extract --cache build\arch_cache.json
+
+# 2. Generate an interactive HTML diagram (optionally diffed against a baseline cache)
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe html --cache build\arch_cache.json --out build\loopui_arch.html
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe html --cache build\after.json --diff build\before.json --out build\loopui_diff.html
+
+# 3. Query, diff, or check rules as structured JSON (for agents and CI)
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query summary --cache build\arch_cache.json
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query deps ui --cache build\arch_cache.json
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query impact runtime/context --cache build\arch_cache.json
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe diff build\before.json --cache build\after.json
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe check --cache build\arch_cache.json
+```
+
+The interactive HTML diagram loads `elkjs@0.9.3` from jsDelivr with a pinned SHA-384 subresource
+integrity hash and embeds all graph data inline.
+

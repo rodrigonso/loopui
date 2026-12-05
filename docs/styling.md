@@ -84,7 +84,7 @@ For exact `UI::Theme`, `UI::Chrome`, and `Icons` C++ signatures, run `loopui doc
   the UI family and base size across all themes and persists the choice.
 - Semantic icons use `UI::IconId` (Segoe Fluent Icons on Windows, SF Symbols on macOS); custom icon
   catalogs register per context via `Icons::RegisterCatalog` and use `Icons::InCatalog`. Framework
-  icon tables are generated from `tools/icon_catalog.txt` via `pwsh -File tools/gen_icon_catalog.ps1`.
+  icon tables are generated from `tools/icons/icon_catalog.txt` via `pwsh -File tools/icons/gen_icon_catalog.ps1`.
 - Inline text and icons share `Renderer::InlineMetrics` derived from the default UI face's strut,
   keeping mixed text/icon rows aligned without vertical jitter.
 

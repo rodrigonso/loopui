@@ -10,6 +10,14 @@ if(TARGET loopui_check)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_loopui_check.cmake")
 endif()
 
+if(TARGET loopui_arch)
+    add_test(NAME LoopUIArchTests
+        COMMAND "${CMAKE_COMMAND}"
+            "-DLOOPUI_ARCH_BIN=$<TARGET_FILE:loopui_arch>"
+            "-DLOOPUI_TEST_TMP_DIR=${CMAKE_CURRENT_BINARY_DIR}/loopui_arch_test_tmp"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/test_loopui_arch.cmake")
+endif()
+
 # loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in
 # this tree, so they never run at once.
 if(TARGET Gallery)

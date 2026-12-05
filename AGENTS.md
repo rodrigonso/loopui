@@ -59,6 +59,9 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `loopui doctor`, and `loopui upgrade [version]` manage builds and SDKs under `LOOPUI_HOME`.
   When editing `templates/app`, run `loopui test LoopUITemplateApp templates/app/tests`.
 - **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
+- **Architecture queries (`loopui_arch`):** Extract compiler-verified dependencies and APIs into a
+  cache with `loopui_arch extract --cache build/arch_cache.json`, then run `query <summary|nodes|deps|api|impact|cycles>`,
+  `diff <base.json>`, `check`, or `html` (see [docs/architecture.md](docs/architecture.md#architecture-graph-loopui_arch)).
 
 ## Targets, timing & results
 

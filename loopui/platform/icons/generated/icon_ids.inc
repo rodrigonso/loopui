@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit by hand.
-// Source: tools/icon_catalog.txt
-// Regenerate: pwsh -File tools/gen_icon_catalog.ps1
+// Source: tools/icons/icon_catalog.txt
+// Regenerate: pwsh -File tools/icons/gen_icon_catalog.ps1
 LOOPUI_ICON(WindowMinimize)
 LOOPUI_ICON(WindowMaximize)
 LOOPUI_ICON(WindowRestore)
