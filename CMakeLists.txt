@@ -151,6 +151,7 @@ set(LOOPUI_CORE_SOURCES
     loopui/platform/app_resources/app_resources.cpp
     loopui/platform/crash/crash.cpp
     loopui/platform/event_queue/event_queue.cpp
+    loopui/platform/http/http.cpp
     loopui/platform/icons/icons.cpp
     loopui/platform/input/drop.cpp
     loopui/platform/input/input.cpp

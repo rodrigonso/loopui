@@ -1,9 +1,20 @@
 #pragma once
 #include "loopui/platform/http/http.h"
+#include "loopui/core/types/synchronization.h"
 
-// What both HTTP backends share: their limits and how a failure is logged.
+namespace EventQueue
+{
+    struct Queue;
+}
+
+// Shared portable HTTP core (implemented in http.cpp) and the thin backend hooks implemented by
+// winhttp_http.cpp and nsurlsession_http.mm.
 namespace Http::Internal
 {
+    inline constexpr u32 c_maxRequestSlots = 8;
+    inline constexpr u32 c_timeoutMs = 15000;
+    inline constexpr u32 c_drainTimeoutMs = 2000;
+
     // A request's arena holds its copied request, its response body and whatever the parse
     // callback allocates, such as the body decoded to UTF-16 and parsed. Reserving is only
     // address space, committed as it's used, so it is generous: running out is fatal.
@@ -14,56 +25,73 @@ namespace Http::Internal
     // The URL, headers and body a request copies; past this, Start returns InvalidRequestId.
     inline constexpr size_t c_maxRequestBytes = 32ull * 1024 * 1024;
 
-    inline const SChar* MethodName(Method method)
+    struct Slot
     {
-        switch (method)
-        {
-        case Method::Get: return LOOPUI_S("GET");
-        case Method::Post: return LOOPUI_S("POST");
-        case Method::Put: return LOOPUI_S("PUT");
-        case Method::Patch: return LOOPUI_S("PATCH");
-        case Method::Delete: return LOOPUI_S("DELETE");
-        }
-        return nullptr;
-    }
+        Response Public;
+        SArena Arena;
+        ParseFn ParseCallback;
+        ResponseFn ResponseCallback;
+        EventQueue::Queue* Completions;
+        SChar* Url;
+        void* RequestBody;
+        u32 RequestBodyLength;
+        u32 Index;
 
-    inline const SChar* ErrorName(Error error)
+        u32 CompletionClaimed;
+        u32 EventPosted; // 0 = not posted, 1 = queued on EventQueue, 2 = completed or abandoned
+        u32 Abandoned;
+        u32 Parsing;
+    };
+
+    const SChar* MethodName(Method method);
+    const SChar* ErrorName(Error error);
+    void LogFailure(const Response& response, const SChar* url, const char* nativeDescription = nullptr);
+
+    SLock* SystemLock();
+    bool IsShuttingDown();
+    Slot* Slots();
+    Slot* FindSlotByIdLocked(RequestId requestId);
+
+    SChar* CopyString(SArena* arena, const SChar* source, u32 length);
+    SChar* CopySChar(SArena* arena, const SChar* source);
+
+    void SetHttpStatusLocked(Slot* slot, u32 statusCode);
+    bool ClaimCompletionLocked(Slot* slot, bool setError = false, Error error = Error::None, const SChar* domain = nullptr,
+        i64 nativeCode = 0);
+    void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
+    void ReleaseSlot(Slot* slot);
+}
+
+namespace Http::Backend
+{
+    struct CancelOp
     {
-        switch (error)
-        {
-        case Error::None: return LOOPUI_S("None");
-        case Error::Transport: return LOOPUI_S("Transport");
-        case Error::InvalidResponse: return LOOPUI_S("InvalidResponse");
-        case Error::HttpStatus: return LOOPUI_S("HttpStatus");
-        case Error::Cancelled: return LOOPUI_S("Cancelled");
-        }
-        return LOOPUI_S("Unknown");
-    }
+        void* Handle = nullptr;
+        RequestId Id = InvalidRequestId;
+        bool FinishNow = false;
+    };
 
-    // Logs a failed request by its URL up to the query or fragment, which often carry keys and
-    // tokens, and never logs the body. A server's error status is the app's to judge, so it is
-    // only Info; a request that got no usable answer is a warning.
-    inline void LogFailure(const Response& response, const SChar* url, const char* nativeDescription = nullptr)
+    struct DetachedNative
     {
-        if (response.Error == Error::None || response.Error == Error::Cancelled) return;
+        void* A = nullptr;
+        void* B = nullptr;
+    };
 
-        SChar shown[256] = {};
-        u32 length = 0;
-        for (const SChar* c = url ? url : LOOPUI_S("(unknown)"); *c && *c != u'?' && *c != u'#' && length + 1 < 256; c++) shown[length++] = *c;
-        shown[length] = 0;
+    void Initialize();
+    bool ValidateUrl(const SChar* url);
+    bool EnsureSession(const SChar* appName);
+    void Start(Internal::Slot* slot, const Request& request);
 
-        if (response.Error == Error::HttpStatus)
-        {
-            Log::Info(LOOPUI_S("HTTP %u from %s"), response.StatusCode, shown);
-            return;
-        }
+    CancelOp PrepareCancelLocked(Internal::Slot* slot);
+    void FinishCancel(CancelOp op);
 
-        if (response.Platform.Domain && response.Platform.Code != 0)
-        {
-            Log::Warn(LOOPUI_S("HTTP request to %s failed: %s (%s %lld%hs%hs)"), shown, ErrorName(response.Error), response.Platform.Domain,
-                (long long)response.Platform.Code, nativeDescription ? ", " : "", nativeDescription ? nativeDescription : "");
-            return;
-        }
-        Log::Warn(LOOPUI_S("HTTP request to %s failed: %s"), shown, ErrorName(response.Error));
-    }
+    DetachedNative DetachSlotLocked(u32 slotIndex);
+    void DestroyDetached(DetachedNative detached);
+
+    const SChar* GetResponseHeader(Internal::Slot* slot, const SChar* name);
+
+    // Cancels active native requests, waits up to c_drainTimeoutMs for callbacks to finish, and
+    // destroys the native session. Returns false if callbacks failed to drain and system memory
+    // must be left in place until process exit.
+    bool Shutdown();
 }
