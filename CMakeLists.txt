@@ -204,7 +204,6 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/internal/grid_core.cpp
     loopui/ui/components/composites/internal/list_core.cpp
     loopui/ui/components/composites/collections/list_view.cpp
-    loopui/ui/components/composites/internal/selection_core.cpp
     loopui/ui/components/composites/overlays/modal.cpp
     loopui/ui/components/internal/scroll_core.cpp
     loopui/ui/components/internal/reorder_core.cpp
@@ -401,11 +400,9 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/primitives/icon.h
     loopui/ui/components/primitives/image.h
     loopui/ui/components/composites/collections/collections.h
-    loopui/ui/components/composites/internal/collection_data.h
     loopui/ui/components/composites/internal/grid_core.h
     loopui/ui/components/composites/internal/list_core.h
     loopui/ui/components/composites/collections/list_view.h
-    loopui/ui/components/composites/internal/selection_core.h
     loopui/ui/components/composites/overlays/modal.h
     loopui/ui/components/internal/scroll_core.h
     loopui/ui/components/internal/reorder_core.h

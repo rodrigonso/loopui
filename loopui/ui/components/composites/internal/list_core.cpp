@@ -600,6 +600,16 @@ namespace UI::ListCore
 
         i64 EdgeRow(const NavRows& rows, i64 direction) { return direction < 0 ? FindNavigable(rows, 0, 1) : FindNavigable(rows, rows.Count - 1, -1); }
 
+        i64 RowIndexOffsetBy(const State* state, i64 fromRow, f32 deltaPixels)
+        {
+            if (!state || state->ItemCount <= 0) return -1;
+            fromRow = max(0LL, min(fromRow, state->ItemCount - 1));
+
+            const ScrollCore::Metrics metrics = MakeMetrics(state);
+            const ScrollCore::Pt from = { fromRow, ResolveRowLayout(state, fromRow).BodyOffset + deltaPixels };
+            return ScrollCore::Normalize(metrics, from).Idx;
+        }
+
         i64 PageTarget(const State* state, const NavRows& rows, i64 current, i64 direction)
         {
             if (current < 0) return EdgeRow(rows, -direction);
@@ -886,16 +896,6 @@ namespace UI::ListCore
         ScrollCore::Pt pt = ScrollCore::Displayed(metrics, state->Scroll);
         pt.Off += viewportY;
         return ScrollCore::Normalize(metrics, pt).Idx;
-    }
-
-    i64 RowIndexOffsetBy(const State* state, i64 fromRow, f32 deltaPixels)
-    {
-        if (!state || state->ItemCount <= 0) return -1;
-        fromRow = max(0LL, min(fromRow, state->ItemCount - 1));
-
-        const ScrollCore::Metrics metrics = MakeMetrics(state);
-        const ScrollCore::Pt from = { fromRow, ResolveRowLayout(state, fromRow).BodyOffset + deltaPixels };
-        return ScrollCore::Normalize(metrics, from).Idx;
     }
 
     Element* ScrollElement(const State* state) { return state ? state->_FrameScroll : nullptr; }

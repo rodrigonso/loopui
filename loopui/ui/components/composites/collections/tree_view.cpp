@@ -4,7 +4,6 @@
 #include "loopui/ui/components/internal/type_ahead.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/internal/grid_core.h"
-#include "loopui/ui/components/composites/internal/selection_core.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
@@ -250,7 +249,6 @@ namespace UI::TreeView
         State* state = SArena_PushStruct(arena, State);
         *state = {};
         state->Core = ListCore::MakeState(arena);
-        SelectionCore::Init(&state->Sel);
         state->GridState = GridCore::MakeState(arena);
         return state;
     }
