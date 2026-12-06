@@ -6,10 +6,10 @@
 
 namespace UI::PickerCore
 {
-    ButtonOptions TriggerOptions(const ElementOptions& options, ComponentSize size, FieldStyle style, Size defaultWidth);
+    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth);
 
-    u16 FontSize(const ElementOptions& options);
-    Color TextColor(const ElementOptions& options, const Element& trigger);
+    u16 FontSize(const ElementOptionsData& options);
+    Color TextColor(const ElementOptionsData& options, const Element& trigger);
 
     void Label(SString text, u16 fontSize, Color color, const ElementOptions& options = {});
     void Placeholder(SString text, u16 fontSize);

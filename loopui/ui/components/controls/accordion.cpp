@@ -84,7 +84,7 @@ namespace UI::Accordion
                                                 .Cap(Renderer::PathStrokeCap::Round));
         }
 
-        ElementOptions HeaderOptions(const State* state, const ElementOptions& options, bool first, bool isStatic)
+        ElementOptions HeaderOptions(const State* state, const ElementOptionsData& options, bool first, bool isStatic)
         {
             const ComponentSize size = state->Size;
             const u16 radius = InnerRadius(state);

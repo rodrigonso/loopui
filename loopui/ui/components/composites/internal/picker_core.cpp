@@ -6,7 +6,7 @@
 
 namespace UI::PickerCore
 {
-    ButtonOptions TriggerOptions(const ElementOptions& options, ComponentSize size, FieldStyle style, Size defaultWidth)
+    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth)
     {
         ButtonOptions trigger = {};
         static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style));
@@ -15,9 +15,9 @@ namespace UI::PickerCore
         return trigger;
     }
 
-    u16 FontSize(const ElementOptions& options) { return options.Text.FontSize.Or((u16)Theme::FontSize()); }
+    u16 FontSize(const ElementOptionsData& options) { return options.Text.FontSize.Or((u16)Theme::FontSize()); }
 
-    Color TextColor(const ElementOptions& options, const Element& trigger)
+    Color TextColor(const ElementOptionsData& options, const Element& trigger)
     {
         return options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor));
     }

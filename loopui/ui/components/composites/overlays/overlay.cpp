@@ -333,7 +333,7 @@ namespace UI::Overlay
             return true;
         }
 
-        ElementOptions BodyContent(const ElementOptions& options, u16 gap)
+        ElementOptions BodyContent(const ElementOptionsData& options, u16 gap)
         {
             ElementOptions content = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).FlexShrink(0).Column().Gap(gap);
             const ElementLayout& flow = options.Layout;

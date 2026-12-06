@@ -8,7 +8,7 @@ namespace UI
 {
     namespace
     {
-        ElementOptions BarOptions(const ElementOptions& options, const ElementOptions& defaults)
+        ElementOptions BarOptions(const ElementOptionsData& options, const ElementOptionsData& defaults)
         {
             ElementOptions bar = MergeElementOptions(options, defaults);
             bar.Layout.Direction = bar.Layout.Direction.Or(FlexDirection::Row);

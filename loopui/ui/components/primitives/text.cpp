@@ -190,7 +190,7 @@ namespace UI
             return data->Metrics;
         }
 
-        void InitData(TextResult::Data* data, SString frameString, const ElementOptions& options, const InheritedStyle* inherited)
+        void InitData(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
         {
             static const InheritedStyle s_none = {};
             const InheritedStyle& from = inherited ? *inherited : s_none;
@@ -357,7 +357,7 @@ namespace UI
         }
     }
 
-    bool Internal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptions& options)
+    bool Internal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptionsData& options)
     {
         InitData(data, string, options, nullptr);
         return !UsesLineLayout(data);

@@ -35,7 +35,7 @@ namespace UI::Overlay::Internal
 
     void ApplyPanelShell(ElementOptions* panel);
     void BeginBody(PanelFrame* frame, const ElementOptions& viewport, const ElementOptions& content);
-    ElementOptions BodyContent(const ElementOptions& options, u16 gap);
+    ElementOptions BodyContent(const ElementOptionsData& options, u16 gap);
     bool BeginFooter(PanelFrame* frame, const ElementOptions& options);
     void EndFooter(PanelFrame* frame);
 
