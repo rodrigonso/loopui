@@ -7,15 +7,12 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/image/image.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/host/debug_overlay_internal.h"
-#include "loopui/ui/components/primitives/text_internal.h"
-#include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/ui_internal.h"
 
 namespace Host
@@ -75,7 +72,7 @@ namespace Host
         BeginProcessShutdown();
         if (g_process->Graphics)
         {
-            UI::Internal::ShutdownText();
+            UI::Internal::ShutdownProcess();
             Renderer::Shutdown();
         }
         Tasks::Shutdown();
@@ -102,7 +99,6 @@ namespace Host
         Icons::Internal::State* Icons = nullptr;
         UI::Internal::Context* Ui = nullptr;
         UI::Internal::FrameState* Frame = nullptr;
-        UI::Input::Internal::State* Actions = nullptr;
         DebugOverlay::State* Overlay = nullptr;
         void* AppData = nullptr;
 
@@ -123,7 +119,7 @@ namespace Host
 
         Context* Current()
         {
-            S_FAIL_IF(!g_current, S("No runtime context is current"));
+            S_FAIL_IF(!g_current, S("No host context is current"));
             return g_current;
         }
 
@@ -190,7 +186,6 @@ namespace Host
         Image::Internal::BindContext(context);
         UI::Internal::Bind(context ? context->Ui : nullptr);
         if (context && context->Frame) UI::Internal::BindFrameState(context->Frame);
-        UI::Input::Internal::Bind(context ? context->Actions : nullptr);
         DebugOverlay::Bind(context ? context->Overlay : nullptr);
     }
 
@@ -272,9 +267,6 @@ namespace Host
         else
         {
             context->Ui = UI::Internal::Create(arena, context->FrameArena, context->App.Themes, context->Env, callbacks);
-            context->Actions = UI::Input::Internal::Create(arena, { UI::Internal::SaveSettings, UI::Internal::RequestSaveSettings });
-            UI::Input::Internal::Bind(context->Actions);
-            UI::Input::Internal::RegisterBuiltins();
             Settings::RegisterSection({ S("config"), UI::Settings::Internal::LoadConfig, UI::Settings::Internal::SaveConfig, nullptr });
             UI::Settings::Internal::ApplyTheme();
             Settings::RegisterSection({ S("hotkeys"), UI::Input::Internal::LoadBindings, UI::Input::Internal::SaveBindings, nullptr });
@@ -286,7 +278,7 @@ namespace Host
         Crash::NotePhase(Crash::Phase::Initialize);
         if (context->App.Initialize) context->App.Initialize(arena, context->FrameArena, appDataDirectory);
         Crash::NotePhase(Crash::Phase::None);
-        if (context->Actions) UI::Input::Internal::CompleteRegistration();
+        if (context->Ui) UI::Internal::CompleteInitialization();
         Settings::Internal::CompleteInitialization();
         return context;
     }
@@ -342,14 +334,8 @@ namespace Host
         }
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
-        UI::Settings::Internal::SyncMotion();
-        if (systemAppearanceChanged && UI::Settings::IsFollowingSystemTheme()) UI::Settings::Internal::RefreshTheme();
-        UI::Theme::Internal::UpdateTransitions();
-        Renderer::SetDefaultFont(UI::Theme::FontFamily(), (u16)UI::Theme::FontSize());
-
-        const Color clearColor = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
+        const Color clearColor = UI::Internal::PrepareFrame(systemAppearanceChanged);
         Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, clearColor);
-        UI::Input::Internal::BeginFrame();
         UI::Internal::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
 
         Crash::NoteFrame(SCurrentThreadId(), UI::GetCurrentFrame());
@@ -374,7 +360,6 @@ namespace Host
         DebugOverlay::Build();
         const u64 buildEndTick = Time::GetHighResTicks();
         UI::Internal::EndFrame();
-        UI::Internal::ReleaseTextFrameResources();
         if (!Renderer::EndFrame()) context->FrameReasons |= UI::FrameReason::Window;
 
         Crash::NotePhase(Crash::Phase::End);

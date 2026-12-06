@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/renderer/renderer.h"
 

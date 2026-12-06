@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/ui/input/actions.h"
 #include "loopui/ui/input/actions_internal.h"
-#include "loopui/ui/ui_internal.h"
+#include "loopui/ui/frame.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sarray.h"
@@ -49,7 +48,7 @@ namespace UI::Input
         SArena* Arena = nullptr;
         SArray<Action> Actions = {};
         SArray<PendingOverride> PendingOverrides = {};
-        PersistenceHooks Persistence = {};
+        Internal::Hooks Hooks = {};
         u32 CurrentFrame = 0;
         bool CatalogClosed = false;
         CaptureResult Capture = {};
@@ -60,8 +59,8 @@ namespace UI::Input
     {
         Internal::State* g_state = nullptr;
 
-        void PersistNow() { if (g_state->Persistence.Save) g_state->Persistence.Save(); }
-        void RequestRepairSave() { if (g_state->Persistence.RequestRepairSave) g_state->Persistence.RequestRepairSave(); }
+        void PersistNow() { if (g_state->Hooks.Save) g_state->Hooks.Save(); }
+        void RequestRepairSave() { if (g_state->Hooks.RequestRepairSave) g_state->Hooks.RequestRepairSave(); }
 
         const SChar* CopyString(const SChar* value)
         {
@@ -494,16 +493,8 @@ namespace UI::Input
         const u32 frame = g_state->CurrentFrame;
         action->Enabled = (action->LastUseFrame == frame) ? (action->Enabled || enabled) : enabled;
         action->LastUseFrame = frame;
-        if (!enabled) return false;
-
-        bool fired = false;
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            if (evt->Kind != EventKind::Action || evt->Action != handle) continue;
-            if (!fired) { ConsumeEvent(evt); fired = true; }
-            else UI::Internal::DeferEvent(evt);
-        }
-        return fired;
+        if (!enabled || !g_state->Hooks.ConsumeActionEvent) return false;
+        return g_state->Hooks.ConsumeActionEvent(handle);
     }
 
     BindingChangeResult SetBindings(ActionHandle handle, ChordView bindings) { return ApplyChords(handle, bindings); }
@@ -592,13 +583,13 @@ namespace UI::Input
 
     namespace Internal
     {
-        State* Create(SArena* permanentArena, const PersistenceHooks& hooks)
+        State* Create(SArena* permanentArena, const Hooks& hooks)
         {
             State* s = SArena_PushAndZeroStruct(permanentArena, State);
             s->Arena = permanentArena;
             s->Actions = SArray_Make<Action>(permanentArena, 64);
             s->PendingOverrides = SArray_Make<PendingOverride>(permanentArena, 8);
-            s->Persistence = hooks;
+            s->Hooks = hooks;
             return s;
         }
 

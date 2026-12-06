@@ -181,8 +181,11 @@ namespace UI::Theme
         Color Foreground;
     };
     AccentSwatch GetAccentSwatch(Accent accent);
+}
 
+namespace UI
+{
     inline constexpr f32 DesignFontSize = 14.0f;
-    inline u16 Em(f32 multiplier) { return (u16)(FontSize() * multiplier); }
-    inline u16 Sp(u16 designPixels) { return (u16)(FontSize() * designPixels / DesignFontSize + 0.5f); }
+    inline u16 Em(f32 multiplier) { return (u16)(Theme::FontSize() * multiplier); }
+    inline u16 Sp(u16 designPixels) { return (u16)(Theme::FontSize() * designPixels / DesignFontSize + 0.5f); }
 }

@@ -17,7 +17,7 @@ namespace UI
 
         void Illustration(Icons::Icon icon, ComponentSize size, u16 gap)
         {
-            const u16 art = Theme::Sp(c_artDesign[(u32)size]);
+            const u16 art = Sp(c_artDesign[(u32)size]);
             BeginContainer(S("__art"), ElementOptions{}
                                            .Width(SizePixels(art))
                                            .Height(SizePixels(art))
@@ -57,7 +57,7 @@ namespace UI
                                       .AlignItems(AlignItems::Center)
                                       .JustifyContent(JustifyContent::Center)
                                       .Gap(metrics.Gap)
-                                      .Padding(Padding(Theme::Sp(Theme::Spacing::XXL), Theme::Sp(Theme::Spacing::XL)));
+                                      .Padding(Padding(Sp(Theme::Spacing::XXL), Sp(Theme::Spacing::XL)));
 
         ElementOptions co = MergeElementOptions(options, defaults);
 
@@ -70,7 +70,7 @@ namespace UI
 
             const TextOptions textOptions = TextOptions{}
                                                    .Width(SizeFill())
-                                                   .MaxWidth(SizePixels(Theme::Sp(c_measureDesign)))
+                                                   .MaxWidth(SizePixels(Sp(c_measureDesign)))
                                                    .TextWrap(TextWrap::Wrap)
                                                    .TextAlign(Renderer::TextAlign::Center);
 

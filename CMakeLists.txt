@@ -147,7 +147,9 @@ set(LOOPUI_CORE_SOURCES
     loopui/core/types/basictypes.cpp
     loopui/core/types/schar.cpp
     loopui/core/types/spool.cpp
-    loopui/core/types/synchronization.cpp
+    loopui/core/types/synchronization.cpp)
+
+set(LOOPUI_PLATFORM_SOURCES
     loopui/platform/app_resources/app_resources.cpp
     loopui/platform/crash/crash.cpp
     loopui/platform/event_queue/event_queue.cpp
@@ -158,7 +160,7 @@ set(LOOPUI_CORE_SOURCES
     loopui/platform/logging/logger.cpp
     loopui/platform/tasks/tasks.cpp)
 
-set(LOOPUI_RUNTIME_SOURCES
+set(LOOPUI_HOST_SOURCES
     loopui/host/context.cpp
     loopui/host/debug_overlay.cpp
     loopui/host/host.cpp
@@ -182,10 +184,10 @@ set(LOOPUI_RENDERER_SOURCES
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
     loopui/ui/ui.cpp
+    loopui/ui/input_router.cpp
+    loopui/ui/touch.cpp
     loopui/ui/snapshot.cpp
     loopui/ui/input/actions.cpp
-    loopui/ui/input/input_router.cpp
-    loopui/ui/input/touch.cpp
     loopui/ui/layout.cpp
     loopui/ui/animations.cpp
     loopui/ui/settings.cpp
@@ -324,6 +326,7 @@ endif()
 #
 # A header added here must compile with nothing else included first.
 set(LOOPUI_PORTABLE_HEADERS
+    loopui/loopui.h
     loopui/core/compiler.h
     loopui/core/crash.h
     loopui/core/crash_internal.h
@@ -344,9 +347,11 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/core/types/sstring.h
     loopui/core/types/synchronization.h
     loopui/platform/app_resources/app_resources.h
+    loopui/platform/app_resources/app_resources_internal.h
     loopui/platform/crash/crash_internal.h
     loopui/platform/filesystem/filesystem.h
     loopui/platform/http/http.h
+    loopui/platform/http/http_internal.h
     loopui/platform/icons/icons.h
     loopui/platform/icons/icons_internal.h
     loopui/platform/image/image.h
@@ -365,15 +370,17 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/renderer/internal/material.h
     loopui/platform/renderer/path.h
     loopui/platform/renderer/path_internal.h
+    loopui/platform/renderer/internal/text_cache.h
     loopui/platform/renderer/internal/text_policy.h
     loopui/platform/renderer/internal/text_shaper.h
     loopui/platform/renderer/renderer.h
     loopui/platform/renderer/renderer_internal.h
-    loopui/platform/renderer/shaped_text.h
+    loopui/platform/renderer/shaped_text_internal.h
     loopui/platform/renderer/internal/shader_abi.h
     loopui/platform/renderer/types.h
     loopui/host/app.h
     loopui/host/context_internal.h
+    loopui/host/debug_overlay_internal.h
     loopui/host/host.h
     loopui/host/offscreen_internal.h
     loopui/host/settings.h
@@ -426,7 +433,9 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/composites/tabs/tabs_internal.h
     loopui/ui/components/primitives/text.h
     loopui/ui/components/primitives/text_internal.h
+    loopui/ui/components/internal/id_table.h
     loopui/ui/components/internal/text_core.h
+    loopui/ui/components/internal/text_core_internal.h
     loopui/ui/components/internal/text_edit.h
     loopui/ui/components/controls/text_editor.h
     loopui/ui/components/controls/text_input.h
@@ -579,7 +588,8 @@ endif()
 
 add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_CORE_SOURCES}
-    ${LOOPUI_RUNTIME_SOURCES}
+    ${LOOPUI_PLATFORM_SOURCES}
+    ${LOOPUI_HOST_SOURCES}
     ${LOOPUI_IMAGE_SOURCES}
     ${LOOPUI_RENDERER_SOURCES}
     ${LOOPUI_UI_SOURCES}

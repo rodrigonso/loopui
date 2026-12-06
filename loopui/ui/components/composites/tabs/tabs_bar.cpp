@@ -220,7 +220,7 @@ namespace UI::Tabs
                     .Ghost()
                     .Padding(m.ClosePad)
                     .Margin(Margin(0, 0, 0, m.TabPad.Right))
-                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Theme::Sp(Theme::Spacing::XXS))))
+                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Sp(Theme::Spacing::XXS))))
                     .FlexShrink(0)
                     .AlignSelf(AlignSelf::Center)
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
@@ -427,7 +427,7 @@ namespace UI::Tabs
             const bool collapsed = m.RenderCollapsed;
             const Padding inset = m.ThemeInsets;
             o.Padding(options.NewTabButton.Padding.Or(collapsed ? Padding(inset.Top) : Padding(inset.Top, inset.Top, inset.Top, inset.Left)))
-                .Margin(collapsed ? Margin{} : Margin(0, Theme::Sp(Theme::Spacing::XS), 0, 0))
+                .Margin(collapsed ? Margin{} : Margin(0, Sp(Theme::Spacing::XS), 0, 0))
                 .Border(Border{ 0 })
                 .Width(collapsed ? SizeFit() : SizeFill())
                 .AlignSelf(collapsed ? AlignSelf::Center : AlignSelf::Auto)

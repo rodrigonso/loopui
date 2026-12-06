@@ -1,9 +1,9 @@
 # Styling and design language
 
-The rules, tokens and APIs LoopUI's components follow. Values live in `loopui/ui/theme.h`
-(colours, radii, elevation), `loopui/ui/animations.h` (`UI::Motion`), and
-`loopui/ui/components/internal/component.h` (internal component metrics and chrome helpers).
-`examples/Gallery` shows every component in every state, theme, accent and size.
+The rules, tokens and APIs LoopUI's components follow. Public tokens live in `loopui/ui/theme.h`
+(colours, radii, elevation) and `loopui/ui/animations.h` (`UI::Motion`), both included via
+`loopui/loopui.h`; framework-only component metrics and chrome helpers live in internal component
+headers. `examples/Gallery` shows every component in every state, theme, accent and size.
 
 ## Design rules
 

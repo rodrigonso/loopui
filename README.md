@@ -91,15 +91,12 @@ open build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app
 
 ## A minimal app
 
-Implement the `App::` namespace from `loopui/runtime/app.h`:
+Include `loopui/loopui.h` and implement the `App::` namespace from `loopui/host/app.h`:
 
 ```cpp
-#include "loopui/pch.h"
-#include "loopui/runtime/app.h"
-#include "loopui/ui/components/controls/app_bar.h"
-#include "loopui/ui/components/primitives/text.h"
+#include "loopui/loopui.h"
 
-void App::Configure(Runtime::Config& config)
+void App::Configure(Host::Config& config)
 {
     config.AppName = S("MyApp");
 }

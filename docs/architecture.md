@@ -4,7 +4,9 @@
 
 ```
 ├── loopui/                            # Framework — compiled into the static library
-│   ├── pch.h                           #   Shared precompiled header
+│   ├── loopui.h                        #   Public umbrella header for apps (precompiled by loopui_add_app)
+│   ├── pch.h                           #   Framework/test precompiled header
+│   ├── layering_assertions.h           #   Compile-time OS-header leak checks used by layering_check.cpp and LoopUIHeaderChecks
 │   ├── core/                           #   Foundations: types, arenas, virtual memory, crash notes, strings, sync, time, JSON
 │   ├── platform/                       #   OS integration — one subdirectory per capability
 │   │   ├── filesystem/                 #     File access
@@ -21,7 +23,7 @@
 │   │   ├── http/                       #     Async HTTP API + WinHTTP/NSURLSession
 │   │   └── renderer/                   #     Drawing API + d3d11/ and metal/
 │   ├── ui/                             #   UI, presentation settings, themes, input actions, components
-│   ├── host/                           #   Application hosts, frame loop, settings.json persistence, debug overlay, entry.cpp
+│   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay, entry.cpp
 │   ├── win32.h                         #   Windows helpers, for backends only
 │   └── macos.h                         #   macOS helpers, for backends only
 ├── harness/                            # Opt-in CLI harness for agents — see "Harness"
@@ -34,7 +36,7 @@
 
 ## Four layers, strictly downward
 
-Dependencies flow strictly downward: `apps / harness / tests` → `host/` → `ui/` → `platform/` → `core/` (with `ui/core` and `ui/input` strictly below `ui/components`).
+Dependencies flow strictly downward: `apps / harness / tests` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
 
 | Layer | Contains | OS dependency |
 |---|---|---|
@@ -244,7 +246,7 @@ dynamically loaded `libclang` (no build-time LLVM dependency).
 # 3. Query, diff, or check rules as structured JSON (for agents and CI)
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe query summary --cache build\arch_cache.json
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe query deps ui --cache build\arch_cache.json
-.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query impact runtime/context --cache build\arch_cache.json
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query impact host/context --cache build\arch_cache.json
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe diff build\before.json --cache build\after.json
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe check --cache build\arch_cache.json
 ```

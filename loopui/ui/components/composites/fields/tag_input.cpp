@@ -133,7 +133,7 @@ namespace UI::TagInput
 
         i32 BuildChips(const State* state, ComponentSize size, bool disabled)
         {
-            ChipOptions options = ChipOptions{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Theme::Sp(c_maxChipWidthDesign)));
+            ChipOptions options = ChipOptions{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
             if (disabled) options.Disabled().KeyboardFocusable(false).Opacity(1.0f);
 
             i32 removeIndex = -1;
@@ -152,7 +152,7 @@ namespace UI::TagInput
                                            .Placeholder(hasTags ? nullptr : options._Placeholder)
                                            .ReadOnly(disabled)
                                            .Width(SizeFill())
-                                           .MinWidth(SizePixels(Theme::Sp(c_minFieldWidthDesign)))
+                                           .MinWidth(SizePixels(Sp(c_minFieldWidthDesign)))
                                            .Height(SizeFit())
                                            .Padding(Padding(0, 0, 0, inset))
                                            .Border(Border(0))
@@ -262,13 +262,13 @@ namespace UI::TagInput
         const u16 tallest = max(ChipHeight(size), lineHeight);
         const f32 inner = ComputeControlHeightNoBorder(size);
         const u16 padV = inner > (f32)tallest ? (u16)((inner - (f32)tallest) / 2.0f) : (u16)0;
-        const u16 gap = Theme::Sp(Theme::Spacing::XS);
+        const u16 gap = Sp(Theme::Spacing::XS);
 
         const u16 fieldInset = metrics.Insets.Left > padV ? (u16)(metrics.Insets.Left - padV) : (u16)0;
 
         ElementOptions defaults = Chrome::FieldFrame(size, FieldStyle::Outlined)
                                       .Width(SizeFill())
-                                      .MinWidth(SizePixels(Theme::Sp(c_minWidthDesign)))
+                                      .MinWidth(SizePixels(Sp(c_minWidthDesign)))
                                       .Height(SizeFit())
                                       .MinHeight(ControlMinHeight(size))
                                       .Row()

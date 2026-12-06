@@ -1,12 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/composites/collections/command_palette.h"
-#include "loopui/ui/components/composites/collections/filterable_list_view.h"
-#include "loopui/ui/components/composites/collections/list_view.h"
-#include "loopui/ui/components/composites/collections/table_view.h"
-#include "loopui/ui/components/composites/collections/tree_view.h"
-#include "loopui/ui/components/primitives/icon.h"
 
 namespace Gallery
 {

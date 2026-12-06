@@ -8,10 +8,6 @@
 
 namespace UI
 {
-    using Theme::DesignFontSize;
-    using Theme::Em;
-    using Theme::Sp;
-
     inline constexpr u16 c_controlBorderWidth = 1;
     inline constexpr u16 c_controlBorderFrame = 2 * c_controlBorderWidth;
 
@@ -55,7 +51,7 @@ namespace UI
     inline ComponentMetrics GetComponentMetrics(ComponentSize size)
     {
         const DesignMetrics& m = c_sizeMetrics[(u32)size];
-        return { Padding(Theme::Sp(m.V), Theme::Sp(m.H)), Theme::Sp(m.Gap) };
+        return { Padding(Sp(m.V), Sp(m.H)), Sp(m.Gap) };
     }
 
     inline Padding ComponentPadding(ComponentSize size) { return GetComponentMetrics(size).Insets; }
@@ -90,14 +86,14 @@ namespace UI
         u16 base = Theme::ControlRadius();
         if (base == 0) return 0;
 
-        f32 reference = (f32)Theme::Sp(DesignControlHeight(ComponentSize::Medium));
+        f32 reference = (f32)Sp(DesignControlHeight(ComponentSize::Medium));
         if (reference <= 0.0f || heightPixels <= 0.0f) return base;
 
         u16 scaled = (u16)((f32)base * heightPixels / reference + 0.5f);
         return scaled > 0 ? scaled : 1;
     }
 
-    inline u16 ControlCornerRadius(ComponentSize size) { return CornerRadiusForHeight((f32)Theme::Sp(DesignControlHeight(size))); }
+    inline u16 ControlCornerRadius(ComponentSize size) { return CornerRadiusForHeight((f32)Sp(DesignControlHeight(size))); }
 
     inline u16 ClampCornerRadius(u16 radius, f32 width, f32 height)
     {
@@ -110,18 +106,18 @@ namespace UI
 
     inline Border ControlBorder() { return Border(c_controlBorderWidth); }
 
-    inline Padding CollectionItemPadding() { return Padding(Theme::Sp(Theme::Spacing::XXS), Theme::Sp(Theme::Spacing::S)); }
+    inline Padding CollectionItemPadding() { return Padding(Sp(Theme::Spacing::XXS), Sp(Theme::Spacing::S)); }
 
     inline Padding CollectionRowPadding() { return Padding(0, CollectionItemPadding().Left); }
 
-    inline u16 CollectionItemGap() { return Theme::Sp(Theme::Spacing::M); }
+    inline u16 CollectionItemGap() { return Sp(Theme::Spacing::M); }
 
     inline constexpr u16 c_minSurfaceInsetDesign = 2;
 
     inline u16 CollectionSurfaceInset(ComponentSize size)
     {
         const u16 design = (u16)(c_sizeMetrics[(u32)size].V / 2);
-        return Theme::Sp(design > c_minSurfaceInsetDesign ? design : c_minSurfaceInsetDesign);
+        return Sp(design > c_minSurfaceInsetDesign ? design : c_minSurfaceInsetDesign);
     }
 
     inline f32 ComputeControlLineHeight() { return (f32)Renderer::MeasureInlineLineHeight(); }
@@ -189,7 +185,7 @@ namespace UI
 
     inline constexpr u16 DesignRowVerticalPadding(ComponentSize size) { return (u16)(c_sizeMetrics[(u32)size].V / 2); }
 
-    inline u16 RowVerticalPadding(ComponentSize size) { return Theme::Sp(DesignRowVerticalPadding(size)); }
+    inline u16 RowVerticalPadding(ComponentSize size) { return Sp(DesignRowVerticalPadding(size)); }
 
     inline u16 BadgeFontSize(ComponentSize size)
     {

@@ -8,7 +8,6 @@
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/layout.h"
-#include "loopui/platform/image/image.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include <math.h>

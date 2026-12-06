@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- Added `loopui/loopui.h`, a public umbrella header exposing the entire portable public API (core,
+  platform services, UI foundation, all public components, and host) without internal or OS headers,
+  precompiled automatically for apps declared with `loopui_add_app`.
 - Added `loopui_arch` (`tools/arch/`), a native C++20 architecture graph tool that extracts
   compiler-verified dependencies and public APIs via dynamically loaded `libclang`, renders
   interactive HTML architecture/diff diagrams (`render html`) and compiler-verified API reference
@@ -20,6 +23,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Breaking
 
+- **App precompiled header & public API (`loopui/loopui.h`):**
+  - `loopui_add_app` now precompiles `loopui/loopui.h` instead of internal `loopui/pch.h`. Apps no
+    longer implicitly receive C++ standard headers (`<algorithm>`, `<cassert>`, `<cmath>`,
+    `<limits>`, `<new>`, `<type_traits>`, `<utility>`) or internal
+    `loopui/ui/components/internal/component.h` helpers and constants (such as
+    `c_controlBorderWidth`); include any needed standard headers explicitly.
+  - Moved `DesignFontSize`, `Em`, and `Sp` from `UI::Theme` to `UI` (`UI::Sp`, `UI::Em`,
+    `UI::DesignFontSize` in `loopui/ui/theme.h`), removing the `UI::Theme::` duplicates.
 - **Layer & header layout (`host/`, `platform/`, `core/`):**
   - `loopui/runtime/*` (`Runtime::`) moved to `loopui/host/*` (`Host::`). Frame/window/clipboard
     APIs moved to `UI::` (`UI::FrameReason`, `UI::RequestNextFrame`, `UI::RequestFrameAfter`,
@@ -39,10 +50,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   - Renamed `UI::Settings::SetUseRoundedCorners` → `SetRoundedCornersEnabled`,
     `UI::Settings::SetFrostedLayers` → `SetFrostedLayersEnabled`, and removed duplicate
     `UI::Theme::UseRoundedCorners()` (use `UI::Settings::IsRoundedCornersEnabled()`).
-  - Moved host/harness subsystem lifecycle hooks (`Initialize`, `BeginShutdown`, `Shutdown`,
-    `InFlight`, `Create`/`Destroy`) into `*_internal.h` headers across `platform/tasks`,
-    `platform/http`, `platform/image`, `platform/logging`, `platform/crash`, and
-    `platform/event_queue`.
+  - Moved host/harness subsystem lifecycle and internal types (`Initialize`, `BeginShutdown`,
+    `Shutdown`, `InFlight`, `Create`/`Destroy`, `EventQueue::Post*`, `Windowing::Handle`,
+    `Renderer::Target`, `Renderer::FramePixels`, and `platform/renderer/shaped_text_internal.h`)
+    into `*_internal.h` headers across `platform/tasks`, `platform/http`, `platform/image`,
+    `platform/logging`, `platform/crash`, `platform/event_queue`, `platform/windowing`, and
+    `platform/renderer`.
 - **Component hierarchy, options & naming (`loopui/ui/components/`):**
   - Replaced all 18 `S_UI_*_BUILDERS` / `S_UI_NO_*_BUILDERS` macros with flat
     `UI::OptionsBase<Derived, Caps, Data>` constrained by `UI::OptionCap` bitflags.
@@ -54,30 +67,23 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     the `Get*` prefix from component state getters, renamed `TextEditor::Selection` →
     `SelectionRange` and `TextEditor::Viewport` → `ViewportInfo`, and scoped `Date`/`Weekday`,
     `Hsv`, and `TimeOfDay` under `UI::Calendar`, `UI::ColorPicker`, and `UI::TimePicker`.
+  - Standardized all public `UI::` constants to `PascalCase` (`DesignFontSize`, `ScrollbarWidthDesign`, `MaxPageDepth`, `StickyShadowWidthDesign`, `DefaultMinWidthEm`, `DefaultMaxWidthEm`, `DefaultDurationMs`, `TooltipDelayMs`, `NoTime`).
   - Unified overlay state under `UI::Overlay` (`Modal::State`, `Sheet::State`, `Popover::State`
     inherit `Overlay::PanelState` / `Overlay::FlyoutState` and share `Overlay::*` methods); moved
-    `TableView`/`TreeView` header/sort results onto `Result` and replaced `TreeView::Row*` getters
-    with `TreeView::Row`.
+    `TableView`/`TreeView` header/sort results onto `Result`, replaced `TreeView::Row*` getters
+    with `TreeView::Row` (returning `TreeView::RowInfo`), and returned `ListView::State*` from
+    `FilterableListView::BeginList` and `CommandPalette::Begin` (removing 12 pass-through row
+    wrappers).
 
 ### Changed
 
-- Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/core` and `ui/input` strictly below `ui/components`), verified at 0 violations by `loopui_arch check`:
-  - Renamed `loopui/runtime/` (`Runtime::`) to `loopui/host/` (`Host::`) above `ui/`; moved frame/clipboard/window-command APIs (`FrameReason`, `Environment`, `WindowCommand`, `RequestNextFrame`, `RequestFrameAfter`, `GetFrameTimeUs`, `GetFrameDeltaMs`, `GetEnvironment`, `IsAutomated`, `RequestWindowCommand`, `Clipboard`) onto `UI::`.
-  - Moved `event_queue` into `loopui/platform/event_queue/` (`EventQueue::`), `memory` into `loopui/core/memory/`, pure crash notes/checks into `loopui/core/crash.{h,cpp}`, and `debug_overlay` into `loopui/host/debug_overlay.{h,cpp}`.
+- Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/components/` strictly tiered `internal/` → `primitives/` → `controls/` → `composites/`), verified at 0 violations and 0 cycles by `loopui_arch check`, including `host/debug_overlay_internal.h` + `host/debug_overlay.cpp` and `ui/input_router.cpp` + `ui/touch.cpp` owned cleanly under `UI::Internal`.
+- Deduplicated HTTP request/slot lifecycle across WinHTTP and NSURLSession into shared `platform/http/http.cpp`.
+- Embedded `Overlay::FlyoutState` / `Modal::State` directly by value inside `DropdownMenu`, `ComboBox`, `DatePicker`, `TimePicker`, `ColorPicker`, and `CommandPalette` (eliminating extra arena allocations and pointer indirections), extracted shared `GridCore::BeginBody` / `EndBody` / `HeaderEvent` for collection views, and standardized file-local constants to `c_*`.
 - Replaced the hand-rolled C++ header parser in `loopui docs` (`harness/cli/apidocs.cpp`) with
   compiler-generated `docs/api.md` produced by `loopui_arch render api` and bundled into SDK
   release archives; `loopui docs <symbol> --raw` now queries `api.md` directly when the argument
   is not a guide name.
-- Refactored `loopui/ui/components/` into a strictly downward 4-tier DAG (`internal/` → `primitives/` → `controls/` → `composites/{overlays,pickers,fields,collections,tabs}/`) enforced by `loopui_arch check` with zero `ui/` cycles:
-  - Unified `overlay_internal` + `flyout_core` into `UI::Overlay` (`composites/overlays/overlay.{h,cpp}`) with value-embeddable `Overlay::State`, `Overlay::PanelState`, and `Overlay::FlyoutState`; `Modal::State`, `Sheet::State`, and `Popover::State` now inherit these directly and share `Overlay::{Open,Close,Toggle,Reset,IsOpen,IsClosing,IsShowing,SetDefaultFocus}`.
-  - Embedded `Overlay::FlyoutState` / `Modal::State` directly by value inside `DropdownMenu`, `ComboBox`, `DatePicker`, `TimePicker`, `ColorPicker`, and `CommandPalette` (eliminating extra arena allocations and pointer indirections).
-  - Deduplicated collection views: extracted shared `GridCore::BeginBody` / `EndBody` / `HeaderEvent`, moved sort/header-click results directly onto `TableView::Result` and `TreeView::Result`, replaced 5 `TreeView::Row*` getters with `TreeView::Row` (returning `TreeView::RowInfo`), and returned `ListView::State*` from `FilterableListView::BeginList` and `CommandPalette::Begin` (eliminating 12 pass-through row wrappers).
-  - Folded `CheckboxButton` into `CheckboxOptions::Framed()`, removing `controls/checkbox_button.{h,cpp}` and `ButtonOptionsBase`.
-- Standardized `UI::` component naming:
-  - Renamed scoped component entry points from `BeginBuild`/`EndBuild` to `Begin`/`End` across all sub-namespaced components.
-  - Dropped the `Get*` prefix from the 14 remaining component state getters (`TextInput::Text`, `TextEditor::Text`/`Selection`/`Viewport`, `ListView::CursorIndex`, `TableView::CursorRowID`, `TreeView::CursorNodeID`, `FilterableListView::FilterText`, `CommandPalette::FilterText`, `ComboBox::SelectedIndex`, `DropdownMenu::Cursor`, `Calendar::Cursor`/`DisplayedMonth`, `SplitView::Position`), renaming `TextEditor::Selection` → `SelectionRange` and `TextEditor::Viewport` → `ViewportInfo`.
-  - Moved `Date`/`Weekday` & date helpers into `UI::Calendar`, `Hsv` & color hex helpers into `UI::ColorPicker`, and `TimeOfDay` & time helpers into `UI::TimePicker` so each header owns a single namespace.
-  - Standardized all public `UI::` constants to `PascalCase` (`DesignFontSize`, `ScrollbarWidthDesign`, `MaxPageDepth`, `StickyShadowWidthDesign`, `DefaultMinWidthEm`, `DefaultMaxWidthEm`, `DefaultDurationMs`, `TooltipDelayMs`, `NoTime`) and replaced `k*` file-local constants with `c_*`.
 
 ## [0.4.0] - 2026-12-03
 

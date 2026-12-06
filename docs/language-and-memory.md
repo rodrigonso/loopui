@@ -95,7 +95,7 @@ retained animation state share the element's one typed `Data` payload. Applicati
 state belongs to the application, keyed by model identity rather than attached to a framework
 component's payload.
 
-> `loopui/pch.h` contains no native OS headers. App code that needs a native API must include
+> `loopui/loopui.h` contains no native OS headers. App code that needs a native API must include
 > it explicitly.
 
 ## Naming
@@ -113,7 +113,7 @@ CMake variables keep their own `LOOPUI_*` convention.
 
 Stateful systems own their public functions and types through namespaces, and owned type names do
 not repeat the owner: `Host::Config`, `Image::Handle`, `Json::Value`, `UI::Theme::Definition`,
-`Windowing::Handle`, `FileSystem::File`. Mutable subsystem state stays private behind focused
+`EventQueue::Queue`, `FileSystem::File`. Mutable subsystem state stays private behind focused
 accessors. Stateless leaf components stay flat (`UI::Button`, `UI::Text`, `UI::Image`).
 File-private symbols belong in anonymous namespaces; named `Internal` namespaces are reserved for
 contracts shared across translation units.

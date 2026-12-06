@@ -30,6 +30,39 @@ namespace UI
         const SChar* g_lastFontFamilyIn = nullptr;
         const SChar* g_lastFontFamilyOut = nullptr;
 
+        void ReleaseTextFrameResources()
+        {
+            if (!g_frameTextArena && !g_labels && g_frameRuns.Count == 0 && g_frameStates.Count == 0) return;
+            TextCore::Internal::CheckThread();
+            for (u32 i = 0; i < g_frameRuns.Count; i++)
+                TextCore::Internal::ReleaseRun(g_frameRuns.Data[i]);
+            for (u32 i = 0; i < g_frameStates.Count; i++)
+                TextCore::ReleaseState(g_frameStates.Data[i]);
+            g_frameRuns = {};
+            g_frameStates = {};
+            TextCore::Internal::TrimRuns(g_labels, c_labelRunMaxAge, c_labelRunGarbageFloor);
+            SArena_Reset(g_frameTextArena);
+        }
+
+        void ShutdownText()
+        {
+            // The process is shutting down after its UI threads: this thread takes text over, then lets go.
+            TextCore::Internal::ForgetThread();
+            ReleaseTextFrameResources();
+            TextCore::ReleaseState(g_labels);
+            g_labels = nullptr;
+            g_labelCheckedFrame = 0;
+            SArena_Release(g_frameTextArena);
+            g_frameTextArena = nullptr;
+            SArena_Release(g_fontFamilyArena);
+            g_fontFamilyArena = nullptr;
+            g_fontFamilyCount = 0;
+            g_lastFontFamilyIn = nullptr;
+            g_lastFontFamilyOut = nullptr;
+            TextCore::Internal::ReleaseStoragePool();
+            TextCore::Internal::ForgetThread();
+        }
+
         const SChar* InternFontFamily(const SChar* family)
         {
             if (!family || !family[0]) return nullptr;
@@ -44,7 +77,11 @@ namespace UI
                 }
             }
             if (g_fontFamilyCount >= c_maxInternedFontFamilies) return CopyFrameText(family);
-            if (!g_fontFamilyArena) g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
+            if (!g_fontFamilyArena)
+            {
+                Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
+                g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
+            }
             const u32 length = SStr_Length(family);
             SChar* copy = (SChar*)SArena_Alloc(g_fontFamilyArena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
             memcpy(copy, family, ((size_t)length + 1) * sizeof(SChar));
@@ -60,6 +97,7 @@ namespace UI
             if (g_frameRuns.Arena) return;
             if (!g_frameTextArena)
             {
+                Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
                 g_frameTextArena = SArena_Create({ .Name = "frame text", .Trim = SArenaTrim::Adaptive, .RetainFloor = c_frameTextRetainBytes,
                     .TrimMinimum = c_frameTextTrimBytes });
             }
@@ -72,6 +110,7 @@ namespace UI
             TextCore::Internal::CheckThread();
             if (!g_labels)
             {
+                Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
                 memset(&g_labelState, 0, sizeof(g_labelState));
                 g_labelState.ClearEpoch = 1;
                 TextCore::SetConfig(&g_labelState, {});
@@ -316,39 +355,6 @@ namespace UI
                 constraints.MinContent ? height : min(height, constraints.MaxHeight) };
             return result;
         }
-    }
-
-    void Internal::ReleaseTextFrameResources()
-    {
-        if (!g_frameTextArena && !g_labels && g_frameRuns.Count == 0 && g_frameStates.Count == 0) return;
-        TextCore::Internal::CheckThread();
-        for (u32 i = 0; i < g_frameRuns.Count; i++)
-            TextCore::Internal::ReleaseRun(g_frameRuns.Data[i]);
-        for (u32 i = 0; i < g_frameStates.Count; i++)
-            TextCore::ReleaseState(g_frameStates.Data[i]);
-        g_frameRuns = {};
-        g_frameStates = {};
-        TextCore::Internal::TrimRuns(g_labels, c_labelRunMaxAge, c_labelRunGarbageFloor);
-        SArena_Reset(g_frameTextArena);
-    }
-
-    void Internal::ShutdownText()
-    {
-        // The process is shutting down after its UI threads: this thread takes text over, then lets go.
-        TextCore::Internal::ForgetThread();
-        ReleaseTextFrameResources();
-        TextCore::ReleaseState(g_labels);
-        g_labels = nullptr;
-        g_labelCheckedFrame = 0;
-        SArena_Release(g_frameTextArena);
-        g_frameTextArena = nullptr;
-        SArena_Release(g_fontFamilyArena);
-        g_fontFamilyArena = nullptr;
-        g_fontFamilyCount = 0;
-        g_lastFontFamilyIn = nullptr;
-        g_lastFontFamilyOut = nullptr;
-        TextCore::Internal::ReleaseStoragePool();
-        TextCore::Internal::ForgetThread();
     }
 
     bool Internal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptions& options)

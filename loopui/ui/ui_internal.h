@@ -3,6 +3,7 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/ui/frame_internal.h"
+#include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings_internal.h"
 #include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
@@ -16,12 +17,17 @@ namespace UI::Internal
         const Environment& initialEnv = {}, const HostCallbacks& host = {});
     void Destroy(Context* context);
     void Bind(Context* context);
+    void CompleteInitialization();
+    void ShutdownProcess();
+    void RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)());
+    Color PrepareFrame(bool systemAppearanceChanged);
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
     void Build();
     void EndFrame();
     void EndFrameData();
     void PushEvent(const ::Input::Event& evt);
     void PushEvent(const Event& evt);
+    bool ConsumeActionEvent(Input::ActionHandle handle);
     Cursor GetFrameCursor();
     bool IsFrameRendering();
     void CheckBalanced(const SChar* builder);
@@ -50,6 +56,7 @@ namespace UI::Internal
         FrameState* Frame = nullptr;
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
+        Input::Internal::State* Actions = nullptr;
 
         SArena* Arena = nullptr;
         u32 CurrentFrame = 0;

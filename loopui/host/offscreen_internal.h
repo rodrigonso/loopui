@@ -2,7 +2,7 @@
 #include "loopui/core/time.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/host/context_internal.h"
 
 namespace Host::Offscreen

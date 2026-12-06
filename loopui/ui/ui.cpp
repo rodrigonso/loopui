@@ -6,7 +6,12 @@
 
 namespace UI
 {
-    namespace Internal { Context* g_Context = nullptr; }
+    namespace Internal
+    {
+        Context* g_Context = nullptr;
+        void (*g_onTextFrameEnd)() = nullptr;
+        void (*g_onTextShutdown)() = nullptr;
+    }
 
     Corners InnerClipRadii(const Element* element)
     {
@@ -540,6 +545,9 @@ namespace UI
         Theme::Internal::Bind(ctx->Theme);
         ctx->Settings = Settings::Internal::Create(permanentArena);
         Settings::Internal::Bind(ctx->Settings);
+        ctx->Actions = Input::Internal::Create(permanentArena, { SaveSettings, RequestSaveSettings, ConsumeActionEvent });
+        Input::Internal::Bind(ctx->Actions);
+        Input::Internal::RegisterBuiltins();
         ctx->Touch = CreateTouchState(permanentArena);
 
         ctx->Arena = permanentArena;
@@ -562,7 +570,8 @@ namespace UI
         SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element) { ReleaseElementData(element); });
         for (u32 i = 0; i < ctx->FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->FrameDrops[i]);
         ctx->FrameDropCount = 0;
-        g_Context = previous == ctx ? nullptr : previous;
+        if (previous == ctx) Bind(nullptr);
+        else g_Context = previous;
         for (ElementDataPool* pool = ctx->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
         ctx->DataPools = nullptr;
         SArena_Release(&ctx->StringArenas[0]);
@@ -576,7 +585,30 @@ namespace UI
         BindFrameState(ctx ? ctx->Frame : nullptr);
         Theme::Internal::Bind(ctx ? ctx->Theme : nullptr);
         Settings::Internal::Bind(ctx ? ctx->Settings : nullptr);
+        Input::Internal::Bind(ctx ? ctx->Actions : nullptr);
         if (ctx) Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
+    }
+
+    void Internal::CompleteInitialization() { Input::Internal::CompleteRegistration(); }
+
+    void Internal::RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)())
+    {
+        g_onTextFrameEnd = onFrameEnd;
+        g_onTextShutdown = onShutdown;
+    }
+
+    void Internal::ShutdownProcess()
+    {
+        if (g_onTextShutdown) g_onTextShutdown();
+    }
+
+    Color Internal::PrepareFrame(bool systemAppearanceChanged)
+    {
+        Settings::Internal::SyncMotion();
+        if (systemAppearanceChanged && Settings::IsFollowingSystemTheme()) Settings::Internal::RefreshTheme();
+        Theme::Internal::UpdateTransitions();
+        Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
+        return Theme::GetColor(Theme::ColorToken::Background);
     }
 
     const Rect32* Internal::GetDragAreas(u32* outCount)
@@ -596,6 +628,7 @@ namespace UI
         auto* ctx = g_Context;
         S_FAIL_IF(ctx->FrameDataActive, S("Previous UI frame data was not closed"));
         S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("UI frames run on the thread that created the context"));
+        Input::Internal::BeginFrame();
         ctx->FrameDataActive = true;
         ctx->FrameComplete = false;
         ctx->CurrentFrame++;
@@ -689,6 +722,7 @@ namespace UI
         Internal::PruneKeyboardNavFocus();
         PruneElementPool();
         CompactInternedStrings();
+        if (g_onTextFrameEnd) g_onTextFrameEnd();
         ctx->FrameComplete = true;
     }
 

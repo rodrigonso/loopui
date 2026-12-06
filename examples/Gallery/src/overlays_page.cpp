@@ -1,18 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/input/actions.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/checkbox.h"
-#include "loopui/ui/components/composites/overlays/dropdown_menu.h"
-#include "loopui/ui/components/composites/overlays/menu_bar.h"
-#include "loopui/ui/components/composites/overlays/popover.h"
-#include "loopui/ui/components/composites/overlays/tooltip.h"
-#include "loopui/ui/components/composites/overlays/sheet.h"
-#include "loopui/ui/components/composites/overlays/modal.h"
-#include "loopui/ui/components/composites/pickers/combo_box.h"
-#include "loopui/ui/components/controls/text_input.h"
-#include "loopui/ui/components/composites/overlays/toast.h"
-#include "loopui/ui/components/controls/toggle.h"
 
 namespace Gallery
 {

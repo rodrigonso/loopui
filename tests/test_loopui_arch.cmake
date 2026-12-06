@@ -1,6 +1,9 @@
 if(NOT DEFINED LOOPUI_ARCH_BIN OR NOT EXISTS "${LOOPUI_ARCH_BIN}")
     message(FATAL_ERROR "test_loopui_arch: LOOPUI_ARCH_BIN is missing: '${LOOPUI_ARCH_BIN}'")
 endif()
+if(NOT DEFINED LOOPUI_REPO_ROOT OR NOT EXISTS "${LOOPUI_REPO_ROOT}")
+    message(FATAL_ERROR "test_loopui_arch: LOOPUI_REPO_ROOT is missing: '${LOOPUI_REPO_ROOT}'")
+endif()
 if(NOT DEFINED LOOPUI_TEST_TMP_DIR)
     set(LOOPUI_TEST_TMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/loopui_arch_test_tmp")
 endif()
@@ -72,8 +75,56 @@ _run_arch("query-impact" 0 "\"direct_dependent_count\": 1" query impact platform
 _run_arch("query-cycles-clean" 0 "\"cycle_count\": 0" query cycles --level top --cache "${_base_cache}")
 _run_arch("query-cycles-detected" 0 "\"cycle_count\": 1" query cycles --level top --cache "${_cur_cache}")
 
-_run_arch("check-pass" 0 "\"ok\": true" check --cache "${_base_cache}")
-_run_arch("check-fail" 1 "\"rule\": \"layer_order\"" check --cache "${_cur_cache}")
+_run_arch("check-pass" 0 "\"ok\": true" check --cache "${_base_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
+_run_arch("check-fail" 1 "\"rule\": \"layer_order\"" check --cache "${_cur_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
+
+set(_split_def_cache "${LOOPUI_TEST_TMP_DIR}/split_def.json")
+file(WRITE "${_split_def_cache}" [[{
+  "edges": [
+    ["loopui/core/time.cpp", 12, 5, "usr:cheat", "Time", "call"]
+  ],
+  "owners": {
+    "usr:cheat": ["loopui/core/time.h", "Time", "Cheat", true, "loopui/platform/tasks/tasks.cpp"]
+  },
+  "api": {}
+}]])
+_run_arch("check-split-def-layer-violation" 1 "\"rule\": \"layer_order\"" check --cache "${_split_def_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
+
+set(_umbrella_repo "${LOOPUI_TEST_TMP_DIR}/umbrella_repo")
+file(MAKE_DIRECTORY "${_umbrella_repo}/loopui/core")
+file(WRITE "${_umbrella_repo}/loopui/core/pub.h" "#pragma once\n")
+file(WRITE "${_umbrella_repo}/loopui/core/priv_internal.h" "#pragma once\n")
+file(WRITE "${_umbrella_repo}/loopui/loopui.h" "#pragma once\n#include \"loopui/core/pub.h\"\n")
+_run_arch("check-umbrella-pass" 0 "\"ok\": true" check --cache "${_base_cache}" --repo-root "${_umbrella_repo}")
+
+file(WRITE "${_umbrella_repo}/loopui/loopui.h"
+    "#pragma once\n#include \"loopui/core/pub.h\"\n#include \"loopui/core/priv_internal.h\"\n")
+_run_arch("check-umbrella-internal" 1 "must not include non-public header 'loopui/core/priv_internal.h'"
+    check --cache "${_base_cache}" --repo-root "${_umbrella_repo}")
+
+file(WRITE "${_umbrella_repo}/loopui/loopui.h" "#pragma once\n#include \"loopui/core/pub.h\"\n")
+file(WRITE "${_umbrella_repo}/loopui/core/pub.h" "#pragma once\n#include \"loopui/core/priv_internal.h\"\n")
+_run_arch("check-umbrella-transitive" 1 "Public header 'loopui/core/pub.h' reachable from 'loopui/loopui.h' must not include non-public header 'loopui/core/priv_internal.h'"
+    check --cache "${_base_cache}" --repo-root "${_umbrella_repo}")
+file(WRITE "${_umbrella_repo}/loopui/core/pub.h" "#pragma once\n#include <loopui/core/priv_internal.h>\n")
+_run_arch("check-umbrella-transitive-angled" 1 "Public header 'loopui/core/pub.h' reachable from 'loopui/loopui.h' must not include non-public header 'loopui/core/priv_internal.h'"
+    check --cache "${_base_cache}" --repo-root "${_umbrella_repo}")
+file(WRITE "${_umbrella_repo}/loopui/core/pub.h" "#pragma once\n")
+
+file(WRITE "${_umbrella_repo}/loopui/loopui.h"
+    "#pragma once\n#include <cmath>\n#include \"loopui/core/pub.h\"\n")
+_run_arch("check-umbrella-system" 1 "must not include system header <cmath>"
+    check --cache "${_base_cache}" --repo-root "${_umbrella_repo}")
+
+file(WRITE "${_umbrella_repo}/loopui/core/unlisted.h" "#pragma once\n")
+file(WRITE "${_umbrella_repo}/loopui/loopui.h" "#pragma once\n#include \"loopui/core/pub.h\"\n")
+_run_arch("check-umbrella-missing" 1 "is missing public header 'loopui/core/unlisted.h'"
+    check --cache "${_base_cache}" --repo-root "${_umbrella_repo}")
+
+set(_empty_root "${LOOPUI_TEST_TMP_DIR}/not_a_repo")
+file(MAKE_DIRECTORY "${_empty_root}")
+_run_arch("check-umbrella-outside-repo" 1 "Cannot verify umbrella header 'loopui/loopui.h'"
+    check --cache "${_base_cache}" --repo-root "${_empty_root}")
 
 _run_arch("diff-breaking" 1 "\"changed_api\": 1" diff "${_base_cache}" --cache "${_cur_cache}" --fail-on-breaking)
 

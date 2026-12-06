@@ -1,16 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/platform/image/image.h"
-#include "loopui/ui/components/controls/alert.h"
-#include "loopui/ui/components/controls/avatar.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/card.h"
-#include "loopui/ui/components/controls/chip.h"
-#include "loopui/ui/components/controls/empty_state.h"
-#include "loopui/ui/components/primitives/icon.h"
-#include "loopui/ui/components/primitives/progress.h"
-#include "loopui/ui/components/composites/fields/tag_input.h"
-#include "loopui/ui/theme.h"
 
 namespace Gallery
 {

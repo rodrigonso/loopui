@@ -1,22 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/host/app.h"
-#include "loopui/ui/components/controls/app_bar.h"
-#include "loopui/ui/components/controls/badge.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/checkbox.h"
-#include "loopui/ui/components/primitives/icon.h"
-#include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/divider.h"
-#include "loopui/ui/components/composites/pickers/combo_box.h"
-#include "loopui/ui/components/primitives/image.h"
-#include "loopui/ui/components/composites/overlays/modal.h"
-#include "loopui/ui/components/controls/segmented_button.h"
-#include "loopui/ui/components/primitives/spinner.h"
-#include "loopui/ui/components/primitives/text.h"
-#include "loopui/ui/components/controls/text_input.h"
-#include "loopui/ui/components/controls/toggle.h"
-#include "loopui/ui/settings.h"
 
 namespace App
 {

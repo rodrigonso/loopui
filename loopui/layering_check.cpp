@@ -48,6 +48,7 @@
 
 #include "loopui/host/host.h"
 #include "loopui/host/app.h"
+#include "loopui/loopui.h"
 #include "loopui/pch.h"
 
 #include "loopui/layering_assertions.h"

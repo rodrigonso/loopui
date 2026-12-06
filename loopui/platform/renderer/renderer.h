@@ -8,16 +8,6 @@
 
 namespace Renderer
 {
-    struct FramePixels
-    {
-        u32 Width = 0;
-        u32 Height = 0;
-        u32 Stride = 0;
-        u8* Pixels = nullptr;
-    };
-
-    struct Target;
-
     bool RegisterFontData(const void* fontData, u32 fontDataSize);
 
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 #include <functional>
 #include <set>
 #include <tuple>
@@ -191,7 +192,7 @@ namespace LoopUIArch
                             std::string leafLbl = (!subNs.empty() && subNs != "PathInternal") ? subNs : stem;
                             chain.emplace_back("platform/renderer/internal/" + leafLbl, leafLbl);
                         }
-                        else if (cap == "renderer" && (stem == "types" || stem == "path" || stem == "shaped_text"))
+                        else if (cap == "renderer" && (stem == "types" || stem == "path"))
                         {
                             chain.emplace_back("platform/renderer/" + stem, stem);
                         }
@@ -869,6 +870,22 @@ namespace LoopUIArch
             return a->first.DstUsr < b->first.DstUsr;
         });
 
+        const auto dirOf = [](std::string_view p) -> std::string_view {
+            const std::size_t slash = p.rfind('/');
+            return slash == std::string_view::npos ? std::string_view{} : p.substr(0, slash + 1);
+        };
+        const auto isLocalImpl = [&](std::string_view declPath, std::string_view defPath) {
+            if (IsBackendPath(defPath)) return true;
+            if (declPath.starts_with("loopui/") && !defPath.starts_with("loopui/")) return true;
+            const std::string_view declDir = dirOf(declPath);
+            const std::string_view defDir = dirOf(defPath);
+            if (declDir == defDir) return true;
+            if (!declDir.empty() && defDir.starts_with(declDir) &&
+                defDir.substr(declDir.size()).starts_with("internal/"))
+                return true;
+            return false;
+        };
+
         for (const auto* kv : sortedRawEdges)
         {
             const auto& key = kv->first;
@@ -878,7 +895,10 @@ namespace LoopUIArch
             const auto& owner = itOwner->second;
 
             auto srcChain = MapHierarchy(key.SrcFile, val.SrcNs);
-            auto dstChain = MapHierarchy(owner.File, owner.Ns);
+            const std::string& dstFile = (!owner.DefFile.empty() && !isLocalImpl(owner.File, owner.DefFile))
+                ? owner.DefFile
+                : owner.File;
+            auto dstChain = MapHierarchy(dstFile, owner.Ns);
             if (srcChain.back().first == dstChain.back().first) continue;
 
             const std::string srcId = ensureChain(srcChain);
@@ -1607,7 +1627,7 @@ namespace LoopUIArch
         };
         addForbid("ui/core/*", "ui/components/*", "UI core must not depend on components");
         addForbid("ui/input/*", "ui/components/*", "UI input must not depend on components");
-        addForbid("ui/core/*", "ui/input/*", "UI core must not depend on UI input");
+        addForbid("ui/input/*", "ui/core/ui", "UI input actions must not depend on UI element context");
         addForbid("ui/components/internal/*", "ui/components/primitives/*", "Component internals must not depend on primitives");
         addForbid("ui/components/internal/*", "ui/components/controls/*", "Component internals must not depend on controls");
         addForbid("ui/components/internal/*", "ui/components/composites/*", "Component internals must not depend on composites");
@@ -1625,13 +1645,269 @@ namespace LoopUIArch
         cfg.Set("forbid_internal_crossings", JsonValue::Bool(false));
         cfg.Set("forbid_cycles", JsonValue::String("leaf"));
         cfg.Set("forbid_edges", std::move(forbidEdges));
+        cfg.Set("umbrella_header", JsonValue::String("loopui/loopui.h"));
         cfg.Set("allow_exceptions", JsonValue::MakeArray());
         return cfg;
     }
 
+    namespace
+    {
+        bool IsPublicLoopUIPath(std::string_view rel, std::string_view umbrellaRel, bool allowInc)
+        {
+            if (!rel.starts_with("loopui/"))
+                return false;
+            const bool validExt = rel.ends_with(".h") || (allowInc && rel.ends_with(".inc"));
+            if (!validExt)
+                return false;
+            if (rel == umbrellaRel)
+                return false;
+            if (rel.ends_with("_internal.h") || rel.ends_with("_internals.h") ||
+                rel.ends_with("_internal.inc") || rel.ends_with("_internals.inc"))
+                return false;
+            if (rel.find("/internal/") != std::string_view::npos)
+                return false;
+            if (IsBackendPath(rel))
+                return false;
+            static constexpr std::string_view kFrameworkInfra[] = {
+                "loopui/pch.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
+                "loopui/layering_assertions.h",
+            };
+            for (std::string_view ex : kFrameworkInfra)
+                if (rel == ex) return false;
+            return true;
+        }
+
+        bool IsPublicLoopUIHeader(std::string_view rel, std::string_view umbrellaRel = "loopui/loopui.h")
+        {
+            return IsPublicLoopUIPath(rel, umbrellaRel, false);
+        }
+
+        struct ParsedInclude
+        {
+            std::string Target;
+            bool Angled = false;
+        };
+
+        bool ParseHeaderIncludes(const std::filesystem::path& filePath, std::vector<ParsedInclude>& out)
+        {
+            std::ifstream in(filePath, std::ios::binary);
+            if (!in) return false;
+
+            bool inBlockComment = false;
+            std::string rawLine;
+            while (std::getline(in, rawLine))
+            {
+                std::string line;
+                line.reserve(rawLine.size());
+                for (std::size_t i = 0; i < rawLine.size();)
+                {
+                    if (inBlockComment)
+                    {
+                        if (i + 1 < rawLine.size() && rawLine[i] == '*' && rawLine[i + 1] == '/')
+                        {
+                            inBlockComment = false;
+                            i += 2;
+                        }
+                        else
+                        {
+                            ++i;
+                        }
+                    }
+                    else if (i + 1 < rawLine.size() && rawLine[i] == '/' && rawLine[i + 1] == '/')
+                    {
+                        break;
+                    }
+                    else if (i + 1 < rawLine.size() && rawLine[i] == '/' && rawLine[i + 1] == '*')
+                    {
+                        inBlockComment = true;
+                        i += 2;
+                    }
+                    else
+                    {
+                        line.push_back(rawLine[i++]);
+                    }
+                }
+
+                std::size_t p = 0;
+                while (p < line.size() && (line[p] == ' ' || line[p] == '\t' || line[p] == '\r')) ++p;
+                if (p >= line.size() || line[p] != '#') continue;
+                ++p;
+                while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+                if (line.compare(p, 7, "include") != 0) continue;
+                p += 7;
+                while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+                if (p >= line.size()) continue;
+
+                if (line[p] == '<' || line[p] == '"')
+                {
+                    const bool angled = (line[p] == '<');
+                    const std::size_t end = line.find(angled ? '>' : '"', p + 1);
+                    if (end != std::string::npos)
+                    {
+                        std::string target = line.substr(p + 1, end - p - 1);
+                        for (char& ch : target)
+                            if (ch == '\\') ch = '/';
+                        out.push_back({ std::move(target), angled });
+                    }
+                }
+            }
+            return true;
+        }
+
+        std::string NormalizeIncludedHeader(const std::filesystem::path& repoRoot,
+                                            std::string_view fromRel,
+                                            const std::string& rawTarget)
+        {
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            if (fs::is_regular_file(repoRoot / rawTarget, ec))
+                return fs::path(rawTarget).lexically_normal().generic_string();
+
+            const fs::path sibling = (fs::path(fromRel).parent_path() / rawTarget).lexically_normal();
+            if (fs::is_regular_file(repoRoot / sibling, ec))
+                return sibling.generic_string();
+
+            return rawTarget;
+        }
+
+        void CheckUmbrellaHeader(const std::filesystem::path& repoRoot,
+                                 const std::string& umbrellaRel,
+                                 JsonValue& violations)
+        {
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            if (umbrellaRel.empty()) return;
+
+            auto addViolation = [&](const std::string& from, const std::string& to, std::string message) {
+                JsonValue v = JsonValue::MakeObject();
+                v.Set("rule", JsonValue::String("umbrella_header"));
+                v.Set("from", JsonValue::String(from));
+                if (!to.empty()) v.Set("to", JsonValue::String(to));
+                v.Set("message", JsonValue::String(std::move(message)));
+                violations.Push(std::move(v));
+            };
+
+            if (repoRoot.empty() || !fs::is_directory(repoRoot / "loopui", ec))
+            {
+                addViolation(umbrellaRel, "",
+                    "Cannot verify umbrella header '" + umbrellaRel + "': repo root '" +
+                    repoRoot.generic_string() + "' does not contain 'loopui/' (pass --repo-root DIR)");
+                return;
+            }
+
+            const fs::path umbrellaPath = repoRoot / umbrellaRel;
+            if (!fs::is_regular_file(umbrellaPath, ec))
+            {
+                addViolation(umbrellaRel, "", "Umbrella header '" + umbrellaRel + "' does not exist");
+                return;
+            }
+
+            std::vector<ParsedInclude> directIncludes;
+            if (!ParseHeaderIncludes(umbrellaPath, directIncludes)) return;
+
+            std::set<std::string> included;
+            std::set<std::string> visited;
+            std::vector<std::string> worklist;
+
+            for (const ParsedInclude& inc : directIncludes)
+            {
+                if (inc.Angled)
+                {
+                    addViolation(umbrellaRel, "<" + inc.Target + ">",
+                        "Umbrella header '" + umbrellaRel + "' must not include system header <" + inc.Target + ">");
+                    continue;
+                }
+
+                const std::string target = NormalizeIncludedHeader(repoRoot, umbrellaRel, inc.Target);
+                if (!included.insert(target).second)
+                {
+                    addViolation(umbrellaRel, target,
+                        "Umbrella header '" + umbrellaRel + "' includes '" + target + "' more than once");
+                    continue;
+                }
+
+                if (!IsPublicLoopUIHeader(target, umbrellaRel))
+                {
+                    addViolation(umbrellaRel, target,
+                        "Umbrella header '" + umbrellaRel + "' must not include non-public header '" + target + "'");
+                }
+                else if (!fs::is_regular_file(repoRoot / target, ec))
+                {
+                    addViolation(umbrellaRel, target,
+                        "Umbrella header '" + umbrellaRel + "' includes missing header '" + target + "'");
+                }
+                else if (visited.insert(target).second)
+                {
+                    worklist.push_back(target);
+                }
+            }
+
+            // Transitively inspect every header reachable from the umbrella so a public header
+            // cannot silently pull internal, backend, or infrastructure headers into apps.
+            std::set<std::pair<std::string, std::string>> reportedTransitive;
+            for (std::size_t head = 0; head < worklist.size(); ++head)
+            {
+                const std::string cur = worklist[head];
+                std::vector<ParsedInclude> childIncludes;
+                if (!ParseHeaderIncludes(repoRoot / cur, childIncludes)) continue;
+
+                for (const ParsedInclude& inc : childIncludes)
+                {
+                    if (inc.Angled && !inc.Target.starts_with("loopui/") && !fs::is_regular_file(repoRoot / inc.Target, ec))
+                        continue;
+
+                    const std::string target = NormalizeIncludedHeader(repoRoot, cur, inc.Target);
+                    if (!IsPublicLoopUIPath(target, umbrellaRel, true))
+                    {
+                        if (reportedTransitive.insert({ cur, target }).second)
+                        {
+                            addViolation(cur, target,
+                                "Public header '" + cur + "' reachable from '" + umbrellaRel +
+                                "' must not include non-public header '" + target + "'");
+                        }
+                    }
+                    else if (!fs::is_regular_file(repoRoot / target, ec))
+                    {
+                        if (reportedTransitive.insert({ cur, target }).second)
+                        {
+                            addViolation(cur, target,
+                                "Public header '" + cur + "' reachable from '" + umbrellaRel +
+                                "' includes missing header '" + target + "'");
+                        }
+                    }
+                    else if (visited.insert(target).second)
+                    {
+                        worklist.push_back(target);
+                    }
+                }
+            }
+
+            std::vector<std::string> publicHeaders;
+            for (fs::recursive_directory_iterator it(repoRoot / "loopui", ec), end; it != end && !ec; it.increment(ec))
+            {
+                if (!it->is_regular_file(ec)) continue;
+                fs::path relPath = fs::relative(it->path(), repoRoot, ec);
+                if (ec) continue;
+                std::string rel = relPath.generic_string();
+                if (IsPublicLoopUIHeader(rel, umbrellaRel))
+                    publicHeaders.push_back(std::move(rel));
+            }
+            std::sort(publicHeaders.begin(), publicHeaders.end());
+            for (const std::string& hdr : publicHeaders)
+            {
+                if (!included.count(hdr))
+                {
+                    addViolation(umbrellaRel, hdr,
+                        "Umbrella header '" + umbrellaRel + "' is missing public header '" + hdr + "'");
+                }
+            }
+        }
+    }
+
     JsonValue CheckArchRules(const ArchTree& tree,
                              const JsonValue* rulesOverride,
-                             bool includeTests)
+                             bool includeTests,
+                             const std::filesystem::path& repoRoot)
     {
         JsonValue cfg = DefaultArchRulesJson();
         if (rulesOverride && rulesOverride->IsObject())
@@ -1787,6 +2063,11 @@ namespace LoopUIArch
             }
         }
 
+        if (const auto* uh = cfg.Find("umbrella_header"); uh && uh->IsString() && !uh->StrVal.empty())
+        {
+            CheckUmbrellaHeader(repoRoot, uh->StrVal, violations);
+        }
+
         JsonValue out = JsonValue::MakeObject();
         out.Set("ok", JsonValue::Bool(violations.ArrVal.empty()));
         out.Set("violation_count", JsonValue::Int(static_cast<std::int64_t>(violations.ArrVal.size())));
@@ -1835,18 +2116,8 @@ namespace LoopUIArch
     {
         bool IsExcludedApiHeader(std::string_view rel)
         {
-            if (!rel.starts_with("loopui/") || !rel.ends_with(".h") ||
-                rel.ends_with("_internal.h") || rel.ends_with("_internals.h"))
-                return true;
-            if (rel.find("/internal/") != std::string_view::npos) return true;
-            if (IsBackendPath(rel)) return true;
-            static constexpr std::string_view kExcluded[] = {
-                "loopui/pch.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
-                "loopui/layering_assertions.h", "loopui/core/compiler.h",
-            };
-            for (std::string_view ex : kExcluded)
-                if (rel == ex) return true;
-            return false;
+            if (rel == "loopui/core/compiler.h") return true;
+            return !IsPublicLoopUIHeader(rel);
         }
 
         int ApiHeaderCategory(std::string_view rel)

@@ -407,8 +407,8 @@ namespace UI::DropdownMenu
             coreParams.MinWidth = minWidth;
             coreParams.MaxWidth = maxWidth;
             coreParams.MaxHeight = options._PanelMaxHeight;
-            coreParams.Gap = (menu->OpenedAtMouse || beside) ? (u16)0 : Theme::Sp(Theme::Spacing::XS);
-            coreParams.ViewportInset = Theme::Sp(Theme::Spacing::S);
+            coreParams.Gap = (menu->OpenedAtMouse || beside) ? (u16)0 : Sp(Theme::Spacing::XS);
+            coreParams.ViewportInset = Sp(Theme::Spacing::S);
             coreParams.ScrollWhenConstrained = true;
             coreParams.Backdrop = menu->Parent == nullptr;
 

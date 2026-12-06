@@ -6,14 +6,15 @@ namespace Json { struct Value; }
 
 namespace UI::Input::Internal
 {
-    struct PersistenceHooks
+    struct Hooks
     {
         void (*Save)() = nullptr;
         void (*RequestRepairSave)() = nullptr;
+        bool (*ConsumeActionEvent)(ActionHandle handle) = nullptr;
     };
 
     struct State;
-    State* Create(SArena* permanentArena, const PersistenceHooks& hooks);
+    State* Create(SArena* permanentArena, const Hooks& hooks);
     void Bind(State* state);
 
     void LoadBindings(const Json::Value* section, void* userData);

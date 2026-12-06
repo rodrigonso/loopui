@@ -14,8 +14,20 @@ if(TARGET loopui_arch)
     add_test(NAME LoopUIArchTests
         COMMAND "${CMAKE_COMMAND}"
             "-DLOOPUI_ARCH_BIN=$<TARGET_FILE:loopui_arch>"
+            "-DLOOPUI_REPO_ROOT=${PROJECT_SOURCE_DIR}"
             "-DLOOPUI_TEST_TMP_DIR=${CMAKE_CURRENT_BINARY_DIR}/loopui_arch_test_tmp"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_loopui_arch.cmake")
+    if(WIN32)
+        add_test(NAME LoopUIArchRepoCheck
+            COMMAND "${CMAKE_COMMAND}"
+                "-DLOOPUI_ARCH_BIN=$<TARGET_FILE:loopui_arch>"
+                "-DLOOPUI_REPO_ROOT=${PROJECT_SOURCE_DIR}"
+                "-DLOOPUI_BUILD_DIR=${PROJECT_BINARY_DIR}"
+                "-DLOOPUI_BUILD_CONFIG=$<CONFIG>"
+                "-DLOOPUI_TEST_TMP_DIR=${CMAKE_CURRENT_BINARY_DIR}/loopui_arch_repo_tmp"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/test_loopui_arch_repo.cmake")
+        set_tests_properties(LoopUIArchRepoCheck PROPERTIES TIMEOUT 180)
+    endif()
 endif()
 
 # loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in

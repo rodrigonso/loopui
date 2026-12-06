@@ -10,7 +10,7 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/host/offscreen_internal.h"

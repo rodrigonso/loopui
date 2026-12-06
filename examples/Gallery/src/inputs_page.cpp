@@ -1,11 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/primitives/image.h"
-#include "loopui/ui/components/controls/radio_group.h"
-#include "loopui/ui/components/controls/slider.h"
-#include "loopui/ui/components/composites/fields/number_field.h"
-#include "loopui/ui/components/controls/text_editor.h"
-#include "loopui/ui/components/controls/text_input.h"
 
 namespace Gallery
 {

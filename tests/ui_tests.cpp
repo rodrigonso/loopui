@@ -32,7 +32,6 @@
 #include "loopui/ui/components/composites/pickers/combo_box.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
-#include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
 #include "loopui/ui/components/composites/overlays/sheet.h"

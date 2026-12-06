@@ -51,13 +51,11 @@ change made there is seen by the whole frame. Actions (`UI::Input::Use`) are ava
 describe what was just laid out and presented. Frame time comes from `UI::GetFrameTimeUs` and
 `UI::GetFrameDeltaMs`.
 
-A minimal app:
+A minimal app (apps include the public umbrella header `loopui/loopui.h`, which `loopui_add_app`
+precompiles automatically and exposes all public core, service, UI, component, and host APIs):
 
 ```cpp
-#include "loopui/pch.h"
-#include "loopui/host/app.h"
-#include "loopui/ui/components/controls/app_bar.h"
-#include "loopui/ui/components/primitives/text.h"
+#include "loopui/loopui.h"
 
 void App::Configure(Host::Config& config)
 {
@@ -104,17 +102,18 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 | `Host::Offscreen` | `host/offscreen_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
 
 Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
-hosts create and drain queues via `event_queue_internal.h`. Any thread can post to a queue through
-`event_queue.h`: `PostPointer*`/`PostKey`/`PostDrop*` queue input, which goes through the same hit
-testing, focus and action routing as OS input, and `Call(queue, fn, data)` runs `fn(data)` in the
-next frame, before `App::Begin`. A full queue fails fast. The queue carries only input and calls: a
-change to the window's size, scale or theme is not an event, because the host reads the environment
-before every frame, so a window only asks for one. `EventQueue::Current()` is the current
-context's queue; Tasks and HTTP capture it when work starts, so each completion runs in a frame of
-the context that started the work. `Tasks::InFlight(queue)` and `Http::InFlight(queue)` count a
-context's outstanding work, and destroying a context drops its work without running the
-completions, so the queue is never touched after it goes. [Services](services.md) covers Tasks,
-HTTP and the other services in full.
+hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
+schedule work on a queue through `event_queue.h` with `Call(queue, fn, data)` (which runs
+`fn(data)` in the next frame, before `App::Begin`); backends, the harness, and tests post input
+via `PostPointer*`/`PostKey`/`PostDrop*` in `event_queue_internal.h`. A full queue fails fast.
+The queue carries only input and calls: a change to the window's size, scale or theme is not an
+event, because the host reads the environment before every frame, so a window only asks for one.
+`EventQueue::Current()` is the current context's queue; Tasks and HTTP capture it when work starts,
+so each completion runs in a frame of the context that started the work. Internal
+`Tasks::InFlight(queue)` (`tasks_internal.h`) and `Http::InFlight(queue)` (`http_internal.h`)
+count a context's outstanding work for hosts and the harness, and destroying a context drops its
+work without running the completions, so the queue is never touched after it goes. [Services](services.md)
+covers Tasks, HTTP and the other services in full.
 
 The host also provides the clipboard: app and UI code use `UI::Clipboard::SetText` and
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own

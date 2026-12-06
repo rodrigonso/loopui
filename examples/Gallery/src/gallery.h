@@ -1,7 +1,5 @@
 #pragma once
-#include "loopui/ui/ui.h"
-#include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text.h"
+#include "loopui/loopui.h"
 
 namespace Gallery
 {

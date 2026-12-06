@@ -575,7 +575,7 @@ namespace UI::Tabs
         if (!transition || direction == 0) return;
         transition->_Vertical = (orientation == Orientation::Vertical);
 
-        const f32 distance = (f32)((direction > 0 ? 1 : -1) * (i32)Theme::Sp(Theme::Spacing::M));
+        const f32 distance = (f32)((direction > 0 ? 1 : -1) * (i32)Sp(Theme::Spacing::M));
         AnimateFrom(&transition->Slide, distance, 0.0f, Motion::Enter);
         AnimateFrom(&transition->Fade, 0.0f, 1.0f, Motion::Enter);
     }

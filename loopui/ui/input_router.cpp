@@ -1397,6 +1397,18 @@ namespace UI
         evt->Prev = evt;
     }
 
+    bool Internal::ConsumeActionEvent(Input::ActionHandle handle)
+    {
+        bool fired = false;
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            if (evt->Kind != EventKind::Action || evt->Action != handle) continue;
+            if (!fired) { ConsumeEvent(evt); fired = true; }
+            else DeferEvent(evt);
+        }
+        return fired;
+    }
+
     bool CancelPressed() { return g_Context->CancelPressed; }
 
     Input::NavigateInfo NavigateFromEvent(const Event& evt)

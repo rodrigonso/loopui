@@ -1,7 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/composites/tabs/tabs.h"
-#include "loopui/ui/components/controls/button.h"
 
 namespace Gallery
 {

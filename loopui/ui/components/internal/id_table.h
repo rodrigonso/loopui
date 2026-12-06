@@ -1,5 +1,6 @@
 #pragma once
 
+#include "loopui/core/crash.h"
 #include "loopui/core/types/arena.h"
 
 #include <string.h>

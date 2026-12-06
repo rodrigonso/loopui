@@ -1,9 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/controls/calendar.h"
-#include "loopui/ui/components/composites/pickers/color_picker.h"
-#include "loopui/ui/components/composites/pickers/date_picker.h"
-#include "loopui/ui/components/composites/pickers/time_picker.h"
 
 namespace Gallery
 {

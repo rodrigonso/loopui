@@ -3,15 +3,6 @@
 
 namespace Windowing
 {
-    struct Handle
-    {
-        void* Value = nullptr;
-
-        bool IsValid() const { return Value != nullptr; }
-        bool operator==(const Handle& other) const { return Value == other.Value; }
-        bool operator!=(const Handle& other) const { return Value != other.Value; }
-    };
-
     enum class Cursor : u8
     {
         Arrow = 0,

@@ -81,7 +81,7 @@ namespace UI
             if (diameter <= 0.0f) return;
 
             const f32 dot = diameter * c_dotScale * 0.5f;
-            const f32 ring = (f32)Theme::Sp(Theme::Spacing::XXS);
+            const f32 ring = (f32)Sp(Theme::Spacing::XXS);
             const f32 cx = (f32)box.Right - dot - ring * 0.5f;
             const f32 cy = (f32)box.Bottom - dot - ring * 0.5f;
             Renderer::FillEllipse(cx, cy, dot + ring, dot + ring, Theme::GetColor(Theme::ColorToken::Background));
@@ -130,7 +130,7 @@ namespace UI
     AvatarResult Avatar(const SChar* id, SString name, const AvatarOptions& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const u16 diameter = options._Diameter ? options._Diameter : Theme::Sp(c_diameterDesign[(u32)size]);
+        const u16 diameter = options._Diameter ? options._Diameter : Sp(c_diameterDesign[(u32)size]);
         const bool hasImage = ::Image::IsValid(options._Image);
         const u16 radius = options._Square ? SquareCornerRadius((f32)diameter) : (u16)(diameter / 2);
 

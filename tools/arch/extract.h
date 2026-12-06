@@ -46,6 +46,7 @@ namespace LoopUIArch
         std::string Ns;
         std::string Name;
         bool IsDef = false;
+        std::string DefFile;
     };
 
     struct ApiDecl
@@ -63,6 +64,7 @@ namespace LoopUIArch
         std::unordered_map<RawEdgeKey, RawEdgeVal, RawEdgeKeyHash> Edges;
         std::unordered_map<std::string, UsrOwner> Owners;
         std::unordered_map<std::string, ApiDecl> Api;
+        std::unordered_map<std::string, std::string> DefFiles;
     };
 
     struct ExtractOptions

@@ -6,11 +6,21 @@ struct SArena;
 
 namespace Windowing
 {
+    struct Handle
+    {
+        void* Value = nullptr;
+
+        bool IsValid() const { return Value != nullptr; }
+        bool operator==(const Handle& other) const { return Value == other.Value; }
+        bool operator!=(const Handle& other) const { return Value != other.Value; }
+    };
+
     struct LaunchConfig
     {
         const SChar* AppName = nullptr;
         EventQueue::Queue* Events = nullptr;
         void (*OnShutdownRequested)(void* user) = nullptr;
+        // Win32-only: macOS drives redraw via CADisplayLink and has no ClearType setting-change message.
         void (*OnRedrawRequested)(void* user) = nullptr;
         void (*OnTextRenderingChanged)(void* user) = nullptr;
         void* User = nullptr;

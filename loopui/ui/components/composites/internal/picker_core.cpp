@@ -39,14 +39,14 @@ namespace UI::PickerCore
         Overlay::FlyoutParams params = {};
         params.AnchorRect = Overlay::ScreenRect(trigger);
         params.Anchor = anchor;
-        params.Gap = Theme::Sp(Theme::Spacing::XS);
-        params.ViewportInset = Theme::Sp(Theme::Spacing::S);
+        params.Gap = Sp(Theme::Spacing::XS);
+        params.ViewportInset = Sp(Theme::Spacing::S);
         return params;
     }
 
     void BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding)
     {
-        const Overlay::FlyoutOptions options = Overlay::SurfaceDefaults(size).Padding(Padding(Theme::Sp(padding)));
+        const Overlay::FlyoutOptions options = Overlay::SurfaceDefaults(size).Padding(Padding(Sp(padding)));
         Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), core, params, options);
     }
 

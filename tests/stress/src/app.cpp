@@ -1,14 +1,4 @@
-#include "loopui/pch.h"
-#include "loopui/host/app.h"
-#include "loopui/ui/components/controls/app_bar.h"
-#include "loopui/ui/components/controls/badge.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/composites/collections/list_view.h"
-#include "loopui/ui/components/composites/collections/table_view.h"
-#include "loopui/ui/components/composites/collections/tree_view.h"
-#include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/icon.h"
-#include "loopui/ui/components/primitives/text.h"
+#include "loopui/loopui.h"
 
 namespace App
 {

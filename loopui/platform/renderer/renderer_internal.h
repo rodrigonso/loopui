@@ -1,9 +1,19 @@
 #pragma once
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/windowing/windowing.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 
 namespace Renderer
 {
+    struct FramePixels
+    {
+        u32 Width = 0;
+        u32 Height = 0;
+        u32 Stride = 0;
+        u8* Pixels = nullptr;
+    };
+
+    struct Target;
+
     void Initialize(SArena* permanentArena);
     void Shutdown();
 

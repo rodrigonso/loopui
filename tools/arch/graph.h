@@ -99,7 +99,8 @@ namespace LoopUIArch
     JsonValue DefaultArchRulesJson();
     JsonValue CheckArchRules(const ArchTree& tree,
                              const JsonValue* rulesOverride,
-                             bool includeTests = false);
+                             bool includeTests = false,
+                             const std::filesystem::path& repoRoot = {});
 
     std::string FormatHtml(const RawGraph& curRaw,
                            const RawGraph* baseRaw,

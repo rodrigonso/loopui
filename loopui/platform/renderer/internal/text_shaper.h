@@ -1,6 +1,6 @@
 #pragma once
 
-#include "loopui/platform/renderer/shaped_text.h"
+#include "loopui/platform/renderer/shaped_text_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 
 namespace Renderer::Text

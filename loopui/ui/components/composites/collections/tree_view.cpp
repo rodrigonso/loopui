@@ -603,9 +603,9 @@ namespace UI::TreeView
         }
 
         f32 indentWidth = params.IndentWidth;
-        if (indentWidth <= 0.0f) indentWidth = (f32)Theme::Sp(Theme::Spacing::S);
+        if (indentWidth <= 0.0f) indentWidth = (f32)Sp(Theme::Spacing::S);
         state->_FrameIndentWidth = indentWidth;
-        state->_FrameChevronWidth = (f32)Theme::Sp(Theme::Spacing::L);
+        state->_FrameChevronWidth = (f32)Sp(Theme::Spacing::L);
 
         SArena* frameArena = GetArena();
         const bool unchanged = params.NodesRevision != 0 && params.NodesRevision == state->FlattenedNodesRevision

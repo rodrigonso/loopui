@@ -23,7 +23,7 @@ namespace UI
                                             .Width(SizeFill())
                                             .Height(tall ? SizeFill() : SizeFit())
                                             .Column()
-                                            .Gap(Theme::Sp(Theme::Spacing::XXS))
+                                            .Gap(Sp(Theme::Spacing::XXS))
                                             .Padding(Padding(lineInset, 0, lineInset, 0)));
             {
                 if (!SString_IsEmpty(title)) Text(S("__title"), title, TextOptions(titleOptions).TextWrap(titleOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
@@ -68,7 +68,7 @@ namespace UI
         const bool trailing = hasAction || options._Dismissible;
         const u16 firstRow = trailing ? (u16)(ComputeControlHeight(size) + 0.5f) : lineHeight;
         const u16 lineInset = firstRow > lineHeight ? (u16)((firstRow - lineHeight) / 2) : (u16)0;
-        const u16 padV = textPadV > lineInset + Theme::Sp(Theme::Spacing::XS) ? (u16)(textPadV - lineInset) : Theme::Sp(Theme::Spacing::XS);
+        const u16 padV = textPadV > lineInset + Sp(Theme::Spacing::XS) ? (u16)(textPadV - lineInset) : Sp(Theme::Spacing::XS);
         const u16 padH = (u16)(metrics.Insets.Left + metrics.Gap);
         const u16 radius = banner ? (u16)0 : Theme::PanelRadius();
 

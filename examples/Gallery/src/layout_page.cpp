@@ -1,15 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/controls/accordion.h"
-#include "loopui/ui/components/controls/breadcrumb.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/card.h"
-#include "loopui/ui/components/primitives/divider.h"
-#include "loopui/ui/components/primitives/grid.h"
-#include "loopui/ui/components/primitives/scrollbar.h"
-#include "loopui/ui/components/controls/link.h"
-#include "loopui/ui/components/controls/split_view.h"
-#include "loopui/ui/components/controls/toolbar.h"
 
 namespace Gallery
 {
