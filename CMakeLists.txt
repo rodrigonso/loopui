@@ -212,8 +212,6 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/primitives/spinner.cpp
     loopui/ui/components/composites/collections/table_view.cpp
     loopui/ui/components/composites/tabs/tabs.cpp
-    loopui/ui/components/composites/tabs/tabs_bar.cpp
-    loopui/ui/components/composites/tabs/tabs_coverstrip.cpp
     loopui/ui/components/primitives/text.cpp
     loopui/ui/components/internal/text_core.cpp
     loopui/ui/components/controls/text_editor.cpp
@@ -411,7 +409,6 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/primitives/spinner.h
     loopui/ui/components/composites/collections/table_view.h
     loopui/ui/components/composites/tabs/tabs.h
-    loopui/ui/components/composites/tabs/tabs_internal.h
     loopui/ui/components/primitives/text.h
     loopui/ui/components/primitives/text_internal.h
     loopui/ui/components/internal/id_table.h

@@ -1,13 +1,60 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
+#include "loopui/ui/animations.h"
 #include "loopui/ui/input/actions.h"
-#include "loopui/ui/components/composites/tabs/tabs_internal.h"
-#include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/reorder_core.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
+#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/platform/renderer/renderer.h"
 
 namespace UI::Tabs
 {
+    struct State
+    {
+        struct DragMachine
+        {
+            ReorderCore::State Core = {};
+            ElementID ElemID = 0;
+            u8 Outside : 1 = false;
+            i16 TabMainSize = 0;
+            AnimFloat HideAnim = {};
+        };
+
+        DragMachine Drag;
+
+        u32 RevealedActiveStableID;
+
+        AnimFloat CollapseAnim;
+        AnimFloat NewTabOffsetAnim;
+
+        u8 BarWasMouseOver : 1;
+        u8 HoverExpandActive : 1;
+        u64 HoverChangeSinceUs;
+
+        ContentTransition Content;
+
+        u32 ContentActiveStableID;
+        u32 ContentSeededStableID;
+
+        ElementID _FrameRootElementID = 0;
+        Options _FrameOptions = {};
+
+        BarResult _BarResult = {};
+        Item* _BarTabs = nullptr;
+        u32 _BarCount = 0;
+        i32 _BarActiveIndex = -1;
+        u32 _BarDragKey = 0;
+        u8 _BarSnapFrame : 1;
+
+        ElementID BarElementID = 0;
+        ElementID ListElementID = 0;
+        ElementID NewTabElementID = 0;
+    };
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
@@ -31,7 +78,715 @@ namespace UI::Tabs
 
     namespace
     {
+        struct Axis
+        {
+            u8 Vertical : 1 = false;
+
+            constexpr Axis() = default;
+            constexpr explicit Axis(Orientation o) : Vertical(o == Orientation::Vertical) {}
+
+            constexpr i32 Main(Point32 p) const { return Vertical ? p.Y : p.X; }
+            constexpr i32 Cross(Point32 p) const { return Vertical ? p.X : p.Y; }
+
+            constexpr i32 MainStart(Rect32 r) const { return Vertical ? r.Top : r.Left; }
+            constexpr i32 MainEnd(Rect32 r) const { return Vertical ? r.Bottom : r.Right; }
+            constexpr i32 CrossStart(Rect32 r) const { return Vertical ? r.Left : r.Top; }
+            constexpr i32 CrossEnd(Rect32 r) const { return Vertical ? r.Right : r.Bottom; }
+
+            constexpr i32 MainSize(Size32 s) const { return Vertical ? s.Height : s.Width; }
+
+            constexpr Transform32 MainTranslate(i16 v) const { return Vertical ? Transform32{ 0, v } : Transform32{ v, 0 }; }
+
+            constexpr Rect32 ShiftMain(Rect32 r, i32 delta) const
+            {
+                if (Vertical)
+                {
+                    r.Top += delta;
+                    r.Bottom += delta;
+                }
+                else
+                {
+                    r.Left += delta;
+                    r.Right += delta;
+                }
+                return r;
+            }
+        };
+
+        struct BarMetrics
+        {
+            Axis TabAxis;
+            u8 Disabled : 1 = false;
+            u8 ShowCoverStrip : 1 = false;
+
+            Padding BarPad;
+            Padding TabPad;
+            Padding ClosePad;
+            Padding NewTabPad;
+            Padding ThemeInsets;
+
+            u16 Gap = 0;
+            u16 LabelGap = 0;
+            u16 BorderRadius = 0;
+            u16 MinTabWidth = 0;
+            u16 ShrinkTabWidth = 0;
+            u16 MaxLabelWidth = 0;
+            u16 TabContentMinHeight = 0;
+            u16 TabHeight = 0;
+            u16 TabIconSize = 0;
+            u16 CloseIconSize = 0;
+            u16 NewTabIconSize = 0;
+
+            u16 RailWidth = 0;
+            u8 RenderCollapsed : 1 = false;
+        };
+
+        struct TabBuildResult
+        {
+            ElementID ID = 0;
+            u8 Clicked : 1 = false;
+            u8 RightClicked : 1 = false;
+            u8 MiddleClicked : 1 = false;
+            u8 CloseClicked : 1 = false;
+            u8 RemoveKey : 1 = false;
+            u8 DragStarted : 1 = false;
+            u8 DragEnded : 1 = false;
+            u8 Fresh : 1 = false;
+        };
+
+        constexpr i32 c_coverStripOverlapPx = 1;
+        constexpr u16 c_minTabWidthDesign = 140;
+        constexpr u16 c_shrinkTabWidthDesign = 96;
+        constexpr u16 c_maxLabelWidthDesign = 144;
+        constexpr u16 c_railWidthDesign = 180;
+        constexpr u64 c_hoverHoldUs = 200000;
         constexpr u16 c_dragScrollSpeedDesign = 600;
+
+        Color DefaultTabContentBackground() { return Theme::GetColor(Theme::ColorToken::Background); }
+
+        BorderRadius CoverStripCornerRadius(BorderRadius radius, Axis axis)
+        {
+            return axis.Vertical ? BorderRadius(radius.TopLeft, 0, 0, radius.BottomLeft) : BorderRadius(radius.TopLeft, radius.TopRight, 0, 0);
+        }
+
+        struct CoverStripGeom
+        {
+            Axis TabAxis{ Orientation::Horizontal };
+            f32 MainStart = 0;
+            f32 MainEnd = 0;
+            f32 CrossFar = 0;
+            f32 CrossNear = 0;
+            f32 Baseline = 0;
+            f32 Radius = 0;
+            bool StartShoulder = false;
+            bool EndShoulder = false;
+        };
+
+        Rect32 InRootSpace(Rect32 r, const Element* element, const Element* root)
+        {
+            const i32 dx = element->Geometry.CumulativeScrollTransform.TranslateX - root->Geometry.CumulativeScrollTransform.TranslateX;
+            const i32 dy = element->Geometry.CumulativeScrollTransform.TranslateY - root->Geometry.CumulativeScrollTransform.TranslateY;
+            return { r.Left - dx, r.Top - dy, r.Right - dx, r.Bottom - dy };
+        }
+
+        Rect32 DraggedRect(const Element* tab, const Element* root, Axis axis)
+        {
+            return InRootSpace(axis.ShiftMain(tab->Geometry.BorderRect, axis.Main({ tab->VisualTransform.TranslateX, tab->VisualTransform.TranslateY })), tab, root);
+        }
+
+        Rect32 MainAxisClip(const Element* tab, const Element* root, Axis axis, i32 shoulder)
+        {
+            const Rect32 clip = InRootSpace(tab->Geometry.ClipRect, tab, root);
+            const Rect32 box = root->Geometry.BorderRect;
+            const i32 reach = shoulder + 1;
+            return axis.Vertical ? Rect32{ box.Left, clip.Top - reach, box.Right, clip.Bottom + reach } : Rect32{ clip.Left - reach, box.Top, clip.Right + reach, box.Bottom };
+        }
+
+        bool ResolveCoverStripGeom(const Element* root, const Result::Data* rd, CoverStripGeom* out)
+        {
+            Element* bar = GetElement(rd->BarElementID);
+            Element* tab = GetElement(rd->ActiveTabElementID);
+            if (!bar || !tab || !tab->Internal.Visible) return false;
+
+            const Axis axis(rd->IsVertical ? Orientation::Vertical : Orientation::Horizontal);
+            const Rect32 tr = DraggedRect(tab, root, axis);
+            const Rect32 barRect = InRootSpace(bar->Geometry.BorderRect, bar, root);
+
+            const BorderRadius cr = rd->ActiveCornerRadius;
+            const i32 r = max(cr.TopLeft, max(cr.TopRight, max(cr.BottomRight, cr.BottomLeft)));
+
+            out->TabAxis = axis;
+            out->MainStart = (f32)axis.MainStart(tr);
+            out->MainEnd = (f32)axis.MainEnd(tr);
+            out->CrossFar = (f32)axis.CrossStart(tr);
+            out->CrossNear = (f32)axis.CrossEnd(tr);
+            out->Baseline = (f32)(axis.CrossEnd(tr) + c_coverStripOverlapPx);
+            out->Radius = (f32)r;
+            out->StartShoulder = (axis.MainStart(tr) - r) >= axis.MainStart(barRect);
+            out->EndShoulder = (axis.MainEnd(tr) + r) <= axis.MainEnd(barRect);
+            return true;
+        }
+
+        struct OutlineTracer
+        {
+            Renderer::PathBuilder* Path;
+            Axis TabAxis;
+
+            f32 X(f32 main, f32 cross) const { return TabAxis.Vertical ? cross : main; }
+            f32 Y(f32 main, f32 cross) const { return TabAxis.Vertical ? main : cross; }
+
+            void MoveTo(f32 main, f32 cross) const { Path->MoveTo(X(main, cross), Y(main, cross)); }
+            void LineTo(f32 main, f32 cross) const { Path->LineTo(X(main, cross), Y(main, cross)); }
+
+            void ArcTo(f32 fromMain, f32 fromCross, f32 main, f32 cross, f32 centerMain, f32 centerCross, f32 radius) const
+            {
+                const f32 endX = X(main, cross), endY = Y(main, cross);
+                if (radius <= 0.0f)
+                {
+                    Path->LineTo(endX, endY);
+                    return;
+                }
+
+                const f32 startX = X(fromMain, fromCross), startY = Y(fromMain, fromCross);
+                const f32 cx = X(centerMain, centerCross), cy = Y(centerMain, centerCross);
+
+                const f32 startRadians = atan2f(startY - cy, startX - cx);
+                const f32 endRadians = atan2f(endY - cy, endX - cx);
+                f32 sweepRadians = endRadians - startRadians;
+                if (sweepRadians > PI) sweepRadians -= TWO_PI;
+                if (sweepRadians < -PI) sweepRadians += TWO_PI;
+                Path->Arc(cx, cy, radius, radius, startRadians, sweepRadians).LineTo(endX, endY);
+            }
+        };
+
+        void TraceCoverStrip(Renderer::PathBuilder* path, const CoverStripGeom& g, bool includeBody)
+        {
+            const OutlineTracer t{ path, g.TabAxis };
+            const f32 s = g.MainStart, e = g.MainEnd;
+            const f32 far = g.CrossFar, near = g.CrossNear;
+            const f32 r = g.Radius, base = g.Baseline;
+
+            if (g.StartShoulder)
+            {
+                t.MoveTo(s - r, base);
+                t.ArcTo(s - r, base, s, near - r, s - r, near - r, r);
+            }
+            else
+            {
+                t.MoveTo(s, base);
+            }
+
+            if (includeBody)
+            {
+                t.LineTo(s, far + r);
+                t.ArcTo(s, far + r, s + r, far, s + r, far + r, r);
+                t.LineTo(e - r, far);
+                t.ArcTo(e - r, far, e, far + r, e - r, far + r, r);
+                t.LineTo(e, near - r);
+            }
+            else
+            {
+                t.LineTo(s, near);
+                t.LineTo(e, near);
+                if (g.EndShoulder) t.LineTo(e, near - r);
+            }
+
+            if (g.EndShoulder)
+            {
+                t.ArcTo(e, near - r, e + r, base, e + r, near - r, r);
+            }
+            else
+            {
+                t.LineTo(e, base);
+            }
+
+            if (!includeBody) path->Close();
+        }
+
+        Rect32 StripBounds(const CoverStripGeom& g)
+        {
+            const i32 mainLo = (i32)floorf(g.MainStart - g.Radius) - 1;
+            const i32 mainHi = (i32)ceilf(g.MainEnd + g.Radius) + 1;
+            const i32 crossLo = (i32)floorf(min(g.CrossFar, g.Baseline)) - 1;
+            const i32 crossHi = (i32)ceilf(max(g.CrossFar, g.Baseline)) + 1;
+
+            return g.TabAxis.Vertical ? Rect32{ crossLo, mainLo, crossHi, mainHi } : Rect32{ mainLo, crossLo, mainHi, crossHi };
+        }
+
+        u32 SubtractRect(Rect32 area, Rect32 hole, Rect32* out)
+        {
+            if (hole.Left <= area.Left && hole.Top <= area.Top && hole.Right >= area.Right && hole.Bottom >= area.Bottom)
+            {
+                return 0;
+            }
+            if (hole.Right <= area.Left || hole.Left >= area.Right || hole.Bottom <= area.Top || hole.Top >= area.Bottom)
+            {
+                out[0] = area;
+                return 1;
+            }
+
+            u32 n = 0;
+            if (hole.Top > area.Top) out[n++] = { area.Left, area.Top, area.Right, hole.Top };
+            if (hole.Bottom < area.Bottom) out[n++] = { area.Left, hole.Bottom, area.Right, area.Bottom };
+
+            const i32 top = max(area.Top, hole.Top);
+            const i32 bottom = min(area.Bottom, hole.Bottom);
+            if (hole.Left > area.Left) out[n++] = { area.Left, top, hole.Left, bottom };
+            if (hole.Right < area.Right) out[n++] = { hole.Right, top, area.Right, bottom };
+            return n;
+        }
+
+        void DrawStrip(const Result::Data* rd, const CoverStripGeom& g)
+        {
+            const f32 alpha = 1.0f - rd->HideT;
+            const Color borderColor = rd->ActiveBorderColor.Or(Chrome::EdgeColor(Chrome::Edge::Quiet));
+
+            auto trace = [&](bool includeBody, Renderer::PathStyle style)
+            {
+                Renderer::PathBuilder path(GetArena(), 10);
+                TraceCoverStrip(&path, g, includeBody);
+                Renderer::DrawPath(path.View(), style);
+            };
+
+            trace(false, Renderer::PathStyle{}.Fill(rd->ActiveBgColor.ScaleAlpha(alpha)));
+            trace(true, Renderer::PathStyle{}.Stroke(borderColor.ScaleAlpha(alpha), 1.0f).AlignStrokeToPixelGrid());
+        }
+
+        void RenderCoverStrip(Element* element)
+        {
+            DefaultRenderForeground(element);
+
+            auto* rd = &element->DataAs<Result>();
+            if (!rd->ShowCoverStrip) return;
+            if (rd->HideT >= 1.0f) return;
+
+            CoverStripGeom g;
+            if (!ResolveCoverStripGeom(element, rd, &g)) return;
+
+            Renderer::PushClipRect(MainAxisClip(GetElement(rd->ActiveTabElementID), element, g.TabAxis, (i32)g.Radius));
+            Element* lifted = GetElement(rd->LiftedTabElementID);
+            if (!lifted)
+            {
+                DrawStrip(rd, g);
+            }
+            else
+            {
+                Rect32 parts[4];
+                const u32 partCount = SubtractRect(StripBounds(g), DraggedRect(lifted, element, g.TabAxis), parts);
+                for (u32 i = 0; i < partCount; i++)
+                {
+                    Renderer::PushClipRect(parts[i]);
+                    DrawStrip(rd, g);
+                    Renderer::PopClipRect();
+                }
+            }
+            Renderer::PopClipRect();
+        }
+
+        void RailUpdateHoverExpand(State* state, const Options& options, bool isVertical)
+        {
+            if (!isVertical || !options._Collapsed || !options._AutoExpandOnHover)
+            {
+                state->HoverChangeSinceUs = 0;
+                state->HoverExpandActive = 0;
+                return;
+            }
+
+            const bool cursorOverBar = state->BarWasMouseOver != 0;
+            const bool isExpanded = state->HoverExpandActive != 0;
+
+            if (cursorOverBar == isExpanded)
+            {
+                state->HoverChangeSinceUs = 0;
+                return;
+            }
+
+            const u64 now = UI::GetFrameTimeUs();
+            if (!state->HoverChangeSinceUs) state->HoverChangeSinceUs = now;
+            const u64 elapsed = now - state->HoverChangeSinceUs;
+            if (elapsed >= c_hoverHoldUs)
+            {
+                state->HoverExpandActive = cursorOverBar ? 1 : 0;
+                state->HoverChangeSinceUs = 0;
+            }
+            else
+            {
+                UI::RequestFrameAfter(c_hoverHoldUs - elapsed);
+            }
+        }
+
+        void RailResolveWidth(State* state, const Options& options, bool isVertical, u16 expandedWidth, u16 collapsedWidth, BarMetrics* out)
+        {
+            if (!isVertical)
+            {
+                out->RailWidth = expandedWidth;
+                out->RenderCollapsed = false;
+                return;
+            }
+
+            const bool wantCollapsed = options._Collapsed && !state->HoverExpandActive;
+            f32 width = Animate(&state->CollapseAnim, (f32)(wantCollapsed ? collapsedWidth : expandedWidth), Motion::Expand);
+            out->RailWidth = (u16)width;
+
+            f32 collapseT = 0.0f;
+            if (expandedWidth > collapsedWidth)
+            {
+                collapseT = min(max(((f32)expandedWidth - width) / (f32)(expandedWidth - collapsedWidth), 0.0f), 1.0f);
+            }
+            out->RenderCollapsed = (collapseT >= 0.5f);
+        }
+
+        u16 CoverStripLeadingInset(const Options& options, u16 tabRadius, ComponentSize size)
+        {
+            Margin contentMargin = options.Content.Margin.Or(Margin{});
+            u16 contentRadius = options.Content.BorderRadius ? (u16)max(options.Content.BorderRadius->TopLeft, options.Content.BorderRadius->BottomLeft) : ControlCornerRadius(size);
+            return (u16)(contentMargin.Left + contentRadius + tabRadius);
+        }
+
+        BorderRadius ResolveTabCornerRadius(const Options& options, const BarMetrics& m, bool isActive)
+        {
+            const u16 r = m.BorderRadius;
+            const bool isVertical = m.TabAxis.Vertical;
+
+            BorderRadius fallback;
+            if (!m.ShowCoverStrip || (isVertical && !isActive)) fallback = BorderRadius(r);
+            else if (isVertical) fallback = BorderRadius(r, 0, 0, r);
+            else fallback = BorderRadius(r, r, 0, 0);
+
+            if (!isActive) return options.Tab.BorderRadius.Or(fallback);
+            if (options.Tab.ActiveCornerRadius) return *options.Tab.ActiveCornerRadius;
+            if (options.Tab.BorderRadius)
+            {
+                return m.ShowCoverStrip ? CoverStripCornerRadius(*options.Tab.BorderRadius, m.TabAxis) : *options.Tab.BorderRadius;
+            }
+            return fallback;
+        }
+
+        void RenderTabBackground(Element* element)
+        {
+            auto* rd = &element->DataAs<TabResult>();
+
+            const BorderRadius cr = element->Style.BorderRadius;
+            auto fill = [&](Color color)
+            { Renderer::FillRect(element->Geometry.BorderRect, color, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft); };
+
+            fill(element->Style.BackgroundColor);
+
+            if (rd->IsLifted) fill(Theme::GetColor(Theme::ColorToken::Hover));
+        }
+
+        Color ResolveTabBackground(const Options& options, bool isActive, bool isLifted, TabResult::Data* rd)
+        {
+            Color bg = isActive ? options.Tab.ActiveBackgroundColor.Or(DefaultTabContentBackground()) : options.Tab.BackgroundColor.Or(Color{});
+
+            if (isLifted && bg.A < 255)
+            {
+                rd->IsLifted = true;
+                return options.Bar.BackgroundColor.Or(Theme::GetColor(Theme::ColorToken::Surface));
+            }
+            return bg;
+        }
+
+        ElementOptions ResolveTabElementOptions(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, Color tabBg, BorderRadius radius)
+        {
+            const bool isVertical = m.TabAxis.Vertical;
+            const bool collapsed = m.RenderCollapsed;
+
+            Padding pad = m.TabPad;
+            if (isVertical && !collapsed && item.Icon)
+            {
+                Renderer::InlineMetrics tw = Renderer::MeasureIcon(item.Icon, m.TabIconSize);
+                if (m.TabHeight > tw.Natural.Width) pad.Left = SquareIconInset(m.TabHeight, tw.Natural.Width);
+            }
+
+            return ElementOptions{}
+                .Margin(options.Tab.Margin.Or(Margin{}))
+                .FlexDirection(FlexDirection::Row)
+                .AlignItems(AlignItems::Center)
+                .RenderBackground(RenderTabBackground)
+                .BackgroundColor(tabBg)
+                .BorderRadius(radius)
+                .Layer(isLifted   ? Layer::Drag
+                       : isActive ? Layer::Raised
+                                  : Layer::Normal)
+                .Clickable()
+                .Hoverable()
+                .Selected(isActive)
+                .SuppressHoverOverlay(isActive)
+                .SuppressPressedOverlay(isActive)
+                .Draggable(options._AllowReorder || options._AllowTearOut)
+                .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
+                .SkipTabOrder(!isTabStop)
+                .Disabled(m.Disabled)
+                .Padding(collapsed ? Padding(0) : pad)
+                .Width(!isVertical ? SizePixels(m.MinTabWidth)
+                       : collapsed ? SizePixels(m.TabHeight)
+                                   : SizeFill())
+                .Height(collapsed ? SizePixels(m.TabHeight) : SizeFit())
+                .MinWidth(isVertical ? Size{} : SizePixels(m.ShrinkTabWidth))
+                .MinHeight(collapsed ? Size{} : SizePixels(m.TabHeight))
+                .FlexShrink(isVertical ? (u8)0 : (u8)1)
+                .Overflow(isVertical ? Overflow::Visible : Overflow::Hidden)
+                .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::SpaceBetween);
+        }
+
+        void BuildCollapsedTabBody(const Item& item, const BarMetrics& m, Color iconColor)
+        {
+            if (item.Icon)
+            {
+                Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(iconColor).FontSize(m.TabIconSize));
+                return;
+            }
+
+            const SChar* labelChars = SString_Cstr(item.Label);
+            u32 labelLen = SString_IsEmpty(item.Label) ? 0 : SString_Length(item.Label);
+            SChar firstChar = u'?';
+            for (u32 c = 0; c < labelLen; c++)
+            {
+                if (!SChar_IsSpaceAscii(labelChars[c]))
+                {
+                    firstChar = (SChar)SChar_ToUpperAscii(labelChars[c]);
+                    break;
+                }
+            }
+            SChar glyph[2] = { firstChar, u'\0' };
+            Text(S("__glyph"), SString_Make(GetArena(), 2, glyph, 1), TextOptions{}.Width(SizeFit()).Height(SizeFit()).FontSize(m.TabIconSize).FontColor(iconColor).TextWrap(TextWrap::NoWrap));
+        }
+
+        void BuildExpandedTabBody(const Options& options, const BarMetrics& m, const Item& item, Color labelColor, Color iconColor, TabBuildResult* out)
+        {
+            const bool hasIcon = (bool)item.Icon;
+
+            BeginContainer(S("__tabs_lbl"), ElementOptions{}
+                                                .Width(SizePixels(0))
+                                                .Height(SizeFit())
+                                                .MaxWidth(SizePixels(m.MaxLabelWidth))
+                                                .FlexGrow(1)
+                                                .FlexDirection(FlexDirection::Row)
+                                                .AlignItems(AlignItems::Center)
+                                                .Gap(hasIcon ? m.LabelGap : (u16)0)
+                                                .Overflow(Overflow::Hidden));
+            {
+                if (hasIcon)
+                {
+                    Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(iconColor).FontSize(m.TabIconSize).FlexShrink(0));
+                }
+                Text(S("__label"), item.Label, TextOptions{}
+                                     .Height(SizeFit())
+                                     .TextOverflow(options.Tab.TextOverflow.Or(Renderer::TextOverflow::Ellipsis))
+                                     .FontColor(labelColor).TextWrap(TextWrap::NoWrap));
+            }
+            EndContainer();
+
+            if (!options._ShowCloseButtons || !item.Closable) return;
+
+            UI::ButtonOptions closeOpts =
+                UI::ButtonOptions{}
+                    .Ghost()
+                    .Padding(m.ClosePad)
+                    .Margin(Margin(0, 0, 0, m.TabPad.Right))
+                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Sp(Theme::Spacing::XXS))))
+                    .FlexShrink(0)
+                    .AlignSelf(AlignSelf::Center)
+                    .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
+                    .FontSize(m.CloseIconSize)
+                    .KeyboardFocusable(false)
+                    .Disabled(m.Disabled);
+            out->CloseClicked = IconButton(S("__tabs_close"), IconId::Close, closeOpts).Activated();
+        }
+
+        void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, Padding* barPad, Padding* tabPad)
+        {
+            u16 room = barHeight > barPad->Bottom ? (u16)(barHeight - barPad->Bottom) : 0;
+
+            if (room < (u16)(contentMinHeight + tabPad->Top + tabPad->Bottom))
+            {
+                u16 slack = room > contentMinHeight ? (u16)(room - contentMinHeight) : 0;
+                tabPad->Top = (u16)(slack / 2);
+                tabPad->Bottom = (u16)(slack - tabPad->Top);
+            }
+
+            u16 tabHeight = (u16)(contentMinHeight + tabPad->Top + tabPad->Bottom);
+            barPad->Top = room > tabHeight ? (u16)(room - tabHeight) : 0;
+        }
+
+        Padding DefaultBarPadding(const Padding& insets, u16 gap, bool isVertical)
+        {
+            return isVertical ? Padding((u16)(insets.Top + gap), 0, insets.Top, insets.Left) : Padding(insets.Top, (u16)(insets.Left + gap), 0, (u16)(insets.Left + gap));
+        }
+
+        BarMetrics ResolveBarMetrics(State* state, const Options& options)
+        {
+            const bool isVertical = (options._Orientation == Orientation::Vertical);
+            const ComponentSize size = EffectiveComponentSize(options._Size);
+            const ComponentMetrics spec = GetComponentMetrics(size);
+            const Padding insets = spec.Insets;
+
+            BarMetrics m;
+            m.TabAxis = Axis(options._Orientation);
+            m.Disabled = options.Behavior.Disabled.Or(false);
+            m.ShowCoverStrip = options._ShowCoverStrip;
+            m.ThemeInsets = insets;
+
+            m.Gap = options.Bar.Gap.Or(spec.Gap);
+            m.LabelGap = spec.Gap;
+            m.BorderRadius = ControlCornerRadius(size);
+            m.MinTabWidth = options.Tab.HorizontalMinWidth.Or(Sp(c_minTabWidthDesign));
+            m.ShrinkTabWidth = min(m.MinTabWidth, options.Tab.HorizontalShrinkWidth.Or(Sp(c_shrinkTabWidthDesign)));
+            m.MaxLabelWidth = options.Tab.MaxLabelWidth.Or(Sp(c_maxLabelWidthDesign));
+            m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
+            m.CloseIconSize = options.CloseButton.IconSize.Or(Em(Theme::Type::Caption));
+            m.NewTabIconSize = options.NewTabButton.IconSize.Or(Sp(Theme::Spacing::L));
+            m.TabContentMinHeight = (u16)ComputeControlHeightNoPadding();
+
+            const Renderer::InlineMetrics closeIcon = Renderer::MeasureIcon(IconId::Close, m.CloseIconSize);
+            m.ClosePad = options.CloseButton.Padding.Or(FitAffixPadding(closeIcon.Natural.Width, closeIcon.LineBox.Height, insets.Top, m.TabContentMinHeight));
+            const Renderer::InlineMetrics newTabIcon = Renderer::MeasureIcon(options.NewTabButton.Icon, m.NewTabIconSize);
+            m.NewTabPad = options.NewTabButton.Padding.Or(SquareIconPadding(newTabIcon.Natural.Width, newTabIcon.LineBox.Height, insets.Top));
+
+            m.BarPad = options.Bar.Padding.Or(options.Layout.Padding.Or(DefaultBarPadding(insets, m.Gap, isVertical)));
+            m.TabPad = options.Tab.Padding.Or(insets);
+
+            if (!isVertical)
+            {
+                if (m.ShowCoverStrip)
+                {
+                    u16 minLeading = CoverStripLeadingInset(options, m.BorderRadius, size);
+                    if (m.BarPad.Left < minLeading) m.BarPad.Left = minLeading;
+                }
+                if (options.Bar.Height)
+                {
+                    FitTabsToPinnedHeight(*options.Bar.Height, m.TabContentMinHeight, &m.BarPad, &m.TabPad);
+                }
+            }
+
+            if (options._ShowCloseButtons && !options.Tab.Padding)
+            {
+                u16 closeBox = (u16)(closeIcon.LineBox.Height + m.ClosePad.Top + m.ClosePad.Bottom + c_controlBorderFrame);
+                u16 centringSlack = m.TabContentMinHeight > closeBox ? (u16)((m.TabContentMinHeight - closeBox) / 2u) : (u16)0;
+                m.TabPad.Right = min(m.TabPad.Right, (u16)(m.TabPad.Top + centringSlack));
+            }
+
+            m.TabHeight = (u16)(m.TabContentMinHeight + m.TabPad.Top + m.TabPad.Bottom);
+
+            RailUpdateHoverExpand(state, options, isVertical);
+            RailResolveWidth(state, options, isVertical, options.Bar.VerticalWidth.Or(Sp(c_railWidthDesign)), options.Bar.CollapsedWidth.Or((u16)(m.TabHeight + m.BarPad.Left + m.BarPad.Right)), &m);
+
+            return m;
+        }
+
+        Element& OpenBar(const Options& options, const BarMetrics& m)
+        {
+            const bool isVertical = m.TabAxis.Vertical;
+
+            ElementOptions o = ElementOptions{}
+                                   .Padding(Padding(0, m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left))
+                                   .Gap(m.Gap)
+                                   .Layer(Layer::Raised);
+
+            o = isVertical ? o.Width(SizePixels(m.RailWidth)).Height(SizeFill()).FlexDirection(FlexDirection::Column).Overflow(Overflow::Visible)
+                           : o.Width(SizeFill())
+                                 .Height(options.Bar.Height ? SizePixels(*options.Bar.Height) : SizeFit())
+                                 .FlexDirection(FlexDirection::Row)
+                                 .AlignItems(AlignItems::Center)
+                                 .Overflow(Overflow::Hidden);
+
+            o.Style.BackgroundColor = options.Bar.BackgroundColor;
+            o.Style.Material = options.Bar.Material;
+            o.Style.Opacity = 1.0f;
+
+            if (options._BarRightClickable) o.Behavior.MouseClickable = true;
+
+            o.Behavior.KeyboardNavRootX = !isVertical;
+            o.Behavior.KeyboardNavRootY = isVertical;
+            o.Behavior.KeyboardNavRootTransparent = true;
+            o.Behavior.Disabled = m.Disabled;
+
+            return BeginContainer(S("__tabs_bar"), o);
+        }
+
+        Element& OpenList(const BarMetrics& m)
+        {
+            ElementOptions o =
+                m.TabAxis.Vertical
+                    ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).HideScrollbar().Width(SizeFill()).Height(SizePixels(0))
+                    : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(AlignSelf::End).Overflow(Overflow::Auto).HideScrollbar();
+
+            return BeginContainer(S("__tabs_scroll"), o.Padding(Padding(m.BarPad.Top, 0, 0, 0)).Gap(m.Gap).FlexGrow(m.TabAxis.Vertical ? 1 : 0));
+        }
+
+        TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity)
+        {
+            TabResult::Data frame = {};
+
+            TabBuildResult out;
+            Color tabBg = ResolveTabBackground(options, isActive, isLifted, &frame);
+            BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
+
+            ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isTabStop, isLifted, tabBg, radius);
+            if (opacity < 1.0f) tabOpts.Style.Opacity = opacity;
+
+            Element& tabElement = BeginContainer<TabResult>(KeyedID(S("__tabs_item"), item.StableID), tabOpts);
+            auto& data = tabElement.DataAs<TabResult>();
+            out.Fresh = !data.Built;
+            data.Built = true;
+            data.Label = CopyFrameString(item.Label);
+            data.Key = item.StableID;
+            data.Selected = isActive;
+            data.Closable = item.Closable;
+            data.IsLifted = frame.IsLifted;
+            {
+                Color labelColor = isActive ? options.Tab.ActiveTextColor.Or(Theme::GetColor(Theme::ColorToken::Text)) : options.Tab.TextColor.Or(Theme::GetColor(Theme::ColorToken::Text));
+                Color iconColor = isActive ? options.Tab.ActiveIconColor.Or(options.Tab.IconColor.Or(labelColor)) : options.Tab.IconColor.Or(labelColor);
+
+                if (m.RenderCollapsed)
+                {
+                    BuildCollapsedTabBody(item, m, iconColor);
+                }
+                else
+                {
+                    BuildExpandedTabBody(options, m, item, labelColor, iconColor, &out);
+                }
+            }
+            ElementResult res = EndContainer();
+
+            out.ID = tabElement.ID;
+            out.Clicked = res.Activated();
+            out.RightClicked = res.MouseClicked(::Input::PointerButton::Right);
+            out.MiddleClicked = res.MouseClicked(::Input::PointerButton::Middle);
+            out.DragStarted = res.DragStarted();
+            out.DragEnded = res.DragEnded();
+            out.RemoveKey = options._ShowCloseButtons && item.Closable && !m.Disabled && res.KeyboardFocus != KeyboardFocusState::None && TakeRemoveKey();
+            return out;
+        }
+
+        ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m)
+        {
+            UI::ButtonOptions o = UI::ButtonOptions{}
+                                      .Ghost()
+                                      .BorderRadius(options.NewTabButton.BorderRadius.Or(BorderRadius(m.BorderRadius)))
+                                      .FontColor(options.NewTabButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
+                                      .FontSize(m.NewTabIconSize)
+                                      .FlexShrink(0)
+                                      .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
+                                      .Disabled(m.Disabled);
+            if (!m.TabAxis.Vertical)
+            {
+                o.Padding(m.NewTabPad).AlignSelf(AlignSelf::Center);
+            }
+            else
+            {
+                const bool collapsed = m.RenderCollapsed;
+                const Padding inset = m.ThemeInsets;
+                o.Padding(options.NewTabButton.Padding.Or(collapsed ? Padding(inset.Top) : Padding(inset.Top, inset.Top, inset.Top, inset.Left)))
+                    .Margin(collapsed ? Margin{} : Margin(0, Sp(Theme::Spacing::XS), 0, 0))
+                    .Border(Border{ 0 })
+                    .Width(collapsed ? SizeFit() : SizeFill())
+                    .AlignSelf(collapsed ? AlignSelf::Center : AlignSelf::Auto)
+                    .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::Start);
+            }
+            return IconButton(S("__tabs_newtab"), options.NewTabButton.Icon, o);
+        }
 
         Axis AxisOf(const State* state) { return Axis(state->_FrameOptions._Orientation); }
 
@@ -94,7 +849,7 @@ namespace UI::Tabs
 
         f32 DragUpdateTearOut(State* state, const Options& options)
         {
-            DragMachine* drag = &state->Drag;
+            State::DragMachine* drag = &state->Drag;
             drag->Outside = options._AllowTearOut && drag->Core.Active() && PointerOutsideBar(state, drag->Outside, GetDragState(drag->ElemID).Position);
             return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
@@ -110,7 +865,7 @@ namespace UI::Tabs
 
         bool DragSync(State* state, Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
         {
-            DragMachine* drag = &state->Drag;
+            State::DragMachine* drag = &state->Drag;
             const bool open = drag->Core.Active();
             if (!open && !drag->Core.Arranged())
             {
@@ -217,7 +972,7 @@ namespace UI::Tabs
         void DragAnimateTabs(State* state, const DragFrame& frame, const ElementID* tabElements, u32 count, u16 tabGap)
         {
             const Axis axis = AxisOf(state);
-            const DragMachine& drag = state->Drag;
+            const State::DragMachine& drag = state->Drag;
             const bool arranged = drag.Core.Arranged();
             auto* offsets = arranged && count > 0 ? (f32*)SArena_Alloc(GetArena(), sizeof(f32) * count, alignof(f32)) : nullptr;
             if (arranged) ReorderCore::Displacements(drag.Core, frame.Model, offsets);
@@ -239,7 +994,7 @@ namespace UI::Tabs
 
         void DragAnimateNewTab(State* state, const DragFrame& frame, Element* group, u16 tabGap, bool snap)
         {
-            const DragMachine& drag = state->Drag;
+            const State::DragMachine& drag = state->Drag;
             const bool closing = drag.Core.Arranged() && drag.Outside && frame.DragIndex >= 0;
             if (snap) Snap(&state->NewTabOffsetAnim, 0.0f);
             const f32 animated = Animate(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
@@ -568,6 +1323,16 @@ namespace UI::Tabs
             }
             return button;
         }
+    }
+
+    u16 TabHeight(Opt<ComponentSize> size) { return (u16)ComputeControlHeight(EffectiveComponentSize(size)); }
+
+    u16 DefaultBarHeight(Opt<ComponentSize> size)
+    {
+        const ComponentMetrics spec = GetComponentMetrics(EffectiveComponentSize(size));
+        const Padding barPad = DefaultBarPadding(spec.Insets, spec.Gap, false);
+
+        return (u16)(barPad.Top + barPad.Bottom + TabHeight(size));
     }
 
     void SeedTransition(ContentTransition* transition, i32 direction, Orientation orientation)
