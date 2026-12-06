@@ -1,6 +1,5 @@
 #include "tests/test_common.h"
-#include "loopui/host/offscreen_internal.h"
-#include "loopui/host/host.h"
+#include "loopui/host/host_internal.h"
 #include "loopui/ui/components/controls/alert.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/badge.h"

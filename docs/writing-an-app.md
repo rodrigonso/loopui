@@ -86,7 +86,7 @@ directory for logs and settings and passes it to `App::Initialize` for applicati
 
 An app does not run itself. A **host** creates a `Host::Context` for it and calls
 `Host::RunFrame` whenever a frame is due (internal to hosts, the harness, and tests in
-`loopui/host/context_internal.h`; apps use `loopui/host/host.h` and `UI::*`). The context owns
+`loopui/host/host_internal.h`; apps use `loopui/host/host.h` and `UI::*`). The context owns
 everything one running app needs — its UI tree and focus, theme, settings, actions, input state,
 frame arenas and frame clock — and `RunFrame` is the one frame body every host shares. It takes the
 time, the environment (viewport, scale, backdrop, system theme, maximized) and the render target
@@ -99,7 +99,7 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 |---|---|---|
 | `Host::RunWindow` | `host/host.h` | In a native window, on the system clock, with OS input. `LoopUIEntry` uses it. |
 | `Host::RunHeadless` | `host/host.h` | With no window, renderer or UI, for background processes. A frame dispatches work handed back from other threads and calls `Begin`; `Build` and `End` never run. `LoopUIHeadlessEntry` uses it. |
-| `Host::Offscreen` | `host/offscreen_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
+| `Host::Offscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
 
 Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
 hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
@@ -136,7 +136,7 @@ environment's `Maximized`. `Image::EncodePng` encodes pixels as a PNG in arena m
 
 A program that drives offscreen hosts sets up the process itself: `Host::InitializeProcess`
 starts logging, tasks, HTTP, images and, with `Graphics`, the renderer, and
-`Host::ShutdownProcess` ends them (`host/context_internal.h`). The window and headless hosts do
+`Host::ShutdownProcess` ends them (`host/host_internal.h`). The window and headless hosts do
 this for their app. [The harness](harness.md#how-it-drives-the-app) and the
 [tests](contributing.md#tests) are built from exactly these pieces.
 

@@ -4,7 +4,7 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
-#include "loopui/host/settings_internal.h"
+#include "loopui/host/host_internal.h"
 #include <stdio.h>
 #include <string.h>
 #if S_PLATFORM_WINDOWS

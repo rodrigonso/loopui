@@ -11,8 +11,7 @@
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/host/app.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
-#include "loopui/host/host.h"
-#include "loopui/host/offscreen_internal.h"
+#include "loopui/host/host_internal.h"
 
 namespace Harness
 {

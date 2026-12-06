@@ -144,7 +144,6 @@ set(LOOPUI_CORE_SOURCES
     loopui/core/perf.cpp
     loopui/core/time.cpp
     loopui/core/types/arena.cpp
-    loopui/core/types/basictypes.cpp
     loopui/core/types/schar.cpp
     loopui/core/types/spool.cpp
     loopui/core/types/synchronization.cpp)
@@ -162,11 +161,7 @@ set(LOOPUI_PLATFORM_SOURCES
     loopui/platform/tasks/tasks.cpp)
 
 set(LOOPUI_HOST_SOURCES
-    loopui/host/context.cpp
-    loopui/host/debug_overlay.cpp
-    loopui/host/host.cpp
-    loopui/host/offscreen.cpp
-    loopui/host/settings.cpp)
+    loopui/host/host.cpp)
 
 set(LOOPUI_IMAGE_SOURCES
     loopui/platform/image/image_internal.cpp)
@@ -371,12 +366,9 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/renderer/internal/shader_abi.h
     loopui/platform/renderer/types.h
     loopui/host/app.h
-    loopui/host/context_internal.h
-    loopui/host/debug_overlay_internal.h
     loopui/host/host.h
-    loopui/host/offscreen_internal.h
+    loopui/host/host_internal.h
     loopui/host/settings.h
-    loopui/host/settings_internal.h
     loopui/platform/tasks/tasks.h
     loopui/platform/tasks/tasks_internal.h
     loopui/platform/text/text.h
