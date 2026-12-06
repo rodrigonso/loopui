@@ -3,11 +3,11 @@
 #include "harness/crash.h"
 #include "harness/platform.h"
 #include "harness/protocol.h"
-#include "loopui/platform/crash/crash.h"
+#include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/host/offscreen_host.h"
-#include "loopui/host/process.h"
-#include "loopui/host/context.h"
+#include "loopui/host/offscreen_internal.h"
+#include "loopui/host/host.h"
+#include "loopui/host/context_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -136,7 +136,7 @@ namespace
 
     void GuardFrameMemory(SArena*, SArena* frameArena, const SChar*)
     {
-        if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Host::c_frameMemory);
+        if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Host::Internal::c_frameMemory);
     }
 
     int DieBuilding(void (*build)(), const SChar* directory)
@@ -146,9 +146,9 @@ namespace
         config.AppName = S("LoopUICrashTests");
         config.Initialize = GuardFrameMemory;
         config.Build = build;
-        Host::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &config;
-        Host::Offscreen::Host* host = Host::Offscreen::Create(desc);
+        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
         for (int frame = 0; frame < 3; ++frame) Host::Offscreen::Step(host, 16667);
         return 0;
     }
@@ -160,7 +160,7 @@ namespace
         config.AppName = S("LoopUICrashTests");
         config.Initialize = initialize;
         config.Build = [] {};
-        Host::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &config;
         Host::Offscreen::Create(desc);
         return 0;

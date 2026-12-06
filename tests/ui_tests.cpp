@@ -1,12 +1,14 @@
 #include "tests/test_common.h"
+#include "loopui/core/types/arena_internal.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/tasks/tasks.h"
-#include "loopui/platform/windowing/windowing.h"
-#include "loopui/host/offscreen_host.h"
-#include "loopui/platform/event_queue/event_queue.h"
-#include "loopui/host/process.h"
+#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/text_shaper.h"
+#include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/host/offscreen_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/controls/app_bar.h"
@@ -17,12 +19,13 @@
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
-#include "loopui/ui/components/composites/collections/list_core.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/composites/overlays/popover.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
@@ -222,7 +225,7 @@ namespace
                 if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
                 Text(S("count"), g->Clicks);
                 Text(S("completions"), g->Completions);
-                Text(S("time"), Host::GetFrameTimeUs());
+                Text(S("time"), UI::GetFrameTimeUs());
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 UI::TextInput::Build(S("copy"), g->Copy, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 openMenu = UI::Button(S("open_menu"), SString_Literal(frame, S("Open menu")));
@@ -506,7 +509,7 @@ namespace
     struct Session
     {
         Host::Config App = {};
-        Host::Offscreen::Host* Host = nullptr;
+        Host::Offscreen::Instance* Host = nullptr;
         Automation::Engine* Engine = nullptr;
     };
 
@@ -515,7 +518,7 @@ namespace
     {
         auto* session = new Session();
         session->App = app;
-        Host::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &session->App;
         desc.AppDataDirectory = dataDirectory;
         desc.Size = size;
@@ -1219,6 +1222,19 @@ namespace
     {
         Session* a = Open<0>();
         Session* b = Open<1>();
+        int dataA = 11, dataB = 22;
+        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        CHECK(Host::GetAppData() == nullptr);
+        CHECK(Host::GetAppData<int>() == nullptr);
+        Host::SetAppData(&dataA);
+        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        CHECK(Host::GetAppData<int>() == nullptr);
+        Host::SetAppData(&dataB);
+        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        CHECK(Host::GetAppData() == &dataA);
+        CHECK(Host::GetAppData<int>() == &dataA);
+        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        CHECK(Host::GetAppData<int>() == &dataB);
         DO(a->Engine, "click submit_slow_task");
         CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(a->Host)) == 1);
         CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(b->Host)) == 0);
@@ -3596,7 +3612,7 @@ namespace
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->Automated = Host::IsAutomated();
+            g->Automated = UI::IsAutomated();
             g->Field = UI::TextInput::MakeState(permanentArena, 64);
             g->Bare = UI::TextInput::MakeState(permanentArena, 64);
             g->Tree = UI::TreeView::MakeState(permanentArena);
@@ -4294,7 +4310,7 @@ namespace
             return -1;
         }
 
-        static void Apply(const UI::ReorderCore::Move& move)
+        static void Apply(const UI::ListView::ReorderMove& move)
         {
             const i64 from = IndexOf(move.SourceKey);
             if (from < 0 || (move.LastSourceKey && move.LastSourceKey != move.SourceKey)) return;

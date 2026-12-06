@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/internal/text_core_internal.h"
-#include "loopui/core/emoji.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
+#include "loopui/core/emoji_internal.h"
 
 namespace UI::TextCore
 {
@@ -693,7 +692,7 @@ namespace UI::TextCore
         const SChar* text = content.Data->Base;
         const u32 length = content.Data->Length;
         const u32 revision = SString_Revision(content);
-        const u32 metricsGeneration = Renderer::GlyphAtlas::GetMetricsGeneration();
+        const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
         const bool sameText =
             !cache->LayoutInvalid && cache->Current && cache->Current->TextLength == length
             && cache->Current->Text == text && cache->TextRevision == revision;

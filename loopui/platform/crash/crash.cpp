@@ -1,7 +1,8 @@
 #include "loopui/pch.h"
-#include "loopui/platform/crash/crash.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/logging/logger_internal.h"
 #if S_PLATFORM_WINDOWS
 #include <stdio.h>
 #else

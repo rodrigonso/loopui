@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/core/types/arena.h"
-#include "loopui/core/memory/memory.h"
+#include "loopui/core/types/arena_internal.h"
+#include "loopui/core/memory/memory_internal.h"
 
 #include <atomic>
 

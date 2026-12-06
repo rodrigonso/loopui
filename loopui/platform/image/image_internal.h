@@ -1,6 +1,11 @@
 #pragma once
 #include "loopui/platform/image/image.h"
 
+namespace Image
+{
+    void Initialize(SArena* permanentArena);
+}
+
 namespace Image::Internal
 {
     inline constexpr u32 c_maxImageCount = 4096;

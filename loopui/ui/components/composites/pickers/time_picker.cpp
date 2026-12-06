@@ -1,12 +1,11 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/time_picker.h"
-#include "loopui/ui/components/composites/pickers/picker_field.h"
+#include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/core/time.h"
 
 namespace UI::TimePicker
@@ -226,7 +225,7 @@ namespace UI::TimePicker
         {
             DefaultRenderForeground(column);
             const bool keyed = column->DataAs<ColumnResult>().Keyed && column->State.KeyboardFocus != KeyboardFocusState::None;
-            Chrome::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.SampleFocusT());
+            UI::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.SampleFocusT());
         }
 
         Outcome HandleColumnKeys(State* state, const Element& element, Column column, const Clock& clock)
@@ -401,27 +400,27 @@ namespace UI::TimePicker
             if (!IsValid(value)) value = NoTime;
             const bool hasValue = IsValid(value);
 
-            const ButtonOptions buttonOptions = PickerField::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
+            const ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
             Element& trigger = BeginButton<Result>(id, buttonOptions);
             {
-                const u16 fontSize = PickerField::FontSize(buttonOptions);
+                const u16 fontSize = PickerCore::FontSize(buttonOptions);
                 if (hasValue)
                 {
                     SChar formatted[16];
                     if (clock.Use12Hour) FormatTime12(value, formatted, 16);
                     else FormatTime24(value, formatted, 16);
-                    PickerField::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerField::TextColor(buttonOptions, trigger));
+                    PickerCore::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerCore::TextColor(buttonOptions, trigger));
                 }
                 else
                 {
-                    PickerField::Placeholder(options._Placeholder, fontSize);
+                    PickerCore::Placeholder(options._Placeholder, fontSize);
                 }
-                PickerField::TrailingIcon(IconId::Clock, fontSize);
+                PickerCore::TrailingIcon(IconId::Clock, fontSize);
             }
             const ElementResult triggerResult = EndButton();
 
-            const PickerField::Toggle toggle = PickerField::TakeToggle(triggerResult, &state->Core, disabled);
-            if (toggle == PickerField::Toggle::Opened) Open(state);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            if (toggle == PickerCore::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {
                 const TimeOfDay now = Now();
@@ -433,15 +432,15 @@ namespace UI::TimePicker
             TimeOfDay chosen = value;
             bool changed = false;
             bool committed = false;
-            if (PickerField::TakeClear(triggerResult, options._Required, hasValue))
+            if (PickerCore::TakeClear(triggerResult, options._Required, hasValue))
             {
                 chosen = NoTime;
                 changed = committed = true;
             }
 
-            Overlay::FlyoutParams params = PickerField::FlyoutParams(triggerResult, options._Anchor);
+            Overlay::FlyoutParams params = PickerCore::FlyoutParams(triggerResult, options._Anchor);
             params.MinWidth = (u16)max(0, params.AnchorRect.Right - params.AnchorRect.Left);
-            PickerField::BeginFlyout(id, &state->Core, params, size, Theme::Spacing::S);
+            PickerCore::BeginFlyout(id, &state->Core, params, size, Theme::Spacing::S);
             Outcome outcome = {};
             if (Overlay::AcceptsContent(&state->Core)) outcome = BuildContent(state, clock, size);
 
@@ -450,9 +449,9 @@ namespace UI::TimePicker
                 chosen = state->Pending;
                 changed = true;
             }
-            switch (PickerField::ResolveEnding(&state->Core, toggle, outcome.Commit, outcome.Cancel))
+            switch (PickerCore::ResolveEnding(&state->Core, toggle, outcome.Commit, outcome.Cancel))
             {
-            case PickerField::Ending::Commit:
+            case PickerCore::Ending::Commit:
                 if (state->Pending != value)
                 {
                     chosen = state->Pending;
@@ -462,8 +461,8 @@ namespace UI::TimePicker
                 state->Touched = false;
                 Close(state);
                 break;
-            case PickerField::Ending::Cancel:
-            case PickerField::Ending::Dismiss:
+            case PickerCore::Ending::Cancel:
+            case PickerCore::Ending::Dismiss:
                 chosen = state->Original;
                 changed = chosen != value;
                 state->Touched = false;
@@ -473,7 +472,7 @@ namespace UI::TimePicker
             }
             Overlay::EndFlyout(&state->Core);
 
-            return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
         }
     }
 

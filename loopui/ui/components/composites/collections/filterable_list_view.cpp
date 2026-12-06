@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/composites/collections/filterable_list_view.h"
+#include "loopui/ui/components/composites/collections/filterable_list_view_internal.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/container.h"
 
 namespace UI::FilterableListView

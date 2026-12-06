@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/platform/http/http.h"
-#include "loopui/platform/event_queue/event_queue.h"
-#include "loopui/host/hosts.h"
+#include "loopui/platform/http/http_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include <stdio.h>
 #include <string.h>
@@ -399,7 +398,7 @@ namespace
 
         // The final request has reached the server, which won't answer: shut down with it in flight.
         if (g.Held != c_noSocket || g.Frames > 5000) Host::RequestShutdown();
-        else Host::RequestNextFrame(Host::FrameReason::Animation);
+        else UI::RequestNextFrame(UI::FrameReason::Animation);
     }
 }
 

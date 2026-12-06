@@ -1005,7 +1005,7 @@ int main(int argc, char** argv)
         ctx.IsTimeOrSyncCpp = ctx.IsSyncCpp || (lowerRel == "loopui/core/time.cpp");
         ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/") || lowerRel == "loopui/core/crash.cpp";
         ctx.IsLoggingDir = lowerRel.starts_with("loopui/platform/logging/");
-        ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji.h") || lowerRel.starts_with("tests/");
+        ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji_internal.h") || lowerRel.starts_with("tests/");
         ctx.HeapAllowed = IsHeapAllowlisted(lowerRel);
         ctx.BannerAllowed = IsBannerAllowlisted(lowerRel);
 

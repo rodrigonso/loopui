@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 // Delayed and periodic tasks on a queue with virtual time wait here, on its clock, instead of
 // on the platform's timers. Advance hands each due one to the backend as a plain task; its work

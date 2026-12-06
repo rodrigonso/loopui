@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
-#include "loopui/ui/frame.h"
-#include "loopui/ui/settings.h"
+#include "loopui/ui/frame_internal.h"
+#include "loopui/ui/settings_internal.h"
+#include "loopui/ui/theme_internal.h"
 
 namespace UI::Settings
 {
@@ -368,7 +369,7 @@ namespace UI::Settings
         UI::Internal::SaveSettings();
     }
 
-    void SetUseRoundedCorners(bool enabled)
+    void SetRoundedCornersEnabled(bool enabled)
     {
         if (g_settings->UseRoundedCorners == enabled) return;
         g_settings->UseRoundedCorners = enabled;
@@ -395,7 +396,7 @@ namespace UI::Settings
 
     bool IsShadowsEnabled() { return g_settings && g_settings->ShadowsEnabled; }
 
-    void SetFrostedLayers(bool enabled)
+    void SetFrostedLayersEnabled(bool enabled)
     {
         if (g_settings->FrostedLayers == enabled) return;
         g_settings->FrostedLayers = enabled;

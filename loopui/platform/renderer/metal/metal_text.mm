@@ -1,11 +1,11 @@
 #include "loopui/pch_platform.h"
-#include "loopui/core/emoji.h"
+#include "loopui/core/emoji_internal.h"
 #include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/metal/metal_renderer.h"
-#include "loopui/platform/renderer/text_policy.h"
-#include "loopui/platform/renderer/text_shaper.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/metal/metal_renderer_internal.h"
+#include "loopui/platform/renderer/internal/text_policy.h"
+#include "loopui/platform/renderer/internal/text_shaper.h"
 #include "loopui/platform/text/text.h"
 
 namespace Renderer
@@ -1124,7 +1124,7 @@ namespace Renderer
     {
         @autoreleasepool
         {
-            if (TextPolicy::DrawImageIcon(icon, rect, color, fontSize, alignment)) return;
+            if (DrawImageIcon(icon, rect, color, fontSize, alignment)) return;
 
             if (!icon || color.A == 0) return;
             Icons::Symbol symbol = {};
@@ -1198,7 +1198,7 @@ namespace Renderer
         @autoreleasepool
         {
             InlineMetrics imageMetrics = {};
-            if (TextPolicy::MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
+            if (MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
 
             if (!icon) return {};
             Icons::Symbol symbol = {};
@@ -1206,7 +1206,7 @@ namespace Renderer
             u32 length = 0;
             if (!EncodeIconGlyph(icon, &symbol, characters, &length)) return {};
             const u16 size = TextPolicy::ResolveSize(fontSize);
-            const FontMetrics strut = TextPolicy::StrutMetrics(size);
+            const FontMetrics strut = StrutMetrics(size);
 
             Size16 natural = {};
             FontMetrics contentFace = strut;

@@ -3,6 +3,7 @@
 #include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/theme.h"
+#include "loopui/platform/icons/icons.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI
@@ -356,5 +357,153 @@ namespace UI
             taken = true;
         }
         return taken;
+    }
+
+    namespace Chrome
+    {
+        enum class Edge : u8
+        {
+            None,
+            Quiet,
+            Control,
+        };
+
+        inline Color EdgeColor(Edge edge)
+        {
+            switch (edge)
+            {
+            case Edge::Quiet:
+            case Edge::Control: return Theme::GetColor(Theme::ColorToken::BorderSubtle);
+            default: return {};
+            }
+        }
+
+        inline Color ContentOn(Color fill)
+        {
+            return fill == Theme::GetColor(Theme::ColorToken::Accent) ? Theme::GetColor(Theme::ColorToken::AccentForeground) : Theme::TextOn(fill);
+        }
+
+        inline Color DividerColor() { return Theme::GetColor(Theme::ColorToken::Border); }
+
+        enum class Emphasis : u8
+        {
+            Neutral,
+            Accent,
+            Danger,
+            Outline,
+            Quiet,
+        };
+
+        struct Paint
+        {
+            Color Fill;
+            Color Content;
+            Color Outline;
+        };
+
+        inline Paint FillFor(Emphasis emphasis)
+        {
+            const Color text = Theme::GetColor(Theme::ColorToken::Text);
+            switch (emphasis)
+            {
+            case Emphasis::Accent:
+            {
+                const Color fill = Theme::GetColor(Theme::ColorToken::Accent);
+                return { fill, ContentOn(fill), {} };
+            }
+            case Emphasis::Danger:
+            {
+                const Color fill = Theme::GetColor(Theme::ColorToken::Danger);
+                return { fill, ContentOn(fill), {} };
+            }
+            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Quiet) };
+            case Emphasis::Quiet: return { {}, text, {} };
+            default: return { Theme::GetColor(Theme::ColorToken::SurfaceMuted), text, EdgeColor(Edge::Quiet) };
+            }
+        }
+
+        inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style)
+        {
+            const ComponentMetrics metrics = GetComponentMetrics(size);
+            ElementOptions frame = ElementOptions{}
+                                       .Padding(metrics.Insets)
+                                       .Gap(metrics.Gap)
+                                       .Border(ControlBorder())
+                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
+            if (style == FieldStyle::Outlined)
+            {
+                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted)).BorderColor(EdgeColor(Edge::Control));
+            }
+            return frame;
+        }
+
+        inline Color FieldAffixColor() { return Theme::GetColor(Theme::ColorToken::TextSecondary); }
+
+        enum class SurfaceRole : u8
+        {
+            Panel,
+            Floating,
+            Dialog,
+        };
+
+        inline ElementOptions Surface(SurfaceRole role)
+        {
+            ElementOptions surface = ElementOptions{}.Border(ControlBorder()).BorderColor(EdgeColor(Edge::Quiet));
+            if (role == SurfaceRole::Panel)
+            {
+                return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface)).BorderRadius(BorderRadius(Theme::PanelRadius()));
+            }
+            const u16 radius = role == SurfaceRole::Dialog ? Theme::SurfaceRadius() : Theme::PanelRadius();
+            return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
+                .BorderRadius(BorderRadius(radius))
+                .Frost()
+                .BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
+        }
+
+        inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius)
+        {
+            if (!host || !host->Behavior.Hoverable) return;
+            const f32 hotT = host->State.SampleHotT();
+            if (hotT > 0.0f)
+            {
+                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hotT), radius, radius, radius, radius);
+            }
+            const f32 activeT = host->State.SampleActiveT();
+            if (activeT > 0.0f)
+            {
+                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(activeT), radius, radius, radius,
+                    radius);
+            }
+        }
+
+        enum class Status : u8
+        {
+            Info,
+            Success,
+            Warning,
+            Danger,
+        };
+
+        inline Color StatusColor(Status status)
+        {
+            switch (status)
+            {
+            case Status::Success: return Theme::GetColor(Theme::ColorToken::Success);
+            case Status::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
+            case Status::Danger: return Theme::GetColor(Theme::ColorToken::Danger);
+            default: return Theme::GetColor(Theme::ColorToken::Info);
+            }
+        }
+
+        inline Icons::Icon StatusIcon(Status status)
+        {
+            switch (status)
+            {
+            case Status::Success: return Icons::Id::Completed;
+            case Status::Warning: return Icons::Id::Warning;
+            case Status::Danger: return Icons::Id::Error;
+            default: return Icons::Id::Info;
+            }
+        }
     }
 }

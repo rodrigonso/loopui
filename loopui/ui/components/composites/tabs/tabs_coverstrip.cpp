@@ -1,5 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/internal/chrome.h"
+#include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
 #include "loopui/ui/components/composites/tabs/tabs_internal.h"
 #include "loopui/platform/renderer/renderer.h"

@@ -202,7 +202,7 @@ already are.
 ## Settings
 
 See `loopui docs api Settings --raw` for `Host::Settings::Section`, `RegisterSection`, `Save`,
-`RequestSaveAfterInitialization`, and `SetAppData`/`GetAppData`. Settings are stored in one JSON
+and `RequestSaveAfterInitialization`. Settings are stored in one JSON
 file, `config.json` in the app's data directory, where each subsystem owns a named section:
 
 - **`RegisterSection`** calls `Load` straight away with the section as it was saved, or with
@@ -249,8 +249,8 @@ g_prefs.Compact = true;
 Host::Settings::Save();
 ```
 
-`SetAppData(pointer)` and `GetAppData<T>()` keep one pointer of the app's own on the context,
-for code that has no other way to reach the app's state.
+`Host::SetAppData(pointer)` and `Host::GetAppData<T>()` keep one pointer of the app's own on the
+current context, for code that has no other way to reach the app's state.
 
 ## Logging
 

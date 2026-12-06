@@ -1,6 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace Tasks
 {

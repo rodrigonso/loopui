@@ -7,6 +7,15 @@ namespace EventQueue
     struct Queue;
 }
 
+namespace Http
+{
+    void Initialize(const SChar* appName);
+    // Cancels every request and waits, at most a couple of seconds, until the platform can no
+    // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
+    void Shutdown();
+    u32 InFlight(EventQueue::Queue* queue);
+}
+
 // Shared portable HTTP core (implemented in http.cpp) and the thin backend hooks implemented by
 // winhttp_http.cpp and nsurlsession_http.mm.
 namespace Http::Internal
@@ -60,6 +69,7 @@ namespace Http::Internal
         i64 nativeCode = 0);
     void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
     void ReleaseSlot(Slot* slot);
+    void ReleaseQueue(EventQueue::Queue* queue);
 }
 
 namespace Http::Backend

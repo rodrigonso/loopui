@@ -1,5 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/ui/frame.h"
+#include "loopui/ui/frame_internal.h"
 #include "loopui/core/types/arena.h"
 
 namespace UI

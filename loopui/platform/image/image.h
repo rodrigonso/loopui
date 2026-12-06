@@ -91,8 +91,6 @@ namespace Image
         bool Succeeded() const { return IsValid(Image); }
     };
 
-    void Initialize(SArena* permanentArena);
-
     LoadResult LoadFromFile(const SChar* path, const LoadOptions& options = {});
     LoadResult LoadFromMemory(const void* encodedBytes, u32 encodedByteCount, const LoadOptions& options = {});
     LoadResult LoadFromAppResource(const SChar* relativePath, const LoadOptions& options = {});

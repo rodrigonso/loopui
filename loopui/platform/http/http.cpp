@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace Http
 {

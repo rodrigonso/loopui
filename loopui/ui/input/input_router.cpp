@@ -1316,14 +1316,14 @@ namespace UI
         return -1;
     }
 
-    void PushEvent(const ::Input::Event& evt)
+    void Internal::PushEvent(const ::Input::Event& evt)
     {
         Event uiEvt = {};
         static_cast<::Input::Event&>(uiEvt) = evt;
         PushEvent(uiEvt);
     }
 
-    void PushEvent(const Event& evt)
+    void Internal::PushEvent(const Event& evt)
     {
         auto* ctx = g_Context;
         Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);

@@ -1,11 +1,10 @@
 #pragma once
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/internal/text_core.h"
 #include "loopui/core/types/sstring.h"
 
 namespace UI::TextEditor
 {
-    inline constexpr size_t BufferReserve = TextCore::DocumentBufferReserve;
+    inline constexpr size_t BufferReserve = 256ull * 1024ull * 1024ull;
 
     struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
@@ -64,17 +63,7 @@ namespace UI::TextEditor
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("textEditor");
-        struct Data
-        {
-            const TextCore::State* Content = nullptr;
-            TextCore::Frame Frame = {};
-            TextCore::Palette Palette = {};
-            ElementID EditorIdentity = {};
-            Color GutterColor = {};
-            f32 GutterWidth = 0.0f;
-            bool LineNumbers = false;
-            bool ReadOnly = false;
-        };
+        struct Data;
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         u8 Changed : 1 = false;

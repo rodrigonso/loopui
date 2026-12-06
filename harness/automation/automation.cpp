@@ -3,17 +3,17 @@
 #include "harness/automation/command.h"
 #include "harness/common.h"
 #include "harness/platform.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/platform/http/http.h"
+#include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/tasks/tasks.h"
-#include "loopui/platform/event_queue/event_queue.h"
-#include "loopui/host/offscreen_host.h"
+#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/host/offscreen_internal.h"
 #include "loopui/host/host.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -32,7 +32,7 @@ namespace Harness::Automation
     struct Engine
     {
         SArena Permanent = {};
-        Host::Offscreen::Host* Host = nullptr;
+        Host::Offscreen::Instance* Host = nullptr;
         SChar ImageDirectory[c_maxPath] = {};
         bool HasImageDirectory = false;
 
@@ -60,7 +60,7 @@ namespace Harness::Automation
     {
         using Input::Event;
         using Input::EventKind;
-        namespace FrameReason = Host::FrameReason;
+        namespace FrameReason = UI::FrameReason;
 
         Engine* g = nullptr;
 
@@ -140,7 +140,7 @@ namespace Harness::Automation
                 FailFatal(S("app_closed"));
                 return &g->EmptyRoot;
             }
-            Host::MakeCurrent(Host::Offscreen::GetContext(g->Host));
+            Host::BindContext(Host::Offscreen::GetContext(g->Host));
             SArena_Reset(&g->SnapshotArena);
             const bool counting = Perf::IsEnabled();
             Perf::Enable(false);
@@ -1484,7 +1484,7 @@ namespace Harness::Automation
 
         void PreferCommand(const Command& c)
         {
-            Host::Offscreen::Host* host = g->Host;
+            Host::Offscreen::Instance* host = g->Host;
             if (c.Preference != Preference::None)
             {
                 switch (c.Preference)
@@ -1496,7 +1496,7 @@ namespace Harness::Automation
                 }
                 if (!Step() || !SettleWindow() || !Settle(c)) return;
             }
-            const Host::Environment& environment = Host::Offscreen::GetEnvironment(host);
+            const UI::Environment& environment = Host::Offscreen::GetEnvironment(host);
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("theme"), Text(environment.SystemDark ? S("dark") : S("light")));
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));

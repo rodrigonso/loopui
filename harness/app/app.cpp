@@ -4,15 +4,15 @@
 #include "harness/platform.h"
 #include "harness/protocol.h"
 #include "loopui/core/json.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
+#include "loopui/core/types/arena_internal.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/host/app.h"
-#include "loopui/platform/event_queue/event_queue.h"
-#include "loopui/host/hosts.h"
-#include "loopui/host/offscreen_host.h"
-#include "loopui/host/process.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/host/host.h"
+#include "loopui/host/offscreen_internal.h"
 
 namespace Harness
 {
@@ -46,7 +46,7 @@ namespace Harness
             LaunchOptions Launch = {};
             int ExitCode = 0;
 
-            Host::Offscreen::Host* Host = nullptr;
+            Host::Offscreen::Instance* Host = nullptr;
             Automation::Engine* Engine = nullptr;
             SArena ReplyArena = {};
             char Line[65536] = {};
@@ -271,7 +271,7 @@ namespace Harness
 
         int Serve(Server* server)
         {
-            Host::Offscreen::HostDesc desc = {};
+            Host::Offscreen::Desc desc = {};
             desc.App = &server->App;
             desc.AppDataDirectory = server->DataDirectory;
             if (server->Launch.Size.Width) desc.Size = server->Launch.Size;

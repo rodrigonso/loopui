@@ -4,7 +4,7 @@
 #import <dispatch/dispatch.h>
 
 #include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 #if !__has_feature(objc_arc)
 #error "The macOS tasks backend requires Objective-C ARC."

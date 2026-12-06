@@ -1,5 +1,5 @@
 #include "loopui/pch_platform.h"
-#include "loopui/core/memory/memory.h"
+#include "loopui/core/memory/memory_internal.h"
 
 #include <sys/mman.h>
 #include <unistd.h>

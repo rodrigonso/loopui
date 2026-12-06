@@ -3,6 +3,7 @@
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
+#include "loopui/ui/action_types.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"
@@ -77,7 +78,12 @@ namespace UI
         },
     };
 
-    void ValidateElementData(const Element& element, const ElementType& type);
+    namespace Internal
+    {
+        void ValidateElementData(const Element& element, const ElementType& type);
+        void RequestStateAnimation();
+    }
+
     enum class KeyboardFocusState : u8
     {
         None = 0,
@@ -166,8 +172,6 @@ namespace UI
         Renderer::ShadowStyle Shadow = {};
     };
 
-    void RequestStateAnimation();
-
     struct ElementState
     {
         u64 KeyboardFocusTargetID = 0;
@@ -194,19 +198,19 @@ namespace UI
 
         inline f32 SampleHotT() const
         {
-            if (HotSettling) RequestStateAnimation();
+            if (HotSettling) Internal::RequestStateAnimation();
             return HotT;
         }
 
         inline f32 SampleActiveT() const
         {
-            if (ActiveSettling) RequestStateAnimation();
+            if (ActiveSettling) Internal::RequestStateAnimation();
             return ActiveT;
         }
 
         inline f32 SampleFocusT() const
         {
-            if (FocusSettling) RequestStateAnimation();
+            if (FocusSettling) Internal::RequestStateAnimation();
             return FocusT;
         }
 
@@ -240,13 +244,13 @@ namespace UI
 
         template <typename TResult> const typename TResult::Data& DataAs() const
         {
-            ValidateElementData(*this, ElementTypeOf<TResult>);
+            Internal::ValidateElementData(*this, ElementTypeOf<TResult>);
             return *static_cast<const typename TResult::Data*>(Data);
         }
 
         template <typename TResult> typename TResult::Data& DataAs()
         {
-            ValidateElementData(*this, ElementTypeOf<TResult>);
+            Internal::ValidateElementData(*this, ElementTypeOf<TResult>);
             return *static_cast<typename TResult::Data*>(Data);
         }
     };
@@ -623,33 +627,6 @@ namespace UI
         }
     };
 
-    // Lifecycle. A host context owns its UI and drives these; apps never call them.
-    namespace Internal
-    {
-        struct Context;
-        Context* Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
-            const Environment& initialEnv = {}, const HostCallbacks& host = {});
-        void Destroy(Context* context);
-        void Bind(Context* context);
-        bool IsFrameRendering();
-        void CheckBalanced(const SChar* builder);
-        const Rect32* GetDragAreas(u32* outCount);
-        struct DropAnswer
-        {
-            u32 AcceptedKinds = 0;
-            u32 EventsRead = 0;
-        };
-        DropAnswer GetDropAnswer();
-        void DeferEvent(Event* evt);
-        void RegisterFrameCleanup(void (*fn)());
-        void RegisterProcessShutdown(void (*fn)());
-        void ShutdownProcess();
-    }
-    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
-    void Build();
-    void EndFrame();
-    void EndFrameData();
-
     void DefaultRenderBackground(Element* element);
     void DefaultRenderForeground(Element* element);
     void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2);
@@ -732,9 +709,6 @@ namespace UI
     void PushInheritedStyle(const InheritedStyle& style);
     void PopInheritedStyle();
     const InheritedStyle& GetInheritedStyle();
-
-    void PushEvent(const ::Input::Event& evt);
-    void PushEvent(const Event& evt);
 
     bool NextEvent(Event** evt);
     void ConsumeEvent(Event* evt);
@@ -825,7 +799,6 @@ namespace UI
     SArena* GetPermanentArena();
     Size32 GetWindowSize();
     Layer GetCurrentFloatingLayer();
-    Cursor GetFrameCursor();
     u32 GetCurrentFrame();
 
     f32 GetAnimationRate();

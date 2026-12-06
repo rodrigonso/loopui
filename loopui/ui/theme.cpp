@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/ui/animations.h"
-#include "loopui/ui/frame.h"
-#include "loopui/ui/theme.h"
+#include "loopui/ui/frame_internal.h"
+#include "loopui/ui/theme_internal.h"
 
 namespace UI::Theme
 {
@@ -455,13 +455,11 @@ namespace UI::Theme
 
     const SChar* MonoFontFamily() { return g_theme->Active.MonoFontFamily; }
 
-    bool UseRoundedCorners() { return !g_theme || g_theme->UseRoundedCorners; }
-
     namespace
     {
         u16 ScaledRadius(u8 design)
         {
-            if (!UseRoundedCorners() || design == 0) return 0;
+            if ((g_theme && !g_theme->UseRoundedCorners) || design == 0) return 0;
             const u16 scaled = Sp(design);
             return scaled ? scaled : 1;
         }

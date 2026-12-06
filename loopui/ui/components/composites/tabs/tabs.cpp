@@ -4,7 +4,6 @@
 #include "loopui/ui/components/composites/tabs/tabs_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/divider.h"
 
 namespace UI::Tabs

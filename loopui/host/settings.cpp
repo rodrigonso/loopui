@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/host/settings.h"
+#include "loopui/host/settings_internal.h"
 
 namespace Host::Settings
 {
@@ -18,7 +18,6 @@ namespace Host::Settings
         bool HasLoadedRoot = false;
         bool SaveAfterInitialization = false;
         u32 SaveSuppressionDepth = 0;
-        void* AppData = nullptr;
         Section Sections[c_maxRegisteredSections] = {};
         u32 SectionCount = 0;
     };
@@ -245,8 +244,4 @@ namespace Host::Settings
 
         SArena_Release(&scratch);
     }
-
-    void SetAppData(void* data) { g_settings->AppData = data; }
-
-    void* GetAppDataRaw() { return g_settings->AppData; }
 }

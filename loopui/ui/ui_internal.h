@@ -2,11 +2,38 @@
 
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
+#include "loopui/ui/frame_internal.h"
+#include "loopui/ui/settings_internal.h"
+#include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
-#include "loopui/ui/settings.h"
 
 namespace UI::Internal
 {
+    struct Context;
+
+    // Lifecycle. A host context owns its UI and drives these; apps never call them.
+    Context* Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
+        const Environment& initialEnv = {}, const HostCallbacks& host = {});
+    void Destroy(Context* context);
+    void Bind(Context* context);
+    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
+    void Build();
+    void EndFrame();
+    void EndFrameData();
+    void PushEvent(const ::Input::Event& evt);
+    void PushEvent(const Event& evt);
+    Cursor GetFrameCursor();
+    bool IsFrameRendering();
+    void CheckBalanced(const SChar* builder);
+    const Rect32* GetDragAreas(u32* outCount);
+    struct DropAnswer
+    {
+        u32 AcceptedKinds = 0;
+        u32 EventsRead = 0;
+    };
+    DropAnswer GetDropAnswer();
+    void DeferEvent(Event* evt);
+
     enum class InputModality : u8 { Pointer, Keyboard };
     enum class ScrollChildren : u8 { All, Scrolled, Exempt };
 

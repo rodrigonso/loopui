@@ -1,4 +1,4 @@
-#include "../../shader_abi.h"
+#include "../../internal/shader_abi.h"
 
 // radii = (TL, TR, BR, BL). Picks the radius for the point's quadrant: x > 0 is the
 // right half and, in screen-Y-down coords, y > 0 is the bottom.

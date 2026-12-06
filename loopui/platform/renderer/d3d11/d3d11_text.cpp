@@ -1,11 +1,11 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/text_shaper.h"
-#include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/internal/text_shaper.h"
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 #include "loopui/platform/text/text.h"
-#include "loopui/platform/renderer/text_policy.h"
+#include "loopui/platform/renderer/internal/text_policy.h"
 #include <new>
 
 namespace Renderer
@@ -860,7 +860,8 @@ namespace Renderer
             }
 
             bool leftToRight = true;
-            for (u32 i = 0; i < shaped.RunCount && leftToRight; i++) leftToRight = (shaped.Runs[i].BidiLevel & 1) == 0;
+            const Text::ShapedRun* runs = shaped.Runs;
+            for (u32 i = 0; i < shaped.RunCount && leftToRight; i++) leftToRight = (runs[i].BidiLevel & 1) == 0;
             if (!leftToRight || !MeasureLeftToRightCarets(layout, request.Length, arena, shaped.CaretOffsets))
             {
                 MeasureCaretsByHitTest(layout, request.Length, shaped.CaretOffsets);
@@ -999,7 +1000,7 @@ namespace Renderer
 
     void DrawIcon(Icons::Icon icon, Rect32 position, Color color, u16 fontSize, TextAlign align)
     {
-        if (TextPolicy::DrawImageIcon(icon, position, color, fontSize, align)) return;
+        if (DrawImageIcon(icon, position, color, fontSize, align)) return;
 
         SArenaScope arena(g_frameState->FrameArena);
         SChar characters[2] = {};
@@ -1038,7 +1039,7 @@ namespace Renderer
     InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
     {
         InlineMetrics imageMetrics = {};
-        if (TextPolicy::MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
+        if (MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
 
         SArenaScope arena(g_frameState->FrameArena);
         SChar characters[2] = {};
@@ -1053,7 +1054,7 @@ namespace Renderer
             TextPolicy::SaturateDimension(shaped.PrimaryMetrics.LineHeight) };
 
         const InlineMetrics result =
-            TextPolicy::ResolveIconBox(natural, shaped.PrimaryMetrics, TextPolicy::StrutMetrics(TextPolicy::ResolveSize(fontSize)));
+            TextPolicy::ResolveIconBox(natural, shaped.PrimaryMetrics, StrutMetrics(TextPolicy::ResolveSize(fontSize)));
         Text::Release(&shaped);
         return result;
     }

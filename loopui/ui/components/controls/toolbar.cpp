@@ -1,6 +1,5 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/toolbar.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"

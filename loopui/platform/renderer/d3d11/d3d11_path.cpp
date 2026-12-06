@@ -1,6 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/renderer/path_internal.h"
-#include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 
 #include "path_vs.h"
 #include "path_ps.h"

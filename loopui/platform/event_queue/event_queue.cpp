@@ -2,7 +2,7 @@
 #include "loopui/core/utils.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace EventQueue
 {

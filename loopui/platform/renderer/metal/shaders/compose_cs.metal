@@ -1,4 +1,4 @@
-#include "../../shader_abi.h"
+#include "../../internal/shader_abi.h"
 
 // The W3C non-separable blend modes, as in compose_cs.hlsl: they keep a colour's chroma while
 // moving its luminosity, so a near-black backdrop stays neutral instead of turning vivid.

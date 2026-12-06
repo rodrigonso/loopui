@@ -85,22 +85,9 @@ namespace UI::Overlay
         u8 _FrameCancelled : 1 = false;
     };
 
-    namespace Internal
+    struct PanelState : State
     {
-        struct Placement
-        {
-            Inset PanelOffset = {};
-            Opt<u16> Width = {};
-            u16 MinWidth = 1;
-            u16 MaxWidth = 1;
-            Opt<u16> Height = {};
-            u16 MaxHeight = 1;
-            Overlay::Anchor Side = Overlay::Anchor::Bottom;
-        };
-
-        Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window);
-
-        struct Parts
+        struct PartsState
         {
             Element* Body = nullptr;
             u8 BodyOpen : 1 = false;
@@ -108,17 +95,7 @@ namespace UI::Overlay
             u8 HadFooter : 1 = false;
             u8 HasFooter : 1 = false;
         };
-
-        void ApplyPanelShell(ElementOptions* panel);
-        void BeginBody(Parts* parts, const ElementOptions& viewport, const ElementOptions& content);
-        ElementOptions BodyContent(const ElementOptions& options, u16 gap);
-        bool BeginFooter(Parts* parts, const ElementOptions& options);
-        void EndFooter(Parts* parts);
-    }
-
-    struct PanelState : State
-    {
-        Internal::Parts Parts = {};
+        PartsState Parts = {};
 
         Element* _FrameScrim = nullptr;
         SString _FrameTitle = {};
@@ -131,14 +108,6 @@ namespace UI::Overlay
         u8 _FrameDismissable : 1 = false;
         u8 _FrameLightDismiss : 1 = false;
     };
-
-    namespace Internal
-    {
-        bool BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
-            bool dismissable, bool lightDismiss, f32* outPresence);
-        void AttachPanel(PanelState* state, Element* panel);
-        bool EndScrimPanel(PanelState* state, ElementResult* outBase);
-    }
 
     Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options = {},
         const ElementType& type = ElementTypeOf<FlyoutResult>);

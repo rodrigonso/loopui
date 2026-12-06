@@ -1,12 +1,13 @@
 #pragma once
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/internal/reorder_core.h"
-#include "loopui/ui/components/internal/collection_data.h"
-#include "loopui/ui/components/internal/type_ahead.h"
+#include "loopui/ui/components/composites/collections/collections.h"
 
 namespace UI::ListView
 {
     struct State;
+
+    using LabelFn = Collections::LabelFn;
+    using ReorderMove = Collections::ReorderMove;
 
     inline constexpr u64 InvalidRowKey = 0;
 
@@ -52,7 +53,7 @@ namespace UI::ListView
         f32 DividerThickness = 0.0f;
         Opt<Color> DividerColor = {};
         Input::NavigateInfo InitialNavigation = {};
-        TypeAhead::LabelFn LabelAt = nullptr;
+        LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
         u8 RevealCursor : 1 = false;
         u8 Submit : 1 = false;
@@ -69,9 +70,9 @@ namespace UI::ListView
     {
         static constexpr const SChar* TypeName = LOOPUI_S("listView");
         using Data = Collections::ViewData;
-        static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
+        static Json::Value CaptureData(const Data& data, SArena* arena);
         i64 ActivatedIndex = -1;
-        ReorderCore::Move Reorder = {};
+        ReorderMove Reorder = {};
         u8 ReorderActive : 1 = false;
     };
 

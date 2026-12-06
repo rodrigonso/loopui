@@ -4,7 +4,6 @@
 #include "loopui/ui/components/controls/breadcrumb.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/card.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
@@ -72,8 +71,7 @@ namespace Gallery
         void SplitViews()
         {
             BeginSection(S("split_section"), S("Split view"));
-            UI::BeginContainer(S("split_frame"),
-                UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(220))));
+            UI::BeginCard(S("split_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0).Height(UI::SizePixels(UI::Sp(220))));
             {
                 UI::SplitView::Begin(S("split_view"), g->Split, UI::SplitView::Options{}.MinFirst(120).MinSecond(160).Step(8));
 
@@ -105,7 +103,7 @@ namespace Gallery
 
                 UI::SplitView::End(g->Split);
             }
-            UI::EndContainer();
+            UI::EndCard();
             EndSection();
         }
 
@@ -266,7 +264,7 @@ namespace Gallery
         void Bars()
         {
             BeginSection(S("bars_section"), S("Toolbar and status bar"));
-            UI::BeginContainer(S("bars_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Column());
+            UI::BeginCard(S("bars_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0));
             {
                 UI::BeginToolbar(S("layout_toolbar"), UI::ToolbarOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
                 {
@@ -302,7 +300,7 @@ namespace Gallery
                 }
                 UI::EndStatusBar();
             }
-            UI::EndContainer();
+            UI::EndCard();
             EndSection();
         }
 

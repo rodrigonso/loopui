@@ -1,8 +1,9 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/sheet.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/button.h"
 

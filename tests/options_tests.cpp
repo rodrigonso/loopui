@@ -1,6 +1,6 @@
 #include "tests/test_common.h"
-#include "loopui/host/offscreen_host.h"
-#include "loopui/host/process.h"
+#include "loopui/host/offscreen_internal.h"
+#include "loopui/host/host.h"
 #include "loopui/ui/components/controls/alert.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/badge.h"
@@ -526,7 +526,7 @@ namespace
         Renderer::FramePixels Pixels = {};
     };
 
-    Frame Capture(Host::Offscreen::Host* host, u32 option, Value value, SArena* arena)
+    Frame Capture(Host::Offscreen::Instance* host, u32 option, Value value, SArena* arena)
     {
         g_option = option;
         g_value = value;
@@ -577,11 +577,11 @@ void RunOptionsTests()
     for (const Component& component : c_components)
     {
         g_component = &component;
-        Host::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &config;
         desc.Size = { 640, 480 };
         desc.ReducedMotion = true;
-        Host::Offscreen::Host* host = Host::Offscreen::Create(desc);
+        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
 
         for (u32 option = 0; option < OptionCount; ++option)
         {

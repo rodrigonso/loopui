@@ -103,7 +103,7 @@ namespace App
                 if (pickedSize >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)pickedSize);
 
                 if (UI::Toggle(S("frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted layers"))).Toggled)
-                    UI::Settings::SetFrostedLayers(!UI::Settings::IsFrostedLayersEnabled());
+                    UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
             }
             UI::EndContainer();
 

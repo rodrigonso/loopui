@@ -3,7 +3,6 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/icons/icons.h"
-#include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/path.h"
 
@@ -19,32 +18,11 @@ namespace Renderer
 
     struct Target;
 
-    void Initialize(SArena* permanentArena);
-    void Shutdown();
     bool RegisterFontData(const void* fontData, u32 fontDataSize);
 
-    Target* CreateWindowTarget(Windowing::Handle window);
-    Target* CreateTextureTarget();
-    void DestroyTarget(Target* target);
-
-    void WaitForTarget(Target* target);
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor);
-    bool EndFrame();
-    void CancelFrame();
-
-    FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena);
-
-    struct FrameTimings
-    {
-        f32 GpuMs = 0.0f;
-        f32 WaitMs = 0.0f;
-    };
-    FrameTimings GetFrameTimings();
-    void SetGpuTimingEnabled(bool enabled);
-
-    void InvalidateTextRenderingParameters();
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize);
     u32 GetDefaultFontGeneration();
+    u32 GetFontMetricsGeneration();
 
     void FillRect(Rect32 rect, Color color, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void DrawRect(Rect32 rect, Color color, i16 strokeWidth = 1, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);

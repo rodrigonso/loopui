@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/core/perf.h"
-#include "loopui/core/types/arena.h"
+#include "loopui/core/perf_internal.h"
+#include "loopui/core/types/arena_internal.h"
 
 namespace
 {

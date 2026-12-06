@@ -1,11 +1,10 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
-#include "loopui/ui/components/composites/pickers/picker_field.h"
+#include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 
 namespace UI::ColorPicker
 {
@@ -577,7 +576,7 @@ namespace UI::ColorPicker
             const u16 swatchInset = Sp(Theme::Spacing::XS);
             const Size defaultWidth =
                 options._SwatchOnly ? SizePixels(controlHeight) : SizePixels(Em(showAlpha ? c_defaultAlphaWidthEm : c_defaultWidthEm));
-            ButtonOptions buttonOptions = PickerField::TriggerOptions(options, size, options._Style, defaultWidth);
+            ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, defaultWidth);
             if (options._SwatchOnly)
             {
                 buttonOptions.Layout.Padding = Padding(swatchInset);
@@ -586,7 +585,7 @@ namespace UI::ColorPicker
 
             Element& trigger = BeginButton<Result>(id, buttonOptions);
             {
-                const u16 fontSize = PickerField::FontSize(buttonOptions);
+                const u16 fontSize = PickerCore::FontSize(buttonOptions);
                 const i32 border = 2 * (i32)ControlBorder().Top;
                 const u16 swatchExtent = options._SwatchOnly ? (u16)max(1, (i32)controlHeight - 2 * (i32)swatchInset - border)
                                                              : (u16)(fontSize + Sp(Theme::Spacing::XXS));
@@ -597,35 +596,35 @@ namespace UI::ColorPicker
                 {
                     SChar hexLabel[12];
                     FormatColorHex(value, showAlpha, hexLabel, 12);
-                    PickerField::Label(SString_FromCStr(GetArena(), hexLabel), fontSize, PickerField::TextColor(buttonOptions, trigger));
+                    PickerCore::Label(SString_FromCStr(GetArena(), hexLabel), fontSize, PickerCore::TextColor(buttonOptions, trigger));
                 }
             }
             const ElementResult triggerResult = EndButton();
 
-            const PickerField::Toggle toggle = PickerField::TakeToggle(triggerResult, &state->Core, disabled);
-            if (toggle == PickerField::Toggle::Opened) Open(state);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            if (toggle == PickerCore::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {
                 state->Original = value;
                 state->NeedsSeed = false;
             }
 
-            PickerField::BeginFlyout(id, &state->Core, PickerField::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::L);
+            PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::L);
             Color picked = value;
             bool done = false;
             bool cancelled = false;
             if (Overlay::AcceptsContent(&state->Core)) picked = BuildEditor(state, value, options, size, &done, &cancelled);
 
             bool committed = false;
-            switch (PickerField::ResolveEnding(&state->Core, toggle, done && !cancelled, cancelled))
+            switch (PickerCore::ResolveEnding(&state->Core, toggle, done && !cancelled, cancelled))
             {
-            case PickerField::Ending::Cancel:
+            case PickerCore::Ending::Cancel:
                 picked = state->Original;
                 state->Picked = PickedFrom(picked, state->Picked);
                 Close(state);
                 break;
-            case PickerField::Ending::Commit:
-            case PickerField::Ending::Dismiss:
+            case PickerCore::Ending::Commit:
+            case PickerCore::Ending::Dismiss:
                 committed = true;
                 Close(state);
                 break;
@@ -636,7 +635,7 @@ namespace UI::ColorPicker
             if (changed) state->Last = picked;
             Overlay::EndFlyout(&state->Core);
 
-            return PickerField::FinishResult<Result>(trigger, triggerResult, picked, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<Result>(trigger, triggerResult, picked, changed, committed, IsOpen(state));
         }
     }
 

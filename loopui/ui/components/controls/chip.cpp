@@ -5,7 +5,6 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 
 namespace UI
 {

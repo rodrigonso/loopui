@@ -2,9 +2,8 @@
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/core/time.h"
 
 namespace UI::Calendar
@@ -317,7 +316,7 @@ namespace UI::Calendar
                 for (Element* cell = FirstChildOf(week); cell; cell = NextSiblingOf(cell))
                 {
                     if (!cell->Is<DayResult>() || cell->DataAs<DayResult>().Day != cursor) continue;
-                    Chrome::DrawFocusRing(cell->Geometry.BorderRect, BorderRadius(cell->Style.BorderRadius.TopLeft), focus, 3);
+                    UI::DrawFocusRing(cell->Geometry.BorderRect, BorderRadius(cell->Style.BorderRadius.TopLeft), focus, 3);
                     return;
                 }
             }

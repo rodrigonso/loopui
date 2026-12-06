@@ -1,9 +1,10 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
 #include "loopui/ui/components/internal/id_table.h"
-#include "loopui/ui/components/composites/collections/list_core.h"
-#include "loopui/ui/components/composites/collections/grid_core.h"
-#include "loopui/ui/components/composites/collections/selection_core.h"
+#include "loopui/ui/components/internal/type_ahead.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
+#include "loopui/ui/components/composites/internal/grid_core.h"
+#include "loopui/ui/components/composites/internal/selection_core.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
@@ -13,6 +14,7 @@
 
 namespace UI::TreeView
 {
+    Json::Value Result::CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
     namespace
     {
         enum ExpandState : u8

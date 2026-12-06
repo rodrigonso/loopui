@@ -4,7 +4,6 @@
 #include "loopui/ui/components/controls/chip.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 
 namespace UI::TagInput
 {
@@ -129,7 +128,7 @@ namespace UI::TagInput
         void RenderTagFrame(Element* element)
         {
             DefaultRenderForeground(element);
-            Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, element->DataAs<Result>().FieldFocusT);
+            UI::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, element->DataAs<Result>().FieldFocusT);
         }
 
         i32 BuildChips(const State* state, ComponentSize size, bool disabled)

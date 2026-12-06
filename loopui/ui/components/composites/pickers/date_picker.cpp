@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/date_picker.h"
-#include "loopui/ui/components/composites/pickers/picker_field.h"
+#include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
@@ -76,27 +76,27 @@ namespace UI::DatePicker
             bool changed = false;
             bool committed = false;
 
-            const ButtonOptions buttonOptions = PickerField::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
+            const ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
             Element& trigger = BeginButton<Result>(id, buttonOptions);
             {
-                const u16 fontSize = PickerField::FontSize(buttonOptions);
+                const u16 fontSize = PickerCore::FontSize(buttonOptions);
                 if (Calendar::IsValid(chosen))
                 {
                     SChar formatted[48];
                     if (options._Format == Format::Long) Calendar::FormatDateLong(chosen, formatted, 48);
                     else Calendar::FormatDateIso(chosen, formatted, 48);
-                    PickerField::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerField::TextColor(buttonOptions, trigger));
+                    PickerCore::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerCore::TextColor(buttonOptions, trigger));
                 }
                 else
                 {
-                    PickerField::Placeholder(options._Placeholder, fontSize);
+                    PickerCore::Placeholder(options._Placeholder, fontSize);
                 }
-                PickerField::TrailingIcon(IconId::Calendar, fontSize);
+                PickerCore::TrailingIcon(IconId::Calendar, fontSize);
             }
             const ElementResult triggerResult = EndButton();
 
-            const PickerField::Toggle toggle = PickerField::TakeToggle(triggerResult, &state->Core, disabled);
-            if (toggle == PickerField::Toggle::Opened)
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            if (toggle == PickerCore::Toggle::Opened)
             {
                 Open(state);
                 Calendar::Date start = Calendar::IsValid(chosen) ? chosen : Calendar::Today();
@@ -104,13 +104,13 @@ namespace UI::DatePicker
                 if (Calendar::IsValid(options._Max) && Calendar::Compare(start, options._Max) > 0) start = options._Max;
                 Calendar::SetCursor(state->Calendar, start);
             }
-            if (PickerField::TakeClear(triggerResult, options._Required, Calendar::IsValid(chosen)))
+            if (PickerCore::TakeClear(triggerResult, options._Required, Calendar::IsValid(chosen)))
             {
                 chosen = {};
                 changed = committed = true;
             }
 
-            PickerField::BeginFlyout(id, &state->Core, PickerField::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::M);
+            PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::M);
             bool pick = false;
             bool cancel = false;
             if (Overlay::AcceptsContent(&state->Core))
@@ -124,12 +124,12 @@ namespace UI::DatePicker
                 }
                 cancel = calendar.Cancelled;
             }
-            const PickerField::Ending ending = PickerField::ResolveEnding(&state->Core, toggle, pick, cancel);
-            if (ending == PickerField::Ending::Commit) committed = true;
-            if (ending != PickerField::Ending::None) Close(state);
+            const PickerCore::Ending ending = PickerCore::ResolveEnding(&state->Core, toggle, pick, cancel);
+            if (ending == PickerCore::Ending::Commit) committed = true;
+            if (ending != PickerCore::Ending::None) Close(state);
             Overlay::EndFlyout(&state->Core);
 
-            return PickerField::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
         }
     }
 

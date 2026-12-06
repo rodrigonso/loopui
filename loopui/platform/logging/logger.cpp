@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/core/time.h"
+#include "loopui/core/time_internal.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/platform/logging/logger.h"
+#include "loopui/platform/logging/logger_internal.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

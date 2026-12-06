@@ -1,11 +1,11 @@
 #include "loopui/pch_platform.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/material.h"
-#include "loopui/platform/renderer/text_shaper.h"
-#include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/internal/material.h"
+#include "loopui/platform/renderer/internal/text_shaper.h"
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 
 #define S_CLOSEHANDLE_AND_NULL(handle)                                                                                                     \
     do                                                                                                                                     \

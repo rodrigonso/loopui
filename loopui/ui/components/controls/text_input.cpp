@@ -8,11 +8,21 @@
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI::TextInput
 {
+    struct Result::Data
+    {
+        const TextCore::State* Content = nullptr;
+        TextCore::Frame Frame = {};
+        TextCore::Palette Palette = {};
+        ElementID EditorIdentity = {};
+        bool ReadOnly = false;
+        bool Password = false;
+        bool Masked = false;
+    };
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 8);

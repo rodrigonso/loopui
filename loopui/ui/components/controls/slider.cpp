@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI
@@ -230,7 +230,7 @@ namespace UI
             if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr);
             if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr);
 
-            if (owner) Chrome::DrawFocusRing(thumb, BorderRadius(cr), owner->State.SampleFocusT());
+            if (owner) UI::DrawFocusRing(thumb, BorderRadius(cr), owner->State.SampleFocusT());
         }
 
         f32 AdvanceThumb(AnimFloat* anim, f32 target, bool snapping)
@@ -260,7 +260,7 @@ namespace UI
             const i32 lowX = ThumbCenterX(*track, low);
             const i32 highX = ThumbCenterX(*track, high);
 
-            const bool rounded = Theme::UseRoundedCorners();
+            const bool rounded = Settings::IsRoundedCornersEnabled();
             const i32 thickness = track->Config.TrackThickness;
             const i32 trackTop = centerY - thickness / 2;
             const u16 trackCR = rounded ? (u16)(thickness / 2) : (u16)0;

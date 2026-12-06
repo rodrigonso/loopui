@@ -2,7 +2,7 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/ui/frame.h"
+#include "loopui/ui/action_types.h"
 
 struct SArena;
 

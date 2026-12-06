@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
 
 namespace UI
 {
@@ -17,7 +16,7 @@ namespace UI
         Size32 MeasureIcon(LayoutNode* node, Constraints constraints)
         {
             auto* d = &AsElement(node)->DataAs<IconResult>();
-            const u32 metricsGeneration = Renderer::GlyphAtlas::GetMetricsGeneration();
+            const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
             const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
             if (!d->MetricsResolved || d->MetricsGeneration != metricsGeneration || d->FontGeneration != fontGeneration)
             {

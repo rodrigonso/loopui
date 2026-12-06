@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/composites/overlays/overlay.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/platform/renderer/renderer.h"
 
@@ -285,14 +284,14 @@ namespace UI::Overlay
             return content;
         }
 
-        void BeginBody(Parts* parts, const ElementOptions& viewport, const ElementOptions& content)
+        void BeginBody(PanelState::PartsState* parts, const ElementOptions& viewport, const ElementOptions& content)
         {
             parts->Body = &BeginContainer(S("__body"), viewport);
             BeginContainer(S("__content"), content);
             parts->BodyOpen = true;
         }
 
-        bool BeginFooter(Parts* parts, const ElementOptions& options)
+        bool BeginFooter(PanelState::PartsState* parts, const ElementOptions& options)
         {
             if (parts->FooterOpen) return false;
             if (parts->BodyOpen)
@@ -307,7 +306,7 @@ namespace UI::Overlay
             return true;
         }
 
-        void EndFooter(Parts* parts)
+        void EndFooter(PanelState::PartsState* parts)
         {
             if (!parts->FooterOpen) return;
             EndContainer();

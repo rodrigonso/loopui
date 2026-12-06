@@ -1,12 +1,11 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
-#include "loopui/ui/components/composites/pickers/picker_field.h"
+#include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 
 namespace UI::ComboBox
 {
@@ -115,15 +114,15 @@ namespace UI::ComboBox
         state->_FrameLastVisibleRow = 0;
         state->_FrameCursorIndex = -1;
 
-        const ButtonOptions btnOpts = PickerField::TriggerOptions(options, state->_FrameSize, options._Style, SizeFit());
+        const ButtonOptions btnOpts = PickerCore::TriggerOptions(options, state->_FrameSize, options._Style, SizeFit());
         Element& triggerElement = BeginButton<Result>(id, btnOpts);
-        const u16 fontSize = PickerField::FontSize(btnOpts);
-        PickerField::Label(options._SelectedLabel, fontSize, PickerField::TextColor(btnOpts, triggerElement), btnOpts);
-        if (options._ShowChevron) PickerField::TrailingIcon(IconId::ChevronDown, fontSize);
+        const u16 fontSize = PickerCore::FontSize(btnOpts);
+        PickerCore::Label(options._SelectedLabel, fontSize, PickerCore::TextColor(btnOpts, triggerElement), btnOpts);
+        if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
         ElementResult trigger = EndButton();
         state->_FrameTriggerBox = trigger.Box;
 
-        if (PickerField::TakeToggle(trigger, &state->Core, options.Behavior.Disabled.Or(false)) == PickerField::Toggle::Opened) Open(state);
+        if (PickerCore::TakeToggle(trigger, &state->Core, options.Behavior.Disabled.Or(false)) == PickerCore::Toggle::Opened) Open(state);
 
         if (!Overlay::IsShowing(&state->Core) && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
         {
@@ -159,7 +158,7 @@ namespace UI::ComboBox
 
         const Params& params = state->_FrameParams;
 
-        Overlay::FlyoutParams coreParams = PickerField::FlyoutParams(state->_FrameTriggerBox, options._Anchor);
+        Overlay::FlyoutParams coreParams = PickerCore::FlyoutParams(state->_FrameTriggerBox, options._Anchor);
         const Rect32 screenAnchor = coreParams.AnchorRect;
 
         u16 flyoutW = (u16)max(1, screenAnchor.Right - screenAnchor.Left);

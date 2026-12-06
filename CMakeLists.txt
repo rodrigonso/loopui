@@ -161,25 +161,23 @@ set(LOOPUI_CORE_SOURCES
 set(LOOPUI_RUNTIME_SOURCES
     loopui/host/context.cpp
     loopui/host/debug_overlay.cpp
-    loopui/host/headless_host.cpp
-    loopui/host/offscreen_host.cpp
-    loopui/host/process.cpp
-    loopui/host/settings.cpp
-    loopui/host/window_host.cpp)
+    loopui/host/host.cpp
+    loopui/host/offscreen.cpp
+    loopui/host/settings.cpp)
 
 set(LOOPUI_IMAGE_SOURCES
     loopui/platform/image/image_internal.cpp)
 
 set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/commands.cpp
-    loopui/platform/renderer/draw_list.cpp
-    loopui/platform/renderer/glyph_atlas.cpp
-    loopui/platform/renderer/image_cache.cpp
-    loopui/platform/renderer/material.cpp
+    loopui/platform/renderer/internal/draw_list.cpp
+    loopui/platform/renderer/internal/glyph_atlas.cpp
+    loopui/platform/renderer/internal/image_cache.cpp
+    loopui/platform/renderer/internal/material.cpp
     loopui/platform/renderer/path.cpp
-    loopui/platform/renderer/text_shaper.cpp
+    loopui/platform/renderer/internal/text_shaper.cpp
     loopui/platform/renderer/text_draw.cpp
-    loopui/platform/renderer/text_policy.cpp)
+    loopui/platform/renderer/internal/text_policy.cpp)
 
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
@@ -207,10 +205,10 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/primitives/grid.cpp
     loopui/ui/components/primitives/icon.cpp
     loopui/ui/components/primitives/image.cpp
-    loopui/ui/components/composites/collections/grid_core.cpp
-    loopui/ui/components/composites/collections/list_core.cpp
+    loopui/ui/components/composites/internal/grid_core.cpp
+    loopui/ui/components/composites/internal/list_core.cpp
     loopui/ui/components/composites/collections/list_view.cpp
-    loopui/ui/components/composites/collections/selection_core.cpp
+    loopui/ui/components/composites/internal/selection_core.cpp
     loopui/ui/components/composites/overlays/modal.cpp
     loopui/ui/components/internal/scroll_core.cpp
     loopui/ui/components/internal/reorder_core.cpp
@@ -253,7 +251,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/pickers/date_picker.cpp
     loopui/ui/components/composites/pickers/time_picker.cpp
     loopui/ui/components/composites/pickers/color_picker.cpp
-    loopui/ui/components/composites/pickers/picker_field.cpp
+    loopui/ui/components/composites/internal/picker_core.cpp
     loopui/ui/components/composites/collections/tree_view.cpp)
 
 set(LOOPUI_WINDOWS_BACKEND_SOURCES
@@ -328,13 +326,16 @@ endif()
 set(LOOPUI_PORTABLE_HEADERS
     loopui/core/compiler.h
     loopui/core/crash.h
-    loopui/core/emoji.h
+    loopui/core/crash_internal.h
+    loopui/core/emoji_internal.h
     loopui/core/json.h
-    loopui/core/memory/memory.h
-    loopui/core/perf.h
+    loopui/core/memory/memory_internal.h
+    loopui/core/perf_internal.h
     loopui/core/time.h
+    loopui/core/time_internal.h
     loopui/core/utils.h
     loopui/core/types/arena.h
+    loopui/core/types/arena_internal.h
     loopui/core/types/basictypes.h
     loopui/core/types/sarray.h
     loopui/core/types/ssparseset.h
@@ -343,7 +344,6 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/core/types/sstring.h
     loopui/core/types/synchronization.h
     loopui/platform/app_resources/app_resources.h
-    loopui/platform/crash/crash.h
     loopui/platform/crash/crash_internal.h
     loopui/platform/filesystem/filesystem.h
     loopui/platform/http/http.h
@@ -354,42 +354,49 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/input/drop.h
     loopui/platform/input/drop_internal.h
     loopui/platform/event_queue/event_queue.h
+    loopui/platform/event_queue/event_queue_internal.h
     loopui/platform/input/input.h
     loopui/platform/input/input_internal.h
     loopui/platform/logging/logger.h
-    loopui/platform/renderer/glyph_atlas.h
-    loopui/platform/renderer/draw_list.h
-    loopui/platform/renderer/image_cache.h
-    loopui/platform/renderer/material.h
+    loopui/platform/logging/logger_internal.h
+    loopui/platform/renderer/internal/glyph_atlas.h
+    loopui/platform/renderer/internal/draw_list.h
+    loopui/platform/renderer/internal/image_cache.h
+    loopui/platform/renderer/internal/material.h
     loopui/platform/renderer/path.h
     loopui/platform/renderer/path_internal.h
-    loopui/platform/renderer/text_policy.h
+    loopui/platform/renderer/internal/text_policy.h
+    loopui/platform/renderer/internal/text_shaper.h
     loopui/platform/renderer/renderer.h
-    loopui/platform/renderer/shader_abi.h
+    loopui/platform/renderer/renderer_internal.h
+    loopui/platform/renderer/shaped_text.h
+    loopui/platform/renderer/internal/shader_abi.h
     loopui/platform/renderer/types.h
     loopui/host/app.h
-    loopui/host/context.h
-    loopui/host/debug_overlay.h
-    loopui/host/host_loop.h
-    loopui/host/hosts.h
-    loopui/host/offscreen_host.h
-    loopui/host/process.h
+    loopui/host/context_internal.h
     loopui/host/host.h
+    loopui/host/offscreen_internal.h
     loopui/host/settings.h
+    loopui/host/settings_internal.h
     loopui/platform/tasks/tasks.h
     loopui/platform/tasks/tasks_internal.h
     loopui/platform/text/text.h
+    loopui/ui/action_types.h
     loopui/ui/frame.h
+    loopui/ui/frame_internal.h
     loopui/ui/settings.h
+    loopui/ui/settings_internal.h
     loopui/ui/input/actions.h
     loopui/ui/input/actions_internal.h
     loopui/ui/layout.h
     loopui/ui/theme.h
+    loopui/ui/theme_internal.h
     loopui/ui/ui.h
     loopui/ui/ui_internal.h
     loopui/ui/animations.h
     loopui/ui/components/internal/component.h
     loopui/platform/windowing/windowing.h
+    loopui/platform/windowing/windowing_internal.h
     loopui/ui/components/controls/app_bar.h
     loopui/ui/components/controls/badge.h
     loopui/ui/components/controls/button.h
@@ -398,13 +405,16 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/primitives/divider.h
     loopui/ui/components/composites/collections/command_palette.h
     loopui/ui/components/composites/collections/filterable_list_view.h
+    loopui/ui/components/composites/collections/filterable_list_view_internal.h
     loopui/ui/components/primitives/grid.h
     loopui/ui/components/primitives/icon.h
     loopui/ui/components/primitives/image.h
-    loopui/ui/components/composites/collections/grid_core.h
-    loopui/ui/components/composites/collections/list_core.h
+    loopui/ui/components/composites/collections/collections.h
+    loopui/ui/components/composites/internal/collection_data.h
+    loopui/ui/components/composites/internal/grid_core.h
+    loopui/ui/components/composites/internal/list_core.h
     loopui/ui/components/composites/collections/list_view.h
-    loopui/ui/components/composites/collections/selection_core.h
+    loopui/ui/components/composites/internal/selection_core.h
     loopui/ui/components/composites/overlays/modal.h
     loopui/ui/components/internal/scroll_core.h
     loopui/ui/components/internal/reorder_core.h
@@ -415,6 +425,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/composites/tabs/tabs.h
     loopui/ui/components/composites/tabs/tabs_internal.h
     loopui/ui/components/primitives/text.h
+    loopui/ui/components/primitives/text_internal.h
     loopui/ui/components/internal/text_core.h
     loopui/ui/components/internal/text_edit.h
     loopui/ui/components/controls/text_editor.h
@@ -430,6 +441,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/composites/overlays/toast.h
     loopui/ui/components/composites/overlays/sheet.h
     loopui/ui/components/composites/overlays/overlay.h
+    loopui/ui/components/composites/overlays/overlay_internal.h
     loopui/ui/components/controls/slider.h
     loopui/ui/components/controls/radio_group.h
     loopui/ui/components/composites/fields/number_field.h
@@ -449,7 +461,7 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/composites/pickers/date_picker.h
     loopui/ui/components/composites/pickers/time_picker.h
     loopui/ui/components/composites/pickers/color_picker.h
-    loopui/ui/components/composites/pickers/picker_field.h)
+    loopui/ui/components/composites/internal/picker_core.h)
 
 option(LOOPUI_BUILD_HEADER_CHECKS "Compile each portable header on its own" ${PROJECT_IS_TOP_LEVEL})
 set(LOOPUI_SELF_CONTAINED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/self_contained")
@@ -477,7 +489,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 set(LOOPUI_SHADER_ABI_HEADER
-    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shader_abi.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/internal/shader_abi.h")
 
 if(WIN32)
     find_program(LOOPUI_FXC NAMES fxc REQUIRED)

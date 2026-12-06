@@ -4,7 +4,6 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI
@@ -14,8 +13,18 @@ namespace UI
         void DrawCheckboxBox(Element* outer, Rect32 boxRect)
         {
             auto* data = &outer->DataAs<CheckboxResult>();
-            Chrome::DrawCheckBox(boxRect, ControlBorder(), SquareCornerRadius((f32)data->BoxSize), data->IsChecked, data->CheckedColor,
-                data->UncheckedColor, data->IconSize, &data->BackgroundColor, &data->CheckOpacity, outer);
+            const Border border = ControlBorder();
+            const u16 radius = SquareCornerRadius((f32)data->BoxSize);
+            const Color bgColor = Animate(&data->BackgroundColor, data->IsChecked ? data->CheckedColor : data->UncheckedColor, Motion::State);
+            const Color borderColor = data->IsChecked ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
+            Renderer::DrawBorder(boxRect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
+            Chrome::DrawStateOverlays(outer, boxRect, radius);
+
+            const f32 checkOpacity = Animate(&data->CheckOpacity, data->IsChecked ? 1.0f : 0.0f, Motion::State);
+            if (checkOpacity > 0.01f)
+            {
+                Renderer::DrawIcon(Icons::Id::Checkmark, boxRect, Chrome::ContentOn(data->CheckedColor).ScaleAlpha(checkOpacity), data->IconSize);
+            }
         }
 
         void RenderCheckboxBox(Element* box)

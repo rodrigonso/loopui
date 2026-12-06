@@ -87,7 +87,7 @@ namespace Gallery
 
         const SChar* FileKind(u64 id) { return c_kinds[id % 4 == 0 ? 3 : id % 4 == 1 ? 1 : id % 4 == 2 ? 2 : 0]; }
 
-        void ApplyMove(const UI::ReorderCore::Move& move)
+        void ApplyMove(const UI::ListView::ReorderMove& move)
         {
             u32 count = c_noteCount + 3;
             i64 from = -1;

@@ -3,7 +3,6 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI
@@ -38,7 +37,7 @@ namespace UI
             Color targetColor = data->IsOn ? data->OnColor : data->OffColor;
             Color trackColor = Animate(&data->TrackColor, targetColor, Motion::State);
 
-            const bool rounded = Theme::UseRoundedCorners();
+            const bool rounded = Settings::IsRoundedCornersEnabled();
             u16 trackCR = rounded ? ClampCornerRadius((u16)data->TrackHeight, (f32)data->TrackWidth, (f32)data->TrackHeight) : 0;
 
             Rect32 trackRect = element->Geometry.BorderRect;

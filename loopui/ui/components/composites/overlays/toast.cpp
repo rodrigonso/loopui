@@ -2,7 +2,6 @@
 #include "loopui/ui/components/composites/overlays/toast.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/icon.h"

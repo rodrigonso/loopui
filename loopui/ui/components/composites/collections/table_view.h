@@ -1,16 +1,16 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/ui/components/composites/collections/grid_core.h"
+#include "loopui/ui/components/composites/collections/collections.h"
 
 namespace UI::TableView
 {
     struct State;
 
-    using Column = GridCore::Column;
-    using ColumnSizeKind = GridCore::ColumnSizeKind;
-    using SortDirection = GridCore::SortDirection;
-    using ColumnLayoutMode = GridCore::LayoutMode;
+    using Column = Collections::Column;
+    using ColumnSizeKind = Collections::ColumnSizeKind;
+    using SortDirection = Collections::SortDirection;
+    using ColumnLayoutMode = Collections::ColumnLayoutMode;
 
     State* MakeState(SArena* arena);
     void ReleaseState(State* state);
@@ -67,7 +67,7 @@ namespace UI::TableView
     {
         static constexpr const SChar* TypeName = LOOPUI_S("tableView");
         using Data = Collections::ViewData;
-        static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
+        static Json::Value CaptureData(const Data& data, SArena* arena);
 
         i32 SortColumn = -1;
         SortDirection SortDirection = SortDirection::None;

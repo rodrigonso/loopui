@@ -13,8 +13,8 @@
 
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
-#include "loopui/platform/event_queue/event_queue.h"
-#include "loopui/platform/windowing/windowing.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
 
 namespace

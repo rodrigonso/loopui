@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/input/drop_internal.h"
 
@@ -39,21 +39,6 @@ namespace UI
 
     namespace
     {
-        constexpr u32 c_maxLifecycleHooks = 8;
-        void (*g_frameCleanupHooks[c_maxLifecycleHooks])() = {};
-        u32 g_frameCleanupHookCount = 0;
-        void (*g_processShutdownHooks[c_maxLifecycleHooks])() = {};
-        u32 g_processShutdownHookCount = 0;
-
-        void RegisterHook(void (**hooks)(), u32& count, void (*fn)())
-        {
-            if (!fn) return;
-            for (u32 i = 0; i < count; ++i)
-                if (hooks[i] == fn) return;
-            S_FAIL_IF(count >= c_maxLifecycleHooks, S("Too many UI lifecycle hooks registered"));
-            hooks[count++] = fn;
-        }
-
         using Internal::Context;
         using Internal::InputModality;
         using Internal::ScrollChildren;
@@ -569,15 +554,6 @@ namespace UI
         return ctx;
     }
 
-    void Internal::RegisterFrameCleanup(void (*fn)()) { RegisterHook(g_frameCleanupHooks, g_frameCleanupHookCount, fn); }
-    void Internal::RegisterProcessShutdown(void (*fn)()) { RegisterHook(g_processShutdownHooks, g_processShutdownHookCount, fn); }
-    void Internal::ShutdownProcess()
-    {
-        for (u32 i = 0; i < g_processShutdownHookCount; ++i) g_processShutdownHooks[i]();
-        g_frameCleanupHookCount = 0;
-        g_processShutdownHookCount = 0;
-    }
-
     void Internal::Destroy(Context* ctx)
     {
         S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("UI shutdown belongs to the UI thread"));
@@ -615,7 +591,7 @@ namespace UI
         return { drop.Active && drop.TargetID.IsValid() ? drop.TargetKinds : 0u, drop.EventsRead };
     }
 
-    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
+    void Internal::BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
     {
         auto* ctx = g_Context;
         S_FAIL_IF(ctx->FrameDataActive, S("Previous UI frame data was not closed"));
@@ -641,7 +617,7 @@ namespace UI
         ctx->CurrentFloatingLayer = Layer::Normal;
     }
 
-    void Build()
+    void Internal::Build()
     {
         auto* ctx = g_Context;
         Internal::RouteFrameInput();
@@ -657,7 +633,7 @@ namespace UI
         MakeElement(S("__root"), ElementOptions{}.Width(SizePixels(win.Width)).Height(SizePixels(win.Height)).KeyboardNavRootY());
     }
 
-    void EndFrame()
+    void Internal::EndFrame()
     {
         auto* ctx = g_Context;
         Internal::CheckBalanced(S("The frame's build"));
@@ -710,7 +686,6 @@ namespace UI
         ctx->Phases.ArrangeMs += (arrangeMs - ctx->Phases.ArrangeMs) * c_smoothing;
         ctx->Phases.RenderMs += (renderMs - ctx->Phases.RenderMs) * c_smoothing;
 
-        for (u32 i = 0; i < g_frameCleanupHookCount; ++i) g_frameCleanupHooks[i]();
         Internal::PruneKeyboardNavFocus();
         PruneElementPool();
         CompactInternedStrings();
@@ -813,7 +788,7 @@ namespace UI
 
     Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
 
-    void RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
+    void Internal::RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
 
     const Element* GetRootElement()
     {
@@ -958,7 +933,7 @@ namespace UI
     Size32 GetWindowSize() { return g_Context->FrameContext->WindowSize; }
     Layer GetCurrentFloatingLayer() { return g_Context->CurrentFloatingLayer; }
     bool IsFrostEnabled() { return g_Context->FrostEnabled; }
-    Cursor GetFrameCursor() { return g_Context->FrameCursor; }
+    Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
     f32 GetAnimationRate() { return g_Context->AnimRate; }
@@ -966,7 +941,7 @@ namespace UI
     u32 GetElementPoolCapacity() { return g_Context->ElementPool.DenseCapacity; }
     PhaseTimings GetPhaseTimings() { return g_Context->Phases; }
 
-    void ValidateElementData(const Element& element, const ElementType& type)
+    void Internal::ValidateElementData(const Element& element, const ElementType& type)
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("Element data belongs to the UI thread"));
         S_FAIL_IF(!g_Context->FrameDataActive || element.State.LastFrameUsed != g_Context->CurrentFrame,
@@ -980,7 +955,7 @@ namespace UI
         }
     }
 
-    void EndFrameData()
+    void Internal::EndFrameData()
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("UI frames run on the thread that created the context"));
         g_Context->FrameDataActive = g_Context->FrameComplete = false;

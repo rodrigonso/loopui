@@ -4,7 +4,6 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI
@@ -92,7 +91,7 @@ namespace UI
             }
 
             const Element* group = data.Cursor ? GetElement(data.Group) : nullptr;
-            if (group) Chrome::DrawFocusRing(item->Geometry.BorderRect, item->Style.BorderRadius, group->State.SampleFocusT());
+            if (group) UI::DrawFocusRing(item->Geometry.BorderRect, item->Style.BorderRadius, group->State.SampleFocusT());
         }
 
         Size32 MeasureRadioItem(LayoutNode* node, Constraints)

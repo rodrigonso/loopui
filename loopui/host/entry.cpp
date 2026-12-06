@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/compiler.h"
 #include "loopui/host/app.h"
-#include "loopui/host/hosts.h"
+#include "loopui/host/host.h"
 
 namespace
 {

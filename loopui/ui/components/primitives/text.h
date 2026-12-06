@@ -1,7 +1,6 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/platform/renderer/text_shaper.h"
 
 namespace UI::TextCore
 {
@@ -38,11 +37,4 @@ namespace UI
     };
 
     TextResult Text(const SChar* id, SString string, const TextOptions& options = {});
-
-    namespace Internal
-    {
-        bool PrepareLabel(TextResult::Data* data, SString string, const ElementOptions& options);
-        Size32 MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints);
-        void DrawLabel(TextResult::Data* data, const Rect32& rect);
-    }
 }

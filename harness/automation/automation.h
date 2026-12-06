@@ -5,7 +5,7 @@
 
 namespace Host::Offscreen
 {
-    struct Host;
+    struct Instance;
 }
 
 namespace Harness::Automation
@@ -14,7 +14,7 @@ namespace Harness::Automation
 
     struct EngineDesc
     {
-        Host::Offscreen::Host* Host = nullptr;
+        Host::Offscreen::Instance* Host = nullptr;
         const SChar* ImageDirectory = nullptr;
     };
 

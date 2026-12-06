@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/input/actions_internal.h"
-#include "loopui/ui/ui.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sarray.h"

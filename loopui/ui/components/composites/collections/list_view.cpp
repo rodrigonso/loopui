@@ -1,11 +1,13 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/input/actions.h"
-#include "loopui/ui/components/composites/collections/list_core.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
+#include "loopui/ui/components/internal/type_ahead.h"
 #include "loopui/ui/components/internal/component.h"
 
 namespace UI::ListView
 {
+    Json::Value Result::CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
     struct State
     {
         ListCore::State* Core = nullptr;
@@ -591,7 +593,8 @@ namespace UI::ListView
         ElementResult coreResult = ListCore::End(state->Core, S("__lv_scrollbar"));
         Element* outer = GetCurrentParent();
         Result result = MakeResult<Result>(coreResult, outer);
-        result.Reorder = state->_FrameMove;
+        result.Reorder = { state->_FrameMove.SourceKey, state->_FrameMove.LastSourceKey, state->_FrameMove.AnchorKey,
+            state->_FrameMove.After, state->_FrameMove.Valid };
         result.ReorderActive = state->_FrameReorderActive;
         if (!result.ReorderActive && (coreResult.Submitted || state->_FrameSubmit) && state->CursorIndex >= 0)
         {

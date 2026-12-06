@@ -18,6 +18,47 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   Markdown (`render api`), and exposes structured JSON `query`, `diff`, and `check` subcommands
   for agents and scripts.
 
+### Breaking
+
+- **Layer & header layout (`host/`, `platform/`, `core/`):**
+  - `loopui/runtime/*` (`Runtime::`) moved to `loopui/host/*` (`Host::`). Frame/window/clipboard
+    APIs moved to `UI::` (`UI::FrameReason`, `UI::RequestNextFrame`, `UI::RequestFrameAfter`,
+    `UI::GetFrameTimeUs`, `UI::GetFrameDeltaMs`, `UI::GetEnvironment`, `UI::IsAutomated`,
+    `UI::RequestWindowCommand`, `UI::Clipboard`), working uniformly across windowed, offscreen, and
+    headless contexts.
+  - Removed `loopui/host/context.h`; apps use `loopui/host/host.h` (`Host::RequestShutdown`,
+    `Host::SetAppData`, `Host::GetAppData`, `Host::RunWindow`, `Host::RunHeadless`). Moved
+    `SetAppData`/`GetAppData` from `Host::Settings` to `Host::` and replaced
+    `Host::GetAppDataRaw()` with overloaded `Host::GetAppData()`. Host/harness internals
+    (`Host::InitializeProcess`, `Host::ShutdownProcess`, `Host::Context`, `Host::RunFrame`) live
+    in `host/context_internal.h`, `host/offscreen_internal.h`, and `host/debug_overlay_internal.h`.
+  - Moved `event_queue` to `loopui/platform/event_queue/event_queue.h` (`EventQueue::`), `memory`
+    to `loopui/core/memory/`, and `S_FAIL_IF` / crash notes to `loopui/core/crash.h`.
+  - Split `UI::Input` action PODs out of `ui/frame.h` into `loopui/ui/action_types.h` and moved
+    `UI::ComponentSize` into `loopui/ui/theme.h`.
+  - Renamed `UI::Settings::SetUseRoundedCorners` → `SetRoundedCornersEnabled`,
+    `UI::Settings::SetFrostedLayers` → `SetFrostedLayersEnabled`, and removed duplicate
+    `UI::Theme::UseRoundedCorners()` (use `UI::Settings::IsRoundedCornersEnabled()`).
+  - Moved host/harness subsystem lifecycle hooks (`Initialize`, `BeginShutdown`, `Shutdown`,
+    `InFlight`, `Create`/`Destroy`) into `*_internal.h` headers across `platform/tasks`,
+    `platform/http`, `platform/image`, `platform/logging`, `platform/crash`, and
+    `platform/event_queue`.
+- **Component hierarchy, options & naming (`loopui/ui/components/`):**
+  - Replaced all 18 `S_UI_*_BUILDERS` / `S_UI_NO_*_BUILDERS` macros with flat
+    `UI::OptionsBase<Derived, Caps, Data>` constrained by `UI::OptionCap` bitflags.
+  - Reorganized components into `primitives/`, `controls/`, and
+    `composites/{overlays,pickers,fields,collections,tabs}/` (no compatibility forwarding headers).
+  - Removed `controls/checkbox_button.{h,cpp}` (`CheckboxOptions::Framed()` replaces
+    `CheckboxButton`) and `ButtonOptionsBase`.
+  - Renamed scoped component entry points from `BeginBuild`/`EndBuild` to `Begin`/`End`, dropped
+    the `Get*` prefix from component state getters, renamed `TextEditor::Selection` →
+    `SelectionRange` and `TextEditor::Viewport` → `ViewportInfo`, and scoped `Date`/`Weekday`,
+    `Hsv`, and `TimeOfDay` under `UI::Calendar`, `UI::ColorPicker`, and `UI::TimePicker`.
+  - Unified overlay state under `UI::Overlay` (`Modal::State`, `Sheet::State`, `Popover::State`
+    inherit `Overlay::PanelState` / `Overlay::FlyoutState` and share `Overlay::*` methods); moved
+    `TableView`/`TreeView` header/sort results onto `Result` and replaced `TreeView::Row*` getters
+    with `TreeView::Row`.
+
 ### Changed
 
 - Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/core` and `ui/input` strictly below `ui/components`), verified at 0 violations by `loopui_arch check`:

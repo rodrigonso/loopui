@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/internal/text_core_internal.h"
-#include "loopui/core/emoji.h"
+#include "loopui/ui/ui_internal.h"
+#include "loopui/core/emoji_internal.h"
 
 #include <float.h>
 
@@ -749,7 +750,7 @@ namespace UI::TextCore
             Log::Error("TextCore: invalid retained text request");
             return nullptr;
         }
-        const u32 generation = Renderer::GlyphAtlas::GetMetricsGeneration();
+        const u32 generation = Renderer::GetFontMetricsGeneration();
         const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
         if (state->RunGeneration != generation || state->RunFontGeneration != fontGeneration) ClearRuns(state);
         state->RunGeneration = generation;
@@ -877,7 +878,7 @@ namespace UI::TextCore
     const Layout* GetLayout(const State* state)
     {
         if (!state || state->LayoutInvalid || !state->Current
-            || state->MetricsGeneration != Renderer::GlyphAtlas::GetMetricsGeneration()) return nullptr;
+            || state->MetricsGeneration != Renderer::GetFontMetricsGeneration()) return nullptr;
         if (SString_Revision(state->Buffer) != state->TextRevision) return nullptr;
         return state->Current;
     }

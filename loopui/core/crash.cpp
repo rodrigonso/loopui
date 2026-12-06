@@ -1,5 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/core/crash.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/core/types/synchronization.h"
 
 #include <stdio.h>

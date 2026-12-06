@@ -1,15 +1,15 @@
 #pragma once
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/composites/collections/grid_core.h"
-#include "loopui/ui/components/internal/type_ahead.h"
+#include "loopui/ui/components/composites/collections/collections.h"
 
 namespace UI::TreeView
 {
     struct State;
-    using Column = GridCore::Column;
-    using ColumnSizeKind = GridCore::ColumnSizeKind;
-    using ColumnLayoutMode = GridCore::LayoutMode;
-    using SortDirection = GridCore::SortDirection;
+    using Column = Collections::Column;
+    using ColumnSizeKind = Collections::ColumnSizeKind;
+    using ColumnLayoutMode = Collections::ColumnLayoutMode;
+    using SortDirection = Collections::SortDirection;
+    using LabelFn = Collections::LabelFn;
 
     struct Node
     {
@@ -70,7 +70,7 @@ namespace UI::TreeView
         u64 NodesRevision = 0;
         f32 RowHeight = 0.0f;
         f32 IndentWidth = 0.0f;
-        GridCore::Column* Columns = nullptr;
+        Column* Columns = nullptr;
         u32 ColumnCount = 0;
         ColumnLayoutMode ColumnLayout = ColumnLayoutMode::Flex;
         u32 FrozenColumnCount = 0;
@@ -83,7 +83,7 @@ namespace UI::TreeView
         SortDirection SortDirection = SortDirection::None;
         ElementOptions HeaderOptions = {};
         Opt<Padding> BodyPadding = {};
-        TypeAhead::LabelFn LabelAt = nullptr;
+        LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
         u8 MultiSelect : 1 = false;
         u8 ShowExpandIcons : 1 = true;
@@ -102,7 +102,7 @@ namespace UI::TreeView
     {
         static constexpr const SChar* TypeName = LOOPUI_S("treeView");
         using Data = Collections::ViewData;
-        static Json::Value CaptureData(const Data& data, SArena* arena) { return Collections::CaptureView(data, arena); }
+        static Json::Value CaptureData(const Data& data, SArena* arena);
 
         // The user opened or closed ToggledNodeID (the last one, when several changed) since the
         // previous End; Alt+click toggles its subtree too. ExpansionRevision counts every change.

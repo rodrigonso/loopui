@@ -1,8 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/platform/tasks/tasks.h"
-#include "loopui/platform/event_queue/event_queue.h"
-#include "loopui/host/hosts.h"
+#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include <stdio.h>
 
@@ -120,7 +119,7 @@ namespace
     void Begin()
     {
         ++g.Begins;
-        const u64 now = Host::GetFrameTimeUs();
+        const u64 now = UI::GetFrameTimeUs();
         if (now < g.LastTimeUs) g.TimeMonotonic = false;
         g.LastTimeUs = now;
     }

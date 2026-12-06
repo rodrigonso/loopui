@@ -1,7 +1,7 @@
 #include "loopui/ui/layout.h"
 
 #include "loopui/core/compiler.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/utils.h"
 #include <math.h>
 

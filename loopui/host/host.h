@@ -1,33 +1,14 @@
 #pragma once
-#include "loopui/core/types/basictypes.h"
-#include "loopui/core/types/schar.h"
-#include "loopui/platform/windowing/windowing.h"
-#include "loopui/ui/ui.h"
-
-struct SArena;
+#include "loopui/host/app.h"
 
 namespace Host
 {
-    namespace FrameReason = UI::FrameReason;
-    using Environment = UI::Environment;
-    using WindowCommand = UI::WindowCommand;
-
-    void RequestNextFrame(u32 reason);
-    void RequestFrameAfter(u64 delayUs);
-
-    u64 GetFrameTimeUs();
-    f32 GetFrameDeltaMs();
+    int RunWindow(const Config& config);
+    int RunHeadless(const Config& config);
 
     void RequestShutdown();
 
-    const Environment& GetEnvironment();
-    inline bool IsAutomated() { return GetEnvironment().Automated; }
-
-    void RequestWindowCommand(WindowCommand command);
-
-    namespace Clipboard
-    {
-        bool SetText(const SChar* text, u32 length);
-        SChar* GetText(SArena* arena, u32* outLength);
-    }
+    void SetAppData(void* data);
+    void* GetAppData();
+    template <typename T> T* GetAppData() { return static_cast<T*>(GetAppData()); }
 }

@@ -111,6 +111,7 @@ namespace LoopUIArch
     inline bool IsInternalSymbol(std::string_view relPath, std::string_view ns)
     {
         if (relPath.ends_with("_internal.h") || relPath.ends_with("_internal.cpp")) return true;
+        if (relPath.find("/internal/") != std::string_view::npos) return true;
         std::size_t pos = 0;
         while (pos < ns.size())
         {

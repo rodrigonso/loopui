@@ -87,14 +87,15 @@ If you hit `LOOPUI001`, either move the code into a backend directory or add the
 owning portable contract. Backends and `core/compiler.h` are exempt by design. A new portable
 header belongs in `LOOPUI_PORTABLE_HEADERS` and must compile with nothing included before it.
 
-`core/` additionally may not contain a backend directory at all. Anything in core that turns out
-to need the OS is a capability in disguise: promote it to its own subsystem (as `logging/` and
-`memory/` were) or make it genuinely portable (as synchronization, time and thread identity are).
+`core/` may not contain backend directories outside `core/memory/`. Anything else in core that
+turns out to need the OS is a capability in disguise: promote it to its own subsystem under
+`platform/` (as `logging/` and `crash/` were) or make it genuinely portable (as synchronization,
+time and thread identity are).
 
 ## Failing
 
-A LoopUI process has one way to fail on purpose, and one thing it leaves behind however it
-dies (`loopui/platform/crash/crash.h`).
+A LoopUI process has one way to fail on purpose (`S_FAIL_IF` / `S_FAIL` in `loopui/core/crash.h`),
+and one crash-report writer behind it (`loopui/platform/crash/crash_internal.h`).
 
 ```cpp
 S_FAIL_IF(index >= count);                                  // fails when the condition holds
@@ -167,16 +168,16 @@ One thread drives a context: the one that creates it. The host API (`loopui/host
 frame helpers (`loopui/ui/ui.h`) act on the current context, the one most recently created or
 framed. Other threads reach a context only through its event queue.
 
-- **Window host** (`host/window_host.cpp`): the platform thread (`win32_windowing.cpp`,
+- **Window host** (`host/host.cpp`): the platform thread (`win32_windowing.cpp`,
   `macos_windowing.mm`) owns the window and its message pump, and posts input into the context's
   queue. A render thread of the host's own creates the context and runs every frame, so a modal
   resize or move loop on the platform thread never stalls drawing. A drag from another app is
   asked about on the platform thread, which answers with what the UI found in its last frame
   (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
   move; a drop's data is read there while the OS lends it, and posted with the drop.
-- **Headless host** (`host/headless_host.cpp`): the calling thread runs frames, at most one
+- **Headless host** (`host/host.cpp`): the calling thread runs frames, at most one
   every 4 ms, so chained frame requests and chatty worker wakes cannot spin a core.
-- **Offscreen host** (`host/offscreen_host.cpp`): the caller's thread runs one frame per `Step`.
+- **Offscreen host** (`host/offscreen.cpp`): the caller's thread runs one frame per `Step`.
 
 ```
 Wait -> Frame(time, delta, environment, target)
@@ -189,7 +190,7 @@ Wait -> Frame(time, delta, environment, target)
                    +-> Drain the context's EventQueue
 ```
 
-The window and headless hosts wait between frames (`host/host_loop.h`). A frame is due at once
+The window and headless hosts wait between frames (`host/host.cpp`). A frame is due at once
 when the last one asked for another, when something is posted to the queue, or when a frame
 scheduled with `UI::RequestFrameAfter` comes due. A frame reached through an actual wait
 gets zero delta, so idle time does not advance delta-driven animation; logical `now` still

@@ -24,16 +24,4 @@ namespace Host::Settings
 
     void RegisterSection(const Section& section);
     void Save();
-
-    void SetAppData(void* data);
-    void* GetAppDataRaw();
-    template <typename T> T* GetAppData() { return static_cast<T*>(GetAppDataRaw()); }
-
-    namespace Internal
-    {
-        struct State;
-        State* Create(SArena* permanentArena, const SChar* appDataDirectory);
-        void Bind(State* settings);
-        void CompleteInitialization();
-    }
 }

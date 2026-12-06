@@ -4,8 +4,8 @@
 #include "loopui/ui/components/controls/alert.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/card.h"
 #include "loopui/ui/components/controls/chip.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/controls/empty_state.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/progress.h"
@@ -187,13 +187,13 @@ namespace Gallery
         void EmptyStates()
         {
             BeginSection(S("empty_states"), S("Empty state"));
-            UI::BeginContainer(S("empty_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Column());
+            UI::BeginCard(S("empty_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0));
             {
                 UI::EmptyState(S("empty_state"), Label(S("No projects yet")),
                     Label(S("Projects keep related notes and files together. Create one to get started.")),
                     UI::EmptyStateOptions{}.Icon(UI::IconId::Folder).ActionLabel(Label(S("New project"))));
             }
-            UI::EndContainer();
+            UI::EndCard();
             EndSection();
         }
 

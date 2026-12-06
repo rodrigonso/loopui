@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/animations.h"
-#include "loopui/ui/frame.h"
+#include "loopui/ui/frame_internal.h"
 
 namespace UI
 {

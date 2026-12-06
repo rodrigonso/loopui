@@ -1,7 +1,6 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/primitives/icon.h"
-#include "loopui/ui/components/internal/text_core.h"
 #include "loopui/core/types/sstring.h"
 
 namespace UI::TextInput
@@ -112,16 +111,7 @@ namespace UI::TextInput
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("textInput");
-        struct Data
-        {
-            const TextCore::State* Content = nullptr;
-            TextCore::Frame Frame = {};
-            TextCore::Palette Palette = {};
-            ElementID EditorIdentity = {};
-            bool ReadOnly = false;
-            bool Password = false;
-            bool Masked = false;
-        };
+        struct Data;
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         u8 Changed : 1 = false;

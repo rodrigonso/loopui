@@ -1,6 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/renderer/path_internal.h"
-#include "loopui/platform/renderer/metal/metal_renderer.h"
+#include "loopui/platform/renderer/metal/metal_renderer_internal.h"
 
 namespace Renderer
 {

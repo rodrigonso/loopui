@@ -1,9 +1,9 @@
 #include "loopui/pch_platform.h"
 #include "loopui/core/time.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/material.h"
-#include "loopui/platform/renderer/metal/metal_renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/internal/material.h"
+#include "loopui/platform/renderer/metal/metal_renderer_internal.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
 @implementation LoopUIMetalOwner

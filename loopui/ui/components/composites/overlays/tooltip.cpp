@@ -1,9 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
-#include "loopui/ui/components/composites/overlays/overlay.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 #include "loopui/ui/components/primitives/text.h"
 
 namespace UI

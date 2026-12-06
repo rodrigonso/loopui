@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/ui/components/internal/chrome.h"
 
 namespace UI
 {

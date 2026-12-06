@@ -555,10 +555,12 @@ namespace LoopUIArch
                 if (isCl)
                 {
                     if (tok == "/c" || tok == "-c" || tok == "/nologo" || tok == "/Zi" || tok == "/Z7" ||
-                        tok == "/RTC1" || tok == "/Ob0" || tok == "/Od" || tok == "/GS")
+                        tok == "/RTC1" || tok == "/Ob0" || tok == "/Od" || tok == "/GS" ||
+                        tok == "/WX" || tok == "-WX" || tok == "-Werror")
                         continue;
                     if (tok.starts_with("/Yu") || tok.starts_with("/Yc") || tok.starts_with("/Fp") ||
                         tok.starts_with("/Fo") || tok.starts_with("/Fd") ||
+                        tok.starts_with("/W") || tok.starts_with("/clang:-W") ||
                         tok.starts_with("/clang:-gcodeview") || tok.starts_with("-clang:-M") ||
                         tok.starts_with("/clang:-M"))
                         continue;
@@ -567,6 +569,7 @@ namespace LoopUIArch
                 else
                 {
                     if (tok == "-c" || tok == "-MD" || tok == "-MMD" ||
+                        tok == "-Werror" || tok.starts_with("-Werror=") ||
                         tok.starts_with("-MF") || tok.starts_with("-MT"))
                         continue;
                     if (tok == "-o" || tok == "-MF" || tok == "-MT" || tok == "-MQ" || tok == "-include-pch")
@@ -1153,14 +1156,29 @@ namespace LoopUIArch
                     isSys = fce.IsSys;
                 }
 
-                if (isDef && !dstRel.empty() && EndsWithAny(dstRel, { ".cpp", ".mm" }))
+                const auto isInternalHeader = [](std::string_view p) {
+                    return p.ends_with("_internal.h") || p.find("/internal/") != std::string_view::npos;
+                };
+                const auto isSameOrParentDir = [](std::string_view headerPath, std::string_view implPath) {
+                    const std::size_t slash = headerPath.rfind('/');
+                    if (slash == std::string_view::npos) return false;
+                    return implPath.starts_with(headerPath.substr(0, slash + 1));
+                };
+                const bool dstIsSource = EndsWithAny(dstRel, { ".cpp", ".mm" });
+                const bool dstIsBackend = IsBackendPath(dstRel);
+                const bool dstIsInternal = isInternalHeader(dstRel);
+                if (isDef && !dstRel.empty() && (dstIsSource || dstIsBackend || dstIsInternal))
                 {
                     const CXSourceLocation cLoc = Lc->getCursorLocation(canon);
                     const SourceLocInfo cInfo = Lc->GetLocation(canon);
                     if (cInfo.File)
                     {
                         const auto& cfce = ResolveFile(cInfo.File, cInfo.FileName, cLoc);
-                        if (!cfce.Rel.empty() && EndsWithAny(cfce.Rel, { ".h", ".hpp" }))
+                        if (!cfce.Rel.empty() && EndsWithAny(cfce.Rel, { ".h", ".hpp" }) &&
+                            (dstIsSource ||
+                             (dstIsBackend && !IsBackendPath(cfce.Rel)) ||
+                             (dstIsInternal && !isInternalHeader(cfce.Rel) && !IsBackendPath(cfce.Rel) &&
+                              isSameOrParentDir(cfce.Rel, dstRel))))
                         {
                             dstRel = cfce.Rel;
                             ownerCursor = canon;
@@ -1223,7 +1241,7 @@ namespace LoopUIArch
                     {
                         const bool hasAnon = std::find(NsStack.begin(), NsStack.end(), "(anon)") != NsStack.end();
                         const std::string nsStr = JoinNs(NsStack);
-                        if (!hasAnon && !IsInternalSymbol(srcRel, nsStr))
+                        if (!hasAnon && !IsInternalSymbol(srcRel, nsStr) && !IsBackendPath(srcRel))
                         {
                             const bool isDef = Lc->isCursorDefinition(cursor) != 0;
                             bool keep = true;

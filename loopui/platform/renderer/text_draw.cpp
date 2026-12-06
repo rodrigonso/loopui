@@ -1,14 +1,18 @@
 #include "loopui/pch.h"
-#include "loopui/platform/renderer/text_shaper.h"
+#include "loopui/platform/renderer/internal/text_shaper.h"
 
 #include "loopui/core/utils.h"
-#include "loopui/platform/renderer/draw_list.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/text_policy.h"
+#include "loopui/platform/icons/icons.h"
+#include "loopui/platform/image/image.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/text_policy.h"
 
 namespace Renderer
 {
+    u32 GetFontMetricsGeneration() { return GlyphAtlas::GetMetricsGeneration(); }
+
     namespace
     {
         constexpr u32 c_maxDrawnTextLength = 4096;
@@ -125,14 +129,15 @@ namespace Renderer
 
         void DrawDecorations(const Text::ShapedText& shaped, const ClusterFilter& filter, f32 originX, f32 baselineY, const ClusterColor& colors)
         {
+            const Text::ShapedRun* runs = shaped.Runs;
             bool decorated = false;
-            for (u32 i = 0; i < shaped.RunCount && !decorated; i++) decorated = TextPolicy::HasDecoration(shaped.Runs[i].StyleFlags);
+            for (u32 i = 0; i < shaped.RunCount && !decorated; i++) decorated = TextPolicy::HasDecoration(runs[i].StyleFlags);
             if (!decorated) return;
 
             for (u32 drawIndex = 0; drawIndex < filter.Count;)
             {
                 const Text::ShapedCluster* first = filter.At(drawIndex);
-                if (!first || !TextPolicy::HasDecoration(shaped.Runs[first->RunIndex].StyleFlags))
+                if (!first || !TextPolicy::HasDecoration(runs[first->RunIndex].StyleFlags))
                 {
                     drawIndex++;
                     continue;
@@ -150,7 +155,7 @@ namespace Renderer
                     end = max(end, cluster->X + cluster->Advance);
                 }
 
-                const Text::ShapedRun& run = shaped.Runs[first->RunIndex];
+                const Text::ShapedRun& run = runs[first->RunIndex];
                 DrawRunDecorations(originX + start, baselineY, end - start, colors.At(first->TextStart), run.Metrics, run.StyleFlags);
                 drawIndex = next;
             }
@@ -290,6 +295,8 @@ namespace Renderer
         GlyphPlacer placer = { translationOnly, false, g_frameState->DpiScale };
         DrawListReserveGlyphs(shaped->GlyphCount);
 
+        const ShapedRun* runs = shaped->Runs;
+        const ShapedGlyph* glyphs = shaped->Glyphs;
         const ClusterColor colors = { color, colorSpans, colorSpans ? colorSpanCount : 0 };
         u32 runIndex = UINT32_MAX;
         Color clusterColor = color;
@@ -299,7 +306,7 @@ namespace Renderer
         {
             const ShapedCluster* cluster = filter.At(drawIndex);
             if (!cluster) continue;
-            const ShapedRun& run = shaped->Runs[cluster->RunIndex];
+            const ShapedRun& run = runs[cluster->RunIndex];
             if (runIndex != cluster->RunIndex)
             {
                 runIndex = cluster->RunIndex;
@@ -329,9 +336,9 @@ namespace Renderer
             const u32 glyphEnd = min(shaped->GlyphCount, cluster->GlyphStart + cluster->GlyphCount);
             for (u32 glyphIndex = cluster->GlyphStart; glyphIndex < glyphEnd; glyphIndex++)
             {
-                const ShapedGlyph& glyph = shaped->Glyphs[glyphIndex];
+                const ShapedGlyph& glyph = glyphs[glyphIndex];
                 const bool ownRun = glyph.RunIndex == cluster->RunIndex || glyph.RunIndex >= shaped->RunCount;
-                const ShapedRun& glyphRun = ownRun ? run : shaped->Runs[glyph.RunIndex];
+                const ShapedRun& glyphRun = ownRun ? run : runs[glyph.RunIndex];
                 const GlyphAtlas::Placement placement = placer.Resolve(originX + glyph.X, baselineY + glyph.Y);
                 const GlyphAtlas::Entry* entry = glyph.RecordId != GlyphAtlas::InvalidGlyphRecord
                     ? GlyphAtlas::AcquireGlyph(glyph.RecordId, glyphRun.FontHandle, placement)
@@ -425,7 +432,7 @@ namespace Renderer
             faces.Content = MeasureFontMetrics(fontFamily, faces.Size, styleFlags);
 
             const bool isStrutFace = (fontFamily == nullptr || fontFamily[0] == u'\0') && styleFlags == TextStyle_None;
-            faces.Strut = isStrutFace ? faces.Content : TextPolicy::StrutMetrics(faces.Size);
+            faces.Strut = isStrutFace ? faces.Content : StrutMetrics(faces.Size);
             return faces;
         }
 
@@ -433,6 +440,57 @@ namespace Renderer
         {
             return TextPolicy::ResolveTextBox(natural, faces.Content, faces.Strut);
         }
+
+        struct ImageIconBox
+        {
+            FontMetrics Strut = {};
+            Size16 Natural = {};
+        };
+
+        bool ResolveImageIcon(Icons::Icon icon, u16 fontSize, ImageIconBox* out)
+        {
+            if (!Image::IsValid(icon.Bitmap)) return false;
+
+            const u16 em = TextPolicy::ResolveSize(fontSize);
+            out->Strut = StrutMetrics(em);
+
+            Image::Info info = {};
+            const bool measured = Image::GetInfo(icon.Bitmap, &info) && info.Width > 0 && info.Height > 0;
+            const f32 aspect = measured ? (f32)info.Width / (f32)info.Height : 1.0f;
+
+            out->Natural = { TextPolicy::SaturateDimension((f32)em * aspect), em };
+            return true;
+        }
+    }
+
+    FontMetrics StrutMetrics(u16 fontSize) { return MeasureFontMetrics(nullptr, fontSize, TextStyle_None); }
+
+    bool MeasureImageIcon(Icons::Icon icon, u16 fontSize, InlineMetrics* outMetrics)
+    {
+        ImageIconBox box = {};
+        if (!outMetrics || !ResolveImageIcon(icon, fontSize, &box)) return false;
+
+        *outMetrics = TextPolicy::ResolveIconBox(box.Natural, box.Strut, box.Strut);
+        return true;
+    }
+
+    bool DrawImageIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
+    {
+        ImageIconBox box = {};
+        if (!ResolveImageIcon(icon, fontSize, &box)) return false;
+        if (color.A == 0) return true;
+
+        u8 hAlign, vAlign;
+        DecomposeTextAlign(align, hAlign, vAlign);
+
+        const f32 width = (f32)box.Natural.Width;
+        const f32 height = (f32)box.Natural.Height;
+        const f32 lineTop = TextPolicy::ResolveIconBaselineY(rect, box.Strut, vAlign) - box.Strut.Ascent;
+        const f32 top = lineTop + (box.Strut.LineHeight - height) / 2.0f;
+        const f32 left = TextPolicy::ResolveOriginX(rect, width, hAlign);
+
+        DrawImage(icon.Bitmap, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
+        return true;
     }
 
     InlineMetrics MeasureInlineText(SString string, const SChar* fontFamily, u16 fontSize, u16 styleFlags)

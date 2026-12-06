@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 
-#include "loopui/platform/renderer/draw_list.h"
-#include "loopui/platform/renderer/image_cache.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace Renderer

@@ -7,8 +7,8 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
-#include "loopui/platform/windowing/windowing.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace
 {

@@ -184,9 +184,20 @@ namespace LoopUIArch
                     }
                     else
                     {
-                        if (cap == "renderer" && (stem == "text_draw" || stem == "text_shaper" || stem == "text_cache"))
+                        if (cap == "renderer" && parts.size() >= 4 && parts[3] == "internal")
                         {
-                            chain.emplace_back("platform/renderer/Text", "Text");
+                            chain.emplace_back("platform/renderer/internal", "internal");
+                            std::string subNs = CleanSubNs(ns, "Renderer");
+                            std::string leafLbl = (!subNs.empty() && subNs != "PathInternal") ? subNs : stem;
+                            chain.emplace_back("platform/renderer/internal/" + leafLbl, leafLbl);
+                        }
+                        else if (cap == "renderer" && (stem == "types" || stem == "path" || stem == "shaped_text"))
+                        {
+                            chain.emplace_back("platform/renderer/" + stem, stem);
+                        }
+                        else if (cap == "renderer" && stem == "text_draw")
+                        {
+                            chain.emplace_back("platform/renderer/contract", "renderer (contract)");
                         }
                         else
                         {
@@ -205,8 +216,6 @@ namespace LoopUIArch
                 }
                 if (layer == "host")
                 {
-                    if (stem == "headless_host" || stem == "host_loop" || stem == "window_host" || stem == "offscreen_host")
-                        return { { "host", "host" }, { "host/hosts", "hosts" }, { "host/hosts/" + stem, stem } };
                     return { { "host", "host" }, { "host/" + stem, stem } };
                 }
                 if (layer == "ui")
@@ -221,6 +230,16 @@ namespace LoopUIArch
                         }
                         std::string leafLbl = CleanSubNs(ns, "UI");
                         if (leafLbl.empty()) leafLbl = stem;
+                        if (sub == "composites" && parts.size() >= 5 && parts[4] == "internal")
+                        {
+                            return {
+                                { "ui", "ui" },
+                                { "ui/components", "components" },
+                                { "ui/components/composites", "composites" },
+                                { "ui/components/composites/internal", "internal" },
+                                { "ui/components/composites/internal/" + leafLbl, leafLbl },
+                            };
+                        }
                         return {
                             { "ui", "ui" },
                             { "ui/components", "components" },
@@ -1595,6 +1614,10 @@ namespace LoopUIArch
         addForbid("ui/components/primitives/*", "ui/components/controls/*", "Primitives must not depend on controls");
         addForbid("ui/components/primitives/*", "ui/components/composites/*", "Primitives must not depend on composites");
         addForbid("ui/components/controls/*", "ui/components/composites/*", "Controls must not depend on composites");
+        addForbid("ui/*", "platform/renderer/internal/*", "UI must not depend on renderer internals");
+        addForbid("host/*", "platform/renderer/internal/*", "Host must not depend on renderer internals");
+        addForbid("harness/*", "platform/renderer/internal/*", "Harness must not depend on renderer internals");
+        addForbid("apps/*", "platform/renderer/internal/*", "Apps must not depend on renderer internals");
 
         JsonValue cfg = JsonValue::MakeObject();
         cfg.Set("layer_order", std::move(layers));
@@ -1815,22 +1838,11 @@ namespace LoopUIArch
             if (!rel.starts_with("loopui/") || !rel.ends_with(".h") ||
                 rel.ends_with("_internal.h") || rel.ends_with("_internals.h"))
                 return true;
+            if (rel.find("/internal/") != std::string_view::npos) return true;
             if (IsBackendPath(rel)) return true;
             static constexpr std::string_view kExcluded[] = {
                 "loopui/pch.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
-                "loopui/layering_assertions.h", "loopui/core/compiler.h", "loopui/core/emoji.h",
-                "loopui/core/memory/memory.h", "loopui/platform/windowing/windowing.h",
-                "loopui/platform/renderer/draw_list.h", "loopui/platform/renderer/glyph_atlas.h",
-                "loopui/platform/renderer/image_cache.h", "loopui/platform/renderer/material.h",
-                "loopui/platform/renderer/shader_abi.h", "loopui/platform/renderer/text_policy.h",
-                "loopui/platform/renderer/text_shaper.h", "loopui/host/host_loop.h",
-                "loopui/host/debug_overlay.h", "loopui/ui/components/internal/component.h",
-                "loopui/ui/components/composites/pickers/picker_field.h",
-                "loopui/ui/components/internal/scroll_core.h", "loopui/ui/components/internal/reorder_core.h",
-                "loopui/ui/components/internal/collection_data.h",
-                "loopui/ui/components/internal/id_table.h",
-                "loopui/ui/components/composites/collections/list_core.h", "loopui/ui/components/composites/collections/selection_core.h",
-                "loopui/ui/components/internal/text_core.h", "loopui/ui/components/internal/text_edit.h",
+                "loopui/layering_assertions.h", "loopui/core/compiler.h",
             };
             for (std::string_view ex : kExcluded)
                 if (rel == ex) return true;
@@ -1842,8 +1854,7 @@ namespace LoopUIArch
             if (rel.starts_with("loopui/core/")) return 0;
             if (rel.starts_with("loopui/platform/")) return 1;
             if (rel.starts_with("loopui/host/")) return 2;
-            if (rel == "loopui/ui/components/internal/chrome.h" ||
-                (rel.starts_with("loopui/ui/") && !rel.starts_with("loopui/ui/components/")))
+            if (rel.starts_with("loopui/ui/") && !rel.starts_with("loopui/ui/components/"))
                 return 2;
             return 3;
         }

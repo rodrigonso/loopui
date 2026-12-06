@@ -1,10 +1,6 @@
 #pragma once
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/platform/input/drop.h"
-
-namespace EventQueue
-{
-    struct Queue;
-}
 
 namespace Windowing::Internal
 {

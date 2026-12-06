@@ -3,11 +3,12 @@
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/ui/components/internal/type_ahead.h"
 
 namespace UI::ComboBox
 {
     struct State;
+
+    using LabelFn = SString (*)(i64 index, void* context);
 
     State* MakeState(SArena* arena);
     void ReleaseState(State* state);
@@ -43,7 +44,7 @@ namespace UI::ComboBox
     {
         i64 ItemCount = 0;
         f32 PopupMaxRows = 8;
-        TypeAhead::LabelFn LabelAt = nullptr;
+        LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
     };
 

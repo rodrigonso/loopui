@@ -440,7 +440,7 @@ namespace UI
         TraversePreOrder(GetRootElement(), [&](const Element* el, u16 depth)
         {
             S_FAIL_IF(count >= cap, S("Frame capture found more elements than the pool holds"));
-            ValidateElementData(*el, *el->Type);
+            Internal::ValidateElementData(*el, *el->Type);
             u32 t = 0;
             while (t < typeCount && types[t] != el->Type) ++t;
             if (t == typeCount)
