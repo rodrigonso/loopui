@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/memory/memory.h"
-#include "loopui/core/perf.h"
 
 namespace SPoolInternal
 {
@@ -125,7 +124,7 @@ namespace
         if (target > pool->SlabBytes) target = pool->SlabBytes;
         const size_t grow = target - slab.Committed;
         if (!Memory::Commit(SlabBase(pool, index) + slab.Committed, grow)) FailPool(pool, S("the system could not commit more memory"));
-        Perf::AddCommitted((i64)grow);
+        SArena_AddCommitted((i64)grow);
         pool->Committed += grow;
         slab.Committed = (u32)target;
     }
@@ -136,7 +135,7 @@ namespace
         if (slab.Committed)
         {
             Memory::Decommit(SlabBase(pool, index), slab.Committed);
-            Perf::AddCommitted(-(i64)slab.Committed);
+            SArena_AddCommitted(-(i64)slab.Committed);
             pool->Committed -= slab.Committed;
         }
         slab.Free = nullptr;
@@ -191,7 +190,7 @@ void SPool_Release(SPool* pool)
 {
     if (!pool) return;
     Memory::Release(pool->Slabs, pool->SlabsReserved);
-    Perf::AddCommitted(-(i64)pool->Committed);
+    SArena_AddCommitted(-(i64)pool->Committed);
     SArena_Release(pool->Meta);
 }
 

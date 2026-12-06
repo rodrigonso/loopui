@@ -1,13 +1,9 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 struct SArena;
-
-namespace EventQueue
-{
-    struct Queue;
-}
 
 namespace Windowing
 {
@@ -41,6 +37,7 @@ namespace Windowing
         EventQueue::Queue* Events = nullptr;
         void (*OnShutdownRequested)(void* user) = nullptr;
         void (*OnRedrawRequested)(void* user) = nullptr;
+        void (*OnTextRenderingChanged)(void* user) = nullptr;
         void* User = nullptr;
     };
 

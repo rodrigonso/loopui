@@ -375,7 +375,7 @@ namespace UI::TextCore
             Renderer::TextAlign align, Renderer::TextOverflow overflow)
         {
             Run* run = range.Text;
-            Renderer::DrawShapedRange(&run->Shaped, run->Request.Text, range.Start, range.Length, rect, color, align, overflow,
+            Renderer::Text::DrawRange(&run->Shaped, run->Request.Text, range.Start, range.Length, rect, color, align, overflow,
                 range.VisualClusters, range.VisualClusterCount);
         }
 

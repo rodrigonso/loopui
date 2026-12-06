@@ -88,6 +88,41 @@ namespace Renderer
             }
         };
 
+        void DrawDecorationLine(f32 x, f32 y, f32 width, f32 thickness, Color color)
+        {
+            if (width <= 0.0f || thickness <= 0.0f) return;
+
+            i32 left = (i32)floorf(x);
+            i32 right = (i32)ceilf(x + width);
+            i32 top = (i32)floorf(y);
+            i32 bottom = (i32)ceilf(y + thickness);
+            if (right <= left) return;
+            if (bottom <= top) bottom = top + 1;
+
+            FillRect({ left, top, right, bottom }, color);
+        }
+
+        void DrawRunDecorations(f32 originX, f32 baselineY, f32 drawWidth, Color color, const FontMetrics& metrics, u16 styleFlags)
+        {
+            if (!TextPolicy::HasDecoration(styleFlags) || drawWidth <= 0.0f) return;
+
+            if (styleFlags & TextStyle_DoubleUnderline)
+            {
+                const f32 thickness = metrics.UnderlineThickness;
+                DrawDecorationLine(originX, baselineY + metrics.UnderlineOffset, drawWidth, thickness, color);
+                DrawDecorationLine(originX, baselineY + metrics.UnderlineOffset + thickness * 2.0f, drawWidth, thickness, color);
+            }
+            else if (styleFlags & TextStyle_Underline)
+            {
+                DrawDecorationLine(originX, baselineY + metrics.UnderlineOffset, drawWidth, metrics.UnderlineThickness, color);
+            }
+
+            if (styleFlags & TextStyle_Strikethrough)
+            {
+                DrawDecorationLine(originX, baselineY + metrics.StrikethroughOffset, drawWidth, metrics.StrikethroughThickness, color);
+            }
+        }
+
         void DrawDecorations(const Text::ShapedText& shaped, const ClusterFilter& filter, f32 originX, f32 baselineY, const ClusterColor& colors)
         {
             bool decorated = false;
@@ -116,7 +151,7 @@ namespace Renderer
                 }
 
                 const Text::ShapedRun& run = shaped.Runs[first->RunIndex];
-                TextPolicy::DrawDecorations(originX + start, baselineY, end - start, colors.At(first->TextStart), run.Metrics, run.StyleFlags);
+                DrawRunDecorations(originX + start, baselineY, end - start, colors.At(first->TextStart), run.Metrics, run.StyleFlags);
                 drawIndex = next;
             }
         }
@@ -330,14 +365,14 @@ namespace Renderer
             [](const TextStyleRange& range) { return range.StyleFlags; });
     }
 
-    void DrawShapedRange(Text::ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color, TextAlign align,
+    void Text::DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color, TextAlign align,
         TextOverflow overflow, const u32* visualClusters, u32 visualClusterCount)
     {
         if (!shaped || !characters || length == 0 || color.A == 0 || !g_frameState) return;
 
         f32 left = 0.0f;
         f32 right = shaped->Width;
-        if (start != 0 || length != shaped->TextLength) Text::RangeBounds(*shaped, start, length, &left, &right);
+        if (start != 0 || length != shaped->TextLength) RangeBounds(*shaped, start, length, &left, &right);
         const f32 width = right - left;
         const f32 availableWidth = (f32)(rect.Right - rect.Left);
 
@@ -349,7 +384,7 @@ namespace Renderer
         const bool clip = overflow != TextOverflow::Visible
             && (width > availableWidth || shaped->PrimaryMetrics.LineHeight > (f32)(rect.Bottom - rect.Top));
         if (clip) PushClipRect(rect);
-        Text::Draw(shaped, characters, originX, baselineY, color, nullptr, 0, start, length, visualClusters, visualClusterCount);
+        Draw(shaped, characters, originX, baselineY, color, nullptr, 0, start, length, visualClusters, visualClusterCount);
         if (clip) PopClipRect();
     }
 
@@ -372,5 +407,49 @@ namespace Renderer
     {
         if (!text.Data || text.Data->Length == 0) return {};
         return MeasureString(text.Data->Base, text.Data->Length, fontFamily, fontSize, styleFlags);
+    }
+
+    namespace
+    {
+        struct InlineFaces
+        {
+            FontMetrics Content;
+            FontMetrics Strut;
+            u16 Size;
+        };
+
+        InlineFaces ResolveInlineFaces(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
+        {
+            InlineFaces faces = {};
+            faces.Size = TextPolicy::ResolveSize(fontSize);
+            faces.Content = MeasureFontMetrics(fontFamily, faces.Size, styleFlags);
+
+            const bool isStrutFace = (fontFamily == nullptr || fontFamily[0] == u'\0') && styleFlags == TextStyle_None;
+            faces.Strut = isStrutFace ? faces.Content : TextPolicy::StrutMetrics(faces.Size);
+            return faces;
+        }
+
+        InlineMetrics InlineTextBox(Size16 natural, const InlineFaces& faces)
+        {
+            return TextPolicy::ResolveTextBox(natural, faces.Content, faces.Strut);
+        }
+    }
+
+    InlineMetrics MeasureInlineText(SString string, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
+    {
+        const InlineFaces faces = ResolveInlineFaces(fontFamily, fontSize, styleFlags);
+        const Size16 natural = string.Data ? MeasureString(string.Data->Base, string.Data->Length, fontFamily, faces.Size, styleFlags) : Size16{};
+        return InlineTextBox(natural, faces);
+    }
+
+    u16 MeasureInlineLineHeight(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
+    {
+        return MeasureInlineFaceMetrics(fontFamily, fontSize, styleFlags).LineBox.Height;
+    }
+
+    InlineMetrics MeasureInlineFaceMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
+    {
+        const InlineFaces faces = ResolveInlineFaces(fontFamily, fontSize, styleFlags);
+        return InlineTextBox({ 0, TextPolicy::SaturateDimension(faces.Content.LineHeight) }, faces);
     }
 }

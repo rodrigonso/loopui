@@ -9,11 +9,6 @@
 
 namespace Renderer
 {
-    namespace Text
-    {
-        struct ShapedText;
-    }
-
     struct FramePixels
     {
         u32 Width = 0;

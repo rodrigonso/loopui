@@ -85,7 +85,6 @@ namespace Perf
     u64 GetFrameArenaPeak();
     u32 GetTimings(FrameTiming* out, u32 capacity);
 
-    void AddCommitted(i64 bytes);
     u64 GetCommitted();
     u64 GetCommittedAtReset();
     void ExcludeArena(const SArena* arena);

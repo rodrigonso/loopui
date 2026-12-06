@@ -184,11 +184,18 @@ namespace LoopUIArch
                     }
                     else
                     {
-                        std::string subNs = (cap == "renderer") ? CleanSubNs(ns, "Renderer") : std::string{};
-                        if (!subNs.empty() && subNs != "PathInternal")
-                            chain.emplace_back("platform/" + cap + "/" + subNs, subNs);
+                        if (cap == "renderer" && (stem == "text_draw" || stem == "text_shaper" || stem == "text_cache"))
+                        {
+                            chain.emplace_back("platform/renderer/Text", "Text");
+                        }
                         else
-                            chain.emplace_back("platform/" + cap + "/contract", cap + " (contract)");
+                        {
+                            std::string subNs = (cap == "renderer") ? CleanSubNs(ns, "Renderer") : std::string{};
+                            if (!subNs.empty() && subNs != "PathInternal")
+                                chain.emplace_back("platform/" + cap + "/" + subNs, subNs);
+                            else
+                                chain.emplace_back("platform/" + cap + "/contract", cap + " (contract)");
+                        }
                     }
                     return chain;
                 }
@@ -1593,7 +1600,7 @@ namespace LoopUIArch
         cfg.Set("layer_order", std::move(layers));
         cfg.Set("forbid_backend_imports", JsonValue::Bool(true));
         cfg.Set("forbid_internal_crossings", JsonValue::Bool(false));
-        cfg.Set("forbid_cycles", JsonValue::String("top"));
+        cfg.Set("forbid_cycles", JsonValue::String("leaf"));
         cfg.Set("forbid_edges", std::move(forbidEdges));
         cfg.Set("allow_exceptions", JsonValue::MakeArray());
         return cfg;
@@ -1729,24 +1736,30 @@ namespace LoopUIArch
 
         if (forbidCycles == "top" || forbidCycles == "leaf")
         {
-            JsonValue cycRes = QueryCycles(tree, forbidCycles, true, std::nullopt, includeTests);
-            if (const auto* cycs = cycRes.Find("cycles"); cycs && cycs->IsArray())
+            const std::vector<std::string> levels = (forbidCycles == "leaf")
+                ? std::vector<std::string>{ "top", "leaf" }
+                : std::vector<std::string>{ "top" };
+            for (const std::string& level : levels)
             {
-                for (const auto& cyc : cycs->ArrVal)
+                JsonValue cycRes = QueryCycles(tree, level, true, std::nullopt, includeTests);
+                if (const auto* cycs = cycRes.Find("cycles"); cycs && cycs->IsArray())
                 {
-                    const auto* nds = cyc.Find("nodes");
-                    if (!nds || !nds->IsArray()) continue;
-                    std::string joined;
-                    for (std::size_t i = 0; i < nds->ArrVal.size(); ++i)
+                    for (const auto& cyc : cycs->ArrVal)
                     {
-                        if (i > 0) joined += " <-> ";
-                        joined += nds->ArrVal[i].StrVal;
+                        const auto* nds = cyc.Find("nodes");
+                        if (!nds || !nds->IsArray()) continue;
+                        std::string joined;
+                        for (std::size_t i = 0; i < nds->ArrVal.size(); ++i)
+                        {
+                            if (i > 0) joined += " <-> ";
+                            joined += nds->ArrVal[i].StrVal;
+                        }
+                        JsonValue v = JsonValue::MakeObject();
+                        v.Set("rule", JsonValue::String("forbid_cycles:" + level));
+                        v.Set("nodes", *nds);
+                        v.Set("message", JsonValue::String("Dependency cycle (" + level + "): " + joined));
+                        violations.Push(std::move(v));
                     }
-                    JsonValue v = JsonValue::MakeObject();
-                    v.Set("rule", JsonValue::String("forbid_cycles:" + forbidCycles));
-                    v.Set("nodes", *nds);
-                    v.Set("message", JsonValue::String("Dependency cycle (" + forbidCycles + "): " + joined));
-                    violations.Push(std::move(v));
                 }
             }
         }

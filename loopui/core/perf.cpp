@@ -2,8 +2,6 @@
 #include "loopui/core/perf.h"
 #include "loopui/core/types/arena.h"
 
-#include <atomic>
-
 namespace
 {
     using Perf::ElementCounts;
@@ -39,7 +37,6 @@ namespace
     };
 
     State g_state;
-    std::atomic<i64> g_committed{0};
 
     constexpr u32 c_maxExcluded = 32;
     const SArena* g_excluded[c_maxExcluded] = {};
@@ -244,11 +241,9 @@ u32 Perf::GetTimings(FrameTiming* out, u32 capacity)
     return count;
 }
 
-void Perf::AddCommitted(i64 bytes) { g_committed.fetch_add(bytes, std::memory_order_relaxed); }
-
 u64 Perf::GetCommitted()
 {
-    i64 committed = g_committed.load(std::memory_order_relaxed);
+    i64 committed = SArena_TotalCommitted();
     for (u32 i = 0; i < g_excludedCount; ++i) committed -= (i64)g_excluded[i]->Committed;
     return committed > 0 ? (u64)committed : 0;
 }

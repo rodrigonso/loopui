@@ -1,10 +1,12 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/memory/memory.h"
-#include "loopui/core/perf.h"
+
+#include <atomic>
 
 namespace
 {
+    std::atomic<i64> g_committed{0};
     constexpr size_t c_defaultReserveSize = 1ULL << 32;
     constexpr size_t c_smallReserveSize = 64ULL << 20;
     // Reserving takes time in proportion to its size, about 5 us a gigabyte on Windows, so a created
@@ -207,7 +209,7 @@ namespace
         if (header)
         {
             S_FAIL_IF(!Memory::Commit(reservation, header), S("Could not commit an arena's header"));
-            Perf::AddCommitted((i64)header);
+            SArena_AddCommitted((i64)header);
         }
 
         SArena a = {};
@@ -225,7 +227,7 @@ namespace
         if (target > a->Reserved) target = a->Reserved;
         const size_t bytes = target - a->Committed;
         if (!Memory::Commit((u8*)a->Base + a->Committed, bytes)) FailArena(a, S("the system could not commit more memory"));
-        Perf::AddCommitted((i64)bytes);
+        SArena_AddCommitted((i64)bytes);
         a->Committed = target;
     }
 
@@ -241,7 +243,7 @@ namespace
         if (keep >= a->Committed) return;
         const size_t bytes = a->Committed - keep;
         Memory::Decommit((u8*)a->Base + keep, bytes);
-        Perf::AddCommitted(-(i64)bytes);
+        SArena_AddCommitted(-(i64)bytes);
         a->Committed = keep;
     }
 
@@ -269,7 +271,7 @@ namespace
         if (a->GuardBase && a->Committed)
         {
             Memory::Decommit(a->Base, a->Committed);
-            Perf::AddCommitted(-(i64)a->Committed);
+            SArena_AddCommitted(-(i64)a->Committed);
             const size_t ahead = (size_t)((u8*)a->Base - (u8*)a->GuardBase);
             const size_t span = ahead + a->Reserved;
             size_t behind = ahead + a->Committed;
@@ -449,7 +451,7 @@ void SArena_Release(SArena* a)
 #endif
     }
     if (copy.GuardBase) Crash::ForgetRegion(copy.GuardBase);
-    Perf::AddCommitted(-(i64)(copy.Committed + (copy.SelfHosted ? PageSize() : 0)));
+    SArena_AddCommitted(-(i64)(copy.Committed + (copy.SelfHosted ? PageSize() : 0)));
     Memory::Release(reservation, ReservationBytesOf(&copy));
     if (!copy.SelfHosted) *a = {};
 }
@@ -708,3 +710,7 @@ void SArena_ResetAndDecommit(SArena* a)
     a->PeakUsed = 0;
     DecommitAboveHeld(a, 0);
 }
+
+void SArena_AddCommitted(i64 bytes) { g_committed.fetch_add(bytes, std::memory_order_relaxed); }
+
+i64 SArena_TotalCommitted() { return g_committed.load(std::memory_order_relaxed); }

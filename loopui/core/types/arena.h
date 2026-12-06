@@ -222,6 +222,8 @@ void SArena_ForEachLive(void (*visit)(const SArenaStats& stats, void* user), voi
 void SArena_CheckNoneLive(); // Fails, naming them, when tracked arenas are still live.
 u32 SArena_LastCreatedId();
 void SArena_CheckModuleReleased(const void* moduleBase, u64 moduleSize, u32 createdAfterId);
+void SArena_AddCommitted(i64 bytes);
+i64 SArena_TotalCommitted();
 
 // ---- Older forms, made by value. They are tracked; name them so a leak report can say which.
 

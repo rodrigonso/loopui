@@ -35,9 +35,6 @@ namespace Renderer::TextPolicy
 
     OverflowPlan PlanOverflow(TextOverflow overflow, Rect32 rect, f32 runWidth, f32 lineHeight, f32 ellipsisAdvance);
 
-    void DrawDecorationLine(f32 x, f32 y, f32 width, f32 thickness, Color color);
-    void DrawDecorations(f32 originX, f32 baselineY, f32 drawWidth, Color color, const FontMetrics& metrics, u16 styleFlags);
-
     inline bool HasDecoration(u16 styleFlags)
     {
         return (styleFlags & (TextStyle_Underline | TextStyle_DoubleUnderline | TextStyle_Strikethrough)) != 0;

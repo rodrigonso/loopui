@@ -13,7 +13,6 @@
 
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
-#include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
@@ -142,7 +141,7 @@ namespace
 
     void TextRenderingChanged(void*)
     {
-        Renderer::InvalidateTextRenderingParameters();
+        if (g_state->Launch.OnTextRenderingChanged) g_state->Launch.OnTextRenderingChanged(g_state->Launch.User);
         if (g_state->Launch.OnRedrawRequested) g_state->Launch.OnRedrawRequested(g_state->Launch.User);
     }
 

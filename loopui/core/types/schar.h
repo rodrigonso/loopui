@@ -3,13 +3,6 @@
 #include <stdarg.h>
 #include <type_traits>
 
-using SChar = char16_t;
-
-#define LOOPUI_S(str) u##str
-#if !defined(LOOPUI_NO_SHORT_NAMES) && !defined(S)
-#define S(str) LOOPUI_S(str)
-#endif
-
 u32 SStr_Length(const SChar* str);
 
 i32 SStr_Compare(const SChar* a, const SChar* b);

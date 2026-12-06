@@ -87,6 +87,9 @@ namespace Renderer::Text
     void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, Color color, const StyleSpan* colorSpans = nullptr,
         u32 colorSpanCount = 0, u32 rangeStart = 0, u32 rangeLength = UINT32_MAX, const u32* visualClusters = nullptr,
         u32 visualClusterCount = 0);
+    void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color,
+        TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible,
+        const u32* visualClusters = nullptr, u32 visualClusterCount = 0);
 
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x);
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight);
@@ -99,16 +102,4 @@ namespace Renderer::Text::Backend
     void ReleaseOwner(void* owner);
     u16 PhysicalSize64(const ShapedRun& run);
     u32 MonochromeShading(bool translationOnly);
-}
-
-namespace Renderer
-{
-    void DrawShapedRange(
-        Text::ShapedText* shaped,
-        const SChar* characters,
-        u32 start, u32 length,
-        Rect32 rect, Color color,
-        TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible,
-        const u32* visualClusters = nullptr, u32 visualClusterCount = 0
-    );
 }

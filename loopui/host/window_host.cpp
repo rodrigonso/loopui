@@ -143,6 +143,7 @@ namespace Host
             .Events = host->Events,
             .OnShutdownRequested = [](void*) { RequestShutdown(); },
             .OnRedrawRequested = [](void*) { RequestNextFrame(FrameReason::Window); },
+            .OnTextRenderingChanged = [](void*) { Renderer::InvalidateTextRenderingParameters(); },
         };
         const int result = Windowing::Run(launch, RenderThreadMain, host);
         ShutdownProcess();
