@@ -315,4 +315,47 @@ namespace Renderer::Text
         *outRight = max(left, right);
     }
 
+    namespace Internal
+    {
+        void AllocateShapeStorage(SArena* arena, u32 glyphCount, u32 clusterCount, u32 runCount, u32 textLength, bool allocateCaretOffsets,
+            ShapedText* shaped)
+        {
+            shaped->Glyphs =
+                glyphCount ? (ShapedGlyph*)SArena_Alloc(arena, (size_t)glyphCount * sizeof(ShapedGlyph), alignof(ShapedGlyph)) : nullptr;
+            shaped->Clusters = clusterCount
+                                   ? (ShapedCluster*)SArena_Alloc(arena, (size_t)clusterCount * sizeof(ShapedCluster), alignof(ShapedCluster))
+                                   : nullptr;
+            shaped->LogicalClusters = clusterCount ? (u32*)SArena_Alloc(arena, (size_t)clusterCount * sizeof(u32), alignof(u32)) : nullptr;
+            shaped->Runs = runCount ? (ShapedRun*)SArena_Alloc(arena, (size_t)runCount * sizeof(ShapedRun), alignof(ShapedRun)) : nullptr;
+            shaped->CaretOffsets =
+                allocateCaretOffsets ? (f32*)SArena_Alloc(arena, ((size_t)textLength + 1) * sizeof(f32), alignof(f32)) : nullptr;
+        }
+
+        void FinalizeClusters(ShapedText* shaped)
+        {
+            if (!shaped || shaped->ClusterCount == 0 || !shaped->Clusters || !shaped->LogicalClusters) return;
+            if (shaped->ClusterCount > 1)
+            {
+                std::stable_sort(shaped->Clusters, shaped->Clusters + shaped->ClusterCount,
+                    [](const ShapedCluster& left, const ShapedCluster& right)
+                    {
+                        if (left.X != right.X) return left.X < right.X;
+                        if (left.Advance != right.Advance) return left.Advance < right.Advance;
+                        return left.TextStart < right.TextStart;
+                    });
+            }
+            for (u32 i = 0; i < shaped->ClusterCount; i++) shaped->LogicalClusters[i] = i;
+            if (shaped->ClusterCount > 1)
+            {
+                std::sort(shaped->LogicalClusters, shaped->LogicalClusters + shaped->ClusterCount,
+                    [shaped](u32 a, u32 b)
+                    {
+                        const ShapedCluster& left = shaped->Clusters[a];
+                        const ShapedCluster& right = shaped->Clusters[b];
+                        return left.TextStart < right.TextStart
+                               || (left.TextStart == right.TextStart && left.TextLength < right.TextLength);
+                    });
+            }
+        }
+    }
 }

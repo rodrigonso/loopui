@@ -37,8 +37,4 @@ namespace Renderer
     void SetGpuTimingEnabled(bool enabled);
 
     void InvalidateTextRenderingParameters();
-
-    FontMetrics StrutMetrics(u16 fontSize);
-    bool DrawImageIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align);
-    bool MeasureImageIcon(Icons::Icon icon, u16 fontSize, InlineMetrics* outMetrics);
 }

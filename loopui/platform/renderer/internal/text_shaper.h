@@ -34,6 +34,13 @@ namespace Renderer::Text
         u32 visualClusterCount = 0);
 }
 
+namespace Renderer::Text::Internal
+{
+    void AllocateShapeStorage(SArena* arena, u32 glyphCount, u32 clusterCount, u32 runCount, u32 textLength, bool allocateCaretOffsets,
+        ShapedText* shaped);
+    void FinalizeClusters(ShapedText* shaped);
+}
+
 namespace Renderer::Text::Backend
 {
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
@@ -41,4 +48,7 @@ namespace Renderer::Text::Backend
     void ReleaseOwner(void* owner);
     u16 PhysicalSize64(const ShapedRun& run);
     u32 MonochromeShading(bool translationOnly);
+    bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outRight);
+    bool DrawSystemSymbol(const SChar* systemName, Rect32 rect, Color color, u16 size, u8 horizontalAlign, u8 verticalAlign);
+    bool MeasureSystemSymbol(const SChar* systemName, u16 size, Size16* outNatural);
 }

@@ -2,7 +2,7 @@
 #include "loopui/platform/renderer/internal/text_shaper.h"
 
 #include "loopui/core/utils.h"
-#include "loopui/platform/icons/icons.h"
+#include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
@@ -425,6 +425,8 @@ namespace Renderer
             u16 Size;
         };
 
+        FontMetrics StrutMetrics(u16 fontSize) { return MeasureFontMetrics(nullptr, fontSize, TextStyle_None); }
+
         InlineFaces ResolveInlineFaces(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
         {
             InlineFaces faces = {};
@@ -461,36 +463,125 @@ namespace Renderer
             out->Natural = { TextPolicy::SaturateDimension((f32)em * aspect), em };
             return true;
         }
+
+        bool MeasureImageIcon(Icons::Icon icon, u16 fontSize, InlineMetrics* outMetrics)
+        {
+            ImageIconBox box = {};
+            if (!outMetrics || !ResolveImageIcon(icon, fontSize, &box)) return false;
+
+            *outMetrics = TextPolicy::ResolveIconBox(box.Natural, box.Strut, box.Strut);
+            return true;
+        }
+
+        bool DrawImageIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
+        {
+            ImageIconBox box = {};
+            if (!ResolveImageIcon(icon, fontSize, &box)) return false;
+            if (color.A == 0) return true;
+
+            u8 hAlign, vAlign;
+            DecomposeTextAlign(align, hAlign, vAlign);
+
+            const f32 width = (f32)box.Natural.Width;
+            const f32 height = (f32)box.Natural.Height;
+            const f32 lineTop = TextPolicy::ResolveIconBaselineY(rect, box.Strut, vAlign) - box.Strut.Ascent;
+            const f32 top = lineTop + (box.Strut.LineHeight - height) / 2.0f;
+            const f32 left = TextPolicy::ResolveOriginX(rect, width, hAlign);
+
+            DrawImage(icon.Bitmap, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
+            return true;
+        }
+
+        bool ShapeGlyphIcon(const Icons::FontGlyph& glyph, u16 size, SArena* arena, SChar characters[2], u32* characterCount,
+            Text::ShapedText* shaped)
+        {
+            if (!glyph.Family || glyph.Codepoint == 0 || glyph.Codepoint > 0x10FFFF) return false;
+            *characterCount = SChar_EncodeUtf16(glyph.Codepoint, characters);
+            const Text::ShapeRequest request = { characters, *characterCount, glyph.Family, size, TextStyle_None, nullptr, 0 };
+            return Text::Shape(request, arena, shaped);
+        }
     }
 
-    FontMetrics StrutMetrics(u16 fontSize) { return MeasureFontMetrics(nullptr, fontSize, TextStyle_None); }
-
-    bool MeasureImageIcon(Icons::Icon icon, u16 fontSize, InlineMetrics* outMetrics)
+    void DrawIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
     {
-        ImageIconBox box = {};
-        if (!outMetrics || !ResolveImageIcon(icon, fontSize, &box)) return false;
+        if (DrawImageIcon(icon, rect, color, fontSize, align)) return;
+        if (!icon || color.A == 0 || !g_frameState) return;
 
-        *outMetrics = TextPolicy::ResolveIconBox(box.Natural, box.Strut, box.Strut);
-        return true;
-    }
+        const Icons::Symbol symbol = Icons::Resolve(icon);
+        if (symbol.Kind == Icons::SymbolKind::None) return;
 
-    bool DrawImageIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
-    {
-        ImageIconBox box = {};
-        if (!ResolveImageIcon(icon, fontSize, &box)) return false;
-        if (color.A == 0) return true;
-
-        u8 hAlign, vAlign;
+        const u16 size = TextPolicy::ResolveSize(fontSize);
+        u8 hAlign = 0;
+        u8 vAlign = 0;
         DecomposeTextAlign(align, hAlign, vAlign);
 
-        const f32 width = (f32)box.Natural.Width;
-        const f32 height = (f32)box.Natural.Height;
-        const f32 lineTop = TextPolicy::ResolveIconBaselineY(rect, box.Strut, vAlign) - box.Strut.Ascent;
-        const f32 top = lineTop + (box.Strut.LineHeight - height) / 2.0f;
-        const f32 left = TextPolicy::ResolveOriginX(rect, width, hAlign);
+        if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
+        {
+            Text::Backend::DrawSystemSymbol(symbol.SystemName, rect, color, size, hAlign, vAlign);
+            return;
+        }
+        if (symbol.Kind != Icons::SymbolKind::GlyphInFamily) return;
 
-        DrawImage(icon.Bitmap, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
-        return true;
+        SArenaScope arena(g_frameState->FrameArena);
+        SChar characters[2] = {};
+        u32 characterCount = 0;
+        Text::ShapedText shaped = {};
+        if (!ShapeGlyphIcon(symbol.Glyph, size, arena, characters, &characterCount, &shaped)) return;
+
+        f32 originX = (f32)rect.Left;
+        const f32 baselineY = TextPolicy::ResolveIconBaselineY(rect, shaped.PrimaryMetrics, vAlign);
+        if (hAlign != 0)
+        {
+            f32 inkLeft = 0.0f;
+            f32 inkRight = shaped.Width;
+            Text::Backend::ShapeInkBounds(shaped, &inkLeft, &inkRight);
+            if (hAlign == 1)
+            {
+                originX = ((f32)rect.Left + (f32)rect.Right) * 0.5f - (inkLeft + inkRight) * 0.5f;
+            }
+            else if (hAlign == 2)
+            {
+                originX = (f32)rect.Right - inkRight;
+            }
+        }
+
+        Text::Draw(&shaped, characters, originX, baselineY, color);
+        Text::Release(&shaped);
+    }
+
+    InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
+    {
+        InlineMetrics imageMetrics = {};
+        if (MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
+        if (!icon || !g_frameState) return {};
+
+        const Icons::Symbol symbol = Icons::Resolve(icon);
+        if (symbol.Kind == Icons::SymbolKind::None) return {};
+
+        const u16 size = TextPolicy::ResolveSize(fontSize);
+        const FontMetrics strut = StrutMetrics(size);
+
+        if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
+        {
+            Size16 natural = {};
+            if (!Text::Backend::MeasureSystemSymbol(symbol.SystemName, size, &natural)) return {};
+            return TextPolicy::ResolveIconBox(natural, strut, strut);
+        }
+        if (symbol.Kind != Icons::SymbolKind::GlyphInFamily) return {};
+
+        SArenaScope arena(g_frameState->FrameArena);
+        SChar characters[2] = {};
+        u32 characterCount = 0;
+        Text::ShapedText shaped = {};
+        if (!ShapeGlyphIcon(symbol.Glyph, size, arena, characters, &characterCount, &shaped)) return {};
+
+        const Size16 natural = {
+            TextPolicy::SaturateDimension(shaped.Width),
+            TextPolicy::SaturateDimension(shaped.PrimaryMetrics.LineHeight),
+        };
+        const InlineMetrics result = TextPolicy::ResolveIconBox(natural, shaped.PrimaryMetrics, strut);
+        Text::Release(&shaped);
+        return result;
     }
 
     InlineMetrics MeasureInlineText(SString string, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
