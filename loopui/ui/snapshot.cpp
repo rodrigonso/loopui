@@ -401,16 +401,16 @@ namespace UI
         Json::ObjectSet(destination, &snap.Root, S("focusState"), Json::MakeString(destination, c_focusNames[(u32)focus.State < 3 ? (u32)focus.State : 0]));
 
         Json::Value pointer = Json::MakeObject(destination, 6);
-        Json::ObjectSet(destination, &pointer, S("x"), Json::MakeNumber(g_Context->MousePosition.X));
-        Json::ObjectSet(destination, &pointer, S("y"), Json::MakeNumber(g_Context->MousePosition.Y));
+        Json::ObjectSet(destination, &pointer, S("x"), Json::MakeNumber(g_Context->Input.Position.X));
+        Json::ObjectSet(destination, &pointer, S("y"), Json::MakeNumber(g_Context->Input.Position.Y));
         Json::Value buttons = Json::MakeObject(destination, 3);
         Json::ObjectSet(destination, &buttons, S("left"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Left)));
         Json::ObjectSet(destination, &buttons, S("middle"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Middle)));
         Json::ObjectSet(destination, &buttons, S("right"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Right)));
         Json::ObjectSet(destination, &pointer, S("buttons"), buttons);
-        Json::ObjectSet(destination, &pointer, S("hover"), w.ID(g_Context->HoverTarget ? g_Context->HoverTarget->ID : ElementID{}));
-        Json::ObjectSet(destination, &pointer, S("press"), w.ID(g_Context->PressTargetID));
-        Json::ObjectSet(destination, &pointer, S("scroll"), w.ID(g_Context->ScrollTargetID));
+        Json::ObjectSet(destination, &pointer, S("hover"), w.ID(g_Context->Input.HoverTarget ? g_Context->Input.HoverTarget->ID : ElementID{}));
+        Json::ObjectSet(destination, &pointer, S("press"), w.ID(g_Context->Input.PressTargetID));
+        Json::ObjectSet(destination, &pointer, S("scroll"), w.ID(g_Context->Input.ScrollTargetID));
         Json::ObjectSet(destination, &snap.Root, S("pointer"), pointer);
 
         Json::Value dropJson = Json::MakeNull();

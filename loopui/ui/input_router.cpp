@@ -10,6 +10,9 @@ namespace UI
     namespace
     {
         using Internal::Context;
+        using Internal::PointerState;
+        using Internal::KeyboardNavState;
+        using Internal::DropContext;
         using Internal::InputModality;
         using Internal::ScrollChildren;
         using Internal::g_Context;
@@ -31,9 +34,20 @@ namespace UI
 
         void SetInputModality(InputModality modality)
         {
-            if (g_Context->CurrentInputModality == modality) return;
-            g_Context->CurrentInputModality = modality;
+            if (g_Context->Input.Modality == modality) return;
+            g_Context->Input.Modality = modality;
             UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+
+        Element* ResolveParentKeyboardNavRoot(Element* element)
+        {
+            if (!element || element->State.ParentKeyboardNavRootID == 0) return nullptr;
+            auto& memo = g_Context->Nav.RootMemo;
+            const u64 id = element->State.ParentKeyboardNavRootID;
+            if (id == memo.ID) return memo.Root;
+            Element* root = SSparseSet_Find(&g_Context->ElementPool, id);
+            if (root) memo = { id, root };
+            return root;
         }
 
         S_FORCEINLINE bool TakeRootNavAction(Input::ActionHandle action, bool requireUnmodified = true)
@@ -96,15 +110,16 @@ namespace UI
         bool IsHoverInputAllowed(const Element* element)
         {
             if (!element) return false;
-            if (!g_Context->PointerRoutingValid) return element->State.FloatingRootID == 0;
-            for (u8 button = 0; button < Context::MOUSE_BUTTON_COUNT; button++)
+            const auto& input = g_Context->Input;
+            if (!input.RoutingValid) return element->State.FloatingRootID == 0;
+            for (u8 button = 0; button < PointerState::MOUSE_BUTTON_COUNT; button++)
             {
-                const ElementID id = g_Context->ActiveID[button];
+                const ElementID id = input.ActiveID[button];
                 if (!id.IsValid()) continue;
                 if (Element* active = SSparseSet_Find(&g_Context->ElementPool, id.Value))
                     if (element->State.FloatingRootID == active->State.FloatingRootID) return true;
             }
-            const Element* hover = g_Context->HoverTarget;
+            const Element* hover = input.HoverTarget;
             return element->State.FloatingRootID == (hover ? hover->State.FloatingRootID : 0);
         }
 
@@ -122,14 +137,14 @@ namespace UI
         void TrackMouseButtonEdge(const Event& evt)
         {
             if (!IsMouseButton(evt.PointerButton)) return;
-            auto& edges = g_Context->Mouse[MouseButtonIndex(evt.PointerButton)];
+            auto& edges = g_Context->Input.Mouse[MouseButtonIndex(evt.PointerButton)];
             if (evt.Kind == EventKind::PointerDown) { edges.Pressed = true; edges.Down = true; }
             if (evt.Kind == EventKind::PointerUp) edges.Down = false;
         }
 
         void LinkEvent(Event* e, Event* before)
         {
-            auto& q = g_Context->Events;
+            auto& q = g_Context->Input.Events;
             if (before)
             {
                 e->Prev = before->Prev;
@@ -179,7 +194,7 @@ namespace UI
         }
 
         template <typename ResolveFn, typename FallbackFn>
-        Element* RouteGesture(Context::GestureLatch& latch, ::Input::GesturePhase phase, bool requireScrollable, bool allowLatch,
+        Element* RouteGesture(PointerState::GestureLatch& latch, ::Input::GesturePhase phase, bool requireScrollable, bool allowLatch,
             ResolveFn&& resolve, FallbackFn&& endFallback)
         {
             using ::Input::GesturePhase;
@@ -239,17 +254,18 @@ namespace UI
         void RoutePointerInput()
         {
             auto* ctx = g_Context;
-            ctx->PointerRoutingValid = false;
-            ctx->HoverTarget = nullptr;
-            ctx->PressTargetID = ctx->ScrollTargetID = 0;
+            auto& input = ctx->Input;
+            input.RoutingValid = false;
+            input.HoverTarget = nullptr;
+            input.PressTargetID = input.ScrollTargetID = 0;
             if (!ctx->RootElement) return;
 
-            ctx->PointerRoutingValid = true;
-            Point32 resolvedAt = ctx->MousePosition;
+            input.RoutingValid = true;
+            Point32 resolvedAt = input.Position;
             PointerTargets targets = FindPointerTargets(resolvedAt);
-            ctx->HoverTarget = targets.Hover;
-            ctx->PressTargetID = targets.Press ? targets.Press->ID : 0;
-            ctx->ScrollTargetID = targets.Scroll ? targets.Scroll->ID : 0;
+            input.HoverTarget = targets.Hover;
+            input.PressTargetID = targets.Press ? targets.Press->ID : 0;
+            input.ScrollTargetID = targets.Scroll ? targets.Scroll->ID : 0;
 
             auto targetsAt = [&](Point32 pos) -> const PointerTargets&
             {
@@ -257,16 +273,16 @@ namespace UI
                 return targets;
             };
 
-            ElementID routedActive[Context::MOUSE_BUTTON_COUNT];
-            memcpy(routedActive, ctx->ActiveID, sizeof(routedActive));
+            ElementID routedActive[PointerState::MOUSE_BUTTON_COUNT];
+            memcpy(routedActive, input.ActiveID, sizeof(routedActive));
 
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind == EventKind::InputReset) { memset(routedActive, 0, sizeof(routedActive)); ctx->ResetGestures(); continue; }
+                if (evt->Kind == EventKind::InputReset) { memset(routedActive, 0, sizeof(routedActive)); input.ResetGestures(); continue; }
                 if (evt->Kind == EventKind::Scroll)
                 {
                     const bool hasDelta = evt->ScrollDeltaX != 0.0f || evt->ScrollDeltaY != 0.0f;
-                    Element* target = RouteGesture(ctx->ScrollGesture, evt->GesturePhase, true, hasDelta,
+                    Element* target = RouteGesture(input.ScrollGesture, evt->GesturePhase, true, hasDelta,
                         [&]() { return ChainScrollTarget(targetsAt(evt->Position), *evt); },
                         [&]() { return targetsAt(evt->Position).Scroll; });
                     evt->TargetID = target ? target->ID : 0;
@@ -275,12 +291,12 @@ namespace UI
                 if (evt->Kind == EventKind::Magnify)
                 {
                     auto resolveMagnify = [&]() { const PointerTargets& hit = targetsAt(evt->Position); return hit.Scroll ? hit.Scroll : hit.Hover; };
-                    Element* target = RouteGesture(ctx->MagnifyGesture, evt->GesturePhase, false, true, resolveMagnify, resolveMagnify);
+                    Element* target = RouteGesture(input.MagnifyGesture, evt->GesturePhase, false, true, resolveMagnify, resolveMagnify);
                     evt->TargetID = target ? target->ID : 0;
                     continue;
                 }
                 if (!IsMouseButton(evt->PointerButton) || (evt->Kind != EventKind::PointerDown && evt->Kind != EventKind::PointerUp)) continue;
-                if (evt->Kind == EventKind::PointerDown) { SetInputModality(InputModality::Pointer); ctx->ResetGestures(); }
+                if (evt->Kind == EventKind::PointerDown) { SetInputModality(InputModality::Pointer); input.ResetGestures(); }
 
                 const u8 btnIdx = MouseButtonIndex(evt->PointerButton);
                 if (evt->Kind == EventKind::PointerUp && routedActive[btnIdx] != 0)
@@ -303,7 +319,8 @@ namespace UI
 
         void ResolveDragInput()
         {
-            auto& drag = g_Context->DragState;
+            auto& input = g_Context->Input;
+            auto& drag = input.Drag;
             if (drag.DragID.IsValid() && !EligibleDragSource(GetElement(drag.SourceID))) CancelDrag(drag.SourceID);
 
             DragSample* last = nullptr;
@@ -315,7 +332,7 @@ namespace UI
                     drag.SourceID = drag.DragID = evt->TargetID;
                     drag.PressPosition = drag.Position = evt->Position;
                     drag.Started = true;
-                    g_Context->ActiveID[0] = drag.SourceID;
+                    input.ActiveID[0] = drag.SourceID;
                 }
                 if (!drag.DragID.IsValid()) continue;
 
@@ -351,6 +368,23 @@ namespace UI
             return nullptr;
         }
 
+        ElementID UpdateDropTarget(bool syncElementState)
+        {
+            auto& drop = g_Context->Drop;
+            const ElementID prev = drop.TargetID;
+            Element* hit = nullptr;
+            Element* target = drop.Active ? FindDropTarget(drop.Position, drop.Summary.Kinds, &hit) : nullptr;
+            drop.TargetID = target ? target->ID : ElementID{};
+            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
+            drop.HitID = hit ? hit->ID : ElementID{};
+            if (syncElementState && drop.TargetID != prev)
+            {
+                if (Element* old = GetElement(prev)) old->State.IsDropTarget = false;
+                if (target) target->State.IsDropTarget = true;
+            }
+            return prev;
+        }
+
         void ResolveDropInput()
         {
             auto& drop = g_Context->Drop;
@@ -377,27 +411,28 @@ namespace UI
                 ConsumeEvent(evt);
             }
             if (!drop.Active) drop.Summary = {};
-            Internal::UpdateDropTarget(false);
+            UpdateDropTarget(false);
             if (drop.TargetID != prev || drop.DroppedID.IsValid()) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         ElementID EffectiveKeyboardNavRootID()
         {
             auto* ctx = g_Context;
-            if (ctx->KeyboardNavRootExplicitlyChanged || ctx->PreviousKeyboardNavRootID == 0) return ctx->KeyboardNavRootID;
-            for (Element* cur = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value); cur; cur = Internal::ResolveParentKeyboardNavRoot(cur))
-                if (cur->ID == ctx->PreviousKeyboardNavRootID) return ctx->KeyboardNavRootID;
-            return ctx->PreviousKeyboardNavRootID;
+            const auto& nav = ctx->Nav;
+            if (nav.RootExplicitlyChanged || nav.PreviousRootID == 0) return nav.RootID;
+            for (Element* cur = SSparseSet_Find(&ctx->ElementPool, nav.RootID.Value); cur; cur = ResolveParentKeyboardNavRoot(cur))
+                if (cur->ID == nav.PreviousRootID) return nav.RootID;
+            return nav.PreviousRootID;
         }
 
         void RegisterActiveNavRoot(u64 id)
         {
-            Context* ctx = g_Context;
-            if (ctx->ActiveNavRootsOverflowed) return;
-            for (u32 i = 0; i < ctx->ActiveNavRootCount; ++i)
-                if (ctx->ActiveNavRoots[i] == id) return;
-            if (ctx->ActiveNavRootCount < Context::MAX_ACTIVE_NAV_ROOTS) ctx->ActiveNavRoots[ctx->ActiveNavRootCount++] = id;
-            else ctx->ActiveNavRootsOverflowed = true;
+            auto& nav = g_Context->Nav;
+            if (nav.ActiveRootsOverflowed) return;
+            for (u32 i = 0; i < nav.ActiveRootCount; ++i)
+                if (nav.ActiveRoots[i] == id) return;
+            if (nav.ActiveRootCount < KeyboardNavState::MAX_ACTIVE_ROOTS) nav.ActiveRoots[nav.ActiveRootCount++] = id;
+            else nav.ActiveRootsOverflowed = true;
         }
 
         void SetKeyboardFocusTarget(Element* root, ElementID targetID, KeyboardFocusState state)
@@ -408,6 +443,8 @@ namespace UI
             root->State.KeyboardFocusInitialized = true;
             if (state != KeyboardFocusState::None) RegisterActiveNavRoot(root->ID.Value);
         }
+
+        void ClearKeyboardFocusTarget(Element* root) { SetKeyboardFocusTarget(root, 0, KeyboardFocusState::None); }
 
         bool IsValidKeyboardFocusTarget(Element* root, Element* target, KeyboardFocusState state, bool requireCurrentFrame)
         {
@@ -421,15 +458,60 @@ namespace UI
 
         i32 FindSuspendedFocus(u64 rootID)
         {
-            for (u32 i = 0; i < g_Context->SuspendedFocusCount; ++i)
-                if (g_Context->SuspendedFocuses[i].RootID == rootID) return (i32)i;
+            const auto& nav = g_Context->Nav;
+            for (u32 i = 0; i < nav.SuspendedFocusCount; ++i)
+                if (nav.SuspendedFocuses[i].RootID == rootID) return (i32)i;
             return -1;
+        }
+
+        bool RestoreSuspendedKeyboardFocus(Element* root, bool requireCurrentFrame)
+        {
+            if (!root || !root->Behavior.IsOpaqueKeyboardNavRoot()) return false;
+            auto& nav = g_Context->Nav;
+            const i32 idx = FindSuspendedFocus(root->ID.Value);
+            if (idx < 0) return false;
+            const auto saved = nav.SuspendedFocuses[idx];
+            nav.SuspendedFocuses[idx] = nav.SuspendedFocuses[--nav.SuspendedFocusCount];
+
+            Element* parent = ResolveParentKeyboardNavRoot(root);
+            if (!parent || parent->State.KeyboardFocusTargetID != root->ID.Value || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
+                return false;
+
+            Element* target = SSparseSet_Find(&g_Context->ElementPool, saved.TargetID);
+            if (IsValidKeyboardFocusTarget(parent, target, saved.State, requireCurrentFrame))
+                SetKeyboardFocusTarget(parent, target->ID, saved.State);
+            else
+                ClearKeyboardFocusTarget(parent);
+
+            bool activeChain = true;
+            for (Element *c = parent, *p = ResolveParentKeyboardNavRoot(c); p; c = p, p = ResolveParentKeyboardNavRoot(c))
+                if (p->State.KeyboardFocusTargetID != c->ID.Value || p->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
+                {
+                    activeChain = false;
+                    break;
+                }
+            if (activeChain)
+            {
+                Element* leaf = parent;
+                for (;;)
+                {
+                    Element* active = SSparseSet_Find(&g_Context->ElementPool, leaf->State.KeyboardFocusTargetID);
+                    if (leaf->State.KeyboardFocusTargetState != KeyboardFocusState::Active || !active || !active->Behavior.IsKeyboardNavRoot()
+                        || active->State.ParentKeyboardNavRootID != leaf->ID.Value)
+                        break;
+                    leaf = active;
+                }
+                nav.RootID = leaf->ID;
+            }
+            nav.RootExplicitlyChanged = true;
+            return true;
         }
 
         void ActivateKeyboardNavRootChain(Element* root)
         {
-            for (Element *child = root, *parent = Internal::ResolveParentKeyboardNavRoot(child); parent;
-                 child = parent, parent = Internal::ResolveParentKeyboardNavRoot(child))
+            auto& nav = g_Context->Nav;
+            for (Element *child = root, *parent = ResolveParentKeyboardNavRoot(child); parent;
+                 child = parent, parent = ResolveParentKeyboardNavRoot(child))
             {
                 if (child->Behavior.IsOpaqueKeyboardNavRoot()
                     && !(parent->State.KeyboardFocusTargetID == child->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active))
@@ -438,24 +520,24 @@ namespace UI
                     if (existing >= 0)
                     {
                         if (parent->State.KeyboardFocusTargetState != KeyboardFocusState::None)
-                            g_Context->SuspendedFocuses[existing] = { child->ID.Value, parent->State.KeyboardFocusTargetID, parent->State.KeyboardFocusTargetState };
+                            nav.SuspendedFocuses[existing] = { child->ID.Value, parent->State.KeyboardFocusTargetID, parent->State.KeyboardFocusTargetState };
                     }
-                    else if (g_Context->SuspendedFocusCount < Context::MAX_SUSPENDED_FOCUS)
+                    else if (nav.SuspendedFocusCount < KeyboardNavState::MAX_SUSPENDED_FOCUS)
                     {
-                        g_Context->SuspendedFocuses[g_Context->SuspendedFocusCount++] = {
+                        nav.SuspendedFocuses[nav.SuspendedFocusCount++] = {
                             child->ID.Value, parent->State.KeyboardFocusTargetID, parent->State.KeyboardFocusTargetState
                         };
                     }
                 }
                 SetKeyboardFocusTarget(parent, child->ID, KeyboardFocusState::Active);
             }
-            g_Context->KeyboardNavRootID = root->ID;
-            g_Context->KeyboardNavRootExplicitlyChanged = true;
+            nav.RootID = root->ID;
+            nav.RootExplicitlyChanged = true;
         }
 
         bool ApplyKeyboardFocus(Element* target, KeyboardFocusState state)
         {
-            Element* root = Internal::ResolveParentKeyboardNavRoot(target);
+            Element* root = ResolveParentKeyboardNavRoot(target);
             if (!IsValidKeyboardFocusTarget(root, target, state, false)) return false;
             SetKeyboardFocusTarget(root, target->ID, state);
             ActivateKeyboardNavRootChain(root);
@@ -551,7 +633,7 @@ namespace UI
             const bool directional = (dirX != 0 || dirY != 0) && focusBox;
             Element* scope = keyboardRoot;
             if (!directional && keyboardRoot->Behavior.KeyboardNavRootTransparent)
-                if (Element* parentRoot = Internal::ResolveParentKeyboardNavRoot(keyboardRoot)) scope = parentRoot;
+                if (Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot)) scope = parentRoot;
             Element* best = directional ? FindDirectionalCandidate(keyboardRoot, focusBox, dirX, dirY)
                                         : FindInTabOrder(scope, focusBox ? focusBox : scope, next);
             if (!best) return false;
@@ -566,7 +648,7 @@ namespace UI
 
         void HandleKeyboardNavCancel(Element* keyboardRoot)
         {
-            Element* parentRoot = Internal::ResolveParentKeyboardNavRoot(keyboardRoot);
+            Element* parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
             const auto entered = [](const Element* parent, const Element* root)
             {
                 return parent && parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
@@ -575,7 +657,7 @@ namespace UI
             while (keyboardRoot->Behavior.KeyboardNavRootTransparent && !keyboardRoot->Behavior.KeyboardFocusable && entered(parentRoot, keyboardRoot))
             {
                 keyboardRoot = parentRoot;
-                parentRoot = Internal::ResolveParentKeyboardNavRoot(keyboardRoot);
+                parentRoot = ResolveParentKeyboardNavRoot(keyboardRoot);
                 passedThrough = true;
             }
             if (entered(parentRoot, keyboardRoot))
@@ -583,22 +665,22 @@ namespace UI
                 if (keyboardRoot->Behavior.KeyboardNavRootHoldsCancel || !TakeRootNavAction(Input::Builtins::Cancel)) return;
                 if (!keyboardRoot->Behavior.KeyboardNavRootTransparent)
                 {
-                    g_Context->CancelledNavRootID = keyboardRoot->ID;
+                    g_Context->Nav.CancelledRootID = keyboardRoot->ID;
                     ExitKeyboardNavRoot(keyboardRoot->ID);
                 }
                 else SetKeyboardFocusTarget(parentRoot, keyboardRoot->ID, KeyboardFocusState::Hot);
             }
             else if ((passedThrough || keyboardRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Hot) && TakeRootNavAction(Input::Builtins::Cancel))
             {
-                Internal::ClearKeyboardFocusTarget(keyboardRoot);
+                ClearKeyboardFocusTarget(keyboardRoot);
             }
         }
 
         void ProcessKeyboardNavFocus()
         {
             auto* ctx = g_Context;
-            if (ctx->KeyboardNavRootID == 0) return;
-            Element* keyboardRoot = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value);
+            if (ctx->Nav.RootID == 0) return;
+            Element* keyboardRoot = SSparseSet_Find(&ctx->ElementPool, ctx->Nav.RootID.Value);
             if (!keyboardRoot) return;
 
             if (!keyboardRoot->State.KeyboardFocusInitialized)
@@ -692,23 +774,23 @@ namespace UI
             }
         }
 
-        bool MultiPress(const Context* ctx, u8 button, ElementID id, u32 count)
+        bool MultiPress(const PointerState& input, u8 button, ElementID id, u32 count)
         {
             constexpr i32 c_multiClickDistanceSq = 10 * 10;
             for (u32 i = 0; i < count; ++i)
-                if (ctx->PressIDHistory[button][i] != id) return false;
+                if (input.PressIDHistory[button][i] != id) return false;
             for (u32 i = 0; i + 1 < count; ++i)
             {
-                if (ctx->PressTimestampHistory[button][i] - ctx->PressTimestampHistory[button][i + 1] > ctx->DoubleClickTimeUs) return false;
-                const i32 dx = ctx->PressPositionHistory[button][i].X - ctx->PressPositionHistory[button][i + 1].X;
-                const i32 dy = ctx->PressPositionHistory[button][i].Y - ctx->PressPositionHistory[button][i + 1].Y;
+                if (input.PressTimestampHistory[button][i] - input.PressTimestampHistory[button][i + 1] > input.DoubleClickTimeUs) return false;
+                const i32 dx = input.PressPositionHistory[button][i].X - input.PressPositionHistory[button][i + 1].X;
+                const i32 dy = input.PressPositionHistory[button][i].Y - input.PressPositionHistory[button][i + 1].Y;
                 if (dx * dx + dy * dy >= c_multiClickDistanceSq) return false;
             }
             return true;
         }
 
         S_NOINLINE void ProcessPointerAndScrollEvents(
-            Context* ctx, Element* element, ElementResult& result, KeyboardFocusState keyboardFocus, bool activates, i8& hoverAllowedCache)
+            PointerState& input, Element* element, ElementResult& result, KeyboardFocusState keyboardFocus, bool activates, i8& hoverAllowedCache)
         {
             const auto& elFlags = element->Behavior;
             const auto& elGeo = element->Geometry;
@@ -724,7 +806,7 @@ namespace UI
                 bool taken = false;
                 result.Modifiers |= evt->Modifiers;
                 if (evt->Kind == EventKind::InputReset)
-                    for (ElementID& active : ctx->ActiveID)
+                    for (ElementID& active : input.ActiveID)
                         if (active == element->ID) active = 0;
 
                 const bool isMouse = IsMouseButton(evt->PointerButton);
@@ -738,7 +820,7 @@ namespace UI
                 }
 
                 const u8 btnIdx = isMouse ? MouseButtonIndex(evt->PointerButton) : 0;
-                const bool pointerTargetsElement = !needsGeometry || !ctx->PointerRoutingValid || evt->TargetID == element->ID;
+                const bool pointerTargetsElement = !needsGeometry || !input.RoutingValid || evt->TargetID == element->ID;
 
                 if (isClickable && isMouse && pointerTargetsElement)
                 {
@@ -746,34 +828,34 @@ namespace UI
                     {
                         if (activates)
                         {
-                            if (!ctx->HoverSuppressed) ctx->HotID = element->ID;
-                            ctx->ActiveID[btnIdx] = element->ID;
+                            if (!input.HoverSuppressed) input.HotID = element->ID;
+                            input.ActiveID[btnIdx] = element->ID;
                             result.Flags |= (LeftPressed << btnIdx);
                             result.PressPosition = evtMouse;
-                            for (u32 i = Context::PRESS_HISTORY_DEPTH - 1; i > 0; --i)
+                            for (u32 i = PointerState::PRESS_HISTORY_DEPTH - 1; i > 0; --i)
                             {
-                                ctx->PressIDHistory[btnIdx][i] = ctx->PressIDHistory[btnIdx][i - 1];
-                                ctx->PressTimestampHistory[btnIdx][i] = ctx->PressTimestampHistory[btnIdx][i - 1];
-                                ctx->PressPositionHistory[btnIdx][i] = ctx->PressPositionHistory[btnIdx][i - 1];
+                                input.PressIDHistory[btnIdx][i] = input.PressIDHistory[btnIdx][i - 1];
+                                input.PressTimestampHistory[btnIdx][i] = input.PressTimestampHistory[btnIdx][i - 1];
+                                input.PressPositionHistory[btnIdx][i] = input.PressPositionHistory[btnIdx][i - 1];
                             }
-                            ctx->PressIDHistory[btnIdx][0] = element->ID;
-                            ctx->PressTimestampHistory[btnIdx][0] = evt->TimestampUs;
-                            ctx->PressPositionHistory[btnIdx][0] = evtMouse;
+                            input.PressIDHistory[btnIdx][0] = element->ID;
+                            input.PressTimestampHistory[btnIdx][0] = evt->TimestampUs;
+                            input.PressPositionHistory[btnIdx][0] = evtMouse;
                         }
                         taken = true;
                     }
-                    else if (evt->Kind == EventKind::PointerUp && ctx->ActiveID[btnIdx] == element->ID)
+                    else if (evt->Kind == EventKind::PointerUp && input.ActiveID[btnIdx] == element->ID)
                     {
-                        ctx->ActiveID[btnIdx] = 0;
-                        if (!inBounds) ctx->HotID = 0;
+                        input.ActiveID[btnIdx] = 0;
+                        if (!inBounds) input.HotID = 0;
                         if (activates)
                         {
                             result.Flags |= (LeftReleased << btnIdx);
                             if (inBounds)
                             {
                                 result.Flags |= (LeftClicked << btnIdx);
-                                if (MultiPress(ctx, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
-                                if (MultiPress(ctx, btnIdx, element->ID, 3)) result.Flags |= (LeftTripleClicked << btnIdx);
+                                if (MultiPress(input, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
+                                if (MultiPress(input, btnIdx, element->ID, 3)) result.Flags |= (LeftTripleClicked << btnIdx);
                             }
                         }
                         taken = true;
@@ -790,7 +872,7 @@ namespace UI
                 }
 
                 if (element->Internal.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement
-                    && (ctx->PointerRoutingValid || (inBounds && hoverAllowed())))
+                    && (input.RoutingValid || (inBounds && hoverAllowed())))
                 {
                     result.ScrollX += ScrollPixelsFromDelta(evt->ScrollDeltaX, evt->ScrollUnit);
                     result.ScrollY += ScrollPixelsFromDelta(evt->ScrollDeltaY, evt->ScrollUnit);
@@ -856,56 +938,54 @@ namespace UI
     {
         void DeferEvent(Event* evt)
         {
-            Context* ctx = g_Context;
-            if (ctx->DeferredEventCount < Context::MAX_DEFERRED_EVENTS) ctx->DeferredEvents[ctx->DeferredEventCount++] = *evt;
+            auto& input = g_Context->Input;
+            if (input.DeferredEventCount < PointerState::MAX_DEFERRED_EVENTS) input.DeferredEvents[input.DeferredEventCount++] = *evt;
             ConsumeEvent(evt);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
-        ElementID UpdateDropTarget(bool syncElementState)
+        void InitInput(SArena* permanentArena)
         {
-            auto& drop = g_Context->Drop;
-            const ElementID prev = drop.TargetID;
-            Element* hit = nullptr;
-            Element* target = drop.Active ? FindDropTarget(drop.Position, drop.Summary.Kinds, &hit) : nullptr;
-            drop.TargetID = target ? target->ID : ElementID{};
-            drop.TargetKinds = target ? target->Behavior.DropKinds : 0u;
-            drop.HitID = hit ? hit->ID : ElementID{};
-            if (syncElementState && drop.TargetID != prev)
-            {
-                if (Element* old = GetElement(prev)) old->State.IsDropTarget = false;
-                if (target) target->State.IsDropTarget = true;
-            }
-            return prev;
+            g_Context->Input.Touch = CreateTouchState(permanentArena);
         }
 
-        void ResetFrameInput()
+        void DestroyInput(Context* ctx)
+        {
+            for (u32 i = 0; i < ctx->Drop.FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->Drop.FrameDrops[i]);
+            ctx->Drop.FrameDropCount = 0;
+        }
+
+        void BeginFrameInput(u32 doubleClickTimeMs)
         {
             auto* ctx = g_Context;
-            ctx->Events = {};
-            const u32 deferredCount = ctx->DeferredEventCount;
-            ctx->DeferredEventCount = 0;
-            for (u32 i = 0; i < deferredCount; i++) PushEvent(ctx->DeferredEvents[i]);
+            auto& input = ctx->Input;
+            auto& drop = ctx->Drop;
 
-            ctx->HotID = 0;
+            input.DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
+            input.Events = {};
+            const u32 deferredCount = input.DeferredEventCount;
+            input.DeferredEventCount = 0;
+            for (u32 i = 0; i < deferredCount; i++) PushEvent(input.DeferredEvents[i]);
+
+            input.HotID = 0;
             ctx->FrameCursor = Cursor::Arrow;
-            for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
-                if (ctx->ActiveID[k] != 0 && !ctx->Mouse[k].Down) ctx->ActiveID[k] = 0;
-            for (Context::MouseEdges& edges : ctx->Mouse) edges.Pressed = false;
+            for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
+                if (input.ActiveID[k] != 0 && !input.Mouse[k].Down) input.ActiveID[k] = 0;
+            for (PointerState::MouseEdges& edges : input.Mouse) edges.Pressed = false;
 
-            if (ctx->DragState.Released || ctx->DragState.Cancelled) ctx->DragState = {};
-            ctx->DragState.Started = false;
-            ctx->DragState.Samples = nullptr;
-            for (u32 i = 0; i < ctx->FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->FrameDrops[i]);
-            ctx->FrameDropCount = 0;
-            ctx->Drop.Payload = nullptr;
-            ctx->Drop.DroppedID = 0;
+            if (input.Drag.Released || input.Drag.Cancelled) input.Drag = {};
+            input.Drag.Started = false;
+            input.Drag.Samples = nullptr;
+            for (u32 i = 0; i < drop.FrameDropCount; ++i) ::Input::Internal::Drop::Release(drop.FrameDrops[i]);
+            drop.FrameDropCount = 0;
+            drop.Payload = nullptr;
+            drop.DroppedID = 0;
 
-            ctx->PointerRoutingValid = false;
-            ctx->HoverTarget = nullptr;
-            ctx->PressTargetID = ctx->ScrollTargetID = 0;
-            ctx->UnconsumedEventMask = 0;
-            ctx->FrameModifiers = 0;
+            input.RoutingValid = false;
+            input.HoverTarget = nullptr;
+            input.PressTargetID = input.ScrollTargetID = 0;
+            input.UnconsumedEventMask = 0;
+            input.FrameModifiers = 0;
         }
 
         PointerTargets FindPointerTargets(Point32 position)
@@ -913,8 +993,8 @@ namespace UI
             PointerTargets targets;
             Element* root = g_Context->RootElement;
             bool inAppBarControl = false;
-            for (u32 i = 0; i < g_Context->AppBarControlAreaCount; i++)
-                if (PointInRect(position, g_Context->AppBarControlAreas[i])) { inAppBarControl = true; break; }
+            for (u32 i = 0; i < g_Context->AppBar.ControlCount; i++)
+                if (PointInRect(position, g_Context->AppBar.ControlAreas[i])) { inAppBarControl = true; break; }
 
             TraverseHitOrder(root, position,
                 [&](Element* el, u16)
@@ -966,33 +1046,75 @@ namespace UI
             Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);
             *e = evt;
             e->Next = e->Prev = nullptr;
-            if (e->Kind == EventKind::MouseMove) ctx->MousePosition = e->Position;
+            if (e->Kind == EventKind::MouseMove) ctx->Input.Position = e->Position;
             TrackMouseButtonEdge(*e);
             LinkEvent(e, before);
         }
 
-        void RouteFrameInput()
+        void BeginBuildInput()
         {
             auto* ctx = g_Context;
+            auto& input = ctx->Input;
+            auto& nav = ctx->Nav;
             ResolveTouchEvents();
             ResolveKeyEvents();
-            ctx->CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
+            nav.CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
             RoutePointerInput();
             ResolveDragInput();
             ResolveDropInput();
-            ctx->CancelledNavRootID = 0;
+            nav.CancelledRootID = 0;
             ProcessKeyboardNavFocus();
-            ctx->UnconsumedEventMask = 0;
-            ctx->FrameModifiers = 0;
+            input.UnconsumedEventMask = 0;
+            input.FrameModifiers = 0;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                ctx->UnconsumedEventMask |= (1u << (u8)evt->Kind);
-                ctx->FrameModifiers |= evt->Modifiers;
+                input.UnconsumedEventMask |= (1u << (u8)evt->Kind);
+                input.FrameModifiers |= evt->Modifiers;
+            }
+            nav.PreviousRootID = nav.RootID;
+            nav.RootID = 0;
+            nav.RootExplicitlyChanged = false;
+        }
+
+        void SyncElementInput(Element* element)
+        {
+            auto* ctx = g_Context;
+            const auto& flags = element->Behavior;
+            element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == element->ID
+                && flags.Droppable && !flags.Disabled && (flags.DropKinds & ctx->Drop.Summary.Kinds) != 0;
+
+            if (ctx->Input.Drag.SourceID == element->ID && (!flags.Draggable || !flags.MouseClickable || flags.Disabled))
+            {
+                ctx->Input.Drag.Cancelled = true;
+                CancelDrag(element->ID);
+            }
+
+            if (!element->Hierarchy.Parent)
+            {
+                if (flags.IsKeyboardNavRoot()) ctx->Nav.RootID = element->ID;
+                return;
+            }
+
+            Element* owningRoot = ResolveParentKeyboardNavRoot(element);
+            if (owningRoot && owningRoot->State.KeyboardFocusTargetID == element->ID.Value)
+            {
+                const KeyboardFocusState state = owningRoot->State.KeyboardFocusTargetState;
+                const bool valid = (state == KeyboardFocusState::Hot && flags.KeyboardFocusable)
+                                   || (state == KeyboardFocusState::Active && (flags.KeyboardActivatable || flags.IsKeyboardNavRoot()));
+                if (!valid && !RestoreSuspendedKeyboardFocus(element, false)) ClearKeyboardFocusTarget(owningRoot);
+            }
+            if (flags.IsKeyboardNavRoot()
+                && (!owningRoot
+                    || (owningRoot->ID == ctx->Nav.RootID && owningRoot->State.KeyboardFocusTargetID == element->ID.Value
+                        && owningRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)))
+            {
+                ctx->Nav.RootID = element->ID;
             }
         }
 
-        void ApplyKeyboardScroll()
+        void FinishBuildInput()
         {
+            auto* ctx = g_Context;
             Element* target = nullptr;
             bool resolved = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
@@ -1008,13 +1130,13 @@ namespace UI
                 if (!resolved)
                 {
                     const KeyboardFocusInfo focus = GetKeyboardFocus();
-                    Element* start = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : GetElement(g_Context->ScrollTargetID);
-                    if (!start) start = GetElement(g_Context->ScrollTargetID);
+                    Element* start = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : GetElement(ctx->Input.ScrollTargetID);
+                    if (!start) start = GetElement(ctx->Input.ScrollTargetID);
                     for (Element* el = start; el; el = VisualParentOf(el))
                         if (el->OwnsScroll && el->Internal.Scrollable) { target = el; break; }
                     resolved = true;
                 }
-                if (!target) return;
+                if (!target) break;
 
                 const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
                 const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
@@ -1027,6 +1149,28 @@ namespace UI
                 ScrollTo(target->ID, { (i32)x, (i32)y });
                 ConsumeEvent(evt);
             }
+
+            if (ctx->Input.Mouse[0].Pressed && ctx->Input.ActiveID[0] == 0)
+            {
+                Element* root = SSparseSet_Find(&ctx->ElementPool, ctx->Nav.RootID.Value);
+                if (!root) root = ctx->RootElement;
+                if (root && root->Behavior.IsKeyboardNavRoot()) ClearKeyboardFocusTarget(root);
+            }
+        }
+
+        void UpdatePostLayoutDrop()
+        {
+            if (g_Context->Drop.Active && UpdateDropTarget(true) != g_Context->Drop.TargetID)
+                UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+
+        Element* ResolveKeyboardFocusOverlayTarget()
+        {
+            if (g_Context->Input.Modality != InputModality::Keyboard) return nullptr;
+            Element* root = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value);
+            if (!root || !root->Behavior.IsKeyboardNavRoot()) return nullptr;
+            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.KeyboardFocusTargetID);
+            return IsValidKeyboardFocusTarget(root, target, root->State.KeyboardFocusTargetState, false) ? target : nullptr;
         }
 
         void PruneKeyboardNavFocus()
@@ -1044,109 +1188,50 @@ namespace UI
             };
 
             Context* ctx = g_Context;
-            if (!ctx->ActiveNavRootsOverflowed)
+            auto& nav = ctx->Nav;
+            if (!nav.ActiveRootsOverflowed)
             {
                 u32 kept = 0;
-                for (u32 i = 0; i < ctx->ActiveNavRootCount; ++i)
+                for (u32 i = 0; i < nav.ActiveRootCount; ++i)
                 {
-                    Element* el = SSparseSet_Find(&ctx->ElementPool, ctx->ActiveNavRoots[i]);
-                    if (el && checkRoot(*el)) ctx->ActiveNavRoots[kept++] = ctx->ActiveNavRoots[i];
+                    Element* el = SSparseSet_Find(&ctx->ElementPool, nav.ActiveRoots[i]);
+                    if (el && checkRoot(*el)) nav.ActiveRoots[kept++] = nav.ActiveRoots[i];
                 }
-                ctx->ActiveNavRootCount = kept;
+                nav.ActiveRootCount = kept;
                 return;
             }
 
-            ctx->ActiveNavRootCount = 0;
-            ctx->ActiveNavRootsOverflowed = false;
+            nav.ActiveRootCount = 0;
+            nav.ActiveRootsOverflowed = false;
             SSparseSet_ForEach(&ctx->ElementPool, [&](u64 id, Element& el) { if (checkRoot(el)) RegisterActiveNavRoot(id); });
         }
 
         void RetireElementInput(ElementID id)
         {
+            auto& nav = g_Context->Nav;
+            auto& input = g_Context->Input;
             const i32 idx = FindSuspendedFocus(id.Value);
-            if (idx >= 0) g_Context->SuspendedFocuses[idx] = g_Context->SuspendedFocuses[--g_Context->SuspendedFocusCount];
-            if (g_Context->DragState.DragID == id) CancelDrag(id);
-            if (g_Context->HotID == id) g_Context->HotID = 0;
-            for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
-                if (g_Context->ActiveID[k] == id) g_Context->ActiveID[k] = 0;
-        }
-
-        Element* ResolveParentKeyboardNavRoot(Element* element)
-        {
-            if (!element || element->State.ParentKeyboardNavRootID == 0) return nullptr;
-            auto& memo = g_Context->NavRootMemo;
-            const u64 id = element->State.ParentKeyboardNavRootID;
-            if (id == memo.ID) return memo.Root;
-            Element* root = SSparseSet_Find(&g_Context->ElementPool, id);
-            if (root) memo = { id, root };
-            return root;
-        }
-
-        Element* ResolveKeyboardFocusTarget()
-        {
-            Element* root = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value);
-            if (!root || !root->Behavior.IsKeyboardNavRoot()) return nullptr;
-            Element* target = SSparseSet_Find(&g_Context->ElementPool, root->State.KeyboardFocusTargetID);
-            return IsValidKeyboardFocusTarget(root, target, root->State.KeyboardFocusTargetState, false) ? target : nullptr;
-        }
-
-        void ClearKeyboardFocusTarget(Element* root) { SetKeyboardFocusTarget(root, 0, KeyboardFocusState::None); }
-
-        bool RestoreSuspendedKeyboardFocus(Element* root, bool requireCurrentFrame)
-        {
-            if (!root || !root->Behavior.IsOpaqueKeyboardNavRoot()) return false;
-            const i32 idx = FindSuspendedFocus(root->ID.Value);
-            if (idx < 0) return false;
-            const auto saved = g_Context->SuspendedFocuses[idx];
-            g_Context->SuspendedFocuses[idx] = g_Context->SuspendedFocuses[--g_Context->SuspendedFocusCount];
-
-            Element* parent = ResolveParentKeyboardNavRoot(root);
-            if (!parent || parent->State.KeyboardFocusTargetID != root->ID.Value || parent->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
-                return false;
-
-            Element* target = SSparseSet_Find(&g_Context->ElementPool, saved.TargetID);
-            if (IsValidKeyboardFocusTarget(parent, target, saved.State, requireCurrentFrame))
-                SetKeyboardFocusTarget(parent, target->ID, saved.State);
-            else
-                ClearKeyboardFocusTarget(parent);
-
-            bool activeChain = true;
-            for (Element *c = parent, *p = ResolveParentKeyboardNavRoot(c); p; c = p, p = ResolveParentKeyboardNavRoot(c))
-                if (p->State.KeyboardFocusTargetID != c->ID.Value || p->State.KeyboardFocusTargetState != KeyboardFocusState::Active)
-                {
-                    activeChain = false;
-                    break;
-                }
-            if (activeChain)
-            {
-                Element* leaf = parent;
-                for (;;)
-                {
-                    Element* active = SSparseSet_Find(&g_Context->ElementPool, leaf->State.KeyboardFocusTargetID);
-                    if (leaf->State.KeyboardFocusTargetState != KeyboardFocusState::Active || !active || !active->Behavior.IsKeyboardNavRoot()
-                        || active->State.ParentKeyboardNavRootID != leaf->ID.Value)
-                        break;
-                    leaf = active;
-                }
-                g_Context->KeyboardNavRootID = leaf->ID;
-            }
-            g_Context->KeyboardNavRootExplicitlyChanged = true;
-            return true;
+            if (idx >= 0) nav.SuspendedFocuses[idx] = nav.SuspendedFocuses[--nav.SuspendedFocusCount];
+            if (input.Drag.DragID == id) CancelDrag(id);
+            if (input.HotID == id) input.HotID = 0;
+            for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
+                if (input.ActiveID[k] == id) input.ActiveID[k] = 0;
         }
     }
 
     ElementResult ResultFromElement(Element* element)
     {
         auto* ctx = g_Context;
+        auto& input = ctx->Input;
         ElementResult result = {};
         result.Box = element;
         if (!element) return result;
 
-        if (ctx->DragState.SourceID == element->ID)
+        if (input.Drag.SourceID == element->ID)
         {
-            if (!EligibleDragSource(element)) { ctx->DragState.Cancelled = true; CancelDrag(element->ID); }
-            if (ctx->DragState.Started) result.Flags |= DragStarted;
-            if (ctx->DragState.Released || ctx->DragState.Cancelled) result.Flags |= DragEnded;
+            if (!EligibleDragSource(element)) { input.Drag.Cancelled = true; CancelDrag(element->ID); }
+            if (input.Drag.Started) result.Flags |= DragStarted;
+            if (input.Drag.Released || input.Drag.Cancelled) result.Flags |= DragEnded;
         }
         if (element->State.IsDropTarget) result.Flags |= DropHovering;
         if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
@@ -1158,8 +1243,8 @@ namespace UI
         if (!anyInteractive)
         {
             element->State.KeyboardFocus = KeyboardFocusState::None;
-            const Point32 passiveMouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
-            if (!ctx->HoverSuppressed && PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
+            const Point32 passiveMouse = TransformPoint(input.Position, elGeo.CumulativeScrollTransform);
+            if (!input.HoverSuppressed && PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
                 result.Flags |= MouseOver;
             return result;
         }
@@ -1176,7 +1261,7 @@ namespace UI
         KeyboardFocusState keyboardFocus = KeyboardFocusState::None;
         if (elFlags.KeyboardFocusable || elFlags.IsKeyboardNavRoot())
         {
-            if (Element* navRoot = Internal::ResolveParentKeyboardNavRoot(element))
+            if (Element* navRoot = ResolveParentKeyboardNavRoot(element))
                 if (navRoot->ID == EffectiveKeyboardNavRootID() && navRoot->State.KeyboardFocusTargetID == element->ID.Value)
                     keyboardFocus = navRoot->State.KeyboardFocusTargetState;
         }
@@ -1189,13 +1274,13 @@ namespace UI
             if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
                 wanted |= (1u << (u8)EventKind::Action);
 
-            if ((ctx->UnconsumedEventMask & wanted) != 0)
-                ProcessPointerAndScrollEvents(ctx, element, result, keyboardFocus, activates, hoverAllowedCache);
+            if ((input.UnconsumedEventMask & wanted) != 0)
+                ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
             else
-                result.Modifiers |= ctx->FrameModifiers;
+                result.Modifiers |= input.FrameModifiers;
 
             if (keyboardFocus != KeyboardFocusState::None
-                && (ctx->UnconsumedEventMask & ((1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action))) != 0)
+                && (input.UnconsumedEventMask & ((1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action))) != 0)
             {
                 ProcessKeyboardResultEvents(result, keyboardFocus, activates);
             }
@@ -1203,28 +1288,28 @@ namespace UI
 
         if (isClickable && activates)
         {
-            for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
+            for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
             {
-                if (ctx->ActiveID[k] != element->ID) continue;
+                if (input.ActiveID[k] != element->ID) continue;
                 result.Flags |= (LeftDragging << k);
-                if (MultiPress(ctx, k, element->ID, 2)) result.Flags |= (LeftDoubleDragging << k);
-                if (MultiPress(ctx, k, element->ID, 3)) result.Flags |= (LeftTripleDragging << k);
+                if (MultiPress(input, k, element->ID, 2)) result.Flags |= (LeftDoubleDragging << k);
+                if (MultiPress(input, k, element->ID, 3)) result.Flags |= (LeftTripleDragging << k);
             }
         }
 
-        const Point32 mouse = TransformPoint(ctx->MousePosition, elGeo.CumulativeScrollTransform);
-        if (!ctx->HoverSuppressed && PointInRect(mouse, elGeo.BorderRect) && PointInRect(mouse, elGeo.ClipRect) && hoverAllowed())
+        const Point32 mouse = TransformPoint(input.Position, elGeo.CumulativeScrollTransform);
+        if (!input.HoverSuppressed && PointInRect(mouse, elGeo.BorderRect) && PointInRect(mouse, elGeo.ClipRect) && hoverAllowed())
         {
             result.Flags |= MouseOver;
-            if ((isClickable || elFlags.Hoverable) && (!ctx->PointerRoutingValid || ctx->HoverTarget == element)
-                && (ctx->HotID == 0 || ctx->HotID == element->ID))
+            if ((isClickable || elFlags.Hoverable) && (!input.RoutingValid || input.HoverTarget == element)
+                && (input.HotID == 0 || input.HotID == element->ID))
             {
                 bool noOtherCapture = true;
-                for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++)
-                    if (ctx->ActiveID[k] != 0 && ctx->ActiveID[k] != element->ID) { noOtherCapture = false; break; }
+                for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
+                    if (input.ActiveID[k] != 0 && input.ActiveID[k] != element->ID) { noOtherCapture = false; break; }
                 if (noOtherCapture)
                 {
-                    ctx->HotID = element->ID;
+                    input.HotID = element->ID;
                     ctx->FrameCursor = element->Style.Cursor;
                     result.Flags |= Hovering;
                 }
@@ -1245,12 +1330,12 @@ namespace UI
 
         auto& st = element->State;
         st.KeyboardFocus = result.KeyboardFocus = keyboardFocus;
-        st.IsHot = (ctx->HotID == element->ID);
-        st.IsActive = (ctx->ActiveID[0] == element->ID) && activates;
+        st.IsHot = (input.HotID == element->ID);
+        st.IsActive = (input.ActiveID[0] == element->ID) && activates;
 
         const f32 hotTarget = (st.IsHot && !st.IsActive && st.KeyboardFocus != KeyboardFocusState::Active) ? 1.0f : 0.0f;
         const f32 activeTarget = st.IsActive ? 1.0f : 0.0f;
-        const f32 focusTarget = (st.KeyboardFocus != KeyboardFocusState::None && ctx->CurrentInputModality == InputModality::Keyboard) ? 1.0f : 0.0f;
+        const f32 focusTarget = (st.KeyboardFocus != KeyboardFocusState::None && input.Modality == InputModality::Keyboard) ? 1.0f : 0.0f;
         const f32 rate = ctx->AnimRate;
         auto advance = [rate](f32& value, f32 target) -> bool
         {
@@ -1270,7 +1355,7 @@ namespace UI
     {
         Element* root = GetElement(navRootID);
         if (!root || !root->Behavior.IsKeyboardNavRoot()) return;
-        Element* parent = Internal::ResolveParentKeyboardNavRoot(root);
+        Element* parent = ResolveParentKeyboardNavRoot(root);
         if (!parent) return;
         const bool wasActive = parent->State.KeyboardFocusTargetID == root->ID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
         ActivateKeyboardNavRootChain(root);
@@ -1280,14 +1365,14 @@ namespace UI
     void ExitKeyboardNavRoot(ElementID navRootID)
     {
         Element* root = GetElement(navRootID);
-        if (root && root->Behavior.IsOpaqueKeyboardNavRoot()) Internal::RestoreSuspendedKeyboardFocus(root, false);
+        if (root && root->Behavior.IsOpaqueKeyboardNavRoot()) RestoreSuspendedKeyboardFocus(root, false);
     }
 
     bool IsKeyboardNavRootActive(ElementID navRootID)
     {
         Element* root = GetElement(navRootID);
         if (!root || !root->Behavior.IsKeyboardNavRoot()) return false;
-        Element* parent = Internal::ResolveParentKeyboardNavRoot(root);
+        Element* parent = ResolveParentKeyboardNavRoot(root);
         return parent && parent->State.KeyboardFocusTargetID == navRootID.Value && parent->State.KeyboardFocusTargetState == KeyboardFocusState::Active;
     }
 
@@ -1304,11 +1389,11 @@ namespace UI
     {
         if (!element) return -1;
         Element* navRoot = element->Behavior.IsKeyboardNavRoot() ? const_cast<Element*>(element)
-                                                                 : Internal::ResolveParentKeyboardNavRoot(const_cast<Element*>(element));
+                                                                 : ResolveParentKeyboardNavRoot(const_cast<Element*>(element));
         if (!navRoot) return -1;
         i32 distance = 0;
         for (Element* active = SSparseSet_Find(&g_Context->ElementPool, EffectiveKeyboardNavRootID().Value); active;
-             active = Internal::ResolveParentKeyboardNavRoot(active), ++distance)
+             active = ResolveParentKeyboardNavRoot(active), ++distance)
         {
             if (active->ID == navRoot->ID) return distance;
             if (active->Behavior.IsOpaqueKeyboardNavRoot()) return -1;
@@ -1326,6 +1411,7 @@ namespace UI
     void Internal::PushEvent(const Event& evt)
     {
         auto* ctx = g_Context;
+        auto& input = ctx->Input;
         Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);
         *e = evt;
         e->Next = e->Prev = nullptr;
@@ -1333,9 +1419,9 @@ namespace UI
         const f32 scale = ctx->FrameContext->Scale;
         if (evt.Kind == EventKind::MouseMove)
         {
-            ctx->HoverSuppressed = false;
-            ctx->MousePosition = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
-            e->Position = ctx->MousePosition;
+            input.HoverSuppressed = false;
+            input.Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
+            e->Position = input.Position;
         }
         else if (evt.Kind == EventKind::DropEnter || evt.Kind == EventKind::DropMove || evt.Kind == EventKind::Drop)
         {
@@ -1344,26 +1430,26 @@ namespace UI
         else if (evt.Kind == EventKind::TouchDown || evt.Kind == EventKind::TouchMove
                  || evt.Kind == EventKind::TouchUp || evt.Kind == EventKind::TouchCancel)
         {
-            ctx->HoverSuppressed = true;
+            input.HoverSuppressed = true;
             e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
         }
         else if (evt.Kind == EventKind::Scroll || evt.Kind == EventKind::Magnify
                  || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None))
         {
-            if (evt.Kind == EventKind::PointerDown) ctx->HoverSuppressed = false;
-            e->Position = ctx->MousePosition;
+            if (evt.Kind == EventKind::PointerDown) input.HoverSuppressed = false;
+            e->Position = input.Position;
         }
 
         if (evt.DropPayload)
         {
-            if (ctx->FrameDropCount < Context::MAX_FRAME_DROPS) ctx->FrameDrops[ctx->FrameDropCount++] = evt.DropPayload;
+            if (ctx->Drop.FrameDropCount < DropContext::MAX_FRAME_DROPS) ctx->Drop.FrameDrops[ctx->Drop.FrameDropCount++] = evt.DropPayload;
             else { ::Input::Internal::Drop::Release(evt.DropPayload); e->DropPayload = nullptr; }
         }
-        if (evt.Kind == EventKind::InputReset) ctx->ResetPointerInput();
+        if (evt.Kind == EventKind::InputReset) input.ResetPointer();
         TrackMouseButtonEdge(*e);
         LinkEvent(e, nullptr);
-        ctx->UnconsumedEventMask |= (1u << (u8)e->Kind);
-        ctx->FrameModifiers |= e->Modifiers;
+        input.UnconsumedEventMask |= (1u << (u8)e->Kind);
+        input.FrameModifiers |= e->Modifiers;
     }
 
     static_assert((u8)::Input::PointerButton::Left == 1 && (u8)::Input::PointerButton::Middle == 2 && (u8)::Input::PointerButton::Right == 3
@@ -1378,7 +1464,7 @@ namespace UI
 
     bool NextEvent(Event** evt)
     {
-        Event* cur = *evt ? (*evt)->Next : g_Context->Events.First;
+        Event* cur = *evt ? (*evt)->Next : g_Context->Input.Events.First;
         *evt = cur;
         return cur != nullptr;
     }
@@ -1386,7 +1472,7 @@ namespace UI
     void ConsumeEvent(Event* evt)
     {
         if (!evt) return;
-        Internal::EventQueue& q = g_Context->Events;
+        Internal::EventQueue& q = g_Context->Input.Events;
         S_FAIL_IF(evt->Prev == evt);
         S_FAIL_IF(q.Count == 0);
         if (evt->Prev) evt->Prev->Next = evt->Next;
@@ -1409,7 +1495,7 @@ namespace UI
         return fired;
     }
 
-    bool CancelPressed() { return g_Context->CancelPressed; }
+    bool CancelPressed() { return g_Context->Nav.CancelPressed; }
 
     Input::NavigateInfo NavigateFromEvent(const Event& evt)
     {
@@ -1417,11 +1503,11 @@ namespace UI
         return { true, evt.Semantics.DeltaUnit, evt.Semantics.DeltaX, evt.Semantics.DeltaY, (evt.Modifiers & ::Input::Modifier::Shift) != 0 };
     }
 
-    Point32 GetMousePosition() { return g_Context->MousePosition; }
-    Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->MousePosition, el->Geometry.CumulativeScrollTransform); }
-    ElementID GetHotID() { return LiveID(g_Context->HotID); }
-    ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? LiveID(g_Context->ActiveID[MouseButtonIndex(button)]) : ElementID{}; }
-    bool IsMouseButtonDown(::Input::PointerButton button) { return IsMouseButton(button) && g_Context->Mouse[MouseButtonIndex(button)].Down; }
+    Point32 GetMousePosition() { return g_Context->Input.Position; }
+    Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->Input.Position, el->Geometry.CumulativeScrollTransform); }
+    ElementID GetHotID() { return LiveID(g_Context->Input.HotID); }
+    ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? LiveID(g_Context->Input.ActiveID[MouseButtonIndex(button)]) : ElementID{}; }
+    bool IsMouseButtonDown(::Input::PointerButton button) { return IsMouseButton(button) && g_Context->Input.Mouse[MouseButtonIndex(button)].Down; }
 
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
     {
@@ -1453,12 +1539,13 @@ namespace UI
 
     void CancelDrag(ElementID id)
     {
-        if (!id.IsValid() || !g_Context || g_Context->DragState.SourceID != id) return;
-        auto& drag = g_Context->DragState;
+        if (!id.IsValid() || !g_Context || g_Context->Input.Drag.SourceID != id) return;
+        auto& input = g_Context->Input;
+        auto& drag = input.Drag;
         if (!drag.Released) drag.Cancelled = true;
         drag.DragID = 0;
-        if (g_Context->ActiveID[0] == id) g_Context->ActiveID[0] = 0;
-        if (g_Context->HotID == id) g_Context->HotID = 0;
+        if (input.ActiveID[0] == id) input.ActiveID[0] = 0;
+        if (input.HotID == id) input.HotID = 0;
         for (Event* e = nullptr; NextEvent(&e);)
             if (e->TargetID == id && e->PointerButton == ::Input::PointerButton::Left && (e->Kind == EventKind::PointerDown || e->Kind == EventKind::PointerUp))
                 ConsumeEvent(e);
@@ -1478,15 +1565,15 @@ namespace UI
 
     DragState GetDragState(ElementID id)
     {
-        const auto& d = g_Context->DragState;
+        const auto& d = g_Context->Input.Drag;
         return !id.IsValid() || d.SourceID == id ? d : DragState{};
     }
 
     void SetDragStartValue(ElementID id, f32 value)
     {
-        if (id.IsValid() && g_Context->DragState.SourceID == id) g_Context->DragState.DragStartValue = value;
+        if (id.IsValid() && g_Context->Input.Drag.SourceID == id) g_Context->Input.Drag.DragStartValue = value;
     }
 
-    bool IsKeyboardModality() { return g_Context && g_Context->CurrentInputModality == InputModality::Keyboard; }
-    bool WasKeyboardNavRootCancelled(ElementID id) { return g_Context && id.IsValid() && g_Context->CancelledNavRootID == id; }
+    bool IsKeyboardModality() { return g_Context && g_Context->Input.Modality == InputModality::Keyboard; }
+    bool WasKeyboardNavRootCancelled(ElementID id) { return g_Context && id.IsValid() && g_Context->Nav.CancelledRootID == id; }
 }

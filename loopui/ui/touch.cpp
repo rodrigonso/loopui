@@ -60,8 +60,9 @@ namespace UI::Internal
 
         void CancelDirectDrag()
         {
-            for (u8 k = 0; k < Context::MOUSE_BUTTON_COUNT; k++) { g_Context->ActiveID[k] = 0; g_Context->Mouse[k] = {}; }
-            if (g_Context->DragState.SourceID.IsValid()) CancelDrag(g_Context->DragState.SourceID);
+            PointerState& input = g_Context->Input;
+            for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++) { input.ActiveID[k] = 0; input.Mouse[k] = {}; }
+            if (input.Drag.SourceID.IsValid()) CancelDrag(input.Drag.SourceID);
         }
     }
 
@@ -311,7 +312,8 @@ namespace UI::Internal
 
         void StepMomentum(u64 nowUs)
         {
-            const ElementID targetID = g_Context->ScrollGesture.Active != 0 ? g_Context->ScrollGesture.Active : g_Context->ScrollGesture.Handoff;
+            const ElementID targetID = g_Context->Input.ScrollGesture.Active != 0 ? g_Context->Input.ScrollGesture.Active
+                                                                                  : g_Context->Input.ScrollGesture.Handoff;
             Element* target = targetID != 0 ? GetElement(targetID) : nullptr;
             if (Settings::IsMotionReduced() || !target || !target->Internal.Scrollable) { StopMomentum(nullptr, nowUs); return; }
 
@@ -349,12 +351,12 @@ namespace UI::Internal
     void ResolveTouchEvents()
     {
         auto* ctx = g_Context;
-        if (!ctx->RootElement || !ctx->Touch) return;
-        TouchState& t = *ctx->Touch;
+        if (!ctx->RootElement || !ctx->Input.Touch) return;
+        TouchState& t = *ctx->Input.Touch;
         const u64 nowUs = UI::GetFrameTimeUs();
 
         bool hadTouch = false;
-        for (Event* evt = ctx->Events.First; evt;)
+        for (Event* evt = ctx->Input.Events.First; evt;)
         {
             Event* next = evt->Next;
             if (evt->Kind == EventKind::InputReset) { ResetTouchState(&t); evt = next; continue; }

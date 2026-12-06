@@ -2,7 +2,6 @@
 #include "loopui/ui/ui_internal.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
-#include "loopui/platform/input/drop_internal.h"
 
 namespace UI
 {
@@ -107,14 +106,15 @@ namespace UI
             return mixed;
         }
 
-        SArena* StringArena(Context* ctx) { return &ctx->StringArenas[ctx->StringArenaIndex]; }
+        SArena* StringArena(Context* ctx) { return &ctx->Strings.Arenas[ctx->Strings.ArenaIndex]; }
 
         void ResizeStringBuckets(Context* ctx, u32 bucketCount)
         {
-            auto** buckets = SArena_PushArray<Context::InternedString*>(StringArena(ctx), bucketCount);
-            for (u32 i = 0; i < ctx->StringBucketCount; i++)
+            auto& table = ctx->Strings;
+            auto** buckets = SArena_PushArray<Internal::StringTable::Entry*>(StringArena(ctx), bucketCount);
+            for (u32 i = 0; i < table.BucketCount; i++)
             {
-                for (auto* entry = ctx->Strings[i]; entry;)
+                for (auto* entry = table.Buckets[i]; entry;)
                 {
                     auto* next = entry->Next;
                     auto** bucket = &buckets[entry->Hash & (bucketCount - 1)];
@@ -123,49 +123,51 @@ namespace UI
                     entry = next;
                 }
             }
-            ctx->Strings = buckets;
-            ctx->StringBucketCount = bucketCount;
+            table.Buckets = buckets;
+            table.BucketCount = bucketCount;
         }
 
         const SChar* InternString(const SChar* text, u64 hash)
         {
             Context* ctx = g_Context;
-            for (auto* entry = ctx->Strings[hash & (ctx->StringBucketCount - 1)]; entry; entry = entry->Next)
+            auto& table = ctx->Strings;
+            for (auto* entry = table.Buckets[hash & (table.BucketCount - 1)]; entry; entry = entry->Next)
                 if (entry->Hash == hash && SStr_Compare(entry->Text, text) == 0) return entry->Text;
 
-            if (ctx->StringCount >= ctx->StringBucketCount) ResizeStringBuckets(ctx, ctx->StringBucketCount * 2);
+            if (table.Count >= table.BucketCount) ResizeStringBuckets(ctx, table.BucketCount * 2);
 
             SArena* arena = StringArena(ctx);
-            auto* entry = SArena_PushStruct(arena, Context::InternedString);
+            auto* entry = SArena_PushStruct(arena, Internal::StringTable::Entry);
             const u32 length = SStr_Length(text);
             SChar* copy = (SChar*)SArena_Alloc(arena, (size_t)(length + 1) * sizeof(SChar), alignof(SChar));
             SStr_CopyCounted(copy, length + 1, text, length);
-            auto** bucket = &ctx->Strings[hash & (ctx->StringBucketCount - 1)];
+            auto** bucket = &table.Buckets[hash & (table.BucketCount - 1)];
             *entry = { *bucket, hash, copy };
             *bucket = entry;
-            ctx->StringCount++;
+            table.Count++;
             return copy;
         }
 
         void CompactInternedStrings()
         {
             Context* ctx = g_Context;
+            auto& table = ctx->Strings;
             SArena* previous = StringArena(ctx);
-            if (previous->Used < c_internCompactionFloor || previous->Used < ctx->StringBytesAfterCompaction * 2) return;
+            if (previous->Used < c_internCompactionFloor || previous->Used < table.BytesAfterCompaction * 2) return;
 
-            ctx->StringArenaIndex ^= 1;
+            table.ArenaIndex ^= 1;
             SArena_Reset(StringArena(ctx));
             u32 bucketCount = c_initialStringBuckets;
             while (bucketCount < SSparseSet_Count(&ctx->ElementPool)) bucketCount *= 2;
-            ctx->StringBucketCount = 0;
-            ctx->StringCount = 0;
+            table.BucketCount = 0;
+            table.Count = 0;
             ResizeStringBuckets(ctx, bucketCount);
             SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element)
             {
                 if (element.ID.Text) element.ID.Text = InternString(element.ID.Text, HashString(element.ID.Text));
             });
             SArena_ResetAndDecommit(previous);
-            ctx->StringBytesAfterCompaction = StringArena(ctx)->Used;
+            table.BytesAfterCompaction = StringArena(ctx)->Used;
         }
 
         template <typename Func> S_FORCEINLINE bool VisitPaintChildren(Element* element, Func&& visit)
@@ -272,7 +274,7 @@ namespace UI
         {
             if (g_Context->BuiltThisFrame == SSparseSet_Count(&g_Context->ElementPool))
             {
-                g_Context->NavRootMemo = {};
+                g_Context->Nav.RootMemo = {};
                 return;
             }
             const u32 currentFrame = g_Context->CurrentFrame;
@@ -285,7 +287,7 @@ namespace UI
                     Internal::RetireElementInput(element.ID);
                     return true;
                 });
-            g_Context->NavRootMemo = {};
+            g_Context->Nav.RootMemo = {};
         }
 
         S_FORCEINLINE u64 HashKeyed(const SChar* prefix, u64 key, u64 seed = 14695981039346656037ull)
@@ -433,16 +435,8 @@ namespace UI
                 .TouchActionNone = bo.TouchAction.Or(TouchAction::Auto) == TouchAction::None,
             };
 
-            element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == elementId
-                && flags.Droppable && !flags.Disabled && (flags.DropKinds & ctx->Drop.Summary.Kinds) != 0;
             style.Cursor = flags.Disabled ? Cursor::Arrow : so.Cursor.Or(Cursor::Arrow);
-            if (ctx->DragState.SourceID == element->ID && (!flags.Draggable || !flags.MouseClickable || flags.Disabled))
-            {
-                ctx->DragState.Cancelled = true;
-                CancelDrag(element->ID);
-            }
-
-            style.Layer = so.Layer.Or((ctx->FloatingStackDepth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->CurrentFloatingLayer : Layer::Normal);
+            style.Layer = so.Layer.Or((ctx->Floating.Depth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->Floating.CurrentLayer : Layer::Normal);
             S_FAIL_IF((u8)style.Layer >= (u8)Layer::Count, S("Invalid element layer"));
             style.Opacity = so.Opacity.Or(flags.Disabled ? Theme::DisabledOpacity : 1.0f);
 
@@ -451,8 +445,8 @@ namespace UI
             element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
             element->VisualTransform = {};
 
-            if (ctx->FloatingRootClaimID == UINT64_MAX) ctx->FloatingRootClaimID = elementId;
-            element->State.FloatingRootID = ctx->FloatingRootClaimID.Value;
+            if (ctx->Floating.RootClaimID == UINT64_MAX) ctx->Floating.RootClaimID = elementId;
+            element->State.FloatingRootID = ctx->Floating.RootClaimID.Value;
 
             element->Hierarchy.Parent = ctx->CurrentParent;
             element->LogicalParent = ctx->CurrentLogicalParent;
@@ -460,41 +454,27 @@ namespace UI
             {
                 element->State.ParentKeyboardNavRootID = 0;
                 ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
-                if (flags.IsKeyboardNavRoot()) ctx->KeyboardNavRootID = element->ID;
-                return *element;
-            }
-
-            if (ctx->CurrentParent->Hierarchy.Last)
-            {
-                ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
-                element->Hierarchy.Prev = ctx->CurrentParent->Hierarchy.Last;
-                ctx->CurrentParent->Hierarchy.Last = element;
             }
             else
             {
-                ctx->CurrentParent->Hierarchy.First = ctx->CurrentParent->Hierarchy.Last = element;
-            }
-            ctx->CurrentParent->Hierarchy.ChildCount++;
-            ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
+                if (ctx->CurrentParent->Hierarchy.Last)
+                {
+                    ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
+                    element->Hierarchy.Prev = ctx->CurrentParent->Hierarchy.Last;
+                    ctx->CurrentParent->Hierarchy.Last = element;
+                }
+                else
+                {
+                    ctx->CurrentParent->Hierarchy.First = ctx->CurrentParent->Hierarchy.Last = element;
+                }
+                ctx->CurrentParent->Hierarchy.ChildCount++;
+                ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
 
-            Element* lp = element->LogicalParent;
-            element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
+                Element* lp = element->LogicalParent;
+                element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
+            }
 
-            Element* owningRoot = Internal::ResolveParentKeyboardNavRoot(element);
-            if (owningRoot && owningRoot->State.KeyboardFocusTargetID == element->ID.Value)
-            {
-                const KeyboardFocusState state = owningRoot->State.KeyboardFocusTargetState;
-                const bool valid = (state == KeyboardFocusState::Hot && flags.KeyboardFocusable)
-                                   || (state == KeyboardFocusState::Active && (flags.KeyboardActivatable || flags.IsKeyboardNavRoot()));
-                if (!valid && !Internal::RestoreSuspendedKeyboardFocus(element, false)) Internal::ClearKeyboardFocusTarget(owningRoot);
-            }
-            if (flags.IsKeyboardNavRoot()
-                && (!owningRoot
-                    || (owningRoot->ID == ctx->KeyboardNavRootID && owningRoot->State.KeyboardFocusTargetID == element->ID.Value
-                        && owningRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)))
-            {
-                ctx->KeyboardNavRootID = element->ID;
-            }
+            Internal::SyncElementInput(element);
             return *element;
         }
 
@@ -524,14 +504,14 @@ namespace UI
 
     void AddAppBarControlArea(Rect32 area)
     {
-        if (g_Context->AppBarControlAreaCount < Context::MAX_APP_BAR_AREAS)
-            g_Context->AppBarControlAreas[g_Context->AppBarControlAreaCount++] = area;
+        if (g_Context->AppBar.ControlCount < Internal::AppBarState::MAX_AREAS)
+            g_Context->AppBar.ControlAreas[g_Context->AppBar.ControlCount++] = area;
     }
 
     void AddAppBarDragArea(Rect32 area)
     {
-        if (g_Context->AppBarDragAreaCount < Context::MAX_APP_BAR_AREAS)
-            g_Context->AppBarDragAreas[g_Context->AppBarDragAreaCount++] = area;
+        if (g_Context->AppBar.DragCount < Internal::AppBarState::MAX_AREAS)
+            g_Context->AppBar.DragAreas[g_Context->AppBar.DragCount++] = area;
     }
 
     Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
@@ -548,15 +528,15 @@ namespace UI
         ctx->Actions = Input::Internal::Create(permanentArena, { SaveSettings, RequestSaveSettings, ConsumeActionEvent });
         Input::Internal::Bind(ctx->Actions);
         Input::Internal::RegisterBuiltins();
-        ctx->Touch = CreateTouchState(permanentArena);
+        InitInput(permanentArena);
 
         ctx->Arena = permanentArena;
         ctx->OwnerThread = SCurrentThreadId();
         ctx->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
         ctx->FrameContext->Arena = frameArena;
         ctx->ElementPool = SSparseSet_Make<Element>(512, "element pool", 16ULL << 30);
-        ctx->StringArenas[0] = SArena_MakeSmall("element ids");
-        ctx->StringArenas[1] = SArena_MakeSmall("element ids");
+        ctx->Strings.Arenas[0] = SArena_MakeSmall("element ids");
+        ctx->Strings.Arenas[1] = SArena_MakeSmall("element ids");
         ResizeStringBuckets(ctx, c_initialStringBuckets);
         Bind(ctx);
         return ctx;
@@ -568,14 +548,13 @@ namespace UI
         Context* previous = g_Context;
         g_Context = ctx;
         SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element) { ReleaseElementData(element); });
-        for (u32 i = 0; i < ctx->FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->FrameDrops[i]);
-        ctx->FrameDropCount = 0;
+        DestroyInput(ctx);
         if (previous == ctx) Bind(nullptr);
         else g_Context = previous;
         for (ElementDataPool* pool = ctx->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
         ctx->DataPools = nullptr;
-        SArena_Release(&ctx->StringArenas[0]);
-        SArena_Release(&ctx->StringArenas[1]);
+        SArena_Release(&ctx->Strings.Arenas[0]);
+        SArena_Release(&ctx->Strings.Arenas[1]);
         SSparseSet_Release(&ctx->ElementPool);
     }
 
@@ -613,8 +592,8 @@ namespace UI
 
     const Rect32* Internal::GetDragAreas(u32* outCount)
     {
-        *outCount = g_Context->AppBarDragAreaCount;
-        return g_Context->AppBarDragAreas;
+        *outCount = g_Context->AppBar.DragCount;
+        return g_Context->AppBar.DragAreas;
     }
 
     Internal::DropAnswer Internal::GetDropAnswer()
@@ -632,7 +611,6 @@ namespace UI
         ctx->FrameDataActive = true;
         ctx->FrameComplete = false;
         ctx->CurrentFrame++;
-        ctx->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
 
         const f32 dt = UI::GetFrameDeltaMs() / 1000.0f;
         const f32 rawRate = (dt > 0.0f && isfinite(dt)) ? 1.0f - powf(2.0f, -60.0f * dt) : 0.0f;
@@ -643,23 +621,17 @@ namespace UI
         ctx->FrameContext->WindowSize = { (u32)(windowSize.Width / safeScale), (u32)(windowSize.Height / safeScale) };
         ctx->FrostEnabled = Settings::IsFrostedLayersEnabled();
 
-        Internal::ResetFrameInput();
-
-        ctx->FloatingStackDepth = 0;
-        ctx->FloatingRootClaimID = 0;
-        ctx->CurrentFloatingLayer = Layer::Normal;
+        Internal::BeginFrameInput(doubleClickTimeMs);
+        ctx->Floating.Reset();
     }
 
     void Internal::Build()
     {
         auto* ctx = g_Context;
-        Internal::RouteFrameInput();
-        ctx->AppBarControlAreaCount = ctx->AppBarDragAreaCount = ctx->BuiltThisFrame = 0;
-        ctx->PreviousKeyboardNavRootID = ctx->KeyboardNavRootID;
-        ctx->KeyboardNavRootID = 0;
-        ctx->KeyboardNavRootExplicitlyChanged = false;
-        ctx->StyleStackDepth = 0;
-        ctx->CurrentStyle = {};
+        Internal::BeginBuildInput();
+        ctx->AppBar.Reset();
+        ctx->BuiltThisFrame = 0;
+        ctx->Styles.Reset();
         ctx->CurrentParent = ctx->CurrentLogicalParent = nullptr;
 
         const Size32 win = ctx->FrameContext->WindowSize;
@@ -670,16 +642,9 @@ namespace UI
     {
         auto* ctx = g_Context;
         Internal::CheckBalanced(S("The frame's build"));
-        S_FAIL_IF(ctx->StyleStackDepth != 0);
+        S_FAIL_IF(ctx->Styles.Depth != 0);
 
-        Internal::ApplyKeyboardScroll();
-
-        if (ctx->Mouse[0].Pressed && ctx->ActiveID[0] == 0)
-        {
-            Element* root = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value);
-            if (!root) root = ctx->RootElement;
-            if (root && root->Behavior.IsKeyboardNavRoot()) Internal::ClearKeyboardFocusTarget(root);
-        }
+        Internal::FinishBuildInput();
 
         const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
         const Size32 window = ctx->FrameContext->WindowSize;
@@ -694,17 +659,15 @@ namespace UI
         LayoutMeasure(ctx->RootElement, wc, GetArena(), perfPlace);
         const u64 arrangeStart = Time::GetHighResTicks();
         const LayoutResult layout = LayoutArrange(ctx->RootElement, GetArena(), ctx->AnimRate);
-        if (ctx->Drop.Active && Internal::UpdateDropTarget(true) != ctx->Drop.TargetID)
-            UI::RequestNextFrame(UI::FrameReason::Input);
+        Internal::UpdatePostLayoutDrop();
 
         Crash::NotePhase(Crash::Phase::Render);
         const u64 renderStart = Time::GetHighResTicks();
         if (ctx->RootElement)
         {
             RenderElement(ctx->RootElement);
-            if (ctx->CurrentInputModality == InputModality::Keyboard)
-                if (Element* focusTarget = Internal::ResolveKeyboardFocusTarget())
-                    RenderKeyboardFocusOverlayElement(ctx->RootElement, focusTarget, 1.0f);
+            if (Element* focusTarget = Internal::ResolveKeyboardFocusOverlayTarget())
+                RenderKeyboardFocusOverlayElement(ctx->RootElement, focusTarget, 1.0f);
         }
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
@@ -842,7 +805,7 @@ namespace UI
     void Internal::CheckBalanced(const SChar* builder)
     {
         auto* ctx = g_Context;
-        if (ctx->FloatingStackDepth != 0)
+        if (ctx->Floating.Depth != 0)
         {
             SChar message[160];
             SStr_Format(message, S("%s ended with a floating layer still open: BeginFloatingLayer is missing its EndFloatingLayer."), builder);
@@ -867,31 +830,33 @@ namespace UI
     void BeginFloatingLayer(Layer layer)
     {
         auto* ctx = g_Context;
-        S_FAIL_IF(ctx->FloatingStackDepth >= Context::MAX_FLOATING_DEPTH);
-        ctx->FloatingStack[ctx->FloatingStackDepth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, ctx->FloatingRootClaimID, ctx->CurrentFloatingLayer };
+        auto& f = ctx->Floating;
+        S_FAIL_IF(f.Depth >= Internal::FloatingState::MAX_DEPTH);
+        f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer };
         ctx->CurrentParent = ctx->RootElement;
-        ctx->CurrentFloatingLayer = layer;
-        ctx->FloatingRootClaimID = UINT64_MAX;
+        f.CurrentLayer = layer;
+        f.RootClaimID = UINT64_MAX;
     }
 
     void EndFloatingLayer()
     {
         auto* ctx = g_Context;
-        S_FAIL_IF(ctx->FloatingStackDepth == 0, S("EndFloatingLayer has no matching BeginFloatingLayer"));
+        auto& f = ctx->Floating;
+        S_FAIL_IF(f.Depth == 0, S("EndFloatingLayer has no matching BeginFloatingLayer"));
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(S("A floating layer"));
-        const auto& saved = ctx->FloatingStack[--ctx->FloatingStackDepth];
-        ctx->FloatingRootClaimID = saved.FloatingRootID;
-        ctx->CurrentFloatingLayer = saved.FloatingLayer;
+        const auto& saved = f.Stack[--f.Depth];
+        f.RootClaimID = saved.FloatingRootID;
+        f.CurrentLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
         ctx->CurrentLogicalParent = saved.LogicalParent;
     }
 
     void PushInheritedStyle(const InheritedStyle& style)
     {
-        auto* ctx = g_Context;
-        S_FAIL_IF(ctx->StyleStackDepth >= Context::MAX_STYLE_STACK_DEPTH);
-        ctx->StyleStack[ctx->StyleStackDepth++] = ctx->CurrentStyle;
-        InheritedStyle& cur = ctx->CurrentStyle;
+        auto& s = g_Context->Styles;
+        S_FAIL_IF(s.Depth >= Internal::StyleState::MAX_DEPTH);
+        s.Stack[s.Depth++] = s.Current;
+        InheritedStyle& cur = s.Current;
         cur.Size = style.Size.Or(cur.Size);
         cur.FontColor = style.FontColor.Or(cur.FontColor);
         if (style.FontFamily) cur.FontFamily = style.FontFamily;
@@ -904,11 +869,12 @@ namespace UI
 
     void PopInheritedStyle()
     {
-        S_FAIL_IF(g_Context->StyleStackDepth == 0);
-        g_Context->CurrentStyle = g_Context->StyleStack[--g_Context->StyleStackDepth];
+        auto& s = g_Context->Styles;
+        S_FAIL_IF(s.Depth == 0);
+        s.Current = s.Stack[--s.Depth];
     }
 
-    const InheritedStyle& GetInheritedStyle() { return g_Context->CurrentStyle; }
+    const InheritedStyle& GetInheritedStyle() { return g_Context->Styles.Current; }
 
     void ScrollTo(ElementID scrollableID, Transform32 target)
     {
@@ -965,7 +931,7 @@ namespace UI
     SArena* GetArena() { return g_Context->FrameContext->Arena; }
     SArena* GetPermanentArena() { return g_Context->Arena; }
     Size32 GetWindowSize() { return g_Context->FrameContext->WindowSize; }
-    Layer GetCurrentFloatingLayer() { return g_Context->CurrentFloatingLayer; }
+    Layer GetCurrentFloatingLayer() { return g_Context->Floating.CurrentLayer; }
     bool IsFrostEnabled() { return g_Context->FrostEnabled; }
     Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
