@@ -84,10 +84,10 @@ namespace UI::Sheet
             return extent;
         }
 
-        void BuildHeader(State* state)
+        void BuildHeader(State* state, const Overlay::Internal::PanelFrame* frame)
         {
-            const bool hasTitle = !SString_IsEmpty(state->_FrameTitle);
-            if (!hasTitle && !state->_FrameDismissable) return;
+            const bool hasTitle = !SString_IsEmpty(frame->Title);
+            if (!hasTitle && !frame->Dismissable) return;
 
             BeginContainer(S("__header"), ElementOptions{}
                                               .Width(SizeFill())
@@ -102,14 +102,14 @@ namespace UI::Sheet
                                               .BorderColor(Chrome::DividerColor()));
             if (hasTitle)
             {
-                Text(S("__title"), state->_FrameTitle,
+                Text(S("__title"), frame->Title,
                     TextOptions{}
                         .Width(SizeFill())
                         .FontSize(Em(Theme::Type::Title))
                         .FontColor(Theme::GetColor(Theme::ColorToken::Text))
                         .TextWrap(TextWrap::Wrap));
             }
-            if (state->_FrameDismissable && IconButton(S("__close"), Icons::Id::Close, ButtonOptions{}.Ghost()).Activated())
+            if (frame->Dismissable && IconButton(S("__close"), Icons::Id::Close, ButtonOptions{}.Ghost()).Activated())
             {
                 Overlay::Close(state);
             }
@@ -120,15 +120,15 @@ namespace UI::Sheet
     bool Begin(const SChar* id, State* state, const Options& options)
     {
         f32 presence = 0.0f;
-        state->_FrameSide = (u8)options._Side;
-        if (!Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
-                options._LightDismiss, &presence))
-            return false;
+        Overlay::Internal::PanelFrame* frame = Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
+            options._LightDismiss, &presence);
+        if (!frame) return false;
+        frame->Side = (u8)options._Side;
 
         const Size32 window = GetWindowSize();
         const i32 extent = SlideExtent(state, options._Side, window);
 
-        const ComponentSize size = state->_FrameSize;
+        const ComponentSize size = frame->Size;
         Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, size, window));
         const i32 slide = (i32)((1.0f - presence) * extent + 0.5f);
         switch (options._Side)
@@ -137,8 +137,8 @@ namespace UI::Sheet
         case Sheet::Side::Bottom: panel.VisualTransform.TranslateY = slide; break;
         default: panel.VisualTransform.TranslateX = slide; break;
         }
-        Overlay::Internal::AttachPanel(state, &panel);
-        BuildHeader(state);
+        Overlay::Internal::AttachPanel(state, frame, &panel);
+        BuildHeader(state, frame);
 
         ElementOptions body = ElementOptions{}
                                   .Width(SizeFill())
@@ -149,14 +149,15 @@ namespace UI::Sheet
         body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
         ElementOptions content = Overlay::Internal::BodyContent(options, ComponentGap(size));
         content.MinHeight(SizePercent(100));
-        Overlay::Internal::BeginBody(&state->Parts, body, content);
+        Overlay::Internal::BeginBody(frame, body, content);
         return true;
     }
 
     void BeginFooter(State* state, const ElementOptions& options)
     {
-        if (!state->_FrameEmitted || state->Parts.FooterOpen) return;
-        const ComponentSize size = state->_FrameSize;
+        Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
+        if (!frame || !frame->Emitted || frame->FooterOpen) return;
+        const ComponentSize size = frame->Size;
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(SizeFit())
@@ -168,22 +169,23 @@ namespace UI::Sheet
                                             .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
                                             .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
-        Overlay::Internal::BeginFooter(&state->Parts, MergeElementOptions(options, defaults));
+        Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
     }
 
-    void EndFooter(State* state) { Overlay::Internal::EndFooter(&state->Parts); }
+    void EndFooter(State* state) { Overlay::Internal::EndFooter(Overlay::Internal::GetPanelFrame(state)); }
 
     Result End(State* state)
     {
         ElementResult base = {};
+        const Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
         if (!Overlay::Internal::EndScrimPanel(state, &base))
         {
             Result closed = {};
-            closed.Closed = state->_FrameClosed;
+            closed.Closed = frame && frame->Closed;
             return closed;
         }
 
-        base.Box->DataAs<Result>() = { state->IsOpen != 0, (Sheet::Side)state->_FrameSide, state->_FrameTitle };
+        base.Box->DataAs<Result>() = { state->IsOpen != 0, frame ? (Sheet::Side)frame->Side : Sheet::Side::Right, frame ? frame->Title : SString{} };
         return MakeResult<Result>(base);
     }
 }

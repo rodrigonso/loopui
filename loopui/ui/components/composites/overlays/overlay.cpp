@@ -87,6 +87,70 @@ namespace UI::Overlay
         u16 ClampU16(i32 value) { return (u16)ClampCoordinate(value, 0, UINT16_MAX); }
         i16 ClampInset(i32 value) { return (i16)ClampCoordinate(value, 0, INT16_MAX); }
 
+        struct FlyoutFrame
+        {
+            FlyoutResult Result = {};
+            Element* Backdrop = nullptr;
+            Element* Sink = nullptr;
+            u8 FlyoutEmitted : 1 = false;
+            u8 AcceptsContent : 1 = false;
+            u8 FreshOpen : 1 = false;
+            u8 Dismissed : 1 = false;
+            u8 Cancelled : 1 = false;
+        };
+
+        template <typename StateT, typename FrameT>
+        struct FrameTable
+        {
+            struct Node { const StateT* Key; FrameT Data; Node* Next; };
+            const Element* Root = nullptr;
+            SArena* Arena = nullptr;
+            u32 Frame = 0;
+            size_t LastArenaUsed = 0;
+            Node* Head = nullptr;
+
+            void Sync()
+            {
+                const Element* root = GetRootElement();
+                SArena* arena = GetArena();
+                const u32 frame = GetCurrentFrame();
+                if (Root != root || Arena != arena || Frame != frame || (arena && arena->Used < LastArenaUsed))
+                {
+                    Root = root;
+                    Arena = arena;
+                    Frame = frame;
+                    LastArenaUsed = 0;
+                    Head = nullptr;
+                }
+            }
+
+            FrameT* Find(const StateT* key)
+            {
+                if (!key) return nullptr;
+                Sync();
+                for (Node* n = Head; n; n = n->Next)
+                    if (n->Key == key) return &n->Data;
+                return nullptr;
+            }
+
+            FrameT* Reset(const StateT* key)
+            {
+                Sync();
+                for (Node* n = Head; n; n = n->Next)
+                    if (n->Key == key) { n->Data = {}; return &n->Data; }
+                SArena* arena = GetArena();
+                Node* n = SArena_PushAndZeroStruct(arena, Node);
+                n->Key = key;
+                n->Next = Head;
+                Head = n;
+                LastArenaUsed = arena->Used;
+                return &n->Data;
+            }
+        };
+
+        thread_local FrameTable<FlyoutState, FlyoutFrame> tls_flyoutFrames;
+        thread_local FrameTable<PanelState, Internal::PanelFrame> tls_panelFrames;
+
         void FinishClose(State* overlay)
         {
             overlay->IsOpen = false;
@@ -212,59 +276,59 @@ namespace UI::Overlay
             panel->Behavior.MouseClickable = true;
         }
 
-        bool BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
+        PanelFrame* GetPanelFrame(const PanelState* state) { return tls_panelFrames.Find(state); }
+
+        PanelFrame* BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
             bool dismissable, bool lightDismiss, f32* outPresence)
         {
             S_FAIL_IF(id == nullptr || state == nullptr);
-            state->_FrameScrim = nullptr;
-            state->_FrameTitle = title ? SString_FromCStr(GetArena(), title) : SString{};
-            state->_FrameSize = EffectiveComponentSize(size);
-            state->_FrameEmitted = false;
-            state->_FrameClosed = false;
-            state->_FrameDismissable = dismissable;
-            state->_FrameLightDismiss = lightDismiss;
+            PanelFrame* frame = tls_panelFrames.Reset(state);
+            frame->Title = title ? SString_FromCStr(GetArena(), title) : SString{};
+            frame->Size = EffectiveComponentSize(size);
+            frame->Dismissable = dismissable;
+            frame->LightDismiss = lightDismiss;
 
-            if (!state->IsOpen) return false;
+            if (!state->IsOpen) return nullptr;
             if (TrackKeyboard(state)) Close(state);
 
             f32 presence = 0.0f;
             if (TickPresence(state, Motion::Dialog, &presence))
             {
-                state->_FrameClosed = true;
-                return false;
+                frame->Closed = true;
+                return nullptr;
             }
 
             BeginFloatingLayer(Layer::Modal);
-            state->_FrameEmitted = true;
-            state->_FrameScrim = &MakeScrim(id, scrim, presence);
+            frame->Emitted = true;
+            frame->Scrim = &MakeScrim(id, scrim, presence);
             if (outPresence) *outPresence = presence;
-            return true;
+            return frame;
         }
 
-        void AttachPanel(PanelState* state, Element* panel)
+        void AttachPanel(PanelState* state, PanelFrame* frame, Element* panel)
         {
-            if (state->_FrameScrim) state->_FrameScrim->DataAs<ScrimResult>().PanelID = panel->ID;
-            panel->Behavior.KeyboardNavRootHoldsCancel = !state->_FrameDismissable;
+            if (frame->Scrim) frame->Scrim->DataAs<ScrimResult>().PanelID = panel->ID;
+            panel->Behavior.KeyboardNavRootHoldsCancel = !frame->Dismissable;
             TakeKeyboard(state, panel->ID);
-            state->Parts.Body = nullptr;
-            state->Parts.BodyOpen = false;
-            state->Parts.FooterOpen = false;
-            state->Parts.HadFooter = state->Parts.HasFooter;
-            state->Parts.HasFooter = false;
+            frame->BodyOpen = false;
+            frame->FooterOpen = false;
+            frame->HasFooter = false;
         }
 
         bool EndScrimPanel(PanelState* state, ElementResult* outBase)
         {
-            if (!state->_FrameEmitted) return false;
-            if (state->Parts.FooterOpen) EndFooter(&state->Parts);
-            if (state->Parts.BodyOpen)
+            PanelFrame* frame = tls_panelFrames.Find(state);
+            if (!frame || !frame->Emitted) return false;
+            if (frame->FooterOpen) EndFooter(frame);
+            if (frame->BodyOpen)
             {
                 EndContainer();
                 EndContainer();
-                state->Parts.BodyOpen = false;
+                frame->BodyOpen = false;
             }
+            state->HadFooter = frame->HasFooter;
             *outBase = EndContainer();
-            if (ResultFromElement(state->_FrameScrim).Activated() && state->_FrameDismissable && state->_FrameLightDismiss) Close(state);
+            if (ResultFromElement(frame->Scrim).Activated() && frame->Dismissable && frame->LightDismiss) Close(state);
             EndFloatingLayer();
             return true;
         }
@@ -284,33 +348,33 @@ namespace UI::Overlay
             return content;
         }
 
-        void BeginBody(PanelState::PartsState* parts, const ElementOptions& viewport, const ElementOptions& content)
+        void BeginBody(PanelFrame* frame, const ElementOptions& viewport, const ElementOptions& content)
         {
-            parts->Body = &BeginContainer(S("__body"), viewport);
+            BeginContainer(S("__body"), viewport);
             BeginContainer(S("__content"), content);
-            parts->BodyOpen = true;
+            frame->BodyOpen = true;
         }
 
-        bool BeginFooter(PanelState::PartsState* parts, const ElementOptions& options)
+        bool BeginFooter(PanelFrame* frame, const ElementOptions& options)
         {
-            if (parts->FooterOpen) return false;
-            if (parts->BodyOpen)
+            if (frame->FooterOpen) return false;
+            if (frame->BodyOpen)
             {
                 EndContainer();
                 EndContainer();
-                parts->BodyOpen = false;
+                frame->BodyOpen = false;
             }
             BeginContainer(S("__footer"), options);
-            parts->FooterOpen = true;
-            parts->HasFooter = true;
+            frame->FooterOpen = true;
+            frame->HasFooter = true;
             return true;
         }
 
-        void EndFooter(PanelState::PartsState* parts)
+        void EndFooter(PanelFrame* frame)
         {
-            if (!parts->FooterOpen) return;
+            if (!frame || !frame->FooterOpen) return;
             EndContainer();
-            parts->FooterOpen = false;
+            frame->FooterOpen = false;
         }
 
         Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window)
@@ -446,21 +510,15 @@ namespace UI::Overlay
 
     Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options, const ElementType& type)
     {
-        state->_FrameResult = {};
-        state->_FrameResult.IsOpen = state->IsOpen;
-        state->_FrameBackdrop = nullptr;
-        state->_FrameSink = nullptr;
-        state->_FrameFlyoutEmitted = false;
-        state->_FrameAcceptsContent = false;
-        state->_FrameFreshOpen = false;
-        state->_FrameDismissed = state->BackdropDismissed;
-        state->_FrameCancelled = false;
+        FlyoutFrame* frame = tls_flyoutFrames.Reset(state);
+        frame->Result.IsOpen = state->IsOpen;
+        frame->Dismissed = state->BackdropDismissed;
         state->BackdropDismissed = false;
 
         if (state->IsOpen && !state->PendingClose && state->PanelID != 0 && !IsKeyboardNavRootActive(state->PanelID))
         {
-            state->_FrameDismissed = true;
-            state->_FrameCancelled = WasKeyboardNavRootCancelled(state->PanelID);
+            frame->Dismissed = true;
+            frame->Cancelled = WasKeyboardNavRootCancelled(state->PanelID);
             Close(state);
         }
 
@@ -469,17 +527,17 @@ namespace UI::Overlay
             Element& sink = MakeElement(id,
                 ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden), type);
             BeginParent(&sink);
-            state->_FrameSink = &sink;
+            frame->Sink = &sink;
             return sink;
         }
 
-        state->_FrameFlyoutEmitted = true;
+        frame->FlyoutEmitted = true;
 
         Layer flyoutLayer = GetCurrentFloatingLayer();
         if (flyoutLayer == Layer::Normal) flyoutLayer = Layer::Popup;
         BeginFloatingLayer(flyoutLayer);
 
-        state->_FrameBackdrop =
+        frame->Backdrop =
             params.Backdrop
                 ? &MakeElement(id, 0, ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Position(Position::Absolute).Clickable())
                 : nullptr;
@@ -511,8 +569,8 @@ namespace UI::Overlay
         {
             FinishClose(state);
             state->SurfaceID = 0;
-            state->_FrameResult.IsOpen = false;
-            state->_FrameResult.Closed = true;
+            frame->Result.IsOpen = false;
+            frame->Result.Closed = true;
             return flyout;
         }
 
@@ -521,23 +579,26 @@ namespace UI::Overlay
             if (freshOpen)
             {
                 state->PanelID = flyout.ID;
-                state->_FrameFreshOpen = true;
+                frame->FreshOpen = true;
             }
 
             EnterKeyboardNavRoot(state->PanelID);
         }
 
         state->SurfaceID = flyout.ID;
-        state->_FrameAcceptsContent = true;
+        frame->AcceptsContent = true;
         return flyout;
     }
 
     FlyoutResult EndFlyout(FlyoutState* state)
     {
-        if (state->_FrameFlyoutEmitted)
+        FlyoutFrame* frame = tls_flyoutFrames.Find(state);
+        if (!frame) return {};
+
+        if (frame->FlyoutEmitted)
         {
-            static_cast<ElementResult&>(state->_FrameResult) = EndContainer();
-            if (ResultFromElement(state->_FrameBackdrop).Activated() && state->IsOpen && !state->PendingClose)
+            static_cast<ElementResult&>(frame->Result) = EndContainer();
+            if (ResultFromElement(frame->Backdrop).Activated() && state->IsOpen && !state->PendingClose)
             {
                 state->BackdropDismissed = true;
                 Close(state);
@@ -547,20 +608,36 @@ namespace UI::Overlay
         else
         {
             EndParent();
-            static_cast<ElementResult&>(state->_FrameResult) = ResultFromElement(state->_FrameSink);
+            static_cast<ElementResult&>(frame->Result) = ResultFromElement(frame->Sink);
         }
 
-        if (Element* root = state->_FrameResult.Box; root && root->Is<FlyoutResult>())
+        if (Element* root = frame->Result.Box; root && root->Is<FlyoutResult>())
         {
             root->DataAs<FlyoutResult>() = { state->IsOpen != 0 };
         }
-        return state->_FrameResult;
+        return frame->Result;
     }
 
-    bool AcceptsContent(const FlyoutState* state) { return state && state->_FrameAcceptsContent; }
-    bool IsFreshOpen(const FlyoutState* state) { return state && state->_FrameFreshOpen; }
-    bool WasDismissed(const FlyoutState* state) { return state && state->_FrameDismissed; }
-    bool WasCancelled(const FlyoutState* state) { return state && state->_FrameCancelled; }
+    bool AcceptsContent(const FlyoutState* state)
+    {
+        const FlyoutFrame* frame = tls_flyoutFrames.Find(state);
+        return frame && frame->AcceptsContent;
+    }
+    bool IsFreshOpen(const FlyoutState* state)
+    {
+        const FlyoutFrame* frame = tls_flyoutFrames.Find(state);
+        return frame && frame->FreshOpen;
+    }
+    bool WasDismissed(const FlyoutState* state)
+    {
+        const FlyoutFrame* frame = tls_flyoutFrames.Find(state);
+        return frame && frame->Dismissed;
+    }
+    bool WasCancelled(const FlyoutState* state)
+    {
+        const FlyoutFrame* frame = tls_flyoutFrames.Find(state);
+        return frame && frame->Cancelled;
+    }
 
     Rect32 ScreenRect(const Element* element)
     {

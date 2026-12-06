@@ -39,11 +39,11 @@ namespace UI::Modal
             return resolved;
         }
 
-        ElementOptions BodyOptions(const State* state, const Options& options, bool header)
+        ElementOptions BodyOptions(const State* state, const Overlay::Internal::PanelFrame* frame, const Options& options, bool header)
         {
-            const Edges inset = state->_FrameInset;
-            const u16 top = header ? state->_FrameGap : inset.Top;
-            const u16 bottom = state->Parts.HadFooter ? state->_FrameGap : inset.Bottom;
+            const Edges inset = frame->Inset;
+            const u16 top = header ? frame->Gap : inset.Top;
+            const u16 bottom = state->HadFooter ? frame->Gap : inset.Bottom;
             ElementOptions body = ElementOptions{}
                                       .Width(SizeFill())
                                       .Height(SizeFit())
@@ -59,22 +59,22 @@ namespace UI::Modal
     bool Begin(const SChar* id, State* state, const Options& options)
     {
         f32 presence = 0.0f;
-        if (!Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
-                options._LightDismiss, &presence))
-            return false;
+        Overlay::Internal::PanelFrame* frame = Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
+            options._LightDismiss, &presence);
+        if (!frame) return false;
 
-        const ComponentMetrics metrics = GetComponentMetrics(state->_FrameSize);
-        state->_FrameInset = options.Layout.Padding.Or(Padding(max(metrics.Insets.Left, metrics.Insets.Top)));
-        state->_FrameGap = metrics.Gap;
+        const ComponentMetrics metrics = GetComponentMetrics(frame->Size);
+        frame->Inset = options.Layout.Padding.Or(Padding(max(metrics.Insets.Left, metrics.Insets.Top)));
+        frame->Gap = metrics.Gap;
 
-        Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, state->_FrameSize, GetWindowSize()));
+        Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, frame->Size, GetWindowSize()));
         ApplyOverlayPresence(&panel, presence);
-        Overlay::Internal::AttachPanel(state, &panel);
+        Overlay::Internal::AttachPanel(state, frame, &panel);
 
-        const bool header = !SString_IsEmpty(state->_FrameTitle);
+        const bool header = !SString_IsEmpty(frame->Title);
         if (header)
         {
-            const Edges inset = state->_FrameInset;
+            const Edges inset = frame->Inset;
             BeginContainer(S("__header"), ElementOptions{}
                                               .Width(SizeFill())
                                               .Height(SizeFit())
@@ -82,18 +82,19 @@ namespace UI::Modal
                                               .Row()
                                               .AlignItems(AlignItems::Center)
                                               .Padding(Padding(inset.Top, inset.Right, 0, inset.Left)));
-            Text(S("__title"), state->_FrameTitle,
+            Text(S("__title"), frame->Title,
                 TextOptions{}.Width(SizeFill()).FontSize(Em(Theme::Type::Title)).FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::Wrap));
             EndContainer();
         }
-        Overlay::Internal::BeginBody(&state->Parts, BodyOptions(state, options, header), Overlay::Internal::BodyContent(options, ComponentGap(state->_FrameSize)));
+        Overlay::Internal::BeginBody(frame, BodyOptions(state, frame, options, header), Overlay::Internal::BodyContent(options, ComponentGap(frame->Size)));
         return true;
     }
 
     void BeginFooter(State* state, const ElementOptions& options)
     {
-        if (!state->_FrameEmitted || state->Parts.FooterOpen) return;
-        const Edges inset = state->_FrameInset;
+        Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
+        if (!frame || !frame->Emitted || frame->FooterOpen) return;
+        const Edges inset = frame->Inset;
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(SizeFit())
@@ -101,24 +102,25 @@ namespace UI::Modal
                                             .Row()
                                             .JustifyContent(JustifyContent::End)
                                             .AlignItems(AlignItems::Center)
-                                            .Gap(ComponentGap(state->_FrameSize))
+                                            .Gap(ComponentGap(frame->Size))
                                             .Padding(Padding(0, inset.Right, inset.Bottom, inset.Left));
-        Overlay::Internal::BeginFooter(&state->Parts, MergeElementOptions(options, defaults));
+        Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
     }
 
-    void EndFooter(State* state) { Overlay::Internal::EndFooter(&state->Parts); }
+    void EndFooter(State* state) { Overlay::Internal::EndFooter(Overlay::Internal::GetPanelFrame(state)); }
 
     Result End(State* state)
     {
         ElementResult base = {};
+        const Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
         if (!Overlay::Internal::EndScrimPanel(state, &base))
         {
             Result closed = {};
-            closed.Closed = state->_FrameClosed;
+            closed.Closed = frame && frame->Closed;
             return closed;
         }
 
-        base.Box->DataAs<Result>() = { state->IsOpen != 0, state->_FrameTitle };
+        base.Box->DataAs<Result>() = { state->IsOpen != 0, frame ? frame->Title : SString{} };
         return MakeResult<Result>(base);
     }
 

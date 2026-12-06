@@ -14,16 +14,34 @@ namespace UI::Overlay::Internal
         Overlay::Anchor Side = Overlay::Anchor::Bottom;
     };
 
+    struct PanelFrame
+    {
+        Element* Scrim = nullptr;
+        SString Title = {};
+        ComponentSize Size = ComponentSize::Medium;
+        Edges Inset = {};
+        u16 Gap = 0;
+        u8 Side = 0;
+        u8 Emitted : 1 = false;
+        u8 Closed : 1 = false;
+        u8 Dismissable : 1 = false;
+        u8 LightDismiss : 1 = false;
+        u8 BodyOpen : 1 = false;
+        u8 FooterOpen : 1 = false;
+        u8 HasFooter : 1 = false;
+    };
+
     Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window);
 
     void ApplyPanelShell(ElementOptions* panel);
-    void BeginBody(PanelState::PartsState* parts, const ElementOptions& viewport, const ElementOptions& content);
+    void BeginBody(PanelFrame* frame, const ElementOptions& viewport, const ElementOptions& content);
     ElementOptions BodyContent(const ElementOptions& options, u16 gap);
-    bool BeginFooter(PanelState::PartsState* parts, const ElementOptions& options);
-    void EndFooter(PanelState::PartsState* parts);
+    bool BeginFooter(PanelFrame* frame, const ElementOptions& options);
+    void EndFooter(PanelFrame* frame);
 
-    bool BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
+    PanelFrame* GetPanelFrame(const PanelState* state);
+    PanelFrame* BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
         bool dismissable, bool lightDismiss, f32* outPresence);
-    void AttachPanel(PanelState* state, Element* panel);
+    void AttachPanel(PanelState* state, PanelFrame* frame, Element* panel);
     bool EndScrimPanel(PanelState* state, ElementResult* outBase);
 }

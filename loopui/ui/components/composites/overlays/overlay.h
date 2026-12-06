@@ -1,7 +1,6 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/animations.h"
-#include "loopui/core/types/sstring.h"
 
 namespace UI::Overlay
 {
@@ -74,39 +73,11 @@ namespace UI::Overlay
     {
         ElementID SurfaceID = 0;
         u8 BackdropDismissed : 1 = false;
-
-        FlyoutResult _FrameResult = {};
-        Element* _FrameBackdrop = nullptr;
-        Element* _FrameSink = nullptr;
-        u8 _FrameFlyoutEmitted : 1 = false;
-        u8 _FrameAcceptsContent : 1 = false;
-        u8 _FrameFreshOpen : 1 = false;
-        u8 _FrameDismissed : 1 = false;
-        u8 _FrameCancelled : 1 = false;
     };
 
     struct PanelState : State
     {
-        struct PartsState
-        {
-            Element* Body = nullptr;
-            u8 BodyOpen : 1 = false;
-            u8 FooterOpen : 1 = false;
-            u8 HadFooter : 1 = false;
-            u8 HasFooter : 1 = false;
-        };
-        PartsState Parts = {};
-
-        Element* _FrameScrim = nullptr;
-        SString _FrameTitle = {};
-        ComponentSize _FrameSize = ComponentSize::Medium;
-        Edges _FrameInset = {};
-        u16 _FrameGap = 0;
-        u8 _FrameSide = 0;
-        u8 _FrameEmitted : 1 = false;
-        u8 _FrameClosed : 1 = false;
-        u8 _FrameDismissable : 1 = false;
-        u8 _FrameLightDismiss : 1 = false;
+        u8 HadFooter : 1 = false;
     };
 
     Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options = {},
