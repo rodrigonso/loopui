@@ -37,7 +37,7 @@
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/internal/material.h"
-#include "loopui/platform/renderer/internal/text_policy.h"
+#include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/http/http.h"

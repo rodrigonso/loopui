@@ -178,9 +178,7 @@ set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/internal/image_cache.cpp
     loopui/platform/renderer/internal/material.cpp
     loopui/platform/renderer/path.cpp
-    loopui/platform/renderer/internal/text_shaper.cpp
-    loopui/platform/renderer/text_draw.cpp
-    loopui/platform/renderer/internal/text_policy.cpp)
+    loopui/platform/renderer/text.cpp)
 
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
@@ -272,9 +270,7 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/core/memory/win32/win32_memory.cpp
     loopui/platform/logging/win32/win32_logger.cpp
     loopui/platform/text/win32/win32_typography.cpp
-    loopui/platform/renderer/d3d11/d3d11_image.cpp
     loopui/platform/renderer/d3d11/d3d11_material.cpp
-    loopui/platform/renderer/d3d11/d3d11_path.cpp
     loopui/platform/renderer/d3d11/d3d11_renderer.cpp
     loopui/platform/renderer/d3d11/d3d11_text.cpp)
 
@@ -371,12 +367,10 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/renderer/internal/material.h
     loopui/platform/renderer/path.h
     loopui/platform/renderer/path_internal.h
-    loopui/platform/renderer/internal/text_cache.h
-    loopui/platform/renderer/internal/text_policy.h
-    loopui/platform/renderer/internal/text_shaper.h
+    loopui/platform/renderer/internal/text.h
     loopui/platform/renderer/renderer.h
     loopui/platform/renderer/renderer_internal.h
-    loopui/platform/renderer/shaped_text_internal.h
+    loopui/platform/renderer/text_internal.h
     loopui/platform/renderer/internal/shader_abi.h
     loopui/platform/renderer/types.h
     loopui/host/app.h

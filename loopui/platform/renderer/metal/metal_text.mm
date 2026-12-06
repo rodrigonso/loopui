@@ -3,8 +3,7 @@
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/metal/metal_renderer_internal.h"
-#include "loopui/platform/renderer/internal/text_policy.h"
-#include "loopui/platform/renderer/internal/text_shaper.h"
+#include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/text/text.h"
 
 namespace Renderer
@@ -105,37 +104,23 @@ namespace Renderer
 
         bool IsColorFont(CTFontRef font) { return font && (CTFontGetSymbolicTraits(font) & kCTFontColorGlyphsTrait) != 0; }
 
-        u16 FontStyleFlags(u16 flags) { return flags & (TextStyle_Bold | TextStyle_Italic); }
-
         NSString* StringFromSChars(const SChar* characters, u32 length)
         {
             if (!characters) return @"";
             return [[NSString alloc] initWithCharacters:(const unichar*)characters length:length];
         }
 
-        u64 HashBytes(const void* bytes, size_t size, u64 seed)
-        {
-            const u8* current = (const u8*)bytes;
-            u64 hash = seed;
-            for (size_t index = 0; index < size; ++index)
-            {
-                hash ^= current[index];
-                hash *= 1099511628211ull;
-            }
-            return hash;
-        }
-
         u64 HashCFString(CFStringRef string)
         {
             if (!string) return 0;
             const CFIndex length = CFStringGetLength(string);
-            u64 hash = 1469598103934665603ull;
+            u64 hash = c_hash64Offset;
             UniChar buffer[128];
             for (CFIndex start = 0; start < length;)
             {
                 const CFIndex count = std::min<CFIndex>(128, length - start);
                 CFStringGetCharacters(string, CFRangeMake(start, count), buffer);
-                hash = HashBytes(buffer, count * sizeof(UniChar), hash);
+                hash = Hash64Bytes(buffer, (u32)(count * sizeof(UniChar)), hash);
                 start += count;
             }
             return hash;
@@ -148,7 +133,7 @@ namespace Renderer
             u64 hash = HashCFString(name);
             if (name) CFRelease(name);
             const CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
-            hash = HashBytes(&traits, sizeof(traits), hash);
+            hash = Hash64Bytes(&traits, (u32)sizeof(traits), hash);
             return hash;
         }
 
@@ -333,9 +318,9 @@ namespace Renderer
 
         FontCacheEntry* GetFont(const SChar* requestedFamily, u16 requestedSize, u16 requestedStyle)
         {
-            const SChar* family = TextPolicy::ResolveFamily(requestedFamily);
-            const u16 size = TextPolicy::ResolveSize(requestedSize);
-            const u16 style = FontStyleFlags(requestedStyle);
+            const SChar* family = Text::ResolveFamily(requestedFamily);
+            const u16 size = Text::ResolveSize(requestedSize);
+            const u16 style = Text::FontStyleFlags(requestedStyle);
 
             for (u32 index = 0; index < g_textState->FontCount; ++index)
             {
@@ -505,11 +490,11 @@ namespace Renderer
                     while (end < request.Length)
                     {
                         const ResolvedTextStyle next = ResolveTextStyle(request, end);
-                        if (FontStyleFlags(next.StyleFlags) != FontStyleFlags(style.StyleFlags)) break;
+                        if (Text::FontStyleFlags(next.StyleFlags) != Text::FontStyleFlags(style.StyleFlags)) break;
                         end = NextComposedBoundary(owner->String, request.Length, end);
                     }
 
-                    if (FontStyleFlags(style.StyleFlags) != baseFont->StyleFlags)
+                    if (Text::FontStyleFlags(style.StyleFlags) != baseFont->StyleFlags)
                     {
                         FontCacheEntry* font = GetFont(request.FontFamily, request.FontSize, style.StyleFlags);
                         CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName,
@@ -561,7 +546,7 @@ namespace Renderer
 
             *outText = {};
             outText->TextLength = request.Length;
-            Text::Internal::AllocateShapeStorage(arena, glyphCapacity, glyphCapacity, glyphCapacity, request.Length, true, outText);
+            Text::AllocateShapeStorage(arena, glyphCapacity, glyphCapacity, glyphCapacity, request.Length, true, outText);
 
             CGFloat ascent = 0.0;
             CGFloat descent = 0.0;
@@ -794,7 +779,7 @@ namespace Renderer
                 }
             }
 
-            Text::Internal::FinalizeClusters(outText);
+            Text::FinalizeClusters(outText);
 
             if (hasRtl)
             {
@@ -936,8 +921,8 @@ namespace Renderer
                 GlyphAtlas::Metrics metrics = {};
                 if (!GlyphAtlas::GetSymbolMetrics(systemName, PhysicalSize64ForLogicalSize(size), &metrics)) return false;
                 const f32 dpi = g_frameState->DpiScale;
-                outNatural->Width = TextPolicy::SaturateDimension(SymbolContentExtent(metrics.Width) / dpi);
-                outNatural->Height = TextPolicy::SaturateDimension(SymbolContentExtent(metrics.Height) / dpi);
+                outNatural->Width = Text::SaturateDimension(SymbolContentExtent(metrics.Width) / dpi);
+                outNatural->Height = Text::SaturateDimension(SymbolContentExtent(metrics.Height) / dpi);
                 return true;
             }
         }

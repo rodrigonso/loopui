@@ -5,7 +5,7 @@
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/renderer/internal/text_shaper.h"
+#include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/host/offscreen_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"

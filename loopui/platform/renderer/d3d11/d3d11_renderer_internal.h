@@ -186,7 +186,6 @@ namespace Renderer
         u32 VertexBufferCapacity = 0;
         u32 IndexBufferCapacity = 0;
         ID3D11Buffer* ConstantBuffer = nullptr;
-        ID3D11BlendState* BlendState = nullptr;
         u8 Initialized : 1 = false;
     };
 
@@ -230,7 +229,4 @@ namespace Renderer
     void ReleaseColorGlyphResources();
 
     void MaterialReleaseResources();
-
-    void EnsurePathPipeline();
-    void PathReleaseResources();
 }

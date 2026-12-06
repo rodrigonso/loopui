@@ -161,7 +161,6 @@ namespace Renderer
     id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder(bool loadExistingColor);
     void MetalEndRenderEncoder();
     void MetalEnsureCorePipeline();
-    void MetalEnsurePathPipeline();
 
     void InitializeTextResources(SArena* permanentArena);
     void ReleaseTextResources();

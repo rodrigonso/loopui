@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/platform/renderer/shaped_text_internal.h"
+#include "loopui/platform/renderer/text_internal.h"
 #include "loopui/ui/ui.h"
 
 namespace UI::TextCore

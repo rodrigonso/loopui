@@ -1,10 +1,9 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
-#include "loopui/platform/renderer/internal/text_shaper.h"
+#include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 #include "loopui/platform/text/text.h"
-#include "loopui/platform/renderer/internal/text_policy.h"
 #include <new>
 
 namespace Renderer
@@ -514,8 +513,6 @@ namespace Renderer
 
         static_assert(GlyphAtlas::c_pageDimension == LoopUIGlyphAtlasDimension);
 
-        u16 FontFaceStyleFlags(u16 styleFlags) { return styleFlags & (TextStyle_Bold | TextStyle_Italic); }
-
         // The atlas key and DirectWrite face must use the same ceiled physical em size.
         u16 PhysicalSize64ForDraw(f32 logicalSize)
         {
@@ -608,9 +605,9 @@ namespace Renderer
 
         FontMetrics GetCachedFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags = TextStyle_None)
         {
-            const SChar* requestedFamily = TextPolicy::ResolveFamily(fontFamily);
-            u16 size = TextPolicy::ResolveSize(fontSize);
-            u16 fontStyleFlags = FontFaceStyleFlags(styleFlags);
+            const SChar* requestedFamily = Text::ResolveFamily(fontFamily);
+            u16 size = Text::ResolveSize(fontSize);
+            u16 fontStyleFlags = Text::FontStyleFlags(styleFlags);
 
             DeviceResources* dr = &g_rendererState->DeviceResources;
 
@@ -697,9 +694,9 @@ namespace Renderer
             ProcessResources* resources = &g_rendererState->ProcessResources;
             if (!resources->DWriteFactory) return nullptr;
 
-            const SChar* family = TextPolicy::ResolveFamily(request.FontFamily);
+            const SChar* family = Text::ResolveFamily(request.FontFamily);
             IDWriteFontCollection* collection = ResolveLayoutCollection(&family);
-            const u16 size = TextPolicy::ResolveSize(request.FontSize);
+            const u16 size = Text::ResolveSize(request.FontSize);
             const DWRITE_FONT_WEIGHT weight = (request.StyleFlags & TextStyle_Bold) ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
             const DWRITE_FONT_STYLE style = (request.StyleFlags & TextStyle_Italic) ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
 
@@ -820,7 +817,7 @@ namespace Renderer
                 return false;
             }
 
-            Text::Internal::AllocateShapeStorage(arena, counter.GlyphCount, counter.ClusterCount, counter.RunCount, request.Length, true,
+            Text::AllocateShapeStorage(arena, counter.GlyphCount, counter.ClusterCount, counter.RunCount, request.Length, true,
                 &shaped);
 
             ShapedTextOwner* owner = (ShapedTextOwner*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(ShapedTextOwner));
@@ -860,7 +857,7 @@ namespace Renderer
                 cluster.Advance = fabsf(b - a);
             }
 
-            Text::Internal::FinalizeClusters(&shaped);
+            Text::FinalizeClusters(&shaped);
 
             DWRITE_TEXT_METRICS metrics = {};
             if (SUCCEEDED(layout->GetMetrics(&metrics)))

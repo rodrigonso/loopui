@@ -185,20 +185,16 @@ namespace LoopUIArch
                     }
                     else
                     {
-                        if (cap == "renderer" && parts.size() >= 4 && parts[3] == "internal")
+                        if (cap == "renderer" && (stem == "types" || stem == "path" || stem == "text"))
+                        {
+                            chain.emplace_back("platform/renderer/" + stem, stem);
+                        }
+                        else if (cap == "renderer" && parts.size() >= 4 && parts[3] == "internal")
                         {
                             chain.emplace_back("platform/renderer/internal", "internal");
                             std::string subNs = CleanSubNs(ns, "Renderer");
                             std::string leafLbl = (!subNs.empty() && subNs != "PathInternal") ? subNs : stem;
                             chain.emplace_back("platform/renderer/internal/" + leafLbl, leafLbl);
-                        }
-                        else if (cap == "renderer" && (stem == "types" || stem == "path"))
-                        {
-                            chain.emplace_back("platform/renderer/" + stem, stem);
-                        }
-                        else if (cap == "renderer" && stem == "text_draw")
-                        {
-                            chain.emplace_back("platform/renderer/contract", "renderer (contract)");
                         }
                         else
                         {
