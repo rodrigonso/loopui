@@ -134,7 +134,7 @@ namespace UI::FilterableListView
 
         ElementOptions outerDefaults = Chrome::Surface(Chrome::SurfaceRole::Panel).SuppressKeyboardFocusRing();
 
-        ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), outerDefaults);
+        ElementOptions outerOpts = MergeElementOptions(options, outerDefaults);
         outerOpts.Layout.Direction = FlexDirection::Column;
         bool suppressKeyboardFocusRing = outerOpts.Behavior.SuppressKeyboardFocusRing.Or(false);
 

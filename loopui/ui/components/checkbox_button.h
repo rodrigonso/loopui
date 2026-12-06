@@ -5,55 +5,13 @@
 
 namespace UI
 {
-    struct CheckboxButtonOptions : ButtonOptions
+    struct CheckboxButtonOptions : ButtonOptionsBase<CheckboxButtonOptions>
     {
-        S_UI_BOX_BUILDERS(CheckboxButtonOptions)
-        S_UI_PLACE_BUILDERS(CheckboxButtonOptions)
-        S_UI_SURFACE_BUILDERS(CheckboxButtonOptions)
-        S_UI_DIRECTION_BUILDERS(CheckboxButtonOptions)
-        S_UI_ARRANGE_BUILDERS(CheckboxButtonOptions)
-        S_UI_TEXT_BUILDERS(CheckboxButtonOptions)
-        S_UI_INTERACTION_BUILDERS(CheckboxButtonOptions)
-        S_UI_SIZE_BUILDERS(CheckboxButtonOptions)
         Opt<Color> _CheckedColor = {};
         Opt<Color> _UncheckedColor = {};
 
-        CheckboxButtonOptions& CheckedColor(Color c)
-        {
-            _CheckedColor = c;
-            return *this;
-        }
-        CheckboxButtonOptions& UncheckedColor(Color c)
-        {
-            _UncheckedColor = c;
-            return *this;
-        }
-        CheckboxButtonOptions& Label(TextOptions l)
-        {
-            _Label = l;
-            return *this;
-        }
-
-        CheckboxButtonOptions& Primary()
-        {
-            _Variant = ButtonVariant::Primary;
-            return *this;
-        }
-        CheckboxButtonOptions& Secondary()
-        {
-            _Variant = ButtonVariant::Secondary;
-            return *this;
-        }
-        CheckboxButtonOptions& Ghost()
-        {
-            _Variant = ButtonVariant::Ghost;
-            return *this;
-        }
-        CheckboxButtonOptions& Danger()
-        {
-            _Variant = ButtonVariant::Danger;
-            return *this;
-        }
+        CheckboxButtonOptions& CheckedColor(Color c) { _CheckedColor = c; return *this; }
+        CheckboxButtonOptions& UncheckedColor(Color c) { _UncheckedColor = c; return *this; }
     };
 
     struct CheckboxButtonResult : ElementResult

@@ -86,7 +86,7 @@ namespace UI
                                       .AlignItems(AlignItems::Center)
                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
         co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
         co.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);

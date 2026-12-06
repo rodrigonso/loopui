@@ -449,7 +449,7 @@ namespace UI::Calendar
             const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
 
             ElementOptions rootDefaults = ElementOptions{}.Column().Gap(Sp(Theme::Spacing::S)).Width(SizeFit()).Height(SizeFit());
-            ElementOptions rootOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), rootDefaults);
+            ElementOptions rootOptions = MergeElementOptions(options, rootDefaults);
             rootOptions.Layout.Direction = FlexDirection::Column;
             Element& root = BeginContainer<Result>(id, rootOptions);
 

@@ -11,16 +11,8 @@ namespace UI
         bool Disabled = false;
     };
 
-    struct RadioGroupOptions : ElementOptions
+    struct RadioGroupOptions : OptionsBase<RadioGroupOptions, OptionCap::TextControl | OptionCap::Flow>
     {
-        S_UI_BOX_BUILDERS(RadioGroupOptions)
-        S_UI_PLACE_BUILDERS(RadioGroupOptions)
-        S_UI_SURFACE_BUILDERS(RadioGroupOptions)
-        S_UI_DIRECTION_BUILDERS(RadioGroupOptions)
-        S_UI_ARRANGE_BUILDERS(RadioGroupOptions)
-        S_UI_TEXT_BUILDERS(RadioGroupOptions)
-        S_UI_INTERACTION_BUILDERS(RadioGroupOptions)
-        S_UI_SIZE_BUILDERS(RadioGroupOptions)
         Opt<Color> _SelectedColor = {};
 
         RadioGroupOptions& SelectedColor(Color c)

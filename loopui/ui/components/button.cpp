@@ -91,7 +91,7 @@ namespace UI
                 defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
             }
 
-            ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+            ElementOptions co = MergeElementOptions(options, defaults);
 
             co.Style.BackgroundColor = paint.Fill;
             co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);

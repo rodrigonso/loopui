@@ -9,7 +9,7 @@ namespace UI::PickerField
     ButtonOptions TriggerOptions(const ElementOptions& options, ComponentSize size, FieldStyle style, Size defaultWidth)
     {
         ButtonOptions trigger = {};
-        static_cast<ElementOptions&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style));
+        static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style));
         trigger.Layout.Width = options.Layout.Width.Or(defaultWidth);
         trigger._Variant = ButtonVariant::Ghost;
         return trigger;

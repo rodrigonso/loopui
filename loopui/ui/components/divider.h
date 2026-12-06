@@ -3,16 +3,8 @@
 
 namespace UI
 {
-    struct DividerOptions : ElementOptions
+    struct DividerOptions : OptionsBase<DividerOptions, OptionCap::Box | OptionCap::Place | OptionCap::Interaction>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(DividerOptions)
-        S_UI_PLACE_BUILDERS(DividerOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_INTERACTION_BUILDERS(DividerOptions)
-        S_UI_NO_SURFACE_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
 
         Opt<Color> _Color = {};
 

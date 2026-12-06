@@ -11,19 +11,11 @@ namespace UI
         Filled,
     };
 
-    struct CardOptions : ElementOptions
+    struct CardOptions : OptionsBase<CardOptions, OptionCap::Element>
     {
-        S_UI_INHERITED_TEXT_BUILDERS(CardOptions)
-        S_UI_BOX_BUILDERS(CardOptions)
-        S_UI_PLACE_BUILDERS(CardOptions)
-        S_UI_SURFACE_BUILDERS(CardOptions)
-        S_UI_DIRECTION_BUILDERS(CardOptions)
-        S_UI_ARRANGE_BUILDERS(CardOptions)
-        S_UI_INTERACTION_BUILDERS(CardOptions)
-        S_UI_SIZE_BUILDERS(CardOptions)
 
         CardOptions() = default;
-        CardOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        CardOptions(const ElementOptionsData& options) : OptionsBase(options) {}
 
         CardVariant _Variant = CardVariant::Outlined;
 
@@ -74,15 +66,8 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct CardHeaderOptions : ElementOptions
+    struct CardHeaderOptions : OptionsBase<CardHeaderOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(CardHeaderOptions)
-        S_UI_PLACE_BUILDERS(CardHeaderOptions)
-        S_UI_SURFACE_BUILDERS(CardHeaderOptions)
-        S_UI_INTERACTION_BUILDERS(CardHeaderOptions)
-        S_UI_NO_FLOW_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
         TextOptions _Title = {};
         TextOptions _Subtitle = {};
 

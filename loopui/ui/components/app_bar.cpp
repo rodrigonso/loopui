@@ -140,7 +140,7 @@ namespace UI
                                       .Width(SizeFill())
                                       .Height(SizePixels(height))
                                       .BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
-        ElementOptions outer = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions outer = MergeElementOptions(options, defaults);
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);
         outer.Layout.Direction = FlexDirection::Row;
         outer.Layout.JustifyContent = JustifyContent::Start;

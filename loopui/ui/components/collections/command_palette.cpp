@@ -243,7 +243,7 @@ namespace UI::CommandPalette
                                              .Overflow(Overflow::Hidden)
                                              .SuppressKeyboardFocusRing();
         contentDefaults.Style.Shadow = {};
-        Element& outer = BeginContainer<Result>(S("__cp_content"), MergeElementOptions(static_cast<const ElementOptions&>(options), contentDefaults));
+        Element& outer = BeginContainer<Result>(S("__cp_content"), MergeElementOptions(options, contentDefaults));
 
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
         bool drilledIn = state->PageDepth > 1;

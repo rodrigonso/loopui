@@ -324,7 +324,7 @@ namespace UI::TextInput
             defaults.Behavior.SuppressPressedOverlay = true;
         }
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
         co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
         co.Style.Cursor = Cursor::IBeam;

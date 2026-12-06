@@ -7,16 +7,8 @@ namespace UI::TextEditor
 {
     inline constexpr size_t BufferReserve = TextCore::DocumentBufferReserve;
 
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_PLACE_BUILDERS(Options)
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_TEXT_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_SIZE_BUILDERS(Options)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         const SChar* _Placeholder = nullptr;
 
         u32 _MaxLength = 0;

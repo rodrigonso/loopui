@@ -89,7 +89,7 @@ namespace UI
             ComponentSize size = EffectiveComponentSize(options._Size);
             ToggleMetrics metrics = GetToggleMetrics(size);
 
-            ElementOptions outerOpts = static_cast<const ElementOptions&>(options);
+            ElementOptions outerOpts = options;
             outerOpts.Layout.Width = outerOpts.Layout.Width.Or(SizeFit());
             outerOpts.Layout.Height = outerOpts.Layout.Height.Or(SizeFit());
             outerOpts.Layout.Direction = FlexDirection::Row;

@@ -218,7 +218,7 @@ namespace UI::NumberField
         state->_FrameWasFocused = TextInput::IsFocused(state->Field);
 
         ElementOptions defaults = ElementOptions{}.Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit());
-        state->_FrameRoot = &BeginContainer<Result>(id, MergeElementOptions(static_cast<const ElementOptions&>(options), defaults));
+        state->_FrameRoot = &BeginContainer<Result>(id, MergeElementOptions(options, defaults));
 
         TextInput::Options fieldOptions = TextInput::Options{}
                                               .Placeholder(options._Placeholder)

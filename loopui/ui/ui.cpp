@@ -340,7 +340,7 @@ namespace UI
             return element;
         }
 
-        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptions& options, const ElementType& type)
+        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptionsData& options, const ElementType& type)
         {
             Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
 
@@ -776,7 +776,7 @@ namespace UI
         }
     }
 
-    Element& MakeElement(const SChar* id, const ElementOptions& options, const ElementType& type)
+    Element& MakeElement(const SChar* id, const ElementOptionsData& options, const ElementType& type)
     {
         S_FAIL_IF(!id || !id[0], S("An element ID is required"));
         Context* ctx = g_Context;
@@ -791,7 +791,7 @@ namespace UI
         return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
     }
 
-    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptionsData& options, const ElementType& type)
     {
         S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
         Context* ctx = g_Context;

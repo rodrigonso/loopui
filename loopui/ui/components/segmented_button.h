@@ -11,16 +11,8 @@ namespace UI
         Icons::Icon Icon = {};
     };
 
-    struct SegmentedButtonOptions : ElementOptions
+    struct SegmentedButtonOptions : OptionsBase<SegmentedButtonOptions, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(SegmentedButtonOptions)
-        S_UI_PLACE_BUILDERS(SegmentedButtonOptions)
-        S_UI_SURFACE_BUILDERS(SegmentedButtonOptions)
-        S_UI_TEXT_BUILDERS(SegmentedButtonOptions)
-        S_UI_INTERACTION_BUILDERS(SegmentedButtonOptions)
-        S_UI_SIZE_BUILDERS(SegmentedButtonOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         Opt<Color> _ActiveBgColor = {};
         Opt<Color> _ActiveFontColor = {};
         Opt<Color> _InactiveFontColor = {};

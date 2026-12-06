@@ -6,7 +6,7 @@
 
 namespace UI
 {
-    void Internal::ApplyInheritedStyle(Element& element, const ElementOptions& options, bool inheritOverflow)
+    void Internal::ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow)
     {
         {
             InheritedStyle style = {};
@@ -50,7 +50,7 @@ namespace UI
 
     namespace
     {
-        Element& FinishBeginContainer(Element& element, const ElementOptions& options)
+        Element& FinishBeginContainer(Element& element, const ElementOptionsData& options)
         {
             const bool wantsScroll = (*options.Layout.Overflow == Overflow::Auto || *options.Layout.Overflow == Overflow::Scroll);
             if (wantsScroll)
@@ -65,12 +65,12 @@ namespace UI
         }
     }
 
-    Element& BeginContainer(const SChar* id, const ElementOptions& options, const ElementType& type)
+    Element& BeginContainer(const SChar* id, const ElementOptionsData& options, const ElementType& type)
     {
         return FinishBeginContainer(MakeElement(id, options, type), options);
     }
 
-    Element& BeginContainer(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
+    Element& BeginContainer(const SChar* prefix, u64 key, const ElementOptionsData& options, const ElementType& type)
     {
         return FinishBeginContainer(MakeElement(prefix, key, options, type), options);
     }

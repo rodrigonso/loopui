@@ -306,7 +306,7 @@ namespace UI::TextEditor
                                       .Row()
                                       .Overflow(Overflow::Hidden)
                                       .Padding(metrics.Insets);
-        ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions outerOpts = MergeElementOptions(options, defaults);
         outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
 
         outerOpts.Behavior.SuppressHoverOverlay = true;

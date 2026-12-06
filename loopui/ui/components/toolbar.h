@@ -7,19 +7,11 @@
 
 namespace UI
 {
-    struct ToolbarOptions : ElementOptions
+    struct ToolbarOptions : OptionsBase<ToolbarOptions, OptionCap::Control | OptionCap::Flow>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(ToolbarOptions)
-        S_UI_PLACE_BUILDERS(ToolbarOptions)
-        S_UI_SURFACE_BUILDERS(ToolbarOptions)
-        S_UI_DIRECTION_BUILDERS(ToolbarOptions)
-        S_UI_ARRANGE_BUILDERS(ToolbarOptions)
-        S_UI_INTERACTION_BUILDERS(ToolbarOptions)
-        S_UI_SIZE_BUILDERS(ToolbarOptions)
 
         ToolbarOptions() = default;
-        ToolbarOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        ToolbarOptions(const ElementOptionsData& options) : OptionsBase(options) {}
 
         bool _Framed = false;
 
@@ -45,19 +37,11 @@ namespace UI
     DividerResult ToolbarSeparator(const SChar* id);
     ElementResult ToolbarSpacer(const SChar* id);
 
-    struct StatusBarOptions : ElementOptions
+    struct StatusBarOptions : OptionsBase<StatusBarOptions, OptionCap::Control | OptionCap::Flow>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(StatusBarOptions)
-        S_UI_PLACE_BUILDERS(StatusBarOptions)
-        S_UI_SURFACE_BUILDERS(StatusBarOptions)
-        S_UI_DIRECTION_BUILDERS(StatusBarOptions)
-        S_UI_ARRANGE_BUILDERS(StatusBarOptions)
-        S_UI_INTERACTION_BUILDERS(StatusBarOptions)
-        S_UI_SIZE_BUILDERS(StatusBarOptions)
 
         StatusBarOptions() = default;
-        StatusBarOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        StatusBarOptions(const ElementOptionsData& options) : OptionsBase(options) {}
     };
 
     struct StatusBarResult : ElementResult
@@ -70,15 +54,8 @@ namespace UI
 
     TextResult StatusBarText(const SChar* id, SString text, const TextOptions& options = {});
 
-    struct StatusBarItemOptions : ElementOptions
+    struct StatusBarItemOptions : OptionsBase<StatusBarItemOptions, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(StatusBarItemOptions)
-        S_UI_PLACE_BUILDERS(StatusBarItemOptions)
-        S_UI_SURFACE_BUILDERS(StatusBarItemOptions)
-        S_UI_TEXT_BUILDERS(StatusBarItemOptions)
-        S_UI_INTERACTION_BUILDERS(StatusBarItemOptions)
-        S_UI_SIZE_BUILDERS(StatusBarItemOptions)
-        S_UI_NO_FLOW_BUILDERS
     };
 
     struct StatusBarItemResult : ElementResult

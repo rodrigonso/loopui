@@ -22,16 +22,8 @@ namespace UI::Modal
         }
     };
 
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Size>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_DIRECTION_BUILDERS(Options)
-        S_UI_ARRANGE_BUILDERS(Options)
-        S_UI_NO_INTERACTION_BUILDERS
-        S_UI_SIZE_BUILDERS(Options)
 
         const SChar* _Title = nullptr;
         const SChar* _Message = nullptr;

@@ -14,18 +14,8 @@ namespace UI
         Offline,
     };
 
-    struct AvatarOptions : ElementOptions
+    struct AvatarOptions : OptionsBase<AvatarOptions, OptionCap::Control | OptionCap::Glyph>
     {
-        S_UI_NO_FACE_BUILDERS
-        S_UI_NO_PARAGRAPH_BUILDERS
-        S_UI_BOX_BUILDERS(AvatarOptions)
-        S_UI_PLACE_BUILDERS(AvatarOptions)
-        S_UI_SURFACE_BUILDERS(AvatarOptions)
-        S_UI_GLYPH_BUILDERS(AvatarOptions)
-        S_UI_INTERACTION_BUILDERS(AvatarOptions)
-        S_UI_SIZE_BUILDERS(AvatarOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         ::Image::Handle _Image = {};
         AvatarPresence _Presence = AvatarPresence::None;
         u16 _Diameter = 0;

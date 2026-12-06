@@ -85,7 +85,7 @@ namespace UI
                                       .BackgroundColor(Color::Lerp(surface, kindColor, c_fillTint))
                                       .BorderRadius(BorderRadius(radius));
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
 
         Element& element = BeginContainer<AlertResult>(id, co);
         element.DataAs<AlertResult>() = { CopyFrameString(title), CopyFrameString(message), options._Kind, banner, (bool)options._Dismissible };

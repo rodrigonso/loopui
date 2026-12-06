@@ -60,7 +60,7 @@ namespace UI
                                       .AlignItems(AlignItems::Center)
                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
         co.Style.BackgroundColor = paint.Fill;
 
         Element& element = BeginContainer<TResult>(id, co);

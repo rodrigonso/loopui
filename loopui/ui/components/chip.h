@@ -5,16 +5,8 @@
 
 namespace UI
 {
-    struct ChipOptions : ElementOptions
+    struct ChipOptions : OptionsBase<ChipOptions, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(ChipOptions)
-        S_UI_PLACE_BUILDERS(ChipOptions)
-        S_UI_SURFACE_BUILDERS(ChipOptions)
-        S_UI_TEXT_BUILDERS(ChipOptions)
-        S_UI_INTERACTION_BUILDERS(ChipOptions)
-        S_UI_SIZE_BUILDERS(ChipOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         Icons::Icon _Icon = {};
         u8 _Removable : 1 = false;
         u8 _Selectable : 1 = false;

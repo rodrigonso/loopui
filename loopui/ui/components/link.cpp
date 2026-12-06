@@ -25,7 +25,7 @@ namespace UI
                                       .Height(SizeFit())
                                       .Padding(Padding(0, Sp(Theme::Spacing::XXS)))
                                       .BorderRadius(BorderRadius(ControlCornerRadius(ComponentSize::Small)));
-        ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions root = MergeElementOptions(options, defaults);
         root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
         root.Behavior.MouseClickable = root.Behavior.MouseClickable.Or(true);

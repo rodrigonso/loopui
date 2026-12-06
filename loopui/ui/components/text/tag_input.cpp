@@ -278,7 +278,7 @@ namespace UI::TagInput
                                       .Gap(gap)
                                       .Padding(Padding(padV, metrics.Insets.Right, padV, padV));
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
         co.Style.Cursor = options.Style.Cursor.Or(disabled ? Cursor::Arrow : Cursor::IBeam);
         co.Style.RenderForeground = RenderTagFrame;

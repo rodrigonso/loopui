@@ -67,7 +67,7 @@ namespace UI::Popover
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ElementOptions defaults =
             FlyoutCore::SurfaceDefaults(size).Padding(Padding(Sp(Theme::Spacing::L))).Gap(ComponentGap(size)).Column();
-        const FlyoutCore::Options panelOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        const FlyoutCore::Options panelOptions = MergeElementOptions(options, defaults);
 
         FlyoutCore::Params params = {};
         params.AnchorRect = anchorRect;

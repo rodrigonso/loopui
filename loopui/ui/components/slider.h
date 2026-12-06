@@ -5,16 +5,8 @@
 
 namespace UI
 {
-    struct SliderOptions : ElementOptions
+    struct SliderOptions : OptionsBase<SliderOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Size>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(SliderOptions)
-        S_UI_PLACE_BUILDERS(SliderOptions)
-        S_UI_SURFACE_BUILDERS(SliderOptions)
-        S_UI_SIZE_BUILDERS(SliderOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_INTERACTION_BUILDERS
         f32 _Min = 0.0f;
         f32 _Max = 100.0f;
         f32 _Step = 0.0f;

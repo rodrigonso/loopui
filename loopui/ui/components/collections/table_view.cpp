@@ -364,7 +364,7 @@ namespace UI::TableView
         state->_FrameKeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
 
         ElementOptions outerOpts =
-            MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(FlexDirection::Column));
+            MergeElementOptions(options, ListCore::SurfaceDefaults(FlexDirection::Column));
         outerOpts.Layout.Direction = FlexDirection::Column;
         outerOpts.Layout.Overflow = Overflow::Hidden;
         outerOpts.Behavior.MouseClickable = true;

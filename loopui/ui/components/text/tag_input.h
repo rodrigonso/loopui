@@ -4,18 +4,8 @@
 
 namespace UI::TagInput
 {
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face>
     {
-        S_UI_NO_PARAGRAPH_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_PLACE_BUILDERS(Options)
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_GLYPH_BUILDERS(Options)
-        S_UI_FACE_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_SIZE_BUILDERS(Options)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         const SChar* _Placeholder = nullptr;
         u8 _AllowDuplicates : 1 = false;
 

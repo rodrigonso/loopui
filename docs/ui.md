@@ -49,7 +49,7 @@ the subject.
 Every namespaced component declares the same four things, even when one carries nothing of its
 own — uniformity is the point, so a caller never has to check:
 
-- **`Options`**, deriving `ElementOptions` and taking the builder groups it honours. Never raw
+- **`Options`**, deriving `OptionsBase<Options, OptionCap::...>` with the builder groups it honours. Never raw
   `ElementOptions` in a component's own signature. See [Options](#options-do-something).
 - **`Result`**, deriving `ElementResult`, returned by `Build` and `EndBuild` — even with no extra
   fields, so `result.Activated()` and `result.Box` are always reachable.

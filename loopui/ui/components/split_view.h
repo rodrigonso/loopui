@@ -3,19 +3,11 @@
 
 namespace UI::SplitView
 {
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Direction | OptionCap::Interaction>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_PLACE_BUILDERS(Options)
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_DIRECTION_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
 
         Options() = default;
-        Options(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
 
         u16 _MinFirst = 0;
         u16 _MinSecond = 0;

@@ -44,16 +44,8 @@ namespace UI::CommandPalette
         u16 MaxHeightPx = 0;
     };
 
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_SIZE_BUILDERS(Options)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         Icons::Icon _LeadingIcon = IconId::Search;
         u8 _ShowCloseButton : 1 = true;

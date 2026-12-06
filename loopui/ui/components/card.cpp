@@ -55,7 +55,7 @@ namespace UI
                                       .Height(SizeFit())
                                       .Padding(Padding(Sp(c_cardPadding[(u32)size])))
                                       .Gap(Sp(c_cardGap[(u32)size]));
-        ElementOptions card = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions card = MergeElementOptions(options, defaults);
 
         const bool interactive = options.Behavior.MouseClickable.Or(false);
         if (interactive)

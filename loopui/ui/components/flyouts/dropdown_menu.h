@@ -28,16 +28,8 @@ namespace UI::DropdownMenu
         static Params FromResult(const ElementResult& result, FlyoutCore::Anchor direction = FlyoutCore::Anchor::Auto);
     };
 
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_SIZE_BUILDERS(Options)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         Opt<u16> _PanelMinWidth = {};
         Opt<u16> _PanelMaxWidth = {};
@@ -98,16 +90,8 @@ namespace UI::DropdownMenu
         Danger
     };
 
-    struct ItemOptions : ElementOptions
+    struct ItemOptions : OptionsBase<ItemOptions, OptionCap::Text | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
-        S_UI_BOX_BUILDERS(ItemOptions)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(ItemOptions)
-        S_UI_TEXT_BUILDERS(ItemOptions)
-        S_UI_INTERACTION_BUILDERS(ItemOptions)
-        S_UI_SIZE_BUILDERS(ItemOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         Icons::Icon _Icon = {};
         ::Input::KeyChord _Shortcut = {};

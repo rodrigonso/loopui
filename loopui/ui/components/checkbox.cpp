@@ -54,7 +54,7 @@ namespace UI
             ElementOptions checkboxDefaults = ElementOptions{}.Width(SizeFit()).Height(SizeFit()).KeyboardFocusable();
             if (!options.Layout.Height.Set) checkboxDefaults.Layout.MinHeight = ControlMinHeight(size);
 
-            ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), checkboxDefaults);
+            ElementOptions outerOpts = MergeElementOptions(options, checkboxDefaults);
             outerOpts.Layout.Direction = FlexDirection::Row;
             outerOpts.Layout.AlignItems = AlignItems::Center;
             outerOpts.Layout.ColumnGap = ComponentGap(size);

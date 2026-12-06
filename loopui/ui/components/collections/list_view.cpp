@@ -406,7 +406,7 @@ namespace UI::ListView
         S_FAIL_IF(params.Rows.Count < 0);
         S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows && params.Rows.UniformRowHeight <= 0.0f);
 
-        ElementOptions outerOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), ListCore::SurfaceDefaults(FlexDirection::Row));
+        ElementOptions outerOptions = MergeElementOptions(options, ListCore::SurfaceDefaults(FlexDirection::Row));
         outerOptions.Behavior.MouseClickable = outerOptions.Behavior.MouseClickable.Or(true);
 
         Element& outer = MakeElement<Result>(id, outerOptions);

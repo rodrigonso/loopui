@@ -3,16 +3,8 @@
 
 namespace UI
 {
-    struct SpinnerOptions : ElementOptions
+    struct SpinnerOptions : OptionsBase<SpinnerOptions, OptionCap::Control>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(SpinnerOptions)
-        S_UI_PLACE_BUILDERS(SpinnerOptions)
-        S_UI_SURFACE_BUILDERS(SpinnerOptions)
-        S_UI_INTERACTION_BUILDERS(SpinnerOptions)
-        S_UI_SIZE_BUILDERS(SpinnerOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         u16 _Diameter = 0;
         f32 _Thickness = 0.0f;

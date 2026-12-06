@@ -157,7 +157,7 @@ namespace UI
                                       .Column()
                                       .AlignItems(horizontal ? AlignItems::Center : AlignItems::Start)
                                       .Gap(horizontal ? Sp(Theme::Spacing::L) : 0);
-        ElementOptions rootOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions rootOpts = MergeElementOptions(options, defaults);
         rootOpts.Behavior.KeyboardActivatable = options.Behavior.KeyboardActivatable.Or(options.Behavior.KeyboardFocusable.Or(true));
         rootOpts.Behavior.SuppressKeyboardFocusRing = true;
 

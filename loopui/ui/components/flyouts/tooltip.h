@@ -15,16 +15,8 @@ namespace UI
 
     inline constexpr u32 c_tooltipDelayMs = 500;
 
-    struct TooltipOptions : ElementOptions
+    struct TooltipOptions : OptionsBase<TooltipOptions, OptionCap::Text | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction>
     {
-        S_UI_BOX_BUILDERS(TooltipOptions)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(TooltipOptions)
-        S_UI_TEXT_BUILDERS(TooltipOptions)
-        S_UI_INTERACTION_BUILDERS(TooltipOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
 
         TooltipPlacement _Placement = TooltipPlacement::Bottom;
         Opt<u32> _DelayMs = {};

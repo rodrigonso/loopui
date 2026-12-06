@@ -6,20 +6,11 @@ namespace UI
 {
     using IconId = Icons::Id;
 
-    struct IconOptions : ElementOptions
+    struct IconOptions : OptionsBase<IconOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Glyph | OptionCap::Interaction>
     {
-        S_UI_NO_FACE_BUILDERS
-        S_UI_NO_PARAGRAPH_BUILDERS
-        S_UI_BOX_BUILDERS(IconOptions)
-        S_UI_PLACE_BUILDERS(IconOptions)
-        S_UI_SURFACE_BUILDERS(IconOptions)
-        S_UI_GLYPH_BUILDERS(IconOptions)
-        S_UI_INTERACTION_BUILDERS(IconOptions)
-        S_UI_NO_FLOW_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
 
         IconOptions() = default;
-        explicit IconOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        explicit IconOptions(const ElementOptionsData& options) : OptionsBase(options) {}
     };
 
     struct IconResult : ElementResult

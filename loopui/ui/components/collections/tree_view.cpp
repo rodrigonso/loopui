@@ -481,10 +481,10 @@ namespace UI::TreeView
     Element& BeginBuild(const SChar* id, State* state, const Params& params, const Options& options)
     {
         bool hasColumns = params.ColumnCount > 0;
-        ComponentSize treeSize = EffectiveComponentSize(static_cast<const ElementOptions&>(options)._Size);
-        Padding treePadding = static_cast<const ElementOptions&>(options).Layout.Padding.Or(Padding(CollectionSurfaceInset(treeSize)));
+        ComponentSize treeSize = EffectiveComponentSize(options._Size);
+        Padding treePadding = options.Layout.Padding.Or(Padding(CollectionSurfaceInset(treeSize)));
 
-        ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options),
+        ElementOptions outerOpts = MergeElementOptions(options,
             ListCore::SurfaceDefaults(hasColumns ? FlexDirection::Column : FlexDirection::Row));
         if (hasColumns)
         {

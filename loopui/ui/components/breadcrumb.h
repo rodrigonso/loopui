@@ -11,16 +11,8 @@ namespace UI
         Icons::Icon Icon = {};
     };
 
-    struct BreadcrumbOptions : ElementOptions
+    struct BreadcrumbOptions : OptionsBase<BreadcrumbOptions, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(BreadcrumbOptions)
-        S_UI_PLACE_BUILDERS(BreadcrumbOptions)
-        S_UI_SURFACE_BUILDERS(BreadcrumbOptions)
-        S_UI_TEXT_BUILDERS(BreadcrumbOptions)
-        S_UI_INTERACTION_BUILDERS(BreadcrumbOptions)
-        S_UI_SIZE_BUILDERS(BreadcrumbOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
     };
 
     struct BreadcrumbResult : ElementResult

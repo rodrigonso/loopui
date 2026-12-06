@@ -59,7 +59,7 @@ namespace UI
                                       .Gap(metrics.Gap)
                                       .Padding(Padding(Theme::Sp(Theme::Spacing::XXL), Theme::Sp(Theme::Spacing::XL)));
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
 
         Element& element = BeginContainer<EmptyStateResult>(id, co);
         element.DataAs<EmptyStateResult>() = { CopyFrameString(title), CopyFrameString(description), options._Icon };

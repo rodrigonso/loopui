@@ -12,16 +12,8 @@ namespace UI
         Right
     };
 
-    struct ToggleOptions : ElementOptions
+    struct ToggleOptions : OptionsBase<ToggleOptions, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(ToggleOptions)
-        S_UI_PLACE_BUILDERS(ToggleOptions)
-        S_UI_SURFACE_BUILDERS(ToggleOptions)
-        S_UI_TEXT_BUILDERS(ToggleOptions)
-        S_UI_INTERACTION_BUILDERS(ToggleOptions)
-        S_UI_SIZE_BUILDERS(ToggleOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         Opt<Color> _OnColor = {};
         Opt<Color> _OffColor = {};
         ToggleLabelSide _LabelSide = ToggleLabelSide::Right;

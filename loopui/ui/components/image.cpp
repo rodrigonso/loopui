@@ -169,7 +169,7 @@ namespace UI
 
         if (options._Source) source = *options._Source;
 
-        ElementOptions elementOptions = static_cast<const ElementOptions&>(options);
+        ElementOptions elementOptions = options;
         elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());
         elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizeFit());
         elementOptions.Style.RenderBackground = RenderImage;

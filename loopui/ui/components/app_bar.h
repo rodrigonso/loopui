@@ -4,19 +4,11 @@
 
 namespace UI
 {
-    struct AppBarOptions : ElementOptions
+    struct AppBarOptions : OptionsBase<AppBarOptions, OptionCap::Box | OptionCap::Surface | OptionCap::Arrange | OptionCap::Interaction | OptionCap::Size>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(AppBarOptions)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(AppBarOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_ARRANGE_BUILDERS(AppBarOptions)
-        S_UI_INTERACTION_BUILDERS(AppBarOptions)
-        S_UI_SIZE_BUILDERS(AppBarOptions)
 
         AppBarOptions() = default;
-        AppBarOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        AppBarOptions(const ElementOptionsData& options) : OptionsBase(options) {}
 
         ElementOptions Content = {};
         TextOptions Title = {};

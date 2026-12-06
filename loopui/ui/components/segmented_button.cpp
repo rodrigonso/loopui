@@ -82,7 +82,7 @@ namespace UI
             trackDefaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
         }
 
-        ElementOptions outerOpts = MergeElementOptions(static_cast<const ElementOptions&>(options), trackDefaults);
+        ElementOptions outerOpts = MergeElementOptions(options, trackDefaults);
         outerOpts.Layout.ColumnGap = trackInset;
 
         Element& root = BeginContainer<SegmentedButtonResult>(id, outerOpts);

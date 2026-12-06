@@ -40,75 +40,35 @@ namespace UI
         }
     };
 
-    struct ButtonOptions : ElementOptions
+    struct ButtonOptionsData : ElementOptionsData
     {
-        S_UI_BOX_BUILDERS(ButtonOptions)
-        S_UI_PLACE_BUILDERS(ButtonOptions)
-        S_UI_SURFACE_BUILDERS(ButtonOptions)
-        S_UI_DIRECTION_BUILDERS(ButtonOptions)
-        S_UI_ARRANGE_BUILDERS(ButtonOptions)
-        S_UI_TEXT_BUILDERS(ButtonOptions)
-        S_UI_INTERACTION_BUILDERS(ButtonOptions)
-        S_UI_SIZE_BUILDERS(ButtonOptions)
         ButtonVariant _Variant = ButtonVariant::Secondary;
         ButtonAffix _Leading;
         ButtonAffix _Trailing;
         TextOptions _Label;
         Input::ActionHandle _Action = {};
-
         bool _Square = false;
+    };
 
-        ButtonOptions& Variant(ButtonVariant v)
-        {
-            _Variant = v;
-            return *this;
-        }
-        ButtonOptions& Primary()
-        {
-            _Variant = ButtonVariant::Primary;
-            return *this;
-        }
-        ButtonOptions& Secondary()
-        {
-            _Variant = ButtonVariant::Secondary;
-            return *this;
-        }
-        ButtonOptions& Ghost()
-        {
-            _Variant = ButtonVariant::Ghost;
-            return *this;
-        }
-        ButtonOptions& Danger()
-        {
-            _Variant = ButtonVariant::Danger;
-            return *this;
-        }
-        ButtonOptions& Outline()
-        {
-            _Variant = ButtonVariant::Outline;
-            return *this;
-        }
-        ButtonOptions& Leading(ButtonAffix p)
-        {
-            _Leading = p;
-            return *this;
-        }
-        ButtonOptions& Trailing(ButtonAffix s)
-        {
-            _Trailing = s;
-            return *this;
-        }
-        ButtonOptions& Label(TextOptions l)
-        {
-            _Label = l;
-            return *this;
-        }
+    template <typename Derived>
+    struct ButtonOptionsBase : OptionsBase<Derived, OptionCap::Control | OptionCap::Flow | OptionCap::Text, ButtonOptionsData>
+    {
+        Derived& Variant(ButtonVariant v) { this->_Variant = v; return static_cast<Derived&>(*this); }
+        Derived& Primary() { this->_Variant = ButtonVariant::Primary; return static_cast<Derived&>(*this); }
+        Derived& Secondary() { this->_Variant = ButtonVariant::Secondary; return static_cast<Derived&>(*this); }
+        Derived& Ghost() { this->_Variant = ButtonVariant::Ghost; return static_cast<Derived&>(*this); }
+        Derived& Danger() { this->_Variant = ButtonVariant::Danger; return static_cast<Derived&>(*this); }
+        Derived& Outline() { this->_Variant = ButtonVariant::Outline; return static_cast<Derived&>(*this); }
+        Derived& Leading(ButtonAffix p) { this->_Leading = p; return static_cast<Derived&>(*this); }
+        Derived& Trailing(ButtonAffix s) { this->_Trailing = s; return static_cast<Derived&>(*this); }
+        Derived& Label(TextOptions l) { this->_Label = l; return static_cast<Derived&>(*this); }
+        Derived& Action(Input::ActionHandle handle) { this->_Action = handle; return static_cast<Derived&>(*this); }
+    };
 
-        ButtonOptions& Action(Input::ActionHandle handle)
-        {
-            _Action = handle;
-            return *this;
-        }
+    struct ButtonOptions : ButtonOptionsBase<ButtonOptions>
+    {
+        ButtonOptions() = default;
+        ButtonOptions(const ButtonOptionsData& data) { static_cast<ButtonOptionsData&>(*this) = data; }
     };
 
     u16 SquareIconInset(u16 side, u16 iconWidth);

@@ -170,7 +170,7 @@ namespace UI::ComboBox
 
         ElementOptions defaults = FlyoutCore::SurfaceDefaults(state->_FrameSize).Padding(Padding(0));
 
-        FlyoutCore::Options flyoutOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        FlyoutCore::Options flyoutOptions = MergeElementOptions(options, defaults);
 
         Edges surfaceBorder = flyoutOptions.Layout.Border.Or(Border(0));
         Edges surfacePadding = flyoutOptions.Layout.Padding.Or(Padding(0));

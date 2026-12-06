@@ -42,19 +42,11 @@ namespace UI::FlyoutCore
         u8 Centered : 1 = false;
     };
 
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_DIRECTION_BUILDERS(Options)
-        S_UI_ARRANGE_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_SIZE_BUILDERS(Options)
 
         Options() = default;
-        Options(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
     };
 
     namespace Internal

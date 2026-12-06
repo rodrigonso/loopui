@@ -26,16 +26,8 @@ namespace UI
         BottomRight,
     };
 
-    struct ImageOptions : ElementOptions
+    struct ImageOptions : OptionsBase<ImageOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(ImageOptions)
-        S_UI_PLACE_BUILDERS(ImageOptions)
-        S_UI_SURFACE_BUILDERS(ImageOptions)
-        S_UI_INTERACTION_BUILDERS(ImageOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
 
         ImageFit _Fit = ImageFit::Contain;
         ImageAlignment _Alignment = ImageAlignment::Center;

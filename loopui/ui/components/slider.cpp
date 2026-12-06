@@ -174,7 +174,7 @@ namespace UI
             ElementOptions defaults = ElementOptions{}.Width(SizePixels((u16)(metrics.Width + labelSpace)));
             defaults.Layout.Height = ControlMinHeight(size);
 
-            ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+            ElementOptions root = MergeElementOptions(options, defaults);
             Padding padding = options.Layout.Padding.Or(Padding(0));
             padding.Right = (u16)(padding.Right + labelSpace);
             root.Layout.Padding = padding;

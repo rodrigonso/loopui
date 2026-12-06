@@ -4,16 +4,8 @@
 
 namespace UI
 {
-    struct LinkOptions : ElementOptions
+    struct LinkOptions : OptionsBase<LinkOptions, OptionCap::Text | OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
-        S_UI_BOX_BUILDERS(LinkOptions)
-        S_UI_PLACE_BUILDERS(LinkOptions)
-        S_UI_SURFACE_BUILDERS(LinkOptions)
-        S_UI_TEXT_BUILDERS(LinkOptions)
-        S_UI_INTERACTION_BUILDERS(LinkOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
     };
 
     struct LinkResult : ElementResult

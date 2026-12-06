@@ -12,16 +12,8 @@ namespace UI
         Danger,
     };
 
-    struct BadgeOptions : ElementOptions
+    struct BadgeOptions : OptionsBase<BadgeOptions, OptionCap::TextControl>
     {
-        S_UI_BOX_BUILDERS(BadgeOptions)
-        S_UI_PLACE_BUILDERS(BadgeOptions)
-        S_UI_SURFACE_BUILDERS(BadgeOptions)
-        S_UI_TEXT_BUILDERS(BadgeOptions)
-        S_UI_INTERACTION_BUILDERS(BadgeOptions)
-        S_UI_SIZE_BUILDERS(BadgeOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         BadgeVariant _Variant = BadgeVariant::Neutral;
         Icons::Icon _LeadingIcon = {};
         Icons::Icon _TrailingIcon = {};

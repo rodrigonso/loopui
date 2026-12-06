@@ -152,7 +152,7 @@ namespace UI::SplitView
         const bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
         const u16 gap = DividerThickness();
 
-        ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), ElementOptions{}.Width(SizeFill()).Height(SizeFill()));
+        ElementOptions root = MergeElementOptions(options, ElementOptions{}.Width(SizeFill()).Height(SizeFill()));
         root.Layout.Direction = vertical ? FlexDirection::Column : FlexDirection::Row;
         if (vertical) root.Layout.RowGap = gap;
         else root.Layout.ColumnGap = gap;

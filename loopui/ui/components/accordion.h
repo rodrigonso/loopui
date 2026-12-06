@@ -6,19 +6,11 @@
 
 namespace UI::Accordion
 {
-    struct Options : ElementOptions
+    struct Options : OptionsBase<Options, OptionCap::Control>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(Options)
-        S_UI_PLACE_BUILDERS(Options)
-        S_UI_SURFACE_BUILDERS(Options)
-        S_UI_INTERACTION_BUILDERS(Options)
-        S_UI_SIZE_BUILDERS(Options)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         Options() = default;
-        Options(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
 
         bool _AllowMultiple = false;
         bool _Bare = false;
@@ -53,19 +45,11 @@ namespace UI::Accordion
         }
     };
 
-    struct ItemOptions : ElementOptions
+    struct ItemOptions : OptionsBase<ItemOptions, OptionCap::Text | OptionCap::Box | OptionCap::Surface>
     {
-        S_UI_BOX_BUILDERS(ItemOptions)
-        S_UI_NO_PLACE_BUILDERS
-        S_UI_SURFACE_BUILDERS(ItemOptions)
-        S_UI_TEXT_BUILDERS(ItemOptions)
-        S_UI_NO_INTERACTION_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
 
         ItemOptions() = default;
-        ItemOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
+        ItemOptions(const ElementOptionsData& options) : OptionsBase(options) {}
 
         Opt<bool> _Expanded = {};
         bool _Static = false;

@@ -55,7 +55,7 @@ namespace UI
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFit()).Height(SizeFit()).Padding(Padding(Sp(Theme::Spacing::XXS))).Gap(Sp(Theme::Spacing::XXS));
-        ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions root = MergeElementOptions(options, defaults);
         root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
         root.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);

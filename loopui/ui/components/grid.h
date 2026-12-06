@@ -3,16 +3,8 @@
 
 namespace UI
 {
-    struct GridOptions : ElementOptions
+    struct GridOptions : OptionsBase<GridOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Arrange | OptionCap::InheritedText | OptionCap::Interaction>
     {
-        S_UI_INHERITED_TEXT_BUILDERS(GridOptions)
-        S_UI_BOX_BUILDERS(GridOptions)
-        S_UI_PLACE_BUILDERS(GridOptions)
-        S_UI_SURFACE_BUILDERS(GridOptions)
-        S_UI_ARRANGE_BUILDERS(GridOptions)
-        S_UI_INTERACTION_BUILDERS(GridOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
 
         u16 _MinColWidth = 200;
 

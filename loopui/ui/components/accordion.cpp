@@ -218,7 +218,7 @@ namespace UI::Accordion
 
         ElementOptions defaults = options._Bare ? ElementOptions{} : Chrome::Surface(Chrome::SurfaceRole::Panel);
         defaults.Width(SizeFill()).Height(SizeFit());
-        ElementOptions root = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions root = MergeElementOptions(options, defaults);
         root.Layout.Direction = FlexDirection::Column;
         root.Layout.RowGap = 0;
         root.Behavior.KeyboardNavRootY = true;

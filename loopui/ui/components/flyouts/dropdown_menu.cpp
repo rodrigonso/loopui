@@ -387,7 +387,7 @@ namespace UI::DropdownMenu
             menu->_FrameSize = size;
 
             ElementOptions defaults = FlyoutCore::SurfaceDefaults(size).Padding(Padding(CollectionSurfaceInset(size)));
-            FlyoutCore::Options flyoutOptions = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+            FlyoutCore::Options flyoutOptions = MergeElementOptions(options, defaults);
 
             i32 anchorWidth = beside ? 0 : max(0, anchorRect.Right - anchorRect.Left);
             u16 minWidth = options._PanelMinWidth.Or((u16)max(anchorWidth, (i32)FlyoutCore::DefaultMinWidth()));
@@ -726,7 +726,7 @@ namespace UI::DropdownMenu
                                          .Hoverable()
                                          .Clickable();
 
-        Element& row = BeginContainer<ItemResult>(id, MergeElementOptions(static_cast<const ElementOptions&>(options), rowDefaults));
+        Element& row = BeginContainer<ItemResult>(id, MergeElementOptions(options, rowDefaults));
         row.DataAs<ItemResult>() = { {}, itemIndex, options._Checkable != 0, options._Checked != 0 };
 
         if (options._Icon) Icon(S("__icon"), options._Icon, IconOptions{}.FontColor(ItemIconColor(options._Role)));

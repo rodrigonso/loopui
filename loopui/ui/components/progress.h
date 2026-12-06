@@ -12,16 +12,8 @@ namespace UI
         Danger,
     };
 
-    struct ProgressOptions : ElementOptions
+    struct ProgressOptions : OptionsBase<ProgressOptions, OptionCap::Control>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(ProgressOptions)
-        S_UI_PLACE_BUILDERS(ProgressOptions)
-        S_UI_SURFACE_BUILDERS(ProgressOptions)
-        S_UI_INTERACTION_BUILDERS(ProgressOptions)
-        S_UI_SIZE_BUILDERS(ProgressOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         ProgressKind _Kind = ProgressKind::Accent;
         u8 _Indeterminate : 1 = false;
         u16 _Thickness = 0;

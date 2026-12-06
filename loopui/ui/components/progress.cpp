@@ -114,7 +114,7 @@ namespace UI
         TResult ProgressImpl(const SChar* id, f32 value, const ProgressOptions& options, Size width, Size height, u16 thickness,
             ElementRenderFn render)
         {
-            ElementOptions co = static_cast<const ElementOptions&>(options);
+            ElementOptions co = options;
             co.Layout.Width = co.Layout.Width.Or(width);
             co.Layout.Height = co.Layout.Height.Or(height);
             co.Style.RenderBackground = render;

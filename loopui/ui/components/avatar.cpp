@@ -147,7 +147,7 @@ namespace UI
                                       .BorderRadius(BorderRadius(radius));
         if (!hasImage) defaults.BackgroundColor(swatch.Fill);
 
-        ElementOptions co = MergeElementOptions(static_cast<const ElementOptions&>(options), defaults);
+        ElementOptions co = MergeElementOptions(options, defaults);
         co.Style.RenderForeground = RenderAvatarForeground;
 
         Element& element = BeginContainer<AvatarResult>(id, co);

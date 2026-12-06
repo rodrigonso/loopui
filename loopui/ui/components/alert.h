@@ -12,16 +12,8 @@ namespace UI
         Danger,
     };
 
-    struct AlertOptions : ElementOptions
+    struct AlertOptions : OptionsBase<AlertOptions, OptionCap::Control>
     {
-        S_UI_NO_TEXT_BUILDERS
-        S_UI_BOX_BUILDERS(AlertOptions)
-        S_UI_PLACE_BUILDERS(AlertOptions)
-        S_UI_SURFACE_BUILDERS(AlertOptions)
-        S_UI_INTERACTION_BUILDERS(AlertOptions)
-        S_UI_SIZE_BUILDERS(AlertOptions)
-        S_UI_NO_DIRECTION_BUILDERS
-        S_UI_NO_ARRANGE_BUILDERS
         AlertKind _Kind = AlertKind::Info;
         SString _ActionLabel = {};
         TextOptions _Title = {};

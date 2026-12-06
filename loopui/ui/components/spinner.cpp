@@ -73,7 +73,7 @@ namespace UI
         u16 diameter = options._Diameter;
         if (diameter == 0) diameter = SpinnerDiameter(EffectiveComponentSize(options._Size));
 
-        ElementOptions elementOptions = static_cast<const ElementOptions&>(options);
+        ElementOptions elementOptions = options;
         elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizePixels(diameter));
         elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizePixels(diameter));
         elementOptions.Style.RenderBackground = RenderSpinner;

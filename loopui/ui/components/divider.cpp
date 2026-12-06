@@ -16,7 +16,7 @@ namespace UI
 
         u16 thickness = DividerThickness();
 
-        ElementOptions elementOptions = static_cast<const ElementOptions&>(options);
+        ElementOptions elementOptions = options;
 
         elementOptions.Layout.Border = vertical ? Border(0, 0, 0, thickness) : Border(thickness, 0, 0, 0);
         elementOptions.Style.BorderColor =
