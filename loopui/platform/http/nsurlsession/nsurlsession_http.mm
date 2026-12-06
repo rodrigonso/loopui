@@ -4,8 +4,7 @@
 
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 #if !__has_feature(objc_arc)
 #error "The NSURLSession HTTP backend requires Objective-C ARC."
@@ -135,7 +134,7 @@ namespace Http
             SArena Arena;
             ParseFn ParseCallback;
             ResponseFn ResponseCallback;
-            Runtime::EventQueue::Queue* Completions;
+            EventQueue::Queue* Completions;
 
             void* NativeTask;
             u32 CompletionClaimed;
@@ -621,7 +620,7 @@ namespace Http
                 else
                 {
                     entry->EventPosted = 1;
-                    Runtime::EventQueue::Call(entry->Completions, Complete, (void*)(uintptr_t)requestId);
+                    EventQueue::Call(entry->Completions, Complete, (void*)(uintptr_t)requestId);
                 }
             }
             SLockRelease(&system->Lock);
@@ -925,7 +924,7 @@ namespace Http
     RequestId Start(const Request& request)
     {
         if (!ValidateRequest(request)) return InvalidRequestId;
-        Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
+        EventQueue::Queue* completions = EventQueue::Current();
         S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
         LoopUIHTTPSession* session = EnsureSession();
         if (!session) return InvalidRequestId;
@@ -1079,7 +1078,7 @@ namespace Http
         }
     }
 
-    u32 InFlight(Runtime::EventQueue::Queue* queue)
+    u32 InFlight(EventQueue::Queue* queue)
     {
         HTTPSystem* system = g_httpSystem;
         if (!system) return 0;
@@ -1093,7 +1092,7 @@ namespace Http
         return count;
     }
 
-    void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Internal::ReleaseQueue(EventQueue::Queue* queue)
     {
         HTTPSystem* system = g_httpSystem;
         if (!system || IsShuttingDown()) return;

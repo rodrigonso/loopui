@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/collections/list_view.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/collections/list_core.h"
 #include "loopui/ui/components/component.h"
 
@@ -58,7 +59,7 @@ namespace UI::ListView
             state->_FrameMove = {};
             CancelDrag(state->SourceElementID);
             ReorderCore::Cancel(&state->Reorder);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         f32 PointerInContent(State* state, Point32 pointer)
@@ -275,8 +276,8 @@ namespace UI::ListView
                     const f32 direction = y < edge ? -min(1.0f, (edge - y) / max(1.0f, edge)) : y > height - edge ? min(1.0f, (y - height + edge) / max(1.0f, edge)) : 0.0f;
                     if (height > 0 && direction != 0)
                     {
-                        ListCore::ScrollBy(state->Core, FlexDirection::Column, direction * max(1.0f, edge) * 12.0f * min(Runtime::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
-                        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                        ListCore::ScrollBy(state->Core, FlexDirection::Column, direction * max(1.0f, edge) * 12.0f * min(UI::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
+                        UI::RequestNextFrame(UI::FrameReason::Animation);
                     }
                 }
             }
@@ -321,7 +322,7 @@ namespace UI::ListView
                 const auto result = ReorderCore::Update(&state->Reorder, state->_FrameReorderModel, input);
                 state->_FrameDragging = result.Dragging;
                 state->_FrameMove = result.Reorder;
-                if (result.Released) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                if (result.Released) UI::RequestNextFrame(UI::FrameReason::Input);
             }
             ListCore::Projection projection = {};
             if (state->Reorder.Arranged()) projection.Arrangement = ReorderCore::Arrange(state->Reorder, state->_FrameReorderModel);
@@ -366,7 +367,7 @@ namespace UI::ListView
         if (!state) return;
         SetCursorKey(state, key);
         state->RevealCursorPending = true;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     void SelectFirstRow(State* state, const Model& model)

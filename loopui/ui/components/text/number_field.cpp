@@ -5,7 +5,6 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/icon.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::NumberField
 {
@@ -283,12 +282,12 @@ namespace UI::NumberField
             if (Parse(TextInput::GetText(state->Field), &typed)) next = Normalize(typed, lo, hi, decimals);
             state->Dirty = false;
             state->HasShown = false;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
         if (delta != 0.0)
         {
             next = Normalize(next + delta, lo, hi, decimals);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         Result::Data& data = root.DataAs<Result>();

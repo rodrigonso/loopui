@@ -173,7 +173,7 @@ namespace UI::SelectionCore
     {
         state->Reveal = id;
         state->RevealBuilds = 3;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     void RevealPending(State* state, const Rows& rows, ListCore::State* core)
@@ -187,6 +187,6 @@ namespace UI::SelectionCore
             return;
         }
         if (--state->RevealBuilds == 0) state->Reveal = 0;
-        else Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        else UI::RequestNextFrame(UI::FrameReason::Input);
     }
 }

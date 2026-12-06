@@ -1,9 +1,9 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/tasks/tasks.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/hosts.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/host/hosts.h"
+#include "loopui/host/host.h"
 #include <stdio.h>
 
 namespace
@@ -80,7 +80,7 @@ namespace
         ++g.Polls;
         if (!g.LingersSubmitted)
         {
-            g.SelfFreed = SAtomicLoad(&g.SelfReturned) && Tasks::InFlight(Runtime::EventQueue::Current()) == 0;
+            g.SelfFreed = SAtomicLoad(&g.SelfReturned) && Tasks::InFlight(EventQueue::Current()) == 0;
             if (!g.SelfFreed && g.Polls < 2000) return;
             g.Canceled.Handle = Tasks::Submit(Lingers, nullptr, &g.Canceled);
             g.Abandoned.Handle = Tasks::Submit(Lingers, nullptr, &g.Abandoned);
@@ -92,7 +92,7 @@ namespace
         if (!running && g.Polls < 4000) return;
         Tasks::Cancel(g.Poller);
         g.PollerCanceled = true;
-        Runtime::RequestShutdown();
+        Host::RequestShutdown();
     }
 
     void Shutdown()
@@ -120,7 +120,7 @@ namespace
     void Begin()
     {
         ++g.Begins;
-        const u64 now = Runtime::GetFrameTimeUs();
+        const u64 now = Host::GetFrameTimeUs();
         if (now < g.LastTimeUs) g.TimeMonotonic = false;
         g.LastTimeUs = now;
     }
@@ -129,13 +129,13 @@ namespace
 int RunHeadlessTests(const SChar* dataDir)
 {
     g = {};
-    Runtime::Config config = {};
+    Host::Config config = {};
     config.AppName = S("LoopUIHeadlessTests");
     config.AppDataDirectory = dataDir;
     config.Initialize = Initialize;
     config.Begin = Begin;
     config.Shutdown = Shutdown;
-    const int result = Runtime::RunHeadless(config);
+    const int result = Host::RunHeadless(config);
     // The app never cancelled this one: the framework must have waited for it before returning.
     const bool exitWaited = SAtomicLoad(&g.Abandoned.Returned) != 0;
 

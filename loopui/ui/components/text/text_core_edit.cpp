@@ -2,7 +2,7 @@
 #include "loopui/ui/components/text/text_core_internal.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/ui/ui.h"
 
 namespace UI::TextCore
 {
@@ -83,7 +83,7 @@ namespace UI::TextCore
         void PushRecord(State* state, u32 start, const SChar* removed, u32 removedLength, const SChar* inserted, u32 insertedLength,
             u32 cursorBefore, u32 markBefore, u32 cursorAfter, u32 markAfter, bool coalescable)
         {
-            const u64 nowUs = Runtime::GetFrameTimeUs();
+            const u64 nowUs = UI::GetFrameTimeUs();
 
             if (coalescable && removedLength == 0 && insertedLength > 0 && state->RecordPosition > 0
                 && state->RecordPosition == state->RecordCount)
@@ -600,7 +600,7 @@ namespace UI::TextCore
                 {
                     u32 start = SelectionLow(state);
                     u32 end = SelectionHigh(state);
-                    Runtime::Clipboard::SetText(buffer.Data->Base + start, end - start);
+                    UI::Clipboard::SetText(buffer.Data->Base + start, end - start);
 
                     if (edit.Op == Input::EditOp::Cut)
                     {
@@ -612,7 +612,7 @@ namespace UI::TextCore
             case Input::EditOp::Paste:
             {
                 u32 clipboardLength = 0;
-                SChar* clipboardText = Runtime::Clipboard::GetText(scratch, &clipboardLength);
+                SChar* clipboardText = UI::Clipboard::GetText(scratch, &clipboardLength);
                 if (clipboardText && clipboardLength > 0)
                 {
                     changed = ApplyInput(state, clipboardText, clipboardLength, false, scratch) || changed;
@@ -771,7 +771,7 @@ namespace UI::TextCore
             Rect32 caretLine = LineRect(content, caret.LineIndex, frame.ScrollLine, layout->LineHeight, frame.Multiline);
             i32 caretX = content.Left + (i32)caret.X;
 
-            const u64 nowUs = Runtime::GetFrameTimeUs();
+            const u64 nowUs = UI::GetFrameTimeUs();
             const u64 sinceLastUs = nowUs - frame.LastActivityTimeUs;
             const bool caretVisible = ((sinceLastUs / c_caretBlinkUs) % 2) == 0;
             if (caretVisible)
@@ -779,7 +779,7 @@ namespace UI::TextCore
                 Renderer::FillRect({ caretX, caretLine.Top, caretX + 1, caretLine.Bottom }, palette.Caret);
             }
 
-            Runtime::RequestFrameAfter(c_caretBlinkUs - (sinceLastUs % c_caretBlinkUs));
+            UI::RequestFrameAfter(c_caretBlinkUs - (sinceLastUs % c_caretBlinkUs));
         }
         TextCore::ReleasePreparedLines(&prepared);
         if (translated) Renderer::PopMatrix();

@@ -3,7 +3,6 @@
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::OverlayInternal
 {
@@ -86,7 +85,7 @@ namespace UI::OverlayInternal
         overlay->PendingClose = false;
         overlay->NavFocusSettled = false;
         if (reopening) overlay->PanelID = 0;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        UI::RequestNextFrame(UI::FrameReason::Animation);
         return reopening;
     }
 
@@ -95,7 +94,7 @@ namespace UI::OverlayInternal
         if (!overlay->IsOpen || overlay->PendingClose) return;
         overlay->PendingClose = true;
         ExitKeyboardNavRoot(overlay->PanelID);
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        UI::RequestNextFrame(UI::FrameReason::Animation);
     }
 
     void Reset(Lifecycle* overlay)
@@ -124,7 +123,7 @@ namespace UI::OverlayInternal
         *presence = Animate(&overlay->Presence, closing ? 0.0f : 1.0f, closing ? Motion::Exit : enterMs, Easing::EaseOut);
         if (!closing || !overlay->Presence.Finished) return false;
         FinishClose(overlay);
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        UI::RequestNextFrame(UI::FrameReason::Animation);
         return true;
     }
 

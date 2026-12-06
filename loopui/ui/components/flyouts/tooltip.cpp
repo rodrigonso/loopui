@@ -5,7 +5,6 @@
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
 #include "loopui/ui/components/text/text.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI
 {
@@ -101,7 +100,7 @@ namespace UI
             data.Suppressed = true;
         }
 
-        const u64 now = Runtime::GetFrameTimeUs();
+        const u64 now = UI::GetFrameTimeUs();
         bool visible = false;
         if (engaged && !data.Suppressed)
         {
@@ -113,7 +112,7 @@ namespace UI
             const u64 delayUs = (u64)options._DelayMs.Or(c_tooltipDelayMs) * 1000;
             const u64 elapsedUs = now - data.EngagedAtUs;
             visible = data.Phase != c_phaseHidden || elapsedUs >= delayUs;
-            if (!visible) Runtime::RequestFrameAfter(delayUs - elapsedUs);
+            if (!visible) UI::RequestFrameAfter(delayUs - elapsedUs);
         }
 
         if (visible && data.Phase == c_phaseHidden) data.Phase = c_phaseMeasuring;
@@ -146,7 +145,7 @@ namespace UI
                 bubble.Style.Opacity = 0.0f;
                 data.Phase = c_phaseShown;
                 data.FreshOpen = true;
-                Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
             }
             else
             {

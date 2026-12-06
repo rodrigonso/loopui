@@ -5,7 +5,6 @@
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::TagInput
 {
@@ -123,7 +122,7 @@ namespace UI::TagInput
             }
 
             TextInput::SetText(state->Field, chars + rest, length - rest);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
             return added;
         }
 
@@ -303,7 +302,7 @@ namespace UI::TagInput
         if (!disabled && (fieldResult.Changed || fieldResult.Submitted)) added = CommitText(state, fieldResult.Submitted, options._AllowDuplicates);
 
         if (!disabled && base.Activated()) TextInput::RequestFocus(state->Field, false);
-        if (removed || added) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        if (removed || added) UI::RequestNextFrame(UI::FrameReason::Input);
 
         Result::Data* d = &frame.DataAs<Result>();
         SString* tags = state->Count ? (SString*)SArena_Alloc(GetArena(), sizeof(SString) * state->Count, alignof(SString)) : nullptr;

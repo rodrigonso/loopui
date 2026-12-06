@@ -1,10 +1,10 @@
 #include "loopui/pch.h"
-#include "loopui/runtime/hosts.h"
-#include "loopui/runtime/host_loop.h"
-#include "loopui/runtime/process.h"
+#include "loopui/host/hosts.h"
+#include "loopui/host/host_loop.h"
+#include "loopui/host/process.h"
 #include "loopui/platform/filesystem/filesystem.h"
 
-namespace Runtime
+namespace Host
 {
     namespace
     {

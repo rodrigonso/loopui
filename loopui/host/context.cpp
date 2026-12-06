@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/runtime/context.h"
-#include "loopui/runtime/settings.h"
+#include "loopui/host/context.h"
+#include "loopui/host/settings.h"
 #include "loopui/core/perf.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
@@ -10,12 +10,13 @@
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/tasks/tasks.h"
-#include "loopui/ui/debug_overlay.h"
+#include "loopui/host/debug_overlay.h"
+#include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings.h"
 #include "loopui/ui/theme.h"
 #include "loopui/ui/ui.h"
 
-namespace Runtime
+namespace Host
 {
     namespace
     {
@@ -38,6 +39,8 @@ namespace Runtime
         Settings::Internal::State* Settings = nullptr;
         Icons::Internal::State* Icons = nullptr;
         UI::Internal::Context* Ui = nullptr;
+        UI::Input::Internal::State* Actions = nullptr;
+        DebugOverlay::State* Overlay = nullptr;
 
         Environment Env = {};
         u64 FrameTimeUs = 0;
@@ -117,10 +120,13 @@ namespace Runtime
     void MakeCurrent(Context* context)
     {
         g_current = context;
+        EventQueue::Bind(context ? context->Events : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
         Icons::Internal::Bind(context ? context->Icons : nullptr);
         Image::Internal::BindContext(context);
         UI::Internal::Bind(context ? context->Ui : nullptr);
+        UI::Input::Internal::Bind(context ? context->Actions : nullptr);
+        DebugOverlay::Bind(context ? context->Overlay : nullptr);
     }
 
     Context* CreateContext(const ContextDesc& desc)
@@ -134,7 +140,7 @@ namespace Runtime
         context->PermanentArena = permanentArena;
         // Kept to the recent peak; debug builds guard it, so memory kept past a frame faults.
         context->FrameArena = SArena_Create({ .Name = "frame", .Reserve = 16ULL << 30, .Trim = SArenaTrim::Adaptive, .RetainFloor = 256 * 1024,
-            .TrimMinimum = 1024 * 1024, .GuardResets = Runtime::c_frameMemory });
+            .TrimMinimum = 1024 * 1024, .GuardResets = Host::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;
         context->Events = desc.Events;
@@ -153,13 +159,34 @@ namespace Runtime
         Settings::Internal::Bind(context->Settings);
         context->Icons = Icons::Internal::Create(arena);
         Icons::Internal::Bind(context->Icons);
-        if (!context->Headless) context->Ui = UI::Internal::Create(arena, context->FrameArena, context->App.Themes);
+        if (!context->Headless)
+        {
+            const UI::Internal::HostCallbacks callbacks = {
+                .User = context,
+                .RequestNextFrame = [](void*, u32 reason) { RequestNextFrame(reason); },
+                .RequestFrameAfter = [](void*, u64 delayUs) { RequestFrameAfter(delayUs); },
+                .RequestWindowCommand = [](void*, WindowCommand cmd) { Host::RequestWindowCommand(cmd); },
+                .SetClipboardText = [](void*, const SChar* text, u32 len) { return Clipboard::SetText(text, len); },
+                .GetClipboardText = [](void*, SArena* a, u32* outLen) { return Clipboard::GetText(a, outLen); },
+                .SaveSettings = [](void*) { Settings::Save(); },
+                .RequestSaveSettings = [](void*) { Settings::RequestSaveAfterInitialization(); },
+            };
+            context->Ui = UI::Internal::Create(arena, context->FrameArena, context->App.Themes, context->Env, callbacks);
+            context->Actions = UI::Input::Internal::Create(arena, { UI::Internal::SaveSettings, UI::Internal::RequestSaveSettings });
+            UI::Input::Internal::Bind(context->Actions);
+            UI::Input::Internal::RegisterBuiltins();
+            Settings::RegisterSection({ S("config"), UI::Settings::Internal::LoadConfig, UI::Settings::Internal::SaveConfig, nullptr });
+            UI::Settings::Internal::ApplyTheme();
+            Settings::RegisterSection({ S("hotkeys"), UI::Input::Internal::LoadBindings, UI::Input::Internal::SaveBindings, nullptr });
+            context->Overlay = DebugOverlay::Create(arena);
+            DebugOverlay::Bind(context->Overlay);
+        }
 
         Crash::NoteFrame(SCurrentThreadId(), 0);
         Crash::NotePhase(Crash::Phase::Initialize);
         if (context->App.Initialize) context->App.Initialize(arena, context->FrameArena, appDataDirectory);
         Crash::NotePhase(Crash::Phase::None);
-        if (context->Ui) UI::Internal::CompleteRegistration();
+        if (context->Actions) UI::Input::Internal::CompleteRegistration();
         Settings::Internal::CompleteInitialization();
         return context;
     }
@@ -214,12 +241,15 @@ namespace Runtime
         }
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
+        UI::Internal::SetFrameState(context->Env, context->FrameTimeUs, (f32)context->FrameDeltaUs / 1000.0f);
+        UI::Settings::Internal::SyncMotion();
         if (systemAppearanceChanged && UI::Settings::IsFollowingSystemTheme()) UI::Settings::Internal::RefreshTheme();
         UI::Theme::Internal::UpdateTransitions();
         Renderer::SetDefaultFont(UI::Theme::FontFamily(), (u16)UI::Theme::FontSize());
 
         const Color clearColor = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
         Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, clearColor);
+        UI::Input::Internal::BeginFrame();
         UI::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
 
         Crash::NoteFrame(SCurrentThreadId(), UI::GetCurrentFrame());
@@ -241,15 +271,15 @@ namespace Runtime
         UI::Build();
         context->App.Build();
         UI::Internal::CheckBalanced(S("App::Build"));
-        UI::Internal::DebugOverlay::Build();
+        DebugOverlay::Build();
         const u64 buildEndTick = Time::GetHighResTicks();
         UI::EndFrame();
-        Renderer::EndFrame();
+        if (!Renderer::EndFrame()) RequestNextFrame(FrameReason::Window);
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
         Crash::NotePhase(Crash::Phase::None);
-        UI::Internal::DebugOverlay::RecordFrame(frameStartTick);
+        DebugOverlay::RecordFrame(frameStartTick);
         context->FrameOpen = true;
         if (Perf::IsEnabled()) RecordPerf(context, frameStartTick, buildEndTick - buildStartTick);
 
@@ -306,6 +336,4 @@ namespace Runtime
         }
         return services.GetClipboardText(services.User, arena, outLength);
     }
-
-    EventQueue::Queue* EventQueue::Current() { return g_current ? g_current->Events : nullptr; }
 }

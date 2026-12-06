@@ -270,7 +270,7 @@ namespace UI::Accordion
 
         if (!state->ItemStatic && headerResult.Activated())
         {
-            if (state->ItemExpanded) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            if (state->ItemExpanded) UI::RequestNextFrame(UI::FrameReason::Input);
             else SetExpanded(state, key, !IsExpanded(state, key));
             state->Toggled = true;
             state->ToggledKey = key;
@@ -332,12 +332,12 @@ namespace UI::Accordion
             const f32 height = (f32)(content->Geometry.BorderRect.Bottom - content->Geometry.BorderRect.Top);
             if (height > 0.0f)
             {
-                if (height != itemData.ContentHeight && !itemData.Open.Finished) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                if (height != itemData.ContentHeight && !itemData.Open.Finished) UI::RequestNextFrame(UI::FrameReason::Layout);
                 itemData.ContentHeight = height;
             }
             else if (!itemData.Open.Finished)
             {
-                Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
             }
             EndContainer();
             EndContainer();

@@ -8,7 +8,6 @@
 #include "loopui/ui/components/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::TextEditor
 {
@@ -284,7 +283,7 @@ namespace UI::TextEditor
     {
         S_FAIL_IF(!id);
         S_FAIL_IF(!state);
-        const u64 frameTimeUs = Runtime::GetFrameTimeUs();
+        const u64 frameTimeUs = UI::GetFrameTimeUs();
 
         TextInternal::BeginEditFrame(&state->Session);
         state->ScrollPastEnd = options._ScrollPastEnd;
@@ -370,11 +369,11 @@ namespace UI::TextEditor
             if (delta.X != 0.0f)
             {
                 state->ScrollX = max(0.0f, min(state->ScrollX + delta.X, maxScrollX));
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
         });
 
-        if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
         ReportScrollEnds(&content, ScrollCore::Compare(state->Scroll.Target, {}) <= 0, ScrollCore::Compare(state->Scroll.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,
             state->ScrollX <= 0.0f, state->ScrollX >= maxScrollX);
 
@@ -461,7 +460,7 @@ namespace UI::TextEditor
             {
                 state->RevealViewportWidth = state->ViewportWidth;
                 state->RevealViewportHeight = state->ViewportHeight;
-                Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
             }
         }
 

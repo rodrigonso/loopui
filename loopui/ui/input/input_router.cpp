@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
+#include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings.h"
-#include "loopui/runtime/runtime.h"
 #include "loopui/platform/input/drop_internal.h"
 #include <cmath>
 
@@ -33,7 +33,7 @@ namespace UI
         {
             if (g_Context->CurrentInputModality == modality) return;
             g_Context->CurrentInputModality = modality;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         S_FORCEINLINE bool TakeRootNavAction(Input::ActionHandle action, bool requireUnmodified = true)
@@ -378,7 +378,7 @@ namespace UI
             }
             if (!drop.Active) drop.Summary = {};
             Internal::UpdateDropTarget(false);
-            if (drop.TargetID != prev || drop.DroppedID.IsValid()) Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            if (drop.TargetID != prev || drop.DroppedID.IsValid()) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         ElementID EffectiveKeyboardNavRootID()
@@ -859,7 +859,7 @@ namespace UI
             Context* ctx = g_Context;
             if (ctx->DeferredEventCount < Context::MAX_DEFERRED_EVENTS) ctx->DeferredEvents[ctx->DeferredEventCount++] = *evt;
             ConsumeEvent(evt);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         ElementID UpdateDropTarget(bool syncElementState)
@@ -1038,7 +1038,7 @@ namespace UI
                 if (!IsValidKeyboardFocusTarget(&el, target, el.State.KeyboardFocusTargetState, true))
                 {
                     if (!target || !RestoreSuspendedKeyboardFocus(target, true)) ClearKeyboardFocusTarget(&el);
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                    UI::RequestNextFrame(UI::FrameReason::Input);
                 }
                 return el.State.KeyboardFocusTargetState != KeyboardFocusState::None;
             };
@@ -1450,7 +1450,7 @@ namespace UI
         for (Event* e = nullptr; NextEvent(&e);)
             if (e->TargetID == id && e->PointerButton == ::Input::PointerButton::Left && (e->Kind == EventKind::PointerDown || e->Kind == EventKind::PointerUp))
                 ConsumeEvent(e);
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     DropState GetDropState()

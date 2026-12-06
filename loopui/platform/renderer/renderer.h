@@ -34,7 +34,7 @@ namespace Renderer
 
     void WaitForTarget(Target* target);
     void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor);
-    void EndFrame();
+    bool EndFrame();
     void CancelFrame();
 
     FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena);

@@ -4,7 +4,7 @@
 
 struct SArena;
 
-namespace Runtime::EventQueue
+namespace EventQueue
 {
     struct Queue;
 }
@@ -38,7 +38,10 @@ namespace Windowing
     struct LaunchConfig
     {
         const SChar* AppName = nullptr;
-        Runtime::EventQueue::Queue* Events = nullptr;
+        EventQueue::Queue* Events = nullptr;
+        void (*OnShutdownRequested)(void* user) = nullptr;
+        void (*OnRedrawRequested)(void* user) = nullptr;
+        void* User = nullptr;
     };
 
     struct AppBarMetrics

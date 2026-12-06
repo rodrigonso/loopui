@@ -99,7 +99,7 @@ namespace UI
 
             const ElementResult crumbResult = EndContainer();
             if (!current && crumbResult.Activated()) clicked = (i32)i;
-            if (!current && crumbElement.State.EngagedT() != lit) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            if (!current && crumbElement.State.EngagedT() != lit) UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         BreadcrumbResult result = MakeResult<BreadcrumbResult>(EndContainer());

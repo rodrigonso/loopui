@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/spinner.h"
 #include "loopui/ui/components/component.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI
 {
@@ -34,7 +33,7 @@ namespace UI
 
             f32 period = d->PeriodMs > 1.0f ? d->PeriodMs : 500.0f;
             const u64 periodUs = (u64)(period * 1000.0f);
-            f32 phase = Settings::IsMotionReduced() ? 0.0f : (f32)(Runtime::GetFrameTimeUs() % periodUs) / (f32)periodUs;
+            f32 phase = Settings::IsMotionReduced() ? 0.0f : (f32)(UI::GetFrameTimeUs() % periodUs) / (f32)periodUs;
             constexpr f32 c_twoPi = 6.28318531f;
             f32 head = phase * c_twoPi;
 
@@ -82,7 +81,7 @@ namespace UI
         element.DataAs<SpinnerResult>() = { options._Thickness, options._PeriodMs, options._Sweep,
             options._Color.Or(Theme::GetColor(Theme::ColorToken::Accent)), options._TrackColor.Or(Color{}), (bool)options._TrackColor };
 
-        if (!Settings::IsMotionReduced()) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (!Settings::IsMotionReduced()) UI::RequestNextFrame(UI::FrameReason::Animation);
 
         return MakeResult<SpinnerResult>(ResultFromElement(&element));
     }

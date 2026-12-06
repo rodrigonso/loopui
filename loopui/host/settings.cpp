@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/runtime/settings.h"
+#include "loopui/host/settings.h"
 
-namespace Runtime::Settings
+namespace Host::Settings
 {
     namespace
     {

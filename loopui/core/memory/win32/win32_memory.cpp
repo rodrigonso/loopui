@@ -1,6 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/win32.h"
-#include "loopui/platform/memory/memory.h"
+#include "loopui/core/memory/memory.h"
 
 void* Memory::Reserve(u64 bytes) { return ::VirtualAlloc(nullptr, (SIZE_T)bytes, MEM_RESERVE, PAGE_READWRITE); }
 

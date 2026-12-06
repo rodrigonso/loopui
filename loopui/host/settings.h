@@ -7,7 +7,7 @@ namespace Json
     struct Value;
 }
 
-namespace Runtime::Settings
+namespace Host::Settings
 {
     using LoadSectionFn = void (*)(const Json::Value* section, void* userData);
     using SaveSectionFn = Json::Value (*)(SArena* arena, void* userData);

@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/runtime/event_queue.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 // Delayed and periodic tasks on a queue with virtual time wait here, on its clock, instead of
 // on the platform's timers. Advance hands each due one to the backend as a plain task; its work
@@ -27,7 +27,7 @@ namespace Tasks
             Fn Work = nullptr;
             CompletionFn Done = nullptr;
             void* Context = nullptr;
-            Runtime::EventQueue::Queue* Completions = nullptr;
+            EventQueue::Queue* Completions = nullptr;
             u64 DueUs = 0;
             u32 PeriodMs = 0;
             u32 Generation = 0;
@@ -49,7 +49,7 @@ namespace Tasks
             timer->Generation = generation;
         }
 
-        u64 DueAfter(Runtime::EventQueue::Queue* queue, u32 ms) { return Runtime::EventQueue::Now(queue) + (u64)ms * 1000; }
+        u64 DueAfter(EventQueue::Queue* queue, u32 ms) { return EventQueue::Now(queue) + (u64)ms * 1000; }
 
         // On a pool thread. Work and Context don't change while the timer runs.
         void RunTimer(void* data)
@@ -98,8 +98,8 @@ namespace Tasks
 
         Handle Schedule(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
         {
-            Runtime::EventQueue::Queue* queue = Runtime::EventQueue::Current();
-            if (!queue || !Runtime::EventQueue::HasVirtualTime(queue) || (!delayMs && !periodMs))
+            EventQueue::Queue* queue = EventQueue::Current();
+            if (!queue || !EventQueue::HasVirtualTime(queue) || (!delayMs && !periodMs))
                 return Backend::Submit(work, done, context, delayMs, periodMs);
 
             SLockAcquire(&g_lock);
@@ -169,12 +169,12 @@ namespace Tasks
         else Backend::Cancel(h);
     }
 
-    u32 InFlight(Runtime::EventQueue::Queue* queue) { return Backend::InFlight(queue); }
+    u32 InFlight(EventQueue::Queue* queue) { return Backend::InFlight(queue); }
 
-    void Internal::Advance(Runtime::EventQueue::Queue* queue)
+    void Internal::Advance(EventQueue::Queue* queue)
     {
-        if (!Runtime::EventQueue::HasVirtualTime(queue)) return;
-        const u64 now = Runtime::EventQueue::Now(queue);
+        if (!EventQueue::HasVirtualTime(queue)) return;
+        const u64 now = EventQueue::Now(queue);
         for (u32 i = 0; i < c_maxTimers; ++i)
         {
             Timer* timer = &g_timers[i];
@@ -195,7 +195,7 @@ namespace Tasks
         }
     }
 
-    u32 Internal::Waiting(Runtime::EventQueue::Queue* queue, u64* nextDueUs)
+    u32 Internal::Waiting(EventQueue::Queue* queue, u64* nextDueUs)
     {
         u32 count = 0;
         u64 next = UINT64_MAX;
@@ -211,7 +211,7 @@ namespace Tasks
         return count;
     }
 
-    void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Internal::ReleaseQueue(EventQueue::Queue* queue)
     {
         for (u32 i = 0; i < c_maxTimers; ++i)
         {

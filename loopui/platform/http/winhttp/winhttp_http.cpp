@@ -4,8 +4,7 @@
 
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 namespace Http
 {
@@ -48,7 +47,7 @@ namespace Http
             SArena Arena;
             ParseFn ParseCallback;
             ResponseFn ResponseCallback;
-            Runtime::EventQueue::Queue* Completions;
+            EventQueue::Queue* Completions;
 
             HINTERNET ConnectionHandle;
             HINTERNET RequestHandle;
@@ -449,7 +448,7 @@ namespace Http
             const bool abandoned = entry->Abandoned;
             if (!abandoned && !IsShuttingDown())
             {
-                Runtime::EventQueue::Call(entry->Completions, Complete, (void*)(uintptr_t)entry->Public.Id);
+                EventQueue::Call(entry->Completions, Complete, (void*)(uintptr_t)entry->Public.Id);
                 entry->EventQueued = true;
             }
             ::ReleaseSRWLockExclusive(&system->Lock);
@@ -764,7 +763,7 @@ namespace Http
             return InvalidRequestId;
         }
 
-        Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
+        EventQueue::Queue* completions = EventQueue::Current();
         S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
         if (!EnsureSession()) return InvalidRequestId;
         Entry* entry = AcquireEntry();
@@ -997,7 +996,7 @@ namespace Http
         SArena_Release(&arena);
     }
 
-    u32 InFlight(Runtime::EventQueue::Queue* queue)
+    u32 InFlight(EventQueue::Queue* queue)
     {
         HTTPSystem* system = g_httpSystem;
         if (!system) return 0;
@@ -1011,7 +1010,7 @@ namespace Http
         return count;
     }
 
-    void Internal::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Internal::ReleaseQueue(EventQueue::Queue* queue)
     {
         HTTPSystem* system = g_httpSystem;
         if (!system || IsShuttingDown()) return;

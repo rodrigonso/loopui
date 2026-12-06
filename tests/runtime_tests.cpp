@@ -3,8 +3,8 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/settings.h"
+#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/host/settings.h"
 #include <stdio.h>
 #include <string.h>
 #if S_PLATFORM_WINDOWS
@@ -18,8 +18,8 @@
 
 namespace
 {
-    namespace Settings = Runtime::Settings;
-    namespace Queue = Runtime::EventQueue;
+    namespace Settings = Host::Settings;
+    namespace Queue = EventQueue;
     using LoopTest::Expect;
 
     const LoopTest::TempDir* g_tempDir = nullptr;

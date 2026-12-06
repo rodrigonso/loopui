@@ -3,9 +3,7 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/ui/ui.h"
-#include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings.h"
-#include "loopui/ui/debug_overlay.h"
 
 namespace UI::Internal
 {
@@ -22,10 +20,9 @@ namespace UI::Internal
 
     struct Context
     {
+        FrameState* Frame = nullptr;
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
-        Input::Internal::State* Actions = nullptr;
-        DebugOverlay::State* Overlay = nullptr;
 
         SArena* Arena = nullptr;
         u32 CurrentFrame = 0;

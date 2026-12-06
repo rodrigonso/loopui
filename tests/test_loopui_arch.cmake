@@ -11,17 +11,17 @@ file(MAKE_DIRECTORY "${LOOPUI_TEST_TMP_DIR}")
 set(_base_cache "${LOOPUI_TEST_TMP_DIR}/base.json")
 file(WRITE "${_base_cache}" [[{
   "edges": [
-    ["loopui/ui/components/button.cpp", 10, 5, "usr:ctx", "UI", "call"],
-    ["loopui/runtime/context.cpp", 20, 5, "usr:rend", "Runtime", "call"],
+    ["loopui/host/context.cpp", 10, 5, "usr:btn", "Host", "call"],
+    ["loopui/ui/components/button.cpp", 20, 5, "usr:rend", "UI", "call"],
     ["loopui/platform/renderer/renderer.cpp", 30, 5, "usr:arena", "Renderer", "type"]
   ],
   "owners": {
-    "usr:ctx": ["loopui/runtime/context.h", "Runtime", "Step", true],
+    "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", true],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", true],
     "usr:arena": ["loopui/core/types/arena.h", "Core", "Arena", true]
   },
   "api": {
-    "usr:ctx": ["loopui/runtime/context.h", "Runtime", "Step", "fn", "void (int)"],
+    "usr:ctx": ["loopui/host/context.h", "Host", "Step", "fn", "void (int)"],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", "fn", "void ()"]
   }
 }]])
@@ -29,19 +29,19 @@ file(WRITE "${_base_cache}" [[{
 set(_cur_cache "${LOOPUI_TEST_TMP_DIR}/cur.json")
 file(WRITE "${_cur_cache}" [[{
   "edges": [
-    ["loopui/ui/components/button.cpp", 10, 5, "usr:ctx", "UI", "call"],
-    ["loopui/runtime/context.cpp", 20, 5, "usr:rend", "Runtime", "call"],
+    ["loopui/host/context.cpp", 10, 5, "usr:btn", "Host", "call"],
+    ["loopui/ui/components/button.cpp", 20, 5, "usr:rend", "UI", "call"],
     ["loopui/platform/renderer/renderer.cpp", 30, 5, "usr:arena", "Renderer", "type"],
-    ["loopui/platform/renderer/renderer.cpp", 40, 5, "usr:btn", "Renderer", "call"]
+    ["loopui/platform/renderer/renderer.cpp", 40, 5, "usr:ctx", "Renderer", "call"]
   ],
   "owners": {
-    "usr:ctx": ["loopui/runtime/context.h", "Runtime", "Step", true],
+    "usr:ctx": ["loopui/host/context.h", "Host", "Step", true],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", true],
     "usr:arena": ["loopui/core/types/arena.h", "Core", "Arena", true],
     "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", true]
   },
   "api": {
-    "usr:ctx": ["loopui/runtime/context.h", "Runtime", "Step", "fn", "bool (int, float)"],
+    "usr:ctx": ["loopui/host/context.h", "Host", "Step", "fn", "bool (int, float)"],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", "fn", "void ()"],
     "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", "fn", "bool ()"],
     "usr:btn_res": ["loopui/ui/components/button.h", "UI", "IconButtonResult", "struct", ": ElementResult { void CaptureData(const Data &data, SArena *arena) }"],
@@ -66,9 +66,9 @@ function(_run_arch case_name expected_rc expected_sub)
 endfunction()
 
 _run_arch("query-summary" 0 "\"total_leaf_edges\": 3" query summary --cache "${_base_cache}")
-_run_arch("query-deps" 0 "\"node\": \"runtime/context\"" query deps context --cache "${_base_cache}")
-_run_arch("query-api" 0 "Runtime::Step" query api runtime/context --cache "${_base_cache}")
-_run_arch("query-impact" 0 "\"direct_dependent_count\": 1" query impact runtime/context --cache "${_base_cache}")
+_run_arch("query-deps" 0 "\"node\": \"host/context\"" query deps context --cache "${_base_cache}")
+_run_arch("query-api" 0 "Host::Step" query api host/context --cache "${_base_cache}")
+_run_arch("query-impact" 0 "\"direct_dependent_count\": 1" query impact platform/renderer --cache "${_base_cache}")
 _run_arch("query-cycles-clean" 0 "\"cycle_count\": 0" query cycles --level top --cache "${_base_cache}")
 _run_arch("query-cycles-detected" 0 "\"cycle_count\": 1" query cycles --level top --cache "${_cur_cache}")
 

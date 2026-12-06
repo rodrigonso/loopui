@@ -112,7 +112,7 @@ The one deliberate exception is `S("...")`, the UTF-16 literal macro, which is t
 CMake variables keep their own `LOOPUI_*` convention.
 
 Stateful systems own their public functions and types through namespaces, and owned type names do
-not repeat the owner: `Runtime::Config`, `Image::Handle`, `Json::Value`, `UI::Theme::Definition`,
+not repeat the owner: `Host::Config`, `Image::Handle`, `Json::Value`, `UI::Theme::Definition`,
 `Windowing::Handle`, `FileSystem::File`. Mutable subsystem state stays private behind focused
 accessors. Stateless leaf components stay flat (`UI::Button`, `UI::Text`, `UI::Image`).
 File-private symbols belong in anonymous namespaces; named `Internal` namespaces are reserved for

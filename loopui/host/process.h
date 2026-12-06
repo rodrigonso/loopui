@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/core/types/schar.h"
 
-namespace Runtime
+namespace Host
 {
     struct ProcessDesc
     {

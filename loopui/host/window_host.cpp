@@ -1,13 +1,14 @@
 #include "loopui/pch.h"
-#include "loopui/runtime/hosts.h"
-#include "loopui/runtime/host_loop.h"
-#include "loopui/runtime/process.h"
+#include "loopui/host/hosts.h"
+#include "loopui/host/host_loop.h"
+#include "loopui/host/process.h"
+#include "loopui/platform/crash/crash.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/windowing/windowing.h"
 
-namespace Runtime
+namespace Host
 {
     namespace
     {
@@ -137,7 +138,13 @@ namespace Runtime
         InitializeProcess({ config.AppName, config.LogName, host->AppDataDirectory, true });
         host->Events = EventQueue::Create(arena, { host, Clock, Wake });
         Windowing::Initialize(arena);
-        const int result = Windowing::Run({ config.AppName, host->Events }, RenderThreadMain, host);
+        const Windowing::LaunchConfig launch = {
+            .AppName = config.AppName,
+            .Events = host->Events,
+            .OnShutdownRequested = [](void*) { RequestShutdown(); },
+            .OnRedrawRequested = [](void*) { RequestNextFrame(FrameReason::Window); },
+        };
+        const int result = Windowing::Run(launch, RenderThreadMain, host);
         ShutdownProcess();
         EventQueue::Destroy(host->Events);
         SArena_Release(arena);

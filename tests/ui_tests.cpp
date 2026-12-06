@@ -4,10 +4,10 @@
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/windowing/windowing.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/process.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/host/offscreen_host.h"
+#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/host/process.h"
+#include "loopui/host/host.h"
 #include "loopui/ui/components/accordion.h"
 #include "loopui/ui/components/app_bar.h"
 #include "loopui/ui/components/avatar.h"
@@ -51,7 +51,6 @@ void RunOptionsTests();
 namespace
 {
     namespace Automation = Harness::Automation;
-    using Runtime::Offscreen::Host;
 
     u64 g_seed = 0x5EED;
 
@@ -223,7 +222,7 @@ namespace
                 if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 Text(S("count"), g->Clicks);
                 Text(S("completions"), g->Completions);
-                Text(S("time"), Runtime::GetFrameTimeUs());
+                Text(S("time"), Host::GetFrameTimeUs());
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 UI::TextInput::Build(S("copy"), g->Copy, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 openMenu = UI::Button(S("open_menu"), SString_Literal(frame, S("Open menu")));
@@ -245,9 +244,9 @@ namespace
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -299,9 +298,9 @@ namespace
             UI::EndContainer();
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -359,9 +358,9 @@ namespace
             UI::EndContainer();
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -407,9 +406,9 @@ namespace
             UI::EndContainer();
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -494,9 +493,9 @@ namespace
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -506,22 +505,22 @@ namespace
 
     struct Session
     {
-        Runtime::Config App = {};
-        Host* Host = nullptr;
+        Host::Config App = {};
+        Host::Offscreen::Host* Host = nullptr;
         Automation::Engine* Engine = nullptr;
     };
 
-    Session* OpenApp(const Runtime::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
+    Session* OpenApp(const Host::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
         const SChar* dataDirectory = nullptr)
     {
         auto* session = new Session();
         session->App = app;
-        Runtime::Offscreen::HostDesc desc = {};
+        Host::Offscreen::HostDesc desc = {};
         desc.App = &session->App;
         desc.AppDataDirectory = dataDirectory;
         desc.Size = size;
         desc.ReducedMotion = reducedMotion;
-        session->Host = Runtime::Offscreen::Create(desc);
+        session->Host = Host::Offscreen::Create(desc);
         session->Engine = Automation::Create({ session->Host });
         return session;
     }
@@ -529,7 +528,7 @@ namespace
     template <typename App>
     Session* OpenFor(Size32 size = { 640, 480 }, bool reducedMotion = true)
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         if constexpr (requires { App::Initialize; }) config.Initialize = App::Initialize;
         if constexpr (requires { App::Begin; }) config.Begin = App::Begin;
@@ -548,7 +547,7 @@ namespace
     void Close(Session* session)
     {
         Automation::Destroy(session->Engine);
-        Runtime::Offscreen::Destroy(session->Host);
+        Host::Offscreen::Destroy(session->Host);
         delete session;
     }
 
@@ -649,7 +648,7 @@ namespace
 
     void FlyoutReopensMidClose()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ReopenPopoverApp::Initialize;
         config.Build = ReopenPopoverApp::Build;
@@ -768,7 +767,7 @@ namespace
             return theme;
         }();
         static const UI::Theme::App additional[] = { { S("Brand"), &brand } };
-        Runtime::Config config = TestApp<0>::Config();
+        Host::Config config = TestApp<0>::Config();
         config.Themes.DarkOverride = &dark;
         config.Themes.AdditionalThemes = additional;
         config.Themes.AdditionalThemeCount = 1;
@@ -799,7 +798,7 @@ namespace
             return theme;
         }();
         static const UI::Theme::App additional[] = { { S("Unnamed"), &unnamed }, { S("NoFont"), &noFont } };
-        Runtime::Config config = TestApp<0>::Config();
+        Host::Config config = TestApp<0>::Config();
         config.Themes.LightOverride = &noFont;
         config.Themes.AdditionalThemes = additional;
         config.Themes.AdditionalThemeCount = 2;
@@ -920,12 +919,12 @@ namespace
     {
         Session* app = OpenApp(HotkeyApp::Config());
         DO(app->Engine, "wait --frames 1");
-        Runtime::EventQueue::Queue* queue = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
         const u16 primary = Input::GetPrimaryModifier();
         for (u32 i = 0; i < 3; i++)
         {
-            Runtime::EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
-            Runtime::EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
         DO(app->Engine, "wait --frames 6");
         DO(app->Engine, "assert saves.text == 3");
@@ -999,19 +998,19 @@ namespace
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
         DO(app->Engine, "wait");
-        Runtime::EventQueue::Queue* queue = Runtime::Offscreen::GetEvents(app->Host);
-        for (u32 i = 0; i < 3; i++) Runtime::EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        for (u32 i = 0; i < 3; i++) EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.caret == 0");
 
         DO(app->Engine, "key end --wait");
-        Runtime::EventQueue::PostText(queue, u'x');
-        Runtime::EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        Runtime::EventQueue::PostText(queue, u'y');
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'y');
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.value == abcy");
 
-        for (u32 i = 0; i < 2; i++) Runtime::EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 2; i++) EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
@@ -1024,7 +1023,7 @@ namespace
         DO(app->Engine, "hover increment --wait");
         DO(app->Engine, "assert increment.state.hot == true");
         // What the Windows host posts when the pointer leaves the window.
-        Runtime::EventQueue::PostPointerMove(Runtime::Offscreen::GetEvents(app->Host), -32768, -32768);
+        EventQueue::PostPointerMove(Host::Offscreen::GetEvents(app->Host), -32768, -32768);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
         Close(app);
@@ -1062,13 +1061,13 @@ namespace
         DO(engine, "assert inner.state.dropTarget == true");
         DO(engine, "assert zone.state.dropTarget == false");
         DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop zone --offset 4,190 --hold");
         DO(engine, "assert hovering.text == zone");
         FAILS(engine, "drop plain", "not_drop_target");
         DO(engine, "assert hovering missing");
         DO(engine, "assert dragging.text == \"\"");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop --leave");
         DO(engine, "assert hovering missing");
@@ -1099,22 +1098,22 @@ namespace
     void DropThroughTheEventQueue()
     {
         Session* app = OpenApp(DropApp::Config());
-        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
         DO(app->Engine, "wait");
         Input::DropPayload* payload = Input::Internal::Drop::Create();
         CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
-        Runtime::EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
+        EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == true");
-        Runtime::EventQueue::PostDropMove(events, 500, 400);
+        EventQueue::PostDropMove(events, 500, 400);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == false");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
-        Runtime::EventQueue::PostDropMove(events, 60, 60);
-        Runtime::EventQueue::PostDrop(events, 60, 60, payload);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        EventQueue::PostDropMove(events, 60, 60);
+        EventQueue::PostDrop(events, 60, 60, payload);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
-        Runtime::EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
+        EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
 
@@ -1125,13 +1124,13 @@ namespace
         DO(engine, "drop urls_only --files C:/photos/a.png --hold");
         DO(engine, "assert files_only.state.dropTarget == true");
         DO(engine, "assert urls_only.state.dropTarget == false");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
 
         DO(engine, "drop urls_only --url https://example.com/x --hold");
         DO(engine, "assert urls_only.state.dropTarget == true");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
 
@@ -1140,7 +1139,7 @@ namespace
         DO(engine, "drop dynamic_text --plain hello --hold");
         DO(engine, "assert dynamic_text.state.dropTarget == true");
         DO(engine, "assert hovering.text == dynamic_text");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop dynamic_text");
         DO(engine, "assert last.text == \"dynamic_text text hello\"");
         FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");
@@ -1177,23 +1176,23 @@ namespace
 
     void AnimationFollowsFrameTime()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = AnimationApp::Build;
         Session* app = OpenApp(config, { 320, 240 }, false);
-        Runtime::Offscreen::Step(app->Host, 16667);
+        Host::Offscreen::Step(app->Host, 16667);
 
         for (int frame = 1; frame <= 8; ++frame)
         {
             AnimationApp::MovingTarget = 1.0f + (f32)frame * 0.001f;
             AnimationApp::AnimateSkipped = frame == 1;
-            Runtime::Offscreen::Step(app->Host, 16667);
+            Host::Offscreen::Step(app->Host, 16667);
         }
         CHECK(AnimationApp::Moving.Value > 0.5f);
         CHECK(AnimationApp::Skipped.Value == 0.0f);
 
         AnimationApp::AnimateSkipped = true;
-        Runtime::Offscreen::Step(app->Host, 16667);
+        Host::Offscreen::Step(app->Host, 16667);
         CHECK(AnimationApp::Skipped.Finished && AnimationApp::Skipped.Value == 1.0f);
         Close(app);
     }
@@ -1221,8 +1220,8 @@ namespace
         Session* a = Open<0>();
         Session* b = Open<1>();
         DO(a->Engine, "click submit_slow_task");
-        CHECK(Tasks::InFlight(Runtime::Offscreen::GetEvents(a->Host)) == 1);
-        CHECK(Tasks::InFlight(Runtime::Offscreen::GetEvents(b->Host)) == 0);
+        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(a->Host)) == 1);
+        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(b->Host)) == 0);
         DO(b->Engine, "wait --timeout-ms 1000");
         Close(a);
         DO(b->Engine, "click submit_task");
@@ -1340,7 +1339,7 @@ namespace
         const Json::Value* result = Automation::Result(reply);
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         SArena pixels = SArena_Make();
-        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
         CHECK(frame.Width == 320 && frame.Height == 200);
         SArena_Release(&pixels);
         Close(app);
@@ -1360,18 +1359,18 @@ namespace
 
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("theme"), S("light")) && !Json::AsBool(Json::Get(result, S("dark"))));
-        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).Dark);
+        CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
 
         DO(app->Engine, "resize 320 200");
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         SArena pixels = SArena_Make();
-        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
         CHECK(frame.Width == 480 && frame.Height == 300);
         SArena_Release(&pixels);
 
         result = Automation::Result(DO(app->Engine, "prefer motion full"));
-        CHECK(text(result, S("motion"), S("full")) && !Runtime::Offscreen::GetEnvironment(app->Host).ReducedMotion);
+        CHECK(text(result, S("motion"), S("full")) && !Host::Offscreen::GetEnvironment(app->Host).ReducedMotion);
 
         FAILS(app->Engine, "prefer scale 0.75", "invalid_arguments");
         FAILS(app->Engine, "prefer scale 1.255", "invalid_arguments");
@@ -1403,7 +1402,7 @@ namespace
     void TimersFollowVirtualTime()
     {
         Session* app = OpenApp(TimerApp::Config());
-        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
         DO(app->Engine, "clock set 2026-01-15T09:30");
         DO(app->Engine, "click delay");
         CHECK(Tasks::Internal::Waiting(events, nullptr) == 1 && Tasks::InFlight(events) == 0);
@@ -1962,7 +1961,7 @@ namespace
 
     void ShapeCacheFillsMidFrame()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ShapeCacheApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2017,7 +2016,7 @@ namespace
 
     void EllipseEdgesAndGradientAngles()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ShapeShadingApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2082,7 +2081,7 @@ namespace
 
     void RoundedClipSplitAndOpaqueFill()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = RoundedClipOpaqueApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2145,7 +2144,7 @@ namespace
 
     void OutOfViewElements()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = OutOfViewApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2184,7 +2183,7 @@ namespace
 
     void AbsoluteTextWrapsToRoom()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = AbsoluteTextApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2208,7 +2207,7 @@ namespace
 
     void ElementPoolHoldsManyElements()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ManyElementsApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2259,7 +2258,7 @@ namespace
 
     void TreeExpandAllReachesUnseenNodes()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ExpandAllApp::Initialize;
         config.Build = ExpandAllApp::Build;
@@ -2331,7 +2330,7 @@ namespace
     // The grid's frame state points into the frame arena; a frame without columns must not reach it.
     void TreeDropsColumns()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TreeColumnsApp::Initialize;
         config.Build = TreeColumnsApp::Build;
@@ -2374,7 +2373,7 @@ namespace
     // and the runs it keeps take reservations sized to them.
     void LargeDocumentHoldsFewArenas()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = LargeDocumentApp::Initialize;
         config.Build = LargeDocumentApp::Build;
@@ -2431,7 +2430,7 @@ namespace
     // nothing again, and a width change rewraps without asking for shapes.
     void EditorKeepsItsFontAcrossLayouts()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = FontEditorApp::Initialize;
         config.Build = FontEditorApp::Build;
@@ -2475,7 +2474,7 @@ namespace
     // shaped it, until ReleasePreparedRange.
     void PreparedRangeOutlivesItsState()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = PreparedRangeApp::Build;
         PreparedRangeApp::Done = false;
@@ -2536,7 +2535,7 @@ namespace
     // Paragraphs an edit leaves alone keep their wrapped lines, wherever the edit moves them.
     void ReusedLinesFollowTheirParagraphs()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ReusedLinesApp::Build;
         ReusedLinesApp::Done = false;
@@ -2578,7 +2577,7 @@ namespace
     // gets a larger half rather than running out.
     void LayoutGrowsPastItsFirstReserve()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = GrowingLayoutApp::Build;
         GrowingLayoutApp::Done = false;
@@ -2608,7 +2607,7 @@ namespace
     // as garbage dropped every label's shaping once a few thousand labels were truncated.
     void TruncatedLabelsKeepTheirShapes()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = TruncatedLabelsApp::Build;
         Session* app = OpenApp(config, { 1600, 1000 });
@@ -2639,7 +2638,7 @@ namespace
     // Labels whose text changes every frame leave their old runs as garbage, which is reclaimed.
     void ChangingLabelsStayBounded()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ChangingLabelsApp::Build;
         Session* app = OpenApp(config, { 1600, 1000 });
@@ -2695,7 +2694,7 @@ namespace
     // trigger, which were frame memory.
     void ComboBoxLosesTrigger()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = HiddenTriggerApp::Initialize;
         config.Build = HiddenTriggerApp::Build;
@@ -3298,7 +3297,7 @@ namespace
     void PointerGestures()
     {
         using App = GestureTestApp<72>;
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = App::Build;
         Session* app = OpenApp(config);
@@ -3489,7 +3488,7 @@ namespace
 
     void GridColumnResizeSticks()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = GridCellApp::Initialize;
         config.Build = GridCellApp::Build;
@@ -3528,7 +3527,7 @@ namespace
 
     void MultilineFieldScrolls()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MultilineFieldApp::Initialize;
         config.Build = MultilineFieldApp::Build;
@@ -3597,7 +3596,7 @@ namespace
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->Automated = Runtime::IsAutomated();
+            g->Automated = Host::IsAutomated();
             g->Field = UI::TextInput::MakeState(permanentArena, 64);
             g->Bare = UI::TextInput::MakeState(permanentArena, 64);
             g->Tree = UI::TreeView::MakeState(permanentArena);
@@ -3668,7 +3667,7 @@ namespace
 
     void Enhancements()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = EnhancementsApp::Initialize;
         config.Build = EnhancementsApp::Build;
@@ -4598,7 +4597,7 @@ namespace
 
     void ListRowsRevision()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ListRevisionApp::Initialize;
         config.Build = ListRevisionApp::Build;
@@ -4706,7 +4705,7 @@ namespace
 
     Session* OpenMenuBarApp()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MenuBarApp::Initialize;
         config.Build = MenuBarApp::Build;
@@ -4890,7 +4889,7 @@ namespace
 
     void CollectionTypeAhead()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TypeAheadApp::Initialize;
         config.Shutdown = TypeAheadApp::Shutdown;
@@ -4945,7 +4944,7 @@ namespace
 
     void CustomScrollbar()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = CustomScrollbarApp::Build;
         Session* app = OpenApp(config);
@@ -4971,7 +4970,7 @@ namespace
 
     void ScrollbarIgnoresPadding()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = PaddedScrollbarApp::Build;
         Session* app = OpenApp(config);
@@ -5045,7 +5044,7 @@ namespace
 
     void MenuStructure()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MenuStructureApp::Initialize;
         config.Build = MenuStructureApp::Build;
@@ -5125,7 +5124,7 @@ namespace
     // the main screen's backing scale as well, which doubled them on a Retina display.
     void IconSizeIgnoresDisplayScale()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = IconScaleApp::Build;
         Session* app = OpenApp(config);
@@ -5148,7 +5147,7 @@ namespace
 
     void AgentTrialFixes()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TrialFixesApp::Initialize;
         config.Build = TrialFixesApp::Build;
@@ -5240,7 +5239,7 @@ namespace
 
     void ReleaseBlockerRegressions()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ReleaseBlockerApp::Initialize;
         config.Shutdown = ReleaseBlockerApp::Shutdown;
@@ -5452,7 +5451,7 @@ namespace
 
     void TouchpadGesturesAndMagnify()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TouchpadGesturesApp::Initialize;
         config.Build = TouchpadGesturesApp::Build;
@@ -5609,12 +5608,12 @@ namespace
     void TouchGesturesAndTouchAction()
     {
         TouchGesturesApp::Reset();
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = TouchGesturesApp::Build;
         Session* app = OpenApp(config, { 640, 320 }, false);
         Automation::Engine* engine = app->Engine;
-        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
         DO(engine, "wait --frames 2");
 
         auto ListScrollY = [&]()
@@ -5623,22 +5622,22 @@ namespace
         };
 
         // 1. 1-finger tap inside a scrollable list clicks the row without scrolling or leaving sticky hover.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 1, 100, 25, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 1, 100, 25, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 1, 102, 26, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 1, 102, 26, 0);
         DO(engine, "wait --frames 2");
         CHECK(TouchGesturesApp::RowClicks == 1 && ListScrollY() == 0 && !TouchGesturesApp::RowHovered);
 
         // 2. 1-finger drag inside a scrollable list scrolls 1:1 (no click) and coasts with momentum after lift.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 2, 100, 250, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 2, 100, 250, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 190, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 190, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 130, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 130, 0);
         DO(engine, "wait --frames 1");
         const u64 scrollAtLift = ListScrollY();
         CHECK(TouchGesturesApp::RowClicks == 1 && scrollAtLift >= 110);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 2, 100, 130, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 2, 100, 130, 0);
         DO(engine, "wait --frames 10");
         CHECK(ListScrollY() > scrollAtLift + 20);
         // Settling via a new tap stops momentum cleanly.
@@ -5646,36 +5645,36 @@ namespace
 
         // 3. 2-finger pinch on an Auto scrollable list locks to Magnify and does NOT scroll the list.
         const u64 scrollBeforePinch = ListScrollY();
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 10, 100, 150, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 11, 200, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 10, 100, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 11, 200, 150, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 10, 80, 160, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 11, 220, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 10, 80, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 11, 220, 160, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 10, 80, 160, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 11, 220, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 10, 80, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 11, 220, 160, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::ListMagnifyCount >= 1 && TouchGesturesApp::ListMagnifyTotal > 0.25f);
         CHECK(ListScrollY() == scrollBeforePinch);
 
         // 4. TouchAction::None canvas receives immediate 1-finger press/drag and simultaneous 2-finger pan + pinch.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 20, 450, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 20, 450, 150, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::CanvasPresses == 1);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 20, 480, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 20, 480, 150, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::CanvasDragStarts == 1);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 20, 480, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 20, 480, 150, 0);
         DO(engine, "wait --frames 1");
 
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 30, 400, 150, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 31, 500, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 30, 400, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 31, 500, 150, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 30, 380, 120, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 31, 520, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 30, 380, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 31, 520, 120, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 30, 380, 120, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 31, 520, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 30, 380, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 31, 520, 120, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::CanvasScrollCount >= 1 && TouchGesturesApp::CanvasMagnifyCount >= 1 && TouchGesturesApp::CanvasMagnifyTotal > 0.25f);
         CHECK(!TouchGesturesApp::CanvasHovered);
@@ -5686,13 +5685,13 @@ namespace
         CHECK(TouchGesturesApp::CanvasHovered);
 
         // 6. Momentum stops immediately upon hitting a scroll boundary instead of burning frames.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 40, 100, 40, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 40, 100, 40, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 180, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 180, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 290, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 290, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 40, 100, 290, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 40, 100, 290, 0);
         const Json::Value* settle = Automation::Result(Automation::Run(engine, S("wait")));
         const Json::Value* framesVal = settle ? Json::Get(settle, S("frames")) : nullptr;
         CHECK(ListScrollY() == 0 && framesVal && Json::AsUInt(framesVal) < 40);
@@ -5814,8 +5813,8 @@ int main(int argc, char** argv)
         if (!strcmp(argv[i], "--seed")) g_seed = strtoull(argv[i + 1], nullptr, 10);
         else if (!strcmp(argv[i], "--only")) only = argv[i + 1];
     }
-    Runtime::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
+    Host::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
     const int result = LoopTest::RunCases(c_tests, (u32)(sizeof(c_tests) / sizeof(c_tests[0])), only);
-    Runtime::ShutdownProcess();
+    Host::ShutdownProcess();
     return result;
 }

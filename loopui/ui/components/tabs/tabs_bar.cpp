@@ -6,7 +6,6 @@
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/icon.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::Tabs
 {
@@ -37,7 +36,7 @@ namespace UI::Tabs
                 return;
             }
 
-            const u64 now = Runtime::GetFrameTimeUs();
+            const u64 now = UI::GetFrameTimeUs();
             if (!state->HoverChangeSinceUs) state->HoverChangeSinceUs = now;
             const u64 elapsed = now - state->HoverChangeSinceUs;
             if (elapsed >= c_hoverHoldUs)
@@ -47,7 +46,7 @@ namespace UI::Tabs
             }
             else
             {
-                Runtime::RequestFrameAfter(c_hoverHoldUs - elapsed);
+                UI::RequestFrameAfter(c_hoverHoldUs - elapsed);
             }
         }
 

@@ -5,7 +5,6 @@
 #include "loopui/core/json.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sarray.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::Input
 {
@@ -411,7 +410,7 @@ namespace UI::Input
             if (!res.Applied()) return res;
             ReplaceBindings(*action, bindings, count);
             PersistNow();
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
             return res;
         }
 
@@ -525,7 +524,7 @@ namespace UI::Input
             if (!g_state->Actions.Data[i].Locked)
                 ReplaceBindings(g_state->Actions.Data[i], g_state->Actions.Data[i].Defaults, g_state->Actions.Data[i].DefaultCount);
         PersistNow();
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     BindingView GetBindings(ActionHandle handle)
@@ -578,7 +577,7 @@ namespace UI::Input
         if (slot != CaptureAllSlots && (slot > a->Bindings.Count || slot >= c_maxBindings)) return false;
         g_state->Capture = { CaptureState::Waiting, handle, a->Id, {}, {} };
         g_state->CaptureSlot = slot;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        UI::RequestNextFrame(UI::FrameReason::Input);
         return true;
     }
 
@@ -586,7 +585,7 @@ namespace UI::Input
     {
         if (!g_state || g_state->Capture.State != CaptureState::Waiting) return;
         g_state->Capture.State = CaptureState::Cancelled;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     CaptureResult GetCaptureResult() { return g_state ? g_state->Capture : CaptureResult{}; }

@@ -547,7 +547,7 @@ debugging information and returns it as `crash`, in the `app_exited` error, in a
   "kind":"access_violation","detail":"write of 0x0","at":"src/app.cpp:60",
   "thread":"ui","frame":5,"phase":"build","element":"increment","parent":"actions",
   "after":"click increment",
-  "stack":["App::Build  src/app.cpp:60","Runtime::Frame  loopui/runtime/context.cpp:310","... 17 more"],
+  "stack":["App::Build  src/app.cpp:60","Host::Frame  loopui/host/context.cpp:310","... 17 more"],
   "reportPath":"...\\app.crash.json"},"logPath":"...","log":["..."]}}
 ```
 
@@ -560,7 +560,7 @@ debugging information and returns it as `crash`, in the `app_exited` error, in a
 | `thread`, `frame`, `phase` | `ui` or `other`; the frame the app was on; and what it was doing: `initialize`, `dispatch`, `begin`, `build`, `layout`, `render`, `end` or `shutdown`. |
 | `element`, `parent` | During `build`, the element last made and its parent, by their ids. |
 | `after` | The command that was running. |
-| `stack` | Innermost first, each `function  file:line`. Paths are from the app's source directory, or from LoopUI's checkout. It ends at `Runtime::Frame`, the frame that runs the app's callbacks, and says how many lie below; `reportPath` holds every frame, as addresses. |
+| `stack` | Innermost first, each `function  file:line`. Paths are from the app's source directory, or from LoopUI's checkout. It ends at `Host::Frame`, the frame that runs the app's callbacks, and says how many lie below; `reportPath` holds every frame, as addresses. |
 
 A frame with no name appears as `module+0xoffset`: the module has no debugging information beside
 it. Names need the `.pdb` beside the executable on Windows, which every build writes, and the
@@ -696,6 +696,6 @@ but no desktop window. It counts the app's work (see [Perf](#perf)), but is not 
 reports frame times without sampling where they go.
 
 An app that reaches outside its window (opening links or files, reading the system clipboard,
-registering global hotkeys) can check `Runtime::IsAutomated()`, true under the harness from
+registering global hotkeys) can check `UI::IsAutomated()`, true under the harness from
 `App::Initialize` on, and leave the desktop alone, so tests don't open browsers or read the
 user's clipboard.

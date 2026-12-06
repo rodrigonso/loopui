@@ -107,7 +107,7 @@ const UI::Theme::Definition& AppDarkTheme()
     return theme;
 }
 
-void App::Configure(Runtime::Config& config)
+void App::Configure(Host::Config& config)
 {
     config.AppName = S("MyApp");
     config.Themes.DarkOverride = &AppDarkTheme();

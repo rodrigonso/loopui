@@ -1,16 +1,16 @@
 #include "loopui/pch.h"
 #include "loopui/core/compiler.h"
-#include "loopui/runtime/app.h"
-#include "loopui/runtime/hosts.h"
+#include "loopui/host/app.h"
+#include "loopui/host/hosts.h"
 
 namespace
 {
     int RunApp()
     {
 #if defined(LOOPUI_HEADLESS_ENTRY) && LOOPUI_HEADLESS_ENTRY
-        return Runtime::RunHeadless(Runtime::MakeAppConfig());
+        return Host::RunHeadless(Host::MakeAppConfig());
 #else
-        return Runtime::RunWindow(Runtime::MakeAppConfig());
+        return Host::RunWindow(Host::MakeAppConfig());
 #endif
     }
 }

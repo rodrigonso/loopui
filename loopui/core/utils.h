@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/schar.h"
-#include "loopui/platform/crash/crash.h"
+#include "loopui/core/crash.h"
 #include <math.h>
 
 namespace LoopUI

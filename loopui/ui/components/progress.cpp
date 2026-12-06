@@ -2,7 +2,6 @@
 #include "loopui/ui/components/progress.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI
 {
@@ -30,7 +29,7 @@ namespace UI
         {
             if (Settings::IsMotionReduced()) return heldPhase;
             const u64 periodUs = (u64)(periodMs * 1000.0f);
-            return (f32)(Runtime::GetFrameTimeUs() % periodUs) / (f32)periodUs;
+            return (f32)(UI::GetFrameTimeUs() % periodUs) / (f32)periodUs;
         }
 
         f32 ClampUnit(f32 value)
@@ -127,7 +126,7 @@ namespace UI
             d->Indeterminate = options._Indeterminate;
             d->Thickness = thickness;
 
-            if (options._Indeterminate && !Settings::IsMotionReduced()) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            if (options._Indeterminate && !Settings::IsMotionReduced()) UI::RequestNextFrame(UI::FrameReason::Animation);
             return MakeResult<TResult>(ResultFromElement(&element));
         }
     }

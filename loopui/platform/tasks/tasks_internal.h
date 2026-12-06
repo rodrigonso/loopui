@@ -8,6 +8,6 @@ namespace Tasks::Backend
     // Fires after delayMs, then every periodMs when that isn't 0.
     Handle Submit(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs);
     void Cancel(Handle h);
-    u32 InFlight(Runtime::EventQueue::Queue* queue);
-    void ReleaseQueue(Runtime::EventQueue::Queue* queue);
+    u32 InFlight(EventQueue::Queue* queue);
+    void ReleaseQueue(EventQueue::Queue* queue);
 }

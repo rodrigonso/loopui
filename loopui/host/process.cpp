@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/runtime/process.h"
+#include "loopui/host/process.h"
+#include "loopui/platform/crash/crash.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/image/image.h"
@@ -8,7 +9,7 @@
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/ui/ui.h"
 
-namespace Runtime
+namespace Host
 {
     namespace
     {

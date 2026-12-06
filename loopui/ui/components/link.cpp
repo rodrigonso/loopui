@@ -50,7 +50,7 @@ namespace UI
         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
         LinkResult result = MakeResult<LinkResult>(EndContainer());
-        if (!alwaysUnderlined && !disabled && (bool)element.State.IsHot != underlined) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (!alwaysUnderlined && !disabled && (bool)element.State.IsHot != underlined) UI::RequestNextFrame(UI::FrameReason::Animation);
         return result;
     }
 }

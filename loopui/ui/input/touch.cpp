@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/ui/settings.h"
-#include "loopui/runtime/runtime.h"
 #include <cmath>
 
 namespace UI::Internal
@@ -293,7 +292,7 @@ namespace UI::Internal
                     MomentumPos = liftPos;
                     MomentumLastUs = nowUs;
                     MomentumModifiers = mods;
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
                 }
                 SentScroll = false;
                 Mode = TouchMode::Idle;
@@ -324,7 +323,7 @@ namespace UI::Internal
 
             const f32 dt = nowUs > MomentumLastUs ? min((f32)(nowUs - MomentumLastUs) * 1e-6f, 0.05f) : 0.0f;
             MomentumLastUs = nowUs;
-            if (dt <= 0.0f) { Runtime::RequestNextFrame(Runtime::FrameReason::Animation); return; }
+            if (dt <= 0.0f) { UI::RequestNextFrame(UI::FrameReason::Animation); return; }
 
             const f32 decay = expf(-c_momentumFriction * dt);
             const f32 step = (1.0f - decay) / c_momentumFriction;
@@ -339,7 +338,7 @@ namespace UI::Internal
             else
             {
                 EmitScroll(nullptr, MomentumPos, dx, dy, GesturePhase::Momentum, MomentumModifiers, nowUs);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                UI::RequestNextFrame(UI::FrameReason::Animation);
             }
         }
     };
@@ -352,7 +351,7 @@ namespace UI::Internal
         auto* ctx = g_Context;
         if (!ctx->RootElement || !ctx->Touch) return;
         TouchState& t = *ctx->Touch;
-        const u64 nowUs = Runtime::GetFrameTimeUs();
+        const u64 nowUs = UI::GetFrameTimeUs();
 
         bool hadTouch = false;
         for (Event* evt = ctx->Events.First; evt;)

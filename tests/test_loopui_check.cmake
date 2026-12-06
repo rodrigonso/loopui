@@ -44,7 +44,7 @@ file(MAKE_DIRECTORY "${LOOPUI_TEST_TMP_DIR}")
 set(_clean "${LOOPUI_TEST_TMP_DIR}/clean")
 file(MAKE_DIRECTORY
     "${_clean}/loopui/core/types"
-    "${_clean}/loopui/runtime"
+    "${_clean}/loopui/host"
     "${_clean}/loopui/platform/crash/win32"
     "${_clean}/loopui/platform/logging/win32"
     "${_clean}/loopui/platform/windowing/win32"
@@ -83,7 +83,7 @@ void Clean(void* mem)
 
 file(WRITE "${_clean}/loopui/core/time.cpp" "#include <chrono>\n")
 file(WRITE "${_clean}/loopui/core/types/synchronization.cpp" "#include <mutex>\n#include <chrono>\n")
-file(WRITE "${_clean}/loopui/runtime/entry.cpp" "#include <windows.h>\n")
+file(WRITE "${_clean}/loopui/host/entry.cpp" "#include <windows.h>\n")
 file(WRITE "${_clean}/loopui/platform/crash/win32/win32_crash.cpp" "#include <windows.h>\nvoid f() { __debugbreak(); }\n")
 file(WRITE "${_clean}/loopui/platform/logging/win32/win32_logger.cpp" "void f(const char* s) { ::OutputDebugStringA(s); }\n")
 file(WRITE "${_clean}/loopui/platform/windowing/win32/win32_window.cpp" "#include <windows.h>\nconst wchar_t* k = L\"OK\";\n")

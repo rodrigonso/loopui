@@ -1,6 +1,6 @@
 #include "tests/test_common.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/process.h"
+#include "loopui/host/offscreen_host.h"
+#include "loopui/host/process.h"
 #include "loopui/ui/components/alert.h"
 #include "loopui/ui/components/avatar.h"
 #include "loopui/ui/components/badge.h"
@@ -527,12 +527,12 @@ namespace
         Renderer::FramePixels Pixels = {};
     };
 
-    Frame Capture(Runtime::Offscreen::Host* host, u32 option, Value value, SArena* arena)
+    Frame Capture(Host::Offscreen::Host* host, u32 option, Value value, SArena* arena)
     {
         g_option = option;
         g_value = value;
-        Runtime::Offscreen::Step(host, 16667);
-        Runtime::Offscreen::Step(host, 16667);
+        Host::Offscreen::Step(host, 16667);
+        Host::Offscreen::Step(host, 16667);
         Frame frame;
         const UI::FrameSnapshot snapshot = UI::CaptureFrame(arena);
         const Json::Value* elements = Json::Get(&snapshot.Root, S("elements"));
@@ -552,8 +552,8 @@ namespace
             }
             frame.Elements = Json::Serialize(arena, shown, false);
         }
-        const Size32 size = Runtime::Offscreen::GetSize(host);
-        frame.Pixels = Runtime::Offscreen::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
+        const Size32 size = Host::Offscreen::GetSize(host);
+        frame.Pixels = Host::Offscreen::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
         return frame;
     }
 
@@ -568,7 +568,7 @@ namespace
 void RunOptionsTests()
 {
     SArena arena = SArena_Make();
-    Runtime::Config config = {};
+    Host::Config config = {};
     config.AppName = S("LoopUIOptionsTests");
     config.Initialize = Initialize;
     config.Build = Build;
@@ -578,11 +578,11 @@ void RunOptionsTests()
     for (const Component& component : c_components)
     {
         g_component = &component;
-        Runtime::Offscreen::HostDesc desc = {};
+        Host::Offscreen::HostDesc desc = {};
         desc.App = &config;
         desc.Size = { 640, 480 };
         desc.ReducedMotion = true;
-        Runtime::Offscreen::Host* host = Runtime::Offscreen::Create(desc);
+        Host::Offscreen::Host* host = Host::Offscreen::Create(desc);
 
         for (u32 option = 0; option < OptionCount; ++option)
         {
@@ -598,7 +598,7 @@ void RunOptionsTests()
             printf("  FAIL Options: %s.%s %s\n", component.Name, c_optionNames[option], does ? "(exempt-but-works)" : "(does nothing)");
             ++(does ? stale : inert);
         }
-        Runtime::Offscreen::Destroy(host);
+        Host::Offscreen::Destroy(host);
     }
     SArena_Release(&arena);
     LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");

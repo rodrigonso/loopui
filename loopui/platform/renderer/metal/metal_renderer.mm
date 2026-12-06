@@ -602,14 +602,14 @@ namespace Renderer
         }
     }
 
-    void EndFrame()
+    bool EndFrame()
     {
         @autoreleasepool
         {
             if (!g_rendererState || !g_rendererState->FrameActive)
             {
                 Internal::DiscardRecordedFrame();
-                return;
+                return true;
             }
             LoopUIMetalOwner* owner = MetalOwner();
 
@@ -645,7 +645,7 @@ namespace Renderer
                 }
 
                 FinishFrame(owner);
-                return;
+                return true;
             }
 
             CountFrameDraws();
@@ -691,6 +691,7 @@ namespace Renderer
             g_rendererState->SubmittedFrameCount++;
             target->HasCompletedFrame = !target->NativeWindow;
             FinishFrame(owner);
+            return true;
         }
     }
 

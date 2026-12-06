@@ -14,8 +14,7 @@
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
 
@@ -90,9 +89,9 @@ namespace
 
     HCURSOR g_Cursors[(u8)Windowing::Cursor::Count] = {};
 
-    Runtime::EventQueue::Queue* Events() { return g_state->Launch.Events; }
+    EventQueue::Queue* Events() { return g_state->Launch.Events; }
 
-    void RequestFrame() { Runtime::EventQueue::Wake(Events()); }
+    void RequestFrame() { EventQueue::Wake(Events()); }
 
     void SetRenderThreadActive(bool active)
     {
@@ -136,12 +135,15 @@ namespace
         g_state->ResizePresentedEvent = nullptr;
     }
 
-    void RequestShutdown(void*) { Runtime::RequestShutdown(); }
+    void RequestShutdown(void*)
+    {
+        if (g_state->Launch.OnShutdownRequested) g_state->Launch.OnShutdownRequested(g_state->Launch.User);
+    }
 
     void TextRenderingChanged(void*)
     {
         Renderer::InvalidateTextRenderingParameters();
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
+        if (g_state->Launch.OnRedrawRequested) g_state->Launch.OnRedrawRequested(g_state->Launch.User);
     }
 
     bool ReadSystemThemeDark()
@@ -287,7 +289,7 @@ namespace
         ReleaseOwnCapture(hwnd);
         Windowing::Internal::StopDirectManipulation();
 
-        Runtime::EventQueue::PostInputReset(Events());
+        EventQueue::PostInputReset(Events());
     }
 
     bool ForwardTouchPointer(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -319,7 +321,7 @@ namespace
                                     : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
                                     : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
                                                                : Input::EventKind::TouchCancel;
-        Runtime::EventQueue::PostTouch(Events(), kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
+        EventQueue::PostTouch(Events(), kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
         return true;
     }
 
@@ -565,7 +567,7 @@ namespace
             if ((buttonState & supportedButtons) == 0) ReleaseOwnCapture(hwnd);
         }
 
-        Runtime::EventQueue::PostPointerButton(Events(), button, isDown, Input::Internal::QueryNativeModifiers());
+        EventQueue::PostPointerButton(Events(), button, isDown, Input::Internal::QueryNativeModifiers());
     }
 
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -605,7 +607,7 @@ namespace
         {
             // Capture taken away while a button is held (a system dialog, another window) means no
             // button-up will come: reset, so no press or drag is left stuck.
-            if (!g_state->ReleasingCapture && (HWND)lParam != hwnd) Runtime::EventQueue::PostInputReset(Events());
+            if (!g_state->ReleasingCapture && (HWND)lParam != hwnd) EventQueue::PostInputReset(Events());
             return 0;
         }
         case WM_NCCALCSIZE:
@@ -689,7 +691,7 @@ namespace
         {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &pt);
-            Runtime::EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
+            EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
 
             TRACKMOUSEEVENT tme = {};
             tme.cbSize = sizeof(TRACKMOUSEEVENT);
@@ -704,13 +706,13 @@ namespace
             // The pointer left the window (or moved between its client and frame, when the next move
             // puts it back). Report it far outside, so nothing stays hovered, unless a held button
             // keeps it captured for a drag.
-            if (::GetCapture() != hwnd) Runtime::EventQueue::PostPointerMove(Events(), c_pointerOutside, c_pointerOutside);
+            if (::GetCapture() != hwnd) EventQueue::PostPointerMove(Events(), c_pointerOutside, c_pointerOutside);
             RequestFrame();
             return 0;
         }
         case WM_CLOSE:
         {
-            Runtime::EventQueue::Call(Events(), RequestShutdown, nullptr);
+            EventQueue::Call(Events(), RequestShutdown, nullptr);
             return 0;
         }
         case c_msgDestroyWindow:
@@ -849,7 +851,7 @@ namespace
             i32 x = GET_X_LPARAM(lParam);
             i32 y = GET_Y_LPARAM(lParam);
 
-            Runtime::EventQueue::PostPointerMove(Events(), x, y);
+            EventQueue::PostPointerMove(Events(), x, y);
             return 0;
         }
         case WM_LBUTTONDOWN:
@@ -904,18 +906,18 @@ namespace
         {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
-            Runtime::EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
+            EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
             Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), false);
-            Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
+            EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
             return 0;
         }
         case WM_MOUSEHWHEEL:
         {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
-            Runtime::EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
+            EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
             Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), true);
-            Runtime::EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
+            EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
             return 0;
         }
         case WM_POINTERDOWN:
@@ -946,7 +948,7 @@ namespace
                 RememberPressedKey(nativeKey, key);
             }
 
-            Runtime::EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
+            EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
             if (uMsg == WM_SYSKEYDOWN) break;
             return 0;
         }
@@ -961,7 +963,7 @@ namespace
             ForgetPressedKey(nativeKey);
             if (!Input::IsValidKey(key)) break;
 
-            Runtime::EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers);
+            EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers);
             if (uMsg == WM_SYSKEYUP) break;
             return 0;
         }
@@ -982,12 +984,12 @@ namespace
 
                 if (SChar_IsLowSurrogate(unit))
                 {
-                    Runtime::EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit));
+                    EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit));
                     return 0;
                 }
             }
 
-            Runtime::EventQueue::PostText(Events(), (u32)unit);
+            EventQueue::PostText(Events(), (u32)unit);
             return 0;
         }
         case WM_INPUTLANGCHANGE:
@@ -1010,7 +1012,7 @@ namespace
         }
         case WM_DISPLAYCHANGE:
         {
-            Runtime::EventQueue::Call(Events(), TextRenderingChanged, nullptr);
+            EventQueue::Call(Events(), TextRenderingChanged, nullptr);
             break;
         }
         case WM_SETTINGCHANGE:
@@ -1027,7 +1029,7 @@ namespace
             }
             if (IsTextRenderingSettingChange(wParam))
             {
-                Runtime::EventQueue::Call(Events(), TextRenderingChanged, nullptr);
+                EventQueue::Call(Events(), TextRenderingChanged, nullptr);
             }
             break;
         }

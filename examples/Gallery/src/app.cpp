@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "gallery.h"
-#include "loopui/runtime/app.h"
+#include "loopui/host/app.h"
 #include "loopui/ui/components/app_bar.h"
 #include "loopui/ui/components/badge.h"
 #include "loopui/ui/components/button.h"
@@ -228,7 +228,7 @@ namespace App
         }
     }
 
-    void Configure(Runtime::Config& config) { config.AppName = S("Gallery"); }
+    void Configure(Host::Config& config) { config.AppName = S("Gallery"); }
 
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar*)
     {

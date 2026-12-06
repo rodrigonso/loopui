@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/collections/command_palette.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/collections/filterable_list_view.h"
 
 #include "loopui/ui/components/component.h"

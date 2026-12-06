@@ -86,7 +86,7 @@ namespace LoopUIArch
         {
             if (sig.size() < 4 || !sig.ends_with(" }")) return sig;
             const std::size_t brace = sig.find("{ ");
-            if (brace == std::string::npos) return sig;
+            if (brace == std::string::npos || brace + 4 > sig.size()) return sig;
             const std::string_view inner(sig.data() + brace + 2, sig.size() - brace - 4);
             if (inner.empty()) return sig;
             const std::string_view sep = (inner.find("; ") != std::string_view::npos) ? "; " : ", ";
@@ -119,7 +119,7 @@ namespace LoopUIArch
 
         bool IsUtilNode(std::string_view nid)
         {
-            for (std::string_view u : { "platform/crash", "platform/logging", "platform/memory", "platform/os_helpers" })
+            for (std::string_view u : { "platform/crash", "platform/logging", "platform/os_helpers" })
             {
                 if (IsDescendantOrSelf(nid, u)) return true;
             }
@@ -155,6 +155,15 @@ namespace LoopUIArch
                 {
                     if (parts.size() >= 3 && parts[2] == "types")
                         return { { "core", "core" }, { "core/types", "types" }, { "core/types/" + stem, stem } };
+                    if (parts.size() >= 3 && parts[2] == "memory")
+                    {
+                        for (std::size_t i = 3; i < parts.size(); ++i)
+                        {
+                            if (IsBackendDirName(parts[i]))
+                                return { { "core", "core" }, { "core/memory", "memory" }, { "core/memory/" + parts[i], parts[i] + " [backend]" } };
+                        }
+                        return { { "core", "core" }, { "core/memory", "memory" }, { "core/memory/contract", "memory" } };
+                    }
                     return { { "core", "core" }, { "core/" + stem, stem } };
                 }
                 if (layer == "platform" && parts.size() >= 3)
@@ -187,14 +196,10 @@ namespace LoopUIArch
                 {
                     return { { "platform", "platform" }, { "platform/os_helpers", "os_helpers [backend]" } };
                 }
-                if (layer == "runtime")
-                {
-                    if (stem == "headless_host" || stem == "host_loop")
-                        return { { "runtime", "runtime" }, { "runtime/hosts", "hosts" }, { "runtime/hosts/" + stem, stem } };
-                    return { { "runtime", "runtime" }, { "runtime/" + stem, stem } };
-                }
                 if (layer == "host")
                 {
+                    if (stem == "headless_host" || stem == "host_loop" || stem == "window_host" || stem == "offscreen_host")
+                        return { { "host", "host" }, { "host/hosts", "hosts" }, { "host/hosts/" + stem, stem } };
                     return { { "host", "host" }, { "host/" + stem, stem } };
                 }
                 if (layer == "ui")
@@ -1563,16 +1568,27 @@ namespace LoopUIArch
         layers.Push(StringArrayJson({ "apps", "harness", "tests" }));
         layers.Push(StringArrayJson({ "host" }));
         layers.Push(StringArrayJson({ "ui" }));
-        layers.Push(StringArrayJson({ "runtime" }));
         layers.Push(StringArrayJson({ "platform" }));
         layers.Push(StringArrayJson({ "core" }));
+
+        JsonValue forbidEdges = JsonValue::MakeArray();
+        auto addForbid = [&](const char* from, const char* to, const char* reason) {
+            JsonValue e = JsonValue::MakeObject();
+            e.Set("from", JsonValue::String(from));
+            e.Set("to", JsonValue::String(to));
+            e.Set("reason", JsonValue::String(reason));
+            forbidEdges.Push(std::move(e));
+        };
+        addForbid("ui/core/*", "ui/components/*", "UI core must not depend on components");
+        addForbid("ui/input/*", "ui/components/*", "UI input must not depend on components");
+        addForbid("ui/core/*", "ui/input/*", "UI core must not depend on UI input");
 
         JsonValue cfg = JsonValue::MakeObject();
         cfg.Set("layer_order", std::move(layers));
         cfg.Set("forbid_backend_imports", JsonValue::Bool(true));
         cfg.Set("forbid_internal_crossings", JsonValue::Bool(false));
         cfg.Set("forbid_cycles", JsonValue::String("top"));
-        cfg.Set("forbid_edges", JsonValue::MakeArray());
+        cfg.Set("forbid_edges", std::move(forbidEdges));
         cfg.Set("allow_exceptions", JsonValue::MakeArray());
         return cfg;
     }
@@ -1784,12 +1800,12 @@ namespace LoopUIArch
             static constexpr std::string_view kExcluded[] = {
                 "loopui/pch.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
                 "loopui/layering_assertions.h", "loopui/core/compiler.h", "loopui/core/emoji.h",
-                "loopui/platform/memory/memory.h", "loopui/platform/windowing/windowing.h",
+                "loopui/core/memory/memory.h", "loopui/platform/windowing/windowing.h",
                 "loopui/platform/renderer/draw_list.h", "loopui/platform/renderer/glyph_atlas.h",
                 "loopui/platform/renderer/image_cache.h", "loopui/platform/renderer/material.h",
                 "loopui/platform/renderer/shader_abi.h", "loopui/platform/renderer/text_policy.h",
-                "loopui/platform/renderer/text_shaper.h", "loopui/runtime/host_loop.h",
-                "loopui/ui/debug_overlay.h", "loopui/ui/components/component.h",
+                "loopui/platform/renderer/text_shaper.h", "loopui/host/host_loop.h",
+                "loopui/host/debug_overlay.h", "loopui/ui/components/component.h",
                 "loopui/ui/components/flyouts/picker_field.h",
                 "loopui/ui/components/scroll_core.h", "loopui/ui/components/reorder_core.h",
                 "loopui/ui/components/collections/collection_data.h",
@@ -1805,7 +1821,8 @@ namespace LoopUIArch
         int ApiHeaderCategory(std::string_view rel)
         {
             if (rel.starts_with("loopui/core/")) return 0;
-            if (rel.starts_with("loopui/runtime/") || rel.starts_with("loopui/platform/")) return 1;
+            if (rel.starts_with("loopui/platform/")) return 1;
+            if (rel.starts_with("loopui/host/")) return 2;
             if (rel == "loopui/ui/components/chrome.h" ||
                 (rel.starts_with("loopui/ui/") && !rel.starts_with("loopui/ui/components/")))
                 return 2;

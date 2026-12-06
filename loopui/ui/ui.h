@@ -3,12 +3,12 @@
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
+#include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/ui/input/actions.h"
 #include "loopui/core/json.h"
 
 struct SArena;
@@ -260,14 +260,6 @@ namespace UI
     inline Element* PrevSiblingOf(const LayoutNode* n) { return n ? AsElement(n->Hierarchy.Prev) : nullptr; }
     inline Element* VisualParentOf(const LayoutNode* element) { return element ? AsElement(element->Hierarchy.Parent) : nullptr; }
     inline Element* LogicalParentOf(const Element* element) { return element ? element->LogicalParent : nullptr; }
-
-    enum class ComponentSize : u8
-    {
-        Small = 0,
-        Medium,
-        Large,
-        Count
-    };
 
     enum class FieldStyle : u8
     {
@@ -717,16 +709,16 @@ namespace UI
         }
     };
 
-    // Lifecycle. A runtime context owns its UI and drives these; apps never call them.
+    // Lifecycle. A host context owns its UI and drives these; apps never call them.
     namespace Internal
     {
         struct Context;
-        Context* Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes);
+        Context* Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
+            const Environment& initialEnv = {}, const HostCallbacks& host = {});
         void Destroy(Context* context);
         void Bind(Context* context);
         bool IsFrameRendering();
         void CheckBalanced(const SChar* builder);
-        void CompleteRegistration();
         const Rect32* GetDragAreas(u32* outCount);
         struct DropAnswer
         {
@@ -735,6 +727,8 @@ namespace UI
         };
         DropAnswer GetDropAnswer();
         void DeferEvent(Event* evt);
+        void RegisterFrameCleanup(void (*fn)());
+        void RegisterProcessShutdown(void (*fn)());
         void ShutdownProcess();
     }
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
@@ -744,6 +738,8 @@ namespace UI
 
     void DefaultRenderBackground(Element* element);
     void DefaultRenderForeground(Element* element);
+    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2);
+    Corners InnerClipRadii(const Element* element);
 
     Element& MakeElement(const SChar* id, const ElementOptions& options = {},
         const ElementType& type = ElementTypeOf<ElementResult>);

@@ -2,16 +2,16 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/windowing/windowing.h"
-#include "loopui/runtime/app.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/host/app.h"
+#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/host/host.h"
 
 namespace Renderer
 {
     struct Target;
 }
 
-namespace Runtime
+namespace Host
 {
     struct Context;
 

@@ -1,9 +1,9 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/flyouts/menu_bar.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/container.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::MenuBar
 {
@@ -163,7 +163,7 @@ namespace UI::MenuBar
         {
             if (from && from != entry) DropdownMenu::Close(from->Menu);
             DropdownMenu::Open(entry->Menu);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
     }
 

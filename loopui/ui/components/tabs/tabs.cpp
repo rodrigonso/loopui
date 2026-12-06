@@ -1,11 +1,11 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/tabs/tabs.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/tabs/tabs_internal.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
 #include "loopui/ui/components/divider.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::Tabs
 {
@@ -126,7 +126,7 @@ namespace UI::Tabs
             if (open && !drag->Core.Active())
             {
                 CancelDrag(drag->ElemID);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
             if (!drag->Core.Arranged()) *drag = {};
             frame->DragIndex = (i32)ReorderCore::Find(frame->Model, drag->Core.SourceKey);
@@ -188,11 +188,11 @@ namespace UI::Tabs
             if (depth == 0) return;
 
             const f32 speed = (f32)Sp(c_dragScrollSpeedDesign) * (f32)depth / (f32)edge;
-            const f32 step = speed * Runtime::GetFrameDeltaMs() / 1000.0f;
+            const f32 step = speed * UI::GetFrameDeltaMs() / 1000.0f;
             const f32 scrolled = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
             const i32 target = (i32)(scrolled + (step > 0.0f ? max(step, 1.0f) : min(step, -1.0f)));
             ScrollTo(listID, axis.Vertical ? Transform32{ 0, target } : Transform32{ target, 0 });
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         void DragCommit(State* state, DragFrame* frame, BarResult* result)
@@ -212,7 +212,7 @@ namespace UI::Tabs
                 state->Drag = {};
                 frame->DragIndex = -1;
             }
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void DragAnimateTabs(State* state, const DragFrame& frame, const ElementID* tabElements, u32 count, u16 tabGap)

@@ -5,7 +5,6 @@
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI
 {
@@ -17,7 +16,7 @@ namespace UI
 
     u16 AppBarHeight()
     {
-        const Windowing::AppBarMetrics& metrics = Runtime::GetEnvironment().AppBar;
+        const Windowing::AppBarMetrics& metrics = UI::GetEnvironment().AppBar;
         u16 defaultHeight = Sp(c_appBarHeightDesign);
         return metrics.MinimumHeight > defaultHeight ? metrics.MinimumHeight : defaultHeight;
     }
@@ -96,14 +95,14 @@ namespace UI
                 BeginContainer(S("__platform_controls"), ElementOptions{}.Width(SizeFit()).Height(SizeFill()).Row().AlignItems(AlignItems::Stretch));
             {
                 ElementResult minimize = CaptionButton(S("__minimize"), IconId::WindowMinimize, false);
-                if (minimize.MouseReleased(::Input::PointerButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Minimize);
+                if (minimize.MouseReleased(::Input::PointerButton::Left)) UI::RequestWindowCommand(UI::WindowCommand::Minimize);
 
-                const bool isMaximized = Runtime::GetEnvironment().Maximized;
+                const bool isMaximized = UI::GetEnvironment().Maximized;
                 ElementResult primary = CaptionButton(S("__maximize"), isMaximized ? IconId::WindowRestore : IconId::WindowMaximize, false);
-                if (primary.MouseReleased(::Input::PointerButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::ToggleMaximize);
+                if (primary.MouseReleased(::Input::PointerButton::Left)) UI::RequestWindowCommand(UI::WindowCommand::ToggleMaximize);
 
                 ElementResult close = CaptionButton(S("__close"), IconId::WindowClose, true);
-                if (close.MouseReleased(::Input::PointerButton::Left)) Runtime::RequestWindowCommand(Runtime::WindowCommand::Close);
+                if (close.MouseReleased(::Input::PointerButton::Left)) UI::RequestWindowCommand(UI::WindowCommand::Close);
             }
             EndContainer();
             AddAppBarControlArea(controls.Geometry.BorderRect);
@@ -131,7 +130,7 @@ namespace UI
 
     Element& BeginAppBar(const SChar* id, const AppBarOptions& options)
     {
-        const Windowing::AppBarMetrics metrics = Runtime::GetEnvironment().AppBar;
+        const Windowing::AppBarMetrics metrics = UI::GetEnvironment().AppBar;
 
         u16 height = AppBarHeight();
 

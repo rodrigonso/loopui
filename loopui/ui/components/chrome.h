@@ -121,10 +121,7 @@ namespace UI::Chrome
 
     inline void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2)
     {
-        if (t <= 0.0f) return;
-        const Rect32 ring = { rect.Left - offset, rect.Top - offset, rect.Right + offset, rect.Bottom + offset };
-        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), 2, (u16)(radius.TopLeft + offset),
-            (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
+        UI::DrawFocusRing(rect, radius, t, offset);
     }
 
     inline void DrawCheckBox(Rect32 rect, Border border, u16 radius, bool checked, Color checkedColor, Color uncheckedColor, u16 iconSize,

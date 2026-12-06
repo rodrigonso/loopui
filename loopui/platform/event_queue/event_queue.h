@@ -5,7 +5,7 @@
 
 struct SArena;
 
-namespace Runtime::EventQueue
+namespace EventQueue
 {
     struct Event
     {
@@ -32,6 +32,7 @@ namespace Runtime::EventQueue
     Queue* Create(SArena* arena, const QueueDesc& desc);
     void Destroy(Queue* queue);
 
+    void Bind(Queue* queue);
     Queue* Current();
 
     // The queue's clock, in microseconds.

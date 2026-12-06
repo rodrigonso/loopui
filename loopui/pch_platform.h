@@ -18,7 +18,6 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/core/types/sarray.h"
 
-#include "loopui/runtime/settings.h"
 #include "loopui/core/json.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/core/utils.h"

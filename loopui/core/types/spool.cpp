@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/spool.h"
-#include "loopui/platform/memory/memory.h"
+#include "loopui/core/memory/memory.h"
 #include "loopui/core/perf.h"
 
 namespace SPoolInternal

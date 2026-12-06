@@ -341,7 +341,7 @@ namespace UI::ListCore
 
         void AdvanceHorizontalScroll(State* state)
         {
-            if (ScrollCore::Advance(&state->ScrollXState, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            if (ScrollCore::Advance(&state->ScrollXState, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
             ScrollCore::ClampState(&state->ScrollXState, 0.0f, MaxScrollX(state));
             state->ScrollX = floorf(max(0.0f, ScrollCore::Displayed(state->ScrollXState)));
         }
@@ -487,7 +487,7 @@ namespace UI::ListCore
         {
             if (ScrollCore::ApplyDelta(&state->ScrollXState, deltaPixels, 0.0f, MaxScrollX(state), animate) != 0.0f)
             {
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
             return;
         }
@@ -688,7 +688,7 @@ namespace UI::ListCore
             options.BeforeResolve(state, options.BeforeResolveContext);
         }
 
-        if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
         metrics = RefreshMetrics(state);
 
         const Projection projection = options.Project ? options.Project(state, options.ProjectContext) : Projection{};
@@ -771,7 +771,7 @@ namespace UI::ListCore
             state->ViewportHeight = (f32)(scroll->Geometry.ContentRect.Bottom - scroll->Geometry.ContentRect.Top);
         }
 
-        if (!laidOut || EffectiveViewportHeight(state) != state->_FrameViewportAssumed) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+        if (!laidOut || EffectiveViewportHeight(state) != state->_FrameViewportAssumed) UI::RequestNextFrame(UI::FrameReason::Layout);
 
         if (horizontalScrollbarID && state->ContentWidth > 0.0f)
         {
@@ -796,7 +796,7 @@ namespace UI::ListCore
                 const ScrollCore::Metrics metrics = MakeMetrics(state);
                 ScrollCore::SnapToPixels(metrics, &state->Scroll, scrollbar.ScrollPixels);
                 SyncScrollPixels(state, metrics);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
         }
 

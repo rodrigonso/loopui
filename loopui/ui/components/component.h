@@ -4,7 +4,6 @@
 #include "loopui/ui/ui.h"
 #include "loopui/ui/theme.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI
 {
@@ -107,27 +106,6 @@ namespace UI
     }
 
     inline u16 SquareCornerRadius(f32 side) { return ClampCornerRadius(CornerRadiusForHeight(side), side, side); }
-
-    inline Corners InnerClipRadii(const Element* element)
-    {
-        if (!element) return {};
-
-        const Corners radii = element->Style.BorderRadius;
-        const Edges border = element->Layout.Border;
-
-        auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
-        {
-            const u16 inset = LoopUI::Max(edgeA, edgeB);
-            return radius > inset ? (u16)(radius - inset) : (u16)0;
-        };
-
-        return {
-            inner(radii.TopLeft, border.Left, border.Top),
-            inner(radii.TopRight, border.Right, border.Top),
-            inner(radii.BottomRight, border.Right, border.Bottom),
-            inner(radii.BottomLeft, border.Left, border.Bottom),
-        };
-    }
 
     inline Border ControlBorder() { return Border(c_controlBorderWidth); }
 
@@ -344,7 +322,7 @@ namespace UI
         if (freshOpen) Snap(presence, 0.0f);
         ApplyOverlayPresence(panel, Animate(presence, wantClose ? 0.0f : 1.0f, wantClose ? Motion::Exit : enterMs, Easing::EaseOut));
         const bool closed = wantClose && presence->Finished;
-        if (closed) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (closed) UI::RequestNextFrame(UI::FrameReason::Animation);
         return closed;
     }
 

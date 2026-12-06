@@ -765,7 +765,7 @@ namespace UI::TreeView
             state->Sel.Cursor = state->_FrameVisibleRows[found].NodeID;
             SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, 0, state->_FrameParams.MultiSelect);
             ListCore::EnsureRowVisible(state->Core, found);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
     }
 

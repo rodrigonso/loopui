@@ -2,9 +2,9 @@
 #include "loopui/core/utils.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/runtime/event_queue.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
-namespace Runtime::EventQueue
+namespace EventQueue
 {
     struct Queue
     {
@@ -22,6 +22,7 @@ namespace Runtime::EventQueue
     {
         constexpr u32 c_initialCapacity = 256;
         constexpr u32 c_maxCapacity = 65536;
+        Queue* g_current = nullptr;
 
         u32 Advance(const Queue* queue, u32 index) { return (index + 1) % queue->Capacity; }
 
@@ -103,10 +104,15 @@ namespace Runtime::EventQueue
     void Destroy(Queue* queue)
     {
         if (!queue) return;
+        if (g_current == queue) g_current = nullptr;
         for (u32 i = queue->Head; i != queue->Tail; i = Advance(queue, i)) Input::Internal::Drop::Release(queue->Events[i].Input.DropPayload);
         SArena_Release(queue->Storage);
         *queue = {};
     }
+
+    void Bind(Queue* queue) { g_current = queue; }
+
+    Queue* Current() { return g_current; }
 
     u64 Now(Queue* queue) { return queue->Desc.Clock(queue->Desc.User); }
 

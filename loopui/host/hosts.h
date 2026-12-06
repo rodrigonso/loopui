@@ -1,7 +1,7 @@
 #pragma once
-#include "loopui/runtime/app.h"
+#include "loopui/host/app.h"
 
-namespace Runtime
+namespace Host
 {
     int RunWindow(const Config& config);
 

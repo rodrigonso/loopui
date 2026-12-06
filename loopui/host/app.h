@@ -5,7 +5,7 @@
 
 struct SArena;
 
-namespace Runtime
+namespace Host
 {
     struct Config
     {
@@ -25,7 +25,7 @@ namespace Runtime
 
 namespace App
 {
-    void Configure(Runtime::Config& config);
+    void Configure(Host::Config& config);
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory);
     void Begin();
     void Build();
@@ -33,7 +33,7 @@ namespace App
     void Shutdown();
 }
 
-namespace Runtime
+namespace Host
 {
     inline Config MakeAppConfig()
     {

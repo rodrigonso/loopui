@@ -7,7 +7,6 @@
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/icon.h"
 #include "loopui/ui/animations.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::Toast
 {
@@ -130,7 +129,7 @@ namespace UI::Toast
         {
             if (!entry || entry->Leaving) return;
             entry->Leaving = true;
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         void Age(State* state, u64 now)
@@ -147,7 +146,7 @@ namespace UI::Toast
                     }
                     entry.LastTickUs = now;
                     if (entry.RemainingUs == 0) entry.Leaving = true;
-                    else if (!entry.Paused) Runtime::RequestFrameAfter(entry.RemainingUs);
+                    else if (!entry.Paused) UI::RequestFrameAfter(entry.RemainingUs);
                 }
 
                 Animate(&entry.Presence, entry.Leaving ? 0.0f : 1.0f, entry.Leaving ? Motion::Exit : Motion::Enter);
@@ -285,7 +284,7 @@ namespace UI::Toast
         Snap(&entry.Presence, 0.0f);
 
         state->Order[state->Count++] = slot;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        UI::RequestNextFrame(UI::FrameReason::Animation);
         return entry.ID;
     }
 
@@ -323,7 +322,7 @@ namespace UI::Toast
         const bool bottom = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::BottomLeft;
         const bool right = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::TopRight;
 
-        Age(state, Runtime::GetFrameTimeUs());
+        Age(state, UI::GetFrameTimeUs());
 
         BeginFloatingLayer(Layer::Modal);
 

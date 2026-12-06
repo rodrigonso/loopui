@@ -3,9 +3,9 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/context.h"
+#include "loopui/host/context.h"
 
-namespace Runtime::Offscreen
+namespace Host::Offscreen
 {
     struct Host;
 

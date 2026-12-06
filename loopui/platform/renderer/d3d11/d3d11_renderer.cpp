@@ -6,7 +6,6 @@
 #include "loopui/platform/renderer/material.h"
 #include "loopui/platform/renderer/text_shaper.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
-#include "loopui/runtime/runtime.h"
 
 #define S_CLOSEHANDLE_AND_NULL(handle)                                                                                                     \
     do                                                                                                                                     \
@@ -759,8 +758,6 @@ namespace Renderer
 
             ReleaseDeviceResources(&g_rendererState->DeviceResources);
             InitializeDeviceResources(&g_rendererState->DeviceResources);
-
-            Runtime::RequestNextFrame(Runtime::FrameReason::Window);
         }
     }
 
@@ -931,12 +928,12 @@ namespace Renderer
         clear[3] = 1.0f;
     }
 
-    void EndFrame()
+    bool EndFrame()
     {
         if (!g_rendererState || !g_rendererState->CurrentTarget)
         {
             Internal::DiscardRecordedFrame();
-            return;
+            return true;
         }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
         ID3D11DeviceContext* ctx = deviceResources->Context;
@@ -1001,11 +998,13 @@ namespace Renderer
             target->PresentationSurface->SetSourceRect(&sourceRect);
         }
 
+        bool presented = true;
         const HRESULT hrSubmit = target->NativeWindow ? deviceResources->PresentationManager->Present()
                                                       : deviceResources->Device->GetDeviceRemovedReason();
         if (hrSubmit == DXGI_ERROR_DEVICE_REMOVED || hrSubmit == DXGI_ERROR_DEVICE_RESET)
         {
             OnDeviceLoss();
+            presented = false;
         }
         else
         {
@@ -1020,6 +1019,7 @@ namespace Renderer
         SArena_Reset(g_frameState->PathScratchArena);
         target->Current = nullptr;
         g_rendererState->CurrentTarget = nullptr;
+        return presented;
     }
 
     void CancelFrame()

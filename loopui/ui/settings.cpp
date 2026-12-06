@@ -1,6 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/runtime/runtime.h"
-#include "loopui/runtime/settings.h"
+#include "loopui/ui/frame.h"
 #include "loopui/ui/settings.h"
 
 namespace UI::Settings
@@ -88,108 +87,110 @@ namespace UI::Settings
             const SChar* resolvedId = g_settings->ThemeId;
             if (SStr_Compare(resolvedId, S("System")) == 0)
             {
-                resolvedId = Runtime::GetEnvironment().SystemDark ? S("Dark") : S("Light");
+                resolvedId = UI::GetEnvironment().SystemDark ? S("Dark") : S("Light");
             }
             Theme::Internal::SetAccent(g_settings->Accent, g_settings->CustomAccent);
             Theme::Internal::SetTypography(g_settings->FontFamily, g_settings->FontSize);
+            Theme::Internal::SetRoundedCorners(g_settings->UseRoundedCorners);
+            UI::Internal::SetMotionReduced(IsMotionReduced());
             return Theme::Internal::SetRegistered(resolvedId);
         }
+    }
 
-        Json::Value SaveConfig(SArena* arena, void*)
+    Json::Value Internal::SaveConfig(SArena* arena, void*)
+    {
+        Json::Value root = Json::MakeObject(arena, 8);
+        Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, g_settings->ThemeId));
+        SChar customAccent[8] = {};
+        if (g_settings->CustomAccent)
         {
-            Json::Value root = Json::MakeObject(arena, 8);
-            Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, g_settings->ThemeId));
-            SChar customAccent[8] = {};
-            if (g_settings->CustomAccent)
+            const Color color = *g_settings->CustomAccent;
+            SStr_Format(customAccent, S("#%02X%02X%02X"), (u32)color.R, (u32)color.G, (u32)color.B);
+        }
+        Json::ObjectSet(arena, &root, S("accent"),
+            Json::MakeString(arena, g_settings->CustomAccent ? customAccent : Theme::AccentName(g_settings->Accent)));
+        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, g_settings->FontFamily));
+        Json::ObjectSet(arena, &root, S("fontSize"), Json::MakeNumber(g_settings->FontSize));
+        Json::ObjectSet(arena, &root, S("motion"),
+            Json::MakeString(arena, EnumName(c_motionNames, g_settings->Motion, MotionPreference::System)));
+        Json::ObjectSet(arena, &root, S("roundedCorners"), Json::MakeBool(g_settings->UseRoundedCorners));
+        Json::ObjectSet(arena, &root, S("uiSize"),
+            Json::MakeString(arena, EnumName(c_componentSizeNames, g_settings->DefaultComponentSize, ComponentSize::Medium)));
+        Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
+        Json::ObjectSet(arena, &root, S("frostedLayers"), Json::MakeBool(g_settings->FrostedLayers));
+        return root;
+    }
+
+    void Internal::LoadConfig(const Json::Value* section, void*)
+    {
+        if (!section || !Json::IsObject(section)) return;
+
+        if (const Json::Value* value = Json::Get(section, S("theme")); value && Json::IsString(value))
+        {
+            const SChar* id = Json::AsString(value);
+            if (id[0] != u'\0' && SStr_Length(id) < Theme::IdCapacity)
             {
-                const Color color = *g_settings->CustomAccent;
-                SStr_Format(customAccent, S("#%02X%02X%02X"), (u32)color.R, (u32)color.G, (u32)color.B);
+                SetThemeSelection(id);
             }
-            Json::ObjectSet(arena, &root, S("accent"),
-                Json::MakeString(arena, g_settings->CustomAccent ? customAccent : Theme::AccentName(g_settings->Accent)));
-            Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, g_settings->FontFamily));
-            Json::ObjectSet(arena, &root, S("fontSize"), Json::MakeNumber(g_settings->FontSize));
-            Json::ObjectSet(arena, &root, S("motion"),
-                Json::MakeString(arena, EnumName(c_motionNames, g_settings->Motion, MotionPreference::System)));
-            Json::ObjectSet(arena, &root, S("roundedCorners"), Json::MakeBool(g_settings->UseRoundedCorners));
-            Json::ObjectSet(arena, &root, S("uiSize"),
-                Json::MakeString(arena, EnumName(c_componentSizeNames, g_settings->DefaultComponentSize, ComponentSize::Medium)));
-            Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
-            Json::ObjectSet(arena, &root, S("frostedLayers"), Json::MakeBool(g_settings->FrostedLayers));
-            return root;
+            else
+            {
+                Log::Error(S("UI settings: invalid theme ID; using System"));
+                UI::Internal::RequestSaveSettings();
+            }
         }
 
-        void LoadConfig(const Json::Value* section, void*)
+        if (const Json::Value* value = Json::Get(section, S("accent")); value && Json::IsString(value))
         {
-            if (!section || !Json::IsObject(section)) return;
+            Theme::Accent accent;
+            Color custom = {};
+            if (Theme::AccentFromName(Json::AsString(value), &accent)) g_settings->Accent = accent;
+            else if (ParseAccentColor(Json::AsString(value), &custom)) g_settings->CustomAccent = custom;
+            else UI::Internal::RequestSaveSettings();
+        }
 
-            if (const Json::Value* value = Json::Get(section, S("theme")); value && Json::IsString(value))
+        {
+            const SChar* family = Json::AsString(Json::Get(section, S("fontFamily")));
+            const u32 size = Json::AsUInt(Json::Get(section, S("fontSize")));
+            if (IsValidTypography(family, size))
             {
-                const SChar* id = Json::AsString(value);
-                if (id[0] != u'\0' && SStr_Length(id) < Theme::IdCapacity)
-                {
-                    SetThemeSelection(id);
-                }
-                else
-                {
-                    Log::Error(S("UI settings: invalid theme ID; using System"));
-                    Runtime::Settings::RequestSaveAfterInitialization();
-                }
+                SStr_Copy(g_settings->FontFamily, family);
+                g_settings->FontSize = size;
             }
+            else
+            {
+                Log::Error(S("UI settings: invalid typography; using the theme's"));
+                UI::Internal::RequestSaveSettings();
+            }
+        }
 
-            if (const Json::Value* value = Json::Get(section, S("accent")); value && Json::IsString(value))
-            {
-                Theme::Accent accent;
-                Color custom = {};
-                if (Theme::AccentFromName(Json::AsString(value), &accent)) g_settings->Accent = accent;
-                else if (ParseAccentColor(Json::AsString(value), &custom)) g_settings->CustomAccent = custom;
-                else Runtime::Settings::RequestSaveAfterInitialization();
-            }
+        if (const Json::Value* value = Json::Get(section, S("motion")); value && Json::IsString(value))
+        {
+            MotionPreference motion;
+            if (EnumFromName(c_motionNames, Json::AsString(value), &motion)) g_settings->Motion = motion;
+        }
 
-            {
-                const SChar* family = Json::AsString(Json::Get(section, S("fontFamily")));
-                const u32 size = Json::AsUInt(Json::Get(section, S("fontSize")));
-                if (IsValidTypography(family, size))
-                {
-                    SStr_Copy(g_settings->FontFamily, family);
-                    g_settings->FontSize = size;
-                }
-                else
-                {
-                    Log::Error(S("UI settings: invalid typography; using the theme's"));
-                    Runtime::Settings::RequestSaveAfterInitialization();
-                }
-            }
+        if (const Json::Value* value = Json::Get(section, S("roundedCorners")); value && Json::IsBool(value))
+        {
+            g_settings->UseRoundedCorners = Json::AsBool(value, true);
+        }
 
-            if (const Json::Value* value = Json::Get(section, S("motion")); value && Json::IsString(value))
+        if (const Json::Value* value = Json::Get(section, S("uiSize")); value && Json::IsString(value))
+        {
+            ComponentSize size;
+            if (EnumFromName(c_componentSizeNames, Json::AsString(value), &size))
             {
-                MotionPreference motion;
-                if (EnumFromName(c_motionNames, Json::AsString(value), &motion)) g_settings->Motion = motion;
+                g_settings->DefaultComponentSize = size;
             }
+        }
 
-            if (const Json::Value* value = Json::Get(section, S("roundedCorners")); value && Json::IsBool(value))
-            {
-                g_settings->UseRoundedCorners = Json::AsBool(value, true);
-            }
+        if (const Json::Value* value = Json::Get(section, S("shadows")); value && Json::IsBool(value))
+        {
+            g_settings->ShadowsEnabled = Json::AsBool(value, true);
+        }
 
-            if (const Json::Value* value = Json::Get(section, S("uiSize")); value && Json::IsString(value))
-            {
-                ComponentSize size;
-                if (EnumFromName(c_componentSizeNames, Json::AsString(value), &size))
-                {
-                    g_settings->DefaultComponentSize = size;
-                }
-            }
-
-            if (const Json::Value* value = Json::Get(section, S("shadows")); value && Json::IsBool(value))
-            {
-                g_settings->ShadowsEnabled = Json::AsBool(value, true);
-            }
-
-            if (const Json::Value* value = Json::Get(section, S("frostedLayers")); value && Json::IsBool(value))
-            {
-                g_settings->FrostedLayers = Json::AsBool(value, false);
-            }
+        if (const Json::Value* value = Json::Get(section, S("frostedLayers")); value && Json::IsBool(value))
+        {
+            g_settings->FrostedLayers = Json::AsBool(value, false);
         }
     }
 
@@ -204,18 +205,22 @@ namespace UI::Settings
         return settings;
     }
 
-    void Internal::Bind(State* settings) { g_settings = settings; }
-
-    void Internal::Load()
+    void Internal::Bind(State* settings)
     {
-        Runtime::Settings::RegisterSection({ S("config"), LoadConfig, SaveConfig, nullptr });
+        g_settings = settings;
+        if (settings) UI::Internal::SetMotionReduced(IsMotionReduced());
+    }
 
+    void Internal::SyncMotion() { UI::Internal::SetMotionReduced(IsMotionReduced()); }
+
+    void Internal::ApplyTheme()
+    {
         if (!ApplyResolvedTheme())
         {
             Log::Error(S("UI settings: theme '%s' is not registered; using System"), g_settings->ThemeId);
             SetThemeSelection(S("System"));
             ApplyResolvedTheme();
-            Runtime::Settings::RequestSaveAfterInitialization();
+            UI::Internal::RequestSaveSettings();
         }
     }
 
@@ -245,7 +250,7 @@ namespace UI::Settings
 
         SetThemeSelection(id);
         ApplyResolvedTheme();
-        Runtime::Settings::Save();
+        UI::Internal::SaveSettings();
         return true;
     }
 
@@ -283,7 +288,7 @@ namespace UI::Settings
         g_settings->Accent = accent;
         g_settings->CustomAccent = {};
         ApplyResolvedTheme();
-        Runtime::Settings::Save();
+        UI::Internal::SaveSettings();
     }
 
     Theme::Accent GetAccent() { return g_settings ? g_settings->Accent : Theme::DefaultAccent; }
@@ -294,7 +299,7 @@ namespace UI::Settings
         if (g_settings->CustomAccent && *g_settings->CustomAccent == color) return;
         g_settings->CustomAccent = color;
         ApplyResolvedTheme();
-        Runtime::Settings::Save();
+        UI::Internal::SaveSettings();
     }
 
     Opt<Color> GetCustomAccent() { return g_settings ? g_settings->CustomAccent : Opt<Color>{}; }
@@ -313,8 +318,8 @@ namespace UI::Settings
         SStr_Copy(g_settings->FontFamily, fontFamily);
         g_settings->FontSize = fontSize;
         ApplyResolvedTheme();
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-        Runtime::Settings::Save();
+        UI::RequestNextFrame(UI::FrameReason::Window);
+        UI::Internal::SaveSettings();
         return true;
     }
 
@@ -326,7 +331,8 @@ namespace UI::Settings
     {
         if (preference >= MotionPreference::Count || g_settings->Motion == preference) return;
         g_settings->Motion = preference;
-        Runtime::Settings::Save();
+        UI::Internal::SetMotionReduced(IsMotionReduced());
+        UI::Internal::SaveSettings();
     }
 
     MotionPreference GetMotionPreference() { return g_settings ? g_settings->Motion : MotionPreference::System; }
@@ -337,7 +343,7 @@ namespace UI::Settings
         {
         case MotionPreference::Full: return false;
         case MotionPreference::Reduced: return true;
-        default: return Runtime::GetEnvironment().ReducedMotion;
+        default: return UI::GetEnvironment().ReducedMotion;
         }
     }
 
@@ -358,32 +364,33 @@ namespace UI::Settings
         g_settings->ShadowsEnabled = true;
         g_settings->FrostedLayers = false;
         ApplyResolvedTheme();
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-        Runtime::Settings::Save();
+        UI::RequestNextFrame(UI::FrameReason::Window);
+        UI::Internal::SaveSettings();
     }
 
     void SetUseRoundedCorners(bool enabled)
     {
         if (g_settings->UseRoundedCorners == enabled) return;
         g_settings->UseRoundedCorners = enabled;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-        Runtime::Settings::Save();
+        Theme::Internal::SetRoundedCorners(enabled);
+        UI::RequestNextFrame(UI::FrameReason::Window);
+        UI::Internal::SaveSettings();
     }
 
     void SetDefaultComponentSize(ComponentSize size)
     {
         if (g_settings->DefaultComponentSize == size) return;
         g_settings->DefaultComponentSize = size;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-        Runtime::Settings::Save();
+        UI::RequestNextFrame(UI::FrameReason::Window);
+        UI::Internal::SaveSettings();
     }
 
     void SetShadowsEnabled(bool enabled)
     {
         if (g_settings->ShadowsEnabled == enabled) return;
         g_settings->ShadowsEnabled = enabled;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-        Runtime::Settings::Save();
+        UI::RequestNextFrame(UI::FrameReason::Window);
+        UI::Internal::SaveSettings();
     }
 
     bool IsShadowsEnabled() { return g_settings && g_settings->ShadowsEnabled; }
@@ -392,8 +399,8 @@ namespace UI::Settings
     {
         if (g_settings->FrostedLayers == enabled) return;
         g_settings->FrostedLayers = enabled;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Window);
-        Runtime::Settings::Save();
+        UI::RequestNextFrame(UI::FrameReason::Window);
+        UI::Internal::SaveSettings();
     }
 
     bool IsFrostedLayersEnabled() { return g_settings && g_settings->FrostedLayers; }

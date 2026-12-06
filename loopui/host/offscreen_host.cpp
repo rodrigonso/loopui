@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
-#include "loopui/runtime/offscreen_host.h"
+#include "loopui/host/offscreen_host.h"
 
-namespace Runtime::Offscreen
+namespace Host::Offscreen
 {
     namespace
     {
@@ -112,7 +112,7 @@ namespace Runtime::Offscreen
             if (unloadingModuleBase && unloadingModuleSize)
             {
                 S_FAIL_IF(EventQueue::FindCallInRange(host->Events, unloadingModuleBase, unloadingModuleSize) != nullptr,
-                    S("A queued Runtime::EventQueue::Call points into the unloading hot-reload module. Stop and join background "
+                    S("A queued EventQueue::Call points into the unloading hot-reload module. Stop and join background "
                       "threads in App::Shutdown() before returning."));
             }
             EventQueue::Clear(host->Events);

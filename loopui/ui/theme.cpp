@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/ui/animations.h"
-#include "loopui/ui/settings.h"
+#include "loopui/ui/frame.h"
 #include "loopui/ui/theme.h"
 
 namespace UI::Theme
@@ -188,6 +188,7 @@ namespace UI::Theme
         Color TransitionStart[(u8)ColorToken::Count] = {};
         AnimFloat Transition = {};
         bool HasResolvedInitialTheme = false;
+        bool UseRoundedCorners = true;
     };
 
     namespace
@@ -348,7 +349,7 @@ namespace UI::Theme
 
                 if (hasColorChange) AnimateFrom(&g_theme->Transition, 0.0f, 1.0f, Motion::Expand);
                 else Snap(&g_theme->Transition, 1.0f);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+                UI::RequestNextFrame(UI::FrameReason::Animation);
 
                 if (g_theme->Transition.Finished)
                 {
@@ -383,6 +384,11 @@ namespace UI::Theme
         if (fontFamily && SStr_Length(fontFamily) < MAX_FONT_FAMILY_NAME) SStr_Copy(g_theme->FontFamilyOverride, fontFamily);
         else g_theme->FontFamilyOverride[0] = u'\0';
         g_theme->FontSizeOverride = fontSize;
+    }
+
+    void Internal::SetRoundedCorners(bool enabled)
+    {
+        if (g_theme) g_theme->UseRoundedCorners = enabled;
     }
 
     bool Internal::IsAccentApplied() { return g_theme->Active.FollowsAccent; }
@@ -449,7 +455,7 @@ namespace UI::Theme
 
     const SChar* MonoFontFamily() { return g_theme->Active.MonoFontFamily; }
 
-    bool UseRoundedCorners() { return UI::Settings::IsRoundedCornersEnabled(); }
+    bool UseRoundedCorners() { return !g_theme || g_theme->UseRoundedCorners; }
 
     namespace
     {

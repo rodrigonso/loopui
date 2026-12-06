@@ -544,7 +544,7 @@ namespace UI::Calendar
                 state->Cursor = clicked;
                 state->Keyed = false;
                 ShowCursorMonth(state);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
 
             grid.DataAs<GridResult>() = { state->Month, state->Cursor, (bool)state->Keyed };

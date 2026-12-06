@@ -1,12 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/ui/components/text/text_internal.h"
 #include "loopui/core/perf.h"
 #include "loopui/core/time.h"
-#include "loopui/runtime/runtime.h"
-#include "loopui/runtime/settings.h"
-#include "loopui/ui/components/component.h"
-#include "loopui/ui/components/chrome.h"
 #include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/input/drop_internal.h"
 
@@ -14,8 +9,52 @@ namespace UI
 {
     namespace Internal { Context* g_Context = nullptr; }
 
+    Corners InnerClipRadii(const Element* element)
+    {
+        if (!element) return {};
+
+        const Corners radii = element->Style.BorderRadius;
+        const Edges border = element->Layout.Border;
+
+        auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
+        {
+            const u16 inset = LoopUI::Max(edgeA, edgeB);
+            return radius > inset ? (u16)(radius - inset) : (u16)0;
+        };
+
+        return {
+            inner(radii.TopLeft, border.Left, border.Top),
+            inner(radii.TopRight, border.Right, border.Top),
+            inner(radii.BottomRight, border.Right, border.Bottom),
+            inner(radii.BottomLeft, border.Left, border.Bottom),
+        };
+    }
+
+    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset)
+    {
+        if (t <= 0.0f) return;
+        const Rect32 ring = { rect.Left - offset, rect.Top - offset, rect.Right + offset, rect.Bottom + offset };
+        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), 2, (u16)(radius.TopLeft + offset),
+            (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
+    }
+
     namespace
     {
+        constexpr u32 c_maxLifecycleHooks = 8;
+        void (*g_frameCleanupHooks[c_maxLifecycleHooks])() = {};
+        u32 g_frameCleanupHookCount = 0;
+        void (*g_processShutdownHooks[c_maxLifecycleHooks])() = {};
+        u32 g_processShutdownHookCount = 0;
+
+        void RegisterHook(void (**hooks)(), u32& count, void (*fn)())
+        {
+            if (!fn) return;
+            for (u32 i = 0; i < count; ++i)
+                if (hooks[i] == fn) return;
+            S_FAIL_IF(count >= c_maxLifecycleHooks, S("Too many UI lifecycle hooks registered"));
+            hooks[count++] = fn;
+        }
+
         using Internal::Context;
         using Internal::InputModality;
         using Internal::ScrollChildren;
@@ -232,7 +271,7 @@ namespace UI
                 && RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
             {
                 const f32 focusT = element->State.SampleFocusT();
-                if (focusT > 0.0f) Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
+                if (focusT > 0.0f) DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
             }
             if (!found)
             {
@@ -508,20 +547,17 @@ namespace UI
             g_Context->AppBarDragAreas[g_Context->AppBarDragAreaCount++] = area;
     }
 
-    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes)
+    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
+        const Environment& initialEnv, const HostCallbacks& host)
     {
         Context* ctx = SArena_PushAndZeroStruct(permanentArena, Context);
+        ctx->Frame = CreateFrameState(permanentArena, initialEnv, host);
+        BindFrameState(ctx->Frame);
+        g_Context = ctx;
         ctx->Theme = Theme::Internal::Create(permanentArena, themes);
         Theme::Internal::Bind(ctx->Theme);
         ctx->Settings = Settings::Internal::Create(permanentArena);
         Settings::Internal::Bind(ctx->Settings);
-        Settings::Internal::Load();
-        ctx->Actions = Input::Internal::Create(permanentArena, { Runtime::Settings::Save, Runtime::Settings::RequestSaveAfterInitialization });
-        Input::Internal::Bind(ctx->Actions);
-        Runtime::Settings::RegisterSection({ S("hotkeys"), Input::Internal::LoadBindings, Input::Internal::SaveBindings, nullptr });
-        Input::Internal::RegisterBuiltins();
-        ctx->Overlay = DebugOverlay::Create(permanentArena);
-        DebugOverlay::Bind(ctx->Overlay);
         ctx->Touch = CreateTouchState(permanentArena);
 
         ctx->Arena = permanentArena;
@@ -536,8 +572,14 @@ namespace UI
         return ctx;
     }
 
-    void Internal::CompleteRegistration() { Input::Internal::CompleteRegistration(); }
-    void Internal::ShutdownProcess() { TextInternal::Shutdown(); }
+    void Internal::RegisterFrameCleanup(void (*fn)()) { RegisterHook(g_frameCleanupHooks, g_frameCleanupHookCount, fn); }
+    void Internal::RegisterProcessShutdown(void (*fn)()) { RegisterHook(g_processShutdownHooks, g_processShutdownHookCount, fn); }
+    void Internal::ShutdownProcess()
+    {
+        for (u32 i = 0; i < g_processShutdownHookCount; ++i) g_processShutdownHooks[i]();
+        g_frameCleanupHookCount = 0;
+        g_processShutdownHookCount = 0;
+    }
 
     void Internal::Destroy(Context* ctx)
     {
@@ -558,10 +600,9 @@ namespace UI
     void Internal::Bind(Context* ctx)
     {
         g_Context = ctx;
+        BindFrameState(ctx ? ctx->Frame : nullptr);
         Theme::Internal::Bind(ctx ? ctx->Theme : nullptr);
         Settings::Internal::Bind(ctx ? ctx->Settings : nullptr);
-        Input::Internal::Bind(ctx ? ctx->Actions : nullptr);
-        DebugOverlay::Bind(ctx ? ctx->Overlay : nullptr);
         if (ctx) Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
     }
 
@@ -585,10 +626,9 @@ namespace UI
         ctx->FrameDataActive = true;
         ctx->FrameComplete = false;
         ctx->CurrentFrame++;
-        Input::Internal::BeginFrame();
         ctx->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
 
-        const f32 dt = Runtime::GetFrameDeltaMs() / 1000.0f;
+        const f32 dt = UI::GetFrameDeltaMs() / 1000.0f;
         const f32 rawRate = (dt > 0.0f && isfinite(dt)) ? 1.0f - powf(2.0f, -60.0f * dt) : 0.0f;
         ctx->AnimRate = Settings::IsMotionReduced() ? 1.0f : max(0.0f, min(rawRate, 1.0f));
 
@@ -649,7 +689,7 @@ namespace UI
         const u64 arrangeStart = Time::GetHighResTicks();
         const LayoutResult layout = LayoutArrange(ctx->RootElement, GetArena(), ctx->AnimRate);
         if (ctx->Drop.Active && Internal::UpdateDropTarget(true) != ctx->Drop.TargetID)
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
 
         Crash::NotePhase(Crash::Phase::Render);
         const u64 renderStart = Time::GetHighResTicks();
@@ -662,7 +702,7 @@ namespace UI
         }
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
-        if (layout.NeedsAnotherFrame) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (layout.NeedsAnotherFrame) UI::RequestNextFrame(UI::FrameReason::Animation);
 
         const f32 measureMs = (f32)((arrangeStart - measureStart) * ticksToMs);
         const f32 arrangeMs = (f32)((renderStart - arrangeStart) * ticksToMs);
@@ -673,7 +713,7 @@ namespace UI
         ctx->Phases.ArrangeMs += (arrangeMs - ctx->Phases.ArrangeMs) * kSmoothing;
         ctx->Phases.RenderMs += (renderMs - ctx->Phases.RenderMs) * kSmoothing;
 
-        TextInternal::ReleaseFrameResources();
+        for (u32 i = 0; i < g_frameCleanupHookCount; ++i) g_frameCleanupHooks[i]();
         Internal::PruneKeyboardNavFocus();
         PruneElementPool();
         CompactInternedStrings();
@@ -776,7 +816,7 @@ namespace UI
 
     Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
 
-    void RequestStateAnimation() { Runtime::RequestNextFrame(Runtime::FrameReason::Animation); }
+    void RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
 
     const Element* GetRootElement()
     {

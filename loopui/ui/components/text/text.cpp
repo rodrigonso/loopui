@@ -5,7 +5,6 @@
 #include "loopui/ui/components/component.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/runtime/runtime.h"
 namespace UI
 {
     namespace
@@ -31,6 +30,15 @@ namespace UI
         u32 g_fontFamilyCount = 0;
         const SChar* g_lastFontFamilyIn = nullptr;
         const SChar* g_lastFontFamilyOut = nullptr;
+        bool g_hooksRegistered = false;
+
+        void EnsureHooksRegistered()
+        {
+            if (g_hooksRegistered) return;
+            g_hooksRegistered = true;
+            UI::Internal::RegisterFrameCleanup(TextInternal::ReleaseFrameResources);
+            UI::Internal::RegisterProcessShutdown(TextInternal::Shutdown);
+        }
 
         const SChar* InternFontFamily(const SChar* family)
         {
@@ -46,6 +54,7 @@ namespace UI
                 }
             }
             if (g_fontFamilyCount >= c_maxInternedFontFamilies) return CopyFrameText(family);
+            EnsureHooksRegistered();
             if (!g_fontFamilyArena) g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
             const u32 length = SStr_Length(family);
             SChar* copy = (SChar*)SArena_Alloc(g_fontFamilyArena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
@@ -59,6 +68,7 @@ namespace UI
         void EnsureFrameArrays()
         {
             TextCore::Internal::CheckThread();
+            EnsureHooksRegistered();
             if (g_frameRuns.Arena) return;
             if (!g_frameTextArena)
             {
@@ -72,6 +82,7 @@ namespace UI
         TextCore::State* Labels()
         {
             TextCore::Internal::CheckThread();
+            EnsureHooksRegistered();
             if (!g_labels)
             {
                 memset(&g_labelState, 0, sizeof(g_labelState));
@@ -374,6 +385,7 @@ namespace UI
         g_lastFontFamilyOut = nullptr;
         TextCore::Internal::ReleaseStoragePool();
         TextCore::Internal::ForgetThread();
+        g_hooksRegistered = false;
     }
 
     bool TextInternal::SubmitSurfaces(const TextCore::Config& config, u16 modifiers)
@@ -468,7 +480,7 @@ namespace UI
             SetKeyboardFocus(target, KeyboardFocusState::Active);
             const u32 length = TextCore::GetText(edit).Data->Length;
             TextCore::SetSelection(edit, length, session->FocusSelectAll ? 0 : length);
-            session->LastActivityTimeUs = Runtime::GetFrameTimeUs();
+            session->LastActivityTimeUs = UI::GetFrameTimeUs();
             session->FocusRequested = false;
             session->FocusSelectAll = false;
         }
@@ -482,7 +494,7 @@ namespace UI
 
     TextInternal::EditOutcome TextInternal::ProcessEditInput(EditSession* session, TextCore::State* edit, const ElementResult& result, const EditView& view)
     {
-        const u64 now = Runtime::GetFrameTimeUs();
+        const u64 now = UI::GetFrameTimeUs();
         if (result.Flags & (LeftPressed | KeyboardPressed))
         {
             SetKeyboardFocus(view.FocusTarget, KeyboardFocusState::Active);

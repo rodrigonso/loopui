@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/platform/http/http.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/hosts.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/host/hosts.h"
+#include "loopui/host/host.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -388,7 +388,7 @@ namespace
             }
             if (SAtomicLoad(&g.ParseEntered) != 0)
             {
-                Http::Internal::ReleaseQueue(Runtime::EventQueue::Current());
+                Http::Internal::ReleaseQueue(EventQueue::Current());
                 g.ParseDrainWaited = SAtomicLoad(&g.ParseFinished) != 0;
                 g.ParseDrainChecked = true;
             }
@@ -398,8 +398,8 @@ namespace
         if (g.Hang != Http::InvalidRequestId && g.Held == c_noSocket) g.Held = accept(g.Listener, nullptr, nullptr);
 
         // The final request has reached the server, which won't answer: shut down with it in flight.
-        if (g.Held != c_noSocket || g.Frames > 5000) Runtime::RequestShutdown();
-        else Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (g.Held != c_noSocket || g.Frames > 5000) Host::RequestShutdown();
+        else Host::RequestNextFrame(Host::FrameReason::Animation);
     }
 }
 
@@ -412,11 +412,11 @@ int RunHttpTests(const SChar* dataDir)
         return 1;
     }
 
-    Runtime::Config config = {};
+    Host::Config config = {};
     config.AppName = S("LoopUIHttpTests");
     config.AppDataDirectory = dataDir;
     config.Begin = Begin;
-    const int result = Runtime::RunHeadless(config);
+    const int result = Host::RunHeadless(config);
 
     // The server goes away after shutdown. The platform's callbacks for the dropped connection
     // must find nothing of HTTP's left to touch.

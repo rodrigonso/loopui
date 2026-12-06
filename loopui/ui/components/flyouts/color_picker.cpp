@@ -491,7 +491,7 @@ namespace UI::ColorPicker
                 {
                     state->Picked = PickedFrom(preset, state->Picked);
                     picked = preset;
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                    UI::RequestNextFrame(UI::FrameReason::Input);
                 }
                 if (index % perRow == perRow - 1 || index + 1 == options._PresetCount) EndContainer();
             }

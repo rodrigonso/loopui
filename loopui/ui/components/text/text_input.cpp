@@ -10,7 +10,6 @@
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/chrome.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/runtime.h"
 
 namespace UI::TextInternal
 {
@@ -384,7 +383,7 @@ namespace UI::TextInput
         });
         ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
         ReportScrollEnds(&textArea, state->ScrollY.Target <= 0.0f, state->ScrollY.Target >= maxScrollY, true, true);
-        if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
 
         state->_Frame.Scrollbar = nullptr;
         if (maxScrollY > 0.0f)
@@ -429,7 +428,7 @@ namespace UI::TextInput
                 else if (clicked)
                 {
                     state->Revealed = !state->Revealed;
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                    UI::RequestNextFrame(UI::FrameReason::Input);
                 }
             }
             EndContainer();

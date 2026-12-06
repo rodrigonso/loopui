@@ -314,7 +314,7 @@ namespace UI::TimePicker
                 }
                 else
                 {
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                    UI::RequestNextFrame(UI::FrameReason::Layout);
                 }
             }
 
@@ -354,7 +354,7 @@ namespace UI::TimePicker
                 state->Pending = WithRow(column, clicked, state->Pending, clock);
                 state->Keyed = false;
                 state->Touched = true;
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
 
             element.DataAs<ColumnResult>() = { pickedLabel, (bool)state->Keyed };
@@ -380,7 +380,7 @@ namespace UI::TimePicker
                 if (focusTarget >= 0 && focusTarget < (i32)columns)
                 {
                     state->FocusColumn = (i8)focusTarget;
-                    Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                    UI::RequestNextFrame(UI::FrameReason::Input);
                 }
                 EndContainer();
 

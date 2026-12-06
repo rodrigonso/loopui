@@ -500,7 +500,7 @@ namespace UI::DropdownMenu
             if (inOpenChild && menu->_FrameMouseMoved && menu->CursorIndex != openIndex)
             {
                 menu->CursorIndex = openIndex;
-                Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
 
             i32 intent = kHoverIdle;
@@ -516,7 +516,7 @@ namespace UI::DropdownMenu
                 }
             }
 
-            const u64 now = Runtime::GetFrameTimeUs();
+            const u64 now = UI::GetFrameTimeUs();
             if (intent != menu->HoverIntent)
             {
                 menu->HoverIntent = intent;
@@ -527,7 +527,7 @@ namespace UI::DropdownMenu
             const u64 elapsed = now - menu->HoverStartUs;
             if (elapsed < c_submenuHoverDelayUs)
             {
-                Runtime::RequestFrameAfter(c_submenuHoverDelayUs - elapsed);
+                UI::RequestFrameAfter(c_submenuHoverDelayUs - elapsed);
                 return;
             }
 
@@ -620,7 +620,7 @@ namespace UI::DropdownMenu
             menu->CursorIndex = cursor;
             const i32 position = PositionOf(rows, cursor);
             if (position >= 0 && menu->_FrameFlyout) ScrollIntoView(rows.IDs[position], menu->_FrameFlyout->ID);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         Result EndMenuPanel(State* menu)

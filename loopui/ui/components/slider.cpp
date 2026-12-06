@@ -252,7 +252,7 @@ namespace UI
             {
                 track->TravelLeft = travelLeft;
                 track->TravelRight = travelRight;
-                if (track->Config.Range) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                if (track->Config.Range) UI::RequestNextFrame(UI::FrameReason::Layout);
             }
 
             const f32 low = track->Config.Range ? AdvanceThumb(&track->Low, track->TargetLow, track->Snapping) : 0.0f;

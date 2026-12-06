@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/type_ahead.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/ui/ui.h"
 
 namespace UI::TypeAhead
 {
@@ -28,7 +28,7 @@ namespace UI::TypeAhead
         const u32 typedLength = SString_IsEmpty(typed) ? 0 : SString_Length(typed);
         if (!state || typedLength == 0) return false;
 
-        const u64 now = Runtime::GetFrameTimeUs();
+        const u64 now = UI::GetFrameTimeUs();
         if (state->Length > 0 && now - state->LastUs > c_resetUs) state->Length = 0;
 
         bool appended = false;
@@ -67,5 +67,5 @@ namespace UI::TypeAhead
         if (state) state->Length = 0;
     }
 
-    bool IsActive(const State& state) { return state.Length > 0 && Runtime::GetFrameTimeUs() - state.LastUs <= c_resetUs; }
+    bool IsActive(const State& state) { return state.Length > 0 && UI::GetFrameTimeUs() - state.LastUs <= c_resetUs; }
 }

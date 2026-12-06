@@ -614,7 +614,7 @@ namespace UI::GridCore
             {
                 state->PixelWidths[col] = PxToDesign(targetContentPx);
                 StorePixelWidths(state, params.ColumnCount);
-                Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
                 continue;
             }
 

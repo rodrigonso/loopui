@@ -41,7 +41,7 @@ namespace UI::SplitView
 
             const f32 thin = (f32)DividerThickness();
             const f32 available = max(0.0f, MainExtent(root->Geometry.ContentRect, data.Vertical) - thin);
-            if (available > 0.0f && available != root->DataAs<Result>().Available) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+            if (available > 0.0f && available != root->DataAs<Result>().Available) UI::RequestNextFrame(UI::FrameReason::Layout);
 
             f32 t = max(handle->State.EngagedT(), handle->State.SampleFocusT());
             if (data.Dragging) t = 1.0f;
@@ -175,11 +175,11 @@ namespace UI::SplitView
             if (state->Position < 0.0f || (state->Proportional && resized)) state->Position = state->Fraction * available;
             state->Available = available;
             state->Position = ClampPosition(state, state->Position);
-            if (resized) Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+            if (resized) UI::RequestNextFrame(UI::FrameReason::Layout);
         }
         else
         {
-            Runtime::RequestNextFrame(Runtime::FrameReason::Layout);
+            UI::RequestNextFrame(UI::FrameReason::Layout);
         }
         state->StartPosition = state->Position;
         return element;

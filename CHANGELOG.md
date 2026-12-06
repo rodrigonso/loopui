@@ -20,6 +20,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/core` and `ui/input` strictly below `ui/components`), verified at 0 violations by `loopui_arch check`:
+  - Renamed `loopui/runtime/` (`Runtime::`) to `loopui/host/` (`Host::`) above `ui/`; moved frame/clipboard/window-command APIs (`FrameReason`, `Environment`, `WindowCommand`, `RequestNextFrame`, `RequestFrameAfter`, `GetFrameTimeUs`, `GetFrameDeltaMs`, `GetEnvironment`, `IsAutomated`, `RequestWindowCommand`, `Clipboard`) onto `UI::`.
+  - Moved `event_queue` into `loopui/platform/event_queue/` (`EventQueue::`), `memory` into `loopui/core/memory/`, pure crash notes/checks into `loopui/core/crash.{h,cpp}`, and `debug_overlay` into `loopui/host/debug_overlay.{h,cpp}`.
 - Replaced the hand-rolled C++ header parser in `loopui docs` (`harness/cli/apidocs.cpp`) with
   compiler-generated `docs/api.md` produced by `loopui_arch render api` and bundled into SDK
   release archives; `loopui docs <symbol> --raw` now queries `api.md` directly when the argument

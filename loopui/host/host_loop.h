@@ -3,9 +3,9 @@
 
 #include "loopui/core/time.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/runtime/context.h"
+#include "loopui/host/context.h"
 
-namespace Runtime::HostLoop
+namespace Host::HostLoop
 {
     inline u64 Now() { return Time::GetTickCountUs(); }
 

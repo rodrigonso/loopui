@@ -139,6 +139,7 @@ function(loopui_configure_compilation target)
 endfunction()
 
 set(LOOPUI_CORE_SOURCES
+    loopui/core/crash.cpp
     loopui/core/json.cpp
     loopui/core/perf.cpp
     loopui/core/time.cpp
@@ -149,6 +150,7 @@ set(LOOPUI_CORE_SOURCES
     loopui/core/types/synchronization.cpp
     loopui/platform/app_resources/app_resources.cpp
     loopui/platform/crash/crash.cpp
+    loopui/platform/event_queue/event_queue.cpp
     loopui/platform/icons/icons.cpp
     loopui/platform/input/drop.cpp
     loopui/platform/input/input.cpp
@@ -156,13 +158,13 @@ set(LOOPUI_CORE_SOURCES
     loopui/platform/tasks/tasks.cpp)
 
 set(LOOPUI_RUNTIME_SOURCES
-    loopui/runtime/context.cpp
-    loopui/runtime/event_queue.cpp
-    loopui/runtime/headless_host.cpp
-    loopui/runtime/offscreen_host.cpp
-    loopui/runtime/process.cpp
-    loopui/runtime/settings.cpp
-    loopui/runtime/window_host.cpp)
+    loopui/host/context.cpp
+    loopui/host/debug_overlay.cpp
+    loopui/host/headless_host.cpp
+    loopui/host/offscreen_host.cpp
+    loopui/host/process.cpp
+    loopui/host/settings.cpp
+    loopui/host/window_host.cpp)
 
 set(LOOPUI_IMAGE_SOURCES
     loopui/platform/image/image_internal.cpp)
@@ -179,13 +181,13 @@ set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/text_policy.cpp)
 
 set(LOOPUI_UI_SOURCES
+    loopui/ui/frame.cpp
     loopui/ui/ui.cpp
     loopui/ui/input/actions.cpp
     loopui/ui/input/input_router.cpp
     loopui/ui/input/touch.cpp
     loopui/ui/layout.cpp
     loopui/ui/animations.cpp
-    loopui/ui/debug_overlay.cpp
     loopui/ui/settings.cpp
     loopui/ui/theme.cpp
     loopui/ui/components/app_bar.cpp
@@ -266,7 +268,7 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/windowing/win32/win32_drop.cpp
     loopui/platform/windowing/win32/win32_windowing.cpp
     loopui/platform/tasks/win32/win32_tasks.cpp
-    loopui/platform/memory/win32/win32_memory.cpp
+    loopui/core/memory/win32/win32_memory.cpp
     loopui/platform/logging/win32/win32_logger.cpp
     loopui/platform/text/win32/win32_typography.cpp
     loopui/platform/renderer/d3d11/d3d11_image.cpp
@@ -309,7 +311,7 @@ if(APPLE)
         loopui/platform/input/macos/macos_input.mm
         loopui/platform/windowing/macos/macos_windowing.mm
         loopui/platform/tasks/macos/macos_tasks.mm
-        loopui/platform/memory/macos/macos_memory.cpp
+        loopui/core/memory/macos/macos_memory.cpp
         loopui/platform/logging/macos/macos_logger.cpp
         ${LOOPUI_MACOS_TYPOGRAPHY_SOURCE}
         ${LOOPUI_METAL_BACKEND_SOURCES})
@@ -325,8 +327,10 @@ endif()
 # A header added here must compile with nothing else included first.
 set(LOOPUI_PORTABLE_HEADERS
     loopui/core/compiler.h
+    loopui/core/crash.h
     loopui/core/emoji.h
     loopui/core/json.h
+    loopui/core/memory/memory.h
     loopui/core/perf.h
     loopui/core/time.h
     loopui/core/utils.h
@@ -349,10 +353,10 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/image/image_internal.h
     loopui/platform/input/drop.h
     loopui/platform/input/drop_internal.h
+    loopui/platform/event_queue/event_queue.h
     loopui/platform/input/input.h
     loopui/platform/input/input_internal.h
     loopui/platform/logging/logger.h
-    loopui/platform/memory/memory.h
     loopui/platform/renderer/glyph_atlas.h
     loopui/platform/renderer/draw_list.h
     loopui/platform/renderer/image_cache.h
@@ -363,18 +367,19 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/platform/renderer/renderer.h
     loopui/platform/renderer/shader_abi.h
     loopui/platform/renderer/types.h
-    loopui/runtime/app.h
-    loopui/runtime/context.h
-    loopui/runtime/event_queue.h
-    loopui/runtime/host_loop.h
-    loopui/runtime/hosts.h
-    loopui/runtime/offscreen_host.h
-    loopui/runtime/process.h
-    loopui/runtime/runtime.h
-    loopui/runtime/settings.h
+    loopui/host/app.h
+    loopui/host/context.h
+    loopui/host/debug_overlay.h
+    loopui/host/host_loop.h
+    loopui/host/hosts.h
+    loopui/host/offscreen_host.h
+    loopui/host/process.h
+    loopui/host/host.h
+    loopui/host/settings.h
     loopui/platform/tasks/tasks.h
     loopui/platform/tasks/tasks_internal.h
     loopui/platform/text/text.h
+    loopui/ui/frame.h
     loopui/ui/settings.h
     loopui/ui/input/actions.h
     loopui/ui/input/actions_internal.h
@@ -383,7 +388,6 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/ui.h
     loopui/ui/ui_internal.h
     loopui/ui/animations.h
-    loopui/ui/debug_overlay.h
     loopui/ui/components/component.h
     loopui/platform/windowing/windowing.h
     loopui/ui/components/app_bar.h
@@ -681,12 +685,12 @@ if(LOOPUI_BUILD_HEADER_CHECKS)
     add_dependencies(LoopUI LoopUIHeaderChecks)
 endif()
 
-add_library(LoopUIEntry OBJECT loopui/runtime/entry.cpp)
+add_library(LoopUIEntry OBJECT loopui/host/entry.cpp)
 target_link_libraries(LoopUIEntry PRIVATE LoopUI::LoopUI)
 target_precompile_headers(LoopUIEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 loopui_configure_compilation(LoopUIEntry)
 
-add_library(LoopUIHeadlessEntry OBJECT loopui/runtime/entry.cpp)
+add_library(LoopUIHeadlessEntry OBJECT loopui/host/entry.cpp)
 target_link_libraries(LoopUIHeadlessEntry PRIVATE LoopUI::LoopUI)
 target_compile_definitions(LoopUIHeadlessEntry PRIVATE LOOPUI_HEADLESS_ENTRY=1)
 target_precompile_headers(LoopUIHeadlessEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")

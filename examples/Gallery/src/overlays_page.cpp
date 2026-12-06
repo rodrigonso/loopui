@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "gallery.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/button.h"
 #include "loopui/ui/components/checkbox.h"
 #include "loopui/ui/components/flyouts/dropdown_menu.h"

@@ -1,10 +1,13 @@
 #pragma once
+#include "loopui/ui/frame.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/schar.h"
 
-namespace UI
+struct SArena;
+
+namespace Json
 {
-    enum class ComponentSize : u8;
+    struct Value;
 }
 
 namespace UI::Settings
@@ -70,8 +73,11 @@ namespace UI::Settings
         struct State;
         State* Create(SArena* permanentArena);
         void Bind(State* settings);
-        void Load();
+        void LoadConfig(const Json::Value* section, void* userData);
+        Json::Value SaveConfig(SArena* arena, void* userData);
+        void ApplyTheme();
         // Resolves the theme again, as when "System" must follow a change in the OS appearance.
         void RefreshTheme();
+        void SyncMotion();
     }
 }

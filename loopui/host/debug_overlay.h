@@ -3,7 +3,7 @@
 
 struct SArena;
 
-namespace UI::Internal::DebugOverlay
+namespace Host::DebugOverlay
 {
     struct State;
     State* Create(SArena* permanentArena);

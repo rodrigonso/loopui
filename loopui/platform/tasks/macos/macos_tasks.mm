@@ -4,8 +4,7 @@
 #import <dispatch/dispatch.h>
 
 #include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 #if !__has_feature(objc_arc)
 #error "The macOS tasks backend requires Objective-C ARC."
@@ -120,7 +119,7 @@ namespace Tasks
             Fn Work;
             CompletionFn Completion;
             void* Context;
-            Runtime::EventQueue::Queue* Completions;
+            EventQueue::Queue* Completions;
             void* Native;
             u32 PeriodMs;
             u32 Generation;
@@ -180,9 +179,9 @@ namespace Tasks
         static_assert(sizeof(void*) == 8);
         void Complete(void* data);
 
-        void QueueCompletion(Runtime::EventQueue::Queue* completions, u32 index, u32 generation)
+        void QueueCompletion(EventQueue::Queue* completions, u32 index, u32 generation)
         {
-            Runtime::EventQueue::Call(completions, Complete, (void*)(((uintptr_t)index << 32) | generation));
+            EventQueue::Call(completions, Complete, (void*)(((uintptr_t)index << 32) | generation));
         }
 
         void DispatchFire(u32 index, u32 generation)
@@ -237,7 +236,7 @@ namespace Tasks
         {
             TaskSystem* system = g_taskSystem;
             if (!system || IsShuttingDown(system)) return InvalidHandle;
-            Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
+            EventQueue::Queue* completions = EventQueue::Current();
             S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
 
             SLockAcquire(&system->Lock);
@@ -469,7 +468,7 @@ namespace Tasks
         ReleaseNative(nativeToRelease);
     }
 
-    u32 Backend::InFlight(Runtime::EventQueue::Queue* queue)
+    u32 Backend::InFlight(EventQueue::Queue* queue)
     {
         TaskSystem* system = g_taskSystem;
         if (!system) return 0;
@@ -484,7 +483,7 @@ namespace Tasks
     }
 
     // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
-    void Backend::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Backend::ReleaseQueue(EventQueue::Queue* queue)
     {
         TaskSystem* system = g_taskSystem;
         if (!system) return;

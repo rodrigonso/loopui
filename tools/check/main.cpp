@@ -104,6 +104,7 @@ namespace
     bool IsWinBackendRel(std::string_view lowerRel)
     {
         return lowerRel == "loopui/win32.h"
+            || lowerRel.starts_with("loopui/core/memory/win32/")
             || (lowerRel.starts_with("loopui/platform/")
                 && (Contains(lowerRel, "/win32/")
                     || Contains(lowerRel, "/d3d11/")
@@ -116,7 +117,7 @@ namespace
         return IsBackendPath(lowerRel)
             || InList(lowerRel, {
                 "loopui/layering_check.cpp", "loopui/win32.h", "loopui/macos.h",
-                "loopui/runtime/entry.cpp", "loopui/core/compiler.h" });
+                "loopui/host/entry.cpp", "loopui/core/compiler.h" });
     }
 
     bool IsNativePlatformHeader(std::string_view lowerInc)
@@ -818,7 +819,8 @@ namespace
             {
                 if (!it->is_directory(ec)) continue;
                 std::string name = ToLowerAscii(it->path().filename().generic_string());
-                if (IsBackendDirName(name))
+                std::string rel = ToLowerAscii(fs::relative(it->path(), coreDir, ec).generic_string());
+                if (IsBackendDirName(name) && rel != "memory/win32" && rel != "memory/macos")
                 {
                     violations.push_back({
                         it->path().generic_string(), 1, "LOOPUI001", "LAYERING VIOLATION",
@@ -1001,7 +1003,7 @@ int main(int argc, char** argv)
         ctx.IsWinBackend = IsWinBackendRel(lowerRel);
         ctx.IsSyncCpp = (lowerRel == "loopui/core/types/synchronization.cpp");
         ctx.IsTimeOrSyncCpp = ctx.IsSyncCpp || (lowerRel == "loopui/core/time.cpp");
-        ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/");
+        ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/") || lowerRel == "loopui/core/crash.cpp";
         ctx.IsLoggingDir = lowerRel.starts_with("loopui/platform/logging/");
         ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji.h") || lowerRel.starts_with("tests/");
         ctx.HeapAllowed = IsHeapAllowlisted(lowerRel);

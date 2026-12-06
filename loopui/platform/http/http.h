@@ -2,7 +2,7 @@
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sstring.h"
 
-namespace Runtime::EventQueue
+namespace EventQueue
 {
     struct Queue;
 }
@@ -104,10 +104,10 @@ namespace Http
     // Returns null when the header is absent or the response has no native headers.
     const SChar* GetResponseHeader(Response* response, const SChar* name);
 
-    u32 InFlight(Runtime::EventQueue::Queue* queue);
+    u32 InFlight(EventQueue::Queue* queue);
 
     namespace Internal
     {
-        void ReleaseQueue(Runtime::EventQueue::Queue* queue);
+        void ReleaseQueue(EventQueue::Queue* queue);
     }
 }

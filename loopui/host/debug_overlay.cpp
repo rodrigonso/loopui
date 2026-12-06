@@ -1,15 +1,15 @@
 #include "loopui/pch.h"
-#include "loopui/ui/debug_overlay.h"
+#include "loopui/host/debug_overlay.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/runtime/runtime.h"
 #include "loopui/ui/components/container.h"
 #include "loopui/ui/components/text/text.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 
-namespace UI::Internal::DebugOverlay
+namespace Host::DebugOverlay
 {
+    using namespace UI;
     namespace
     {
         struct SampleHistory
@@ -24,7 +24,7 @@ namespace UI::Internal::DebugOverlay
 
     struct State
     {
-        Input::ActionHandle Toggle = {};
+        UI::Input::ActionHandle Toggle = {};
         bool Shown = false;
         SampleHistory FrameTimes = {};
         SampleHistory WorkTimes = {};
@@ -56,8 +56,8 @@ namespace UI::Internal::DebugOverlay
     {
         State* state = SArena_PushAndZeroStruct(permanentArena, State);
         *state = {};
-        state->Toggle = Input::RegisterAction(S("runtime.toggleDebugOverlay"),
-            Input::ActionOptions{}
+        state->Toggle = UI::Input::RegisterAction(S("runtime.toggleDebugOverlay"),
+            UI::Input::ActionOptions{}
                 .Label(S("Toggle debug overlay"))
                 .Description(S("Show or hide LoopUI runtime diagnostics"))
                 .Default(::Input::PrimaryChord(::Input::Keys::Character(u'`'), ::Input::Modifier::Alt)));
@@ -68,7 +68,7 @@ namespace UI::Internal::DebugOverlay
 
     void Build()
     {
-        if (Input::Use(g_state->Toggle))
+        if (UI::Input::Use(g_state->Toggle))
         {
             g_state->Shown = !g_state->Shown;
             Renderer::SetGpuTimingEnabled(g_state->Shown);
@@ -78,7 +78,7 @@ namespace UI::Internal::DebugOverlay
             g_state->LastFrameTick = 0;
         }
         if (!g_state->Shown) return;
-        Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        UI::RequestNextFrame(UI::FrameReason::Animation);
 
             SArena* frame = GetArena();
 

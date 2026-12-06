@@ -8,7 +8,7 @@
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
 #include "loopui/platform/windowing/windowing.h"
-#include "loopui/runtime/event_queue.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 namespace
 {
@@ -294,7 +294,7 @@ namespace
     struct DropTarget final : IDropTarget
     {
         HWND Window = nullptr;
-        Runtime::EventQueue::Queue* Events = nullptr;
+        EventQueue::Queue* Events = nullptr;
         IDropTargetHelper* Helper = nullptr;
         DWORD Effect = DROPEFFECT_NONE;
         u32 AcceptedKinds = 0;
@@ -334,7 +334,7 @@ namespace
         {
             if (!data || !effect) return E_INVALIDARG;
             Last = ClientPoint(point);
-            g_feedback.NotePosted(Runtime::EventQueue::PostDropEnter(Events, Last.X, Last.Y, Summarize(data)));
+            g_feedback.NotePosted(EventQueue::PostDropEnter(Events, Last.X, Last.Y, Summarize(data)));
             AcceptedKinds = g_feedback.AwaitKinds();
             *effect = Effect = Choose(*effect, AcceptedKinds != 0);
             POINT at = { point.x, point.y };
@@ -347,7 +347,7 @@ namespace
             if (!effect) return E_INVALIDARG;
             const Point32 at = ClientPoint(point);
             if (at.X != Last.X || at.Y != Last.Y)
-                g_feedback.NotePosted(Runtime::EventQueue::PostDropMove(Events, at.X, at.Y));
+                g_feedback.NotePosted(EventQueue::PostDropMove(Events, at.X, at.Y));
             Last = at;
             AcceptedKinds = g_feedback.AwaitKinds();
             *effect = Effect = Choose(*effect, AcceptedKinds != 0);
@@ -360,7 +360,7 @@ namespace
         {
             AcceptedKinds = 0;
             Effect = DROPEFFECT_NONE;
-            g_feedback.NoteLeft(Runtime::EventQueue::PostDropLeave(Events));
+            g_feedback.NoteLeft(EventQueue::PostDropLeave(Events));
             if (Helper) Helper->DragLeave();
             return S_OK;
         }
@@ -371,7 +371,7 @@ namespace
             const Point32 at = ClientPoint(point);
             const u32 wantedKinds = AcceptedKinds ? AcceptedKinds : g_feedback.Kinds();
             AcceptedKinds = 0;
-            g_feedback.NotePosted(Runtime::EventQueue::PostDrop(Events, at.X, at.Y, ReadPayload(data, wantedKinds)));
+            g_feedback.NotePosted(EventQueue::PostDrop(Events, at.X, at.Y, ReadPayload(data, wantedKinds)));
             *effect = Effect & *effect;
             POINT screen = { point.x, point.y };
             if (Helper) Helper->Drop(data, &screen, *effect);
@@ -382,7 +382,7 @@ namespace
     DropTarget g_target;
 }
 
-bool Windowing::Internal::RegisterDropTarget(void* window, Runtime::EventQueue::Queue* events)
+bool Windowing::Internal::RegisterDropTarget(void* window, EventQueue::Queue* events)
 {
     RegisterFormats();
     g_target.Window = (HWND)window;

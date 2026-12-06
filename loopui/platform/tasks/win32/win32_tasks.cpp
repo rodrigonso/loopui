@@ -1,7 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/event_queue/event_queue.h"
 
 namespace Tasks
 {
@@ -24,7 +23,7 @@ namespace Tasks
             Fn Work;
             CompletionFn Completion;
             void* Context;
-            Runtime::EventQueue::Queue* Completions;
+            EventQueue::Queue* Completions;
             PTP_TIMER Timer;
             PTP_WORK WorkItem;
             u32 PeriodMs;
@@ -93,7 +92,7 @@ namespace Tasks
 
             Fn workFn = nullptr;
             void* ctx = nullptr;
-            Runtime::EventQueue::Queue* completions = nullptr;
+            EventQueue::Queue* completions = nullptr;
             u32 gen = 0;
 
             ::AcquireSRWLockExclusive(&sys->Lock);
@@ -142,7 +141,7 @@ namespace Tasks
 
             if (postCompletion)
             {
-                Runtime::EventQueue::Call(completions, Complete, PackCompletion(idx, gen));
+                EventQueue::Call(completions, Complete, PackCompletion(idx, gen));
             }
         }
 
@@ -159,7 +158,7 @@ namespace Tasks
         {
             TaskSystem* sys = g_taskSystem;
             if (!sys) return InvalidHandle;
-            Runtime::EventQueue::Queue* completions = Runtime::EventQueue::Current();
+            EventQueue::Queue* completions = EventQueue::Current();
             S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
 
             ::AcquireSRWLockExclusive(&sys->Lock);
@@ -407,7 +406,7 @@ namespace Tasks
         ::ReleaseSRWLockExclusive(&sys->Lock);
     }
 
-    u32 Backend::InFlight(Runtime::EventQueue::Queue* queue)
+    u32 Backend::InFlight(EventQueue::Queue* queue)
     {
         TaskSystem* sys = g_taskSystem;
         if (!sys) return 0;
@@ -421,7 +420,7 @@ namespace Tasks
         return count;
     }
 
-    void Backend::ReleaseQueue(Runtime::EventQueue::Queue* queue)
+    void Backend::ReleaseQueue(EventQueue::Queue* queue)
     {
         TaskSystem* sys = g_taskSystem;
         if (!sys) return;
