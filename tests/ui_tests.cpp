@@ -45,7 +45,7 @@
 #include "loopui/ui/components/controls/toolbar.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/settings.h"
-#include "loopui/ui/components/internal/text_core_internal.h"
+#include "loopui/ui/components/internal/text_core.h"
 #include <stdlib.h>
 
 void RunOptionsTests();
@@ -2479,7 +2479,7 @@ namespace
             UI::TextCore::ReleaseState(state);
             // Releasing the state let its runs go, but the range keeps its own.
             Kept = range && range->View.Text == run && width > 0.0f && UI::TextCore::Measure(*range->View.Text, 0, 8) == width
-                && SStr_Compare(range->View.Text->Request.Text, S("prepared")) == 0;
+                && SStr_Compare(UI::TextCore::RunText(*range->View.Text), S("prepared")) == 0;
             UI::TextCore::ReleasePreparedRange(range);
             SArena_Release(&Arena);
         }

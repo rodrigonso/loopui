@@ -222,9 +222,6 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/tabs/tabs_coverstrip.cpp
     loopui/ui/components/primitives/text.cpp
     loopui/ui/components/internal/text_core.cpp
-    loopui/ui/components/internal/text_core_edit.cpp
-    loopui/ui/components/internal/text_core_layout.cpp
-    loopui/ui/components/internal/text_edit.cpp
     loopui/ui/components/controls/text_editor.cpp
     loopui/ui/components/controls/text_input.cpp
     loopui/ui/components/controls/toggle.cpp
@@ -430,8 +427,6 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/ui/components/primitives/text_internal.h
     loopui/ui/components/internal/id_table.h
     loopui/ui/components/internal/text_core.h
-    loopui/ui/components/internal/text_core_internal.h
-    loopui/ui/components/internal/text_edit.h
     loopui/ui/components/controls/text_editor.h
     loopui/ui/components/controls/text_input.h
     loopui/ui/components/controls/toggle.h

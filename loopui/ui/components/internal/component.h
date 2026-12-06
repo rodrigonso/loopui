@@ -342,6 +342,29 @@ namespace UI
         return SquareIconPadding(iconWidth, iconHeight, padV);
     }
 
+    struct AffixFit
+    {
+        u16 FieldPadV;
+        Padding Button;
+    };
+
+    inline AffixFit FitAffixButton(Icons::Icon icon, u16 fontSize, ComponentSize fieldSize, ComponentSize buttonSize)
+    {
+        const Renderer::InlineMetrics metrics = Renderer::MeasureIcon(icon, fontSize);
+        const u16 controlHeight = (u16)(ComputeControlHeightNoBorder(fieldSize) + (f32)c_controlBorderFrame + 0.5f);
+        const u16 button = (u16)(metrics.LineBox.Height + c_controlBorderFrame);
+        const u16 room = controlHeight > button + c_controlBorderFrame ? (u16)(controlHeight - button - c_controlBorderFrame) : (u16)0;
+
+        AffixFit fit = {};
+        const u16 preferredPadV = Sp(Theme::Spacing::XXS);
+        const u16 maxPadV = (u16)(room / 2u);
+        fit.FieldPadV = preferredPadV < maxPadV ? preferredPadV : maxPadV;
+        const u16 contentBox =
+            controlHeight > c_controlBorderFrame + 2u * fit.FieldPadV ? (u16)(controlHeight - c_controlBorderFrame - 2u * fit.FieldPadV) : (u16)0;
+        fit.Button = FitAffixPadding(metrics.Natural.Width, metrics.LineBox.Height, ComponentPadding(buttonSize).Top, contentBox);
+        return fit;
+    }
+
     inline bool TakeRemoveKey()
     {
         bool taken = false;

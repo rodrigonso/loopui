@@ -1,6 +1,5 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/fields/number_field.h"
-#include "loopui/ui/components/internal/text_edit.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
@@ -200,7 +199,7 @@ namespace UI::NumberField
             if (TextInput::IsFocused(state->Field)) TextInput::RequestFocus(state->Field, false);
         }
 
-        const TextEdit::AffixFit fit = TextEdit::FitAffixButton(IconId::Add, fontSize, size, c_stepperSize);
+        const AffixFit fit = FitAffixButton(IconId::Add, fontSize, size, c_stepperSize);
         Padding fieldPadding = ComponentPadding(size);
         fieldPadding.Top = fieldPadding.Right = fieldPadding.Bottom = fit.FieldPadV;
 

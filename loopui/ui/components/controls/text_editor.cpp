@@ -1,5 +1,4 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/internal/text_edit.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/scroll_core.h"
@@ -28,7 +27,7 @@ namespace UI::TextEditor
     {
         Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("value"), CaptureString(arena, TextCore::PeekText(data.Content)));
-        TextEdit::CaptureCaret(arena, &value, data.Frame);
+        TextCore::CaptureCaret(arena, &value, data.Frame);
         Json::ObjectSet(arena, &value, S("readOnly"), Json::MakeBool(data.ReadOnly));
         Json::ObjectSet(arena, &value, S("lineNumbers"), Json::MakeBool(data.LineNumbers));
         Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Frame.ScrollLine));
@@ -50,7 +49,7 @@ namespace UI::TextEditor
         f32 ScrollX = 0.0f;
         f32 ViewportWidth = 0.0f;
         f32 ViewportHeight = 0.0f;
-        TextEdit::EditSession Session = {};
+        TextCore::EditSession Session = {};
         u8 SelectionRequested : 1 = false;
         u8 SelectionFocusRequested : 1 = false;
         u8 RevealSelectionRequested : 1 = false;
@@ -72,7 +71,7 @@ namespace UI::TextEditor
     {
         State* state = SArena_PushAndZeroStruct(arena, State);
         state->Edit = TextCore::MakeState(arena,
-            { .Interaction = TextCore::Mode::Editable, .InitialCapacity = initialCapacity });
+            { .Editable = true, .InitialCapacity = initialCapacity });
         state->RevealViewportWidth = -1.0f;
         state->RevealViewportHeight = -1.0f;
         state->FrameViewport = {};
@@ -136,7 +135,7 @@ namespace UI::TextEditor
 
     void RequestFocus(State* state, bool selectAll)
     {
-        if (state) TextEdit::RequestEditFocus(&state->Session, selectAll);
+        if (state) TextCore::RequestEditFocus(&state->Session, selectAll);
     }
 
     bool IsFocused(State* state) { return state && state->Session.WasKeyboardActive; }
@@ -230,7 +229,7 @@ namespace UI::TextEditor
             Element* owner = GetElement(element->DataAs<ViewportResult>().Owner);
             if (!owner || !owner->Is<Result>()) return;
             Result::Data* d = &owner->DataAs<Result>();
-            bool isKeyboardActive = TextEdit::IsEditorActive(d->EditorIdentity);
+            bool isKeyboardActive = TextCore::IsEditorActive(d->EditorIdentity);
             TextCore::Frame frame = d->Frame;
             frame.Focused = isKeyboardActive;
             if (!frame.Layout) return;
@@ -282,7 +281,7 @@ namespace UI::TextEditor
                 return;
             }
 
-            state->ScrollX = TextEdit::ScrollCaretX(caret.X, state->ScrollX, layout->ContentWidth, state->ViewportWidth);
+            state->ScrollX = TextCore::ScrollCaretX(caret.X, state->ScrollX, layout->ContentWidth, state->ViewportWidth);
         }
 
     }
@@ -298,7 +297,7 @@ namespace UI::TextEditor
         S_FAIL_IF(!state);
         const u64 frameTimeUs = UI::GetFrameTimeUs();
 
-        TextEdit::BeginEditFrame(&state->Session);
+        TextCore::BeginEditFrame(&state->Session);
         state->ScrollPastEnd = options._ScrollPastEnd;
 
         auto config = TextCore::GetConfig(state->Edit);
@@ -392,7 +391,7 @@ namespace UI::TextEditor
 
         ElementResult contentResult = ResultFromElement(&content);
 
-        TextEdit::ApplyFocusRequests(&state->Session, state->Edit, content.ID, options._AutoFocus);
+        TextCore::ApplyFocusRequests(&state->Session, state->Edit, content.ID, options._AutoFocus);
 
         if (state->SelectionRequested)
         {
@@ -407,7 +406,7 @@ namespace UI::TextEditor
         }
 
         const ScrollCore::Pt pt = ScrollPt(state);
-        TextEdit::EditView view = {};
+        TextCore::EditView view = {};
         view.FocusTarget = content.ID;
         view.TextElement = &content;
         view.Layout = layout;
@@ -417,7 +416,7 @@ namespace UI::TextEditor
         view.ScrollOffsetY = pt.Off;
         view.ViewportHeight = state->ViewportHeight;
         view.SelectLineOnTripleClick = true;
-        const TextEdit::EditOutcome outcome = TextEdit::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
+        const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
         const bool changed = outcome.Changed;
 
         if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
@@ -455,7 +454,7 @@ namespace UI::TextEditor
         renderData->Frame.LastActivityTimeUs = state->Session.LastActivityTimeUs;
         renderData->Frame.Multiline = true;
 
-        renderData->Palette = TextEdit::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+        renderData->Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
 
         Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
         state->ViewportWidth = (f32)(textBox.Right - textBox.Left);

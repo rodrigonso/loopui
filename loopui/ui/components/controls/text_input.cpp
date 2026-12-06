@@ -1,5 +1,4 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/internal/text_edit.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -27,7 +26,7 @@ namespace UI::TextInput
     {
         Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("value"), CaptureString(arena, TextCore::PeekText(data.Content)));
-        TextEdit::CaptureCaret(arena, &value, data.Frame);
+        TextCore::CaptureCaret(arena, &value, data.Frame);
         Json::ObjectSet(arena, &value, S("readOnly"), Json::MakeBool(data.ReadOnly));
         Json::ObjectSet(arena, &value, S("multiline"), Json::MakeBool(data.Frame.Multiline));
         Json::ObjectSet(arena, &value, S("password"), Json::MakeBool(data.Password));
@@ -66,7 +65,7 @@ namespace UI::TextInput
         f32 ScrollX = 0.0f;
         ScrollCore::LinearState ScrollY = {};
         f32 LastContentWidth = 0.0f;
-        TextEdit::EditSession Session = {};
+        TextCore::EditSession Session = {};
         u8 Revealed : 1 = false;
 
         struct BuildFrame
@@ -108,7 +107,7 @@ namespace UI::TextInput
     {
         State* state = SArena_PushAndZeroStruct(arena, State);
         state->Edit = TextCore::MakeState(
-            arena, { .Interaction = TextCore::Mode::Editable, .InitialCapacity = initialCapacity,
+            arena, { .Editable = true, .InitialCapacity = initialCapacity,
                 .BufferReserve = TextCore::FieldBufferReserve, .UndoBudgetBytes = TextCore::FieldUndoBudget });
         state->Arena = arena;
         return state;
@@ -141,7 +140,7 @@ namespace UI::TextInput
 
     void RequestFocus(State* state, bool selectAll)
     {
-        if (state) TextEdit::RequestEditFocus(&state->Session, selectAll);
+        if (state) TextCore::RequestEditFocus(&state->Session, selectAll);
     }
 
     bool IsFocused(const State* state) { return state && state->Session.WasKeyboardActive; }
@@ -160,7 +159,7 @@ namespace UI::TextInput
             Element* owner = GetElement(element->DataAs<TextAreaResult>().Owner);
             if (!owner || !owner->Is<Result>()) return;
             Result::Data* d = &owner->DataAs<Result>();
-            bool isKeyboardActive = TextEdit::IsEditorActive(d->EditorIdentity);
+            bool isKeyboardActive = TextCore::IsEditorActive(d->EditorIdentity);
             TextCore::Frame frame = d->Frame;
             frame.Focused = isKeyboardActive;
             if (!frame.Layout) return;
@@ -192,7 +191,7 @@ namespace UI::TextInput
         {
             if (!layout || viewportWidth <= 0.0f || wraps) return 0.0f;
             const TextCore::Caret caret = TextCore::CaretFromIndex(layout, cursor);
-            return TextEdit::ScrollCaretX(caret.X, current, layout->ContentWidth, viewportWidth);
+            return TextCore::ScrollCaretX(caret.X, current, layout->ContentWidth, viewportWidth);
         }
 
         f32 MaxScrollY(const TextCore::Layout* layout, f32 viewportHeight, bool multiline)
@@ -236,7 +235,7 @@ namespace UI::TextInput
         S_FAIL_IF(!id);
         S_FAIL_IF(!state);
 
-        TextEdit::BeginEditFrame(&state->Session);
+        TextCore::BeginEditFrame(&state->Session);
 
         bool password = options._Password;
         bool multiline = options._Multiline && !password;
@@ -294,7 +293,7 @@ namespace UI::TextInput
 
             if (!multiline && options._Style == FieldStyle::Outlined && !options.Layout.Height.Set)
             {
-                const TextEdit::AffixFit fit = TextEdit::FitAffixButton(measured, fontSize, size, c_affixButtonSize);
+                const AffixFit fit = FitAffixButton(measured, fontSize, size, c_affixButtonSize);
                 padding.Top = padding.Bottom = fit.FieldPadV;
                 affixButton.Padding(fit.Button);
             }
@@ -349,7 +348,7 @@ namespace UI::TextInput
         TextCore::NotePainted(state->Mask);
         renderData->Frame.Placeholder = placeholder;
         renderData->Frame.Multiline = multiline;
-        renderData->Palette = TextEdit::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+        renderData->Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
 
         ElementOptions textAreaOpts = {};
         if (fitToText)
@@ -457,13 +456,13 @@ namespace UI::TextInput
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
         state->LastContentWidth = contentWidth;
 
-        const bool focusRequested = TextEdit::ApplyFocusRequests(&state->Session, edit, container.ID, frame.AutoFocus);
+        const bool focusRequested = TextCore::ApplyFocusRequests(&state->Session, edit, container.ID, frame.AutoFocus);
 
         const bool masked = frame.Password && !state->Revealed;
         const TextCore::Layout* layout =
             ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
-        TextEdit::EditView view = {};
+        TextCore::EditView view = {};
         view.FocusTarget = container.ID;
         view.TextElement = &textArea;
         view.Layout = layout;
@@ -472,7 +471,7 @@ namespace UI::TextInput
         view.ScrollOffsetY = ScrollCore::Displayed(state->ScrollY);
         view.ViewportHeight = contentHeight;
         view.SelectLineOnTripleClick = multiline;
-        const TextEdit::EditOutcome outcome = TextEdit::ProcessEditInput(&state->Session, edit, containerResult, view);
+        const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, edit, containerResult, view);
         const bool changed = outcome.Changed;
 
         layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
@@ -526,7 +525,7 @@ namespace UI::TextInput
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
         result.Submitted = containerResult.Submitted
-            && TextEdit::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
+            && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
         result.SubmitModifiers = result.Submitted ? containerResult.SubmitModifiers : (u16)0;
         return result;
     }

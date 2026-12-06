@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/ui/components/internal/text_core_internal.h"
+#include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/input/input.h"
 namespace UI
@@ -9,19 +9,6 @@ namespace UI
     namespace
     {
         constexpr f32 c_minWrapWidth = 0.001f;
-        constexpr u32 c_labelRunMaxAge = 1;
-        constexpr size_t c_labelRunGarbageFloor = 1024u * 1024u;
-        constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
-        constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
-
-        SArena* g_frameTextArena = nullptr;
-        SArray<TextCore::State*> g_frameStates = {};
-        SArray<TextCore::Run*> g_frameRuns = {};
-
-        // The label cache: one state for the process, so it needs no arena of its own.
-        TextCore::State g_labelState;
-        TextCore::State* g_labels = nullptr;
-        u32 g_labelCheckedFrame = 0;
 
         constexpr u32 c_maxInternedFontFamilies = 32;
         SArena* g_fontFamilyArena = nullptr;
@@ -29,38 +16,29 @@ namespace UI
         u32 g_fontFamilyCount = 0;
         const SChar* g_lastFontFamilyIn = nullptr;
         const SChar* g_lastFontFamilyOut = nullptr;
+        bool g_textCleanupRegistered = false;
 
         void ReleaseTextFrameResources()
         {
-            if (!g_frameTextArena && !g_labels && g_frameRuns.Count == 0 && g_frameStates.Count == 0) return;
-            TextCore::Internal::CheckThread();
-            for (u32 i = 0; i < g_frameRuns.Count; i++)
-                TextCore::Internal::ReleaseRun(g_frameRuns.Data[i]);
-            for (u32 i = 0; i < g_frameStates.Count; i++)
-                TextCore::ReleaseState(g_frameStates.Data[i]);
-            g_frameRuns = {};
-            g_frameStates = {};
-            TextCore::Internal::TrimRuns(g_labels, c_labelRunMaxAge, c_labelRunGarbageFloor);
-            SArena_Reset(g_frameTextArena);
+            TextCore::EndLabelFrame();
         }
 
         void ShutdownText()
         {
-            // The process is shutting down after its UI threads: this thread takes text over, then lets go.
-            TextCore::Internal::ForgetThread();
-            ReleaseTextFrameResources();
-            TextCore::ReleaseState(g_labels);
-            g_labels = nullptr;
-            g_labelCheckedFrame = 0;
-            SArena_Release(g_frameTextArena);
-            g_frameTextArena = nullptr;
+            TextCore::ShutdownLabels();
             SArena_Release(g_fontFamilyArena);
             g_fontFamilyArena = nullptr;
             g_fontFamilyCount = 0;
             g_lastFontFamilyIn = nullptr;
             g_lastFontFamilyOut = nullptr;
-            TextCore::Internal::ReleaseStoragePool();
-            TextCore::Internal::ForgetThread();
+            g_textCleanupRegistered = false;
+        }
+
+        void EnsureTextCleanup()
+        {
+            if (g_textCleanupRegistered) return;
+            Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
+            g_textCleanupRegistered = true;
         }
 
         const SChar* InternFontFamily(const SChar* family)
@@ -79,7 +57,7 @@ namespace UI
             if (g_fontFamilyCount >= c_maxInternedFontFamilies) return CopyFrameText(family);
             if (!g_fontFamilyArena)
             {
-                Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
+                EnsureTextCleanup();
                 g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
             }
             const u32 length = SStr_Length(family);
@@ -89,45 +67,6 @@ namespace UI
             g_lastFontFamilyIn = family;
             g_lastFontFamilyOut = copy;
             return copy;
-        }
-
-        void EnsureFrameArrays()
-        {
-            TextCore::Internal::CheckThread();
-            if (g_frameRuns.Arena) return;
-            if (!g_frameTextArena)
-            {
-                Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
-                g_frameTextArena = SArena_Create({ .Name = "frame text", .Trim = SArenaTrim::Adaptive, .RetainFloor = c_frameTextRetainBytes,
-                    .TrimMinimum = c_frameTextTrimBytes });
-            }
-            g_frameStates = SArray_Make<TextCore::State*>(g_frameTextArena);
-            g_frameRuns = SArray_Make<TextCore::Run*>(g_frameTextArena);
-        }
-
-        TextCore::State* Labels()
-        {
-            TextCore::Internal::CheckThread();
-            if (!g_labels)
-            {
-                Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
-                memset(&g_labelState, 0, sizeof(g_labelState));
-                g_labelState.ClearEpoch = 1;
-                TextCore::SetConfig(&g_labelState, {});
-                g_labels = &g_labelState;
-            }
-            const u32 frame = GetCurrentFrame();
-            if (g_labelCheckedFrame != frame)
-            {
-                g_labelCheckedFrame = frame;
-                const u32 metricsGen = Renderer::GetFontMetricsGeneration();
-                const u32 fontGen = Renderer::GetDefaultFontGeneration();
-                if (g_labels->RetainedStorage && (g_labels->RunGeneration != metricsGen || g_labels->RunFontGeneration != fontGen))
-                {
-                    TextCore::ClearRuns(g_labels);
-                }
-            }
-            return g_labels;
         }
 
         bool UsesLineLayout(const TextResult::Data* data) { return data->Wrapping == TextWrap::Wrap || data->HasHardBreak; }
@@ -148,45 +87,26 @@ namespace UI
             if (data->MetricsResolved) return data->Metrics;
             data->MetricsResolved = true;
 
-            TextCore::Run* run = nullptr;
             if (!data->HasHardBreak && data->String.Data && data->String.Data->Length)
             {
-                run = TextCore::Retain(Labels(), { data->String.Data->Base, data->String.Data->Length,
-                    data->FontFamily, data->FontSize, data->StyleFlags, nullptr, 0 });
-            }
-            if (!run)
-            {
-                data->Metrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
-                return data->Metrics;
-            }
-
-            if (!run->HasWholeMetrics)
-            {
-                run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
-                run->WholeMetrics.Natural.Width = run->WholeMetrics.LineBox.Width =
-                    (u16)min(ceilf(TextCore::Measure(*run, 0, run->Request.Length)), (f32)UINT16_MAX);
-                bool hasBreak = false;
-                for (u32 i = 0; i < run->Request.Length; ++i)
+                EnsureTextCleanup();
+                u32 epoch = 0;
+                TextCore::LabelMetrics label = {};
+                TextCore::Run* run = TextCore::AcquireLabelRun(
+                    { data->String.Data->Base, data->String.Data->Length, data->FontFamily, data->FontSize, data->StyleFlags, nullptr, 0 },
+                    &epoch, &label);
+                if (run)
                 {
-                    const SChar ch = run->Request.Text[i];
-                    if (ch == u' ' || ch == u'\t' || ch == u'-' || ch == u'/' || ch >= 0x2000)
-                    {
-                        hasBreak = true;
-                        break;
-                    }
+                    data->Metrics = label.Face;
+                    data->LabelRun = run;
+                    data->LabelEpoch = epoch;
+                    data->HasBreakOpportunity = label.HasBreakOpportunity;
+                    data->HasTrailingSpace = label.HasTrailingSpace;
+                    return data->Metrics;
                 }
-                run->HasBreakOpportunity = hasBreak;
-                const SChar last = run->Request.Length ? run->Request.Text[run->Request.Length - 1] : 0;
-                run->HasTrailingSpace = last == u' ' || last == u'\t';
-                run->HasWholeMetrics = true;
             }
-            data->Metrics = run->WholeMetrics;
-            data->LabelRun = run;
-            data->LabelEpoch = Labels()->ClearEpoch;
 
-            TextCore::Internal::AddRef(run);
-            EnsureFrameArrays();
-            SArray_Push(&g_frameRuns, run);
+            data->Metrics = Renderer::MeasureInlineFaceMetrics(data->FontFamily, data->FontSize, data->StyleFlags);
             return data->Metrics;
         }
 
@@ -211,10 +131,8 @@ namespace UI
         {
             if (!data->Lines)
             {
-                EnsureFrameArrays();
-                data->Lines = TextCore::Internal::MakeTransientState(g_frameTextArena);
-                data->Lines->RunSource = Labels();
-                SArray_Push(&g_frameStates, data->Lines);
+                EnsureTextCleanup();
+                data->Lines = TextCore::MakeFrameLabelState();
                 TextCore::SetText(data->Lines, data->String.Data ? data->String.Data->Base : nullptr,
                     data->String.Data ? data->String.Data->Length : 0);
             }
@@ -244,7 +162,7 @@ namespace UI
         bool FitsSingleLine(const TextResult::Data* data, const Renderer::InlineMetrics& metrics, u32 maxWidth, bool minContent)
         {
             if (data->HasHardBreak || data->Lines) return false;
-            if (data->LabelRun && (data->LabelRun->HasTrailingSpace || (minContent && data->LabelRun->HasBreakOpportunity))) return false;
+            if (data->LabelRun && (data->HasTrailingSpace || (minContent && data->HasBreakOpportunity))) return false;
             return maxWidth == SizeUnbounded || metrics.Natural.Width <= maxWidth;
         }
 
@@ -267,7 +185,7 @@ namespace UI
                 d->Truncated = d->Overflow != Renderer::TextOverflow::Visible && (i32)lineHeight > max(0, content.Bottom - content.Top);
                 if (d->LabelRun)
                 {
-                    if (!d->Prepared) d->Prepared = TextCore::Internal::PrepareWhole(d->LabelRun, overflow);
+                    if (!d->Prepared) d->Prepared = TextCore::PrepareLabelWhole(d->LabelRun, overflow);
                     TextCore::Draw(d->Prepared, content, d->TextColor, d->Align, overflow);
                 }
                 return;
@@ -376,7 +294,7 @@ namespace UI
         data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)metrics.Natural.Width > max(0, rect.Right - rect.Left);
         if (data->LabelRun && !data->Prepared)
         {
-            data->Prepared = TextCore::Internal::PrepareWhole(data->LabelRun, data->Overflow);
+            data->Prepared = TextCore::PrepareLabelWhole(data->LabelRun, data->Overflow);
         }
         TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, data->Overflow);
     }
@@ -410,21 +328,22 @@ namespace UI
         void TryReuseCachedLabel(const TextResult::Data& prev, TextResult::Data* frameData)
         {
             if (frameData->MetricsResolved || frameData->HasHardBreak || !prev.LabelRun) return;
-            TextCore::State* labels = Labels();
+            if (prev.FontFamily != frameData->FontFamily || prev.FontSize != frameData->FontSize || prev.StyleFlags != frameData->StyleFlags)
+                return;
             const u32 textLen = frameData->String.Data ? frameData->String.Data->Length : 0;
             const SChar* textBase = textLen ? frameData->String.Data->Base : nullptr;
-            if (prev.LabelEpoch != labels->ClearEpoch || !prev.LabelRun->HasWholeMetrics
-                || prev.FontFamily != frameData->FontFamily || prev.FontSize != frameData->FontSize
-                || prev.StyleFlags != frameData->StyleFlags || prev.LabelRun->Request.Length != textLen
-                || (textLen && memcmp(prev.LabelRun->Request.Text, textBase, (size_t)textLen * sizeof(SChar)) != 0))
+            TextCore::LabelMetrics label = {};
+            if (!TextCore::TryReuseLabelRun(prev.LabelRun, prev.LabelEpoch,
+                    { textBase, textLen, frameData->FontFamily, frameData->FontSize, frameData->StyleFlags, nullptr, 0 }, &label))
             {
                 return;
             }
-            TextCore::Internal::TouchRun(labels, prev.LabelRun);
-            frameData->Metrics = prev.LabelRun->WholeMetrics;
+            frameData->Metrics = label.Face;
             frameData->MetricsResolved = true;
             frameData->LabelRun = prev.LabelRun;
             frameData->LabelEpoch = prev.LabelEpoch;
+            frameData->HasBreakOpportunity = label.HasBreakOpportunity;
+            frameData->HasTrailingSpace = label.HasTrailingSpace;
             if (prev.Overflow == frameData->Overflow) frameData->Prepared = prev.Prepared;
         }
     }

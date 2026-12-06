@@ -31,6 +31,8 @@ namespace UI
             u32 LabelEpoch = 0;
             TextWrap Wrapping = TextWrap::Wrap;
             bool HasHardBreak = false;
+            bool HasBreakOpportunity = false;
+            bool HasTrailingSpace = false;
             bool Truncated = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

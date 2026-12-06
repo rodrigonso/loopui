@@ -8,7 +8,6 @@ namespace UI::TextCore
 {
     struct State;
     struct Run;
-    struct PreparedRange;
     struct Paragraph;
 
     inline constexpr size_t ReflowMetricMemoryBudget = 4u * 1024u * 1024u;
@@ -18,11 +17,9 @@ namespace UI::TextCore
     inline constexpr size_t DocumentUndoBudget = 4ull * 1024ull * 1024ull;
     inline constexpr size_t FieldUndoBudget = 256ull * 1024ull;
 
-    enum class Mode : u8 { Display, Selectable, Editable };
-
     struct Config
     {
-        Mode Interaction = Mode::Display;
+        u8 Editable : 1 = false;
         u8 Multiline : 1 = false;
         u8 ReadOnly : 1 = false;
         u8 Masked : 1 = false;
@@ -38,18 +35,25 @@ namespace UI::TextCore
     void SetConfig(State* state, const Config& config);
     Config GetConfig(const State* state);
 
+    struct ShapedRange
+    {
+        Run* Text = nullptr;
+        u32 Start = 0;
+        u32 Length = 0;
+        f32 Left = 0.0f;
+        f32 Width = 0.0f;
+        const u32* VisualClusters = nullptr;
+        u32 VisualClusterCount = 0;
+    };
+    struct PreparedRange
+    {
+        ShapedRange View = {};
+    };
+
     Run* Retain(State* state, const Renderer::Text::ShapeRequest& request);
     void ClearRuns(State* state);
-    Renderer::FontMetrics GetRunMetrics(const Run& run);
     f32 Measure(const Run& run, u32 start, u32 length);
-    u32 Fit(const Run& run, u32 start, u32 length, f32 width);
-    u32 HitTest(const Run& run, u32 start, u32 length, f32 x);
-    u32 BoundaryBefore(const Run& run, u32 position);
-    u32 BoundaryAfter(const Run& run, u32 position);
-    u32 NextBoundary(const Run& run, u32 position);
-    void Draw(Run* run, u32 start, u32 length, Rect32 rect, Color color,
-        Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
+    const SChar* RunText(const Run& run);
 
     // A range's geometry, copied into arena, which must outlive it. It keeps the run alive until
     // ReleasePreparedRange, which frees nothing: the arena does.
@@ -59,6 +63,19 @@ namespace UI::TextCore
     void Draw(const PreparedRange* range, Rect32 rect, Color color,
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
+
+    struct LabelMetrics
+    {
+        Renderer::InlineMetrics Face = {};
+        u8 HasBreakOpportunity : 1 = false;
+        u8 HasTrailingSpace : 1 = false;
+    };
+    Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics);
+    bool TryReuseLabelRun(Run* run, u32 epoch, const Renderer::Text::ShapeRequest& request, LabelMetrics* outMetrics);
+    PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
+    State* MakeFrameLabelState();
+    void EndLabelFrame();
+    void ShutdownLabels();
 
     struct Line
     {
@@ -84,7 +101,6 @@ namespace UI::TextCore
         const SChar* FontFamily = nullptr;
         u16 FontSize = 0;
         u16 StyleFlags = 0;
-        State* TemporaryOwner = nullptr;
     };
 
     SString GetText(State* state);
@@ -95,26 +111,11 @@ namespace UI::TextCore
         u16 fontSize, u16 styleFlags);
     const Layout* GetLayout(const State* state);
 
-    const Layout* Wrap(SArena* dest, SArena* scratch, const SChar* text, u32 length, f32 wrapWidth,
-        const SChar* fontFamily, u16 fontSize, u16 styleFlags);
-    const Layout* Wrap(SArena* dest, SArena* scratch, SString text, f32 wrapWidth,
-        const SChar* fontFamily, u16 fontSize, u16 styleFlags);
-    void ReleaseLayout(const Layout* layout);
     f32 UnwrappedContentWidth(const Layout* layout);
     u32 LineIndexFromIndex(const Layout* layout, u32 index);
     u32 LineStart(const Layout* layout, u32 lineIndex);
     u32 LineEnd(const Layout* layout, u32 lineIndex);
 
-    struct ShapedRange
-    {
-        Run* Text = nullptr;
-        u32 Start = 0;
-        u32 Length = 0;
-        f32 Left = 0.0f;
-        f32 Width = 0.0f;
-        const u32* VisualClusters = nullptr;
-        u32 VisualClusterCount = 0;
-    };
     struct PreparedLines
     {
         const Layout* Layout = nullptr;
@@ -142,13 +143,14 @@ namespace UI::TextCore
     void SelectAll(State* state);
     void SelectWordAt(State* state, u32 index);
     void ClampSelection(State* state);
-    struct LineContext { const TextCore::Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
+    struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
     bool ProcessKeyboard(State* state, const ElementResult& result, const LineContext& lines, SArena* scratch,
         bool insertLineBreak = false);
+
     struct Palette { Color Text = {}; Color Placeholder = {}; Color Selection = {}; Color Caret = {}; };
     struct Frame
     {
-        const TextCore::Layout* Layout = nullptr;
+        const Layout* Layout = nullptr;
         u32 Cursor = 0;
         u32 Mark = 0;
         const SChar* Placeholder = nullptr;
@@ -163,4 +165,42 @@ namespace UI::TextCore
         u32* first, u32* last);
     Rect32 LineRect(const Rect32& content, u32 lineIndex, u32 baseLine, f32 lineHeight, bool multiline);
     void Paint(const Frame& frame, const Rect32& content, const Palette& palette);
+
+    bool SubmitSurfaces(const Config& config, u16 modifiers);
+    bool IsEditorActive(ElementID identity);
+    Palette PaletteFor(Color text);
+    void CaptureCaret(SArena* arena, Json::Value* value, const Frame& frame);
+    f32 ScrollCaretX(f32 caretX, f32 scrollX, f32 contentWidth, f32 viewportWidth);
+
+    struct EditSession
+    {
+        u64 LastActivityTimeUs = 0;
+        u32 LastFrameBuilt = 0;
+        u8 WasKeyboardActive : 1 = false;
+        u8 AutoFocusApplied : 1 = false;
+        u8 FocusRequested : 1 = false;
+        u8 FocusSelectAll : 1 = false;
+    };
+    void BeginEditFrame(EditSession* session);
+    void RequestEditFocus(EditSession* session, bool selectAll);
+    bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus);
+
+    struct EditView
+    {
+        ElementID FocusTarget = {};
+        Element* TextElement = nullptr;
+        const Layout* Layout = nullptr;
+        Rect32 TextRect = {};
+        f32 ScrollX = 0.0f;
+        u32 ScrollLine = 0;
+        f32 ScrollOffsetY = 0.0f;
+        f32 ViewportHeight = 0.0f;
+        bool SelectLineOnTripleClick = false;
+    };
+    struct EditOutcome
+    {
+        bool Changed = false;
+        bool CaretMoved = false;
+    };
+    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view);
 }
