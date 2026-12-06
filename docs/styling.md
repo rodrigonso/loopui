@@ -2,7 +2,7 @@
 
 The rules, tokens and APIs LoopUI's components follow. Values live in `loopui/ui/theme.h`
 (colours, radii, elevation), `loopui/ui/animations.h` (`UI::Motion`),
-`loopui/ui/components/component.h` (metrics) and `loopui/ui/components/chrome.h` (paint helpers).
+`loopui/ui/components/internal/component.h` (metrics) and `loopui/ui/components/internal/chrome.h` (paint helpers).
 `examples/Gallery` shows every component in every state, theme, accent and size.
 
 ## Design rules

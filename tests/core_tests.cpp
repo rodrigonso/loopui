@@ -2,10 +2,10 @@
 #include "loopui/core/json.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
-#include "loopui/ui/components/calendar.h"
-#include "loopui/ui/components/collections/id_table.h"
-#include "loopui/ui/components/flyouts/color_picker.h"
-#include "loopui/ui/components/flyouts/flyout_core.h"
+#include "loopui/ui/components/controls/calendar.h"
+#include "loopui/ui/components/internal/id_table.h"
+#include "loopui/ui/components/composites/pickers/color_picker.h"
+#include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/layout.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/image/image_internal.h"
@@ -550,53 +550,53 @@ namespace
                 for (u32 b = 0; b < 256; b += 15)
                 {
                     const Color color((u8)r, (u8)g, (u8)b, 200);
-                    exact &= UI::HsvToRgb(UI::RgbToHsv(color), 200) == color;
+                    exact &= UI::ColorPicker::HsvToRgb(UI::ColorPicker::RgbToHsv(color), 200) == color;
                 }
         Expect(exact, "RGB <-> HSV round-trips");
-        const UI::Hsv blue = UI::RgbToHsv(Color(0, 0, 255));
+        const UI::ColorPicker::Hsv blue = UI::ColorPicker::RgbToHsv(Color(0, 0, 255));
         Expect(blue.H > 239.9f && blue.H < 240.1f && blue.S == 1.0f && blue.V == 1.0f, "blue HSV");
-        Expect(UI::RgbToHsv(Color(128, 128, 128)).S == 0.0f, "gray has zero saturation");
-        Expect(UI::HsvToRgb({ 120.0f, 1.0f, 1.0f }) == Color(0, 255, 0), "120 deg is green");
-        Expect(UI::HsvToRgb({ 360.0f, 1.0f, 1.0f }) == Color(255, 0, 0), "360 deg wraps to red");
-        Expect(UI::HsvToRgb({ -60.0f, 1.0f, 1.0f }) == Color(255, 0, 255), "-60 deg wraps to magenta");
+        Expect(UI::ColorPicker::RgbToHsv(Color(128, 128, 128)).S == 0.0f, "gray has zero saturation");
+        Expect(UI::ColorPicker::HsvToRgb({ 120.0f, 1.0f, 1.0f }) == Color(0, 255, 0), "120 deg is green");
+        Expect(UI::ColorPicker::HsvToRgb({ 360.0f, 1.0f, 1.0f }) == Color(255, 0, 0), "360 deg wraps to red");
+        Expect(UI::ColorPicker::HsvToRgb({ -60.0f, 1.0f, 1.0f }) == Color(255, 0, 255), "-60 deg wraps to magenta");
 
         Color parsed = {};
-        Expect(UI::ParseColorHex(S(" #1A2b3C "), 9, &parsed) && parsed == Color(0x1A, 0x2B, 0x3C, 255), "ParseColorHex trims and parses #RRGGBB");
-        Expect(UI::ParseColorHex(S("f0a8"), 4, &parsed) && parsed == Color(0xFF, 0x00, 0xAA, 0x88), "ParseColorHex parses RGBA shorthand");
-        Expect(!UI::ParseColorHex(S("#12345"), 6, &parsed) && !UI::ParseColorHex(S("#12345g"), 7, &parsed), "ParseColorHex rejects invalid hex");
+        Expect(UI::ColorPicker::ParseColorHex(S(" #1A2b3C "), 9, &parsed) && parsed == Color(0x1A, 0x2B, 0x3C, 255), "ParseColorHex trims and parses #RRGGBB");
+        Expect(UI::ColorPicker::ParseColorHex(S("f0a8"), 4, &parsed) && parsed == Color(0xFF, 0x00, 0xAA, 0x88), "ParseColorHex parses RGBA shorthand");
+        Expect(!UI::ColorPicker::ParseColorHex(S("#12345"), 6, &parsed) && !UI::ColorPicker::ParseColorHex(S("#12345g"), 7, &parsed), "ParseColorHex rejects invalid hex");
         SChar text[16];
-        UI::FormatColorHex(Color(0x1A, 0x2B, 0x3C, 0x80), true, text, 16);
+        UI::ColorPicker::FormatColorHex(Color(0x1A, 0x2B, 0x3C, 0x80), true, text, 16);
         Expect(SStr_Compare(text, S("#1A2B3C80")) == 0, "FormatColorHex formats #RRGGBBAA");
     }
 
     void DateMaths()
     {
-        Expect(UI::IsLeapYear(2000) && UI::IsLeapYear(2024) && UI::IsLeapYear(1600), "leap years");
-        Expect(!UI::IsLeapYear(1900) && !UI::IsLeapYear(2023) && !UI::IsLeapYear(2100), "non-leap years");
-        Expect(UI::DaysInMonth(2024, 2) == 29 && UI::DaysInMonth(2023, 2) == 28 && UI::DaysInMonth(2024, 4) == 30, "days in month");
-        Expect(UI::DaysInMonth(2024, 12) == 31 && UI::DaysInMonth(2024, 13) == 0, "December and out-of-range month");
-        Expect(UI::IsValid({ 2024, 2, 29 }) && !UI::IsValid({ 2023, 2, 29 }) && !UI::IsValid({ 2024, 0, 1 }), "date validity");
-        Expect(UI::DayOfWeek({ 2024, 5, 17 }) == UI::Weekday::Friday, "2024-05-17 is Friday");
-        Expect(UI::DayOfWeek({ 2000, 1, 1 }) == UI::Weekday::Saturday, "2000-01-01 is Saturday");
-        Expect(UI::DayOfWeek({ 1970, 1, 1 }) == UI::Weekday::Thursday, "1970-01-01 is Thursday");
-        Expect(UI::DayOfWeek({ 1582, 10, 15 }) == UI::Weekday::Friday, "1582-10-15 is Friday");
-        Expect((UI::AddMonths({ 2024, 1, 31 }, 1) == UI::Date{ 2024, 2, 29 }), "AddMonths clamps to leap Feb");
-        Expect((UI::AddMonths({ 2023, 1, 31 }, 1) == UI::Date{ 2023, 2, 28 }), "AddMonths clamps to common Feb");
-        Expect((UI::AddMonths({ 2024, 11, 30 }, 3) == UI::Date{ 2025, 2, 28 }), "AddMonths crosses year");
-        Expect((UI::AddMonths({ 2024, 3, 15 }, -14) == UI::Date{ 2023, 1, 15 }), "AddMonths negative");
-        Expect((UI::AddDays({ 2023, 12, 31 }, 1) == UI::Date{ 2024, 1, 1 }), "AddDays next year");
-        Expect((UI::AddDays({ 2024, 3, 1 }, -1) == UI::Date{ 2024, 2, 29 }), "AddDays leap day back");
-        Expect((UI::AddDays({ 2024, 1, 1 }, 366) == UI::Date{ 2025, 1, 1 }), "AddDays leap year");
-        Expect(UI::Compare({ 2024, 5, 17 }, { 2024, 6, 1 }) < 0 && UI::Compare({ 2024, 5, 17 }, { 2024, 5, 17 }) == 0, "date compare");
+        Expect(UI::Calendar::IsLeapYear(2000) && UI::Calendar::IsLeapYear(2024) && UI::Calendar::IsLeapYear(1600), "leap years");
+        Expect(!UI::Calendar::IsLeapYear(1900) && !UI::Calendar::IsLeapYear(2023) && !UI::Calendar::IsLeapYear(2100), "non-leap years");
+        Expect(UI::Calendar::DaysInMonth(2024, 2) == 29 && UI::Calendar::DaysInMonth(2023, 2) == 28 && UI::Calendar::DaysInMonth(2024, 4) == 30, "days in month");
+        Expect(UI::Calendar::DaysInMonth(2024, 12) == 31 && UI::Calendar::DaysInMonth(2024, 13) == 0, "December and out-of-range month");
+        Expect(UI::Calendar::IsValid({ 2024, 2, 29 }) && !UI::Calendar::IsValid({ 2023, 2, 29 }) && !UI::Calendar::IsValid({ 2024, 0, 1 }), "date validity");
+        Expect(UI::Calendar::DayOfWeek({ 2024, 5, 17 }) == UI::Calendar::Weekday::Friday, "2024-05-17 is Friday");
+        Expect(UI::Calendar::DayOfWeek({ 2000, 1, 1 }) == UI::Calendar::Weekday::Saturday, "2000-01-01 is Saturday");
+        Expect(UI::Calendar::DayOfWeek({ 1970, 1, 1 }) == UI::Calendar::Weekday::Thursday, "1970-01-01 is Thursday");
+        Expect(UI::Calendar::DayOfWeek({ 1582, 10, 15 }) == UI::Calendar::Weekday::Friday, "1582-10-15 is Friday");
+        Expect((UI::Calendar::AddMonths({ 2024, 1, 31 }, 1) == UI::Calendar::Date{ 2024, 2, 29 }), "AddMonths clamps to leap Feb");
+        Expect((UI::Calendar::AddMonths({ 2023, 1, 31 }, 1) == UI::Calendar::Date{ 2023, 2, 28 }), "AddMonths clamps to common Feb");
+        Expect((UI::Calendar::AddMonths({ 2024, 11, 30 }, 3) == UI::Calendar::Date{ 2025, 2, 28 }), "AddMonths crosses year");
+        Expect((UI::Calendar::AddMonths({ 2024, 3, 15 }, -14) == UI::Calendar::Date{ 2023, 1, 15 }), "AddMonths negative");
+        Expect((UI::Calendar::AddDays({ 2023, 12, 31 }, 1) == UI::Calendar::Date{ 2024, 1, 1 }), "AddDays next year");
+        Expect((UI::Calendar::AddDays({ 2024, 3, 1 }, -1) == UI::Calendar::Date{ 2024, 2, 29 }), "AddDays leap day back");
+        Expect((UI::Calendar::AddDays({ 2024, 1, 1 }, 366) == UI::Calendar::Date{ 2025, 1, 1 }), "AddDays leap year");
+        Expect(UI::Calendar::Compare({ 2024, 5, 17 }, { 2024, 6, 1 }) < 0 && UI::Calendar::Compare({ 2024, 5, 17 }, { 2024, 5, 17 }) == 0, "date compare");
 
         SChar text[32];
-        UI::FormatDateIso({ 2024, 5, 7 }, text, 32);
+        UI::Calendar::FormatDateIso({ 2024, 5, 7 }, text, 32);
         Expect(SStr_Compare(text, S("2024-05-07")) == 0, "FormatDateIso");
-        UI::FormatDateLong({ 2024, 5, 7 }, text, 32);
+        UI::Calendar::FormatDateLong({ 2024, 5, 7 }, text, 32);
         Expect(SStr_Compare(text, S("May 7, 2024")) == 0, "FormatDateLong");
-        UI::Date parsed = {};
-        Expect((UI::ParseDateIso(S("2024-02-29"), 10, &parsed) && parsed == UI::Date{ 2024, 2, 29 }), "ParseDateIso leap day");
-        Expect(!UI::ParseDateIso(S("2023-02-29"), 10, &parsed) && !UI::ParseDateIso(S("2024-5-17"), 9, &parsed), "ParseDateIso rejects invalid");
+        UI::Calendar::Date parsed = {};
+        Expect((UI::Calendar::ParseDateIso(S("2024-02-29"), 10, &parsed) && parsed == UI::Calendar::Date{ 2024, 2, 29 }), "ParseDateIso leap day");
+        Expect(!UI::Calendar::ParseDateIso(S("2023-02-29"), 10, &parsed) && !UI::Calendar::ParseDateIso(S("2024-5-17"), 9, &parsed), "ParseDateIso rejects invalid");
     }
 
     void ImageDiscardPixels()
@@ -686,21 +686,21 @@ namespace
 
     void FlyoutPlacementClamping()
     {
-        UI::FlyoutCore::Params params = {};
+        UI::Overlay::FlyoutParams params = {};
         params.AnchorRect = { 70000, 70000, 70100, 70030 };
-        params.Anchor = UI::FlyoutCore::Anchor::Bottom;
+        params.Anchor = UI::Overlay::Anchor::Bottom;
         params.MinWidth = 100;
-        const UI::FlyoutCore::Internal::Placement below =
-            UI::FlyoutCore::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
+        const UI::Overlay::Internal::Placement below =
+            UI::Overlay::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
         Expect(below.MaxWidth == UINT16_MAX && below.MaxHeight <= UINT16_MAX, "flyout sizes clamp to u16 on oversized windows");
         Expect(below.PanelOffset.Left >= 0 && below.PanelOffset.Left <= INT16_MAX, "flyout left offset clamps to non-negative i16");
         Expect((below.PanelOffset.Top == UI::InsetAuto || below.PanelOffset.Top >= 0)
                 && (below.PanelOffset.Bottom == UI::InsetAuto || below.PanelOffset.Bottom >= 0),
             "flyout vertical offset does not wrap negative");
 
-        params.Anchor = UI::FlyoutCore::Anchor::Right;
-        const UI::FlyoutCore::Internal::Placement beside =
-            UI::FlyoutCore::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
+        params.Anchor = UI::Overlay::Anchor::Right;
+        const UI::Overlay::Internal::Placement beside =
+            UI::Overlay::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
         Expect(beside.MaxHeight == UINT16_MAX && beside.PanelOffset.Top >= 0 && beside.PanelOffset.Left >= 0,
             "beside-anchor flyout clamps size and inset offsets on oversized windows");
     }

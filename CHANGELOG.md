@@ -27,6 +27,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   compiler-generated `docs/api.md` produced by `loopui_arch render api` and bundled into SDK
   release archives; `loopui docs <symbol> --raw` now queries `api.md` directly when the argument
   is not a guide name.
+- Refactored `loopui/ui/components/` into a strictly downward 4-tier DAG (`internal/` → `primitives/` → `controls/` → `composites/{overlays,pickers,fields,collections,tabs}/`) enforced by `loopui_arch check` with zero `ui/` cycles:
+  - Unified `overlay_internal` + `flyout_core` into `UI::Overlay` (`composites/overlays/overlay.{h,cpp}`) with value-embeddable `Overlay::State`, `Overlay::PanelState`, and `Overlay::FlyoutState`; `Modal::State`, `Sheet::State`, and `Popover::State` now inherit these directly and share `Overlay::{Open,Close,Toggle,Reset,IsOpen,IsClosing,IsShowing,SetDefaultFocus}`.
+  - Embedded `Overlay::FlyoutState` / `Modal::State` directly by value inside `DropdownMenu`, `ComboBox`, `DatePicker`, `TimePicker`, `ColorPicker`, and `CommandPalette` (eliminating extra arena allocations and pointer indirections).
+  - Deduplicated collection views: extracted shared `GridCore::BeginBody` / `EndBody` / `HeaderEvent`, moved sort/header-click results directly onto `TableView::Result` and `TreeView::Result`, replaced 5 `TreeView::Row*` getters with `TreeView::Row` (returning `TreeView::RowInfo`), and returned `ListView::State*` from `FilterableListView::BeginList` and `CommandPalette::Begin` (eliminating 12 pass-through row wrappers).
+  - Folded `CheckboxButton` into `CheckboxOptions::Framed()`, removing `controls/checkbox_button.{h,cpp}` and `ButtonOptionsBase`.
+- Standardized `UI::` component naming:
+  - Renamed scoped component entry points from `BeginBuild`/`EndBuild` to `Begin`/`End` across all sub-namespaced components.
+  - Dropped the `Get*` prefix from the 14 remaining component state getters (`TextInput::Text`, `TextEditor::Text`/`Selection`/`Viewport`, `ListView::CursorIndex`, `TableView::CursorRowID`, `TreeView::CursorNodeID`, `FilterableListView::FilterText`, `CommandPalette::FilterText`, `ComboBox::SelectedIndex`, `DropdownMenu::Cursor`, `Calendar::Cursor`/`DisplayedMonth`, `SplitView::Position`), renaming `TextEditor::Selection` → `SelectionRange` and `TextEditor::Viewport` → `ViewportInfo`.
+  - Moved `Date`/`Weekday` & date helpers into `UI::Calendar`, `Hsv` & color hex helpers into `UI::ColorPicker`, and `TimeOfDay` & time helpers into `UI::TimePicker` so each header owns a single namespace.
+  - Standardized all public `UI::` constants to `PascalCase` (`DesignFontSize`, `ScrollbarWidthDesign`, `MaxPageDepth`, `StickyShadowWidthDesign`, `DefaultMinWidthEm`, `DefaultMaxWidthEm`, `DefaultDurationMs`, `TooltipDelayMs`, `NoTime`) and replaced `k*` file-local constants with `c_*`.
 
 ## [0.4.0] - 2026-12-03
 

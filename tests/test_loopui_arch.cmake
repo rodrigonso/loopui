@@ -12,11 +12,11 @@ set(_base_cache "${LOOPUI_TEST_TMP_DIR}/base.json")
 file(WRITE "${_base_cache}" [[{
   "edges": [
     ["loopui/host/context.cpp", 10, 5, "usr:btn", "Host", "call"],
-    ["loopui/ui/components/button.cpp", 20, 5, "usr:rend", "UI", "call"],
+    ["loopui/ui/components/controls/button.cpp", 20, 5, "usr:rend", "UI", "call"],
     ["loopui/platform/renderer/renderer.cpp", 30, 5, "usr:arena", "Renderer", "type"]
   ],
   "owners": {
-    "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", true],
+    "usr:btn": ["loopui/ui/components/controls/button.h", "UI", "Button", true],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", true],
     "usr:arena": ["loopui/core/types/arena.h", "Core", "Arena", true]
   },
@@ -30,7 +30,7 @@ set(_cur_cache "${LOOPUI_TEST_TMP_DIR}/cur.json")
 file(WRITE "${_cur_cache}" [[{
   "edges": [
     ["loopui/host/context.cpp", 10, 5, "usr:btn", "Host", "call"],
-    ["loopui/ui/components/button.cpp", 20, 5, "usr:rend", "UI", "call"],
+    ["loopui/ui/components/controls/button.cpp", 20, 5, "usr:rend", "UI", "call"],
     ["loopui/platform/renderer/renderer.cpp", 30, 5, "usr:arena", "Renderer", "type"],
     ["loopui/platform/renderer/renderer.cpp", 40, 5, "usr:ctx", "Renderer", "call"]
   ],
@@ -38,13 +38,13 @@ file(WRITE "${_cur_cache}" [[{
     "usr:ctx": ["loopui/host/context.h", "Host", "Step", true],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", true],
     "usr:arena": ["loopui/core/types/arena.h", "Core", "Arena", true],
-    "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", true]
+    "usr:btn": ["loopui/ui/components/controls/button.h", "UI", "Button", true]
   },
   "api": {
     "usr:ctx": ["loopui/host/context.h", "Host", "Step", "fn", "bool (int, float)"],
     "usr:rend": ["loopui/platform/renderer/renderer.h", "Renderer", "Draw", "fn", "void ()"],
-    "usr:btn": ["loopui/ui/components/button.h", "UI", "Button", "fn", "bool ()"],
-    "usr:btn_res": ["loopui/ui/components/button.h", "UI", "IconButtonResult", "struct", ": ElementResult { void CaptureData(const Data &data, SArena *arena) }"],
+    "usr:btn": ["loopui/ui/components/controls/button.h", "UI", "Button", "fn", "bool ()"],
+    "usr:btn_res": ["loopui/ui/components/controls/button.h", "UI", "IconButtonResult", "struct", ": ElementResult { void CaptureData(const Data &data, SArena *arena) }"],
     "usr:arr_make": ["loopui/core/types/sarray.h", "", "SArray_Make", "fn", "template <typename T> SArray<T> (SArena *arena, u32 capacity = 16)"]
   }
 }]])
@@ -100,8 +100,8 @@ endif()
 file(READ "${_api_md}" _api_content)
 foreach(_expected IN ITEMS
     "## Index"
-    "## Button (`loopui/ui/components/button.h`)"
-    "#include \"loopui/ui/components/button.h\""
+    "## Button (`loopui/ui/components/controls/button.h`)"
+    "#include \"loopui/ui/components/controls/button.h\""
     "bool Button();"
     "struct IconButtonResult : ElementResult {};"
     "template <typename T> SArray<T> SArray_Make(SArena *arena, u32 capacity = 16);"

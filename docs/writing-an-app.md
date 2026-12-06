@@ -56,8 +56,8 @@ A minimal app:
 ```cpp
 #include "loopui/pch.h"
 #include "loopui/host/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/primitives/text.h"
 
 void App::Configure(Host::Config& config)
 {

@@ -1,0 +1,162 @@
+#include "loopui/pch.h"
+#include "loopui/ui/components/composites/overlays/modal.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/chrome.h"
+
+namespace UI::Modal
+{
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 2);
+        Json::ObjectSet(arena, &value, S("open"), Json::MakeBool(data.Open));
+        Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
+        return value;
+    }
+
+    namespace
+    {
+        constexpr u16 c_defaultPanelWidthDesign = 420;
+        constexpr u16 c_defaultTopOffsetDesign = 100;
+
+        ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Size32 window)
+        {
+            const u16 top = (u16)min((i32)Sp(c_defaultTopOffsetDesign), (i32)window.Height / 8);
+            const u16 maxHeight = (u16)max(1, (i32)window.Height - 2 * (i32)top);
+            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Dialog)
+                                          .Width(SizePixels(Sp(c_defaultPanelWidthDesign)))
+                                          .MaxWidth(SizePercent(90))
+                                          .Height(SizeFit())
+                                          .MaxHeight(SizePixels(maxHeight))
+                                          .Margin(Margin(MarginAuto))
+                                          .Inset(Inset(top, InsetAuto, InsetAuto, InsetAuto))
+                                          .Size(size);
+            ElementOptions resolved = MergeElementOptions(options, defaults);
+            resolved.Layout.Padding = Padding(0);
+            Overlay::Internal::ApplyPanelShell(&resolved);
+            return resolved;
+        }
+
+        ElementOptions BodyOptions(const State* state, const Options& options, bool header)
+        {
+            const Edges inset = state->_FrameInset;
+            const u16 top = header ? state->_FrameGap : inset.Top;
+            const u16 bottom = state->Parts.HadFooter ? state->_FrameGap : inset.Bottom;
+            ElementOptions body = ElementOptions{}
+                                      .Width(SizeFill())
+                                      .Height(SizeFit())
+                                      .FlexShrink(1)
+                                      .Column()
+                                      .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
+                                      .Padding(Padding(top, inset.Right, bottom, inset.Left));
+            body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
+            return body;
+        }
+    }
+
+    bool Begin(const SChar* id, State* state, const Options& options)
+    {
+        f32 presence = 0.0f;
+        if (!Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
+                options._LightDismiss, &presence))
+            return false;
+
+        const ComponentMetrics metrics = GetComponentMetrics(state->_FrameSize);
+        state->_FrameInset = options.Layout.Padding.Or(Padding(max(metrics.Insets.Left, metrics.Insets.Top)));
+        state->_FrameGap = metrics.Gap;
+
+        Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, state->_FrameSize, GetWindowSize()));
+        ApplyOverlayPresence(&panel, presence);
+        Overlay::Internal::AttachPanel(state, &panel);
+
+        const bool header = !SString_IsEmpty(state->_FrameTitle);
+        if (header)
+        {
+            const Edges inset = state->_FrameInset;
+            BeginContainer(S("__header"), ElementOptions{}
+                                              .Width(SizeFill())
+                                              .Height(SizeFit())
+                                              .FlexShrink(0)
+                                              .Row()
+                                              .AlignItems(AlignItems::Center)
+                                              .Padding(Padding(inset.Top, inset.Right, 0, inset.Left)));
+            Text(S("__title"), state->_FrameTitle,
+                TextOptions{}.Width(SizeFill()).FontSize(Em(Theme::Type::Title)).FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::Wrap));
+            EndContainer();
+        }
+        Overlay::Internal::BeginBody(&state->Parts, BodyOptions(state, options, header), Overlay::Internal::BodyContent(options, ComponentGap(state->_FrameSize)));
+        return true;
+    }
+
+    void BeginFooter(State* state, const ElementOptions& options)
+    {
+        if (!state->_FrameEmitted || state->Parts.FooterOpen) return;
+        const Edges inset = state->_FrameInset;
+        const ElementOptions defaults = ElementOptions{}
+                                            .Width(SizeFill())
+                                            .Height(SizeFit())
+                                            .FlexShrink(0)
+                                            .Row()
+                                            .JustifyContent(JustifyContent::End)
+                                            .AlignItems(AlignItems::Center)
+                                            .Gap(ComponentGap(state->_FrameSize))
+                                            .Padding(Padding(0, inset.Right, inset.Bottom, inset.Left));
+        Overlay::Internal::BeginFooter(&state->Parts, MergeElementOptions(options, defaults));
+    }
+
+    void EndFooter(State* state) { Overlay::Internal::EndFooter(&state->Parts); }
+
+    Result End(State* state)
+    {
+        ElementResult base = {};
+        if (!Overlay::Internal::EndScrimPanel(state, &base))
+        {
+            Result closed = {};
+            closed.Closed = state->_FrameClosed;
+            return closed;
+        }
+
+        base.Box->DataAs<Result>() = { state->IsOpen != 0, state->_FrameTitle };
+        return MakeResult<Result>(base);
+    }
+
+    Result Build(const SChar* id, State* state, const Options& options)
+    {
+        i32 clickedButton = -1;
+        if (Begin(id, state, options))
+        {
+            if (options._Message)
+            {
+                const TextOptions defaults = TextOptions{}
+                                                 .Width(SizeFill())
+                                                 .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
+                                                 .TextWrap(TextWrap::Wrap)
+                                                 .TextAlign(Renderer::TextAlign::TopLeft);
+                Text(S("__message"), SString_FromCStr(GetArena(), options._Message), MergeTextOptions(options._MessageText, defaults));
+            }
+
+            if (options._Buttons && options._ButtonCount > 0)
+            {
+                BeginFooter(state);
+                for (i32 i = 0; i < options._ButtonCount; i++)
+                {
+                    const Button& button = options._Buttons[i];
+                    const SString label = button._Label ? SString_FromCStr(GetArena(), button._Label) : SString{};
+                    if (UI::Button(KeyedID(S("__button"), (u64)i), label, ButtonOptions{}.Variant(button._Variant)).Activated())
+                    {
+                        clickedButton = i;
+                        Overlay::Close(state);
+                    }
+                }
+                EndFooter(state);
+            }
+        }
+
+        Result result = End(state);
+        result.ButtonIndex = clickedButton;
+        if (clickedButton >= 0) result.Closed = true;
+        return result;
+    }
+}

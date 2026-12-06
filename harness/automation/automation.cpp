@@ -15,8 +15,8 @@
 #include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/host/offscreen_host.h"
 #include "loopui/host/host.h"
-#include "loopui/ui/components/text/text_editor.h"
-#include "loopui/ui/components/text/text_input.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include <algorithm>

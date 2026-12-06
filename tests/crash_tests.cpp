@@ -8,10 +8,10 @@
 #include "loopui/host/offscreen_host.h"
 #include "loopui/host/process.h"
 #include "loopui/host/context.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/text/text.h"
-#include "loopui/ui/components/text/text_core.h"
-#include "loopui/ui/components/text/text_input.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/internal/text_core.h"
+#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include <stdio.h>
 #include <string.h>

@@ -40,7 +40,7 @@
 #include "loopui/platform/http/http.h"
 
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/component.h"
+#include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/animations.h"
 
 #include "loopui/host/host.h"

@@ -206,9 +206,9 @@ namespace LoopUIArch
                 {
                     if (parts.size() >= 3 && parts[2] == "components")
                     {
-                        std::string sub = "widgets";
+                        std::string sub = "controls";
                         if (parts.size() >= 4 &&
-                            (parts[3] == "collections" || parts[3] == "flyouts" || parts[3] == "tabs" || parts[3] == "text"))
+                            (parts[3] == "internal" || parts[3] == "primitives" || parts[3] == "controls" || parts[3] == "composites"))
                         {
                             sub = parts[3];
                         }
@@ -1582,6 +1582,12 @@ namespace LoopUIArch
         addForbid("ui/core/*", "ui/components/*", "UI core must not depend on components");
         addForbid("ui/input/*", "ui/components/*", "UI input must not depend on components");
         addForbid("ui/core/*", "ui/input/*", "UI core must not depend on UI input");
+        addForbid("ui/components/internal/*", "ui/components/primitives/*", "Component internals must not depend on primitives");
+        addForbid("ui/components/internal/*", "ui/components/controls/*", "Component internals must not depend on controls");
+        addForbid("ui/components/internal/*", "ui/components/composites/*", "Component internals must not depend on composites");
+        addForbid("ui/components/primitives/*", "ui/components/controls/*", "Primitives must not depend on controls");
+        addForbid("ui/components/primitives/*", "ui/components/composites/*", "Primitives must not depend on composites");
+        addForbid("ui/components/controls/*", "ui/components/composites/*", "Controls must not depend on composites");
 
         JsonValue cfg = JsonValue::MakeObject();
         cfg.Set("layer_order", std::move(layers));
@@ -1805,13 +1811,13 @@ namespace LoopUIArch
                 "loopui/platform/renderer/image_cache.h", "loopui/platform/renderer/material.h",
                 "loopui/platform/renderer/shader_abi.h", "loopui/platform/renderer/text_policy.h",
                 "loopui/platform/renderer/text_shaper.h", "loopui/host/host_loop.h",
-                "loopui/host/debug_overlay.h", "loopui/ui/components/component.h",
-                "loopui/ui/components/flyouts/picker_field.h",
-                "loopui/ui/components/scroll_core.h", "loopui/ui/components/reorder_core.h",
-                "loopui/ui/components/collections/collection_data.h",
-                "loopui/ui/components/collections/id_table.h",
-                "loopui/ui/components/collections/list_core.h", "loopui/ui/components/collections/selection_core.h",
-                "loopui/ui/components/collections/virtualization_core.h", "loopui/ui/components/text/text_core.h",
+                "loopui/host/debug_overlay.h", "loopui/ui/components/internal/component.h",
+                "loopui/ui/components/composites/pickers/picker_field.h",
+                "loopui/ui/components/internal/scroll_core.h", "loopui/ui/components/internal/reorder_core.h",
+                "loopui/ui/components/internal/collection_data.h",
+                "loopui/ui/components/internal/id_table.h",
+                "loopui/ui/components/composites/collections/list_core.h", "loopui/ui/components/composites/collections/selection_core.h",
+                "loopui/ui/components/internal/text_core.h", "loopui/ui/components/internal/text_edit.h",
             };
             for (std::string_view ex : kExcluded)
                 if (rel == ex) return true;
@@ -1823,7 +1829,7 @@ namespace LoopUIArch
             if (rel.starts_with("loopui/core/")) return 0;
             if (rel.starts_with("loopui/platform/")) return 1;
             if (rel.starts_with("loopui/host/")) return 2;
-            if (rel == "loopui/ui/components/chrome.h" ||
+            if (rel == "loopui/ui/components/internal/chrome.h" ||
                 (rel.starts_with("loopui/ui/") && !rel.starts_with("loopui/ui/components/")))
                 return 2;
             return 3;

@@ -1,0 +1,44 @@
+#pragma once
+#include "loopui/ui/ui.h"
+
+namespace UI
+{
+    static constexpr u16 ScrollbarWidthDesign = 8;
+
+    static constexpr u16 ScrollbarOverlayInsetDesign = 2;
+
+    static constexpr u16 ScrollbarOverlayThinDesign = 3;
+
+    static constexpr u16 ScrollbarMinThumbDesign = 40;
+
+    u16 CapsuleRadius(f32 thickness);
+
+    struct ScrollbarParams
+    {
+        f32 ViewportExtent = 0.0f;
+        f32 ContentExtent = 0.0f;
+        f32 ScrollPixels = 0.0f;
+        FlexDirection Orientation = FlexDirection::Column;
+        u16 MinThumbDesign = ScrollbarMinThumbDesign;
+    };
+
+    struct ScrollbarResult : ElementResult
+    {
+        static constexpr const SChar* TypeName = LOOPUI_S("scrollbar");
+        struct Data
+        {
+            ScrollbarParams Params = {};
+            ElementID ContentID = {};
+            bool IsHorizontal = false;
+        };
+        static Json::Value CaptureData(const Data& data, SArena* arena);
+
+        f32 ScrollPixels = 0.0f;
+        u8 Changed : 1 = false;
+    };
+
+    ScrollbarResult Scrollbar(const SChar* id, const ScrollbarParams& params);
+
+    void ResolveScrollInput(Element* contentElement);
+    ElementResult Scrollbar(Element* contentElement);
+}

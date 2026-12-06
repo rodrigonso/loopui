@@ -689,7 +689,7 @@ there would reach; otherwise it is null.
 
 The harness controls input and time; it only reads what the app rendered. Frame time drives
 animations, delayed and periodic tasks, and the local clock (`Time::GetLocalDateTime`, which
-`UI::Today` reads): it starts at the system's time, or at `--clock`, and `clock set` moves it.
+`UI::Calendar::Today` reads): it starts at the system's time, or at `--clock`, and `clock set` moves it.
 Task work, HTTP and the file system still run for real: this is controlled frame execution,
 **not deterministic replay of external I/O**. It needs native fonts and the native GPU renderer (a software device will do),
 but no desktop window. It counts the app's work (see [Perf](#perf)), but is not a profiler: it

@@ -1,14 +1,14 @@
 #include "loopui/pch.h"
 #include "loopui/host/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/badge.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/collections/list_view.h"
-#include "loopui/ui/components/collections/table_view.h"
-#include "loopui/ui/components/collections/tree_view.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/icon.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/composites/collections/list_view.h"
+#include "loopui/ui/components/composites/collections/table_view.h"
+#include "loopui/ui/components/composites/collections/tree_view.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/primitives/text.h"
 
 namespace App
 {
@@ -169,7 +169,7 @@ namespace App
                 UI::ListView::Params list = {};
                 list.Rows = { g->ListRows, (i64)g->Rows };
                 list.RowsRevision = 1;
-                UI::ListView::BeginBuild(S("list"), g->List, list, UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                UI::ListView::Begin(S("list"), g->List, list, UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 i = 0; i < UI::ListView::BuildRowCount(g->List); i++)
                 {
                     const i64 row = UI::ListView::BuildRowIndex(g->List, i);
@@ -177,7 +177,7 @@ namespace App
                     UI::Text(S("label"), Format(S("Item %u"), (u32)row));
                     UI::ListView::EndRow(g->List);
                 }
-                UI::ListView::EndBuild(g->List);
+                UI::ListView::End(g->List);
 
                 UI::TableView::Params table = {};
                 table.ItemCount = g->Rows;
@@ -186,7 +186,7 @@ namespace App
                 table.Columns = g->Columns;
                 table.ColumnCount = 3;
                 table.MultiSelect = true;
-                UI::TableView::BeginBuild(S("table"), g->Table, table, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                UI::TableView::Begin(S("table"), g->Table, table, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 row = UI::TableView::FirstVisibleRow(g->Table); row < UI::TableView::LastVisibleRow(g->Table); row++)
                 {
                     UI::TableView::BeginRow(g->Table, g->TableIDs[row]);
@@ -198,21 +198,21 @@ namespace App
                     }
                     UI::TableView::EndRow(g->Table);
                 }
-                UI::TableView::EndBuild(g->Table);
+                UI::TableView::End(g->Table);
 
                 UI::TreeView::Params tree = {};
                 tree.Nodes = g->Nodes;
                 tree.NodeCount = g->Rows;
                 tree.NodesRevision = 1;
                 tree.MultiSelect = true;
-                UI::TreeView::BeginBuild(S("tree"), g->Tree, tree, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+                UI::TreeView::Begin(S("tree"), g->Tree, tree, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); row++)
                 {
                     UI::TreeView::BeginRow(g->Tree);
-                    UI::Text(S("label"), Format(S("Node %u"), (u32)UI::TreeView::RowNodeID(g->Tree, row)));
+                    UI::Text(S("label"), Format(S("Node %u"), (u32)UI::TreeView::Row(g->Tree, row).NodeID));
                     UI::TreeView::EndRow(g->Tree);
                 }
-                UI::TreeView::EndBuild(g->Tree);
+                UI::TreeView::End(g->Tree);
             }
             UI::EndContainer();
         }

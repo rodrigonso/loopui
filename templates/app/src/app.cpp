@@ -1,9 +1,9 @@
 #include "loopui/pch.h"
 #include "loopui/host/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
 
 namespace App
 {

@@ -190,7 +190,7 @@ namespace UI::Theme
         void UpdateTransitions();
     }
 
-    inline constexpr f32 c_designFontSize = 14.0f;
+    inline constexpr f32 DesignFontSize = 14.0f;
     inline u16 Em(f32 multiplier) { return (u16)(FontSize() * multiplier); }
-    inline u16 Sp(u16 designPixels) { return (u16)(FontSize() * designPixels / c_designFontSize + 0.5f); }
+    inline u16 Sp(u16 designPixels) { return (u16)(FontSize() * designPixels / DesignFontSize + 0.5f); }
 }

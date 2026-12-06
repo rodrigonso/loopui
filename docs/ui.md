@@ -11,7 +11,7 @@ fixed so a caller can guess them:
 - **`Build`** — the one-shot: the whole component in a single call. Provided where a component
   can present a complete default composition on its own (`UI::TextInput::Build`,
   `UI::Modal::Build`).
-- **`BeginBuild` / `EndBuild`** — the scoped pair, for callers composing their own content into
+- **`Begin` / `End`** — the scoped pair, for callers composing their own content into
   the component. Provided by every namespaced component, without exception.
 
 A component may offer both, and both share one `Options` and one `Result` — a component never
@@ -25,7 +25,7 @@ UI::TextInput::Result r = UI::TextInput::Build(S("search"), input);
 UI::ListView::RowInfo rows[] = {
     { .Key = note.Id, .Height = rowHeight },
 };
-UI::ListView::BeginBuild(S("notes"), list,
+UI::ListView::Begin(S("notes"), list,
     { .Rows = {
         .Rows = rows,
         .Count = 1,
@@ -35,11 +35,11 @@ UI::ListView::BeginBuild(S("notes"), list,
     // row content
     UI::ListView::EndRow(list);
 }
-UI::ListView::EndBuild(list);
+UI::ListView::End(list);
 ```
 
-`BeginBuild`/`EndBuild` is deliberately not spelled `Begin`/`End`: a component that nests another
-calls both from inside its own `BeginBuild`, and the longer name keeps an unqualified call from
+`Begin`/`End` is deliberately not spelled `Begin`/`End`: a component that nests another
+calls both from inside its own `Begin`, and the longer name keeps an unqualified call from
 resolving to the enclosing namespace's pair. Nested sub-scopes keep their own descriptive names —
 `BeginRow`/`EndRow`, `BeginHeader`/`EndHeader`, `BeginItem`/`EndItem` — because they open a region
 *inside* the component rather than the component itself. Flat, stateless scopes stay flat
@@ -51,7 +51,7 @@ own — uniformity is the point, so a caller never has to check:
 
 - **`Options`**, deriving `OptionsBase<Options, OptionCap::...>` with the builder groups it honours. Never raw
   `ElementOptions` in a component's own signature. See [Options](#options-do-something).
-- **`Result`**, deriving `ElementResult`, returned by `Build` and `EndBuild` — even with no extra
+- **`Result`**, deriving `ElementResult`, returned by `Build` and `End` — even with no extra
   fields, so `result.Activated()` and `result.Box` are always reachable.
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
 - **`MakeState`** and **`ReleaseState`**. Component states allocated with `MakeState(permanentArena)`
@@ -70,7 +70,7 @@ shared interaction conventions apply across component families:
   and revert on Escape. Delete/Backspace clears a focused date or time picker unless `Required()`.
 - **Overlays** (`Modal`, `Sheet`, `Popover`, `Toast`, `Tooltip`): build top-level floating overlays
   after the page content they float over. Flyouts (`ComboBox`, `Popover`, `DropdownMenu`) opened
-  from inside a `Modal` or `Sheet` must call `BeginBuild`/`EndBuild` inside that modal/sheet scope
+  from inside a `Modal` or `Sheet` must call `Begin`/`End` inside that modal/sheet scope
   so they inherit `Layer::Modal` instead of sitting behind it. `Modal` and `Sheet` trap keyboard
   focus and return it on close; `Toast` and `Tooltip` timers do not block `loopui wait` (step them
   with `wait --frames`).
@@ -380,7 +380,7 @@ memory buffer, a packaged app resource, or explicit pixel data.
 Handles own their source data, survive D3D device loss, and must be released once:
 
 ```cpp
-#include "loopui/ui/components/image.h"
+#include "loopui/ui/components/primitives/image.h"
 
 Image::Handle logo;
 

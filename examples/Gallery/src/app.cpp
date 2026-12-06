@@ -1,22 +1,21 @@
 #include "loopui/pch.h"
 #include "gallery.h"
 #include "loopui/host/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/badge.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/checkbox.h"
-#include "loopui/ui/components/checkbox_button.h"
-#include "loopui/ui/components/icon.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/divider.h"
-#include "loopui/ui/components/flyouts/combo_box.h"
-#include "loopui/ui/components/image.h"
-#include "loopui/ui/components/modal.h"
-#include "loopui/ui/components/segmented_button.h"
-#include "loopui/ui/components/spinner.h"
-#include "loopui/ui/components/text/text.h"
-#include "loopui/ui/components/text/text_input.h"
-#include "loopui/ui/components/toggle.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/checkbox.h"
+#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/divider.h"
+#include "loopui/ui/components/composites/pickers/combo_box.h"
+#include "loopui/ui/components/primitives/image.h"
+#include "loopui/ui/components/composites/overlays/modal.h"
+#include "loopui/ui/components/controls/segmented_button.h"
+#include "loopui/ui/components/primitives/spinner.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/controls/toggle.h"
 #include "loopui/ui/settings.h"
 
 namespace App
@@ -73,14 +72,14 @@ namespace App
             const auto labelAt = [](i64 index, void* context) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)context)[index]); };
             UI::ComboBox::Trigger(id, combo, { .ItemCount = (i64)count, .LabelAt = labelAt, .LabelContext = (void*)labels },
                 options.SelectedLabel(Label(*selected >= 0 ? labels[*selected] : S(""))).Width(UI::SizePixels(UI::Sp(160))));
-            UI::ComboBox::BeginBuild(popupId, combo);
+            UI::ComboBox::Begin(popupId, combo);
             if (UI::ComboBox::AcceptsContent(combo))
             {
                 const i64 last = UI::ComboBox::LastVisibleRow(combo);
                 for (i64 i = UI::ComboBox::FirstVisibleRow(combo); i < last && i < (i64)count; i++)
                     UI::ComboBox::Item(combo, i, Label(labels[i]));
             }
-            UI::ComboBox::Result result = UI::ComboBox::EndBuild(combo);
+            UI::ComboBox::Result result = UI::ComboBox::End(combo);
             if (result.SelectionChanged && result.SelectedIndex >= 0) *selected = result.SelectedIndex;
         }
 
@@ -131,7 +130,7 @@ namespace App
                 UI::Button(S("danger"), Label(S("Delete")), UI::ButtonOptions{}.Danger());
                 UI::Button(S("disabled"), Label(S("Disabled")), UI::ButtonOptions{}.Disabled());
                 UI::IconButton(S("icon"), UI::IconId::Search, UI::ButtonOptions{}.Ghost());
-                if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
                 UI::BeginButton(S("custom_button"), UI::ButtonOptions{}.Outline());
                 {
                     UI::Icon(S("icon"), UI::IconId::Add);
@@ -172,7 +171,7 @@ namespace App
                 UI::Checkbox(S("disabled"), true, Label(S("Disabled")), UI::CheckboxOptions{}.Disabled());
                 if (UI::Toggle(S("toggle"), g->On, Label(S("On"))).Toggled) g->On = !g->On;
                 UI::Toggle(S("toggle_off"), false, Label(S("Off")));
-                if (UI::CheckboxButton(S("checkbox_button"), g->Starred, Label(S("Starred"))).Toggled) g->Starred = !g->Starred;
+                if (UI::Checkbox(S("checkbox_button"), g->Starred, Label(S("Starred")), UI::CheckboxOptions{}.Framed()).Toggled) g->Starred = !g->Starred;
 
                 const SChar* views[] = { S("List"), S("Grid"), S("Board") };
                 const i32 picked = Segmented(S("segmented"), views, g->Segment);
@@ -287,13 +286,13 @@ namespace App
 
         for (u32 i = 1; i < c_pageCount; i++) c_pages[i]->BuildLayers();
 
-        if (UI::Modal::IsOpen(g->Dialog))
+        if (UI::Overlay::IsOpen(g->Dialog))
         {
             UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),
                 UI::Modal::Button{}.Label(S("Delete")).Variant(UI::ButtonVariant::Danger) };
             UI::Modal::Result dialog = UI::Modal::Build(S("dialog"), g->Dialog,
                 UI::Modal::Options{}.Title(S("Delete note?")).Message(S("This cannot be undone.")).Buttons(buttons, 2));
-            if (dialog.ButtonIndex >= 0) UI::Modal::Close(g->Dialog);
+            if (dialog.ButtonIndex >= 0) UI::Overlay::Close(g->Dialog);
         }
     }
 

@@ -1,0 +1,188 @@
+#include "loopui/pch.h"
+#include "loopui/ui/components/composites/overlays/sheet.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/chrome.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/button.h"
+
+namespace UI::Sheet
+{
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 3);
+        constexpr const SChar* sides[] = { S("right"), S("left"), S("bottom") };
+        Json::ObjectSet(arena, &value, S("open"), Json::MakeBool(data.Open));
+        Json::ObjectSet(arena, &value, S("side"), Json::MakeString(arena, sides[(u8)data.Side]));
+        Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
+        return value;
+    }
+
+    namespace
+    {
+        constexpr u16 c_defaultWidthDesign = 400;
+        constexpr u16 c_defaultHeightDesign = 320;
+
+        u16 AppBarBottom()
+        {
+            u32 count = 0;
+            const Rect32* areas = Internal::GetDragAreas(&count);
+            i32 bottom = 0;
+            for (u32 i = 0; i < count; i++)
+            {
+                if (areas[i].Top <= 0 && areas[i].Bottom > bottom) bottom = areas[i].Bottom;
+            }
+            return (u16)clamp(bottom, 0, (i32)UINT16_MAX);
+        }
+
+        ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Size32 window)
+        {
+            const u16 top = options._Side == Sheet::Side::Bottom ? 0 : AppBarBottom();
+            const u16 sideHeight = (u16)((i32)window.Height > top ? (i32)window.Height - top : 0);
+            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Dialog).Column().Padding(Padding(0)).Gap(0).Size(size);
+            const u16 w = defaults.Layout.Border ? defaults.Layout.Border->Left : 0;
+            const u16 r = defaults.Style.BorderRadius ? defaults.Style.BorderRadius->TopLeft : 0;
+            switch (options._Side)
+            {
+            case Sheet::Side::Left:
+                defaults.Border(Border(0, w, 0, 0)).BorderRadius(BorderRadius(0, r, r, 0));
+                defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
+                defaults.Inset(Inset(top, InsetAuto, InsetAuto, 0));
+                break;
+            case Sheet::Side::Bottom:
+                defaults.Border(Border(w, 0, 0, 0)).BorderRadius(BorderRadius(r, r, 0, 0));
+                defaults.Height(SizePixels(Sp(c_defaultHeightDesign))).MaxHeight(SizePercent(90)).Width(SizeFill());
+                defaults.Inset(Inset(InsetAuto, InsetAuto, 0, 0));
+                break;
+            default:
+                defaults.Border(Border(0, 0, 0, w)).BorderRadius(BorderRadius(r, 0, 0, r));
+                defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
+                defaults.Inset(Inset(top, 0, InsetAuto, InsetAuto));
+                break;
+            }
+
+            ElementOptions resolved = MergeElementOptions(options, defaults);
+            resolved.Behavior.HideScrollbar = {};
+            resolved.Layout.Inset = defaults.Layout.Inset;
+            Overlay::Internal::ApplyPanelShell(&resolved);
+            resolved.Behavior.SuppressHoverOverlay = true;
+            resolved.Behavior.SuppressPressedOverlay = true;
+            return resolved;
+        }
+
+        i32 SlideExtent(const State* state, Sheet::Side side, Size32 window)
+        {
+            const bool bottom = side == Sheet::Side::Bottom;
+            i32 extent = bottom ? (i32)window.Height : (i32)window.Width;
+            if (const Element* last = state->PanelID.IsValid() ? GetElement(state->PanelID) : nullptr)
+            {
+                const Rect32 rect = last->Geometry.BorderRect;
+                const i32 measured = bottom ? rect.Bottom - rect.Top : rect.Right - rect.Left;
+                if (measured > 0) extent = measured;
+            }
+            return extent;
+        }
+
+        void BuildHeader(State* state)
+        {
+            const bool hasTitle = !SString_IsEmpty(state->_FrameTitle);
+            if (!hasTitle && !state->_FrameDismissable) return;
+
+            BeginContainer(S("__header"), ElementOptions{}
+                                              .Width(SizeFill())
+                                              .Height(SizeFit())
+                                              .Row()
+                                              .AlignItems(AlignItems::Center)
+                                              .JustifyContent(JustifyContent::End)
+                                              .Gap(Sp(Theme::Spacing::M))
+                                              .FlexShrink(0)
+                                              .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                              .Border(Border(0, 0, c_controlBorderWidth, 0))
+                                              .BorderColor(Chrome::DividerColor()));
+            if (hasTitle)
+            {
+                Text(S("__title"), state->_FrameTitle,
+                    TextOptions{}
+                        .Width(SizeFill())
+                        .FontSize(Em(Theme::Type::Title))
+                        .FontColor(Theme::GetColor(Theme::ColorToken::Text))
+                        .TextWrap(TextWrap::Wrap));
+            }
+            if (state->_FrameDismissable && IconButton(S("__close"), Icons::Id::Close, ButtonOptions{}.Ghost()).Activated())
+            {
+                Overlay::Close(state);
+            }
+            EndContainer();
+        }
+    }
+
+    bool Begin(const SChar* id, State* state, const Options& options)
+    {
+        f32 presence = 0.0f;
+        state->_FrameSide = (u8)options._Side;
+        if (!Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
+                options._LightDismiss, &presence))
+            return false;
+
+        const Size32 window = GetWindowSize();
+        const i32 extent = SlideExtent(state, options._Side, window);
+
+        const ComponentSize size = state->_FrameSize;
+        Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, size, window));
+        const i32 slide = (i32)((1.0f - presence) * extent + 0.5f);
+        switch (options._Side)
+        {
+        case Sheet::Side::Left: panel.VisualTransform.TranslateX = -slide; break;
+        case Sheet::Side::Bottom: panel.VisualTransform.TranslateY = slide; break;
+        default: panel.VisualTransform.TranslateX = slide; break;
+        }
+        Overlay::Internal::AttachPanel(state, &panel);
+        BuildHeader(state);
+
+        ElementOptions body = ElementOptions{}
+                                  .Width(SizeFill())
+                                  .Height(SizeFill())
+                                  .Column()
+                                  .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
+                                  .Padding(Padding(Sp(Theme::Spacing::XL)));
+        body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
+        ElementOptions content = Overlay::Internal::BodyContent(options, ComponentGap(size));
+        content.MinHeight(SizePercent(100));
+        Overlay::Internal::BeginBody(&state->Parts, body, content);
+        return true;
+    }
+
+    void BeginFooter(State* state, const ElementOptions& options)
+    {
+        if (!state->_FrameEmitted || state->Parts.FooterOpen) return;
+        const ComponentSize size = state->_FrameSize;
+        const ElementOptions defaults = ElementOptions{}
+                                            .Width(SizeFill())
+                                            .Height(SizeFit())
+                                            .Row()
+                                            .JustifyContent(JustifyContent::End)
+                                            .AlignItems(AlignItems::Center)
+                                            .Gap(ComponentGap(size))
+                                            .FlexShrink(0)
+                                            .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                            .Border(Border(c_controlBorderWidth, 0, 0, 0))
+                                            .BorderColor(Chrome::DividerColor());
+        Overlay::Internal::BeginFooter(&state->Parts, MergeElementOptions(options, defaults));
+    }
+
+    void EndFooter(State* state) { Overlay::Internal::EndFooter(&state->Parts); }
+
+    Result End(State* state)
+    {
+        ElementResult base = {};
+        if (!Overlay::Internal::EndScrimPanel(state, &base))
+        {
+            Result closed = {};
+            closed.Closed = state->_FrameClosed;
+            return closed;
+        }
+
+        base.Box->DataAs<Result>() = { state->IsOpen != 0, (Sheet::Side)state->_FrameSide, state->_FrameTitle };
+        return MakeResult<Result>(base);
+    }
+}

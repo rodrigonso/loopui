@@ -1,0 +1,83 @@
+#include "loopui/pch.h"
+#include "loopui/ui/components/composites/pickers/picker_field.h"
+#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/internal/chrome.h"
+
+namespace UI::PickerField
+{
+    ButtonOptions TriggerOptions(const ElementOptions& options, ComponentSize size, FieldStyle style, Size defaultWidth)
+    {
+        ButtonOptions trigger = {};
+        static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style));
+        trigger.Layout.Width = options.Layout.Width.Or(defaultWidth);
+        trigger._Variant = ButtonVariant::Ghost;
+        return trigger;
+    }
+
+    u16 FontSize(const ElementOptions& options) { return options.Text.FontSize.Or((u16)Theme::FontSize()); }
+
+    Color TextColor(const ElementOptions& options, const Element& trigger)
+    {
+        return options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor));
+    }
+
+    void Label(SString text, u16 fontSize, Color color, const ElementOptions& options)
+    {
+        Text(S("__label"), text, TextOptions::Of(options).Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color).TextWrap(TextWrap::NoWrap));
+    }
+
+    void Placeholder(SString text, u16 fontSize) { Label(CopyFrameString(text), fontSize, Theme::GetColor(Theme::ColorToken::TextMuted)); }
+
+    void TrailingIcon(IconId icon, u16 fontSize)
+    {
+        Icon(S("__icon"), icon, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize));
+    }
+
+    Overlay::FlyoutParams FlyoutParams(const Element* trigger, Overlay::Anchor anchor)
+    {
+        Overlay::FlyoutParams params = {};
+        params.AnchorRect = Overlay::ScreenRect(trigger);
+        params.Anchor = anchor;
+        params.Gap = Theme::Sp(Theme::Spacing::XS);
+        params.ViewportInset = Theme::Sp(Theme::Spacing::S);
+        return params;
+    }
+
+    void BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding)
+    {
+        const Overlay::FlyoutOptions options = Overlay::SurfaceDefaults(size).Padding(Padding(Theme::Sp(padding)));
+        Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), core, params, options);
+    }
+
+    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool disabled)
+    {
+        if (disabled)
+        {
+            const bool showing = Overlay::IsShowing(core);
+            Overlay::Close(core);
+            return showing ? Toggle::Closed : Toggle::None;
+        }
+        if (!trigger.Activated()) return Toggle::None;
+        if (Overlay::IsShowing(core))
+        {
+            Overlay::Close(core);
+            return Toggle::Closed;
+        }
+        return Toggle::Opened;
+    }
+
+    bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
+    {
+        if (required || !hasValue || trigger.KeyboardFocus == KeyboardFocusState::None) return false;
+        return TakeRemoveKey();
+    }
+
+    Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)
+    {
+        if (commit) return Ending::Commit;
+        if (cancel || Overlay::WasCancelled(core)) return Ending::Cancel;
+        if (toggle == Toggle::Closed || Overlay::WasDismissed(core)) return Ending::Dismiss;
+        return Ending::None;
+    }
+}

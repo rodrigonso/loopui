@@ -54,7 +54,7 @@ are held back and applied in order over the next frames, so none is dropped and 
 and typing again lands as typed.
 
 A newly entered root focuses its first focusable child, which for a modal is usually a header
-close button rather than the action the dialog is asking about. `Modal::SetDefaultFocus(state, id)`
+close button rather than the action the dialog is asking about. `Overlay::SetDefaultFocus(state, id)`
 nominates the element to focus instead. It applies only while the modal holds no focus target of
 its own, so it seeds focus on open and re-seeds when the focused element stops being built,
 without pulling focus back from wherever the user has since moved it.

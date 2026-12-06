@@ -60,8 +60,8 @@ namespace UI
 
     const Environment& GetEnvironment()
     {
-        static constexpr Environment kDefault = {};
-        return g_frame ? g_frame->Env : kDefault;
+        static constexpr Environment c_default = {};
+        return g_frame ? g_frame->Env : c_default;
     }
 
     void RequestWindowCommand(WindowCommand command)

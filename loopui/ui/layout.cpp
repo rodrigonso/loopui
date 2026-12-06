@@ -22,11 +22,11 @@ namespace UI
 
     namespace
     {
-        constexpr u8 kAxisX = 1u << 0;
-        constexpr u8 kAxisY = 1u << 1;
-        constexpr u8 kBothAxes = kAxisX | kAxisY;
+        constexpr u8 c_axisX = 1u << 0;
+        constexpr u8 c_axisY = 1u << 1;
+        constexpr u8 c_bothAxes = c_axisX | c_axisY;
         constexpr u32 c_noCache = UINT32_MAX;
-        constexpr u8 kMeasureEntries = 4;
+        constexpr u8 c_measureEntries = 4;
 
         struct AxisOffer
         {
@@ -1080,7 +1080,7 @@ namespace UI
                     UseEntry(pass, element, cache, i);
                     return cache.Entry(i).Size;
                 }
-                if (element->Internal.SizeSensitive != kBothAxes && TryReuseCached(pass, element, cache, c))
+                if (element->Internal.SizeSensitive != c_bothAxes && TryReuseCached(pass, element, cache, c))
                 {
                     return element->Geometry.DesiredSize;
                 }
@@ -1090,11 +1090,11 @@ namespace UI
             const u8 slot = cache.Next;
             if (slot > 0 && !cache.Extra)
             {
-                cache.Extra = (MeasureEntry*)SArena_Alloc(pass.Scratch, sizeof(MeasureEntry) * (kMeasureEntries - 1), alignof(MeasureEntry));
+                cache.Extra = (MeasureEntry*)SArena_Alloc(pass.Scratch, sizeof(MeasureEntry) * (c_measureEntries - 1), alignof(MeasureEntry));
             }
             cache.Entry(slot) = { c, result, element->Geometry.MaxContentSize, element->Geometry.Baseline };
-            cache.Next = (u8)((slot + 1) % kMeasureEntries);
-            if (cache.Count < kMeasureEntries) cache.Count++;
+            cache.Next = (u8)((slot + 1) % c_measureEntries);
+            if (cache.Count < c_measureEntries) cache.Count++;
             cache.Live = cache.Last = slot;
             return result;
         }
@@ -1104,11 +1104,11 @@ namespace UI
             node->HasAbsoluteChild = node->HasAutoMarginChild = 0;
             node->Internal.HasBaselineChild = node->Internal.SizeSensitive = 0;
             const u8 selfDef = DependsOnDefiniteSizeMask(node);
-            u8 shrinkable = (node->Layout.Overflow != Overflow::Visible ? kBothAxes : 0) | selfDef;
+            u8 shrinkable = (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | selfDef;
             if (node->Measure)
             {
                 node->MeasureIndex = cachedCount++;
-                shrinkable |= node->ContentMinHeightIsNatural ? kAxisX : kBothAxes;
+                shrinkable |= node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes;
             }
             else node->MeasureIndex = c_noCache;
             node->Internal.Shrinkable = shrinkable;
@@ -1122,8 +1122,8 @@ namespace UI
             const u8 mainAxis = MainAxisOf(node);
             const u8 crossAxis = mainAxis ^ 1;
             u8 sensitive = node->Layout.Wrap ? (u8)(1u << mainAxis) : 0;
-            u8 shrinkable = sensitive | (node->Layout.Overflow != Overflow::Visible ? kBothAxes : 0)
-                            | (node->Measure ? (node->ContentMinHeightIsNatural ? kAxisX : kBothAxes) : 0);
+            u8 shrinkable = sensitive | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0)
+                            | (node->Measure ? (node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes) : 0);
 
             bool hasAbsolute = false, hasAutoMargin = false, hasBaseline = false;
             node->MeasureIndex = cachedCount++;
@@ -1188,14 +1188,14 @@ namespace UI
             element->Geometry.OverflowSize = needsScroll ? Size32{ overflow[0], overflow[1] } : Size32{};
             if (!needsScroll) { element->Scroll = {}; return; }
 
-            constexpr f32 kSnapThreshold = 0.01f;
+            constexpr f32 c_snapThreshold = 0.01f;
             for (u8 axis = 0; axis < 2; ++axis)
             {
                 f32& current = axis == 0 ? element->Scroll.PositionX : element->Scroll.PositionY;
                 f32& target = axis == 0 ? element->Scroll.TargetX : element->Scroll.TargetY;
                 target = max(0.0f, min(target, (f32)overflow[axis]));
                 const f32 diff = target - current;
-                if (fabsf(diff) < kSnapThreshold) current = target;
+                if (fabsf(diff) < c_snapThreshold) current = target;
                 else { current += diff * pass.AnimationRate; pass.NeedsAnotherFrame = true; }
                 (axis == 0 ? element->Scroll.Transform.TranslateX : element->Scroll.Transform.TranslateY) = (i32)roundf(current);
             }

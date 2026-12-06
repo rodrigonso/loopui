@@ -96,8 +96,8 @@ Implement the `App::` namespace from `loopui/runtime/app.h`:
 ```cpp
 #include "loopui/pch.h"
 #include "loopui/runtime/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/primitives/text.h"
 
 void App::Configure(Runtime::Config& config)
 {

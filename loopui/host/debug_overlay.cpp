@@ -2,8 +2,8 @@
 #include "loopui/host/debug_overlay.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 
