@@ -47,53 +47,50 @@ namespace
         };
         return keyCode < 48 ? (u32)c_letters[keyCode] : 0;
     }
+}
 
-    const SChar* KeyCodeDisplayName(Input::KeyCode code)
+const SChar* Input::Internal::GetPlatformKeyCodeDisplayName(KeyCode code)
+{
+    if (code >= KeyCode::Numpad0 && code <= KeyCode::Numpad9)
     {
-        using Input::KeyCode;
-
-        if (const SChar* common = Input::Internal::GetCommonKeyCodeDisplayName(code)) return common;
-        if (code >= KeyCode::Numpad0 && code <= KeyCode::Numpad9)
-        {
-            static constexpr const SChar* c_numpadDigits[10] = {
-                S("Num 0"), S("Num 1"), S("Num 2"), S("Num 3"), S("Num 4"),
-                S("Num 5"), S("Num 6"), S("Num 7"), S("Num 8"), S("Num 9"),
-            };
-            return c_numpadDigits[(u16)code - (u16)KeyCode::Numpad0];
-        }
-        switch (code)
-        {
-        case KeyCode::Backspace:      return S("⌫");
-        case KeyCode::Tab:            return S("⇥");
-        case KeyCode::Enter:          return S("↩");
-        case KeyCode::Escape:         return S("⎋");
-        case KeyCode::PageUp:         return S("⇞");
-        case KeyCode::PageDown:       return S("⇟");
-        case KeyCode::End:            return S("↘");
-        case KeyCode::Home:           return S("↖");
-        case KeyCode::ArrowLeft:      return S("←");
-        case KeyCode::ArrowUp:        return S("↑");
-        case KeyCode::ArrowRight:     return S("→");
-        case KeyCode::ArrowDown:      return S("↓");
-        case KeyCode::Insert:         return S("Help");
-        case KeyCode::Delete:         return S("⌦");
-        case KeyCode::ShiftLeft:      return S("Left Shift");
-        case KeyCode::ShiftRight:     return S("Right Shift");
-        case KeyCode::ControlLeft:    return S("Left Control");
-        case KeyCode::ControlRight:   return S("Right Control");
-        case KeyCode::AltLeft:        return S("Left Option");
-        case KeyCode::AltRight:       return S("Right Option");
-        case KeyCode::SuperLeft:      return S("Left Command");
-        case KeyCode::SuperRight:     return S("Right Command");
-        case KeyCode::NumpadAdd:      return S("Num +");
-        case KeyCode::NumpadSubtract: return S("Num -");
-        case KeyCode::NumpadMultiply: return S("Num *");
-        case KeyCode::NumpadDivide:   return S("Num /");
-        case KeyCode::NumpadDecimal:  return S("Num .");
-        case KeyCode::NumpadEquals:   return S("Num =");
-        case KeyCode::NumpadEnter:    return S("Num ↩");
-        default:                      return nullptr;
-        }
+        static constexpr const SChar* c_numpadDigits[10] = {
+            S("Num 0"), S("Num 1"), S("Num 2"), S("Num 3"), S("Num 4"),
+            S("Num 5"), S("Num 6"), S("Num 7"), S("Num 8"), S("Num 9"),
+        };
+        return c_numpadDigits[(u16)code - (u16)KeyCode::Numpad0];
+    }
+    switch (code)
+    {
+    case KeyCode::Backspace:      return S("⌫");
+    case KeyCode::Tab:            return S("⇥");
+    case KeyCode::Enter:          return S("↩");
+    case KeyCode::Escape:         return S("⎋");
+    case KeyCode::PageUp:         return S("⇞");
+    case KeyCode::PageDown:       return S("⇟");
+    case KeyCode::End:            return S("↘");
+    case KeyCode::Home:           return S("↖");
+    case KeyCode::ArrowLeft:      return S("←");
+    case KeyCode::ArrowUp:        return S("↑");
+    case KeyCode::ArrowRight:     return S("→");
+    case KeyCode::ArrowDown:      return S("↓");
+    case KeyCode::Insert:         return S("Help");
+    case KeyCode::Delete:         return S("⌦");
+    case KeyCode::ShiftLeft:      return S("Left Shift");
+    case KeyCode::ShiftRight:     return S("Right Shift");
+    case KeyCode::ControlLeft:    return S("Left Control");
+    case KeyCode::ControlRight:   return S("Right Control");
+    case KeyCode::AltLeft:        return S("Left Option");
+    case KeyCode::AltRight:       return S("Right Option");
+    case KeyCode::SuperLeft:      return S("Left Command");
+    case KeyCode::SuperRight:     return S("Right Command");
+    case KeyCode::NumpadAdd:      return S("Num +");
+    case KeyCode::NumpadSubtract: return S("Num -");
+    case KeyCode::NumpadMultiply: return S("Num *");
+    case KeyCode::NumpadDivide:   return S("Num /");
+    case KeyCode::NumpadDecimal:  return S("Num .");
+    case KeyCode::NumpadEquals:   return S("Num =");
+    case KeyCode::NumpadEnter:    return S("Num ↩");
+    default:                      return nullptr;
     }
 }
 
@@ -234,19 +231,6 @@ u32 Input::GetDoubleClickTimeMs()
 u16 Input::GetPrimaryModifier() { return Modifier::Super; }
 
 u16 Input::GetMultiSelectModifier() { return Modifier::Super; }
-
-const SChar* Input::GetKeyDisplayName(Key key)
-{
-    if (!IsValidKey(key)) return nullptr;
-    if (key.IsCharacter())
-    {
-        thread_local SChar result[3] = {};
-        const u32 count = SChar_EncodeUtf16(UppercaseChar(key.AsCharacter()), result);
-        result[count] = 0;
-        return result;
-    }
-    return KeyCodeDisplayName(key.AsKeyCode());
-}
 
 const SChar* Input::GetModifierDisplayName(u16 modifier)
 {

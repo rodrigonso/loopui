@@ -4,19 +4,10 @@
 #import <dispatch/dispatch.h>
 
 #include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
 
 #if !__has_feature(objc_arc)
 #error "The macOS tasks backend requires Objective-C ARC."
 #endif
-
-namespace Tasks
-{
-    namespace
-    {
-        void DispatchFire(u32 index, u32 generation);
-    }
-}
 
 @interface LoopUITaskNative : NSObject
 @property(nonatomic, strong) dispatch_source_t Source;
@@ -57,7 +48,7 @@ namespace Tasks
         if (!strongSelf) return;
 
         dispatch_source_cancel(strongSelf.Source);
-        Tasks::DispatchFire(index, generation);
+        Tasks::Internal::Fire(index, generation);
     });
 
     dispatch_group_t cancellationGroup = _CancellationGroup;
@@ -82,7 +73,7 @@ namespace Tasks
     const u32 generation = _Generation;
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_group_async(_CancellationGroup, queue, ^{
-        Tasks::DispatchFire(index, generation);
+        Tasks::Internal::Fire(index, generation);
     });
 }
 
@@ -98,428 +89,46 @@ namespace Tasks
 
 @end
 
-namespace Tasks
+namespace Tasks::Backend
 {
-    namespace
+    void Initialize(SArena*, u32) {}
+    void Shutdown() {}
+
+    void* Schedule(u32 index, u32 generation, u32 delayMs)
     {
-        constexpr u32 c_maxEntries = 64;
-
-        enum EntryState : u32
+        @autoreleasepool
         {
-            ES_Free = 0,
-            ES_Armed,
-            ES_Running,
-            ES_Pending,
-            ES_Completing,
-            ES_Canceled,
-        };
-
-        struct Entry
-        {
-            Fn Work;
-            CompletionFn Completion;
-            void* Context;
-            EventQueue::Queue* Completions;
-            void* Native;
-            u32 PeriodMs;
-            u32 Generation;
-            EntryState State;
-        };
-
-        struct TaskSystem
-        {
-            Entry Entries[c_maxEntries];
-            u32 FreeList[c_maxEntries];
-            u32 FreeCount;
-            u32 ShuttingDown;
-            SLock Lock;
-        };
-
-        TaskSystem* g_taskSystem = nullptr;
-        thread_local u32 tls_currentEntryIndex = UINT32_MAX;
-        thread_local u32 tls_currentGeneration = 0;
-
-        bool IsShuttingDown(TaskSystem* system) { return !system || SAtomicLoad(&system->ShuttingDown) != 0; }
-
-        void ReleaseNative(void* handle)
-        {
-            if (!handle) return;
-            LoopUITaskNative* native = (__bridge_transfer LoopUITaskNative*)handle;
-            (void)native;
-        }
-
-        void* RetainNative(LoopUITaskNative* native) { return (__bridge_retained void*)native; }
-
-        u32 AllocateEntryLocked(TaskSystem* system)
-        {
-            if (system->FreeCount == 0) return UINT32_MAX;
-            system->FreeCount--;
-            return system->FreeList[system->FreeCount];
-        }
-
-        void* FreeEntryLocked(TaskSystem* system, u32 index)
-        {
-            Entry* entry = &system->Entries[index];
-            void* native = entry->Native;
-
-            entry->Generation++;
-            entry->Work = nullptr;
-            entry->Completion = nullptr;
-            entry->Context = nullptr;
-            entry->Completions = nullptr;
-            entry->Native = nullptr;
-            entry->PeriodMs = 0;
-            entry->State = ES_Free;
-
-            system->FreeList[system->FreeCount] = index;
-            system->FreeCount++;
-            return native;
-        }
-
-        static_assert(sizeof(void*) == 8);
-        void Complete(void* data);
-
-        void QueueCompletion(EventQueue::Queue* completions, u32 index, u32 generation)
-        {
-            EventQueue::Call(completions, Complete, (void*)(((uintptr_t)index << 32) | generation));
-        }
-
-        void DispatchFire(u32 index, u32 generation)
-        {
-            TaskSystem* system = g_taskSystem;
-            if (!system || index >= c_maxEntries) return;
-
-            Fn work = nullptr;
-            void* context = nullptr;
-
-            SLockAcquire(&system->Lock);
-            Entry* entry = &system->Entries[index];
-            if (entry->Generation == generation && entry->State == ES_Armed && !IsShuttingDown(system))
-            {
-                entry->State = ES_Running;
-                work = entry->Work;
-                context = entry->Context;
-            }
-            SLockRelease(&system->Lock);
-
-            if (work)
-            {
-                tls_currentEntryIndex = index;
-                tls_currentGeneration = generation;
-                work(context);
-                tls_currentEntryIndex = UINT32_MAX;
-                tls_currentGeneration = 0;
-            }
-
-            void* nativeToRelease = nullptr;
-
-            SLockAcquire(&system->Lock);
-            entry = &system->Entries[index];
-            if (entry->Generation == generation)
-            {
-                if (!IsShuttingDown(system) && entry->State == ES_Running)
-                {
-                    entry->State = ES_Pending;
-                    QueueCompletion(entry->Completions, index, generation);
-                }
-                else if (entry->State == ES_Canceled)
-                {
-                    nativeToRelease = FreeEntryLocked(system, index);
-                }
-            }
-            SLockRelease(&system->Lock);
-
-            ReleaseNative(nativeToRelease);
-        }
-
-        Handle SubmitInternal(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
-        {
-            TaskSystem* system = g_taskSystem;
-            if (!system || IsShuttingDown(system)) return InvalidHandle;
-            EventQueue::Queue* completions = EventQueue::Current();
-            S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
-
-            SLockAcquire(&system->Lock);
-            if (IsShuttingDown(system))
-            {
-                SLockRelease(&system->Lock);
-                return InvalidHandle;
-            }
-
-            const u32 index = AllocateEntryLocked(system);
-            if (index == UINT32_MAX)
-            {
-                SLockRelease(&system->Lock);
-                return InvalidHandle;
-            }
-
-            Entry* entry = &system->Entries[index];
-            const u32 generation = entry->Generation;
             LoopUITaskNative* native = [[LoopUITaskNative alloc] initWithIndex:index generation:generation delayMs:delayMs];
-            if (!native)
-            {
-                system->FreeList[system->FreeCount] = index;
-                system->FreeCount++;
-                SLockRelease(&system->Lock);
-                return InvalidHandle;
-            }
-
-            entry->Work = work;
-            entry->Completion = done;
-            entry->Context = context;
-            entry->Completions = completions;
-            entry->Native = RetainNative(native);
-            entry->PeriodMs = periodMs;
-            entry->State = ES_Armed;
+            if (!native) return nullptr;
             [native start];
-            SLockRelease(&system->Lock);
-
-            return { index, generation };
+            return (__bridge_retained void*)native;
         }
     }
 
-    void Initialize(SArena* permanentArena)
+    void* Retain(void* native)
     {
-        TaskSystem* system = SArena_PushAndZeroStruct(permanentArena, TaskSystem);
-        for (u32 i = 0; i < c_maxEntries; i++)
-        {
-            system->FreeList[i] = i;
-        }
-        system->FreeCount = c_maxEntries;
-        g_taskSystem = system;
+        if (!native) return nullptr;
+        LoopUITaskNative* obj = (__bridge LoopUITaskNative*)native;
+        return (__bridge_retained void*)obj;
     }
 
-    void BeginShutdown()
+    void Release(void* native)
     {
-        TaskSystem* system = g_taskSystem;
-        if (!system) return;
-        SAtomicStore(&system->ShuttingDown, 1);
-    }
-
-    void Shutdown()
-    {
-        TaskSystem* system = g_taskSystem;
-        if (!system) return;
-
-        BeginShutdown();
-
-        void* natives[c_maxEntries] = {};
-        u32 nativeCount = 0;
-
-        SLockAcquire(&system->Lock);
-        for (u32 i = 0; i < c_maxEntries; i++)
+        if (!native) return;
+        @autoreleasepool
         {
-            Entry* entry = &system->Entries[i];
-            if (entry->State != ES_Free)
-            {
-                entry->State = ES_Canceled;
-            }
-            if (entry->Native)
-            {
-                natives[nativeCount++] = entry->Native;
-                entry->Native = nullptr;
-            }
-        }
-        SLockRelease(&system->Lock);
-
-        for (u32 i = 0; i < nativeCount; i++)
-        {
-            LoopUITaskNative* native = (__bridge LoopUITaskNative*)natives[i];
-            [native cancel];
-        }
-        for (u32 i = 0; i < nativeCount; i++)
-        {
-            LoopUITaskNative* native = (__bridge_transfer LoopUITaskNative*)natives[i];
-            [native waitForCancellation];
-        }
-
-        g_taskSystem = nullptr;
-    }
-
-    namespace
-    {
-        void Complete(void* data)
-        {
-            TaskSystem* system = g_taskSystem;
-            const u32 index = (u32)((uintptr_t)data >> 32);
-            const u32 generation = (u32)(uintptr_t)data;
-            if (!system || index >= c_maxEntries) return;
-
-            CompletionFn completion = nullptr;
-            void* context = nullptr;
-            u32 periodMs = 0;
-            void* nativeToRelease = nullptr;
-
-            SLockAcquire(&system->Lock);
-            Entry* entry = &system->Entries[index];
-            if (entry->Generation != generation)
-            {
-                SLockRelease(&system->Lock);
-                return;
-            }
-
-            if (entry->State == ES_Canceled)
-            {
-                nativeToRelease = FreeEntryLocked(system, index);
-                SLockRelease(&system->Lock);
-                ReleaseNative(nativeToRelease);
-                return;
-            }
-
-            if (entry->State != ES_Pending)
-            {
-                SLockRelease(&system->Lock);
-                return;
-            }
-
-            entry->State = ES_Completing;
-            completion = entry->Completion;
-            context = entry->Context;
-            periodMs = entry->PeriodMs;
-            SLockRelease(&system->Lock);
-
-            if (completion)
-            {
-                completion(context);
-            }
-
-            SLockAcquire(&system->Lock);
-            entry = &system->Entries[index];
-            if (entry->Generation != generation)
-            {
-                SLockRelease(&system->Lock);
-                return;
-            }
-
-            if (entry->State == ES_Completing && periodMs > 0 && !IsShuttingDown(system))
-            {
-                LoopUITaskNative* nextNative = [[LoopUITaskNative alloc] initWithIndex:index generation:generation delayMs:periodMs];
-                if (nextNative)
-                {
-                    nativeToRelease = entry->Native;
-                    entry->Native = RetainNative(nextNative);
-                    entry->State = ES_Armed;
-                    [nextNative start];
-                    SLockRelease(&system->Lock);
-                    ReleaseNative(nativeToRelease);
-                    return;
-                }
-            }
-
-            nativeToRelease = FreeEntryLocked(system, index);
-            SLockRelease(&system->Lock);
-            ReleaseNative(nativeToRelease);
+            LoopUITaskNative* obj = (__bridge_transfer LoopUITaskNative*)native;
+            (void)obj;
         }
     }
 
-    Handle Backend::Submit(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
+    void Disarm(void* native)
     {
-        return SubmitInternal(work, done, context, delayMs, periodMs);
+        if (native) [(__bridge LoopUITaskNative*)native cancel];
     }
 
-    void Backend::Cancel(Handle handle)
+    void Wait(void* native)
     {
-        TaskSystem* system = g_taskSystem;
-        if (!system || handle.Index >= c_maxEntries) return;
-
-        LoopUITaskNative* native = nil;
-        EntryState priorState = ES_Free;
-        bool selfCancel = false;
-
-        SLockAcquire(&system->Lock);
-        Entry* entry = &system->Entries[handle.Index];
-        if (entry->Generation != handle.Generation || entry->State == ES_Free || entry->State == ES_Canceled)
-        {
-            SLockRelease(&system->Lock);
-            return;
-        }
-
-        priorState = entry->State;
-        entry->State = ES_Canceled;
-        if (entry->Native)
-        {
-            native = (__bridge LoopUITaskNative*)entry->Native;
-        }
-        selfCancel = tls_currentEntryIndex == handle.Index && tls_currentGeneration == handle.Generation;
-        SLockRelease(&system->Lock);
-
-        [native cancel];
-        // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
-        if (selfCancel)
-        {
-            return;
-        }
-
-        [native waitForCancellation];
-
-        if (priorState == ES_Pending || priorState == ES_Completing)
-        {
-            return;
-        }
-
-        void* nativeToRelease = nullptr;
-        SLockAcquire(&system->Lock);
-        entry = &system->Entries[handle.Index];
-        if (entry->Generation == handle.Generation && entry->State == ES_Canceled)
-        {
-            nativeToRelease = FreeEntryLocked(system, handle.Index);
-        }
-        SLockRelease(&system->Lock);
-        ReleaseNative(nativeToRelease);
-    }
-
-    u32 Backend::InFlight(EventQueue::Queue* queue)
-    {
-        TaskSystem* system = g_taskSystem;
-        if (!system) return 0;
-        u32 count = 0;
-        SLockAcquire(&system->Lock);
-        for (const Entry& entry : system->Entries)
-        {
-            if (entry.State != ES_Free && entry.Completions == queue && entry.PeriodMs == 0) count++;
-        }
-        SLockRelease(&system->Lock);
-        return count;
-    }
-
-    // Runs after App::Shutdown, before the context's arenas are released, so no work may outlive it.
-    void Backend::ReleaseQueue(EventQueue::Queue* queue)
-    {
-        TaskSystem* system = g_taskSystem;
-        if (!system) return;
-        for (u32 index = 0; index < c_maxEntries; index++)
-        {
-            SLockAcquire(&system->Lock);
-            Entry* entry = &system->Entries[index];
-            const bool owned = entry->State != ES_Free && entry->Completions == queue;
-            const Handle handle = { index, entry->Generation };
-            LoopUITaskNative* native = owned && entry->Native ? (__bridge LoopUITaskNative*)entry->Native : nil;
-            SLockRelease(&system->Lock);
-            if (!owned) continue;
-
-            Backend::Cancel(handle);
-            // A task that cancelled itself may still be running, and frees itself when it returns.
-            [native cancel];
-            [native waitForCancellation];
-            void* nativeToRelease = nullptr;
-            SLockAcquire(&system->Lock);
-            if (entry->Generation == handle.Generation && entry->State == ES_Canceled) nativeToRelease = FreeEntryLocked(system, index);
-            SLockRelease(&system->Lock);
-            ReleaseNative(nativeToRelease);
-        }
-    }
-
-    bool IsCanceled()
-    {
-        TaskSystem* system = g_taskSystem;
-        const u32 index = tls_currentEntryIndex;
-        if (!system || index >= c_maxEntries) return false;
-
-        bool canceled = false;
-        SLockAcquire(&system->Lock);
-        Entry* entry = &system->Entries[index];
-        canceled = entry->Generation == tls_currentGeneration && entry->State == ES_Canceled;
-        SLockRelease(&system->Lock);
-        return canceled;
+        if (native) [(__bridge LoopUITaskNative*)native waitForCancellation];
     }
 }

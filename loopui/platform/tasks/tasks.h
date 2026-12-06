@@ -33,12 +33,6 @@ namespace Tasks
     bool IsCanceled();
 }
 
-// Backend contract — a new platform must uphold all five:
-//
-//   1. Bump the generation on free, so a stale Handle cannot address a recycled slot.
-//   2. Cancel waits for in-flight work, during shutdown too, except from the task's own Fn.
-//      ReleaseQueue does the same for every task of the queue, including one that cancelled itself.
-//   3. Exactly one completion per fire. If cancellation races an already-queued completion,
-//      the slot must survive until Complete() frees it, or it double-frees.
-//   4. Periodic tasks rearm in Complete(), not when the work finishes.
-//   5. Publish the executing entry index in thread-local state for IsCanceled().
+// Backend contract — a new platform provides scheduling and lifecycle for opaque native
+// dispatch handles via Tasks::Backend (see tasks_internal.h). tasks.cpp owns the slot table,
+// generation handles, state machine, completion dispatch, self-cancellation, and periodic rearm.

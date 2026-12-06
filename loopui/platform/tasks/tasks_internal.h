@@ -28,15 +28,22 @@ namespace Tasks::Internal
     // periodic tasks is due.
     u32 Waiting(EventQueue::Queue* queue, u64* nextDueUs);
     void ReleaseQueue(EventQueue::Queue* queue);
+    // Called by the platform backend when a scheduled slot fires on a pool thread.
+    void Fire(u32 index, u32 generation);
 }
 
-// What each platform's backend provides. tasks.cpp builds the public API on it, and keeps the
-// timers of a queue on virtual time (the harness's) itself, firing them as plain tasks when due.
+// What each platform's backend provides. tasks.cpp owns the slot table, state machine,
+// generation handles, completion delivery, periodic rearm, and virtual-time timers.
 namespace Tasks::Backend
 {
-    // Fires after delayMs, then every periodMs when that isn't 0.
-    Handle Submit(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs);
-    void Cancel(Handle h);
-    u32 InFlight(EventQueue::Queue* queue);
-    void ReleaseQueue(EventQueue::Queue* queue);
+    void Initialize(SArena* permanentArena, u32 maxEntries);
+    void Shutdown();
+
+    // Schedules a single fire of (index, generation) after delayMs (0 = immediate pool work).
+    // Returns an opaque retained handle, or nullptr on failure.
+    void* Schedule(u32 index, u32 generation, u32 delayMs);
+    void* Retain(void* native);
+    void Release(void* native);
+    void Disarm(void* native);
+    void Wait(void* native);
 }
