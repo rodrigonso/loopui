@@ -2,20 +2,21 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--release-harness] [--hot-reload] [--target NAME] [--keep-going] [--source-dir DIR] [--cli PATH]" >&2
+    echo "Usage: $0 [Debug|Release] [--configure-only | --test] [--test-filter REGEX] [--release-harness] [--hot-reload] [--target NAME]... [--keep-going] [--source-dir DIR] [--cli PATH]" >&2
     exit 2
 }
 
 configuration=Debug
 configure_only=0
 run_tests=0
+test_filter=
 # Links the harness into Release builds of HARNESS apps, so the loopui CLI can drive them.
 # Release builds leave it out otherwise, so they ship without it. Every run sets the choice for
 # the build tree: a run without the option takes the harness back out.
 release_harness=OFF
 hot_reload=OFF
 source_dir=
-target=
+targets=
 keep_going=0
 cli_path=
 while [ $# -gt 0 ]; do
@@ -23,9 +24,10 @@ while [ $# -gt 0 ]; do
         Debug|Release) configuration=$1 ;;
         --configure-only) configure_only=1 ;;
         --test) run_tests=1 ;;
+        --test-filter) [ $# -gt 1 ] || usage; test_filter=$2; shift ;;
         --release-harness) release_harness=ON ;;
         --hot-reload) hot_reload=ON ;;
-        --target) [ $# -gt 1 ] || usage; target=$2; shift ;;
+        --target) [ $# -gt 1 ] || usage; targets="${targets:+$targets }$2"; shift ;;
         --keep-going) keep_going=1 ;;
         --cli) [ $# -gt 1 ] || usage; cli_path=$2; shift ;;
         # An app that consumes LoopUI via the SDK.
@@ -36,6 +38,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+if [ -n "$test_filter" ] && [ "$run_tests" -eq 0 ]; then
+    echo "--test-filter requires --test." >&2
+    exit 2
+fi
 if [ "$hot_reload" = ON ] && [ "$configuration" = Release ]; then
     echo "--hot-reload is supported for Debug builds only." >&2
     exit 2
@@ -103,8 +109,9 @@ if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja
 fi
 if [ "$configure_only" -eq 0 ]; then
     set -- --build "$build_root" --config "$configuration"
-    if [ -n "$target" ]; then
-        set -- "$@" --target "$target"
+    if [ -n "$targets" ]; then
+        # shellcheck disable=SC2086
+        set -- "$@" --target $targets
     fi
     if [ "$keep_going" -eq 1 ]; then
         set -- "$@" -- -k 0
@@ -113,5 +120,10 @@ if [ "$configure_only" -eq 0 ]; then
 fi
 if [ "$run_tests" -eq 1 ]; then
     [ "$configure_only" -eq 0 ] || usage
-    ctest --test-dir "$build_root" -C "$configuration" --output-on-failure
+    jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+    set -- --test-dir "$build_root" -C "$configuration" --output-on-failure --parallel "$jobs"
+    if [ -n "$test_filter" ]; then
+        set -- "$@" -R "$test_filter"
+    fi
+    ctest "$@"
 fi

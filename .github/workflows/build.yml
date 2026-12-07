@@ -4,22 +4,30 @@ on:
   pull_request:
     branches:
       - master
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
+      - "NOTICE"
   push:
     branches:
       - master
-    tags:
-      - "v*"
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
+      - "NOTICE"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  canary:
-    name: Windows x64 Debug canary
+  windows:
+    name: Windows
     runs-on: windows-latest
     timeout-minutes: 20
 
@@ -27,73 +35,80 @@ jobs:
       - uses: actions/checkout@v7
 
       # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
-      - name: Install LLVM
+      - name: Ensure LLVM 22
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.1-win64.exe'
-          curl.exe -fsSL --retry 3 -o $installer 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/LLVM-22.1.1-win64.exe'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-          if ($proc.ExitCode) { exit $proc.ExitCode }
-          $ver = (& "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version) -join "`n"
-          Write-Host $ver
-          if ($ver -notmatch 'clang version 22\.') { throw "Expected Clang 22, got: $ver" }
+          $clangCl = Join-Path $env:ProgramFiles 'LLVM\bin\clang-cl.exe'
+          $needInstall = $true
+          if (Test-Path -LiteralPath $clangCl -PathType Leaf) {
+            $ver = (& $clangCl --version) -join "`n"
+            Write-Host $ver
+            if ($ver -match 'clang version (2[2-9]|[3-9]\d)\.') { $needInstall = $false }
+          }
+          if ($needInstall) {
+            $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.1-win64.exe'
+            curl.exe -fsSL --retry 3 -o $installer 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/LLVM-22.1.1-win64.exe'
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+            if ($proc.ExitCode) { exit $proc.ExitCode }
+            $ver = (& $clangCl --version) -join "`n"
+            Write-Host $ver
+            if ($ver -notmatch 'clang version (2[2-9]|[3-9]\d)\.') { throw "Expected Clang 22+, got: $ver" }
+          }
 
-      - name: Check the tag against the version and changelog
-        if: github.ref_type == 'tag'
+      - name: Build, test, and verify (Debug)
         shell: pwsh
         run: |
-          $match = Select-String -Path CMakeLists.txt -Pattern 'project\(LoopUI VERSION ([0-9]+\.[0-9]+\.[0-9]+)'
-          if (-not $match) { Write-Error 'CMakeLists.txt has no project(LoopUI VERSION X.Y.Z).'; exit 1 }
-          $version = $match.Matches[0].Groups[1].Value
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -ne "v$version" -and -not $tag.StartsWith("v$version-")) {
-            Write-Error "The tag $tag does not match the version $version in CMakeLists.txt."
-            exit 1
+          $ErrorActionPreference = 'Stop'
+          ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
+
+      # Ninja Multi-Config shares the x64 build tree with Static Debug above, and ARM64 cross-compiles
+      # on this same host, so running Release here avoids extra VM boots and LLVM installs.
+      - name: Build and verify (Release x64 & ARM64)
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($arch in 'x64', 'ARM64') {
+            ./tools/build.ps1 -Architecture $arch -Configuration Release -Target LoopUI, Gallery, LoopUICli
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            ./tools/ci/verify-build.ps1 -Architecture $arch -Configuration Release
           }
-          if (-not $tag.Contains('-') -and -not (Select-String -Path CHANGELOG.md -Pattern "^## \[$([regex]::Escape($version))\]" -Quiet)) {
-            Write-Error "CHANGELOG.md has no '## [$version]' section."
-            exit 1
-          }
 
-      - name: Build and test
+      - name: Build, test, and verify (HotReload)
         shell: pwsh
-        run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tools/build.ps1 -Architecture x64 -Configuration Debug -HotReload -Test `
+            -TestFilter '^(LoopUIHotReloadTests|LoopUIGalleryTests|LoopUIUnitTests|LoopUITemplateTests|LoopUIStressTests)$'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
 
-      - name: Verify
-        shell: pwsh
-        run: ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
-
-      - name: Build and test (HotReload)
-        shell: pwsh
-        run: ./tools/build.ps1 -Architecture x64 -Configuration Debug -HotReload -Test
-
-      - name: Verify (HotReload)
-        shell: pwsh
-        run: ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
-
-  macos-canary:
-    name: macOS ARM64 Debug canary
+  macos:
+    name: macOS ARM64
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build and test
-        run: ./tools/build.sh Debug --test
+      - name: Build, test, and verify (Debug)
+        run: |
+          ./tools/build.sh Debug --test
+          ./tools/ci/verify-build.sh Debug
 
-      - name: Verify
-        run: ./tools/ci/verify-build.sh Debug
-
-      # A Gallery to try on a Mac, from every run.
+      # A Gallery to try on a Mac, from every merge to master.
       - name: Package the Gallery
+        if: github.event_name == 'push'
         run: |
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app dist/Gallery-macos-arm64-debug.zip
 
       - name: Upload the Gallery
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: gallery-macos-arm64-debug
@@ -101,273 +116,14 @@ jobs:
           retention-days: 7
           path: dist/Gallery-macos-arm64-debug.zip
 
-      - name: Build and test (HotReload)
-        run: ./tools/build.sh Debug --hot-reload --test
-
-      - name: Verify (HotReload)
-        run: ./tools/ci/verify-build.sh Debug
-
-  windows-release:
-    name: Windows ${{ matrix.architecture }} Release
-    if: github.event_name == 'push'
-    needs: [canary, macos-canary]
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: true
-      matrix:
-        architecture: [x64, ARM64]
-
-    steps:
-      - uses: actions/checkout@v7
-
-      # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
-      - name: Install LLVM
-        shell: pwsh
+      - name: Build and verify (Release)
+        if: github.event_name == 'push'
         run: |
-          $ErrorActionPreference = 'Stop'
-          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.1-win64.exe'
-          curl.exe -fsSL --retry 3 -o $installer 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/LLVM-22.1.1-win64.exe'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-          if ($proc.ExitCode) { exit $proc.ExitCode }
-          $ver = (& "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version) -join "`n"
-          Write-Host $ver
-          if ($ver -notmatch 'clang version 22\.') { throw "Expected Clang 22, got: $ver" }
+          ./tools/build.sh Release --target LoopUI --target Gallery --target LoopUICli
+          ./tools/ci/verify-build.sh Release
 
-      - name: Build
-        shell: pwsh
-        run: ./tools/build.ps1 -Architecture ${{ matrix.architecture }} -Configuration Release
-
-      - name: Verify
-        shell: pwsh
-        run: ./tools/ci/verify-build.ps1 -Architecture ${{ matrix.architecture }} -Configuration Release
-
-      - name: Package
-        if: github.ref_type == 'tag'
-        shell: pwsh
+      - name: Build, test, and verify (HotReload)
         run: |
-          $ErrorActionPreference = 'Stop'
-          $architecture = '${{ matrix.architecture }}'.ToLowerInvariant()
-          $packageName = "LoopUI-windows-$architecture-release"
-          $packageRoot = Join-Path 'dist' $packageName
-          $buildRoot = "build/cmake/windows-$architecture"
-          $appRoot = Join-Path $buildRoot 'examples/Gallery/Release'
-
-          New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
-          Copy-Item -LiteralPath (Join-Path $buildRoot 'Release/LoopUI.lib') -Destination $packageRoot
-          Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.exe') -Destination $packageRoot
-          Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.pdb') -Destination $packageRoot
-          Copy-Item -LiteralPath 'LICENSE' -Destination $packageRoot
-          Copy-Item -LiteralPath 'NOTICE' -Destination $packageRoot
-
-          @(
-            "Commit: $env:GITHUB_SHA"
-            "Platform: Windows"
-            "Architecture: ${{ matrix.architecture }}"
-            "Configuration: Release"
-          ) | Set-Content -LiteralPath (Join-Path $packageRoot 'BUILD_INFO.txt') -Encoding utf8
-
-          Compress-Archive `
-            -Path (Join-Path $packageRoot '*') `
-            -DestinationPath "dist/$packageName.zip"
-
-          $cliPackageName = "loopui-cli-windows-$architecture"
-          $cliRoot = Join-Path 'dist' $cliPackageName
-          New-Item -ItemType Directory -Path $cliRoot -Force | Out-Null
-          Copy-Item -LiteralPath (Join-Path $buildRoot 'harness/Release/loopui.exe') -Destination $cliRoot
-          Copy-Item -LiteralPath 'LICENSE' -Destination $cliRoot
-          Copy-Item -LiteralPath 'NOTICE' -Destination $cliRoot
-          Compress-Archive `
-            -Path (Join-Path $cliRoot '*') `
-            -DestinationPath "dist/$cliPackageName.zip"
-
-      - name: Upload release artifact
-        if: github.ref_type == 'tag'
-        uses: actions/upload-artifact@v7
-        with:
-          name: loopui-windows-${{ matrix.architecture }}
-          if-no-files-found: error
-          retention-days: 7
-          path: dist/*.zip
-
-      - name: Generate API docs
-        if: github.ref_type == 'tag' && matrix.architecture == 'x64'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $archExe = 'build/cmake/windows-x64/tools/Release/loopui_arch.exe'
-          & $archExe extract --build-dir build/cmake/windows-x64 --config Release --scope framework --skip-bodies --cache build/api_cache.json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
-          & $archExe render api --cache build/api_cache.json --out dist/api.md
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Test-Path -LiteralPath 'dist/api.md') -or (Get-Item -LiteralPath 'dist/api.md').Length -lt 10000) {
-            throw 'Generated dist/api.md is missing or unexpectedly small'
-          }
-
-      - name: Upload API docs artifact
-        if: github.ref_type == 'tag' && matrix.architecture == 'x64'
-        uses: actions/upload-artifact@v7
-        with:
-          name: loopui-api-docs
-          if-no-files-found: error
-          retention-days: 7
-          path: dist/api.md
-
-  macos-release:
-    name: macOS ARM64 Release
-    if: github.event_name == 'push'
-    needs: [canary, macos-canary]
-    runs-on: macos-15
-    timeout-minutes: 15
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build
-        run: ./tools/build.sh Release
-
-      - name: Verify
-        run: ./tools/ci/verify-build.sh Release
-
-      - name: Package
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: |
-          set -euo pipefail
-          package_name="LoopUI-macos-arm64-release"
-          package_root="dist/$package_name"
-          build_root="build/cmake/macos-arm64"
-          app="$build_root/examples/Gallery/Release/Gallery.app"
-
-          mkdir -p "$package_root"
-          ditto "$app" "$package_root/Gallery.app"
-          ditto "$app.dSYM" "$package_root/Gallery.app.dSYM"
-          cp "$build_root/Release/libLoopUI.a" "$package_root/"
-          cp LICENSE NOTICE "$package_root/"
-          {
-            printf 'Commit: %s\n' "$GITHUB_SHA"
-            printf 'Platform: macOS\n'
-            printf 'Architecture: arm64\n'
-            printf 'Configuration: Release\n'
-            printf 'Minimum macOS: 14.0\n'
-          } > "$package_root/BUILD_INFO.txt"
-
-          ditto -c -k --sequesterRsrc --keepParent \
-            "$package_root" "dist/$package_name.zip"
-
-          cli_name="loopui-cli-macos-arm64"
-          cli_root="dist/$cli_name"
-          mkdir -p "$cli_root"
-          cp "$build_root/harness/Release/loopui" "$cli_root/"
-          cp LICENSE NOTICE "$cli_root/"
-          ditto -c -k --sequesterRsrc "$cli_root" "dist/$cli_name.zip"
-
-      - name: Upload release artifact
-        if: github.ref_type == 'tag'
-        uses: actions/upload-artifact@v7
-        with:
-          name: loopui-macos-arm64
-          if-no-files-found: error
-          retention-days: 7
-          path: dist/*.zip
-
-  publish-release:
-    name: Publish release
-    if: github.ref_type == 'tag'
-    needs: [windows-release, macos-release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: loopui-*
-          path: dist
-          merge-multiple: true
-
-      - name: Package source SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          version="${tag#v}"
-          test -s "dist/api.md"
-          stage="$(mktemp -d)"
-          trap 'rm -rf "$stage"' EXIT
-          git archive --format=tar --prefix="LoopUI-${version}/" HEAD | tar -xf - -C "$stage"
-          cp "dist/api.md" "$stage/LoopUI-${version}/docs/api.md"
-          tar -czf "dist/LoopUI-${version}-src.tar.gz" -C "$stage" "LoopUI-${version}"
-          rm -f "dist/api.md"
-
-      - name: Verify release assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          expected=(
-            "LoopUI-${version}-src.tar.gz"
-            loopui-cli-windows-x64.zip
-            loopui-cli-windows-arm64.zip
-            loopui-cli-macos-arm64.zip
-            LoopUI-windows-x64-release.zip
-            LoopUI-windows-arm64-release.zip
-            LoopUI-macos-arm64-release.zip
-          )
-          for asset in "${expected[@]}"; do
-            test -s "dist/$asset"
-          done
-          (
-            cd dist
-            sha256sum "${expected[@]}" > SHA256SUMS.txt
-          )
-
-      - name: Publish GitHub release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          title="LoopUI $tag"
-          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-
-          cat > release-notes.md <<EOF
-          Release for commit \`${GITHUB_SHA}\`.
-
-          [GitHub Actions run ${GITHUB_RUN_NUMBER}](${run_url})
-
-          ### Install the LoopUI CLI and SDK
-
-          - **Windows:** \`irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.ps1 | iex\`
-          - **macOS:** \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.sh | sh\`
-
-          The release contains the source SDK (\`LoopUI-${tag#v}-src.tar.gz\`), standalone \`loopui\` CLI binaries, and Windows x64/ARM64 and Apple Silicon macOS Release packages (each with native debug symbols, \`LICENSE\`, and \`NOTICE\`).
-
-          The macOS \`Gallery.app\` is unsigned and not notarized. If Gatekeeper blocks opening a downloaded copy, clear the quarantine attribute (\`xattr -dr com.apple.quarantine Gallery.app\`) or build from source.
-          EOF
-
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* \
-              --repo "$GITHUB_REPOSITORY" \
-              --clobber
-            gh release edit "$tag" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "$title" \
-              --notes-file release-notes.md
-          else
-            prerelease=()
-            case "$tag" in *-*) prerelease=(--prerelease) ;; esac
-            gh release create "$tag" dist/* \
-              --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
-              "${prerelease[@]}" \
-              --title "$title" \
-              --notes-file release-notes.md
-          fi
+          ./tools/build.sh Debug --hot-reload --test \
+            --test-filter '^(LoopUIHotReloadTests|LoopUIGalleryTests|LoopUIUnitTests|LoopUITemplateTests|LoopUIStressTests)$'
+          ./tools/ci/verify-build.sh Debug
