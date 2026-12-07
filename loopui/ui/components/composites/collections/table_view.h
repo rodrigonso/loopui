@@ -25,7 +25,7 @@ namespace UI::TableView
     void RequestFocus(State* state);
     void Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav);
     f32 RowHeight(const State* state);
-    f32 DefaultRowHeight(ComponentSize size);
+    f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
 

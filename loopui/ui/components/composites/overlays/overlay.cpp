@@ -668,9 +668,9 @@ namespace UI::Overlay
         return buffer;
     }
 
-    ElementOptions SurfaceDefaults(ComponentSize size)
+    ElementOptions SurfaceDefaults(Opt<ComponentSize> size)
     {
-        return Chrome::Surface(Chrome::SurfaceRole::Floating).Size(size);
+        return Chrome::Surface(Chrome::SurfaceRole::Floating).Size(EffectiveComponentSize(size));
     }
 
     u16 DefaultMinWidth() { return Em(DefaultMinWidthEm); }

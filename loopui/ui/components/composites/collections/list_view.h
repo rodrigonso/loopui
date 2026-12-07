@@ -38,7 +38,7 @@ namespace UI::ListView
     void RevealKey(State* state, u64 key);
     void SelectFirstRow(State* state, const Model& model);
 
-    f32 DefaultRowHeight(ComponentSize size);
+    f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     f32 MeasureContentHeight(const Model& rows, f32 dividerThickness);
 
     i64 FirstVisibleRow(const State* state);

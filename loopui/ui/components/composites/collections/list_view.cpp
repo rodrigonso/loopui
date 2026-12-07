@@ -378,7 +378,7 @@ namespace UI::ListView
         SetCursorKey(state, index >= 0 ? RowKeyAt(model, index) : InvalidRowKey);
     }
 
-    f32 DefaultRowHeight(ComponentSize size) { return ComputeControlHeight(size); }
+    f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }
 
     f32 MeasureContentHeight(const Model& rows, f32 dividerThickness)
     {

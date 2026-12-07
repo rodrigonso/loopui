@@ -461,6 +461,8 @@ namespace UI
         Opt<Renderer::ShadowStyle> Shadow = {};
     };
 
+    struct ElementOptions;
+
     struct ElementOptionsData
     {
         ElementLayout Layout = {};
@@ -468,6 +470,8 @@ namespace UI
         ElementStyleOptions Style = {};
         ElementBehaviorOptions Behavior = {};
         Opt<ComponentSize> _Size = {};
+
+        ElementOptions WithDefaults(const ElementOptionsData& defaults) const;
     };
 
     namespace OptionCap
@@ -709,6 +713,16 @@ namespace UI
     void PushInheritedStyle(const InheritedStyle& style);
     void PopInheritedStyle();
     const InheritedStyle& GetInheritedStyle();
+
+    ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize = {});
+
+    struct ControlMetrics
+    {
+        UI::Padding Padding = {};
+        u16 Gap = 0;
+        f32 Height = 0.0f;
+    };
+    ControlMetrics GetControlMetrics(Opt<ComponentSize> size = {});
 
     bool NextEvent(Event** evt);
     void ConsumeEvent(Event* evt);

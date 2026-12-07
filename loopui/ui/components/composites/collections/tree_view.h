@@ -58,7 +58,7 @@ namespace UI::TreeView
     };
 
     f32 RowHeight(const State* state);
-    f32 DefaultRowHeight(ComponentSize size);
+    f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     RowInfo Row(const State* state, i64 visibleRow);
 
     struct Params

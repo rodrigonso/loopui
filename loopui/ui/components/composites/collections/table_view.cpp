@@ -141,7 +141,7 @@ namespace UI::TableView
 
     f32 RowHeight(const State* state) { return state ? ListCore::RowHeight(state->Core) : 0.0f; }
 
-    f32 DefaultRowHeight(ComponentSize size) { return ComputeControlHeight(size); }
+    f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }
 
     i64 FirstVisibleRow(const State* state) { return state ? ListCore::FirstVisibleRow(state->Core) : 0; }
 

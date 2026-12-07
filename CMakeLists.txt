@@ -204,6 +204,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/internal/list_core.cpp
     loopui/ui/components/composites/collections/list_view.cpp
     loopui/ui/components/composites/overlays/modal.cpp
+    loopui/ui/components/internal/component.cpp
     loopui/ui/components/internal/scroll_core.cpp
     loopui/ui/components/internal/reorder_core.cpp
     loopui/ui/components/primitives/scrollbar.cpp
