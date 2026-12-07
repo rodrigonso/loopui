@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/ui/animations.h"
-#include "loopui/ui/frame_internal.h"
 #include "loopui/ui/theme_internal.h"
 
 namespace UI::Theme

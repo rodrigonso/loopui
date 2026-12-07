@@ -1,6 +1,5 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/primitives/progress.h"
-#include "loopui/ui/frame_internal.h"
 #include "loopui/ui/components/internal/component.h"
 
 namespace UI

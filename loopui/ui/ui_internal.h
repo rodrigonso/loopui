@@ -47,9 +47,6 @@ namespace UI::Internal
     struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
     struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };
     struct TouchState;
-    struct PointerTargets { Element* Hover = nullptr; Element* Press = nullptr; Element* Scroll = nullptr; bool TouchActionNone = false; };
-
-    void ResetTouchState(TouchState* touch);
 
     struct StringTable
     {
@@ -183,15 +180,6 @@ namespace UI::Internal
         u32 DeferredEventCount = 0;
 
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
-
-        void ResetPointer()
-        {
-            for (ElementID& active : ActiveID) active = 0;
-            for (MouseEdges& edges : Mouse) edges = {};
-            ResetGestures();
-            ResetTouchState(Touch);
-            HoverSuppressed = false;
-        }
     };
 
     struct Context
@@ -284,9 +272,4 @@ namespace UI::Internal
     Element* ResolveKeyboardFocusOverlayTarget();
     void PruneKeyboardNavFocus();
     void RetireElementInput(ElementID id);
-    PointerTargets FindPointerTargets(Point32 position);
-    bool CanElementScrollAxis(const Element* el, f32 dx, f32 dy, bool* outCanX = nullptr, bool* outCanY = nullptr);
-    void InsertLogicalEventBefore(Event* before, const Event& evt);
-    TouchState* CreateTouchState(SArena* arena);
-    void ResolveTouchEvents();
 }
