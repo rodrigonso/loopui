@@ -708,13 +708,13 @@ namespace
     void PathStrokeAA()
     {
         auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
-                              SArray<u32>* indices) -> bool
+                              SArray<u32>* indices, bool allowPixelSnapping = true) -> bool
         {
             *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(&g_arena, 64);
             *indices = SArray_Make<u32>(&g_arena, 128);
             Renderer::PathInternal::MeshWriter writer(verts, indices);
             return Renderer::PathInternal::Tessellate(
-                &g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer);
+                &g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer, allowPixelSnapping);
         };
 
         // Unsnapped 1.5 px horizontal stroke: core inset by 0.5 px (20 +/- 0.25) + 1 px fringe (20 +/- 1.25).
@@ -769,6 +769,19 @@ namespace
             maxY = verts.Data[i].Y > maxY ? verts.Data[i].Y : maxY;
         }
         Expect(fabsf((maxY - minY) - 1.0f) < 0.01f, "snapped 1.0 px horizontal stroke stays 1 px crisp");
+
+        // Disabling pixel snapping via allowPixelSnapping=false suppresses AlignStrokeToPixelGrid.
+        Expect(tessellate(horiz.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f).AlignStrokeToPixelGrid(), &verts,
+                   &indices, false),
+            "1.0 px horizontal stroke with allowPixelSnapping=false tessellates");
+        minY = 1e9f;
+        maxY = -1e9f;
+        for (u32 i = 0; i < verts.Count; ++i)
+        {
+            minY = verts.Data[i].Y < minY ? verts.Data[i].Y : minY;
+            maxY = verts.Data[i].Y > maxY ? verts.Data[i].Y : maxY;
+        }
+        Expect(fabsf((maxY - minY) - 2.01f) < 0.01f, "allowPixelSnapping=false keeps unsnapped AA fringe even with AlignStrokeToPixelGrid");
     }
 
     void Transform32FloatTranslation()

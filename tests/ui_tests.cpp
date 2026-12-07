@@ -5,7 +5,9 @@
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/text.h"
+#include "loopui/platform/image/image.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/host/host_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
@@ -5871,6 +5873,96 @@ namespace
         SArena_Release(&arena);
     }
 
+    void PixelSnappingStack()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::EndContainer();
+        };
+        Session* app = OpenApp(config, { 200, 200 });
+        DO(app->Engine, "wait --frames 1");
+
+        const u32 pixels[4] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
+        const Image::LoadResult img = Image::LoadFromPixels(2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied);
+        CHECK(img.Succeeded());
+
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
+
+        auto nearF = [](f32 a, f32 b) { return fabsf(a - b) < 0.001f; };
+        const Rect32f fractional = { 10.3f, 20.4f, 30.8f, 40.9f };
+        auto& instances = Renderer::g_frameState->DrawList.Instances;
+
+        // Default snaps each edge to integer physical pixels (width 20.5 -> 21.0).
+        Renderer::DrawImage(img.Image, fractional);
+        CHECK(instances.Count == 1);
+        CHECK(nearF(instances.Data[0].PosX, 10.0f) && nearF(instances.Data[0].PosY, 20.0f));
+        CHECK(nearF(instances.Data[0].SizeW, 21.0f) && nearF(instances.Data[0].SizeH, 21.0f));
+
+        // PushPixelSnapping(false) preserves exact fractional coordinates and size.
+        Renderer::PushPixelSnapping(false);
+        Renderer::DrawImage(img.Image, fractional);
+        CHECK(instances.Count == 2);
+        CHECK(nearF(instances.Data[1].PosX, 10.3f) && nearF(instances.Data[1].PosY, 20.4f));
+        CHECK(nearF(instances.Data[1].SizeW, 20.5f) && nearF(instances.Data[1].SizeH, 20.5f));
+
+        // Aligned path strokes also honor PushPixelSnapping(false).
+        SArena pathArena = SArena_MakeSmall("pixel snapping path");
+        Renderer::PathBuilder horiz(&pathArena, 4);
+        horiz.MoveTo(10.0f, 50.0f).LineTo(90.0f, 50.0f);
+        const Renderer::PathStyle alignedStroke = Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f).AlignStrokeToPixelGrid();
+        auto pathSpanY = [&]()
+        {
+            const u32 before = Renderer::g_frameState->DrawList.PathVertices.Count;
+            Renderer::DrawPath(horiz.View(), alignedStroke);
+            f32 minY = 1e9f, maxY = -1e9f;
+            for (u32 i = before; i < Renderer::g_frameState->DrawList.PathVertices.Count; ++i)
+            {
+                const f32 y = Renderer::g_frameState->DrawList.PathVertices.Data[i].Y;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+            return maxY - minY;
+        };
+        CHECK(fabsf(pathSpanY() - 2.01f) < 0.01f);
+
+        // Nested PushPixelSnapping(true) re-enables snapping, and Pop restores false.
+        Renderer::PushPixelSnapping(true);
+        Renderer::DrawImage(img.Image, fractional);
+        CHECK(instances.Count == 3);
+        CHECK(nearF(instances.Data[2].PosX, 10.0f) && nearF(instances.Data[2].SizeW, 21.0f));
+        CHECK(fabsf(pathSpanY() - 1.0f) < 0.01f);
+        Renderer::PopPixelSnapping();
+
+        Renderer::DrawImage(img.Image, fractional);
+        CHECK(instances.Count == 4);
+        CHECK(nearF(instances.Data[3].PosX, 10.3f) && nearF(instances.Data[3].SizeW, 20.5f));
+
+        // Outer Pop restores default snapping.
+        Renderer::PopPixelSnapping();
+        Renderer::DrawImage(img.Image, fractional);
+        CHECK(instances.Count == 5);
+        CHECK(nearF(instances.Data[4].PosX, 10.0f) && nearF(instances.Data[4].SizeW, 21.0f));
+
+        // BeginFrame resets pixel snapping state to enabled.
+        Renderer::PushPixelSnapping(false);
+        Renderer::EndFrame();
+        Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
+        Renderer::DrawImage(img.Image, fractional);
+        CHECK(instances.Count == 1);
+        CHECK(nearF(instances.Data[0].PosX, 10.0f) && nearF(instances.Data[0].SizeW, 21.0f));
+
+        Renderer::EndFrame();
+        SArena_Release(&pathArena);
+        Renderer::DestroyTarget(target);
+        Image::Handle imageHandle = img.Image;
+        Image::Release(&imageHandle);
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5975,6 +6067,7 @@ namespace
         { "PerfCounts", PerfCounts },
         { "CustomComponentHelpers", CustomComponentHelpers },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
+        { "PixelSnappingStack", PixelSnappingStack },
         { "Options", RunOptionsTests },
     };
 }

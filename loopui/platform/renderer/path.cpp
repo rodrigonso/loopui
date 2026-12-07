@@ -2408,7 +2408,7 @@ namespace Renderer
     PathView PathBuilder::View() const { return { Commands.Data, Commands.Count }; }
 
     bool PathInternal::Tessellate(SArena* arena, PathView path, const PathStyle& style, const Matrix3x2& transform, f32 dpiScale,
-        f32 opacity, Rect32 physicalClip, PathInternal::MeshWriter* writer)
+        f32 opacity, Rect32 physicalClip, PathInternal::MeshWriter* writer, bool allowPixelSnapping)
     {
         if (!arena || !writer || writer->Failed || !path.Commands || path.CommandCount == 0 || !ValidateTransform(transform, dpiScale)
             || !IsFinite(opacity) || physicalClip.Left >= physicalClip.Right || physicalClip.Top >= physicalClip.Bottom)
@@ -2458,7 +2458,7 @@ namespace Renderer
         if (stroke)
         {
             const f32 scale = MaximumPhysicalScale(transform, dpiScale);
-            snapStroke = stroke->AlignToPixelGrid && IsTranslationOnly(transform);
+            snapStroke = allowPixelSnapping && stroke->AlignToPixelGrid && IsTranslationOnly(transform);
             strokeHalfWidth = (snapStroke ? SnapThickness(stroke->Width, dpiScale) : stroke->Width * scale) * 0.5f;
             if (!IsFinite(strokeHalfWidth))
             {
