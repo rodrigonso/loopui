@@ -130,7 +130,7 @@ namespace UI::Sheet
 
         const ComponentSize size = frame->Size;
         Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, size, window));
-        const i32 slide = (i32)((1.0f - presence) * extent + 0.5f);
+        const f32 slide = (1.0f - presence) * (f32)extent;
         switch (options._Side)
         {
         case Sheet::Side::Left: panel.VisualTransform.TranslateX = -slide; break;

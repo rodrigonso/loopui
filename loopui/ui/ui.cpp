@@ -185,11 +185,16 @@ namespace UI
         bool PushElementVisualTransform(Element* el)
         {
             if (el->VisualTransform.IsIdentity()) return false;
+            if (!el->VisualTransform.HasScale())
+            {
+                Renderer::PushMatrix(Matrix3x2::Translation(el->VisualTransform.TranslateX, el->VisualTransform.TranslateY));
+                return true;
+            }
             const Rect32 r = el->Geometry.BorderRect;
             const f32 cx = (f32)(r.Left + r.Right) * 0.5f;
             const f32 cy = (f32)(r.Top + r.Bottom) * 0.5f;
             Renderer::PushMatrix(Matrix3x2::Translation(-cx, -cy) * Matrix3x2::Scale(el->VisualTransform.ScaleX, el->VisualTransform.ScaleY)
-                                 * Matrix3x2::Translation(cx + (f32)el->VisualTransform.TranslateX, cy + (f32)el->VisualTransform.TranslateY));
+                                 * Matrix3x2::Translation(cx + el->VisualTransform.TranslateX, cy + el->VisualTransform.TranslateY));
             return true;
         }
 
@@ -956,7 +961,7 @@ namespace UI
         return result;
     }
 
-    void ScrollTo(ElementID scrollableID, Transform32 target)
+    void ScrollTo(ElementID scrollableID, ScrollOffset target)
     {
         Element* el = GetElement(scrollableID);
         if (!el) return;

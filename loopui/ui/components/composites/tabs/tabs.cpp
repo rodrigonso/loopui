@@ -95,7 +95,7 @@ namespace UI::Tabs
 
             constexpr i32 MainSize(Size32 s) const { return Vertical ? s.Height : s.Width; }
 
-            constexpr Transform32 MainTranslate(i16 v) const { return Vertical ? Transform32{ 0, v } : Transform32{ v, 0 }; }
+            constexpr Transform32 MainTranslate(f32 v) const { return Vertical ? Transform32{ 0.0f, v } : Transform32{ v, 0.0f }; }
 
             constexpr Rect32 ShiftMain(Rect32 r, i32 delta) const
             {
@@ -191,7 +191,8 @@ namespace UI::Tabs
 
         Rect32 DraggedRect(const Element* tab, const Element* root, Axis axis)
         {
-            return InRootSpace(axis.ShiftMain(tab->Geometry.BorderRect, axis.Main({ tab->VisualTransform.TranslateX, tab->VisualTransform.TranslateY })), tab, root);
+            const f32 offset = axis.Vertical ? tab->VisualTransform.TranslateY : tab->VisualTransform.TranslateX;
+            return InRootSpace(axis.ShiftMain(tab->Geometry.BorderRect, (i32)roundf(offset)), tab, root);
         }
 
         Rect32 MainAxisClip(const Element* tab, const Element* root, Axis axis, i32 shoulder)
@@ -945,7 +946,7 @@ namespace UI::Tabs
             const f32 step = speed * UI::GetFrameDeltaMs() / 1000.0f;
             const f32 scrolled = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
             const i32 target = (i32)(scrolled + (step > 0.0f ? max(step, 1.0f) : min(step, -1.0f)));
-            ScrollTo(listID, axis.Vertical ? Transform32{ 0, target } : Transform32{ target, 0 });
+            ScrollTo(listID, axis.Vertical ? ScrollOffset{ 0, target } : ScrollOffset{ target, 0 });
             UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
@@ -987,7 +988,7 @@ namespace UI::Tabs
                 if (arranged && drag.Outside && (i32)i > frame.DragIndex) offset = -(f32)(drag.TabMainSize + tabGap);
                 const bool source = arranged && (i32)i == frame.DragIndex;
                 const f32 animated = Animate(&anim->OffsetAnim, offset, source ? 0.0f : Motion::State);
-                tab->VisualTransform = axis.MainTranslate((i16)animated);
+                tab->VisualTransform = axis.MainTranslate(animated);
                 if (arranged) tab->Behavior.SuppressHoverOverlay = tab->Behavior.SuppressPressedOverlay = true;
             }
         }
@@ -998,7 +999,7 @@ namespace UI::Tabs
             const bool closing = drag.Core.Arranged() && drag.Outside && frame.DragIndex >= 0;
             if (snap) Snap(&state->NewTabOffsetAnim, 0.0f);
             const f32 animated = Animate(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
-            group->VisualTransform = AxisOf(state).MainTranslate((i16)animated);
+            group->VisualTransform = AxisOf(state).MainTranslate(animated);
         }
 
         void DragSnapTabs(const ElementID* tabElements, u32 count)
@@ -1364,7 +1365,7 @@ namespace UI::Tabs
         wrapperOpts.Layout.Reverse = options.Layout.Reverse;
 
         Element& wrapper = BeginContainer(S("__tabs_transition"), wrapperOpts);
-        wrapper.VisualTransform = transition->_Vertical ? Transform32{ 0, (i32)offset } : Transform32{ (i32)offset, 0 };
+        wrapper.VisualTransform = transition->_Vertical ? Transform32{ 0.0f, offset } : Transform32{ offset, 0.0f };
 
         transition->_WrapperOpen = 1;
         return container;

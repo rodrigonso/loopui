@@ -885,7 +885,7 @@ namespace UI::ListCore
         row->Layout.Position = Position::Absolute;
         row->Layout.Margin.Top = row->Layout.Margin.Bottom = 0;
         row->Layout.Inset.Top = (u16)max(0.0f, min(top, (f32)UINT16_MAX - 1));
-        row->VisualTransform.TranslateY = (i32)(top - (f32)row->Layout.Inset.Top);
+        row->VisualTransform.TranslateY = top - (f32)row->Layout.Inset.Top;
     }
 
     i64 RowIndexAtViewportY(const State* state, f32 viewportY)

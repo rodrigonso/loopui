@@ -738,7 +738,7 @@ namespace UI
     bool IsMouseButtonDown(::Input::PointerButton button = ::Input::PointerButton::Left);
     bool IsKeyboardModality();
 
-    void ScrollTo(ElementID ID, Transform32 target);
+    void ScrollTo(ElementID ID, ScrollOffset target);
     bool ScrollIntoView(ElementID ID, ElementID outermost = {});
     void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight);
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit);

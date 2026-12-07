@@ -42,5 +42,5 @@ namespace Renderer::PathInternal
     };
 
     bool Tessellate(SArena* arena, PathView path, const PathStyle& style, const Matrix3x2& transform, f32 dpiScale, f32 opacity,
-        Rect32 physicalClip, MeshWriter* writer);
+        Rect32 physicalClip, MeshWriter* writer, bool allowPixelSnapping = true);
 }

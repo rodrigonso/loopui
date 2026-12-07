@@ -638,6 +638,19 @@ namespace Renderer
         g_frameState->CurrentTransform = g_frameState->TransformStack[g_frameState->TransformDepth];
     }
 
+    void PushPixelSnapping(bool enabled)
+    {
+        S_FAIL_IF(g_frameState->PixelSnappingDepth >= c_maxPixelSnappingDepth);
+        g_frameState->PixelSnappingStack[g_frameState->PixelSnappingDepth++] = g_frameState->CurrentPixelSnapping;
+        g_frameState->CurrentPixelSnapping = enabled;
+    }
+
+    void PopPixelSnapping()
+    {
+        S_FAIL_IF(g_frameState->PixelSnappingDepth == 0);
+        g_frameState->CurrentPixelSnapping = g_frameState->PixelSnappingStack[--g_frameState->PixelSnappingDepth];
+    }
+
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize)
     {
         if (!g_frameState) return;
@@ -664,7 +677,7 @@ namespace Renderer
 
         PathInternal::MeshWriter writer(&drawList.PathVertices, &drawList.PathIndices);
         if (!PathInternal::Tessellate(scratchArena, path, style, g_frameState->CurrentTransform, g_frameState->DpiScale,
-                g_frameState->CurrentOpacity, DrawListCurrentClip().ScissorRect, &writer))
+                g_frameState->CurrentOpacity, DrawListCurrentClip().ScissorRect, &writer, g_frameState->CurrentPixelSnapping))
         {
             writer.Rollback();
             return;

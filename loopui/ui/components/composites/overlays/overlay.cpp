@@ -41,8 +41,8 @@ namespace UI::Overlay
             f32 cy = (f32)(rect.Top + rect.Bottom) / 2.0f;
             f32 halfW = (f32)(rect.Right - rect.Left) / 2.0f * fabsf(transform.ScaleX);
             f32 halfH = (f32)(rect.Bottom - rect.Top) / 2.0f * fabsf(transform.ScaleY);
-            cx += (f32)transform.TranslateX;
-            cy += (f32)transform.TranslateY;
+            cx += transform.TranslateX;
+            cy += transform.TranslateY;
             return { (i32)ceilf(cx - halfW), (i32)ceilf(cy - halfH), (i32)floorf(cx + halfW), (i32)floorf(cy + halfH) };
         }
 

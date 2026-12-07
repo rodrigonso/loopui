@@ -542,7 +542,7 @@ namespace UI::ListView
             auto* data = &storage.DataAs<RowStateResult>();
             ListCore::PositionRow(state->Core, &row, rowIndex);
             if (state->_FrameSnapOffsets) Snap(&data->Offset, 0);
-            row.VisualTransform.TranslateY += (i32)Animate(&data->Offset, ReorderCore::DisplacementAt(state->_FrameArrangement, rowIndex), source ? 0.0f : Motion::State);
+            row.VisualTransform.TranslateY += Animate(&data->Offset, ReorderCore::DisplacementAt(state->_FrameArrangement, rowIndex), source ? 0.0f : Motion::State);
         }
         if (row.ID == state->SourceElementID) state->_FrameSourceBuilt = true;
         return row;

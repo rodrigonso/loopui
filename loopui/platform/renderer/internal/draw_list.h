@@ -20,6 +20,7 @@ namespace Renderer
     inline constexpr u8 c_maxClipDepth = 32;
     inline constexpr u8 c_maxTransformDepth = 32;
     inline constexpr u8 c_maxOpacityDepth = 16;
+    inline constexpr u8 c_maxPixelSnappingDepth = 16;
     static_assert(c_maxClipDepth == LoopUIMaxClipDepth);
 
     using TextureHandle = void*;
@@ -123,6 +124,10 @@ namespace Renderer
         u8 OpacityDepth = 0;
         f32 CurrentOpacity = 1.0f;
 
+        bool PixelSnappingStack[c_maxPixelSnappingDepth] = {};
+        u8 PixelSnappingDepth = 0;
+        bool CurrentPixelSnapping = true;
+
         static constexpr u32 c_shrinkCooldownFrames = 120;
         u32 ShrinkMaxWidth = 0;
         u32 ShrinkMaxHeight = 0;
@@ -198,7 +203,10 @@ namespace Renderer
         return left >= (f32)clip.ScissorRect.Left && right <= (f32)clip.ScissorRect.Right;
     }
 
-    inline bool ShouldSnapToPixelGrid() { return IsTranslationOnly(g_frameState->CurrentTransform); }
+    inline bool ShouldSnapToPixelGrid()
+    {
+        return g_frameState->CurrentPixelSnapping && IsTranslationOnly(g_frameState->CurrentTransform);
+    }
 
     inline bool PreparePhysicalRectForDraw(f32 logicalX, f32 logicalY, f32 logicalW, f32 logicalH, PreparedPhysicalRect* out)
     {

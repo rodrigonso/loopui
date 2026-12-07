@@ -708,13 +708,13 @@ namespace
     void PathStrokeAA()
     {
         auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
-                              SArray<u32>* indices) -> bool
+                              SArray<u32>* indices, bool allowPixelSnapping = true) -> bool
         {
             *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(&g_arena, 64);
             *indices = SArray_Make<u32>(&g_arena, 128);
             Renderer::PathInternal::MeshWriter writer(verts, indices);
             return Renderer::PathInternal::Tessellate(
-                &g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer);
+                &g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer, allowPixelSnapping);
         };
 
         // Unsnapped 1.5 px horizontal stroke: core inset by 0.5 px (20 +/- 0.25) + 1 px fringe (20 +/- 1.25).
@@ -769,6 +769,60 @@ namespace
             maxY = verts.Data[i].Y > maxY ? verts.Data[i].Y : maxY;
         }
         Expect(fabsf((maxY - minY) - 1.0f) < 0.01f, "snapped 1.0 px horizontal stroke stays 1 px crisp");
+
+        // Disabling pixel snapping via allowPixelSnapping=false suppresses AlignStrokeToPixelGrid.
+        Expect(tessellate(horiz.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f).AlignStrokeToPixelGrid(), &verts,
+                   &indices, false),
+            "1.0 px horizontal stroke with allowPixelSnapping=false tessellates");
+        minY = 1e9f;
+        maxY = -1e9f;
+        for (u32 i = 0; i < verts.Count; ++i)
+        {
+            minY = verts.Data[i].Y < minY ? verts.Data[i].Y : minY;
+            maxY = verts.Data[i].Y > maxY ? verts.Data[i].Y : maxY;
+        }
+        Expect(fabsf((maxY - minY) - 2.01f) < 0.01f, "allowPixelSnapping=false keeps unsnapped AA fringe even with AlignStrokeToPixelGrid");
+    }
+
+    void Transform32FloatTranslation()
+    {
+        const Transform32 a = { 1.5f, -2.25f, 2.0f, 0.5f };
+        const Transform32 b = { 0.75f, 3.5f, 1.5f, 2.0f };
+        const Transform32 composed = a * b;
+        Expect(a.HasTranslation() && !a.IsIdentity(), "fractional Transform32 reports translation");
+        Expect(fabsf(composed.TranslateX - 3.0f) < 0.001f && fabsf(composed.TranslateY - (-0.5f)) < 0.001f,
+            "Transform32 composition preserves fractional translations");
+        Expect(fabsf(composed.ScaleX - 3.0f) < 0.001f && fabsf(composed.ScaleY - 1.0f) < 0.001f,
+            "Transform32 composition multiplies scale");
+
+        const Point32 pt = TransformPoint({ 10, 20 }, Transform32{ 0.6f, -0.6f });
+        Expect(pt.X == 11 && pt.Y == 19, "TransformPoint rounds fractional translations");
+
+        const Rect32 r = TransformRect({ 10, 20, 30, 40 }, Transform32{ 0.25f, -0.25f });
+        Expect(r.Left == 10 && r.Top == 19 && r.Right == 31 && r.Bottom == 40,
+            "TransformRect expands conservatively to cover fractional translations");
+
+        SArena scratch = SArena_MakeSmall();
+        UI::LayoutNode root = {};
+        root.Layout.Width = UI::SizePixels(100);
+        root.Layout.Height = UI::SizePixels(100);
+        root.Layout.Overflow = UI::Overflow::Hidden;
+
+        UI::LayoutNode child = {};
+        child.Layout.Width = UI::SizePixels(20);
+        child.Layout.Height = UI::SizePixels(20);
+        child.VisualTransform = { -19.5f, 0.25f, 1.0f, 1.0f };
+        child.Hierarchy.Parent = &root;
+        root.Hierarchy.First = root.Hierarchy.Last = &child;
+        root.Hierarchy.ChildCount = 1;
+
+        UI::LayoutMeasure(&root, { .MaxWidth = 100, .MaxHeight = 100, .TightWidth = true, .TightHeight = true }, &scratch);
+        UI::LayoutArrange(&root, &scratch, 1.0f);
+        Expect(fabsf(child.Geometry.CumulativeVisualTransform.TranslateX - (-19.5f)) < 0.001f
+                   && fabsf(child.Geometry.CumulativeVisualTransform.TranslateY - 0.25f) < 0.001f,
+            "LayoutArrange preserves fractional CumulativeVisualTransform");
+        Expect(child.Internal.Visible, "child with 0.5px fractional overlap inside clip stays visible");
+        SArena_Release(&scratch);
     }
 }
 
@@ -781,6 +835,7 @@ void RunCoreTests()
     LayoutHardening();
     FlyoutPlacementClamping();
     PathStrokeAA();
+    Transform32FloatTranslation();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- `Renderer::PushPixelSnapping(bool)` and `Renderer::PopPixelSnapping()` allow opting out of
+  physical-pixel grid snapping for translation-only draws (such as smoothly panned or zoomed
+  `DrawImage` destinations, fractional `VisualTransform` subtrees, and aligned path strokes).
 - `Host::GetNativeWindowHandle()` returns the native OS window handle (`HWND` on Windows,
   `NSWindow*` on macOS), or `nullptr` when running headless or under the offscreen harness.
 - Promoted `UI::Overlay::Placement` and `UI::Overlay::ResolvePlacement` to the public `UI::Overlay`
@@ -20,6 +23,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- `Transform32::TranslateX` and `TranslateY` are now `f32` instead of `i32`, preserving sub-pixel
+  visual translations in `VisualTransform` and built-in sliding animations; `UI::ScrollTo` now
+  takes `ScrollOffset` instead of `Transform32`.
 - `loopui test` now accepts `--config Debug|Release`, `--arch x64|arm64`, and `--release-harness`
   for symmetry with `loopui build` (failing fast if `--config Release` is requested to build without
   `--release-harness`).
