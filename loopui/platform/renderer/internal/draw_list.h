@@ -20,7 +20,6 @@ namespace Renderer
     inline constexpr u8 c_maxClipDepth = 32;
     inline constexpr u8 c_maxTransformDepth = 32;
     inline constexpr u8 c_maxOpacityDepth = 16;
-    inline constexpr u8 c_maxPixelSnappingDepth = 16;
     static_assert(c_maxClipDepth == LoopUIMaxClipDepth);
 
     using TextureHandle = void*;
@@ -124,8 +123,6 @@ namespace Renderer
         u8 OpacityDepth = 0;
         f32 CurrentOpacity = 1.0f;
 
-        bool PixelSnappingStack[c_maxPixelSnappingDepth] = {};
-        u8 PixelSnappingDepth = 0;
         bool CurrentPixelSnapping = true;
 
         static constexpr u32 c_shrinkCooldownFrames = 120;
@@ -208,14 +205,15 @@ namespace Renderer
         return g_frameState->CurrentPixelSnapping && IsTranslationOnly(g_frameState->CurrentTransform);
     }
 
-    inline bool PreparePhysicalRectForDraw(f32 logicalX, f32 logicalY, f32 logicalW, f32 logicalH, PreparedPhysicalRect* out)
+    inline bool PreparePhysicalRectForDraw(f32 logicalX, f32 logicalY, f32 logicalW, f32 logicalH, PreparedPhysicalRect* out, bool snap,
+        f32 cullExpand = 0.0f)
     {
         f32 txX, txY, txW, txH;
         TransformRect(logicalX, logicalY, logicalW, logicalH, g_frameState->CurrentTransform, txX, txY, txW, txH);
 
         f32 dpi = g_frameState->DpiScale;
         PreparedPhysicalRect prepared = { txX * dpi, txY * dpi, txW * dpi, txH * dpi };
-        if (ShouldSnapToPixelGrid())
+        if (snap)
         {
             f32 left = SnapPhysical(prepared.X);
             f32 top = SnapPhysical(prepared.Y);
@@ -223,7 +221,17 @@ namespace Renderer
             f32 bottom = SnapPhysical(prepared.Y + prepared.H);
             prepared = { left, top, right - left, bottom - top };
         }
-        if (!PhysicalRectIntersectsCurrentClip(prepared.X, prepared.Y, prepared.W, prepared.H)) return false;
+        if (cullExpand > 0.0f)
+        {
+            if (prepared.W <= 0.0f || prepared.H <= 0.0f) return false;
+            if (!PhysicalRectIntersectsCurrentClip(prepared.X - cullExpand, prepared.Y - cullExpand, prepared.W + 2.0f * cullExpand,
+                    prepared.H + 2.0f * cullExpand))
+                return false;
+        }
+        else if (!PhysicalRectIntersectsCurrentClip(prepared.X, prepared.Y, prepared.W, prepared.H))
+        {
+            return false;
+        }
 
         *out = prepared;
         return true;

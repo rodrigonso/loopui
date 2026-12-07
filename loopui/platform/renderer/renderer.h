@@ -46,9 +46,6 @@ namespace Renderer
     void PushMatrix(Matrix3x2 matrix);
     void PopMatrix();
 
-    void PushPixelSnapping(bool enabled);
-    void PopPixelSnapping();
-
     void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
     void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
     void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint = Color(255, 255, 255, 255));

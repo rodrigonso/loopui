@@ -37,4 +37,6 @@ namespace Renderer
     void SetGpuTimingEnabled(bool enabled);
 
     void InvalidateTextRenderingParameters();
+
+    bool SetPixelSnapping(bool enabled);
 }

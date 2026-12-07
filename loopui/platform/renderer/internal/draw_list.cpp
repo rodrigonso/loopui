@@ -330,7 +330,6 @@ namespace Renderer
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->OpacityDepth = 0;
             g_frameState->CurrentOpacity = 1.0f;
-            g_frameState->PixelSnappingDepth = 0;
             g_frameState->CurrentPixelSnapping = true;
         }
     }

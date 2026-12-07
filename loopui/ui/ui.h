@@ -168,7 +168,8 @@ namespace UI
         UI::Material Material = UI::Material::Solid;
         UI::Material SurfaceMaterial = UI::Material::Solid;
 
-        u8 HasShadow = false;
+        u8 HasShadow : 1 = false;
+        u8 PixelSnapping : 2 = 0;
         Renderer::ShadowStyle Shadow = {};
     };
 
@@ -457,6 +458,7 @@ namespace UI
         Opt<Color> BorderColor = {};
         Opt<BorderRadius> BorderRadius = {};
         Opt<f32> Opacity = {};
+        Opt<bool> PixelSnapping = {};
         Opt<Material> Material = {};
         Opt<Renderer::ShadowStyle> Shadow = {};
     };
@@ -515,6 +517,7 @@ namespace UI
         Derived& MaxWidth(UI::Size w) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MaxWidth = w; return static_cast<Derived&>(*this); }
         Derived& MaxHeight(UI::Size h) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MaxHeight = h; return static_cast<Derived&>(*this); }
         Derived& Opacity(f32 o) requires ((Caps & OptionCap::Box) != 0) { this->Style.Opacity = o; return static_cast<Derived&>(*this); }
+        Derived& PixelSnapping(bool v) requires ((Caps & OptionCap::Box) != 0) { this->Style.PixelSnapping = v; return static_cast<Derived&>(*this); }
         Derived& Disabled(bool v = true) requires ((Caps & OptionCap::Box) != 0) { this->Behavior.Disabled = v; return static_cast<Derived&>(*this); }
 
         // Place

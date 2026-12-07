@@ -15,7 +15,10 @@ vertex LoopUIQuadVertexOutput loopui_quad_vertex(uint vertexID [[vertex_id]], ui
     const device LoopUIQuadVertex& unitVertex = vertices[vertexID];
     const device LoopUIDrawInstance& instance = instances[instanceID];
     const float2 unitPosition = float2(unitVertex.X, unitVertex.Y);
-    const float2 screenPosition = float2(instance.PosX, instance.PosY) + unitPosition * float2(instance.SizeW, instance.SizeH);
+    const float2 instanceSize = float2(instance.SizeW, instance.SizeH);
+    const float pad = (instance.Flags & LoopUIDrawFlagExpandAA) != 0 ? 1.0 : 0.0;
+    const float2 localPosition = unitPosition * (instanceSize + 2.0 * pad) - pad;
+    const float2 screenPosition = float2(instance.PosX, instance.PosY) + localPosition;
 
     LoopUIQuadVertexOutput output;
     output.Position =
@@ -27,11 +30,11 @@ vertex LoopUIQuadVertexOutput loopui_quad_vertex(uint vertexID [[vertex_id]], ui
     output.ClipDistance[2] = clipDistances.z;
     output.ClipDistance[3] = clipDistances.w;
     output.RectUV = float2(instance.TexX, instance.TexY) + unitPosition * float2(instance.TexW, instance.TexH);
-    output.LocalPosition = unitPosition * float2(instance.SizeW, instance.SizeH);
+    output.LocalPosition = localPosition;
     output.Color = LoopUIUnpackColor(instance.Color);
     output.Color2 = LoopUIUnpackColor(instance.Color2);
     output.CornerRadii = float4(instance.CornerRadii[0], instance.CornerRadii[1], instance.CornerRadii[2], instance.CornerRadii[3]);
-    output.HalfSize = float2(instance.SizeW, instance.SizeH) * 0.5;
+    output.HalfSize = instanceSize * 0.5;
     output.BorderThickness = instance.BorderThickness;
     output.Flags = instance.Flags;
     output.Extra = float4(instance.TexX, instance.TexY, instance.TexW, instance.TexH);
