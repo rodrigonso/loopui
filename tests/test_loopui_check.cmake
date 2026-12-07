@@ -88,7 +88,6 @@ file(WRITE "${_clean}/loopui/platform/crash/win32/win32_crash.cpp" "#include <wi
 file(WRITE "${_clean}/loopui/platform/logging/win32/win32_logger.cpp" "void f(const char* s) { ::OutputDebugStringA(s); }\n")
 file(WRITE "${_clean}/loopui/platform/windowing/win32/win32_window.cpp" "#include <windows.h>\nconst wchar_t* k = L\"OK\";\n")
 file(WRITE "${_clean}/loopui/platform/http/nsurlsession/nsurlsession_http.mm" "#include <Foundation/Foundation.h>\nvoid f() { @try {} @catch (id e) {} }\n")
-file(WRITE "${_clean}/loopui/layering_check.cpp" "#include \"loopui/loopui.h\"\n")
 file(WRITE "${_clean}/examples/App/app.cpp" "#include \"loopui/loopui.h\"\n#include <vector>\n#include <cstdio>\nvoid f() { printf(\"ok\"); }\n")
 
 _expect_pass("clean-and-exemptions" "${_clean}")

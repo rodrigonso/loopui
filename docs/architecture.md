@@ -6,7 +6,7 @@
 ├── loopui/                            # Framework — compiled into the static library
 │   ├── loopui.h                        #   Public umbrella header for apps (precompiled by loopui_add_app)
 │   ├── pch.h                           #   Framework/test precompiled header
-│   ├── layering_assertions.h           #   Compile-time OS-header leak checks used by layering_check.cpp and LoopUIHeaderChecks
+│   ├── layering_assertions.h           #   Compile-time OS-header leak checks used by LoopUIHeaderChecks
 │   ├── core/                           #   Foundations: types, arenas, virtual memory, crash notes, strings, sync, time, JSON
 │   ├── platform/                       #   OS integration — one subdirectory per capability
 │   │   ├── filesystem/                 #     File access
@@ -82,12 +82,12 @@ backend directory, exactly as `core/time.cpp` selects `localtime_s`/`localtime_r
 |---|---|
 | `tools/check/main.cpp` (`loopui_source_checks`) — in the build, whenever a source or header changes | Runs both layering and AI-slop/convention checks in one native pass: portable files including platform/backend headers or `platform/` including `ui/` (`LOOPUI001`), STL containers/utilities in `loopui/` (`LOOPUI010`), raw heap allocations (`LOOPUI011`), `wchar_t`/`L"..."` in portable code (`LOOPUI012`), C++ exceptions (`LOOPUI013`), failure-path bypasses (`LOOPUI020`), stray debug prints (`LOOPUI021`), `TODO`/stub markers (`LOOPUI030`), banner/emoji clutter (`LOOPUI031`), `#if 0` dead code and `using namespace std` in headers (`LOOPUI032`), backend file naming (`LOOPUI040`), and `SString_FromCStr` on literals (`LOOPUI041`). |
 | `loopui/pch_platform.h` — precompiled for `LoopUIWin32` | The same rule by construction: the backend PCH omits the UI headers, so `UI::` does not resolve in a backend even without an include. |
-| `loopui/layering_check.cpp` — compiled into the lib | Transitive leakage: compiles the whole portable surface in one TU with no PCH, so a platform header pulled in indirectly still trips an `#error`. |
-| `LoopUIHeaderChecks` — one generated TU per header | Headers that aren't self-contained. Each portable header is compiled *alone*, which `layering_check.cpp` cannot do. Built when LoopUI is the top-level project; an app that adds LoopUI as a subdirectory opts in with `LOOPUI_BUILD_HEADER_CHECKS=ON`. |
+| `LoopUIHeaderChecks` — one generated TU per portable header | Both self-containment and transitive OS-header leakage: auto-discovers every portable header under `loopui/` (`CONFIGURE_DEPENDS`) and compiles each one *alone* with no PCH, `LOOPUI_NO_SHORT_NAMES`, and `loopui/layering_assertions.h`. Built when LoopUI is the top-level project; an app that adds LoopUI as a subdirectory opts in with `LOOPUI_BUILD_HEADER_CHECKS=ON`. |
 
 If you hit `LOOPUI001`, either move the code into a backend directory or add the operation to the
-owning portable contract. Backends and `core/compiler.h` are exempt by design. A new portable
-header belongs in `LOOPUI_PORTABLE_HEADERS` and must compile with nothing included before it.
+owning portable contract. Backends and `core/compiler.h` are exempt by design. Every new portable
+header under `loopui/` is picked up automatically by `LoopUIHeaderChecks` and must compile with
+nothing included before it.
 
 `core/` may not contain backend directories outside `core/memory/`. Anything else in core that
 turns out to need the OS is a capability in disguise: promote it to its own subsystem under

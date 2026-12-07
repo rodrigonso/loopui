@@ -302,150 +302,16 @@ if(APPLE)
         ${LOOPUI_METAL_BACKEND_SOURCES})
 endif()
 
-# Every portable header, each compiled alone in a generated translation unit below.
+# Every portable header, auto-discovered and compiled alone in a generated translation unit
+# below (with PCH disabled, LOOPUI_NO_SHORT_NAMES, and layering_assertions.h).
 #
-# This is what proves a header is self-contained. layering_check.cpp includes the same set
-# in one TU, which catches transitive platform leakage but cannot catch a missing include:
-# once schar.h has been seen, every later header can use SChar without asking for it. Only
-# a TU that includes exactly one header can tell.
-#
-# A header added here must compile with nothing else included first.
-set(LOOPUI_PORTABLE_HEADERS
-    loopui/loopui.h
-    loopui/core/compiler.h
-    loopui/core/crash.h
-    loopui/core/crash_internal.h
-    loopui/core/emoji_internal.h
-    loopui/core/json.h
-    loopui/core/memory/memory_internal.h
-    loopui/core/perf_internal.h
-    loopui/core/time.h
-    loopui/core/time_internal.h
-    loopui/core/utils.h
-    loopui/core/types/arena.h
-    loopui/core/types/arena_internal.h
-    loopui/core/types/basictypes.h
-    loopui/core/types/sarray.h
-    loopui/core/types/ssparseset.h
-    loopui/core/types/schar.h
-    loopui/core/types/spool.h
-    loopui/core/types/sstring.h
-    loopui/core/types/synchronization.h
-    loopui/platform/crash/crash_internal.h
-    loopui/platform/filesystem/filesystem.h
-    loopui/platform/http/http.h
-    loopui/platform/resources/resources.h
-    loopui/platform/resources/resources_internal.h
-    loopui/platform/http/http_internal.h
-    loopui/platform/icons/icons.h
-    loopui/platform/icons/icons_internal.h
-    loopui/platform/image/image.h
-    loopui/platform/image/image_internal.h
-    loopui/platform/input/drop.h
-    loopui/platform/input/drop_internal.h
-    loopui/platform/event_queue/event_queue.h
-    loopui/platform/event_queue/event_queue_internal.h
-    loopui/platform/input/input.h
-    loopui/platform/input/input_internal.h
-    loopui/platform/logging/logger.h
-    loopui/platform/logging/logger_internal.h
-    loopui/platform/renderer/internal/glyph_atlas.h
-    loopui/platform/renderer/internal/draw_list.h
-    loopui/platform/renderer/internal/image_cache.h
-    loopui/platform/renderer/internal/material.h
-    loopui/platform/renderer/path.h
-    loopui/platform/renderer/path_internal.h
-    loopui/platform/renderer/internal/text.h
-    loopui/platform/renderer/renderer.h
-    loopui/platform/renderer/renderer_internal.h
-    loopui/platform/renderer/text_internal.h
-    loopui/platform/renderer/internal/shader_abi.h
-    loopui/platform/renderer/types.h
-    loopui/host/app.h
-    loopui/host/host.h
-    loopui/host/host_internal.h
-    loopui/host/settings.h
-    loopui/platform/tasks/tasks.h
-    loopui/platform/tasks/tasks_internal.h
-    loopui/platform/text/text.h
-    loopui/ui/action_types.h
-    loopui/ui/frame.h
-    loopui/ui/frame_internal.h
-    loopui/ui/settings.h
-    loopui/ui/settings_internal.h
-    loopui/ui/input/actions.h
-    loopui/ui/input/actions_internal.h
-    loopui/ui/layout.h
-    loopui/ui/theme.h
-    loopui/ui/theme_internal.h
-    loopui/ui/ui.h
-    loopui/ui/ui_internal.h
-    loopui/ui/animations.h
-    loopui/ui/components/internal/component.h
-    loopui/platform/windowing/windowing.h
-    loopui/platform/windowing/windowing_internal.h
-    loopui/ui/components/controls/app_bar.h
-    loopui/ui/components/controls/badge.h
-    loopui/ui/components/controls/button.h
-    loopui/ui/components/controls/checkbox.h
-    loopui/ui/components/primitives/container.h
-    loopui/ui/components/primitives/divider.h
-    loopui/ui/components/composites/collections/command_palette.h
-    loopui/ui/components/composites/collections/filterable_list_view.h
-    loopui/ui/components/composites/collections/filterable_list_view_internal.h
-    loopui/ui/components/primitives/grid.h
-    loopui/ui/components/primitives/icon.h
-    loopui/ui/components/primitives/image.h
-    loopui/ui/components/composites/collections/collections.h
-    loopui/ui/components/composites/internal/grid_core.h
-    loopui/ui/components/composites/internal/list_core.h
-    loopui/ui/components/composites/collections/list_view.h
-    loopui/ui/components/composites/overlays/modal.h
-    loopui/ui/components/internal/scroll_core.h
-    loopui/ui/components/internal/reorder_core.h
-    loopui/ui/components/primitives/scrollbar.h
-    loopui/ui/components/controls/segmented_button.h
-    loopui/ui/components/primitives/spinner.h
-    loopui/ui/components/composites/collections/table_view.h
-    loopui/ui/components/composites/tabs/tabs.h
-    loopui/ui/components/primitives/text.h
-    loopui/ui/components/primitives/text_internal.h
-    loopui/ui/components/internal/id_table.h
-    loopui/ui/components/internal/text_core.h
-    loopui/ui/components/controls/text_editor.h
-    loopui/ui/components/controls/text_input.h
-    loopui/ui/components/controls/toggle.h
-    loopui/ui/components/internal/type_ahead.h
-    loopui/ui/components/composites/collections/tree_view.h
-    loopui/ui/components/composites/pickers/combo_box.h
-    loopui/ui/components/composites/overlays/dropdown_menu.h
-    loopui/ui/components/composites/overlays/menu_bar.h
-    loopui/ui/components/composites/overlays/tooltip.h
-    loopui/ui/components/composites/overlays/popover.h
-    loopui/ui/components/composites/overlays/toast.h
-    loopui/ui/components/composites/overlays/sheet.h
-    loopui/ui/components/composites/overlays/overlay.h
-    loopui/ui/components/composites/overlays/overlay_internal.h
-    loopui/ui/components/controls/slider.h
-    loopui/ui/components/controls/radio_group.h
-    loopui/ui/components/composites/fields/number_field.h
-    loopui/ui/components/controls/split_view.h
-    loopui/ui/components/controls/accordion.h
-    loopui/ui/components/controls/card.h
-    loopui/ui/components/controls/toolbar.h
-    loopui/ui/components/controls/breadcrumb.h
-    loopui/ui/components/controls/link.h
-    loopui/ui/components/primitives/progress.h
-    loopui/ui/components/controls/alert.h
-    loopui/ui/components/controls/avatar.h
-    loopui/ui/components/controls/empty_state.h
-    loopui/ui/components/controls/chip.h
-    loopui/ui/components/composites/fields/tag_input.h
-    loopui/ui/components/controls/calendar.h
-    loopui/ui/components/composites/pickers/date_picker.h
-    loopui/ui/components/composites/pickers/time_picker.h
-    loopui/ui/components/composites/pickers/color_picker.h
-    loopui/ui/components/composites/internal/picker_core.h)
+# This proves every portable header is self-contained and cannot transitively pull OS headers
+# into the portable layer without tripping a compile error.
+file(GLOB_RECURSE LOOPUI_PORTABLE_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/*.h")
+list(FILTER LOOPUI_PORTABLE_HEADERS EXCLUDE REGEX
+    "^loopui/(win32|macos|layering_assertions)\\.h$|/(win32|macos|d3d11|metal|winhttp|nsurlsession|wic|imageio)/")
+list(SORT LOOPUI_PORTABLE_HEADERS)
 
 option(LOOPUI_BUILD_HEADER_CHECKS "Compile each portable header on its own" ${PROJECT_IS_TOP_LEVEL})
 set(LOOPUI_SELF_CONTAINED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/self_contained")
@@ -468,7 +334,6 @@ namespace LoopUISelfContained { inline constexpr int ${_stem} = 1; }
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
-    list(APPEND LOOPUI_CORE_SOURCES loopui/layering_check.cpp)
     add_subdirectory(tools)
 endif()
 
@@ -587,7 +452,6 @@ if(PROJECT_IS_TOP_LEVEL)
     if(TARGET loopui_source_checks)
         add_dependencies(LoopUI loopui_source_checks)
     endif()
-    set_source_files_properties(loopui/layering_check.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 target_precompile_headers(LoopUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 target_include_directories(LoopUI

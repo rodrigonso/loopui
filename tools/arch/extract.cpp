@@ -1516,8 +1516,7 @@ namespace LoopUIArch
             std::string outNorm = e.Output;
             std::replace(outNorm.begin(), outNorm.end(), '\\', '/');
             if (outNorm.find("LoopUIHeaderChecks.dir") != std::string::npos ||
-                e.File.find("cmake_pch") != std::string::npos ||
-                e.File.find("layering_check.cpp") != std::string::npos)
+                e.File.find("cmake_pch") != std::string::npos)
                 continue;
             const std::string rel = NormalizePath(e.File, repoRootGeneric, repoRootLower);
             if (rel.empty() || rel.starts_with("build/") ||

@@ -118,7 +118,7 @@ namespace
     {
         return IsBackendPath(lowerRel)
             || InList(lowerRel, {
-                "loopui/layering_check.cpp", "loopui/win32.h", "loopui/macos.h",
+                "loopui/win32.h", "loopui/macos.h",
                 "loopui/host/entry.cpp", "loopui/core/compiler.h" });
     }
 
@@ -1042,8 +1042,7 @@ int main(int argc, char** argv)
             if (hasInclude)
             {
                 std::string lowerInc = ToLowerAscii(incPath);
-                if (lowerRel != "loopui/layering_check.cpp"
-                    && (lowerInc == "loopui.h" || lowerInc.ends_with("/loopui.h")))
+                if (lowerInc == "loopui.h" || lowerInc.ends_with("/loopui.h"))
                 {
                     violations.push_back({
                         ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
