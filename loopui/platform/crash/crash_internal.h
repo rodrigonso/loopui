@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/core/crash.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 
@@ -39,7 +39,6 @@ namespace Crash::Internal
     bool Enter();
     void Report(const Fault& fault);
     [[noreturn]] void Die(Fault& fault);
-    [[noreturn]] void FailPlatform(const SChar* message, const char* expression, const char* file, int line);
 
     void InstallHandlers();
     u32 CaptureStack(u64* frames, u32 capacity);

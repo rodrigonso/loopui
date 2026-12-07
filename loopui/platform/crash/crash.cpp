@@ -250,6 +250,16 @@ namespace Crash
             }
             if (g_path[0]) Raw(out, ". The stack is in the .crash.json file beside this log.");
         }
+
+        [[noreturn]] S_NOINLINE void FailPlatform(const SChar* message, const char* expression, const char* file, int line)
+        {
+            Internal::Fault fault = {};
+            fault.Message = message;
+            fault.Expression = expression;
+            fault.File = file;
+            fault.Line = line;
+            Internal::Die(fault);
+        }
     }
 
     void Install(const SChar* appName, const SChar* directory)
@@ -265,7 +275,7 @@ namespace Crash
                 g_path[0] = 0;
             else FileSystem::RemoveFile(g_path);
         }
-        Internal::SetFailHandler(&Internal::FailPlatform);
+        Internal::SetFailHandler(&FailPlatform);
         Internal::InstallHandlers();
         PrepareThread();
     }
@@ -361,15 +371,5 @@ namespace Crash
         fault.FrameCount = CaptureStack(fault.Frames, MaxFrames);
         Report(fault);
         Terminate();
-    }
-
-    S_NOINLINE void Internal::FailPlatform(const SChar* message, const char* expression, const char* file, int line)
-    {
-        Internal::Fault fault = {};
-        fault.Message = message;
-        fault.Expression = expression;
-        fault.File = file;
-        fault.Line = line;
-        Internal::Die(fault);
     }
 }

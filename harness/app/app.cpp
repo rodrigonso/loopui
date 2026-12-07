@@ -3,6 +3,7 @@
 #include "harness/common.h"
 #include "harness/platform.h"
 #include "harness/protocol.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/types/arena_internal.h"
