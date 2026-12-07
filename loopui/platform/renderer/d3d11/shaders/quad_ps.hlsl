@@ -176,13 +176,9 @@ O main(P p)
         float wx = (center.x > 0.0) ? p.extra.z : p.extra.x;
         float wy = (center.y > 0.0) ? p.extra.w : p.extra.y;
 
-        // In the corner the inner boundary is the ellipse sharing the arc's centre
-        // with semi-axes (radius - wx, radius - wy), which is what makes it meet
-        // both inset edges tangentially; along a straight run it is just the inset
-        // edge. A width at or past the radius collapses an axis and fills the
-        // corner solid.
-        float dInner = (q.x > 0.0 && q.y > 0.0) ? sdEllipse(q, max(float2(radius - wx, radius - wy), float2(1e-4, 1e-4)))
-                                                : max(a.x - (p.halfSize.x - wx), a.y - (p.halfSize.y - wy));
+        float dInner = (q.x > 0.0 && q.y > 0.0 && radius > wx && radius > wy)
+                           ? sdEllipse(q, float2(radius - wx, radius - wy))
+                           : RoundedBoxDistance(a - (p.halfSize - float2(wx, wy)), 0.0);
 
         float outer = 1.0 - smoothstep(-0.5, 0.5, RoundedBoxDistance(q, radius));
         float inner = 1.0 - smoothstep(-0.5, 0.5, dInner);

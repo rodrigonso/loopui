@@ -12,9 +12,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
-- `Renderer::PushPixelSnapping(bool)` and `Renderer::PopPixelSnapping()` allow opting out of
-  physical-pixel grid snapping for translation-only draws (such as smoothly panned or zoomed
-  `DrawImage` destinations, fractional `VisualTransform` subtrees, and aligned path strokes).
+- `UI::ElementOptions::PixelSnapping(bool)` (inherited by all `OptionsBase` builders) lets an
+  element subtree opt out of physical-pixel grid snapping (or re-enable it for a nested subtree),
+  enabling smooth subpixel animations and true SDF quad antialiasing for translation-only `Rect32`
+  chrome and aligned path strokes.
 - `Host::GetNativeWindowHandle()` returns the native OS window handle (`HWND` on Windows,
   `NSWindow*` on macOS), or `nullptr` when running headless or under the offscreen harness.
 - Promoted `UI::Overlay::Placement` and `UI::Overlay::ResolvePlacement` to the public `UI::Overlay`
@@ -23,6 +24,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- Float-coordinate renderer primitives (`Renderer::DrawImage`, `Renderer::DrawImageRepeat`,
+  `Renderer::FillEllipse`, `Renderer::DrawEllipse`) no longer snap to the physical-pixel grid;
+  ellipses and unsnapped SDF quads now expand their quad bounds by 1 px (`LoopUIDrawFlagExpandAA`)
+  for symmetric subpixel antialiasing without clipped fringes or split-strip seams.
 - `Transform32::TranslateX` and `TranslateY` are now `f32` instead of `i32`, preserving sub-pixel
   visual translations in `VisualTransform` and built-in sliding animations; `UI::ScrollTo` now
   takes `ScrollOffset` instead of `Transform32`.

@@ -2,7 +2,7 @@
 
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 
 namespace Renderer
 {
@@ -26,10 +26,9 @@ namespace Renderer
 
         f32 PhysicalBorderWidth(i16 logicalWidth) { return logicalWidth > 0 ? PhysicalThickness((f32)logicalWidth) : 0.0f; }
 
-        f32 EdgeOffset(f32 physicalOrigin, i32 logicalOffset, f32 dpi, bool snap)
+        f32 EdgeOffset(f32 physicalOrigin, i32 logicalOffset, f32 dpi)
         {
-            f32 edge = physicalOrigin + (f32)logicalOffset * dpi;
-            return snap ? SnapPhysical(edge) : edge;
+            return SnapPhysical(physicalOrigin + (f32)logicalOffset * dpi);
         }
 
         void WriteRect(DrawInstance* inst, f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii)
@@ -55,21 +54,25 @@ namespace Renderer
         constexpr i64 c_minSplitArea = 256 * 256;
         constexpr f32 c_minOpaqueFillArea = (f32)c_minSplitArea;
 
-        DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii = {}, TextureHandle texture = nullptr)
+        DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii, TextureHandle texture, bool snap,
+            bool expandAA)
         {
+            const f32 pad = expandAA ? 1.0f : 0.0f;
             PreparedPhysicalRect phys;
-            if (!PreparePhysicalRectForDraw(x, y, w, h, &phys)) return nullptr;
+            if (!PreparePhysicalRectForDraw(x, y, w, h, &phys, snap, pad)) return nullptr;
 
-            const u32 clip = DrawListResolveClip(phys.X, phys.Y, phys.W, phys.H);
+            const u32 clip = DrawListResolveClip(phys.X - pad, phys.Y - pad, phys.W + 2.0f * pad, phys.H + 2.0f * pad);
             DrawInstance* inst = DrawListPushQuad(texture, clip);
             WriteRect(inst, phys.X, phys.Y, phys.W, phys.H, color, type, radii);
+            if (expandAA) inst->Flags |= LoopUIDrawFlagExpandAA;
             return inst;
         }
 
         DrawInstance* EmitRect(Rect32 position, Color color, ShadingType type, Corners radii = {})
         {
+            const bool snap = ShouldSnapToPixelGrid();
             return EmitRect((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
-                (f32)(position.Bottom - position.Top), color, type, radii);
+                (f32)(position.Bottom - position.Top), color, type, radii, nullptr, snap, !snap);
         }
 
         void PushPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip)
@@ -120,11 +123,11 @@ namespace Renderer
 
         void EmitFillRect(Rect32 position, Color color, Corners radii)
         {
-            if ((radii.TopLeft | radii.TopRight | radii.BottomRight | radii.BottomLeft) == 0)
+            if (ShouldSnapToPixelGrid() && (radii.TopLeft | radii.TopRight | radii.BottomRight | radii.BottomLeft) == 0)
             {
                 PreparedPhysicalRect phys;
                 if (PreparePhysicalRectForDraw((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
-                        (f32)(position.Bottom - position.Top), &phys))
+                        (f32)(position.Bottom - position.Top), &phys, true))
                 {
                     EmitPhysicalFillRect(phys.X, phys.Y, phys.W, phys.H, color);
                 }
@@ -151,6 +154,12 @@ namespace Renderer
             return inst;
         }
 
+        DrawInstance* EmitBorderRect(Rect32 position, Color color, Widths widths, Corners radii)
+        {
+            return widths.Uniform() ? EmitStrokedRect(position, color, widths.L, radii)
+                                    : EmitAsymmetricBorderRect(position, color, widths, radii);
+        }
+
         void EmitStrip(Rect32 position, Color color)
         {
             if (position.Right <= position.Left || position.Bottom <= position.Top) return;
@@ -159,17 +168,6 @@ namespace Renderer
 
         void DrawBorderSharp(Rect32 position, Color color, Widths widths)
         {
-            if (!ShouldSnapToPixelGrid())
-            {
-                const i32 innerTop = position.Top + widths.T;
-                const i32 innerBottom = position.Bottom - widths.B;
-                EmitStrip({ position.Left, position.Top, position.Right, innerTop }, color);
-                EmitStrip({ position.Left, innerBottom, position.Right, position.Bottom }, color);
-                EmitStrip({ position.Left, innerTop, position.Left + widths.L, innerBottom }, color);
-                EmitStrip({ position.Right - widths.R, innerTop, position.Right, innerBottom }, color);
-                return;
-            }
-
             f32 txX, txY, txW, txH;
             TransformRect((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
                 (f32)(position.Bottom - position.Top), g_frameState->CurrentTransform, txX, txY, txW, txH);
@@ -196,6 +194,7 @@ namespace Renderer
 
         bool CanSplitRoundedRect(Rect32 position, Corners radii)
         {
+            if (!ShouldSnapToPixelGrid()) return false;
             i32 width = position.Right - position.Left;
             i32 height = position.Bottom - position.Top;
             if (width <= 0 || height <= 0) return false;
@@ -231,20 +230,7 @@ namespace Renderer
             TransformRect((f32)cornerLogical.Left, (f32)cornerLogical.Top, (f32)(cornerLogical.Right - cornerLogical.Left),
                 (f32)(cornerLogical.Bottom - cornerLogical.Top), g_frameState->CurrentTransform, cx, cy, cw, ch);
             f32 dpi = g_frameState->DpiScale;
-            f32 clipL = cx * dpi;
-            f32 clipT = cy * dpi;
-            f32 clipR = (cx + cw) * dpi;
-            f32 clipB = (cy + ch) * dpi;
-
-            if (ShouldSnapToPixelGrid())
-            {
-                clipL = SnapPhysical(clipL);
-                clipT = SnapPhysical(clipT);
-                clipR = SnapPhysical(clipR);
-                clipB = SnapPhysical(clipB);
-            }
-
-            *out = { clipL, clipT, clipR, clipB };
+            *out = { SnapPhysical(cx * dpi), SnapPhysical(cy * dpi), SnapPhysical((cx + cw) * dpi), SnapPhysical((cy + ch) * dpi) };
             return ClipCornerToScissor(out);
         }
 
@@ -305,8 +291,7 @@ namespace Renderer
             CornerClip clipped = clip;
             if (!ClipCornerToScissor(&clipped)) return;
 
-            DrawInstance* inst = widths.Uniform() ? EmitStrokedRect(borderRect, color, widths.L, radii)
-                                                  : EmitAsymmetricBorderRect(borderRect, color, widths, radii);
+            DrawInstance* inst = EmitBorderRect(borderRect, color, widths, radii);
             if (!inst) return;
             ApplyCornerClip(inst, clipped);
         }
@@ -329,28 +314,27 @@ namespace Renderer
             TransformRect((f32)L, (f32)T, (f32)(R - L), (f32)(B - T), g_frameState->CurrentTransform, txX, txY, txW, txH);
 
             const f32 dpi = g_frameState->DpiScale;
-            const bool snap = ShouldSnapToPixelGrid();
             const f32 originX = txX * dpi, originY = txY * dpi;
             const f32 spanX = txW * dpi, spanY = txH * dpi;
 
-            const f32 x0 = snap ? SnapPhysical(originX) : originX;
-            const f32 y0 = snap ? SnapPhysical(originY) : originY;
-            const f32 x1 = snap ? SnapPhysical(originX + spanX) : originX + spanX;
-            const f32 y1 = snap ? SnapPhysical(originY + spanY) : originY + spanY;
+            const f32 x0 = SnapPhysical(originX);
+            const f32 y0 = SnapPhysical(originY);
+            const f32 x1 = SnapPhysical(originX + spanX);
+            const f32 y1 = SnapPhysical(originY + spanY);
 
             const f32 leftW = PhysicalBorderWidth(widths.L);
             const f32 topH = PhysicalBorderWidth(widths.T);
             const f32 rightW = PhysicalBorderWidth(widths.R);
             const f32 bottomH = PhysicalBorderWidth(widths.B);
 
-            const f32 bandTLx = max(EdgeOffset(originX, cTL, dpi, snap), x0 + leftW);
-            const f32 bandTLy = max(EdgeOffset(originY, cTL, dpi, snap), y0 + topH);
-            const f32 bandTRx = min(EdgeOffset(originX, R - L - cTR, dpi, snap), x1 - rightW);
-            const f32 bandTRy = max(EdgeOffset(originY, cTR, dpi, snap), y0 + topH);
-            const f32 bandBRx = min(EdgeOffset(originX, R - L - cBR, dpi, snap), x1 - rightW);
-            const f32 bandBRy = min(EdgeOffset(originY, B - T - cBR, dpi, snap), y1 - bottomH);
-            const f32 bandBLx = max(EdgeOffset(originX, cBL, dpi, snap), x0 + leftW);
-            const f32 bandBLy = min(EdgeOffset(originY, B - T - cBL, dpi, snap), y1 - bottomH);
+            const f32 bandTLx = max(EdgeOffset(originX, cTL, dpi), x0 + leftW);
+            const f32 bandTLy = max(EdgeOffset(originY, cTL, dpi), y0 + topH);
+            const f32 bandTRx = min(EdgeOffset(originX, R - L - cTR, dpi), x1 - rightW);
+            const f32 bandTRy = max(EdgeOffset(originY, cTR, dpi), y0 + topH);
+            const f32 bandBRx = min(EdgeOffset(originX, R - L - cBR, dpi), x1 - rightW);
+            const f32 bandBRy = min(EdgeOffset(originY, B - T - cBR, dpi), y1 - bottomH);
+            const f32 bandBLx = max(EdgeOffset(originX, cBL, dpi), x0 + leftW);
+            const f32 bandBLy = min(EdgeOffset(originY, B - T - cBL, dpi), y1 - bottomH);
 
             if (bandTLx >= bandTRx || bandBLx >= bandBRx) return false;
             if (bandTLy >= bandBLy || bandTRy >= bandBRy) return false;
@@ -367,15 +351,6 @@ namespace Renderer
 
             return true;
         }
-
-        void DrawBorderRounded(Rect32 position, Color color, Widths widths, Corners radii)
-        {
-            if (TryDrawRoundedBorderSplit(position, color, widths, radii)) return;
-
-            if (widths.Uniform()) EmitStrokedRect(position, color, widths.L, radii);
-            else EmitAsymmetricBorderRect(position, color, widths, radii);
-        }
-
     }
 
     void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling, Color tint)
@@ -403,7 +378,7 @@ namespace Renderer
         if (destinationWidth == 0.0f || destinationHeight == 0.0f) return;
 
         DrawInstance* inst = EmitRect(destination.Left, destination.Top, destinationWidth, destinationHeight, tint, ShadingType::Textured,
-            {}, texture);
+            {}, texture, false, false);
         if (!inst) return;
         inst->TexX = source.Left / (f32)info.Width;
         inst->TexY = source.Top / (f32)info.Height;
@@ -424,7 +399,7 @@ namespace Renderer
         TextureHandle texture = GetImageTexture(image, nullptr);
         if (!texture) return;
 
-        DrawInstance* inst = EmitRect(destination.Left, destination.Top, width, height, tint, ShadingType::Textured, {}, texture);
+        DrawInstance* inst = EmitRect(destination.Left, destination.Top, width, height, tint, ShadingType::Textured, {}, texture, false, false);
         if (!inst) return;
         inst->TexX = (destination.Left - originX) / tileWidth;
         inst->TexY = (destination.Top - originY) / tileHeight;
@@ -444,14 +419,15 @@ namespace Renderer
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color)
     {
         if (color.A == 0) return;
-        EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, ShadingType::Ellipse);
+        EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, ShadingType::Ellipse, {}, nullptr, false,
+            true);
     }
 
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth)
     {
         if (color.A == 0) return;
-        DrawInstance* inst =
-            EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, ShadingType::StrokedEllipse);
+        DrawInstance* inst = EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color,
+            ShadingType::StrokedEllipse, {}, nullptr, false, true);
         if (inst) inst->BorderThickness = strokeWidth * PhysicalLengthScale();
     }
 
@@ -470,8 +446,8 @@ namespace Renderer
         if (!widths.Any()) return;
 
         Corners radii{ crTL, crTR, crBR, crBL };
-        if ((crTL | crTR | crBR | crBL) == 0) DrawBorderSharp(rect, borderColor, widths);
-        else DrawBorderRounded(rect, borderColor, widths, radii);
+        if (ShouldSnapToPixelGrid() && (crTL | crTR | crBR | crBL) == 0) DrawBorderSharp(rect, borderColor, widths);
+        else if (!TryDrawRoundedBorderSplit(rect, borderColor, widths, radii)) EmitBorderRect(rect, borderColor, widths, radii);
     }
 
     void EmitShadowInstance(f32 x, f32 y, f32 w, f32 h, u32 color, const f32 radii[4], f32 sigma, f32 shapeCenterX, f32 shapeCenterY,
@@ -602,8 +578,9 @@ namespace Renderer
     bool LogicalRectIntersectsCurrentClip(f32 x, f32 y, f32 w, f32 h)
     {
         if (w <= 0.0f || h <= 0.0f) return false;
+        const bool snap = ShouldSnapToPixelGrid();
         PreparedPhysicalRect prepared = {};
-        return PreparePhysicalRectForDraw(x, y, w, h, &prepared);
+        return PreparePhysicalRectForDraw(x, y, w, h, &prepared, snap, snap ? 0.0f : 1.0f);
     }
 
     void PushOpacity(f32 opacity)
@@ -638,17 +615,11 @@ namespace Renderer
         g_frameState->CurrentTransform = g_frameState->TransformStack[g_frameState->TransformDepth];
     }
 
-    void PushPixelSnapping(bool enabled)
+    bool SetPixelSnapping(bool enabled)
     {
-        S_FAIL_IF(g_frameState->PixelSnappingDepth >= c_maxPixelSnappingDepth);
-        g_frameState->PixelSnappingStack[g_frameState->PixelSnappingDepth++] = g_frameState->CurrentPixelSnapping;
+        const bool previous = g_frameState->CurrentPixelSnapping;
         g_frameState->CurrentPixelSnapping = enabled;
-    }
-
-    void PopPixelSnapping()
-    {
-        S_FAIL_IF(g_frameState->PixelSnappingDepth == 0);
-        g_frameState->CurrentPixelSnapping = g_frameState->PixelSnappingStack[--g_frameState->PixelSnappingDepth];
+        return previous;
     }
 
     void SetDefaultFont(const SChar* fontFamily, u16 fontSize)

@@ -41,6 +41,7 @@ LOOPUI_ABI_CONST(LoopUIDrawFlagNoSDF, 0x100);
 LOOPUI_ABI_CONST(LoopUIDrawFlagShadowGlobal, 0x200);
 LOOPUI_ABI_CONST(LoopUIDrawFlagImageLinear, 0x400);
 LOOPUI_ABI_CONST(LoopUIDrawFlagImageRepeat, 0x800);
+LOOPUI_ABI_CONST(LoopUIDrawFlagExpandAA, 0x1000);
 
 LOOPUI_ABI_CONST(LoopUIGlyphAtlasDimension, 1024);
 

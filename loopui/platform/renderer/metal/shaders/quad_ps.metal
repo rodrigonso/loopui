@@ -81,14 +81,9 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
         const float widthX = center.x > 0.0 ? input.Extra.z : input.Extra.x;
         const float widthY = center.y > 0.0 ? input.Extra.w : input.Extra.y;
 
-        // In the corner the inner boundary is the ellipse sharing the arc's centre
-        // with semi-axes (radius - widthX, radius - widthY), which is what makes it
-        // meet both inset edges tangentially; along a straight run it is just the
-        // inset edge. A width at or past the radius collapses an axis and fills the
-        // corner solid.
-        const float innerDistance = (q.x > 0.0 && q.y > 0.0)
-                                        ? LoopUIEllipseDistance(q, max(float2(radius - widthX, radius - widthY), float2(1e-4)))
-                                        : max(folded.x - (input.HalfSize.x - widthX), folded.y - (input.HalfSize.y - widthY));
+        const float innerDistance = (q.x > 0.0 && q.y > 0.0 && radius > widthX && radius > widthY)
+                                        ? LoopUIEllipseDistance(q, float2(radius - widthX, radius - widthY))
+                                        : LoopUICornerDistance(folded - (input.HalfSize - float2(widthX, widthY)), 0.0);
 
         const float outer = 1.0 - smoothstep(-0.5, 0.5, LoopUICornerDistance(q, radius));
         const float inner = 1.0 - smoothstep(-0.5, 0.5, innerDistance);

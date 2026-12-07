@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/crash_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
@@ -225,9 +226,12 @@ namespace UI
             if (opacity <= 0.0f || (!visible && (clipChildren || !element->Hierarchy.First))) return;
 
             const bool hasTransform = PushElementVisualTransform(element);
+            const bool hasPixelSnapping = element->Style.PixelSnapping != 0;
+            const bool prevPixelSnapping = hasPixelSnapping ? Renderer::SetPixelSnapping(element->Style.PixelSnapping == 2u) : true;
             const bool paintsSelf = visible && (element->Geometry.CumulativeVisualTransform.IsIdentity() || !ElementIsClippedOut(element));
             if (!paintsSelf && (clipChildren || !element->Hierarchy.First))
             {
+                if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
                 if (hasTransform) Renderer::PopMatrix();
                 return;
             }
@@ -253,6 +257,7 @@ namespace UI
                 element->Style.RenderForeground(element);
             }
             if (hasOpacity) Renderer::PopOpacity();
+            if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
             if (hasTransform) Renderer::PopMatrix();
         }
 
@@ -260,6 +265,8 @@ namespace UI
         {
             if (!element || element->Style.Opacity <= 0.0f || (!element->Internal.Visible && element->Internal.ClipChildren)) return false;
             const bool hasTransform = PushElementVisualTransform(element);
+            const bool hasPixelSnapping = element->Style.PixelSnapping != 0;
+            const bool prevPixelSnapping = hasPixelSnapping ? Renderer::SetPixelSnapping(element->Style.PixelSnapping == 2u) : true;
             opacity *= element->Style.Opacity;
             bool found = element == focusTarget;
             if (found && element->Internal.Visible && !element->Behavior.SuppressKeyboardFocusRing
@@ -272,6 +279,7 @@ namespace UI
             {
                 VisitPaintChildren(element, [&](Element* child) { found = RenderKeyboardFocusOverlayElement(child, focusTarget, opacity); return !found; });
             }
+            if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
             if (hasTransform) Renderer::PopMatrix();
             return found;
         }
@@ -429,6 +437,7 @@ namespace UI
             style.BorderRadius = so.BorderRadius.Or(BorderRadius{});
             style.Material = so.Material.Or(Material::Solid);
             style.HasShadow = so.Shadow.Set;
+            style.PixelSnapping = so.PixelSnapping.Set ? (so.PixelSnapping.Value ? 2u : 1u) : 0u;
             if (style.HasShadow) style.Shadow = *so.Shadow;
             style.SurfaceMaterial = ctx->CurrentParent ? ctx->CurrentParent->Style.Material : Material::Solid;
 
@@ -966,6 +975,7 @@ namespace UI
         result.Style.BorderColor = Style.BorderColor.Or(defaults.Style.BorderColor);
         result.Style.BorderRadius = Style.BorderRadius.Or(defaults.Style.BorderRadius);
         result.Style.Opacity = Style.Opacity.Or(defaults.Style.Opacity);
+        result.Style.PixelSnapping = Style.PixelSnapping.Or(defaults.Style.PixelSnapping);
         result.Style.Material = Style.Material.Or(defaults.Style.Material);
         result.Style.Shadow = Style.Shadow.Or(defaults.Style.Shadow);
 

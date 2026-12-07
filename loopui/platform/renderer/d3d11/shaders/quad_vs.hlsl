@@ -43,11 +43,13 @@ float4 Unpack(uint c) { return float4((c >> 24) & 0xFF, (c >> 16) & 0xFF, (c >> 
 P main(V v)
 {
     P o;
-    float2 sp = v.iPos + v.pos * v.iSize;
+    float pad = (v.iFlags & LoopUIDrawFlagExpandAA) != 0 ? 1.0 : 0.0;
+    float2 local = v.pos * (v.iSize + 2.0 * pad) - pad;
+    float2 sp = v.iPos + local;
     o.pos = float4(sp / ViewportDim * float2(2, -2) + float2(-1, 1), 0, 1);
     o.clipDist = LoopUIClipDistances(sp, v.iClip);
     o.rectUV = v.iTex + v.pos * v.iTexSz;
-    o.localPos = v.pos * v.iSize;
+    o.localPos = local;
     o.color = Unpack(v.iColor);
     o.color2 = Unpack(v.iColor2);
     o.radii = v.iRadii;
