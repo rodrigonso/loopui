@@ -379,7 +379,7 @@ namespace UI::Toast
         if (presence < 1.0f)
         {
             card.Style.Opacity *= presence;
-            card.VisualTransform.TranslateY = state->BuildBottom ? 0 : -(i32)((1.0f - presence) * extent);
+            card.VisualTransform.TranslateY = state->BuildBottom ? 0.0f : -(1.0f - presence) * (f32)extent;
         }
 
         if (outItem) *outItem = { entry.ID, entry.Title, entry.Message, entry.Action, entry.Kind, entry.DurationMs == 0, entry.Leaving != 0 };

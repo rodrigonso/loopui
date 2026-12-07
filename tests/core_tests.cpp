@@ -770,6 +770,47 @@ namespace
         }
         Expect(fabsf((maxY - minY) - 1.0f) < 0.01f, "snapped 1.0 px horizontal stroke stays 1 px crisp");
     }
+
+    void Transform32FloatTranslation()
+    {
+        const Transform32 a = { 1.5f, -2.25f, 2.0f, 0.5f };
+        const Transform32 b = { 0.75f, 3.5f, 1.5f, 2.0f };
+        const Transform32 composed = a * b;
+        Expect(a.HasTranslation() && !a.IsIdentity(), "fractional Transform32 reports translation");
+        Expect(fabsf(composed.TranslateX - 3.0f) < 0.001f && fabsf(composed.TranslateY - (-0.5f)) < 0.001f,
+            "Transform32 composition preserves fractional translations");
+        Expect(fabsf(composed.ScaleX - 3.0f) < 0.001f && fabsf(composed.ScaleY - 1.0f) < 0.001f,
+            "Transform32 composition multiplies scale");
+
+        const Point32 pt = TransformPoint({ 10, 20 }, Transform32{ 0.6f, -0.6f });
+        Expect(pt.X == 11 && pt.Y == 19, "TransformPoint rounds fractional translations");
+
+        const Rect32 r = TransformRect({ 10, 20, 30, 40 }, Transform32{ 0.25f, -0.25f });
+        Expect(r.Left == 10 && r.Top == 19 && r.Right == 31 && r.Bottom == 40,
+            "TransformRect expands conservatively to cover fractional translations");
+
+        SArena scratch = SArena_MakeSmall();
+        UI::LayoutNode root = {};
+        root.Layout.Width = UI::SizePixels(100);
+        root.Layout.Height = UI::SizePixels(100);
+        root.Layout.Overflow = UI::Overflow::Hidden;
+
+        UI::LayoutNode child = {};
+        child.Layout.Width = UI::SizePixels(20);
+        child.Layout.Height = UI::SizePixels(20);
+        child.VisualTransform = { -19.5f, 0.25f, 1.0f, 1.0f };
+        child.Hierarchy.Parent = &root;
+        root.Hierarchy.First = root.Hierarchy.Last = &child;
+        root.Hierarchy.ChildCount = 1;
+
+        UI::LayoutMeasure(&root, { .MaxWidth = 100, .MaxHeight = 100, .TightWidth = true, .TightHeight = true }, &scratch);
+        UI::LayoutArrange(&root, &scratch, 1.0f);
+        Expect(fabsf(child.Geometry.CumulativeVisualTransform.TranslateX - (-19.5f)) < 0.001f
+                   && fabsf(child.Geometry.CumulativeVisualTransform.TranslateY - 0.25f) < 0.001f,
+            "LayoutArrange preserves fractional CumulativeVisualTransform");
+        Expect(child.Internal.Visible, "child with 0.5px fractional overlap inside clip stays visible");
+        SArena_Release(&scratch);
+    }
 }
 
 void RunCoreTests()
@@ -781,6 +822,7 @@ void RunCoreTests()
     LayoutHardening();
     FlyoutPlacementClamping();
     PathStrokeAA();
+    Transform32FloatTranslation();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

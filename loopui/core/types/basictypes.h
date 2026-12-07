@@ -151,19 +151,19 @@ public:
 
 struct Transform32
 {
-    i32 TranslateX = 0;
-    i32 TranslateY = 0;
+    f32 TranslateX = 0.0f;
+    f32 TranslateY = 0.0f;
     f32 ScaleX = 1.0f;
     f32 ScaleY = 1.0f;
 
     Transform32 operator*(const Transform32& other) const
     {
-        return { (i32)(ScaleX * other.TranslateX) + TranslateX, (i32)(ScaleY * other.TranslateY) + TranslateY, ScaleX * other.ScaleX,
+        return { ScaleX * other.TranslateX + TranslateX, ScaleY * other.TranslateY + TranslateY, ScaleX * other.ScaleX,
             ScaleY * other.ScaleY };
     }
 
     bool HasScale() const { return ScaleX != 1.0f || ScaleY != 1.0f; }
-    bool HasTranslation() const { return TranslateX != 0 || TranslateY != 0; }
+    bool HasTranslation() const { return TranslateX != 0.0f || TranslateY != 0.0f; }
     bool IsIdentity() const { return !HasScale() && !HasTranslation(); }
 };
 

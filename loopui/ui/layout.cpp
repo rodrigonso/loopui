@@ -1253,7 +1253,7 @@ namespace UI
                         parentClip = parentVisual.HasScale()
                                          ? parent->Geometry.PaddingRect
                                          : RectIntersection(
-                                               TransformRect(parentClip, ScrollOffset{ -parentVisual.TranslateX, -parentVisual.TranslateY }),
+                                               TransformRect(parentClip, Transform32{ -parentVisual.TranslateX, -parentVisual.TranslateY }),
                                                parent->Geometry.PaddingRect);
                     }
                     const ScrollOffset parentScroll = parentScrollable ? parent->Scroll.Transform : ScrollOffset{};
@@ -1267,8 +1267,7 @@ namespace UI
             const Transform32 effectiveVisual = inheritedVisual * element->VisualTransform;
             element->Geometry.CumulativeVisualTransform = effectiveVisual;
 
-            const Rect32 visualBounds =
-                (effectiveVisual.TranslateX == 0 && effectiveVisual.TranslateY == 0) ? marginRect : TransformRect(marginRect, effectiveVisual);
+            const Rect32 visualBounds = !effectiveVisual.HasTranslation() ? marginRect : TransformRect(marginRect, effectiveVisual);
             element->Internal.Visible =
                 clip.Right > clip.Left && clip.Bottom > clip.Top && (effectiveVisual.HasScale() || RectIntersects(visualBounds, clip));
 

@@ -76,7 +76,7 @@ inline bool PointInRect(Point32 point, Rect32 rect)
 
 inline Point32 TransformPoint(Point32 point, Transform32 transform)
 {
-    return { point.X + transform.TranslateX, point.Y + transform.TranslateY };
+    return { point.X + (i32)roundf(transform.TranslateX), point.Y + (i32)roundf(transform.TranslateY) };
 }
 
 inline Point32 TransformPoint(Point32 point, ScrollOffset offset)
@@ -101,8 +101,8 @@ inline Rect32 RectIntersection(Rect32 a, Rect32 b)
 
 inline Rect32 TransformRect(Rect32 rect, Transform32 transform)
 {
-    return { rect.Left + transform.TranslateX, rect.Top + transform.TranslateY, rect.Right + transform.TranslateX,
-        rect.Bottom + transform.TranslateY };
+    return { rect.Left + (i32)floorf(transform.TranslateX), rect.Top + (i32)floorf(transform.TranslateY),
+        rect.Right + (i32)ceilf(transform.TranslateX), rect.Bottom + (i32)ceilf(transform.TranslateY) };
 }
 
 inline Rect32 TransformRect(Rect32 rect, ScrollOffset offset)

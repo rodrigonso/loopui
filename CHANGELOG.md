@@ -20,6 +20,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- `Transform32::TranslateX` and `TranslateY` are now `f32` instead of `i32`, preserving sub-pixel visual translations in `VisualTransform` and built-in sliding animations; `UI::ScrollTo` now takes `ScrollOffset` instead of `Transform32`.
 - `loopui test` now accepts `--config Debug|Release`, `--arch x64|arm64`, and `--release-harness`
   for symmetry with `loopui build` (failing fast if `--config Release` is requested to build without
   `--release-harness`).
