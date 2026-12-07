@@ -877,6 +877,85 @@ namespace UI
 
     const InheritedStyle& GetInheritedStyle() { return g_Context->Styles.Current; }
 
+    ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize)
+    {
+        return explicitSize.Or(GetInheritedStyle().Size).Or(Settings::GetDefaultComponentSize());
+    }
+
+    ElementOptions ElementOptionsData::WithDefaults(const ElementOptionsData& defaults) const
+    {
+        ElementOptions result = *this;
+
+        result.Layout.Margin = Layout.Margin.Or(defaults.Layout.Margin);
+        result.Layout.Padding = Layout.Padding.Or(defaults.Layout.Padding);
+        result.Layout.Border = Layout.Border.Or(defaults.Layout.Border);
+        result.Layout.Width = Layout.Width.Or(defaults.Layout.Width);
+        result.Layout.Height = Layout.Height.Or(defaults.Layout.Height);
+        result.Layout.MaxWidth = Layout.MaxWidth.Or(defaults.Layout.MaxWidth);
+        result.Layout.MaxHeight = Layout.MaxHeight.Or(defaults.Layout.MaxHeight);
+        result.Layout.MinWidth = Layout.MinWidth.Or(defaults.Layout.MinWidth);
+        result.Layout.MinHeight = Layout.MinHeight.Or(defaults.Layout.MinHeight);
+        result.Layout.RowGap = Layout.RowGap.Or(defaults.Layout.RowGap);
+        result.Layout.ColumnGap = Layout.ColumnGap.Or(defaults.Layout.ColumnGap);
+        result.Layout.Inset = Layout.Inset.Or(defaults.Layout.Inset);
+        result.Layout.FlexGrow = Layout.FlexGrow.Or(defaults.Layout.FlexGrow);
+        result.Layout.FlexShrink = Layout.FlexShrink.Or(defaults.Layout.FlexShrink);
+        result.Layout.Direction = Layout.Direction.Or(defaults.Layout.Direction);
+        result.Layout.JustifyContent = Layout.JustifyContent.Or(defaults.Layout.JustifyContent);
+        result.Layout.AlignItems = Layout.AlignItems.Or(defaults.Layout.AlignItems);
+        result.Layout.AlignSelf = Layout.AlignSelf.Or(defaults.Layout.AlignSelf);
+        result.Layout.AlignContent = Layout.AlignContent.Or(defaults.Layout.AlignContent);
+        result.Layout.Overflow = Layout.Overflow.Or(defaults.Layout.Overflow);
+        result.Layout.Position = Layout.Position.Or(defaults.Layout.Position);
+        result.Layout.Wrap = Layout.Wrap.Or(defaults.Layout.Wrap);
+        result.Layout.Reverse = Layout.Reverse.Or(defaults.Layout.Reverse);
+
+        result.Style.BackgroundColor = Style.BackgroundColor.Or(defaults.Style.BackgroundColor);
+        result.Style.BorderColor = Style.BorderColor.Or(defaults.Style.BorderColor);
+        result.Style.BorderRadius = Style.BorderRadius.Or(defaults.Style.BorderRadius);
+        result.Style.Opacity = Style.Opacity.Or(defaults.Style.Opacity);
+        result.Style.Material = Style.Material.Or(defaults.Style.Material);
+        result.Style.Shadow = Style.Shadow.Or(defaults.Style.Shadow);
+
+        result.Text.FontColor = Text.FontColor.Or(defaults.Text.FontColor);
+        result.Text.FontSize = Text.FontSize.Or(defaults.Text.FontSize);
+        result.Text.FontFamily = Text.FontFamily ? Text.FontFamily : defaults.Text.FontFamily;
+        result.Text.StyleFlags = Text.StyleFlags.Or(defaults.Text.StyleFlags);
+        result.Text.Overflow = Text.Overflow.Or(defaults.Text.Overflow);
+        result.Text.Alignment = Text.Alignment.Or(defaults.Text.Alignment);
+        result.Text.Wrapping = Text.Wrapping.Or(defaults.Text.Wrapping);
+
+        result.Behavior.Hoverable = Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
+        result.Behavior.Draggable = Behavior.Draggable.Or(defaults.Behavior.Draggable);
+        result.Behavior.HideScrollbar = Behavior.HideScrollbar.Or(defaults.Behavior.HideScrollbar);
+        result.Behavior.MouseClickable = Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
+        result.Behavior.DropKinds = Behavior.DropKinds.Or(defaults.Behavior.DropKinds);
+        result.Behavior.KeyboardFocusable = Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
+        result.Behavior.KeyboardActivatable = Behavior.KeyboardActivatable.Or(defaults.Behavior.KeyboardActivatable);
+        if (Behavior.KeyboardFocusable.Set && !Behavior.KeyboardFocusable.Value
+            && !(Behavior.KeyboardActivatable.Set && Behavior.KeyboardActivatable.Value))
+        {
+            result.Behavior.KeyboardActivatable = false;
+        }
+        result.Behavior.KeyboardNavRootX = Behavior.KeyboardNavRootX.Or(defaults.Behavior.KeyboardNavRootX);
+        result.Behavior.KeyboardNavRootY = Behavior.KeyboardNavRootY.Or(defaults.Behavior.KeyboardNavRootY);
+        result.Behavior.KeyboardNavRootTransparent = Behavior.KeyboardNavRootTransparent.Or(defaults.Behavior.KeyboardNavRootTransparent);
+        result.Behavior.Disabled = Behavior.Disabled.Or(defaults.Behavior.Disabled);
+        result.Behavior.Selected = Behavior.Selected.Or(defaults.Behavior.Selected);
+        result.Behavior.SuppressHoverOverlay = Behavior.SuppressHoverOverlay.Or(defaults.Behavior.SuppressHoverOverlay);
+        result.Behavior.SuppressPressedOverlay = Behavior.SuppressPressedOverlay.Or(defaults.Behavior.SuppressPressedOverlay);
+        result.Behavior.SuppressKeyboardFocusRing = Behavior.SuppressKeyboardFocusRing.Or(defaults.Behavior.SuppressKeyboardFocusRing);
+        result.Behavior.SkipTabOrder = Behavior.SkipTabOrder.Or(defaults.Behavior.SkipTabOrder);
+        result.Behavior.CaptureTab = Behavior.CaptureTab.Or(defaults.Behavior.CaptureTab);
+        result.Behavior.TouchAction = Behavior.TouchAction.Or(defaults.Behavior.TouchAction);
+
+        result.Style.Cursor = Style.Cursor.Or(defaults.Style.Cursor);
+        result._Size = _Size.Or(defaults._Size);
+        result.Style.Layer = Style.Layer.Or(defaults.Style.Layer);
+
+        return result;
+    }
+
     void ScrollTo(ElementID scrollableID, Transform32 target)
     {
         Element* el = GetElement(scrollableID);

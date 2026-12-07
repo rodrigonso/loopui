@@ -52,10 +52,11 @@ namespace UI
         return value;
     }
 
-    u16 ChipHeight(ComponentSize size)
+    u16 ChipHeight(Opt<ComponentSize> size)
     {
-        const u16 lineHeight = Renderer::MeasureInlineLineHeight(nullptr, BadgeFontSize(size));
-        return (u16)(lineHeight + 2 * RowVerticalPadding(size) + c_controlBorderFrame);
+        const ComponentSize resolved = EffectiveComponentSize(size);
+        const u16 lineHeight = Renderer::MeasureInlineLineHeight(nullptr, BadgeFontSize(resolved));
+        return (u16)(lineHeight + 2 * RowVerticalPadding(resolved) + c_controlBorderFrame);
     }
 
     ChipResult Chip(const SChar* id, SString label, const ChipOptions& options)

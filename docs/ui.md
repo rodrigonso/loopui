@@ -82,7 +82,10 @@ shared interaction conventions apply across component families:
 
 An option a component offers has something to act on. One it has no use for is not offered, so
 calling it is a compile error rather than a call that is accepted and ignored: `.Bold()` on a
-container, `.Gap()` on a slider and `.AlignSelf()` on a dialog do not compile.
+container, `.Gap()` on a slider and `.AlignSelf()` on a dialog do not compile. Custom app
+components can derive their own `Options` from `UI::OptionsBase<Options, OptionCap::...>`, merge
+caller options over defaults with `options.WithDefaults(defaults)`, and match built-in control
+sizing with `UI::EffectiveComponentSize(size)` and `UI::GetControlMetrics(size)`.
 
 The builders come in groups (`loopui/ui/ui.h`), and what a component is decides which it takes:
 
@@ -270,7 +273,7 @@ and max bounds follow the same rule as sizes, and percentages resolve against th
 block's content box on both axes.
 
 This is the one box model in the framework; there is no per-element opt-out. It is also why
-`ComputeControlHeight` and `ListView::DefaultRowHeight` can be passed straight
+`UI::GetControlMetrics().Height` and `ListView::DefaultRowHeight()` can be passed straight
 to `SizePixels`: they already return border-box heights, so nothing has to be subtracted first.
 
 The one exception is `LayoutMeasureFn`, the hook for content the engine cannot see (text, images).

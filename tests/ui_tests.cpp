@@ -15,6 +15,7 @@
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/card.h"
+#include "loopui/ui/components/controls/chip.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
@@ -5713,6 +5714,66 @@ namespace
         Close(app);
     }
 
+    struct CustomWidgetOptions : UI::OptionsBase<CustomWidgetOptions, UI::OptionCap::Control> {};
+
+    struct CustomComponentHelpersApp
+    {
+        static inline bool Passed = false;
+
+        static void Build()
+        {
+            const UI::ElementOptions defaults = UI::ElementOptions{}
+                .Width(UI::SizeFill())
+                .Height(UI::SizePixels(120))
+                .KeyboardActivatable(true)
+                .FontSize(16);
+            const UI::ElementOptions merged = CustomWidgetOptions{}
+                .Height(UI::SizePixels(80))
+                .KeyboardFocusable(false)
+                .WithDefaults(defaults);
+            const bool mergeOk = merged.Layout.Width.Set && merged.Layout.Width.Value.Kind == UI::SizeKind::Fill
+                && merged.Layout.Height.Set && merged.Layout.Height.Value.Value == 80.0f
+                && merged.Text.FontSize.Set && merged.Text.FontSize.Value == 16
+                && merged.Behavior.KeyboardFocusable.Set && !merged.Behavior.KeyboardFocusable.Value
+                && merged.Behavior.KeyboardActivatable.Set && !merged.Behavior.KeyboardActivatable.Value;
+
+            const UI::ComponentSize baseSize = UI::EffectiveComponentSize();
+            const UI::ControlMetrics baseMetrics = UI::GetControlMetrics();
+            const bool defaultRowOk = UI::TableView::DefaultRowHeight() == baseMetrics.Height
+                && UI::ListView::DefaultRowHeight() == baseMetrics.Height
+                && UI::TreeView::DefaultRowHeight() == baseMetrics.Height
+                && UI::ChipHeight() == UI::ChipHeight(baseSize)
+                && UI::Overlay::SurfaceDefaults()._Size.Or(UI::ComponentSize::Medium) == baseSize;
+
+            UI::InheritedStyle inherited = {};
+            inherited.Size = UI::ComponentSize::Large;
+            UI::PushInheritedStyle(inherited);
+            const UI::ComponentSize inheritedSize = UI::EffectiveComponentSize();
+            const UI::ComponentSize explicitSize = UI::EffectiveComponentSize(UI::ComponentSize::Small);
+            const UI::ControlMetrics largeMetrics = UI::GetControlMetrics();
+            const UI::ControlMetrics smallMetrics = UI::GetControlMetrics(UI::ComponentSize::Small);
+            const bool inheritedOk = inheritedSize == UI::ComponentSize::Large
+                && explicitSize == UI::ComponentSize::Small
+                && largeMetrics.Height > smallMetrics.Height
+                && largeMetrics.Gap > smallMetrics.Gap
+                && UI::TableView::DefaultRowHeight() == largeMetrics.Height;
+            UI::PopInheritedStyle();
+
+            Passed = mergeOk && defaultRowOk && inheritedOk;
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::EndContainer();
+        }
+    };
+
+    void CustomComponentHelpers()
+    {
+        CustomComponentHelpersApp::Passed = false;
+        Session* app = OpenFor<CustomComponentHelpersApp>({ 320, 200 });
+        DO(app->Engine, "wait --frames 1");
+        CHECK(CustomComponentHelpersApp::Passed);
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5815,6 +5876,7 @@ namespace
         { "TouchpadGesturesAndMagnify", TouchpadGesturesAndMagnify },
         { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },
         { "PerfCounts", PerfCounts },
+        { "CustomComponentHelpers", CustomComponentHelpers },
         { "Options", RunOptionsTests },
     };
 }

@@ -20,6 +20,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   interactive HTML architecture/diff diagrams (`render html`) and compiler-verified API reference
   Markdown (`render api`), and exposes structured JSON `query`, `diff`, and `check` subcommands
   for agents and scripts.
+- Added public custom-component helpers: `ElementOptionsData::WithDefaults(defaults)` (inherited by
+  all `OptionsBase` structs), `UI::EffectiveComponentSize(Opt<ComponentSize> = {})`, and
+  `UI::GetControlMetrics(Opt<ComponentSize> = {})` (`{ Padding, Gap, Height }`). Made the
+  `ComponentSize` parameter optional (`Opt<ComponentSize> size = {}`, resolving the effective size)
+  on `ListView::DefaultRowHeight`, `TableView::DefaultRowHeight`, `TreeView::DefaultRowHeight`,
+  `ChipHeight`, and `Overlay::SurfaceDefaults`.
 
 ### Breaking
 
@@ -42,7 +48,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     `SetAppData`/`GetAppData` from `Host::Settings` to `Host::` and replaced
     `Host::GetAppDataRaw()` with overloaded `Host::GetAppData()`. Host/harness internals
     (`Host::InitializeProcess`, `Host::ShutdownProcess`, `Host::Context`, `Host::RunFrame`) live
-    in `host/context_internal.h`, `host/offscreen_internal.h`, and `host/debug_overlay_internal.h`.
+    in `host/host_internal.h`.
   - Moved `event_queue` to `loopui/platform/event_queue/event_queue.h` (`EventQueue::`), `memory`
     to `loopui/core/memory/`, and `S_FAIL_IF` / crash notes to `loopui/core/crash.h`.
   - Renamed `loopui/platform/app_resources/` (`AppResources::`) to `loopui/platform/resources/`
@@ -79,7 +85,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
-- Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/components/` strictly tiered `internal/` → `primitives/` → `controls/` → `composites/`), verified at 0 violations and 0 cycles by `loopui_arch check`, including `host/debug_overlay_internal.h` + `host/debug_overlay.cpp` and `ui/input_router.cpp` + `ui/touch.cpp` owned cleanly under `UI::Internal`.
+- Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/components/` strictly tiered `internal/` → `primitives/` → `controls/` → `composites/`), verified at 0 violations and 0 cycles by `loopui_arch check`, including `host/host_internal.h` + `host/host.cpp` and `ui/input_router.cpp` owned cleanly under `UI::Internal`.
 - Deduplicated HTTP request/slot lifecycle across WinHTTP and NSURLSession into shared `platform/http/http.cpp`.
 - Embedded `Overlay::FlyoutState` / `Modal::State` directly by value inside `DropdownMenu`, `ComboBox`, `DatePicker`, `TimePicker`, `ColorPicker`, and `CommandPalette` (eliminating extra arena allocations and pointer indirections), extracted shared `GridCore::BeginBody` / `EndBody` / `HeaderEvent` for collection views, and standardized file-local constants to `c_*`.
 - Replaced the hand-rolled C++ header parser in `loopui docs` (`harness/cli/apidocs.cpp`) with

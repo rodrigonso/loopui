@@ -93,7 +93,7 @@ namespace UI::Overlay
     Rect32 PanelRect(const FlyoutState* state);
 
     const SChar* SuffixedID(const SChar* id, const SChar* suffix);
-    ElementOptions SurfaceDefaults(ComponentSize size);
+    ElementOptions SurfaceDefaults(Opt<ComponentSize> size = {});
 
     inline constexpr f32 DefaultMinWidthEm = 10.0f;
     inline constexpr f32 DefaultMaxWidthEm = 24.0f;

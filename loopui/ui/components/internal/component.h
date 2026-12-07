@@ -42,12 +42,6 @@ namespace UI
         void ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow = false);
     }
 
-    inline ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize)
-    {
-        ComponentSize configDefault = Settings::GetDefaultComponentSize();
-        return explicitSize.Or(GetInheritedStyle().Size).Or(configDefault);
-    }
-
     inline ComponentMetrics GetComponentMetrics(ComponentSize size)
     {
         const DesignMetrics& m = c_sizeMetrics[(u32)size];
@@ -199,77 +193,7 @@ namespace UI
 
     inline ElementOptions MergeElementOptions(const ElementOptionsData& caller, const ElementOptionsData& defaults)
     {
-        ElementOptions result = caller;
-
-        result.Layout.Margin = caller.Layout.Margin.Or(defaults.Layout.Margin);
-        result.Layout.Padding = caller.Layout.Padding.Or(defaults.Layout.Padding);
-        result.Layout.Border = caller.Layout.Border.Or(defaults.Layout.Border);
-        result.Layout.Width = caller.Layout.Width.Or(defaults.Layout.Width);
-        result.Layout.Height = caller.Layout.Height.Or(defaults.Layout.Height);
-        result.Layout.MaxWidth = caller.Layout.MaxWidth.Or(defaults.Layout.MaxWidth);
-        result.Layout.MaxHeight = caller.Layout.MaxHeight.Or(defaults.Layout.MaxHeight);
-        result.Layout.MinWidth = caller.Layout.MinWidth.Or(defaults.Layout.MinWidth);
-        result.Layout.MinHeight = caller.Layout.MinHeight.Or(defaults.Layout.MinHeight);
-        result.Layout.RowGap = caller.Layout.RowGap.Or(defaults.Layout.RowGap);
-        result.Layout.ColumnGap = caller.Layout.ColumnGap.Or(defaults.Layout.ColumnGap);
-        result.Layout.Inset = caller.Layout.Inset.Or(defaults.Layout.Inset);
-        result.Layout.FlexGrow = caller.Layout.FlexGrow.Or(defaults.Layout.FlexGrow);
-        result.Layout.FlexShrink = caller.Layout.FlexShrink.Or(defaults.Layout.FlexShrink);
-        result.Layout.Direction = caller.Layout.Direction.Or(defaults.Layout.Direction);
-        result.Layout.JustifyContent = caller.Layout.JustifyContent.Or(defaults.Layout.JustifyContent);
-        result.Layout.AlignItems = caller.Layout.AlignItems.Or(defaults.Layout.AlignItems);
-        result.Layout.AlignSelf = caller.Layout.AlignSelf.Or(defaults.Layout.AlignSelf);
-        result.Layout.AlignContent = caller.Layout.AlignContent.Or(defaults.Layout.AlignContent);
-        result.Layout.Overflow = caller.Layout.Overflow.Or(defaults.Layout.Overflow);
-        result.Layout.Position = caller.Layout.Position.Or(defaults.Layout.Position);
-        result.Layout.Wrap = caller.Layout.Wrap.Or(defaults.Layout.Wrap);
-        result.Layout.Reverse = caller.Layout.Reverse.Or(defaults.Layout.Reverse);
-
-        result.Style.BackgroundColor = caller.Style.BackgroundColor.Or(defaults.Style.BackgroundColor);
-        result.Style.BorderColor = caller.Style.BorderColor.Or(defaults.Style.BorderColor);
-        result.Style.BorderRadius = caller.Style.BorderRadius.Or(defaults.Style.BorderRadius);
-        result.Style.Opacity = caller.Style.Opacity.Or(defaults.Style.Opacity);
-        result.Style.Material = caller.Style.Material.Or(defaults.Style.Material);
-        result.Style.Shadow = caller.Style.Shadow.Or(defaults.Style.Shadow);
-
-        result.Text.FontColor = caller.Text.FontColor.Or(defaults.Text.FontColor);
-        result.Text.FontSize = caller.Text.FontSize.Or(defaults.Text.FontSize);
-        result.Text.FontFamily = caller.Text.FontFamily ? caller.Text.FontFamily : defaults.Text.FontFamily;
-        result.Text.StyleFlags = caller.Text.StyleFlags.Or(defaults.Text.StyleFlags);
-        result.Text.Overflow = caller.Text.Overflow.Or(defaults.Text.Overflow);
-        result.Text.Alignment = caller.Text.Alignment.Or(defaults.Text.Alignment);
-        result.Text.Wrapping = caller.Text.Wrapping.Or(defaults.Text.Wrapping);
-
-        result.Behavior.Hoverable = caller.Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
-        result.Behavior.Draggable = caller.Behavior.Draggable.Or(defaults.Behavior.Draggable);
-        result.Behavior.HideScrollbar = caller.Behavior.HideScrollbar.Or(defaults.Behavior.HideScrollbar);
-        result.Behavior.MouseClickable = caller.Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
-        result.Behavior.DropKinds = caller.Behavior.DropKinds.Or(defaults.Behavior.DropKinds);
-        result.Behavior.KeyboardFocusable = caller.Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
-        result.Behavior.KeyboardActivatable = caller.Behavior.KeyboardActivatable.Or(defaults.Behavior.KeyboardActivatable);
-        if (caller.Behavior.KeyboardFocusable.Set && !caller.Behavior.KeyboardFocusable.Value
-            && !(caller.Behavior.KeyboardActivatable.Set && caller.Behavior.KeyboardActivatable.Value))
-        {
-            result.Behavior.KeyboardActivatable = false;
-        }
-        result.Behavior.KeyboardNavRootX = caller.Behavior.KeyboardNavRootX.Or(defaults.Behavior.KeyboardNavRootX);
-        result.Behavior.KeyboardNavRootY = caller.Behavior.KeyboardNavRootY.Or(defaults.Behavior.KeyboardNavRootY);
-        result.Behavior.KeyboardNavRootTransparent = caller.Behavior.KeyboardNavRootTransparent.Or(defaults.Behavior.KeyboardNavRootTransparent);
-        result.Behavior.Disabled = caller.Behavior.Disabled.Or(defaults.Behavior.Disabled);
-        result.Behavior.Selected = caller.Behavior.Selected.Or(defaults.Behavior.Selected);
-        result.Behavior.SuppressHoverOverlay = caller.Behavior.SuppressHoverOverlay.Or(defaults.Behavior.SuppressHoverOverlay);
-        result.Behavior.SuppressPressedOverlay = caller.Behavior.SuppressPressedOverlay.Or(defaults.Behavior.SuppressPressedOverlay);
-        result.Behavior.SuppressKeyboardFocusRing = caller.Behavior.SuppressKeyboardFocusRing.Or(defaults.Behavior.SuppressKeyboardFocusRing);
-        result.Behavior.SkipTabOrder = caller.Behavior.SkipTabOrder.Or(defaults.Behavior.SkipTabOrder);
-        result.Behavior.CaptureTab = caller.Behavior.CaptureTab.Or(defaults.Behavior.CaptureTab);
-        result.Behavior.TouchAction = caller.Behavior.TouchAction.Or(defaults.Behavior.TouchAction);
-
-        result.Style.Cursor = caller.Style.Cursor.Or(defaults.Style.Cursor);
-
-        result._Size = caller._Size.Or(defaults._Size);
-        result.Style.Layer = caller.Style.Layer.Or(defaults.Style.Layer);
-
-        return result;
+        return caller.WithDefaults(defaults);
     }
 
     inline TextOptions MergeTextOptions(const TextOptions& caller, const TextOptions& defaults)

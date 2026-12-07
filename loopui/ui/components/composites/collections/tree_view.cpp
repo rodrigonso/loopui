@@ -337,7 +337,7 @@ namespace UI::TreeView
 
     f32 RowHeight(const State* state) { return state ? ListCore::RowHeight(state->Core) : 0.0f; }
 
-    f32 DefaultRowHeight(ComponentSize size) { return ComputeControlHeight(size); }
+    f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }
 
     RowInfo Row(const State* state, i64 visibleRow)
     {

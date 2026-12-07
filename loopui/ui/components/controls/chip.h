@@ -49,5 +49,5 @@ namespace UI
 
     ChipResult Chip(const SChar* id, SString label, const ChipOptions& options = {});
 
-    u16 ChipHeight(ComponentSize size);
+    u16 ChipHeight(Opt<ComponentSize> size = {});
 }
