@@ -741,6 +741,8 @@ namespace UI::TextCore
 
     const SChar* RunText(const Run& run) { return run.Request.Text; }
 
+    u32 RunLength(const Run& run) { return run.Request.Length; }
+
     void Draw(const ShapedRange& range, Rect32 rect, Color color,
         Renderer::TextAlign align, Renderer::TextOverflow overflow)
     {

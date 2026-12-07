@@ -54,6 +54,7 @@ namespace UI::TextCore
     void ClearRuns(State* state);
     f32 Measure(const Run& run, u32 start, u32 length);
     const SChar* RunText(const Run& run);
+    u32 RunLength(const Run& run);
 
     // A range's geometry, copied into arena, which must outlive it. It keeps the run alive until
     // ReleasePreparedRange, which frees nothing: the arena does.

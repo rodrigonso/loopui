@@ -1631,9 +1631,12 @@ namespace UI
         if (!anyInteractive)
         {
             element->State.KeyboardFocus = KeyboardFocusState::None;
-            const Point32 passiveMouse = TransformPoint(input.Position, elGeo.CumulativeScrollTransform);
-            if (!input.HoverSuppressed && PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
-                result.Flags |= MouseOver;
+            if (element->Internal.Visible && !input.HoverSuppressed)
+            {
+                const Point32 passiveMouse = TransformPoint(input.Position, elGeo.CumulativeScrollTransform);
+                if (PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
+                    result.Flags |= MouseOver;
+            }
             return result;
         }
 

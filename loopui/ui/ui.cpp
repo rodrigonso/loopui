@@ -329,9 +329,24 @@ namespace UI
             S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
             const u64 combined = HashCombine(ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0, textHash);
             const u64 idValue = combined ? combined : 1;
+            *outIdValue = idValue;
+
+            auto& cc = ctx->ChildCursor;
+            if (cc.Depth > 0 && cc.Depth <= Internal::ChildCursorState::MAX_DEPTH)
+            {
+                Element*& cursor = cc.Next[cc.Depth - 1];
+                if (cursor && cursor->State.LastFrameUsed == ctx->CurrentFrame) cursor = nullptr;
+                if (cursor && cursor->ID.Value == idValue)
+                {
+                    Element* hit = cursor;
+                    Element* next = NextSiblingOf(hit);
+                    cursor = (next && next->State.LastFrameUsed != ctx->CurrentFrame) ? next : nullptr;
+                    return hit;
+                }
+            }
+
             Element* element = SSparseSet_GetOrCreate(&ctx->ElementPool, idValue);
             S_FAIL_IF(!element, S("UI::MakeElement: the element pool has no room for another element."));
-            *outIdValue = idValue;
             return element;
         }
 
@@ -360,6 +375,9 @@ namespace UI
             element->ID = elementId;
             ctx->BuiltThisFrame++;
             Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
+
+            Element* oldFirst = isFirstFrame ? nullptr : FirstChildOf(element);
+            if (oldFirst && oldFirst->State.LastFrameUsed == ctx->CurrentFrame) oldFirst = nullptr;
 
             element->Hierarchy = {};
             element->LogicalParent = nullptr;
@@ -460,9 +478,13 @@ namespace UI
             {
                 element->State.ParentKeyboardNavRootID = 0;
                 ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
+                ctx->ChildCursor.Next[0] = oldFirst;
+                ctx->ChildCursor.Depth = 1;
             }
             else
             {
+                ctx->ChildCursor.PendingParent = element;
+                ctx->ChildCursor.PendingFirst = oldFirst;
                 if (ctx->CurrentParent->Hierarchy.Last)
                 {
                     ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
@@ -480,7 +502,15 @@ namespace UI
                 element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
             }
 
-            Internal::SyncElementInput(element);
+            if (ctx->Drop.Active || ctx->Input.Drag.SourceID == element->ID || flags.IsKeyboardNavRoot()
+                || ctx->Nav.ActiveRootCount > 0 || ctx->Nav.ActiveRootsOverflowed)
+            {
+                Internal::SyncElementInput(element);
+            }
+            else
+            {
+                element->State.IsDropTarget = false;
+            }
             return *element;
         }
 
@@ -638,6 +668,7 @@ namespace UI
         ctx->AppBar.Reset();
         ctx->BuiltThisFrame = 0;
         ctx->Styles.Reset();
+        ctx->ChildCursor.Reset();
         ctx->CurrentParent = ctx->CurrentLogicalParent = nullptr;
 
         const Size32 win = ctx->FrameContext->WindowSize;
@@ -691,7 +722,6 @@ namespace UI
         Internal::PruneKeyboardNavFocus();
         PruneElementPool();
         CompactInternedStrings();
-        if (g_onTextFrameEnd) g_onTextFrameEnd();
         ctx->FrameComplete = true;
     }
 
@@ -820,7 +850,18 @@ namespace UI
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(builder);
     }
 
-    void BeginParent(Element* element) { g_Context->CurrentParent = g_Context->CurrentLogicalParent = element; }
+    void BeginParent(Element* element)
+    {
+        auto* ctx = g_Context;
+        ctx->CurrentParent = ctx->CurrentLogicalParent = element;
+        auto& cc = ctx->ChildCursor;
+        if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH)
+        {
+            cc.Next[cc.Depth] = (element == cc.PendingParent) ? cc.PendingFirst : nullptr;
+        }
+        cc.Depth++;
+        cc.PendingParent = cc.PendingFirst = nullptr;
+    }
 
     void EndParent()
     {
@@ -829,6 +870,7 @@ namespace UI
             S("An End call has no matching Begin: no element is open. Look for an End called twice, or a Begin that was skipped."));
         ctx->CurrentParent = VisualParentOf(ctx->CurrentParent);
         if (ctx->CurrentLogicalParent) ctx->CurrentLogicalParent = LogicalParentOf(ctx->CurrentLogicalParent);
+        if (ctx->ChildCursor.Depth > 1) ctx->ChildCursor.Depth--;
     }
 
     Element* GetCurrentParent() { return g_Context->CurrentParent; }
@@ -838,10 +880,14 @@ namespace UI
         auto* ctx = g_Context;
         auto& f = ctx->Floating;
         S_FAIL_IF(f.Depth >= Internal::FloatingState::MAX_DEPTH);
-        f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer };
+        auto& cc = ctx->ChildCursor;
+        f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer, cc.Depth };
         ctx->CurrentParent = ctx->RootElement;
         f.CurrentLayer = layer;
         f.RootClaimID = UINT64_MAX;
+        if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH) cc.Next[cc.Depth] = nullptr;
+        cc.Depth++;
+        cc.PendingParent = cc.PendingFirst = nullptr;
     }
 
     void EndFloatingLayer()
@@ -855,6 +901,7 @@ namespace UI
         f.CurrentLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
         ctx->CurrentLogicalParent = saved.LogicalParent;
+        ctx->ChildCursor.Depth = saved.CursorDepth;
     }
 
     void PushInheritedStyle(const InheritedStyle& style)
@@ -1043,6 +1090,7 @@ namespace UI
     void Internal::EndFrameData()
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("UI frames run on the thread that created the context"));
+        if (g_onTextFrameEnd) g_onTextFrameEnd();
         g_Context->FrameDataActive = g_Context->FrameComplete = false;
     }
 

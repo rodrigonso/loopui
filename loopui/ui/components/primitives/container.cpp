@@ -8,51 +8,49 @@ namespace UI
 {
     void Internal::ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow)
     {
+        const ElementText& text = options.Text;
+        const bool hasText = text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping
+                             || (inheritOverflow && text.Overflow);
+        if (!options._Size && !hasText)
         {
-            InheritedStyle style = {};
-            bool pushStyle = false;
-
-            if (options._Size)
-            {
-                ComponentSize specSize = *options._Size;
-                ComponentMetrics metrics = GetComponentMetrics(specSize);
-
-                const bool row = element.Layout.Direction == FlexDirection::Row;
-                if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = metrics.Gap;
-                if (!options.Layout.Padding) element.Layout.Padding = metrics.Insets;
-
-                style.Size = *options._Size;
-                pushStyle = true;
-            }
-
-            const ElementText& text = options.Text;
-            if (text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping
-                || (inheritOverflow && text.Overflow))
-            {
-                style.FontColor = text.FontColor;
-                // Copied for the frame: the family the caller named may not outlive this call.
-                if (text.FontFamily) style.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), text.FontFamily));
-                style.FontSize = text.FontSize;
-                if (text.StyleFlags) style.StyleFlags = (u16)(*text.StyleFlags & InheritedStyleFlags);
-                style.TextAlign = text.Alignment;
-                style.Wrapping = text.Wrapping;
-                if (inheritOverflow) style.Overflow = text.Overflow;
-                pushStyle = true;
-            }
-
-            if (pushStyle)
-            {
-                PushInheritedStyle(style);
-            }
-            element.PushedInheritedStyle = pushStyle;
+            element.PushedInheritedStyle = false;
+            return;
         }
+
+        InheritedStyle style = {};
+        if (options._Size)
+        {
+            ComponentSize specSize = *options._Size;
+            ComponentMetrics metrics = GetComponentMetrics(specSize);
+
+            const bool row = element.Layout.Direction == FlexDirection::Row;
+            if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = metrics.Gap;
+            if (!options.Layout.Padding) element.Layout.Padding = metrics.Insets;
+
+            style.Size = *options._Size;
+        }
+
+        if (hasText)
+        {
+            style.FontColor = text.FontColor;
+            // Copied for the frame: the family the caller named may not outlive this call.
+            if (text.FontFamily) style.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), text.FontFamily));
+            style.FontSize = text.FontSize;
+            if (text.StyleFlags) style.StyleFlags = (u16)(*text.StyleFlags & InheritedStyleFlags);
+            style.TextAlign = text.Alignment;
+            style.Wrapping = text.Wrapping;
+            if (inheritOverflow) style.Overflow = text.Overflow;
+        }
+
+        PushInheritedStyle(style);
+        element.PushedInheritedStyle = true;
     }
 
     namespace
     {
         Element& FinishBeginContainer(Element& element, const ElementOptionsData& options)
         {
-            const bool wantsScroll = (*options.Layout.Overflow == Overflow::Auto || *options.Layout.Overflow == Overflow::Scroll);
+            const bool wantsScroll = element.Layout.Overflow == Overflow::Auto || element.Layout.Overflow == Overflow::Scroll;
             if (wantsScroll)
             {
                 element.OwnsScroll = 1;

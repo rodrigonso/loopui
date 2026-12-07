@@ -133,8 +133,9 @@ namespace UI
             {
                 EnsureTextCleanup();
                 data->Lines = TextCore::MakeFrameLabelState();
-                TextCore::SetText(data->Lines, data->String.Data ? data->String.Data->Base : nullptr,
-                    data->String.Data ? data->String.Data->Length : 0);
+                const SChar* base = data->String.Data ? data->String.Data->Base : (data->LabelRun ? TextCore::RunText(*data->LabelRun) : nullptr);
+                const u32 len = data->String.Data ? data->String.Data->Length : (data->LabelRun ? TextCore::RunLength(*data->LabelRun) : 0);
+                TextCore::SetText(data->Lines, base, len);
             }
             return TextCore::ResolveLayout(data->Lines, GetArena(), wrapWidth, data->FontFamily, data->FontSize, data->StyleFlags);
         }
@@ -302,7 +303,10 @@ namespace UI
     Json::Value TextResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 9);
-        Json::ObjectSet(arena, &value, S("text"), CaptureString(arena, data.String));
+        const Json::Value textVal = data.String.Data ? CaptureString(arena, data.String)
+                                                     : (data.LabelRun ? Json::MakeString(arena, TextCore::RunText(*data.LabelRun))
+                                                                      : Json::MakeString(arena, S("")));
+        Json::ObjectSet(arena, &value, S("text"), textVal);
         Json::ObjectSet(arena, &value, S("fontFamily"), data.FontFamily ? Json::MakeString(arena, data.FontFamily) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("fontSize"), Json::MakeNumber(data.FontSize));
         Json::ObjectSet(arena, &value, S("color"), CaptureColor(arena, data.TextColor));
@@ -325,81 +329,84 @@ namespace UI
 
     namespace
     {
-        void TryReuseCachedLabel(const TextResult::Data& prev, TextResult::Data* frameData)
+        bool TryReuseLabelInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options, const InheritedStyle* inherited)
         {
-            if (frameData->MetricsResolved || frameData->HasHardBreak || !prev.LabelRun) return;
-            if (prev.FontFamily != frameData->FontFamily || prev.FontSize != frameData->FontSize || prev.StyleFlags != frameData->StyleFlags)
-                return;
-            const u32 textLen = frameData->String.Data ? frameData->String.Data->Length : 0;
-            const SChar* textBase = textLen ? frameData->String.Data->Base : nullptr;
+            if (!slot->LabelRun) return false;
+            static const InheritedStyle s_none = {};
+            const InheritedStyle& from = inherited ? *inherited : s_none;
+            const SChar* fontFamily = InternFontFamily(options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily);
+            const u16 fontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
+            const u16 styleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
+            if (slot->FontFamily != fontFamily || slot->FontSize != fontSize || slot->StyleFlags != styleFlags) return false;
+
+            const u32 textLen = string.Data ? string.Data->Length : 0;
+            const SChar* textBase = textLen ? string.Data->Base : nullptr;
             TextCore::LabelMetrics label = {};
-            if (!TextCore::TryReuseLabelRun(prev.LabelRun, prev.LabelEpoch,
-                    { textBase, textLen, frameData->FontFamily, frameData->FontSize, frameData->StyleFlags, nullptr, 0 }, &label))
+            if (!TextCore::TryReuseLabelRun(slot->LabelRun, slot->LabelEpoch,
+                    { textBase, textLen, fontFamily, fontSize, styleFlags, nullptr, 0 }, &label))
             {
-                return;
+                return false;
             }
-            frameData->Metrics = label.Face;
-            frameData->MetricsResolved = true;
-            frameData->LabelRun = prev.LabelRun;
-            frameData->LabelEpoch = prev.LabelEpoch;
-            frameData->HasBreakOpportunity = label.HasBreakOpportunity;
-            frameData->HasTrailingSpace = label.HasTrailingSpace;
-            if (prev.Overflow == frameData->Overflow) frameData->Prepared = prev.Prepared;
+
+            const Renderer::TextOverflow overflow = options.Text.Overflow.Or(from.Overflow).Or(Renderer::TextOverflow::Hidden);
+            if (slot->Overflow != overflow) slot->Prepared = nullptr;
+            slot->String = {};
+            slot->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
+            slot->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);
+            slot->Overflow = overflow;
+            slot->Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap);
+            slot->Metrics = label.Face;
+            slot->MetricsResolved = true;
+            slot->Lines = nullptr;
+            slot->HasHardBreak = false;
+            slot->HasBreakOpportunity = label.HasBreakOpportunity;
+            slot->HasTrailingSpace = label.HasTrailingSpace;
+            slot->Truncated = false;
+            return true;
         }
     }
 
     TextResult Text(const SChar* id, SString string, const TextOptions& options)
     {
-        TextResult::Data frameData;
-        auto* data = &frameData;
-        InitData(data, CopyFrameString(string), options, IsComponentPart(id) ? nullptr : &GetInheritedStyle());
+        const InheritedStyle* inherited = IsComponentPart(id) ? nullptr : &GetInheritedStyle();
 
-        ElementOptions elementOptions = options;
-        elementOptions.Style.RenderBackground = RenderText;
-        elementOptions.Style.MeasureContent = MeasureText;
+        Element& element = MakeElement<TextResult>(id, options);
+        element.Style.RenderBackground = RenderText;
+        element.Measure = MeasureText;
+        element.ContentMinHeightIsNatural = 1;
 
-        elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());
-        elementOptions.Layout.Height = elementOptions.Layout.Height.Or(SizeFit());
+        TextResult::Data& slot = element.DataAs<TextResult>();
+        if (!TryReuseLabelInPlace(&slot, string, options, inherited))
+        {
+            InitData(&slot, CopyFrameString(string), options, inherited);
+        }
 
-        const bool wraps = data->Wrapping == TextWrap::Wrap;
-        const bool shrinkWidth = data->Overflow == Renderer::TextOverflow::Ellipsis;
-        const bool floorWidth = elementOptions.Layout.Width->Kind == SizeKind::Fill && !elementOptions.Layout.MinWidth && !shrinkWidth && !wraps;
-        const bool floorHeight = elementOptions.Layout.Height->Kind == SizeKind::Fill && !elementOptions.Layout.MinHeight && !wraps;
+        const bool wraps = slot.Wrapping == TextWrap::Wrap;
+        const bool shrinkWidth = slot.Overflow == Renderer::TextOverflow::Ellipsis;
+        const bool floorWidth = element.Layout.Width.Kind == SizeKind::Fill && !options.Layout.MinWidth && !shrinkWidth && !wraps;
+        const bool floorHeight = element.Layout.Height.Kind == SizeKind::Fill && !options.Layout.MinHeight && !wraps;
+
         if (floorWidth || floorHeight)
         {
-            Edges pad = elementOptions.Layout.Padding.Or(Padding(0));
-            Edges bd = elementOptions.Layout.Border.Or(Border(0));
-
-            Size16 textSize = FaceMetrics(data).LineBox;
-            if (UsesLineLayout(data))
+            const Edges pad = element.Layout.Padding;
+            const Edges bd = element.Layout.Border;
+            Size16 textSize = FaceMetrics(&slot).LineBox;
+            if (UsesLineLayout(&slot))
             {
-                const TextCore::Layout* hard = ResolveLines(data, 0.0f);
+                const TextCore::Layout* hard = ResolveLines(&slot, 0.0f);
                 textSize.Width = (u16)min((u32)ceilf(hard->ContentWidth), (u32)UINT16_MAX);
                 textSize.Height = (u16)min(hard->LineCount * textSize.Height, (u32)UINT16_MAX);
             }
-
-            if (floorWidth) elementOptions.Layout.MinWidth = SizePixels((u16)(textSize.Width + pad.Left + pad.Right + bd.Left + bd.Right));
-            if (floorHeight)
-                elementOptions.Layout.MinHeight = SizePixels((u16)(textSize.Height + pad.Top + pad.Bottom + bd.Top + bd.Bottom));
+            if (floorWidth) element.Layout.MinWidth = SizePixels((u16)(textSize.Width + pad.Left + pad.Right + bd.Left + bd.Right));
+            if (floorHeight) element.Layout.MinHeight = SizePixels((u16)(textSize.Height + pad.Top + pad.Bottom + bd.Top + bd.Bottom));
         }
 
         if (shrinkWidth)
         {
-            if (!elementOptions.Layout.MinWidth)
-            {
-                elementOptions.Layout.MinWidth = SizePixels(0);
-            }
-            if (!elementOptions.Layout.Overflow)
-            {
-                elementOptions.Layout.Overflow = Overflow::Hidden;
-            }
+            if (!options.Layout.MinWidth) element.Layout.MinWidth = SizePixels(0);
+            if (!options.Layout.Overflow) element.Layout.Overflow = Overflow::Hidden;
         }
 
-        Element& element = MakeElement<TextResult>(id, elementOptions);
-        element.ContentMinHeightIsNatural = 1;
-        TextResult::Data& slot = element.DataAs<TextResult>();
-        TryReuseCachedLabel(slot, &frameData);
-        slot = frameData;
         return MakeResult<TextResult>(ResultFromElement(&element));
     }
 }

@@ -62,7 +62,7 @@ namespace UI::Internal
     struct FloatingState
     {
         static constexpr u32 MAX_DEPTH = 16;
-        struct Entry { Element* Parent; Element* LogicalParent; ElementID FloatingRootID; Layer FloatingLayer; };
+        struct Entry { Element* Parent; Element* LogicalParent; ElementID FloatingRootID; Layer FloatingLayer; u32 CursorDepth; };
         Entry Stack[MAX_DEPTH] = {};
         u8 Depth = 0;
         ElementID RootClaimID = 0;
@@ -73,6 +73,21 @@ namespace UI::Internal
             Depth = 0;
             RootClaimID = 0;
             CurrentLayer = Layer::Normal;
+        }
+    };
+
+    struct ChildCursorState
+    {
+        static constexpr u32 MAX_DEPTH = 64;
+        Element* Next[MAX_DEPTH] = {};
+        u32 Depth = 0;
+        Element* PendingParent = nullptr;
+        Element* PendingFirst = nullptr;
+
+        void Reset()
+        {
+            Depth = 0;
+            PendingParent = PendingFirst = nullptr;
         }
     };
 
@@ -209,6 +224,7 @@ namespace UI::Internal
 
         StringTable Strings = {};
         FloatingState Floating = {};
+        ChildCursorState ChildCursor = {};
         StyleState Styles = {};
         AppBarState AppBar = {};
         DropContext Drop = {};
