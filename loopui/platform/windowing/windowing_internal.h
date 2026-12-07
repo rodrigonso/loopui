@@ -20,8 +20,7 @@ namespace Windowing
         const SChar* AppName = nullptr;
         EventQueue::Queue* Events = nullptr;
         void (*OnShutdownRequested)(void* user) = nullptr;
-        // Win32-only: macOS drives redraw via CADisplayLink and has no ClearType setting-change message.
-        void (*OnRedrawRequested)(void* user) = nullptr;
+        // Win32-only: macOS has no ClearType setting-change message.
         void (*OnTextRenderingChanged)(void* user) = nullptr;
         void* User = nullptr;
     };

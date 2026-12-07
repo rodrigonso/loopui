@@ -699,8 +699,11 @@ namespace Host
             .AppName = config.AppName,
             .Events = host->Events,
             .OnShutdownRequested = [](void*) { RequestShutdown(); },
-            .OnRedrawRequested = [](void*) { UI::RequestNextFrame(UI::FrameReason::Window); },
-            .OnTextRenderingChanged = [](void*) { Renderer::InvalidateTextRenderingParameters(); },
+            .OnTextRenderingChanged = [](void*)
+            {
+                Renderer::InvalidateTextRenderingParameters();
+                UI::RequestNextFrame(UI::FrameReason::Window);
+            },
         };
         const int result = Windowing::Run(launch, RenderThreadMain, host);
         ShutdownProcess();

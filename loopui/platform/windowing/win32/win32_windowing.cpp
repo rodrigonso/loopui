@@ -142,7 +142,6 @@ namespace
     void TextRenderingChanged(void*)
     {
         if (g_state->Launch.OnTextRenderingChanged) g_state->Launch.OnTextRenderingChanged(g_state->Launch.User);
-        if (g_state->Launch.OnRedrawRequested) g_state->Launch.OnRedrawRequested(g_state->Launch.User);
     }
 
     bool ReadSystemThemeDark()
