@@ -4,15 +4,17 @@
 
 ```
 ├── loopui/                            # Framework — compiled into the static library
-│   ├── pch.h                           #   Shared precompiled header
-│   ├── core/                           #   Foundations: types, arenas, strings, sync, time, JSON
+│   ├── loopui.h                        #   Public umbrella header for apps (precompiled by loopui_add_app)
+│   ├── pch.h                           #   Framework/test precompiled header
+│   ├── layering_assertions.h           #   Compile-time OS-header leak checks used by LoopUIHeaderChecks
+│   ├── core/                           #   Foundations: types, arenas, virtual memory, crash notes, strings, sync, time, JSON
 │   ├── platform/                       #   OS integration — one subdirectory per capability
 │   │   ├── filesystem/                 #     File access
-│   │   ├── memory/                     #     Virtual memory pages behind SArena
 │   │   ├── logging/                    #     Log levels, file, and platform sink
-│   │   ├── crash/                      #     Failed checks, faults, and the crash report
+│   │   ├── crash/                      #     Crash handler, faults, and the crash report
+│   │   ├── event_queue/                #     Thread-safe per-context event & callback queue
 │   │   ├── input/                      #     Keys, chords, bindings and the system clipboard
-│   │   ├── app_resources/              #     Packaged app files and native lookup
+│   │   ├── resources/                  #     Packaged app files and native lookup
 │   │   ├── windowing/                  #     Window contract and native message loop
 │   │   ├── tasks/                      #     Asynchronous and periodic work
 │   │   ├── text/                       #     Encoding and typography
@@ -20,8 +22,8 @@
 │   │   ├── image/                      #     Image registry + WIC/ImageIO backends
 │   │   ├── http/                       #     Async HTTP API + WinHTTP/NSURLSession
 │   │   └── renderer/                   #     Drawing API + d3d11/ and metal/
-│   ├── runtime/                        #   Lifecycle, settings, event queue, entry.cpp
-│   ├── ui/                             #   UI, presentation settings, themes, components
+│   ├── ui/                             #   UI, presentation settings, themes, input actions, components
+│   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay, entry.cpp
 │   ├── win32.h                         #   Windows helpers, for backends only
 │   └── macos.h                         #   macOS helpers, for backends only
 ├── harness/                            # Opt-in CLI harness for agents — see "Harness"
@@ -32,21 +34,23 @@
 └── CMakePresets.json                   # Windows and macOS Debug/Release presets
 ```
 
-## Four groups, one rule
+## Four layers, strictly downward
 
-| Group | Contains | OS dependency |
+Dependencies flow strictly downward: `apps / harness / tests` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
+
+| Layer | Contains | OS dependency |
 |---|---|---|
-| `core/` | Foundations everything else builds on | **None.** Enforced |
+| `core/` | Pure leaf foundations everything else builds on (types, arenas, virtual memory, crash checks/notes, strings, sync, time, JSON) | Virtual memory & crash trap isolated behind `core/memory/` |
 | `platform/` | One subdirectory per OS capability, each a portable contract plus its backends | Isolated to the backend directories |
-| `runtime/` | Lifecycle, frame loop, settings, event queue | A native entry point only |
-| `ui/` | The immediate-mode toolkit and components | None |
+| `ui/` | The immediate-mode toolkit, presentation settings, themes, actions, and components | None |
+| `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay, entry point | A native entry point only |
 
 Every capability under `platform/` keeps its contract at its own top level and its native
 implementations in named backend subdirectories:
 
 | | |
 |---|---|
-| **Portable** — may **not** include native OS or backend headers | All of `core/`, `runtime/`, `ui/`, and every capability contract directly under `platform/` |
+| **Portable** — may **not** include native OS or backend headers | All of `core/` (except `core/memory/win32|macos`), `ui/`, `host/` (except `entry.cpp`), and every capability contract directly under `platform/` |
 | **Backends** — may include native APIs | `win32/` and `macos/` directories, renderer `d3d11/` and `metal/`, HTTP `winhttp/` and `nsurlsession/`, image `wic/` and `imageio/`, plus `loopui/win32.h` and `loopui/macos.h` |
 
 Backend files are named `<platform>_<module>` after the directory they live in —
@@ -58,13 +62,14 @@ them carry their own precompiled headers, which is why backend translation units
 that language. PCH reliance is limited to compiled target sources: backend *headers* still include
 their prerequisites explicitly, because a header must compile on its own terms.
 
-The rule has a second direction: **nothing under `platform/` may depend on `ui/`.** A capability
-exists to be called by the UI layer, so one that reads UI state back could not be reimplemented
-for another platform without dragging that layer along. Values a backend needs are pushed in
-through its own contract — `Windowing::RefreshAppearance`, `Renderer::SetDefaultFont` — or passed
-per frame, as the clear colour is.
+The rule has a second direction: **nothing under `platform/` may depend on `ui/` or `host/`, and
+nothing under `ui/` may depend on `host/`.** A capability exists to be called by the layers above
+it, so one that reads higher-layer state back could not be reimplemented for another platform
+without dragging those layers along. Values a backend needs are pushed in through its own contract
+— `Windowing::RefreshAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
+or passed per frame, as the clear colour is.
 
-`runtime/entry.cpp` is the one file outside `platform/` that touches a native header, and
+`host/entry.cpp` is the one file outside backend directories that touches a native header, and
 deliberately: it is the program entry point, not a backend. A backend implements a portable
 declaration and is called by portable code, whereas `entry.cpp` implements nothing and calls a
 host itself — the only place where a native file is the caller rather than the callee.
@@ -77,21 +82,22 @@ backend directory, exactly as `core/time.cpp` selects `localtime_s`/`localtime_r
 |---|---|
 | `tools/check/main.cpp` (`loopui_source_checks`) — in the build, whenever a source or header changes | Runs both layering and AI-slop/convention checks in one native pass: portable files including platform/backend headers or `platform/` including `ui/` (`LOOPUI001`), STL containers/utilities in `loopui/` (`LOOPUI010`), raw heap allocations (`LOOPUI011`), `wchar_t`/`L"..."` in portable code (`LOOPUI012`), C++ exceptions (`LOOPUI013`), failure-path bypasses (`LOOPUI020`), stray debug prints (`LOOPUI021`), `TODO`/stub markers (`LOOPUI030`), banner/emoji clutter (`LOOPUI031`), `#if 0` dead code and `using namespace std` in headers (`LOOPUI032`), backend file naming (`LOOPUI040`), and `SString_FromCStr` on literals (`LOOPUI041`). |
 | `loopui/pch_platform.h` — precompiled for `LoopUIWin32` | The same rule by construction: the backend PCH omits the UI headers, so `UI::` does not resolve in a backend even without an include. |
-| `loopui/layering_check.cpp` — compiled into the lib | Transitive leakage: compiles the whole portable surface in one TU with no PCH, so a platform header pulled in indirectly still trips an `#error`. |
-| `LoopUIHeaderChecks` — one generated TU per header | Headers that aren't self-contained. Each portable header is compiled *alone*, which `layering_check.cpp` cannot do. Built when LoopUI is the top-level project; an app that adds LoopUI as a subdirectory opts in with `LOOPUI_BUILD_HEADER_CHECKS=ON`. |
+| `LoopUIHeaderChecks` — one generated TU per portable header | Both self-containment and transitive OS-header leakage: auto-discovers every portable header under `loopui/` (`CONFIGURE_DEPENDS`) and compiles each one *alone* with no PCH, `LOOPUI_NO_SHORT_NAMES`, and `loopui/layering_assertions.h`. Built when LoopUI is the top-level project; an app that adds LoopUI as a subdirectory opts in with `LOOPUI_BUILD_HEADER_CHECKS=ON`. |
 
 If you hit `LOOPUI001`, either move the code into a backend directory or add the operation to the
-owning portable contract. Backends and `core/compiler.h` are exempt by design. A new portable
-header belongs in `LOOPUI_PORTABLE_HEADERS` and must compile with nothing included before it.
+owning portable contract. Backends and `core/compiler.h` are exempt by design. Every new portable
+header under `loopui/` is picked up automatically by `LoopUIHeaderChecks` and must compile with
+nothing included before it.
 
-`core/` additionally may not contain a backend directory at all. Anything in core that turns out
-to need the OS is a capability in disguise: promote it to its own subsystem (as `logging/` and
-`memory/` were) or make it genuinely portable (as synchronization, time and thread identity are).
+`core/` may not contain backend directories outside `core/memory/`. Anything else in core that
+turns out to need the OS is a capability in disguise: promote it to its own subsystem under
+`platform/` (as `logging/` and `crash/` were) or make it genuinely portable (as synchronization,
+time and thread identity are).
 
 ## Failing
 
-A LoopUI process has one way to fail on purpose, and one thing it leaves behind however it
-dies (`loopui/platform/crash/crash.h`).
+A LoopUI process has one way to fail on purpose (`S_FAIL_IF` / `S_FAIL` in `loopui/core/crash.h`),
+and one crash-report writer behind it (`loopui/platform/crash/crash_internal.h`).
 
 ```cpp
 S_FAIL_IF(index >= count);                                  // fails when the condition holds
@@ -132,7 +138,7 @@ resolves the addresses against the app's debugging information, and returns the 
 `crash` of an `app_exited` error ([harness](harness.md#when-the-app-crashes)). A report from an
 app that ran outside the harness is named the same way by `Harness::ReadCrash` (`harness/crash.h`).
 
-`Runtime::InitializeProcess` installs this before anything else, so every host has it. A check
+`Host::InitializeProcess` installs this before anything else, so every host has it. A check
 that fails earlier, or in a process with no directory to write to, prints the report to standard
 error. With a debugger attached, a failed check stops in the debugger after writing its report,
 and a fault goes to the debugger as it always did. The main thread and a window's render thread
@@ -160,20 +166,20 @@ range in which a fault means one thing.
 
 ## Threading
 
-One thread drives a context: the one that creates it. The runtime API (`loopui/runtime/runtime.h`)
-acts on the current context, the one most recently created or framed. Other threads reach a
-context only through its event queue.
+One thread drives a context: the one that creates it. The host API (`loopui/host/host.h`) and UI
+frame helpers (`loopui/ui/ui.h`) act on the current context, the one most recently created or
+framed. Other threads reach a context only through its event queue.
 
-- **Window host** (`runtime/window_host.cpp`): the platform thread (`win32_windowing.cpp`,
+- **Window host** (`host/host.cpp`): the platform thread (`win32_windowing.cpp`,
   `macos_windowing.mm`) owns the window and its message pump, and posts input into the context's
   queue. A render thread of the host's own creates the context and runs every frame, so a modal
   resize or move loop on the platform thread never stalls drawing. A drag from another app is
   asked about on the platform thread, which answers with what the UI found in its last frame
   (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
   move; a drop's data is read there while the OS lends it, and posted with the drop.
-- **Headless host** (`runtime/headless_host.cpp`): the calling thread runs frames, at most one
+- **Headless host** (`host/host.cpp`): the calling thread runs frames, at most one
   every 4 ms, so chained frame requests and chatty worker wakes cannot spin a core.
-- **Offscreen host** (`runtime/offscreen_host.cpp`): the caller's thread runs one frame per `Step`.
+- **Offscreen host** (`host/offscreen.cpp`): the caller's thread runs one frame per `Step`.
 
 ```
 Wait -> Frame(time, delta, environment, target)
@@ -186,9 +192,9 @@ Wait -> Frame(time, delta, environment, target)
                    +-> Drain the context's EventQueue
 ```
 
-The window and headless hosts wait between frames (`runtime/host_loop.h`). A frame is due at once
+The window and headless hosts wait between frames (`host/host.cpp`). A frame is due at once
 when the last one asked for another, when something is posted to the queue, or when a frame
-scheduled with `Runtime::RequestFrameAfter` comes due. A frame reached through an actual wait
+scheduled with `UI::RequestFrameAfter` comes due. A frame reached through an actual wait
 gets zero delta, so idle time does not advance delta-driven animation; logical `now` still
 advances, which lets timers and debounce deadlines expire. Deltas are clamped to 100 ms. The
 completed frame's UI data stays readable until the next frame begins.
@@ -196,16 +202,16 @@ completed frame's UI data stays readable until the next frame begins.
 The window host reads the environment before each frame and applies the frame's output after it:
 the cursor, the app bar's drag areas and whether the window's chrome is dark.
 
-`Runtime::RequestNextFrame(reason)` continues rendering after the current frame, and
-`Runtime::RequestFrameAfter()` schedules against the current logical frame time.
-`Runtime::RequestShutdown()` asks the current context's host to stop after this frame; another
+`UI::RequestNextFrame(reason)` continues rendering after the current frame, and
+`UI::RequestFrameAfter()` schedules against the current logical frame time.
+`Host::RequestShutdown()` asks the current context's host to stop after this frame; another
 thread `Call`s it through the queue, as a window's close button does. Contexts can run one after
 another or side by side on one thread, which is how tests isolate cases. Process services —
 logging, tasks, HTTP, images and the renderer's device — are shared by every context.
 
-Runtime clock domains are intentionally separate:
+Host clock domains are intentionally separate:
 
-- `Runtime::GetFrameTimeUs()` and `GetFrameDeltaMs()` are frame values used by animation, caret
+- `UI::GetFrameTimeUs()` and `UI::GetFrameDeltaMs()` are frame values used by animation, caret
   timing, editing behavior and debounce logic.
 - `Time::GetHighResTicks()` remains real time for CPU/UI profiling, even if logical time is frozen.
 - Events are stamped with their host's clock when posted: the real monotonic clock for the window
@@ -240,7 +246,7 @@ dynamically loaded `libclang` (no build-time LLVM dependency).
 # 3. Query, diff, or check rules as structured JSON (for agents and CI)
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe query summary --cache build\arch_cache.json
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe query deps ui --cache build\arch_cache.json
-.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query impact runtime/context --cache build\arch_cache.json
+.\build\cmake\windows-x64\tools\Release\loopui_arch.exe query impact host/context --cache build\arch_cache.json
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe diff build\before.json --cache build\after.json
 .\build\cmake\windows-x64\tools\Release\loopui_arch.exe check --cache build\arch_cache.json
 ```

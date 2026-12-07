@@ -1,16 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/accordion.h"
-#include "loopui/ui/components/breadcrumb.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/card.h"
-#include "loopui/ui/components/chrome.h"
-#include "loopui/ui/components/divider.h"
-#include "loopui/ui/components/grid.h"
-#include "loopui/ui/components/scrollbar.h"
-#include "loopui/ui/components/link.h"
-#include "loopui/ui/components/split_view.h"
-#include "loopui/ui/components/toolbar.h"
 
 namespace Gallery
 {
@@ -72,10 +61,9 @@ namespace Gallery
         void SplitViews()
         {
             BeginSection(S("split_section"), S("Split view"));
-            UI::BeginContainer(S("split_frame"),
-                UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(220))));
+            UI::BeginCard(S("split_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0).Height(UI::SizePixels(UI::Sp(220))));
             {
-                UI::SplitView::BeginBuild(S("split_view"), g->Split, UI::SplitView::Options{}.MinFirst(120).MinSecond(160).Step(8));
+                UI::SplitView::Begin(S("split_view"), g->Split, UI::SplitView::Options{}.MinFirst(120).MinSecond(160).Step(8));
 
                 UI::SplitView::BeginItem(g->Split, 0, PaneOptions());
                 PaneTitle(S("nav_title"), S("Folders"));
@@ -89,7 +77,7 @@ namespace Gallery
 
                 UI::SplitView::BeginItem(g->Split, 1);
                 {
-                    UI::SplitView::BeginBuild(S("split_stack"), g->Stack, UI::SplitView::Options{}.Column().MinFirst(48).MinSecond(48));
+                    UI::SplitView::Begin(S("split_stack"), g->Stack, UI::SplitView::Options{}.Column().MinFirst(48).MinSecond(48));
                     UI::SplitView::BeginItem(g->Stack, 0, PaneOptions());
                     PaneTitle(S("editor_title"), S("Editor"));
                     Paragraph(S("editor_text"), S("Panes sit side by side or stacked. Drag a divider, or focus it and use the arrow keys, "
@@ -99,13 +87,13 @@ namespace Gallery
                     PaneTitle(S("output_title"), S("Output"));
                     Paragraph(S("output_text"), S("Each pane keeps a minimum size, and the split holds as the window resizes."));
                     UI::SplitView::EndItem(g->Stack);
-                    UI::SplitView::EndBuild(g->Stack);
+                    UI::SplitView::End(g->Stack);
                 }
                 UI::SplitView::EndItem(g->Split);
 
-                UI::SplitView::EndBuild(g->Split);
+                UI::SplitView::End(g->Split);
             }
-            UI::EndContainer();
+            UI::EndCard();
             EndSection();
         }
 
@@ -114,7 +102,7 @@ namespace Gallery
             BeginSection(S("accordion_section"), S("Accordion"));
             UI::BeginContainer(S("accordion_row"), RowOptions().AlignItems(UI::AlignItems::Start));
             {
-                UI::Accordion::BeginBuild(S("accordion"), g->Faq);
+                UI::Accordion::Begin(S("accordion"), g->Faq);
                 if (UI::Accordion::BeginItem(g->Faq, 1, Label(S("What is LoopUI?"))))
                     Paragraph(S("faq_what"), S("An immediate-mode UI framework for desktop apps on Windows and macOS."));
                 UI::Accordion::EndItem(g->Faq);
@@ -130,9 +118,9 @@ namespace Gallery
                 if (UI::Accordion::BeginItem(g->Faq, 4, Label(S("Theming and accents"))))
                     Paragraph(S("faq_theme"), S("Every colour comes from the theme, so sections follow the light and dark appearance."));
                 UI::Accordion::EndItem(g->Faq);
-                UI::Accordion::EndBuild(g->Faq);
+                UI::Accordion::End(g->Faq);
 
-                UI::Accordion::BeginBuild(S("accordion_multi"), g->Settings, UI::Accordion::Options{}.AllowMultiple());
+                UI::Accordion::Begin(S("accordion_multi"), g->Settings, UI::Accordion::Options{}.AllowMultiple());
                 if (UI::Accordion::BeginItem(g->Settings, 1, Label(S("Notifications"))))
                     Paragraph(S("multi_notify"), S("Several sections can stay open at once in this one."));
                 UI::Accordion::EndItem(g->Settings);
@@ -142,9 +130,9 @@ namespace Gallery
                 if (UI::Accordion::BeginItem(g->Settings, 3, Label(S("Storage"))))
                     Paragraph(S("multi_storage"), S("Nothing to configure here yet."));
                 UI::Accordion::EndItem(g->Settings);
-                UI::Accordion::EndBuild(g->Settings);
+                UI::Accordion::End(g->Settings);
 
-                UI::Accordion::BeginBuild(S("accordion_custom"), g->Files, UI::Accordion::Options{}.AllowMultiple().Dividers(false));
+                UI::Accordion::Begin(S("accordion_custom"), g->Files, UI::Accordion::Options{}.AllowMultiple().Dividers(false));
                 constexpr const SChar* names[] = { S("readme.md"), S("build.log"), S("empty.txt") };
                 constexpr const SChar* sizes[] = { S("2 KB"), S("14 KB"), S("0 KB") };
                 constexpr const SChar* bodies[] = { S("How to build and run the project."), S("The last build's output, with two warnings."), S("") };
@@ -159,7 +147,7 @@ namespace Gallery
                     if (UI::Accordion::EndHeader(g->Files)) Paragraph(S("file_body"), bodies[i]);
                     if (UI::Accordion::EndItem(g->Files).Toggled) g->OpenFiles ^= 1u << i;
                 }
-                UI::Accordion::EndBuild(g->Files);
+                UI::Accordion::End(g->Files);
             }
             UI::EndContainer();
             EndSection();
@@ -266,7 +254,7 @@ namespace Gallery
         void Bars()
         {
             BeginSection(S("bars_section"), S("Toolbar and status bar"));
-            UI::BeginContainer(S("bars_frame"), UI::Chrome::Surface(UI::Chrome::SurfaceRole::Panel).Width(UI::SizeFill()).Column());
+            UI::BeginCard(S("bars_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0));
             {
                 UI::BeginToolbar(S("layout_toolbar"), UI::ToolbarOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
                 {
@@ -302,7 +290,7 @@ namespace Gallery
                 }
                 UI::EndStatusBar();
             }
-            UI::EndContainer();
+            UI::EndCard();
             EndSection();
         }
 

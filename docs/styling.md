@@ -1,9 +1,9 @@
 # Styling and design language
 
-The rules, tokens and APIs LoopUI's components follow. Values live in `loopui/ui/theme.h`
-(colours, radii, elevation), `loopui/ui/animations.h` (`UI::Motion`),
-`loopui/ui/components/component.h` (metrics) and `loopui/ui/components/chrome.h` (paint helpers).
-`examples/Gallery` shows every component in every state, theme, accent and size.
+The rules, tokens and APIs LoopUI's components follow. Public tokens live in `loopui/ui/theme.h`
+(colours, radii, elevation) and `loopui/ui/animations.h` (`UI::Motion`), both included via
+`loopui/loopui.h`; framework-only component metrics and chrome helpers live in internal component
+headers. `examples/Gallery` shows every component in every state, theme, accent and size.
 
 ## Design rules
 
@@ -28,7 +28,7 @@ The rules, tokens and APIs LoopUI's components follow. Values live in `loopui/ui
     rows share `ComputeControlHeight(size)` (`24`/`28`/`32` design px), so controls align cleanly.
 11. **Motion uses `UI::Motion` tokens** and lands immediately under reduced motion. Only loading
     indicators loop, and they hold still under reduced motion.
-12. **Windows are opaque.** Frost is opt-in (`UI::Settings::SetFrostedLayers(true)`) and applies
+12. **Windows are opaque.** Frost is opt-in (`UI::Settings::SetFrostedLayersEnabled(true)`) and applies
     only to floating surfaces marked `Frost()`.
 
 ## Colour roles & accents
@@ -75,8 +75,8 @@ All design pixels are authored at 14 px base font and scale with the user's font
 
 ## Component chrome & icons
 
-For exact `UI::Theme`, `UI::Chrome`, and `Icons` C++ signatures, run `loopui docs api Theme --raw`
-(or `Chrome`, `Icons`), generated on demand from `loopui/` headers.
+For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --raw`
+(or `Icons`), generated on demand from `loopui/` headers.
 
 - For eased looks shared across hover and press (e.g. a revealed row icon), read
   `element->State.EngagedT()` rather than `max(HotT, ActiveT)`.
@@ -92,7 +92,7 @@ For exact `UI::Theme`, `UI::Chrome`, and `Icons` C++ signatures, run `loopui doc
 
 `UI::Settings` owns and persists theme, accent, motion, typography and frost choices (`SetThemeMode`,
 `SetThemeId`, `SetAccent`, `SetCustomAccent`, `SetMotionPreference`, `SetTypography`,
-`SetFrostedLayers`).
+`SetFrostedLayersEnabled`).
 
 Apps can override `Dark`/`Light` or register additional themes in `App::Configure`:
 
@@ -107,7 +107,7 @@ const UI::Theme::Definition& AppDarkTheme()
     return theme;
 }
 
-void App::Configure(Runtime::Config& config)
+void App::Configure(Host::Config& config)
 {
     config.AppName = S("MyApp");
     config.Themes.DarkOverride = &AppDarkTheme();
@@ -126,7 +126,7 @@ void App::Configure(Runtime::Config& config)
 - `UI::Settings::SetMotionPreference` chooses `System` (default), `Full`, or `Reduced`. Under
   reduced motion every transition, hover fade and smooth scroll lands immediately.
 - Surfaces marked `Frost()` draw solid by default and switch to the theme's `FrostMaterial`
-  (WinUI-style 30 DIP blur + luminosity/tint acrylic) when `UI::Settings::SetFrostedLayers(true)`
+  (WinUI-style 30 DIP blur + luminosity/tint acrylic) when `UI::Settings::SetFrostedLayersEnabled(true)`
   is active.
 
 ## New-component checklist

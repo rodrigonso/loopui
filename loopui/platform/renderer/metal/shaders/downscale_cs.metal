@@ -1,4 +1,4 @@
-#include "../../shader_abi.h"
+#include "../../internal/shader_abi.h"
 
 kernel void loopui_downscale(uint2 position [[thread_position_in_grid]],
     texture2d<float, access::read> inputTexture [[texture(LoopUITextureIndexComputeInput)]],

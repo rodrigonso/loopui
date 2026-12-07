@@ -1,15 +1,4 @@
-#include "loopui/pch.h"
-#include "loopui/core/types/synchronization.h"
-#include "loopui/platform/icons/icons.h"
-#include "loopui/platform/image/image.h"
-#include "loopui/platform/tasks/tasks.h"
-#include "loopui/runtime/app.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/icon.h"
-#include "loopui/ui/components/image.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/loopui.h"
 #include "hot_config.h"
 #include "helper.h"
 
@@ -62,7 +51,7 @@ namespace App
         }
     }
 
-    void Configure(Runtime::Config& config) { config.AppName = S("HotReloadApp"); }
+    void Configure(Host::Config& config) { config.AppName = S("HotReloadApp"); }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {
@@ -89,7 +78,7 @@ namespace App
             g->TaskArena = nullptr;
         }
         if (g->LeakArena) (void)SArena_Create({ .Name = "leaked_hot_arena" });
-        if (g->DanglingCall) Runtime::EventQueue::Call(Runtime::EventQueue::Current(), DanglingCallback, nullptr);
+        if (g->DanglingCall) EventQueue::Call(EventQueue::Current(), DanglingCallback, nullptr);
     }
 
     void Build()

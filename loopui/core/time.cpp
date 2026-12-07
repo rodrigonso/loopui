@@ -1,5 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/core/time.h"
+#include "loopui/core/time_internal.h"
 #include "loopui/core/compiler.h"
 
 #include <atomic>

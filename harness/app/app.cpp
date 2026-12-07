@@ -3,16 +3,16 @@
 #include "harness/common.h"
 #include "harness/platform.h"
 #include "harness/protocol.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/core/json.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
+#include "loopui/core/types/arena_internal.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/image/image_internal.h"
-#include "loopui/runtime/app.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/hosts.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/process.h"
+#include "loopui/host/app.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/host/host_internal.h"
 
 namespace Harness
 {
@@ -31,7 +31,7 @@ namespace Harness
 
         struct Server
         {
-            Runtime::Config App = {};
+            Host::Config App = {};
             SChar DataDirectory[FileSystem::MaxPathLength] = {};
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
 #if defined(LOOPUI_HOT_RELOAD)
@@ -46,14 +46,14 @@ namespace Harness
             LaunchOptions Launch = {};
             int ExitCode = 0;
 
-            Runtime::Offscreen::Host* Host = nullptr;
+            Host::Offscreen::Instance* Host = nullptr;
             Automation::Engine* Engine = nullptr;
             SArena ReplyArena = {};
             char Line[65536] = {};
         };
 
 #if defined(LOOPUI_HOT_RELOAD)
-        using GetAppConfigFn = void (*)(Runtime::Config* out);
+        using GetAppConfigFn = void (*)(Host::Config* out);
 
         bool DefaultHotModulePath(SChar* out, u32 capacity)
         {
@@ -83,7 +83,7 @@ namespace Harness
             "App::Shutdown(). Stop and join all app threads and unregister external callbacks in App::Shutdown().";
 
         bool LoadHotModule(const SChar* sourcePath, const SChar* hotDir, u32 generation, Platform::Library* outLib, void** outBase,
-            u64* outSize, Runtime::Config* outConfig)
+            u64* outSize, Host::Config* outConfig)
         {
             if (!sourcePath || !sourcePath[0] || !hotDir || !hotDir[0]) return false;
             FileSystem::MakeDirectory(hotDir);
@@ -121,17 +121,17 @@ namespace Harness
 
         bool Closing(Server* server)
         {
-            return !server->Host || !Runtime::Offscreen::GetContext(server->Host)
-                || Runtime::Offscreen::GetLastOutput(server->Host).ShutdownRequested;
+            return !server->Host || !Host::Offscreen::GetContext(server->Host)
+                || Host::Offscreen::GetLastOutput(server->Host).ShutdownRequested;
         }
 
-        void RequestShutdown(void*) { Runtime::RequestShutdown(); }
+        void RequestShutdown(void*) { Host::RequestShutdown(); }
 
         void Quit(Server* server)
         {
             if (Closing(server)) return;
-            Runtime::EventQueue::Call(Runtime::Offscreen::GetEvents(server->Host), RequestShutdown, nullptr);
-            Runtime::Offscreen::Step(server->Host, Automation::DefaultFrameDeltaUs);
+            EventQueue::Call(Host::Offscreen::GetEvents(server->Host), RequestShutdown, nullptr);
+            Host::Offscreen::Step(server->Host, Automation::DefaultFrameDeltaUs);
         }
 
         Json::Value Failure(SArena* arena, const SChar* code)
@@ -168,7 +168,7 @@ namespace Harness
                 const SChar* sourcePath = requestedPath[0] ? requestedPath : server->HotSourcePath;
                 if (requestedPath[0]) SStr_Copy(server->HotSourcePath, requestedPath);
 
-                Runtime::Offscreen::DestroyApp(server->Host, server->HotModuleBase, server->HotModuleSize);
+                Host::Offscreen::DestroyApp(server->Host, server->HotModuleBase, server->HotModuleSize);
                 Image::Internal::ReleaseOwnedBy(nullptr);
                 SArena_CheckModuleReleased(server->HotModuleBase, server->HotModuleSize, server->HotArenaWatermark);
                 if (server->HotModuleBase && server->HotModuleSize)
@@ -186,12 +186,12 @@ namespace Harness
                 server->HotArenaWatermark = SArena_LastCreatedId();
                 constexpr bool moduleReloaded = true;
 #else
-                Runtime::Offscreen::DestroyApp(server->Host);
+                Host::Offscreen::DestroyApp(server->Host);
                 Image::Internal::ReleaseOwnedBy(nullptr);
-                server->App = Runtime::MakeAppConfig();
+                server->App = Host::MakeAppConfig();
                 constexpr bool moduleReloaded = false;
 #endif
-                Runtime::Offscreen::CreateApp(server->Host, &server->App, server->DataDirectory);
+                Host::Offscreen::CreateApp(server->Host, &server->App, server->DataDirectory);
                 server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
 
                 auto result = Json::MakeObject(arena, 2);
@@ -199,7 +199,7 @@ namespace Harness
                 Json::ObjectSet(arena, &result, S("moduleReloaded"), Json::MakeBool(moduleReloaded));
                 auto reply = Json::MakeObject(arena, 3);
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
-                Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Runtime::Offscreen::GetLastOutput(server->Host).Frame));
+                Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Host::Offscreen::GetLastOutput(server->Host).Frame));
                 Json::ObjectSet(arena, &reply, S("result"), result);
                 return reply;
             }
@@ -237,7 +237,7 @@ namespace Harness
             auto hello = Json::MakeObject(arena, 3);
             Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(Protocol::Version));
             Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)Platform::CurrentProcessID()));
-            Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Runtime::Offscreen::GetLastOutput(server->Host).Frame));
+            Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::Offscreen::GetLastOutput(server->Host).Frame));
             if (!Send(server, connection, hello)) return;
             u32 length = 0;
             u64 closingSinceUs = 0;
@@ -271,7 +271,7 @@ namespace Harness
 
         int Serve(Server* server)
         {
-            Runtime::Offscreen::HostDesc desc = {};
+            Host::Offscreen::Desc desc = {};
             desc.App = &server->App;
             desc.AppDataDirectory = server->DataDirectory;
             if (server->Launch.Size.Width) desc.Size = server->Launch.Size;
@@ -282,7 +282,7 @@ namespace Harness
 #if defined(LOOPUI_HOT_RELOAD)
             server->HotArenaWatermark = SArena_LastCreatedId();
 #endif
-            server->Host = Runtime::Offscreen::Create(desc);
+            server->Host = Host::Offscreen::Create(desc);
 
             server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
 
@@ -301,9 +301,9 @@ namespace Harness
                 Platform::Close(&connection);
             }
 
-            Runtime::BeginProcessShutdown();
+            Host::BeginProcessShutdown();
             if (server->Engine) Automation::Destroy(server->Engine);
-            if (server->Host) Runtime::Offscreen::Destroy(server->Host);
+            if (server->Host) Host::Offscreen::Destroy(server->Host);
             return server->ExitCode;
         }
 
@@ -340,7 +340,7 @@ namespace Harness
             }
             SStr_Copy(server->HotSourcePath, defaultModule);
 #else
-            server->App = Runtime::MakeAppConfig();
+            server->App = Host::MakeAppConfig();
 #endif
             const Result listening = Platform::Listen(endpoint);
             if (listening != Result::Success)
@@ -356,9 +356,9 @@ namespace Harness
             server->ReplyArena = SArena_Make();
             Perf::ExcludeArena(&server->ReplyArena);
 
-            Runtime::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
+            Host::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
             const int result = Serve(server);
-            Runtime::ShutdownProcess();
+            Host::ShutdownProcess();
 
             Platform::StopListening();
             Perf::IncludeArena(&server->ReplyArena);
@@ -383,13 +383,13 @@ namespace Harness
             SChar tempDir[FileSystem::MaxPathLength];
             SChar hotDir[FileSystem::MaxPathLength];
             Platform::Library module = {};
-            Runtime::Config config = {};
+            Host::Config config = {};
             if (DefaultHotModulePath(defaultModule, FileSystem::MaxPathLength)
                 && Platform::TempDirectory(tempDir, FileSystem::MaxPathLength)
                 && FileSystem::JoinPath(tempDir, S("loopui-hot-window"), hotDir, FileSystem::MaxPathLength)
                 && LoadHotModule(defaultModule, hotDir, (u32)Platform::CurrentProcessID(), &module, nullptr, nullptr, &config))
             {
-                result = Runtime::RunWindow(config);
+                result = Host::RunWindow(config);
                 Platform::CloseLibrary(&module);
             }
             else
@@ -398,7 +398,7 @@ namespace Harness
                 result = 2;
             }
 #else
-            result = Runtime::RunWindow(Runtime::MakeAppConfig());
+            result = Host::RunWindow(Host::MakeAppConfig());
 #endif
         }
         else

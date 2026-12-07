@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/platform/windowing/windowing.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 
 namespace Windowing::Internal
 {

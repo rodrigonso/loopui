@@ -5,27 +5,27 @@ The framework is a static library; the app is a small executable or macOS bundle
 ```
 LoopUI static library (loopui/**)     Your executable / bundle
 ───────────────────────────────────    ──────────────────────────────────
-native entry (runtime/entry.cpp)  ───►  App::Configure(Runtime::Config&)
-host + runtime context                  App::Initialize
+native entry (host/entry.cpp)     ───►  App::Configure(Host::Config&)
+host + frame context                    App::Initialize
 UI, renderer, tasks, HTTP               App::Begin / Build / End   ◄── your UI
-App:: contract (runtime/app.h)          App::Shutdown
+App:: contract (host/app.h)             App::Shutdown
 ```
 
 The entry point is compiled as the `LoopUIEntry` object target and linked into each
 application. It supplies `wWinMain` on Windows and `main` on macOS with no custom linker
 entry-point override, and runs the app in a window. An app declared `HEADLESS` links
 `LoopUIHeadlessEntry`, which runs it with no window; one built with `HARNESS` takes its entry
-point from the [harness](harness.md) instead. See [hosts](#hosts-and-the-runtime-context).
+point from the [harness](harness.md) instead. See [hosts](#hosts-and-the-context).
 
 ## The `App::` contract
 
-Implement the `App::` namespace declared in `loopui/runtime/app.h`. That is the entire
+Implement the `App::` namespace declared in `loopui/host/app.h`. That is the entire
 interface — there is nothing else to inherit or register.
 
 ```cpp
 namespace App
 {
-    void Configure(Runtime::Config& config);   // set AppName, themes, ...
+    void Configure(Host::Config& config);      // set AppName, themes, ...
     void Initialize(SArena* permanentArena, SArena* frameArena,
         const SChar* appDataDirectory);         // once, before the first frame
     void Begin();                              // each frame, before UI
@@ -48,18 +48,16 @@ advance time → dispatch queued events → App::Begin → App::Build → layout
 change made there is seen by the whole frame. Actions (`UI::Input::Use`) are available in both
 `Begin` and `Build`; widget results such as `Button(...).Activated()` exist only in `Build`.
 `End` sees the completed frame: `UI::GetRootElement`, `UI::FindChild` and `UI::CaptureFrame`
-describe what was just laid out and presented. Frame time comes from `Runtime::GetFrameTimeUs` and
-`Runtime::GetFrameDeltaMs`.
+describe what was just laid out and presented. Frame time comes from `UI::GetFrameTimeUs` and
+`UI::GetFrameDeltaMs`.
 
-A minimal app:
+A minimal app (apps include the public umbrella header `loopui/loopui.h`, which `loopui_add_app`
+precompiles automatically and exposes all public core, service, UI, component, and host APIs):
 
 ```cpp
-#include "loopui/pch.h"
-#include "loopui/runtime/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/loopui.h"
 
-void App::Configure(Runtime::Config& config)
+void App::Configure(Host::Config& config)
 {
     config.AppName = S("MyApp");
 }
@@ -84,37 +82,40 @@ By default, a host resolves the platform app-data directory from `AppName`. Set
 `config.AppDataDirectory` to an isolated directory for scenarios or tests. The host uses that
 directory for logs and settings and passes it to `App::Initialize` for application persistence.
 
-## Hosts and the runtime context
+## Hosts and the context
 
-An app does not run itself. A **host** creates a `Runtime::Context` for it and calls
-`Runtime::Frame` whenever a frame is due (`loopui/runtime/context.h`). The context owns
+An app does not run itself. A **host** creates a `Host::Context` for it and calls
+`Host::RunFrame` whenever a frame is due (internal to hosts, the harness, and tests in
+`loopui/host/host_internal.h`; apps use `loopui/host/host.h` and `UI::*`). The context owns
 everything one running app needs — its UI tree and focus, theme, settings, actions, input state,
-frame arenas and frame clock — and `Frame` is the one frame body every host shares. It takes the
+frame arenas and frame clock — and `RunFrame` is the one frame body every host shares. It takes the
 time, the environment (viewport, scale, backdrop, system theme, maximized) and the render target
 to draw into, and returns what the host acts on: why the next frame is wanted, as
-`Runtime::FrameReason` bits (`Input`, `Animation`, `Layout`, `Window`), or when; the cursor; the
+`UI::FrameReason` bits (`Input`, `Animation`, `Layout`, `Window`), or when; the cursor; the
 window appearance and app-bar drag areas; and whether the app asked to shut down. The completed
-frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until the next `Frame`.
+frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until the next frame.
 
 | Host | Declared in | Runs the app |
 |---|---|---|
-| `Runtime::RunWindow` | `runtime/hosts.h` | In a native window, on the system clock, with OS input. `LoopUIEntry` uses it. |
-| `Runtime::RunHeadless` | `runtime/hosts.h` | With no window, renderer or UI, for background processes. A frame dispatches work handed back from other threads and calls `Begin`; `Build` and `End` never run. `LoopUIHeadlessEntry` uses it. |
-| `Runtime::Offscreen` | `runtime/offscreen_host.h` | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. The harness and tests use it. |
+| `Host::RunWindow` | `host/host.h` | In a native window, on the system clock, with OS input. `LoopUIEntry` uses it. |
+| `Host::RunHeadless` | `host/host.h` | With no window, renderer or UI, for background processes. A frame dispatches work handed back from other threads and calls `Begin`; `Build` and `End` never run. `LoopUIHeadlessEntry` uses it. |
+| `Host::Offscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
 
-Each context has its own `Runtime::EventQueue::Queue`, which its host creates. Any thread can
-post to it: `Post(queue, event)` queues input, which goes through the same hit testing, focus and
-action routing as OS input, and `Call(queue, fn, data)` runs `fn(data)` in the next frame, before
-`App::Begin`. A full queue fails fast. The queue carries only input and calls: a change to the
-window's size, scale or theme is not an event, because the host reads the environment before
-every frame, so a window only asks for one. `Runtime::EventQueue::Current()` is the current
-context's queue; Tasks and HTTP capture it when work starts, so each completion runs in a frame
-of the context that started the work. `Tasks::InFlight(queue)` and `Http::InFlight(queue)` count
-a context's outstanding work, and destroying a context drops its work without running the
-completions, so the queue is never touched after it goes. [Services](services.md) covers
-Tasks, HTTP and the other services in full.
+Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
+hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
+schedule work on a queue through `event_queue.h` with `Call(queue, fn, data)` (which runs
+`fn(data)` in the next frame, before `App::Begin`); backends, the harness, and tests post input
+via `PostPointer*`/`PostKey`/`PostDrop*` in `event_queue_internal.h`. A full queue fails fast.
+The queue carries only input and calls: a change to the window's size, scale or theme is not an
+event, because the host reads the environment before every frame, so a window only asks for one.
+`EventQueue::Current()` is the current context's queue; Tasks and HTTP capture it when work starts,
+so each completion runs in a frame of the context that started the work. Internal
+`Tasks::InFlight(queue)` (`tasks_internal.h`) and `Http::InFlight(queue)` (`http_internal.h`)
+count a context's outstanding work for hosts and the harness, and destroying a context drops its
+work without running the completions, so the queue is never touched after it goes. [Services](services.md)
+covers Tasks, HTTP and the other services in full.
 
-The host also provides the clipboard: app and UI code use `Runtime::Clipboard::SetText` and
+The host also provides the clipboard: app and UI code use `UI::Clipboard::SetText` and
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own
 offscreen.
 
@@ -133,11 +134,11 @@ an app bar sends are kept rather than acted on: closing requests shutdown and ma
 environment's `Maximized`. `Image::EncodePng` encodes pixels as a PNG in arena memory, and
 `Image::DecodePixels` decodes an encoded image back into the same layout.
 
-A program that drives offscreen hosts sets up the process itself: `Runtime::InitializeProcess`
+A program that drives offscreen hosts sets up the process itself: `Host::InitializeProcess`
 starts logging, tasks, HTTP, images and, with `Graphics`, the renderer, and
-`Runtime::ShutdownProcess` ends them (`runtime/process.h`). The window and headless hosts do this
-for their app. [The harness](harness.md#how-it-drives-the-app) and the [tests](contributing.md#tests) are built from
-exactly these pieces.
+`Host::ShutdownProcess` ends them (`host/host_internal.h`). The window and headless hosts do
+this for their app. [The harness](harness.md#how-it-drives-the-app) and the
+[tests](contributing.md#tests) are built from exactly these pieces.
 
 ## Adding LoopUI to your build
 
@@ -224,7 +225,7 @@ process stays alive across reloads:
 - Release any app-created arenas (`SArena_Create`/`SArena_Make`, `SArray_Make`, `SString_MakeGrowable`,
   etc.) in `App::Shutdown()`, or allocate persistent state on the permanent arena handed to
   `App::Initialize` (which the runtime releases automatically). Hot reload checks for unreleased
-  app arenas and stray `Runtime::EventQueue::Call` entries pointing into the unloading module and
+  app arenas and stray `EventQueue::Call` entries pointing into the unloading module and
   fails immediately with a diagnostic message if any remain.
 - `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
   `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).

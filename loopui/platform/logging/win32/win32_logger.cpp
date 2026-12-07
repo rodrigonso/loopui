@@ -1,5 +1,5 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/logging/logger.h"
+#include "loopui/platform/logging/logger_internal.h"
 
 void Log::Internal::DebugOutput(const char* utf8Text)
 {

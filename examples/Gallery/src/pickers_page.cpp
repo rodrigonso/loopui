@@ -1,17 +1,13 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/calendar.h"
-#include "loopui/ui/components/flyouts/color_picker.h"
-#include "loopui/ui/components/flyouts/date_picker.h"
-#include "loopui/ui/components/flyouts/time_picker.h"
 
 namespace Gallery
 {
     namespace
     {
-        constexpr UI::Date c_day = { 2024, 5, 17 };
-        constexpr UI::Date c_firstDay = { 2024, 5, 6 };
-        constexpr UI::Date c_lastDay = { 2024, 6, 20 };
+        constexpr UI::Calendar::Date c_day = { 2024, 5, 17 };
+        constexpr UI::Calendar::Date c_firstDay = { 2024, 5, 6 };
+        constexpr UI::Calendar::Date c_lastDay = { 2024, 6, 20 };
 
         const Color c_presets[] = {
             Color(0xE5484D), Color(0xF76B15), Color(0xFFC53D), Color(0x30A46C), Color(0x12A594), Color(0x0090FF),
@@ -24,24 +20,24 @@ namespace Gallery
             UI::Calendar::State* Calendar = nullptr;
             UI::Calendar::State* MondayCalendar = nullptr;
             UI::Calendar::State* DisabledCalendar = nullptr;
-            UI::Date Day = {};
-            UI::Date MondayDay = {};
+            UI::Calendar::Date Day = {};
+            UI::Calendar::Date MondayDay = {};
 
             UI::DatePicker::State* EmptyDate = nullptr;
             UI::DatePicker::State* IsoDate = nullptr;
             UI::DatePicker::State* LongDate = nullptr;
             UI::DatePicker::State* DisabledDate = nullptr;
-            UI::Date EmptyDateValue = {};
-            UI::Date IsoDateValue = {};
-            UI::Date LongDateValue = {};
+            UI::Calendar::Date EmptyDateValue = {};
+            UI::Calendar::Date IsoDateValue = {};
+            UI::Calendar::Date LongDateValue = {};
 
             UI::TimePicker::State* Time24 = nullptr;
             UI::TimePicker::State* Time12 = nullptr;
             UI::TimePicker::State* DisabledTime = nullptr;
             UI::TimePicker::State* EmptyTime = nullptr;
-            UI::TimeOfDay EmptyTimeValue = UI::c_noTime;
-            UI::TimeOfDay Time24Value = {};
-            UI::TimeOfDay Time12Value = {};
+            UI::TimePicker::TimeOfDay EmptyTimeValue = UI::TimePicker::NoTime;
+            UI::TimePicker::TimeOfDay Time24Value = {};
+            UI::TimePicker::TimeOfDay Time12Value = {};
 
             UI::ColorPicker::State* PresetColor = nullptr;
             UI::ColorPicker::State* AlphaColor = nullptr;
@@ -72,13 +68,13 @@ namespace Gallery
                 BeginItem(S("ranged"), S("May 6 to June 20"));
                 UI::Calendar::Build(S("inline_calendar"), p->Calendar, &p->Day, UI::Calendar::Options{}.Min(c_firstDay).Max(c_lastDay));
                 SChar picked[16];
-                UI::FormatDateIso(p->Day, picked, 16);
+                UI::Calendar::FormatDateIso(p->Day, picked, 16);
                 UI::Text(S("calendar_value"), Label(picked), UI::TextOptions{}.FontColor(MutedText()));
                 EndItem();
 
                 BeginItem(S("monday"), S("Weeks from Monday"));
                 UI::Calendar::Build(S("monday_calendar"), p->MondayCalendar, &p->MondayDay,
-                    UI::Calendar::Options{}.FirstDayOfWeek(UI::Weekday::Monday));
+                    UI::Calendar::Options{}.FirstDayOfWeek(UI::Calendar::Weekday::Monday));
                 EndItem();
 
                 BeginItem(S("off"), S("Disabled"));
@@ -99,7 +95,7 @@ namespace Gallery
                 UI::DatePicker::Build(S("date_value"), p->IsoDate, &p->IsoDateValue,
                     UI::DatePicker::Options{}.Min(c_firstDay).Max(c_lastDay));
                 UI::DatePicker::Build(S("date_long"), p->LongDate, &p->LongDateValue,
-                    UI::DatePicker::Options{}.Format(UI::DatePicker::Format::Long).FirstDayOfWeek(UI::Weekday::Monday));
+                    UI::DatePicker::Options{}.Format(UI::DatePicker::Format::Long).FirstDayOfWeek(UI::Calendar::Weekday::Monday));
                 UI::DatePicker::Build(S("date_disabled"), p->DisabledDate, c_day, UI::DatePicker::Options{}.Disabled());
             }
             UI::EndContainer();
@@ -114,7 +110,7 @@ namespace Gallery
                 UI::TimePicker::Build(S("time_empty"), p->EmptyTime, &p->EmptyTimeValue, UI::TimePicker::Options{}.Placeholder(Label(S("Pick a time"))));
                 UI::TimePicker::Build(S("time_24"), p->Time24, &p->Time24Value, UI::TimePicker::Options{}.MinuteStep(5));
                 UI::TimePicker::Build(S("time_12"), p->Time12, &p->Time12Value, UI::TimePicker::Options{}.Use12Hour());
-                UI::TimePicker::Build(S("time_disabled"), p->DisabledTime, UI::TimeOfDay{ 8, 0 }, UI::TimePicker::Options{}.Disabled());
+                UI::TimePicker::Build(S("time_disabled"), p->DisabledTime, UI::TimePicker::TimeOfDay{ 8, 0 }, UI::TimePicker::Options{}.Disabled());
             }
             UI::EndContainer();
             EndSection();

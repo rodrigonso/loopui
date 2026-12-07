@@ -1,7 +1,8 @@
 #include "loopui/pch.h"
-#include "loopui/platform/crash/crash.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/logging/logger_internal.h"
 #if S_PLATFORM_WINDOWS
 #include <stdio.h>
 #else
@@ -11,41 +12,9 @@
 
 namespace Crash
 {
-    Internal::Notes Internal::g_notes = {};
-
-    void NoteFrame(u64 thread, u32 frame)
-    {
-        Internal::g_notes.UiThread = thread;
-        Internal::g_notes.Frame = frame;
-    }
-
-    void NotePhase(Phase phase)
-    {
-        Internal::g_notes.Phase = phase;
-        Internal::g_notes.Element = nullptr;
-        Internal::g_notes.Parent = nullptr;
-    }
-
-    void NoteElement(const SChar* id, const SChar* parent)
-    {
-        Internal::g_notes.Element = id;
-        Internal::g_notes.Parent = parent;
-    }
-
     namespace
     {
         constexpr u32 c_maxModules = 24;
-        constexpr u32 c_maxRegions = 64;
-
-        struct Region
-        {
-            u32 Seq;
-            u64 Base;
-            u64 Size;
-            const char* What;
-        };
-        Region g_regions[c_maxRegions] = {};
-        SLock g_regionLock = {};
 
         SChar g_path[FileSystem::MaxPathLength] = {};
         u32 g_entered = 0;
@@ -281,6 +250,16 @@ namespace Crash
             }
             if (g_path[0]) Raw(out, ". The stack is in the .crash.json file beside this log.");
         }
+
+        [[noreturn]] S_NOINLINE void FailPlatform(const SChar* message, const char* expression, const char* file, int line)
+        {
+            Internal::Fault fault = {};
+            fault.Message = message;
+            fault.Expression = expression;
+            fault.File = file;
+            fault.Line = line;
+            Internal::Die(fault);
+        }
     }
 
     void Install(const SChar* appName, const SChar* directory)
@@ -296,69 +275,9 @@ namespace Crash
                 g_path[0] = 0;
             else FileSystem::RemoveFile(g_path);
         }
+        Internal::SetFailHandler(&FailPlatform);
         Internal::InstallHandlers();
         PrepareThread();
-    }
-
-    void NoteCommand(const SChar* const* words, u32 count)
-    {
-        SChar* out = Internal::g_notes.Command;
-        constexpr u32 capacity = sizeof(Internal::g_notes.Command) / sizeof(SChar);
-        u32 length = 0;
-        for (u32 i = 0; words && i < count; ++i)
-        {
-            if (i && length + 1 < capacity) out[length++] = u' ';
-            for (const SChar* c = words[i]; c && *c && length + 1 < capacity; ++c) out[length++] = *c;
-        }
-        out[length] = 0;
-    }
-
-    void NoteRegion(const void* base, u64 size, const char* what)
-    {
-        if (!size) return;
-        SLockAcquire(&g_regionLock);
-        for (Region& region : g_regions)
-        {
-            if (region.Size) continue;
-            SAtomicStore(&region.Seq, region.Seq + 1);
-            region.Base = (u64)(uintptr_t)base;
-            region.What = what;
-            region.Size = size;
-            SAtomicStore(&region.Seq, region.Seq + 1);
-            break;
-        }
-        SLockRelease(&g_regionLock);
-    }
-
-    void ForgetRegion(const void* base)
-    {
-        SLockAcquire(&g_regionLock);
-        for (Region& region : g_regions)
-        {
-            if (!region.Size || region.Base != (u64)(uintptr_t)base) continue;
-            SAtomicStore(&region.Seq, region.Seq + 1);
-            region.Size = 0;
-            SAtomicStore(&region.Seq, region.Seq + 1);
-        }
-        SLockRelease(&g_regionLock);
-    }
-
-    void ForgetOverlappingRegions(const void* base, u64 size)
-    {
-        if (!size) return;
-        const u64 start = (u64)(uintptr_t)base;
-        const u64 end = start + size;
-        SLockAcquire(&g_regionLock);
-        for (Region& region : g_regions)
-        {
-            if (!region.Size) continue;
-            const u64 regionEnd = region.Base + region.Size;
-            if (regionEnd <= start || region.Base >= end) continue;
-            SAtomicStore(&region.Seq, region.Seq + 1);
-            region.Size = 0;
-            SAtomicStore(&region.Seq, region.Seq + 1);
-        }
-        SLockRelease(&g_regionLock);
     }
 
     bool Internal::Enter()
@@ -393,18 +312,9 @@ namespace Crash
         if (fault.HasCode) MemberHex(out, "code", fault.Code);
         if (fault.HasAddress) MemberHex(out, "address", fault.Address);
         Member(out, "access", fault.Access);
-        for (const Region& region : g_regions)
+        if (fault.HasAddress)
         {
-            if (!fault.HasAddress) break;
-            const u32 seq = SAtomicLoad(&region.Seq);
-            if (seq & 1u) continue;
-            const u64 base = region.Base;
-            const u64 size = region.Size;
-            const char* what = region.What;
-            if (SAtomicLoad(&region.Seq) != seq) continue;
-            if (!size || fault.Address < base || fault.Address - base >= size) continue;
-            Member(out, "region", what);
-            break;
+            if (const char* what = Internal::FindRegion(fault.Address)) Member(out, "region", what);
         }
         Member(out, "thread", notes.UiThread && notes.UiThread == thread ? "ui" : "other");
         MemberHex(out, "threadId", thread);
@@ -461,15 +371,5 @@ namespace Crash
         fault.FrameCount = CaptureStack(fault.Frames, MaxFrames);
         Report(fault);
         Terminate();
-    }
-
-    S_NOINLINE void Fail(const SChar* message, const char* expression, const char* file, int line)
-    {
-        Internal::Fault fault = {};
-        fault.Message = message;
-        fault.Expression = expression;
-        fault.File = file;
-        fault.Line = line;
-        Internal::Die(fault);
     }
 }

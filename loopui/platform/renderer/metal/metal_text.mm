@@ -1,11 +1,9 @@
 #include "loopui/pch_platform.h"
-#include "loopui/core/emoji.h"
-#include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/metal/metal_renderer.h"
-#include "loopui/platform/renderer/text_policy.h"
-#include "loopui/platform/renderer/text_shaper.h"
+#include "loopui/core/emoji_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/metal/metal_renderer_internal.h"
+#include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/text/text.h"
 
 namespace Renderer
@@ -106,37 +104,23 @@ namespace Renderer
 
         bool IsColorFont(CTFontRef font) { return font && (CTFontGetSymbolicTraits(font) & kCTFontColorGlyphsTrait) != 0; }
 
-        u16 FontStyleFlags(u16 flags) { return flags & (TextStyle_Bold | TextStyle_Italic); }
-
         NSString* StringFromSChars(const SChar* characters, u32 length)
         {
             if (!characters) return @"";
             return [[NSString alloc] initWithCharacters:(const unichar*)characters length:length];
         }
 
-        u64 HashBytes(const void* bytes, size_t size, u64 seed)
-        {
-            const u8* current = (const u8*)bytes;
-            u64 hash = seed;
-            for (size_t index = 0; index < size; ++index)
-            {
-                hash ^= current[index];
-                hash *= 1099511628211ull;
-            }
-            return hash;
-        }
-
         u64 HashCFString(CFStringRef string)
         {
             if (!string) return 0;
             const CFIndex length = CFStringGetLength(string);
-            u64 hash = 1469598103934665603ull;
+            u64 hash = c_hash64Offset;
             UniChar buffer[128];
             for (CFIndex start = 0; start < length;)
             {
                 const CFIndex count = std::min<CFIndex>(128, length - start);
                 CFStringGetCharacters(string, CFRangeMake(start, count), buffer);
-                hash = HashBytes(buffer, count * sizeof(UniChar), hash);
+                hash = Hash64Bytes(buffer, (u32)(count * sizeof(UniChar)), hash);
                 start += count;
             }
             return hash;
@@ -149,7 +133,7 @@ namespace Renderer
             u64 hash = HashCFString(name);
             if (name) CFRelease(name);
             const CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
-            hash = HashBytes(&traits, sizeof(traits), hash);
+            hash = Hash64Bytes(&traits, (u32)sizeof(traits), hash);
             return hash;
         }
 
@@ -334,9 +318,9 @@ namespace Renderer
 
         FontCacheEntry* GetFont(const SChar* requestedFamily, u16 requestedSize, u16 requestedStyle)
         {
-            const SChar* family = TextPolicy::ResolveFamily(requestedFamily);
-            const u16 size = TextPolicy::ResolveSize(requestedSize);
-            const u16 style = FontStyleFlags(requestedStyle);
+            const SChar* family = Text::ResolveFamily(requestedFamily);
+            const u16 size = Text::ResolveSize(requestedSize);
+            const u16 style = Text::FontStyleFlags(requestedStyle);
 
             for (u32 index = 0; index < g_textState->FontCount; ++index)
             {
@@ -506,11 +490,11 @@ namespace Renderer
                     while (end < request.Length)
                     {
                         const ResolvedTextStyle next = ResolveTextStyle(request, end);
-                        if (FontStyleFlags(next.StyleFlags) != FontStyleFlags(style.StyleFlags)) break;
+                        if (Text::FontStyleFlags(next.StyleFlags) != Text::FontStyleFlags(style.StyleFlags)) break;
                         end = NextComposedBoundary(owner->String, request.Length, end);
                     }
 
-                    if (FontStyleFlags(style.StyleFlags) != baseFont->StyleFlags)
+                    if (Text::FontStyleFlags(style.StyleFlags) != baseFont->StyleFlags)
                     {
                         FontCacheEntry* font = GetFont(request.FontFamily, request.FontSize, style.StyleFlags);
                         CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName,
@@ -562,18 +546,7 @@ namespace Renderer
 
             *outText = {};
             outText->TextLength = request.Length;
-            outText->Glyphs = glyphCapacity ? (Text::ShapedGlyph*)SArena_Alloc(arena, (size_t)glyphCapacity * sizeof(Text::ShapedGlyph),
-                                                  alignof(Text::ShapedGlyph))
-                                            : nullptr;
-            outText->Clusters = glyphCapacity ? (Text::ShapedCluster*)SArena_Alloc(arena,
-                                                    (size_t)glyphCapacity * sizeof(Text::ShapedCluster), alignof(Text::ShapedCluster))
-                                              : nullptr;
-            outText->LogicalClusters =
-                glyphCapacity ? (u32*)SArena_Alloc(arena, (size_t)glyphCapacity * sizeof(u32), alignof(u32)) : nullptr;
-            outText->Runs = glyphCapacity ? (Text::ShapedRun*)SArena_Alloc(arena, (size_t)glyphCapacity * sizeof(Text::ShapedRun),
-                                                alignof(Text::ShapedRun))
-                                          : nullptr;
-            outText->CaretOffsets = (f32*)SArena_Alloc(arena, ((size_t)request.Length + 1) * sizeof(f32), alignof(f32));
+            Text::AllocateShapeStorage(arena, glyphCapacity, glyphCapacity, glyphCapacity, request.Length, true, outText);
 
             CGFloat ascent = 0.0;
             CGFloat descent = 0.0;
@@ -806,31 +779,7 @@ namespace Renderer
                 }
             }
 
-            if (clusterCount > 1)
-            {
-                std::stable_sort(outText->Clusters, outText->Clusters + clusterCount,
-                    [](const Text::ShapedCluster& left, const Text::ShapedCluster& right)
-                    {
-                        if (left.X != right.X) return left.X < right.X;
-                        if (left.Advance != right.Advance) return left.Advance < right.Advance;
-                        return left.TextStart < right.TextStart;
-                    });
-            }
-            for (u32 index = 0; index < clusterCount; index++)
-            {
-                outText->LogicalClusters[index] = index;
-            }
-            if (clusterCount > 1)
-            {
-                std::sort(outText->LogicalClusters, outText->LogicalClusters + clusterCount,
-                    [outText](u32 a, u32 b)
-                    {
-                        const Text::ShapedCluster& left = outText->Clusters[a];
-                        const Text::ShapedCluster& right = outText->Clusters[b];
-                        return left.TextStart < right.TextStart
-                               || (left.TextStart == right.TextStart && left.TextLength < right.TextLength);
-                    });
-            }
+            Text::FinalizeClusters(outText);
 
             if (hasRtl)
             {
@@ -933,6 +882,50 @@ namespace Renderer
         void ReleaseOwner(void* owner) { ReleaseCoreTextOwner((CoreTextShapedOwner*)owner); }
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForLogicalSize(run.FontSize); }
         u32 MonochromeShading(bool) { return LoopUIShadingTypeGlyphGrayscale; }
+
+        bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outRight)
+        {
+            CoreTextShapedOwner* owner = (CoreTextShapedOwner*)shaped.BackendOwner;
+            if (!owner || !owner->Line) return false;
+            const CGRect inkBounds = CTLineGetBoundsWithOptions(owner->Line, kCTLineBoundsUseGlyphPathBounds);
+            *outLeft = (f32)CGRectGetMinX(inkBounds);
+            *outRight = (f32)CGRectGetMaxX(inkBounds);
+            return true;
+        }
+
+        bool DrawSystemSymbol(const SChar* systemName, Rect32 rect, Color color, u16 size, u8 horizontalAlign, u8 verticalAlign)
+        {
+            @autoreleasepool
+            {
+                const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireSymbol(systemName, PhysicalSize64ForLogicalSize(size));
+                if (!entry) return false;
+                const f32 dpi = g_frameState->DpiScale;
+                const f32 width = SymbolContentExtent(entry->Width) / dpi;
+                const f32 height = SymbolContentExtent(entry->Height) / dpi;
+                f32 x = (f32)rect.Left;
+                f32 y = (f32)rect.Top;
+                if (horizontalAlign == 1) x = rect.Left + ((f32)(rect.Right - rect.Left) - width) * 0.5f;
+                else if (horizontalAlign == 2) x = rect.Right - width;
+                if (verticalAlign == 1) y = rect.Top + ((f32)(rect.Bottom - rect.Top) - height) * 0.5f;
+                else if (verticalAlign == 2) y = rect.Bottom - height;
+                const f32 padding = (f32)c_symbolPadding / dpi;
+                RecordSystemSymbol(entry, x - padding, y - padding, color);
+                return true;
+            }
+        }
+
+        bool MeasureSystemSymbol(const SChar* systemName, u16 size, Size16* outNatural)
+        {
+            @autoreleasepool
+            {
+                GlyphAtlas::Metrics metrics = {};
+                if (!GlyphAtlas::GetSymbolMetrics(systemName, PhysicalSize64ForLogicalSize(size), &metrics)) return false;
+                const f32 dpi = g_frameState->DpiScale;
+                outNatural->Width = Text::SaturateDimension(SymbolContentExtent(metrics.Width) / dpi);
+                outNatural->Height = Text::SaturateDimension(SymbolContentExtent(metrics.Height) / dpi);
+                return true;
+            }
+        }
     }
 
     void InitializeTextResources(SArena* permanentArena)
@@ -1095,137 +1088,9 @@ namespace Renderer
         }
     }
 
-    namespace
-    {
-        bool EncodeIconGlyph(Icons::Icon icon, Icons::Symbol* outSymbol, SChar characters[2], u32* outLength)
-        {
-            const Icons::Symbol symbol = Icons::Resolve(icon);
-            if (symbol.Kind == Icons::SymbolKind::None) return false;
-            *outSymbol = symbol;
-            if (symbol.Kind == Icons::SymbolKind::GlyphInFamily)
-            {
-                if (!symbol.Glyph.Family || symbol.Glyph.Codepoint == 0 || symbol.Glyph.Codepoint > 0x10FFFF) return false;
-                *outLength = SChar_EncodeUtf16(symbol.Glyph.Codepoint, characters);
-            }
-            else if (symbol.Kind != Icons::SymbolKind::NamedSystemSymbol)
-            {
-                return false;
-            }
-            return true;
-        }
-    }
-
     FontMetrics MeasureFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
     {
         return GetFont(fontFamily, fontSize, styleFlags)->Metrics;
-    }
-
-    void DrawIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign alignment)
-    {
-        @autoreleasepool
-        {
-            if (TextPolicy::DrawImageIcon(icon, rect, color, fontSize, alignment)) return;
-
-            if (!icon || color.A == 0) return;
-            Icons::Symbol symbol = {};
-            SChar characters[2] = {};
-            u32 length = 0;
-            if (!EncodeIconGlyph(icon, &symbol, characters, &length)) return;
-            const u16 size = TextPolicy::ResolveSize(fontSize);
-            u8 horizontal;
-            u8 vertical;
-            DecomposeTextAlign(alignment, horizontal, vertical);
-
-            if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
-            {
-                const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireSymbol(symbol.SystemName, PhysicalSize64ForLogicalSize(size));
-                if (!entry) return;
-                const f32 dpi = g_frameState->DpiScale;
-                const f32 width = SymbolContentExtent(entry->Width) / dpi;
-                const f32 height = SymbolContentExtent(entry->Height) / dpi;
-                f32 x = (f32)rect.Left;
-                f32 y = (f32)rect.Top;
-                if (horizontal == 1) x = rect.Left + ((f32)(rect.Right - rect.Left) - width) * 0.5f;
-                else if (horizontal == 2) x = rect.Right - width;
-                if (vertical == 1) y = rect.Top + ((f32)(rect.Bottom - rect.Top) - height) * 0.5f;
-                else if (vertical == 2) y = rect.Bottom - height;
-                const f32 padding = (f32)c_symbolPadding / dpi;
-                RecordSystemSymbol(entry, x - padding, y - padding, color);
-                return;
-            }
-
-            SArenaScope frameArena(g_frameState->FrameArena);
-            const Text::ShapeRequest request = {
-                characters,
-                length,
-                symbol.Glyph.Family,
-                size,
-                TextStyle_None,
-                nullptr,
-                0,
-            };
-            Text::ShapedText shaped = {};
-            if (!Text::Shape(request, frameArena, &shaped))
-            {
-                return;
-            }
-            CoreTextShapedOwner* owner = (CoreTextShapedOwner*)shaped.BackendOwner;
-            if (!owner || !owner->Line)
-            {
-                Text::Release(&shaped);
-                return;
-            }
-            CGRect inkBounds = CTLineGetBoundsWithOptions(owner->Line, kCTLineBoundsUseGlyphPathBounds);
-            f32 originX = (f32)rect.Left;
-            if (horizontal == 1)
-            {
-                originX =
-                    rect.Left + (f32)(rect.Right - rect.Left) * 0.5f - (f32)(CGRectGetMinX(inkBounds) + CGRectGetMaxX(inkBounds)) * 0.5f;
-            }
-            else if (horizontal == 2)
-            {
-                originX = rect.Right - (f32)CGRectGetMaxX(inkBounds);
-            }
-            const f32 baselineY =
-                TextPolicy::ResolveIconBaselineY(rect, GetFont(symbol.Glyph.Family, size, TextStyle_None)->Metrics, vertical);
-            Text::Draw(&shaped, characters, originX, baselineY, color);
-            Text::Release(&shaped);
-        }
-    }
-
-    InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
-    {
-        @autoreleasepool
-        {
-            InlineMetrics imageMetrics = {};
-            if (TextPolicy::MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
-
-            if (!icon) return {};
-            Icons::Symbol symbol = {};
-            SChar characters[2] = {};
-            u32 length = 0;
-            if (!EncodeIconGlyph(icon, &symbol, characters, &length)) return {};
-            const u16 size = TextPolicy::ResolveSize(fontSize);
-            const FontMetrics strut = TextPolicy::StrutMetrics(size);
-
-            Size16 natural = {};
-            FontMetrics contentFace = strut;
-            if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
-            {
-                GlyphAtlas::Metrics metrics = {};
-                if (!GlyphAtlas::GetSymbolMetrics(symbol.SystemName, PhysicalSize64ForLogicalSize(size), &metrics)) return {};
-                const f32 dpi = g_frameState->DpiScale;
-                natural.Width = TextPolicy::SaturateDimension(SymbolContentExtent(metrics.Width) / dpi);
-                natural.Height = TextPolicy::SaturateDimension(SymbolContentExtent(metrics.Height) / dpi);
-            }
-            else
-            {
-                natural = MeasureString(characters, length, symbol.Glyph.Family, size, TextStyle_None);
-                contentFace = GetFont(symbol.Glyph.Family, size, TextStyle_None)->Metrics;
-            }
-
-            return TextPolicy::ResolveIconBox(natural, contentFace, strut);
-        }
     }
 
     namespace GlyphAtlas::Backend

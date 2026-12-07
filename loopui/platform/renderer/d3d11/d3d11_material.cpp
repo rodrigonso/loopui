@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
-#include "loopui/platform/renderer/material.h"
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
+#include "loopui/platform/renderer/internal/material.h"
 
 #include "kawase_blur_cs.h"
 #include "compose_cs.h"

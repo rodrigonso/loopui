@@ -16,7 +16,7 @@ that thread before `App::Begin` of a later frame, so a completion may touch app 
 state freely. The work function, and HTTP's parse callback, run on a pool thread and must not.
 Destroying a context drops its outstanding completions without running them. See
 [Hosts and the runtime context](writing-an-app.md#hosts-and-the-runtime-context) for the event
-queue itself and `Runtime::EventQueue::Call`, which hands any other thread's work back the same way.
+queue itself and `EventQueue::Call`, which hands any other thread's work back the same way.
 
 ## HTTP
 
@@ -195,14 +195,14 @@ process:
 - `MakeDirectory` creates one directory (parents must exist); `ResolveAppDataDirectory` creates
   `%APPDATA%\<appName>` (Windows) or `~/Library/Application Support/<appName>` (macOS).
 
-The app's own data directory is passed to `App::Initialize` as `appDataDirectory` (`Runtime::Config::AppDataDirectory`
+The app's own data directory is passed to `App::Initialize` as `appDataDirectory` (`Host::Config::AppDataDirectory`
 when set, or the resolved directory otherwise). Keep app files there; `config.json` and the logs
 already are.
 
 ## Settings
 
-See `loopui docs api Settings --raw` for `Runtime::Settings::Section`, `RegisterSection`, `Save`,
-`RequestSaveAfterInitialization`, and `SetAppData`/`GetAppData`. Settings are stored in one JSON
+See `loopui docs api Settings --raw` for `Host::Settings::Section`, `RegisterSection`, `Save`,
+and `RequestSaveAfterInitialization`. Settings are stored in one JSON
 file, `config.json` in the app's data directory, where each subsystem owns a named section:
 
 - **`RegisterSection`** calls `Load` straight away with the section as it was saved, or with
@@ -242,15 +242,15 @@ Json::Value SavePrefs(SArena* arena, void*)
 }
 
 // in App::Initialize:
-Runtime::Settings::RegisterSection({ S("prefs"), LoadPrefs, SavePrefs, nullptr });
+Host::Settings::RegisterSection({ S("prefs"), LoadPrefs, SavePrefs, nullptr });
 
 // when the user changes one:
 g_prefs.Compact = true;
-Runtime::Settings::Save();
+Host::Settings::Save();
 ```
 
-`SetAppData(pointer)` and `GetAppData<T>()` keep one pointer of the app's own on the context,
-for code that has no other way to reach the app's state.
+`Host::SetAppData(pointer)` and `Host::GetAppData<T>()` keep one pointer of the app's own on the
+current context, for code that has no other way to reach the app's state.
 
 ## Logging
 
@@ -261,7 +261,7 @@ Log::Error(S("Couldn't open %s"), path);
 ```
 
 Each line goes to `<name>.log` in the app's data directory, where `<name>` is
-`Runtime::Config::LogName`, or `AppName` when that isn't set, in lower case. A debugger attached
+`Host::Config::LogName`, or `AppName` when that isn't set, in lower case. A debugger attached
 to the process shows the lines too. The file is started afresh on each launch, and the last
 launch's is kept as `<name>.old.log`. Logging works from any thread.
 

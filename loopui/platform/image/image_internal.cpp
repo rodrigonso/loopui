@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
-#include "loopui/platform/app_resources/app_resources.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/resources/resources.h"
 
 #include <stdlib.h>
 
@@ -337,22 +337,22 @@ namespace Image
         return LoadOwnedEncoded(ownedBytes, encodedByteCount, options);
     }
 
-    Image::LoadResult LoadFromAppResource(const SChar* relativePath, const Image::LoadOptions& options)
+    Image::LoadResult LoadFromResource(const SChar* relativePath, const Image::LoadOptions& options)
     {
-        AppResources::OpenResult opened = AppResources::Open(relativePath);
+        Resources::OpenResult opened = Resources::Open(relativePath);
         if (!opened.Succeeded())
         {
             switch (opened.Error)
             {
-            case AppResources::Error::InvalidArgument:
-            case AppResources::Error::InvalidPath:
+            case Resources::Error::InvalidArgument:
+            case Resources::Error::InvalidPath:
                 return MakeError(Image::Error::InvalidArgument);
-            case AppResources::Error::NotFound:
+            case Resources::Error::NotFound:
                 return MakeError(Image::Error::ResourceNotFound);
-            case AppResources::Error::Empty:
-            case AppResources::Error::OpenFailed:
+            case Resources::Error::Empty:
+            case Resources::Error::OpenFailed:
                 return MakeError(Image::Error::ResourceReadFailed);
-            case AppResources::Error::None:
+            case Resources::Error::None:
                 break;
             }
             return MakeError(Image::Error::ResourceReadFailed);
@@ -360,18 +360,18 @@ namespace Image
 
         if (!opened.Resource.Data || opened.Resource.Size == 0)
         {
-            AppResources::Close(&opened.Resource);
+            Resources::Close(&opened.Resource);
             return MakeError(Image::Error::ResourceReadFailed);
         }
 
         if (opened.Resource.Size > MaxEncodedBytes(options))
         {
-            AppResources::Close(&opened.Resource);
+            Resources::Close(&opened.Resource);
             return MakeError(Image::Error::EncodedDataTooLarge);
         }
 
         Image::LoadResult result = LoadFromMemory(opened.Resource.Data, (u32)opened.Resource.Size, options);
-        AppResources::Close(&opened.Resource);
+        Resources::Close(&opened.Resource);
         return result;
     }
 

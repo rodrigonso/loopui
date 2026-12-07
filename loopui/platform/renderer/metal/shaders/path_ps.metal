@@ -1,4 +1,4 @@
-#include "../../shader_abi.h"
+#include "../../internal/shader_abi.h"
 
 fragment float4 loopui_path_fragment(LoopUIPathFragmentInput input [[stage_in]],
     const device LoopUIClip* clips [[buffer(LoopUIBufferIndexClips)]])

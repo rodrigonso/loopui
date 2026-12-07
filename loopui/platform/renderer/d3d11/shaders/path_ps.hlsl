@@ -1,4 +1,4 @@
-#include "loopui/platform/renderer/shader_abi.h"
+#include "loopui/platform/renderer/internal/shader_abi.h"
 
 struct P
 {

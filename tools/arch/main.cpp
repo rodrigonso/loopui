@@ -116,6 +116,7 @@ namespace
             "\n"
             "  check [options]              Validate architecture rules (JSON stdout, exit 1 on violation)\n"
             "    --cache FILE               Input cache JSON (default: %s)\n"
+            "    --repo-root DIR            Repo root for umbrella header checks (default: auto-detected)\n"
             "    --rules FILE               Optional JSON rules file overriding LoopUI defaults\n"
             "    --dump-rules               Print effective rules JSON and exit\n"
             "    --include-tests            Include tests/ nodes\n",
@@ -473,6 +474,7 @@ namespace
     int CmdCheck(int argc, char** argv)
     {
         std::string cachePath = kDefaultCachePath;
+        std::string repoRootArg;
         std::string rulesPath;
         bool dumpRules = false;
         bool includeTests = false;
@@ -482,6 +484,7 @@ namespace
             std::string_view arg = argv[i];
             if (arg == "-h" || arg == "--help") { PrintUsage(); return 0; }
             else if (arg == "--cache") { if (!RequireValue(argc, argv, i, cachePath, arg)) return 1; }
+            else if (arg == "--repo-root") { if (!RequireValue(argc, argv, i, repoRootArg, arg)) return 1; }
             else if (arg == "--rules") { if (!RequireValue(argc, argv, i, rulesPath, arg)) return 1; }
             else if (arg == "--dump-rules") { dumpRules = true; }
             else if (arg == "--include-tests") { includeTests = true; }
@@ -506,7 +509,8 @@ namespace
         ArchTree tree;
         if (!LoadTreeForCli(cachePath, tree)) return 1;
 
-        JsonValue res = CheckArchRules(tree, rulesOverride.has_value() ? &*rulesOverride : nullptr, includeTests);
+        const fs::path repoRoot = repoRootArg.empty() ? FindRepoRoot() : fs::path(repoRootArg);
+        JsonValue res = CheckArchRules(tree, rulesOverride.has_value() ? &*rulesOverride : nullptr, includeTests, repoRoot);
         const std::string out = DumpJson(res, true);
         std::printf("%s\n", out.c_str());
         const bool ok = res.Find("ok") && res.Find("ok")->BoolVal;

@@ -1,12 +1,12 @@
 #include "loopui/pch_platform.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/material.h"
-#include "loopui/platform/renderer/text_shaper.h"
-#include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/internal/material.h"
+#include "loopui/platform/renderer/internal/text.h"
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 
 #define S_CLOSEHANDLE_AND_NULL(handle)                                                                                                     \
     do                                                                                                                                     \
@@ -22,6 +22,8 @@
 #include "quad_ps.h"
 #include "quad_alpha_ps.h"
 #include "quad_opaque_ps.h"
+#include "path_vs.h"
+#include "path_ps.h"
 
 namespace Renderer
 {
@@ -288,6 +290,130 @@ namespace Renderer
             pl.InstanceBufferCapacity = 0;
             pl.ClipBufferCapacity = 0;
             pl.Initialized = false;
+        }
+
+        void ReleasePathPipeline()
+        {
+            PathPipeline& pipeline = g_rendererState->PathPipeline;
+            S_RELEASE_AND_NULL(pipeline.VS);
+            S_RELEASE_AND_NULL(pipeline.PS);
+            S_RELEASE_AND_NULL(pipeline.InputLayout);
+            S_RELEASE_AND_NULL(pipeline.VertexBuffer);
+            S_RELEASE_AND_NULL(pipeline.IndexBuffer);
+            S_RELEASE_AND_NULL(pipeline.ConstantBuffer);
+            pipeline.VertexBufferCapacity = 0;
+            pipeline.IndexBufferCapacity = 0;
+            pipeline.Initialized = false;
+        }
+
+        void EnsurePathPipeline()
+        {
+            if (g_rendererState->PathPipeline.Initialized) return;
+
+            ID3D11Device* device = g_rendererState->DeviceResources.Device;
+            PathPipeline& pipeline = g_rendererState->PathPipeline;
+
+            S_FAIL_IF_FAILED(device->CreateVertexShader(g_path_vs, sizeof(g_path_vs), nullptr, &pipeline.VS));
+
+            D3D11_INPUT_ELEMENT_DESC layout[] = {
+                { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(PathInternal::MeshVertex, X), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "COLOR", 0, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, Color), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "CLIP", 0, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, ClipIndex), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            };
+            S_FAIL_IF_FAILED(device->CreateInputLayout(layout, _countof(layout), g_path_vs, sizeof(g_path_vs), &pipeline.InputLayout));
+            S_FAIL_IF_FAILED(device->CreatePixelShader(g_path_ps, sizeof(g_path_ps), nullptr, &pipeline.PS));
+
+            pipeline.VertexBufferCapacity = c_initialPathVertexCapacity;
+            D3D11_BUFFER_DESC vertexDesc = {};
+            vertexDesc.ByteWidth = pipeline.VertexBufferCapacity * sizeof(PathInternal::MeshVertex);
+            vertexDesc.Usage = D3D11_USAGE_DYNAMIC;
+            vertexDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            vertexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            S_FAIL_IF_FAILED(device->CreateBuffer(&vertexDesc, nullptr, &pipeline.VertexBuffer));
+
+            pipeline.IndexBufferCapacity = c_initialPathIndexCapacity;
+            D3D11_BUFFER_DESC indexDesc = {};
+            indexDesc.ByteWidth = pipeline.IndexBufferCapacity * sizeof(u32);
+            indexDesc.Usage = D3D11_USAGE_DYNAMIC;
+            indexDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            indexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            S_FAIL_IF_FAILED(device->CreateBuffer(&indexDesc, nullptr, &pipeline.IndexBuffer));
+
+            D3D11_BUFFER_DESC constantDesc = {};
+            constantDesc.ByteWidth = 16;
+            constantDesc.Usage = D3D11_USAGE_DYNAMIC;
+            constantDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            constantDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            S_FAIL_IF_FAILED(device->CreateBuffer(&constantDesc, nullptr, &pipeline.ConstantBuffer));
+
+            pipeline.Initialized = true;
+        }
+
+        HRESULT CreateImageTextureSRV(const Image::Internal::PixelView& pixels, ID3D11ShaderResourceView** outSRV)
+        {
+            *outSRV = nullptr;
+
+            ID3D11Device* device = g_rendererState->DeviceResources.Device;
+            ID3D11DeviceContext* context = g_rendererState->DeviceResources.Context;
+            bool generateMipmaps = pixels.GenerateMipmaps && (pixels.Width > 1 || pixels.Height > 1);
+            if (generateMipmaps)
+            {
+                UINT formatSupport = 0;
+                HRESULT supportResult = device->CheckFormatSupport(DXGI_FORMAT_B8G8R8A8_UNORM, &formatSupport);
+                UINT requiredSupport = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE
+                                       | D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_MIP_AUTOGEN;
+                generateMipmaps = SUCCEEDED(supportResult) && (formatSupport & requiredSupport) == requiredSupport;
+            }
+
+            D3D11_TEXTURE2D_DESC textureDesc = {};
+            textureDesc.Width = pixels.Width;
+            textureDesc.Height = pixels.Height;
+            textureDesc.MipLevels = generateMipmaps ? 0 : 1;
+            textureDesc.ArraySize = 1;
+            textureDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            textureDesc.SampleDesc.Count = 1;
+            textureDesc.Usage = generateMipmaps ? D3D11_USAGE_DEFAULT : D3D11_USAGE_IMMUTABLE;
+            textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (generateMipmaps)
+            {
+                textureDesc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+                textureDesc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+            }
+
+            ID3D11Texture2D* texture = nullptr;
+            HRESULT hr = S_OK;
+            if (generateMipmaps)
+            {
+                hr = device->CreateTexture2D(&textureDesc, nullptr, &texture);
+                if (SUCCEEDED(hr))
+                {
+                    context->UpdateSubresource(texture, 0, nullptr, pixels.Pixels, pixels.Stride, 0);
+                }
+            }
+            else
+            {
+                D3D11_SUBRESOURCE_DATA initialData = {};
+                initialData.pSysMem = pixels.Pixels;
+                initialData.SysMemPitch = pixels.Stride;
+                hr = device->CreateTexture2D(&textureDesc, &initialData, &texture);
+            }
+            if (FAILED(hr)) return hr;
+
+            D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+            srvDesc.Format = textureDesc.Format;
+            srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            srvDesc.Texture2D.MostDetailedMip = 0;
+            srvDesc.Texture2D.MipLevels = generateMipmaps ? UINT(-1) : 1;
+            hr = device->CreateShaderResourceView(texture, &srvDesc, outSRV);
+            if (FAILED(hr))
+            {
+                texture->Release();
+                return hr;
+            }
+
+            if (generateMipmaps) context->GenerateMips(*outSRV);
+            texture->Release();
+            return S_OK;
         }
 
         void EnsurePipeline()
@@ -685,7 +811,7 @@ namespace Renderer
         {
             ReleasePipeline();
             MaterialReleaseResources();
-            PathReleaseResources();
+            ReleasePathPipeline();
 
             for (auto& frame : g_rendererState->GpuTiming)
             {
@@ -759,8 +885,6 @@ namespace Renderer
 
             ReleaseDeviceResources(&g_rendererState->DeviceResources);
             InitializeDeviceResources(&g_rendererState->DeviceResources);
-
-            Runtime::RequestNextFrame(Runtime::FrameReason::Window);
         }
     }
 
@@ -931,12 +1055,12 @@ namespace Renderer
         clear[3] = 1.0f;
     }
 
-    void EndFrame()
+    bool EndFrame()
     {
         if (!g_rendererState || !g_rendererState->CurrentTarget)
         {
             Internal::DiscardRecordedFrame();
-            return;
+            return true;
         }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
         ID3D11DeviceContext* ctx = deviceResources->Context;
@@ -1001,11 +1125,13 @@ namespace Renderer
             target->PresentationSurface->SetSourceRect(&sourceRect);
         }
 
+        bool presented = true;
         const HRESULT hrSubmit = target->NativeWindow ? deviceResources->PresentationManager->Present()
                                                       : deviceResources->Device->GetDeviceRemovedReason();
         if (hrSubmit == DXGI_ERROR_DEVICE_REMOVED || hrSubmit == DXGI_ERROR_DEVICE_RESET)
         {
             OnDeviceLoss();
+            presented = false;
         }
         else
         {
@@ -1020,6 +1146,7 @@ namespace Renderer
         SArena_Reset(g_frameState->PathScratchArena);
         target->Current = nullptr;
         g_rendererState->CurrentTarget = nullptr;
+        return presented;
     }
 
     void CancelFrame()
@@ -1234,7 +1361,7 @@ namespace Renderer
         auto BindPathPipeline = [&]()
         {
             if (bound == BoundPipeline::Path) return;
-            ctx->OMSetBlendState(pp.BlendState, nullptr, 0xFFFFFFFF);
+            ctx->OMSetBlendState(pl.AlphaBlendState, nullptr, 0xFFFFFFFF);
             ctx->IASetInputLayout(pp.InputLayout);
             ctx->IASetIndexBuffer(pp.IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
             const UINT stride = sizeof(PathInternal::MeshVertex);
@@ -1299,4 +1426,34 @@ namespace Renderer
         ID3D11RenderTargetView* nullRTV = nullptr;
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
     }
+
+    u32 Backend::MaxImageTextureDimension()
+    {
+        D3D_FEATURE_LEVEL level = g_rendererState->DeviceResources.Device->GetFeatureLevel();
+        if (level >= D3D_FEATURE_LEVEL_11_0) return 16384;
+        if (level >= D3D_FEATURE_LEVEL_10_0) return 8192;
+        if (level >= D3D_FEATURE_LEVEL_9_3) return 4096;
+        return 2048;
+    }
+
+    TextureHandle Backend::CreateImageTexture(const Image::Internal::PixelView& pixels, Image::PlatformError* outError)
+    {
+        ID3D11ShaderResourceView* srv = nullptr;
+        HRESULT hr = CreateImageTextureSRV(pixels, &srv);
+        if (FAILED(hr))
+        {
+            if (outError) *outError = { S("hresult"), (i64)hr };
+            return nullptr;
+        }
+        return srv;
+    }
+
+    void Backend::DestroyImageTexture(TextureHandle* texture)
+    {
+        if (!texture || !*texture) return;
+        ((ID3D11ShaderResourceView*)*texture)->Release();
+        *texture = nullptr;
+    }
+
+    Image::PlatformError Backend::ImageTooLargeError() { return { S("hresult"), (i64)E_INVALIDARG }; }
 }

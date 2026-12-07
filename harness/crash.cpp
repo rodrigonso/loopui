@@ -183,8 +183,8 @@ namespace Harness
         for (u32 i = first; i < first + shown; ++i)
         {
             const SChar* function = symbols[i].Function;
-            const u32 length = 14;
-            if (function && StartsWith(function, S("Runtime::Frame")) && (!function[length] || function[length] == u'(')) shown = i - first + 1;
+            constexpr u32 length = sizeof("Host::RunFrame") - 1;
+            if (function && StartsWith(function, S("Host::RunFrame")) && (!function[length] || function[length] == u'(')) shown = i - first + 1;
         }
 
         auto stack = Json::MakeArray(arena, shown + 1);

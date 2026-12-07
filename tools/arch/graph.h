@@ -43,9 +43,11 @@ namespace LoopUIArch
         int Refs = 0;
         int Calls = 0;
         int InternalRefs = 0;
+        int InternalFileRefs = 0;
         int UniqueSymbols = 0;
         std::vector<std::string> SampleSymbols;
         std::vector<std::string> InternalSymbols;
+        std::vector<std::string> InternalFileSymbols;
         std::vector<std::string> AllSymbols;
     };
 
@@ -99,7 +101,8 @@ namespace LoopUIArch
     JsonValue DefaultArchRulesJson();
     JsonValue CheckArchRules(const ArchTree& tree,
                              const JsonValue* rulesOverride,
-                             bool includeTests = false);
+                             bool includeTests = false,
+                             const std::filesystem::path& repoRoot = {});
 
     std::string FormatHtml(const RawGraph& curRaw,
                            const RawGraph* baseRaw,

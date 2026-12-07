@@ -11,7 +11,7 @@ fixed so a caller can guess them:
 - **`Build`** — the one-shot: the whole component in a single call. Provided where a component
   can present a complete default composition on its own (`UI::TextInput::Build`,
   `UI::Modal::Build`).
-- **`BeginBuild` / `EndBuild`** — the scoped pair, for callers composing their own content into
+- **`Begin` / `End`** — the scoped pair, for callers composing their own content into
   the component. Provided by every namespaced component, without exception.
 
 A component may offer both, and both share one `Options` and one `Result` — a component never
@@ -25,7 +25,7 @@ UI::TextInput::Result r = UI::TextInput::Build(S("search"), input);
 UI::ListView::RowInfo rows[] = {
     { .Key = note.Id, .Height = rowHeight },
 };
-UI::ListView::BeginBuild(S("notes"), list,
+UI::ListView::Begin(S("notes"), list,
     { .Rows = {
         .Rows = rows,
         .Count = 1,
@@ -35,11 +35,11 @@ UI::ListView::BeginBuild(S("notes"), list,
     // row content
     UI::ListView::EndRow(list);
 }
-UI::ListView::EndBuild(list);
+UI::ListView::End(list);
 ```
 
-`BeginBuild`/`EndBuild` is deliberately not spelled `Begin`/`End`: a component that nests another
-calls both from inside its own `BeginBuild`, and the longer name keeps an unqualified call from
+`Begin`/`End` is deliberately not spelled `Begin`/`End`: a component that nests another
+calls both from inside its own `Begin`, and the longer name keeps an unqualified call from
 resolving to the enclosing namespace's pair. Nested sub-scopes keep their own descriptive names —
 `BeginRow`/`EndRow`, `BeginHeader`/`EndHeader`, `BeginItem`/`EndItem` — because they open a region
 *inside* the component rather than the component itself. Flat, stateless scopes stay flat
@@ -49,9 +49,9 @@ the subject.
 Every namespaced component declares the same four things, even when one carries nothing of its
 own — uniformity is the point, so a caller never has to check:
 
-- **`Options`**, deriving `ElementOptions` and taking the builder groups it honours. Never raw
+- **`Options`**, deriving `OptionsBase<Options, OptionCap::...>` with the builder groups it honours. Never raw
   `ElementOptions` in a component's own signature. See [Options](#options-do-something).
-- **`Result`**, deriving `ElementResult`, returned by `Build` and `EndBuild` — even with no extra
+- **`Result`**, deriving `ElementResult`, returned by `Build` and `End` — even with no extra
   fields, so `result.Activated()` and `result.Box` are always reachable.
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
 - **`MakeState`** and **`ReleaseState`**. Component states allocated with `MakeState(permanentArena)`
@@ -70,7 +70,7 @@ shared interaction conventions apply across component families:
   and revert on Escape. Delete/Backspace clears a focused date or time picker unless `Required()`.
 - **Overlays** (`Modal`, `Sheet`, `Popover`, `Toast`, `Tooltip`): build top-level floating overlays
   after the page content they float over. Flyouts (`ComboBox`, `Popover`, `DropdownMenu`) opened
-  from inside a `Modal` or `Sheet` must call `BeginBuild`/`EndBuild` inside that modal/sheet scope
+  from inside a `Modal` or `Sheet` must call `Begin`/`End` inside that modal/sheet scope
   so they inherit `Layer::Modal` instead of sitting behind it. `Modal` and `Sheet` trap keyboard
   focus and return it on close; `Toast` and `Tooltip` timers do not block `loopui wait` (step them
   with `wait --frames`).
@@ -380,13 +380,13 @@ memory buffer, a packaged app resource, or explicit pixel data.
 Handles own their source data, survive D3D device loss, and must be released once:
 
 ```cpp
-#include "loopui/ui/components/image.h"
+#include "loopui/ui/components/primitives/image.h"
 
 Image::Handle logo;
 
 void App::Initialize(SArena*, SArena*, const SChar*)
 {
-    Image::LoadResult loaded = Image::LoadFromAppResource(S("logo.png"));
+    Image::LoadResult loaded = Image::LoadFromResource(S("logo.png"));
     if (loaded.Succeeded()) logo = loaded.Image;
 }
 
@@ -402,7 +402,7 @@ void App::Build()
 void App::Shutdown() { Image::Release(&logo); }
 ```
 
-`LoadFromFile`, `LoadFromMemory` and `LoadFromAppResource` are synchronous and thread-safe. For
+`LoadFromFile`, `LoadFromMemory` and `LoadFromResource` are synchronous and thread-safe. For
 large images, call them from `Tasks::Submit` and publish the handle in the completion callback; if
 work is cancelled after decoding, release the unpublished handle from the worker. The framework
 copies encoded data, normalizes pixels to premultiplied BGRA, applies EXIF orientation by default,
@@ -416,5 +416,5 @@ draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.
 
-For non-image files, `AppResources::Open(S("data/defaults.json"))` returns a borrowed byte view
-valid until `AppResources::Close(&view)`. The name must match its `RESOURCES` entry exactly.
+For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
+valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.

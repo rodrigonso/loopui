@@ -139,126 +139,115 @@ function(loopui_configure_compilation target)
 endfunction()
 
 set(LOOPUI_CORE_SOURCES
+    loopui/core/crash.cpp
     loopui/core/json.cpp
     loopui/core/perf.cpp
     loopui/core/time.cpp
     loopui/core/types/arena.cpp
-    loopui/core/types/basictypes.cpp
     loopui/core/types/schar.cpp
     loopui/core/types/spool.cpp
-    loopui/core/types/synchronization.cpp
-    loopui/platform/app_resources/app_resources.cpp
+    loopui/core/types/synchronization.cpp)
+
+set(LOOPUI_PLATFORM_SOURCES
     loopui/platform/crash/crash.cpp
+    loopui/platform/event_queue/event_queue.cpp
+    loopui/platform/filesystem/filesystem.cpp
+    loopui/platform/resources/resources.cpp
+    loopui/platform/http/http.cpp
     loopui/platform/icons/icons.cpp
     loopui/platform/input/drop.cpp
     loopui/platform/input/input.cpp
     loopui/platform/logging/logger.cpp
     loopui/platform/tasks/tasks.cpp)
 
-set(LOOPUI_RUNTIME_SOURCES
-    loopui/runtime/context.cpp
-    loopui/runtime/event_queue.cpp
-    loopui/runtime/headless_host.cpp
-    loopui/runtime/offscreen_host.cpp
-    loopui/runtime/process.cpp
-    loopui/runtime/settings.cpp
-    loopui/runtime/window_host.cpp)
+set(LOOPUI_HOST_SOURCES
+    loopui/host/host.cpp)
 
 set(LOOPUI_IMAGE_SOURCES
     loopui/platform/image/image_internal.cpp)
 
 set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/commands.cpp
-    loopui/platform/renderer/draw_list.cpp
-    loopui/platform/renderer/glyph_atlas.cpp
-    loopui/platform/renderer/image_cache.cpp
-    loopui/platform/renderer/material.cpp
+    loopui/platform/renderer/internal/draw_list.cpp
+    loopui/platform/renderer/internal/glyph_atlas.cpp
+    loopui/platform/renderer/internal/image_cache.cpp
+    loopui/platform/renderer/internal/material.cpp
     loopui/platform/renderer/path.cpp
-    loopui/platform/renderer/text_shaper.cpp
-    loopui/platform/renderer/text_draw.cpp
-    loopui/platform/renderer/text_policy.cpp)
+    loopui/platform/renderer/text.cpp)
 
 set(LOOPUI_UI_SOURCES
+    loopui/ui/frame.cpp
     loopui/ui/ui.cpp
+    loopui/ui/input_router.cpp
+    loopui/ui/snapshot.cpp
     loopui/ui/input/actions.cpp
-    loopui/ui/input/input_router.cpp
-    loopui/ui/input/touch.cpp
     loopui/ui/layout.cpp
     loopui/ui/animations.cpp
-    loopui/ui/debug_overlay.cpp
     loopui/ui/settings.cpp
     loopui/ui/theme.cpp
-    loopui/ui/components/app_bar.cpp
-    loopui/ui/components/badge.cpp
-    loopui/ui/components/button.cpp
-    loopui/ui/components/checkbox.cpp
-    loopui/ui/components/checkbox_button.cpp
-    loopui/ui/components/container.cpp
-    loopui/ui/components/divider.cpp
-    loopui/ui/components/collections/command_palette.cpp
-    loopui/ui/components/collections/filterable_list_view.cpp
-    loopui/ui/components/flyouts/combo_box.cpp
-    loopui/ui/components/flyouts/dropdown_menu.cpp
-    loopui/ui/components/flyouts/menu_bar.cpp
-    loopui/ui/components/flyouts/flyout_core.cpp
-    loopui/ui/components/grid.cpp
-    loopui/ui/components/icon.cpp
-    loopui/ui/components/image.cpp
-    loopui/ui/components/collections/grid_core.cpp
-    loopui/ui/components/collections/list_core.cpp
-    loopui/ui/components/collections/list_view.cpp
-    loopui/ui/components/collections/selection_core.cpp
-    loopui/ui/components/collections/virtualization_core.cpp
-    loopui/ui/components/modal.cpp
-    loopui/ui/components/scroll_core.cpp
-    loopui/ui/components/reorder_core.cpp
-    loopui/ui/components/scrollbar.cpp
-    loopui/ui/components/segmented_button.cpp
-    loopui/ui/components/spinner.cpp
-    loopui/ui/components/collections/table_view.cpp
-    loopui/ui/components/tabs/tabs.cpp
-    loopui/ui/components/tabs/tabs_bar.cpp
-    loopui/ui/components/tabs/tabs_coverstrip.cpp
-    loopui/ui/components/text/text.cpp
-    loopui/ui/components/text/text_core.cpp
-    loopui/ui/components/text/text_core_edit.cpp
-    loopui/ui/components/text/text_core_layout.cpp
-    loopui/ui/components/text/text_editor.cpp
-    loopui/ui/components/text/text_input.cpp
-    loopui/ui/components/toggle.cpp
-    loopui/ui/components/type_ahead.cpp
-    loopui/ui/components/flyouts/tooltip.cpp
-    loopui/ui/components/flyouts/popover.cpp
-    loopui/ui/components/toast.cpp
-    loopui/ui/components/sheet.cpp
-    loopui/ui/components/overlay_internal.cpp
-    loopui/ui/components/slider.cpp
-    loopui/ui/components/radio_group.cpp
-    loopui/ui/components/text/number_field.cpp
-    loopui/ui/components/split_view.cpp
-    loopui/ui/components/accordion.cpp
-    loopui/ui/components/card.cpp
-    loopui/ui/components/toolbar.cpp
-    loopui/ui/components/breadcrumb.cpp
-    loopui/ui/components/link.cpp
-    loopui/ui/components/progress.cpp
-    loopui/ui/components/alert.cpp
-    loopui/ui/components/avatar.cpp
-    loopui/ui/components/empty_state.cpp
-    loopui/ui/components/chip.cpp
-    loopui/ui/components/text/tag_input.cpp
-    loopui/ui/components/calendar.cpp
-    loopui/ui/components/flyouts/date_picker.cpp
-    loopui/ui/components/flyouts/time_picker.cpp
-    loopui/ui/components/flyouts/color_picker.cpp
-    loopui/ui/components/flyouts/picker_field.cpp
-    loopui/ui/components/collections/tree_view.cpp)
+    loopui/ui/components/controls/app_bar.cpp
+    loopui/ui/components/controls/badge.cpp
+    loopui/ui/components/controls/button.cpp
+    loopui/ui/components/controls/checkbox.cpp
+    loopui/ui/components/primitives/container.cpp
+    loopui/ui/components/primitives/divider.cpp
+    loopui/ui/components/composites/collections/command_palette.cpp
+    loopui/ui/components/composites/collections/filterable_list_view.cpp
+    loopui/ui/components/composites/pickers/combo_box.cpp
+    loopui/ui/components/composites/overlays/dropdown_menu.cpp
+    loopui/ui/components/composites/overlays/menu_bar.cpp
+    loopui/ui/components/composites/overlays/overlay.cpp
+    loopui/ui/components/primitives/grid.cpp
+    loopui/ui/components/primitives/icon.cpp
+    loopui/ui/components/primitives/image.cpp
+    loopui/ui/components/composites/internal/grid_core.cpp
+    loopui/ui/components/composites/internal/list_core.cpp
+    loopui/ui/components/composites/collections/list_view.cpp
+    loopui/ui/components/composites/overlays/modal.cpp
+    loopui/ui/components/internal/scroll_core.cpp
+    loopui/ui/components/internal/reorder_core.cpp
+    loopui/ui/components/primitives/scrollbar.cpp
+    loopui/ui/components/controls/segmented_button.cpp
+    loopui/ui/components/primitives/spinner.cpp
+    loopui/ui/components/composites/collections/table_view.cpp
+    loopui/ui/components/composites/tabs/tabs.cpp
+    loopui/ui/components/primitives/text.cpp
+    loopui/ui/components/internal/text_core.cpp
+    loopui/ui/components/controls/text_editor.cpp
+    loopui/ui/components/controls/text_input.cpp
+    loopui/ui/components/controls/toggle.cpp
+    loopui/ui/components/internal/type_ahead.cpp
+    loopui/ui/components/composites/overlays/tooltip.cpp
+    loopui/ui/components/composites/overlays/popover.cpp
+    loopui/ui/components/composites/overlays/toast.cpp
+    loopui/ui/components/composites/overlays/sheet.cpp
+    loopui/ui/components/controls/slider.cpp
+    loopui/ui/components/controls/radio_group.cpp
+    loopui/ui/components/composites/fields/number_field.cpp
+    loopui/ui/components/controls/split_view.cpp
+    loopui/ui/components/controls/accordion.cpp
+    loopui/ui/components/controls/card.cpp
+    loopui/ui/components/controls/toolbar.cpp
+    loopui/ui/components/controls/breadcrumb.cpp
+    loopui/ui/components/controls/link.cpp
+    loopui/ui/components/primitives/progress.cpp
+    loopui/ui/components/controls/alert.cpp
+    loopui/ui/components/controls/avatar.cpp
+    loopui/ui/components/controls/empty_state.cpp
+    loopui/ui/components/controls/chip.cpp
+    loopui/ui/components/composites/fields/tag_input.cpp
+    loopui/ui/components/controls/calendar.cpp
+    loopui/ui/components/composites/pickers/date_picker.cpp
+    loopui/ui/components/composites/pickers/time_picker.cpp
+    loopui/ui/components/composites/pickers/color_picker.cpp
+    loopui/ui/components/composites/internal/picker_core.cpp
+    loopui/ui/components/composites/collections/tree_view.cpp)
 
 set(LOOPUI_WINDOWS_BACKEND_SOURCES
-    loopui/platform/app_resources/win32/win32_app_resources.cpp
     loopui/platform/crash/win32/win32_crash.cpp
     loopui/platform/filesystem/win32/win32_filesystem.cpp
     loopui/platform/http/winhttp/winhttp_http.cpp
+    loopui/platform/resources/win32/win32_resources.cpp
     loopui/platform/image/wic/wic_image.cpp
     loopui/platform/icons/win32/win32_icons.cpp
     loopui/platform/input/win32/win32_input.cpp
@@ -266,12 +255,10 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/windowing/win32/win32_drop.cpp
     loopui/platform/windowing/win32/win32_windowing.cpp
     loopui/platform/tasks/win32/win32_tasks.cpp
-    loopui/platform/memory/win32/win32_memory.cpp
+    loopui/core/memory/win32/win32_memory.cpp
     loopui/platform/logging/win32/win32_logger.cpp
     loopui/platform/text/win32/win32_typography.cpp
-    loopui/platform/renderer/d3d11/d3d11_image.cpp
     loopui/platform/renderer/d3d11/d3d11_material.cpp
-    loopui/platform/renderer/d3d11/d3d11_path.cpp
     loopui/platform/renderer/d3d11/d3d11_renderer.cpp
     loopui/platform/renderer/d3d11/d3d11_text.cpp)
 
@@ -300,155 +287,31 @@ if(APPLE)
     endif()
 
     set(LOOPUI_MACOS_BACKEND_SOURCES
-        loopui/platform/app_resources/macos/macos_app_resources.mm
         loopui/platform/crash/macos/macos_crash.cpp
         loopui/platform/filesystem/macos/macos_filesystem.mm
         loopui/platform/http/nsurlsession/nsurlsession_http.mm
+        loopui/platform/resources/macos/macos_resources.mm
         loopui/platform/icons/macos/macos_icons.cpp
         ${LOOPUI_IMAGEIO_SOURCE}
         loopui/platform/input/macos/macos_input.mm
         loopui/platform/windowing/macos/macos_windowing.mm
         loopui/platform/tasks/macos/macos_tasks.mm
-        loopui/platform/memory/macos/macos_memory.cpp
+        loopui/core/memory/macos/macos_memory.cpp
         loopui/platform/logging/macos/macos_logger.cpp
         ${LOOPUI_MACOS_TYPOGRAPHY_SOURCE}
         ${LOOPUI_METAL_BACKEND_SOURCES})
 endif()
 
-# Every portable header, each compiled alone in a generated translation unit below.
+# Every portable header, auto-discovered and compiled alone in a generated translation unit
+# below (with PCH disabled, LOOPUI_NO_SHORT_NAMES, and layering_assertions.h).
 #
-# This is what proves a header is self-contained. layering_check.cpp includes the same set
-# in one TU, which catches transitive platform leakage but cannot catch a missing include:
-# once schar.h has been seen, every later header can use SChar without asking for it. Only
-# a TU that includes exactly one header can tell.
-#
-# A header added here must compile with nothing else included first.
-set(LOOPUI_PORTABLE_HEADERS
-    loopui/core/compiler.h
-    loopui/core/emoji.h
-    loopui/core/json.h
-    loopui/core/perf.h
-    loopui/core/time.h
-    loopui/core/utils.h
-    loopui/core/types/arena.h
-    loopui/core/types/basictypes.h
-    loopui/core/types/sarray.h
-    loopui/core/types/ssparseset.h
-    loopui/core/types/schar.h
-    loopui/core/types/spool.h
-    loopui/core/types/sstring.h
-    loopui/core/types/synchronization.h
-    loopui/platform/app_resources/app_resources.h
-    loopui/platform/crash/crash.h
-    loopui/platform/crash/crash_internal.h
-    loopui/platform/filesystem/filesystem.h
-    loopui/platform/http/http.h
-    loopui/platform/icons/icons.h
-    loopui/platform/icons/icons_internal.h
-    loopui/platform/image/image.h
-    loopui/platform/image/image_internal.h
-    loopui/platform/input/drop.h
-    loopui/platform/input/drop_internal.h
-    loopui/platform/input/input.h
-    loopui/platform/input/input_internal.h
-    loopui/platform/logging/logger.h
-    loopui/platform/memory/memory.h
-    loopui/platform/renderer/glyph_atlas.h
-    loopui/platform/renderer/draw_list.h
-    loopui/platform/renderer/image_cache.h
-    loopui/platform/renderer/material.h
-    loopui/platform/renderer/path.h
-    loopui/platform/renderer/path_internal.h
-    loopui/platform/renderer/text_policy.h
-    loopui/platform/renderer/renderer.h
-    loopui/platform/renderer/shader_abi.h
-    loopui/platform/renderer/types.h
-    loopui/runtime/app.h
-    loopui/runtime/context.h
-    loopui/runtime/event_queue.h
-    loopui/runtime/host_loop.h
-    loopui/runtime/hosts.h
-    loopui/runtime/offscreen_host.h
-    loopui/runtime/process.h
-    loopui/runtime/runtime.h
-    loopui/runtime/settings.h
-    loopui/platform/tasks/tasks.h
-    loopui/platform/tasks/tasks_internal.h
-    loopui/platform/text/text.h
-    loopui/ui/settings.h
-    loopui/ui/input/actions.h
-    loopui/ui/input/actions_internal.h
-    loopui/ui/layout.h
-    loopui/ui/theme.h
-    loopui/ui/ui.h
-    loopui/ui/ui_internal.h
-    loopui/ui/animations.h
-    loopui/ui/debug_overlay.h
-    loopui/ui/components/component.h
-    loopui/platform/windowing/windowing.h
-    loopui/ui/components/app_bar.h
-    loopui/ui/components/badge.h
-    loopui/ui/components/button.h
-    loopui/ui/components/checkbox.h
-    loopui/ui/components/checkbox_button.h
-    loopui/ui/components/container.h
-    loopui/ui/components/divider.h
-    loopui/ui/components/collections/command_palette.h
-    loopui/ui/components/collections/filterable_list_view.h
-    loopui/ui/components/grid.h
-    loopui/ui/components/icon.h
-    loopui/ui/components/image.h
-    loopui/ui/components/collections/grid_core.h
-    loopui/ui/components/collections/list_core.h
-    loopui/ui/components/collections/list_view.h
-    loopui/ui/components/collections/selection_core.h
-    loopui/ui/components/modal.h
-    loopui/ui/components/scroll_core.h
-    loopui/ui/components/reorder_core.h
-    loopui/ui/components/scrollbar.h
-    loopui/ui/components/segmented_button.h
-    loopui/ui/components/spinner.h
-    loopui/ui/components/collections/table_view.h
-    loopui/ui/components/collections/virtualization_core.h
-    loopui/ui/components/tabs/tabs.h
-    loopui/ui/components/tabs/tabs_internal.h
-    loopui/ui/components/text/text.h
-    loopui/ui/components/text/text_core.h
-    loopui/ui/components/text/text_editor.h
-    loopui/ui/components/text/text_input.h
-    loopui/ui/components/toggle.h
-    loopui/ui/components/type_ahead.h
-    loopui/ui/components/collections/tree_internals.h
-    loopui/ui/components/collections/tree_view.h
-    loopui/ui/components/flyouts/combo_box.h
-    loopui/ui/components/flyouts/dropdown_menu.h
-    loopui/ui/components/flyouts/menu_bar.h
-    loopui/ui/components/flyouts/tooltip.h
-    loopui/ui/components/flyouts/popover.h
-    loopui/ui/components/toast.h
-    loopui/ui/components/sheet.h
-    loopui/ui/components/overlay_internal.h
-    loopui/ui/components/slider.h
-    loopui/ui/components/radio_group.h
-    loopui/ui/components/text/number_field.h
-    loopui/ui/components/split_view.h
-    loopui/ui/components/accordion.h
-    loopui/ui/components/card.h
-    loopui/ui/components/toolbar.h
-    loopui/ui/components/breadcrumb.h
-    loopui/ui/components/link.h
-    loopui/ui/components/progress.h
-    loopui/ui/components/alert.h
-    loopui/ui/components/avatar.h
-    loopui/ui/components/empty_state.h
-    loopui/ui/components/chip.h
-    loopui/ui/components/text/tag_input.h
-    loopui/ui/components/calendar.h
-    loopui/ui/components/flyouts/date_picker.h
-    loopui/ui/components/flyouts/time_picker.h
-    loopui/ui/components/flyouts/color_picker.h
-    loopui/ui/components/flyouts/picker_field.h
-    loopui/ui/components/flyouts/flyout_core.h)
+# This proves every portable header is self-contained and cannot transitively pull OS headers
+# into the portable layer without tripping a compile error.
+file(GLOB_RECURSE LOOPUI_PORTABLE_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/*.h")
+list(FILTER LOOPUI_PORTABLE_HEADERS EXCLUDE REGEX
+    "^loopui/(win32|macos|layering_assertions)\\.h$|/(win32|macos|d3d11|metal|winhttp|nsurlsession|wic|imageio)/")
+list(SORT LOOPUI_PORTABLE_HEADERS)
 
 option(LOOPUI_BUILD_HEADER_CHECKS "Compile each portable header on its own" ${PROJECT_IS_TOP_LEVEL})
 set(LOOPUI_SELF_CONTAINED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/self_contained")
@@ -471,12 +334,11 @@ namespace LoopUISelfContained { inline constexpr int ${_stem} = 1; }
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
-    list(APPEND LOOPUI_CORE_SOURCES loopui/layering_check.cpp)
     add_subdirectory(tools)
 endif()
 
 set(LOOPUI_SHADER_ABI_HEADER
-    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shader_abi.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/internal/shader_abi.h")
 
 if(WIN32)
     find_program(LOOPUI_FXC NAMES fxc REQUIRED)
@@ -566,7 +428,8 @@ endif()
 
 add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_CORE_SOURCES}
-    ${LOOPUI_RUNTIME_SOURCES}
+    ${LOOPUI_PLATFORM_SOURCES}
+    ${LOOPUI_HOST_SOURCES}
     ${LOOPUI_IMAGE_SOURCES}
     ${LOOPUI_RENDERER_SOURCES}
     ${LOOPUI_UI_SOURCES}
@@ -589,7 +452,6 @@ if(PROJECT_IS_TOP_LEVEL)
     if(TARGET loopui_source_checks)
         add_dependencies(LoopUI loopui_source_checks)
     endif()
-    set_source_files_properties(loopui/layering_check.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 target_precompile_headers(LoopUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 target_include_directories(LoopUI
@@ -681,12 +543,12 @@ if(LOOPUI_BUILD_HEADER_CHECKS)
     add_dependencies(LoopUI LoopUIHeaderChecks)
 endif()
 
-add_library(LoopUIEntry OBJECT loopui/runtime/entry.cpp)
+add_library(LoopUIEntry OBJECT loopui/host/entry.cpp)
 target_link_libraries(LoopUIEntry PRIVATE LoopUI::LoopUI)
 target_precompile_headers(LoopUIEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 loopui_configure_compilation(LoopUIEntry)
 
-add_library(LoopUIHeadlessEntry OBJECT loopui/runtime/entry.cpp)
+add_library(LoopUIHeadlessEntry OBJECT loopui/host/entry.cpp)
 target_link_libraries(LoopUIHeadlessEntry PRIVATE LoopUI::LoopUI)
 target_compile_definitions(LoopUIHeadlessEntry PRIVATE LOOPUI_HEADLESS_ENTRY=1)
 target_precompile_headers(LoopUIHeadlessEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")

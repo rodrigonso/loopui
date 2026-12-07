@@ -44,7 +44,7 @@ file(MAKE_DIRECTORY "${LOOPUI_TEST_TMP_DIR}")
 set(_clean "${LOOPUI_TEST_TMP_DIR}/clean")
 file(MAKE_DIRECTORY
     "${_clean}/loopui/core/types"
-    "${_clean}/loopui/runtime"
+    "${_clean}/loopui/host"
     "${_clean}/loopui/platform/crash/win32"
     "${_clean}/loopui/platform/logging/win32"
     "${_clean}/loopui/platform/windowing/win32"
@@ -83,12 +83,12 @@ void Clean(void* mem)
 
 file(WRITE "${_clean}/loopui/core/time.cpp" "#include <chrono>\n")
 file(WRITE "${_clean}/loopui/core/types/synchronization.cpp" "#include <mutex>\n#include <chrono>\n")
-file(WRITE "${_clean}/loopui/runtime/entry.cpp" "#include <windows.h>\n")
+file(WRITE "${_clean}/loopui/host/entry.cpp" "#include <windows.h>\n")
 file(WRITE "${_clean}/loopui/platform/crash/win32/win32_crash.cpp" "#include <windows.h>\nvoid f() { __debugbreak(); }\n")
 file(WRITE "${_clean}/loopui/platform/logging/win32/win32_logger.cpp" "void f(const char* s) { ::OutputDebugStringA(s); }\n")
 file(WRITE "${_clean}/loopui/platform/windowing/win32/win32_window.cpp" "#include <windows.h>\nconst wchar_t* k = L\"OK\";\n")
 file(WRITE "${_clean}/loopui/platform/http/nsurlsession/nsurlsession_http.mm" "#include <Foundation/Foundation.h>\nvoid f() { @try {} @catch (id e) {} }\n")
-file(WRITE "${_clean}/examples/App/app.cpp" "#include <vector>\n#include <cstdio>\nvoid f() { printf(\"ok\"); }\n")
+file(WRITE "${_clean}/examples/App/app.cpp" "#include \"loopui/loopui.h\"\n#include <vector>\n#include <cstdio>\nvoid f() { printf(\"ok\"); }\n")
 
 _expect_pass("clean-and-exemptions" "${_clean}")
 
@@ -119,6 +119,26 @@ _test_case(portable_includes_windows "loopui/ui/bad.cpp"
 
 _test_case(portable_includes_backend "loopui/ui/bad.cpp"
     "#include \"loopui/platform/input/win32/win32_input_internal.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(framework_includes_umbrella "loopui/ui/bad.cpp"
+    "#include \"loopui/loopui.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(framework_includes_umbrella_relative "loopui/ui/bad.cpp"
+    "#include \"../loopui.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(core_includes_platform "loopui/core/bad.cpp"
+    "#include \"loopui/platform/logging/logger.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(platform_includes_host "loopui/platform/http/bad.cpp"
+    "#include \"loopui/host/host.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(ui_includes_host "loopui/ui/bad.cpp"
+    "#include \"loopui/host/host.h\"\n"
     "bad.cpp(1): error LOOPUI001:")
 
 _test_case(stl_header "loopui/ui/bad.cpp"

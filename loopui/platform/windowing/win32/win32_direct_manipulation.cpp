@@ -4,9 +4,9 @@
 
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
-#include "loopui/platform/windowing/windowing.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
-#include "loopui/runtime/event_queue.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace
 {
@@ -30,7 +30,7 @@ namespace
     struct DirectManipulationState final : IDirectManipulationViewportEventHandler, IDirectManipulationInteractionEventHandler
     {
         HWND Window = nullptr;
-        Runtime::EventQueue::Queue* Events = nullptr;
+        EventQueue::Queue* Events = nullptr;
         IDirectManipulationManager* Manager = nullptr;
         IDirectManipulationUpdateManager* UpdateManager = nullptr;
         IDirectManipulationViewport* Viewport = nullptr;
@@ -93,7 +93,7 @@ namespace
             if (cursor.x != LastCursor.X || cursor.y != LastCursor.Y)
             {
                 LastCursor = { (i32)cursor.x, (i32)cursor.y };
-                Runtime::EventQueue::PostPointerMove(Events, LastCursor.X, LastCursor.Y);
+                EventQueue::PostPointerMove(Events, LastCursor.X, LastCursor.Y);
             }
         }
 
@@ -103,8 +103,8 @@ namespace
             {
                 const Input::GesturePhase phase = cancelled ? Input::GesturePhase::Cancelled : Input::GesturePhase::Ended;
                 const u16 modifiers = Input::Internal::QueryNativeModifiers();
-                if (Mode == GestureMode::Pinching) Runtime::EventQueue::PostMagnify(Events, { 0.0f, phase }, modifiers);
-                else if (Mode != GestureMode::None) Runtime::EventQueue::PostScroll(Events, { 0.0f, 0.0f, Input::ScrollUnit::Pixel, phase }, modifiers);
+                if (Mode == GestureMode::Pinching) EventQueue::PostMagnify(Events, { 0.0f, phase }, modifiers);
+                else if (Mode != GestureMode::None) EventQueue::PostScroll(Events, { 0.0f, 0.0f, Input::ScrollUnit::Pixel, phase }, modifiers);
             }
             Mode = GestureMode::None;
             SentStart = false;
@@ -209,7 +209,7 @@ namespace
                 SyncCursorPosition();
                 const Input::GesturePhase phase = SentStart ? Input::GesturePhase::Changed : Input::GesturePhase::Began;
                 SentStart = true;
-                Runtime::EventQueue::PostMagnify(Events, { magnifyDelta, phase }, Input::Internal::QueryNativeModifiers());
+                EventQueue::PostMagnify(Events, { magnifyDelta, phase }, Input::Internal::QueryNativeModifiers());
             }
             else
             {
@@ -223,7 +223,7 @@ namespace
                                                 : !SentStart                   ? Input::GesturePhase::Began
                                                                                : Input::GesturePhase::Changed;
                 if (Mode != GestureMode::Inertia) SentStart = true;
-                Runtime::EventQueue::PostScroll(Events, { dx, dy, Input::ScrollUnit::Pixel, phase }, Input::Internal::QueryNativeModifiers());
+                EventQueue::PostScroll(Events, { dx, dy, Input::ScrollUnit::Pixel, phase }, Input::Internal::QueryNativeModifiers());
             }
 
             LastScale = scale;
@@ -252,7 +252,7 @@ namespace
 }
 
 bool Windowing::Internal::InitializeDirectManipulation(
-    void* window, Runtime::EventQueue::Queue* events, u32 updateMsg, uintptr_t timerId)
+    void* window, EventQueue::Queue* events, u32 updateMsg, uintptr_t timerId)
 {
     HWND hwnd = (HWND)window;
     if (!hwnd || !events) return false;

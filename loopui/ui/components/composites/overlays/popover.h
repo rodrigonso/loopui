@@ -1,0 +1,46 @@
+#pragma once
+#include "loopui/ui/ui.h"
+#include "loopui/ui/components/composites/overlays/overlay.h"
+
+namespace UI::Popover
+{
+    struct Options : OptionsBase<Options, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
+    {
+        Overlay::Anchor _Side = Overlay::Anchor::Bottom;
+        Opt<u16> _AnchorGap = {};
+
+        Options& Side(Overlay::Anchor side)
+        {
+            _Side = side;
+            return *this;
+        }
+        Options& AnchorGap(u16 gap)
+        {
+            _AnchorGap = gap;
+            return *this;
+        }
+    };
+
+    struct Result : ElementResult
+    {
+        static constexpr const SChar* TypeName = LOOPUI_S("popover");
+        struct Data
+        {
+            bool Open = false;
+        };
+        static Json::Value CaptureData(const Data& data, SArena* arena);
+
+        u8 IsOpen : 1 = false;
+        u8 Closed : 1 = false;
+    };
+
+    struct State : Overlay::FlyoutState
+    {
+    };
+
+    inline State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+
+    bool Begin(const SChar* id, State* state, const ElementResult& anchor, const Options& options = {});
+    bool Begin(const SChar* id, State* state, Rect32 anchorRect, const Options& options = {});
+    Result End(State* state);
+}

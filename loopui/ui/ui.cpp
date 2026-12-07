@@ -1,18 +1,46 @@
 #include "loopui/pch.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/ui/components/text/text_internal.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
-#include "loopui/runtime/runtime.h"
-#include "loopui/runtime/settings.h"
-#include "loopui/ui/components/component.h"
-#include "loopui/ui/components/chrome.h"
-#include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/input/drop_internal.h"
 
 namespace UI
 {
-    namespace Internal { Context* g_Context = nullptr; }
+    namespace Internal
+    {
+        Context* g_Context = nullptr;
+        void (*g_onTextFrameEnd)() = nullptr;
+        void (*g_onTextShutdown)() = nullptr;
+    }
+
+    Corners InnerClipRadii(const Element* element)
+    {
+        if (!element) return {};
+
+        const Corners radii = element->Style.BorderRadius;
+        const Edges border = element->Layout.Border;
+
+        auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
+        {
+            const u16 inset = LoopUI::Max(edgeA, edgeB);
+            return radius > inset ? (u16)(radius - inset) : (u16)0;
+        };
+
+        return {
+            inner(radii.TopLeft, border.Left, border.Top),
+            inner(radii.TopRight, border.Right, border.Top),
+            inner(radii.BottomRight, border.Right, border.Bottom),
+            inner(radii.BottomLeft, border.Left, border.Bottom),
+        };
+    }
+
+    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset)
+    {
+        if (t <= 0.0f) return;
+        const Rect32 ring = { rect.Left - offset, rect.Top - offset, rect.Right + offset, rect.Bottom + offset };
+        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), 2, (u16)(radius.TopLeft + offset),
+            (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
+    }
 
     namespace
     {
@@ -24,8 +52,6 @@ namespace UI
         using Internal::g_Context;
         using Internal::DefersScrollExemptChildren;
         using Internal::ForEachChildInPaintOrder;
-        using Internal::WindowRect;
-        using Internal::HitRect;
 
         constexpr u32 c_initialStringBuckets = 1024;
         constexpr size_t c_internCompactionFloor = 256u * 1024u;
@@ -81,14 +107,15 @@ namespace UI
             return mixed;
         }
 
-        SArena* StringArena(Context* ctx) { return &ctx->StringArenas[ctx->StringArenaIndex]; }
+        SArena* StringArena(Context* ctx) { return &ctx->Strings.Arenas[ctx->Strings.ArenaIndex]; }
 
         void ResizeStringBuckets(Context* ctx, u32 bucketCount)
         {
-            auto** buckets = SArena_PushArray<Context::InternedString*>(StringArena(ctx), bucketCount);
-            for (u32 i = 0; i < ctx->StringBucketCount; i++)
+            auto& table = ctx->Strings;
+            auto** buckets = SArena_PushArray<Internal::StringTable::Entry*>(StringArena(ctx), bucketCount);
+            for (u32 i = 0; i < table.BucketCount; i++)
             {
-                for (auto* entry = ctx->Strings[i]; entry;)
+                for (auto* entry = table.Buckets[i]; entry;)
                 {
                     auto* next = entry->Next;
                     auto** bucket = &buckets[entry->Hash & (bucketCount - 1)];
@@ -97,49 +124,51 @@ namespace UI
                     entry = next;
                 }
             }
-            ctx->Strings = buckets;
-            ctx->StringBucketCount = bucketCount;
+            table.Buckets = buckets;
+            table.BucketCount = bucketCount;
         }
 
         const SChar* InternString(const SChar* text, u64 hash)
         {
             Context* ctx = g_Context;
-            for (auto* entry = ctx->Strings[hash & (ctx->StringBucketCount - 1)]; entry; entry = entry->Next)
+            auto& table = ctx->Strings;
+            for (auto* entry = table.Buckets[hash & (table.BucketCount - 1)]; entry; entry = entry->Next)
                 if (entry->Hash == hash && SStr_Compare(entry->Text, text) == 0) return entry->Text;
 
-            if (ctx->StringCount >= ctx->StringBucketCount) ResizeStringBuckets(ctx, ctx->StringBucketCount * 2);
+            if (table.Count >= table.BucketCount) ResizeStringBuckets(ctx, table.BucketCount * 2);
 
             SArena* arena = StringArena(ctx);
-            auto* entry = SArena_PushStruct(arena, Context::InternedString);
+            auto* entry = SArena_PushStruct(arena, Internal::StringTable::Entry);
             const u32 length = SStr_Length(text);
             SChar* copy = (SChar*)SArena_Alloc(arena, (size_t)(length + 1) * sizeof(SChar), alignof(SChar));
             SStr_CopyCounted(copy, length + 1, text, length);
-            auto** bucket = &ctx->Strings[hash & (ctx->StringBucketCount - 1)];
+            auto** bucket = &table.Buckets[hash & (table.BucketCount - 1)];
             *entry = { *bucket, hash, copy };
             *bucket = entry;
-            ctx->StringCount++;
+            table.Count++;
             return copy;
         }
 
         void CompactInternedStrings()
         {
             Context* ctx = g_Context;
+            auto& table = ctx->Strings;
             SArena* previous = StringArena(ctx);
-            if (previous->Used < c_internCompactionFloor || previous->Used < ctx->StringBytesAfterCompaction * 2) return;
+            if (previous->Used < c_internCompactionFloor || previous->Used < table.BytesAfterCompaction * 2) return;
 
-            ctx->StringArenaIndex ^= 1;
+            table.ArenaIndex ^= 1;
             SArena_Reset(StringArena(ctx));
             u32 bucketCount = c_initialStringBuckets;
             while (bucketCount < SSparseSet_Count(&ctx->ElementPool)) bucketCount *= 2;
-            ctx->StringBucketCount = 0;
-            ctx->StringCount = 0;
+            table.BucketCount = 0;
+            table.Count = 0;
             ResizeStringBuckets(ctx, bucketCount);
             SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element)
             {
                 if (element.ID.Text) element.ID.Text = InternString(element.ID.Text, HashString(element.ID.Text));
             });
             SArena_ResetAndDecommit(previous);
-            ctx->StringBytesAfterCompaction = StringArena(ctx)->Used;
+            table.BytesAfterCompaction = StringArena(ctx)->Used;
         }
 
         template <typename Func> S_FORCEINLINE bool VisitPaintChildren(Element* element, Func&& visit)
@@ -232,7 +261,7 @@ namespace UI
                 && RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
             {
                 const f32 focusT = element->State.SampleFocusT();
-                if (focusT > 0.0f) Chrome::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
+                if (focusT > 0.0f) DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
             }
             if (!found)
             {
@@ -246,7 +275,7 @@ namespace UI
         {
             if (g_Context->BuiltThisFrame == SSparseSet_Count(&g_Context->ElementPool))
             {
-                g_Context->NavRootMemo = {};
+                g_Context->Nav.RootMemo = {};
                 return;
             }
             const u32 currentFrame = g_Context->CurrentFrame;
@@ -259,7 +288,7 @@ namespace UI
                     Internal::RetireElementInput(element.ID);
                     return true;
                 });
-            g_Context->NavRootMemo = {};
+            g_Context->Nav.RootMemo = {};
         }
 
         S_FORCEINLINE u64 HashKeyed(const SChar* prefix, u64 key, u64 seed = 14695981039346656037ull)
@@ -301,7 +330,7 @@ namespace UI
             return element;
         }
 
-        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptions& options, const ElementType& type)
+        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptionsData& options, const ElementType& type)
         {
             Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
 
@@ -407,16 +436,8 @@ namespace UI
                 .TouchActionNone = bo.TouchAction.Or(TouchAction::Auto) == TouchAction::None,
             };
 
-            element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == elementId
-                && flags.Droppable && !flags.Disabled && (flags.DropKinds & ctx->Drop.Summary.Kinds) != 0;
             style.Cursor = flags.Disabled ? Cursor::Arrow : so.Cursor.Or(Cursor::Arrow);
-            if (ctx->DragState.SourceID == element->ID && (!flags.Draggable || !flags.MouseClickable || flags.Disabled))
-            {
-                ctx->DragState.Cancelled = true;
-                CancelDrag(element->ID);
-            }
-
-            style.Layer = so.Layer.Or((ctx->FloatingStackDepth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->CurrentFloatingLayer : Layer::Normal);
+            style.Layer = so.Layer.Or((ctx->Floating.Depth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->Floating.CurrentLayer : Layer::Normal);
             S_FAIL_IF((u8)style.Layer >= (u8)Layer::Count, S("Invalid element layer"));
             style.Opacity = so.Opacity.Or(flags.Disabled ? Theme::DisabledOpacity : 1.0f);
 
@@ -425,8 +446,8 @@ namespace UI
             element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
             element->VisualTransform = {};
 
-            if (ctx->FloatingRootClaimID == UINT64_MAX) ctx->FloatingRootClaimID = elementId;
-            element->State.FloatingRootID = ctx->FloatingRootClaimID.Value;
+            if (ctx->Floating.RootClaimID == UINT64_MAX) ctx->Floating.RootClaimID = elementId;
+            element->State.FloatingRootID = ctx->Floating.RootClaimID.Value;
 
             element->Hierarchy.Parent = ctx->CurrentParent;
             element->LogicalParent = ctx->CurrentLogicalParent;
@@ -434,41 +455,27 @@ namespace UI
             {
                 element->State.ParentKeyboardNavRootID = 0;
                 ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
-                if (flags.IsKeyboardNavRoot()) ctx->KeyboardNavRootID = element->ID;
-                return *element;
-            }
-
-            if (ctx->CurrentParent->Hierarchy.Last)
-            {
-                ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
-                element->Hierarchy.Prev = ctx->CurrentParent->Hierarchy.Last;
-                ctx->CurrentParent->Hierarchy.Last = element;
             }
             else
             {
-                ctx->CurrentParent->Hierarchy.First = ctx->CurrentParent->Hierarchy.Last = element;
-            }
-            ctx->CurrentParent->Hierarchy.ChildCount++;
-            ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
+                if (ctx->CurrentParent->Hierarchy.Last)
+                {
+                    ctx->CurrentParent->Hierarchy.Last->Hierarchy.Next = element;
+                    element->Hierarchy.Prev = ctx->CurrentParent->Hierarchy.Last;
+                    ctx->CurrentParent->Hierarchy.Last = element;
+                }
+                else
+                {
+                    ctx->CurrentParent->Hierarchy.First = ctx->CurrentParent->Hierarchy.Last = element;
+                }
+                ctx->CurrentParent->Hierarchy.ChildCount++;
+                ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
 
-            Element* lp = element->LogicalParent;
-            element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
+                Element* lp = element->LogicalParent;
+                element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
+            }
 
-            Element* owningRoot = Internal::ResolveParentKeyboardNavRoot(element);
-            if (owningRoot && owningRoot->State.KeyboardFocusTargetID == element->ID.Value)
-            {
-                const KeyboardFocusState state = owningRoot->State.KeyboardFocusTargetState;
-                const bool valid = (state == KeyboardFocusState::Hot && flags.KeyboardFocusable)
-                                   || (state == KeyboardFocusState::Active && (flags.KeyboardActivatable || flags.IsKeyboardNavRoot()));
-                if (!valid && !Internal::RestoreSuspendedKeyboardFocus(element, false)) Internal::ClearKeyboardFocusTarget(owningRoot);
-            }
-            if (flags.IsKeyboardNavRoot()
-                && (!owningRoot
-                    || (owningRoot->ID == ctx->KeyboardNavRootID && owningRoot->State.KeyboardFocusTargetID == element->ID.Value
-                        && owningRoot->State.KeyboardFocusTargetState == KeyboardFocusState::Active)))
-            {
-                ctx->KeyboardNavRootID = element->ID;
-            }
+            Internal::SyncElementInput(element);
             return *element;
         }
 
@@ -498,46 +505,43 @@ namespace UI
 
     void AddAppBarControlArea(Rect32 area)
     {
-        if (g_Context->AppBarControlAreaCount < Context::MAX_APP_BAR_AREAS)
-            g_Context->AppBarControlAreas[g_Context->AppBarControlAreaCount++] = area;
+        if (g_Context->AppBar.ControlCount < Internal::AppBarState::MAX_AREAS)
+            g_Context->AppBar.ControlAreas[g_Context->AppBar.ControlCount++] = area;
     }
 
     void AddAppBarDragArea(Rect32 area)
     {
-        if (g_Context->AppBarDragAreaCount < Context::MAX_APP_BAR_AREAS)
-            g_Context->AppBarDragAreas[g_Context->AppBarDragAreaCount++] = area;
+        if (g_Context->AppBar.DragCount < Internal::AppBarState::MAX_AREAS)
+            g_Context->AppBar.DragAreas[g_Context->AppBar.DragCount++] = area;
     }
 
-    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes)
+    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
+        const Environment& initialEnv, const HostCallbacks& host)
     {
         Context* ctx = SArena_PushAndZeroStruct(permanentArena, Context);
+        ctx->Frame = CreateFrameState(permanentArena, initialEnv, host);
+        BindFrameState(ctx->Frame);
+        g_Context = ctx;
         ctx->Theme = Theme::Internal::Create(permanentArena, themes);
         Theme::Internal::Bind(ctx->Theme);
         ctx->Settings = Settings::Internal::Create(permanentArena);
         Settings::Internal::Bind(ctx->Settings);
-        Settings::Internal::Load();
-        ctx->Actions = Input::Internal::Create(permanentArena, { Runtime::Settings::Save, Runtime::Settings::RequestSaveAfterInitialization });
+        ctx->Actions = Input::Internal::Create(permanentArena, { SaveSettings, RequestSaveSettings, ConsumeActionEvent });
         Input::Internal::Bind(ctx->Actions);
-        Runtime::Settings::RegisterSection({ S("hotkeys"), Input::Internal::LoadBindings, Input::Internal::SaveBindings, nullptr });
         Input::Internal::RegisterBuiltins();
-        ctx->Overlay = DebugOverlay::Create(permanentArena);
-        DebugOverlay::Bind(ctx->Overlay);
-        ctx->Touch = CreateTouchState(permanentArena);
+        InitInput(permanentArena);
 
         ctx->Arena = permanentArena;
         ctx->OwnerThread = SCurrentThreadId();
         ctx->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
         ctx->FrameContext->Arena = frameArena;
         ctx->ElementPool = SSparseSet_Make<Element>(512, "element pool", 16ULL << 30);
-        ctx->StringArenas[0] = SArena_MakeSmall("element ids");
-        ctx->StringArenas[1] = SArena_MakeSmall("element ids");
+        ctx->Strings.Arenas[0] = SArena_MakeSmall("element ids");
+        ctx->Strings.Arenas[1] = SArena_MakeSmall("element ids");
         ResizeStringBuckets(ctx, c_initialStringBuckets);
         Bind(ctx);
         return ctx;
     }
-
-    void Internal::CompleteRegistration() { Input::Internal::CompleteRegistration(); }
-    void Internal::ShutdownProcess() { TextInternal::Shutdown(); }
 
     void Internal::Destroy(Context* ctx)
     {
@@ -545,30 +549,52 @@ namespace UI
         Context* previous = g_Context;
         g_Context = ctx;
         SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element) { ReleaseElementData(element); });
-        for (u32 i = 0; i < ctx->FrameDropCount; ++i) ::Input::Internal::Drop::Release(ctx->FrameDrops[i]);
-        ctx->FrameDropCount = 0;
-        g_Context = previous == ctx ? nullptr : previous;
+        DestroyInput(ctx);
+        if (previous == ctx) Bind(nullptr);
+        else g_Context = previous;
         for (ElementDataPool* pool = ctx->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
         ctx->DataPools = nullptr;
-        SArena_Release(&ctx->StringArenas[0]);
-        SArena_Release(&ctx->StringArenas[1]);
+        SArena_Release(&ctx->Strings.Arenas[0]);
+        SArena_Release(&ctx->Strings.Arenas[1]);
         SSparseSet_Release(&ctx->ElementPool);
     }
 
     void Internal::Bind(Context* ctx)
     {
         g_Context = ctx;
+        BindFrameState(ctx ? ctx->Frame : nullptr);
         Theme::Internal::Bind(ctx ? ctx->Theme : nullptr);
         Settings::Internal::Bind(ctx ? ctx->Settings : nullptr);
         Input::Internal::Bind(ctx ? ctx->Actions : nullptr);
-        DebugOverlay::Bind(ctx ? ctx->Overlay : nullptr);
         if (ctx) Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
+    }
+
+    void Internal::CompleteInitialization() { Input::Internal::CompleteRegistration(); }
+
+    void Internal::RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)())
+    {
+        g_onTextFrameEnd = onFrameEnd;
+        g_onTextShutdown = onShutdown;
+    }
+
+    void Internal::ShutdownProcess()
+    {
+        if (g_onTextShutdown) g_onTextShutdown();
+    }
+
+    Color Internal::PrepareFrame(bool systemAppearanceChanged)
+    {
+        Settings::Internal::SyncMotion();
+        if (systemAppearanceChanged && Settings::IsFollowingSystemTheme()) Settings::Internal::RefreshTheme();
+        Theme::Internal::UpdateTransitions();
+        Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
+        return Theme::GetColor(Theme::ColorToken::Background);
     }
 
     const Rect32* Internal::GetDragAreas(u32* outCount)
     {
-        *outCount = g_Context->AppBarDragAreaCount;
-        return g_Context->AppBarDragAreas;
+        *outCount = g_Context->AppBar.DragCount;
+        return g_Context->AppBar.DragAreas;
     }
 
     Internal::DropAnswer Internal::GetDropAnswer()
@@ -577,18 +603,17 @@ namespace UI
         return { drop.Active && drop.TargetID.IsValid() ? drop.TargetKinds : 0u, drop.EventsRead };
     }
 
-    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
+    void Internal::BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
     {
         auto* ctx = g_Context;
         S_FAIL_IF(ctx->FrameDataActive, S("Previous UI frame data was not closed"));
         S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("UI frames run on the thread that created the context"));
+        Input::Internal::BeginFrame();
         ctx->FrameDataActive = true;
         ctx->FrameComplete = false;
         ctx->CurrentFrame++;
-        Input::Internal::BeginFrame();
-        ctx->DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
 
-        const f32 dt = Runtime::GetFrameDeltaMs() / 1000.0f;
+        const f32 dt = UI::GetFrameDeltaMs() / 1000.0f;
         const f32 rawRate = (dt > 0.0f && isfinite(dt)) ? 1.0f - powf(2.0f, -60.0f * dt) : 0.0f;
         ctx->AnimRate = Settings::IsMotionReduced() ? 1.0f : max(0.0f, min(rawRate, 1.0f));
 
@@ -597,43 +622,30 @@ namespace UI
         ctx->FrameContext->WindowSize = { (u32)(windowSize.Width / safeScale), (u32)(windowSize.Height / safeScale) };
         ctx->FrostEnabled = Settings::IsFrostedLayersEnabled();
 
-        Internal::ResetFrameInput();
-
-        ctx->FloatingStackDepth = 0;
-        ctx->FloatingRootClaimID = 0;
-        ctx->CurrentFloatingLayer = Layer::Normal;
+        Internal::BeginFrameInput(doubleClickTimeMs);
+        ctx->Floating.Reset();
     }
 
-    void Build()
+    void Internal::Build()
     {
         auto* ctx = g_Context;
-        Internal::RouteFrameInput();
-        ctx->AppBarControlAreaCount = ctx->AppBarDragAreaCount = ctx->BuiltThisFrame = 0;
-        ctx->PreviousKeyboardNavRootID = ctx->KeyboardNavRootID;
-        ctx->KeyboardNavRootID = 0;
-        ctx->KeyboardNavRootExplicitlyChanged = false;
-        ctx->StyleStackDepth = 0;
-        ctx->CurrentStyle = {};
+        Internal::BeginBuildInput();
+        ctx->AppBar.Reset();
+        ctx->BuiltThisFrame = 0;
+        ctx->Styles.Reset();
         ctx->CurrentParent = ctx->CurrentLogicalParent = nullptr;
 
         const Size32 win = ctx->FrameContext->WindowSize;
         MakeElement(S("__root"), ElementOptions{}.Width(SizePixels(win.Width)).Height(SizePixels(win.Height)).KeyboardNavRootY());
     }
 
-    void EndFrame()
+    void Internal::EndFrame()
     {
         auto* ctx = g_Context;
         Internal::CheckBalanced(S("The frame's build"));
-        S_FAIL_IF(ctx->StyleStackDepth != 0);
+        S_FAIL_IF(ctx->Styles.Depth != 0);
 
-        Internal::ApplyKeyboardScroll();
-
-        if (ctx->Mouse[0].Pressed && ctx->ActiveID[0] == 0)
-        {
-            Element* root = SSparseSet_Find(&ctx->ElementPool, ctx->KeyboardNavRootID.Value);
-            if (!root) root = ctx->RootElement;
-            if (root && root->Behavior.IsKeyboardNavRoot()) Internal::ClearKeyboardFocusTarget(root);
-        }
+        Internal::FinishBuildInput();
 
         const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
         const Size32 window = ctx->FrameContext->WindowSize;
@@ -648,35 +660,33 @@ namespace UI
         LayoutMeasure(ctx->RootElement, wc, GetArena(), perfPlace);
         const u64 arrangeStart = Time::GetHighResTicks();
         const LayoutResult layout = LayoutArrange(ctx->RootElement, GetArena(), ctx->AnimRate);
-        if (ctx->Drop.Active && Internal::UpdateDropTarget(true) != ctx->Drop.TargetID)
-            Runtime::RequestNextFrame(Runtime::FrameReason::Input);
+        Internal::UpdatePostLayoutDrop();
 
         Crash::NotePhase(Crash::Phase::Render);
         const u64 renderStart = Time::GetHighResTicks();
         if (ctx->RootElement)
         {
             RenderElement(ctx->RootElement);
-            if (ctx->CurrentInputModality == InputModality::Keyboard)
-                if (Element* focusTarget = Internal::ResolveKeyboardFocusTarget())
-                    RenderKeyboardFocusOverlayElement(ctx->RootElement, focusTarget, 1.0f);
+            if (Element* focusTarget = Internal::ResolveKeyboardFocusOverlayTarget())
+                RenderKeyboardFocusOverlayElement(ctx->RootElement, focusTarget, 1.0f);
         }
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
-        if (layout.NeedsAnotherFrame) Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+        if (layout.NeedsAnotherFrame) UI::RequestNextFrame(UI::FrameReason::Animation);
 
         const f32 measureMs = (f32)((arrangeStart - measureStart) * ticksToMs);
         const f32 arrangeMs = (f32)((renderStart - arrangeStart) * ticksToMs);
         const f32 renderMs = (f32)((renderEnd - renderStart) * ticksToMs);
         Perf::RecordUiPhases(measureMs + arrangeMs, renderMs);
-        constexpr f32 kSmoothing = 0.1f;
-        ctx->Phases.MeasureMs += (measureMs - ctx->Phases.MeasureMs) * kSmoothing;
-        ctx->Phases.ArrangeMs += (arrangeMs - ctx->Phases.ArrangeMs) * kSmoothing;
-        ctx->Phases.RenderMs += (renderMs - ctx->Phases.RenderMs) * kSmoothing;
+        constexpr f32 c_smoothing = 0.1f;
+        ctx->Phases.MeasureMs += (measureMs - ctx->Phases.MeasureMs) * c_smoothing;
+        ctx->Phases.ArrangeMs += (arrangeMs - ctx->Phases.ArrangeMs) * c_smoothing;
+        ctx->Phases.RenderMs += (renderMs - ctx->Phases.RenderMs) * c_smoothing;
 
-        TextInternal::ReleaseFrameResources();
         Internal::PruneKeyboardNavFocus();
         PruneElementPool();
         CompactInternedStrings();
+        if (g_onTextFrameEnd) g_onTextFrameEnd();
         ctx->FrameComplete = true;
     }
 
@@ -736,7 +746,7 @@ namespace UI
         }
     }
 
-    Element& MakeElement(const SChar* id, const ElementOptions& options, const ElementType& type)
+    Element& MakeElement(const SChar* id, const ElementOptionsData& options, const ElementType& type)
     {
         S_FAIL_IF(!id || !id[0], S("An element ID is required"));
         Context* ctx = g_Context;
@@ -751,7 +761,7 @@ namespace UI
         return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
     }
 
-    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options, const ElementType& type)
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptionsData& options, const ElementType& type)
     {
         S_FAIL_IF(!prefix || !prefix[0], S("A keyed element ID requires a prefix"));
         Context* ctx = g_Context;
@@ -776,7 +786,7 @@ namespace UI
 
     Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
 
-    void RequestStateAnimation() { Runtime::RequestNextFrame(Runtime::FrameReason::Animation); }
+    void Internal::RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
 
     const Element* GetRootElement()
     {
@@ -796,7 +806,7 @@ namespace UI
     void Internal::CheckBalanced(const SChar* builder)
     {
         auto* ctx = g_Context;
-        if (ctx->FloatingStackDepth != 0)
+        if (ctx->Floating.Depth != 0)
         {
             SChar message[160];
             SStr_Format(message, S("%s ended with a floating layer still open: BeginFloatingLayer is missing its EndFloatingLayer."), builder);
@@ -821,31 +831,33 @@ namespace UI
     void BeginFloatingLayer(Layer layer)
     {
         auto* ctx = g_Context;
-        S_FAIL_IF(ctx->FloatingStackDepth >= Context::MAX_FLOATING_DEPTH);
-        ctx->FloatingStack[ctx->FloatingStackDepth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, ctx->FloatingRootClaimID, ctx->CurrentFloatingLayer };
+        auto& f = ctx->Floating;
+        S_FAIL_IF(f.Depth >= Internal::FloatingState::MAX_DEPTH);
+        f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer };
         ctx->CurrentParent = ctx->RootElement;
-        ctx->CurrentFloatingLayer = layer;
-        ctx->FloatingRootClaimID = UINT64_MAX;
+        f.CurrentLayer = layer;
+        f.RootClaimID = UINT64_MAX;
     }
 
     void EndFloatingLayer()
     {
         auto* ctx = g_Context;
-        S_FAIL_IF(ctx->FloatingStackDepth == 0, S("EndFloatingLayer has no matching BeginFloatingLayer"));
+        auto& f = ctx->Floating;
+        S_FAIL_IF(f.Depth == 0, S("EndFloatingLayer has no matching BeginFloatingLayer"));
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(S("A floating layer"));
-        const auto& saved = ctx->FloatingStack[--ctx->FloatingStackDepth];
-        ctx->FloatingRootClaimID = saved.FloatingRootID;
-        ctx->CurrentFloatingLayer = saved.FloatingLayer;
+        const auto& saved = f.Stack[--f.Depth];
+        f.RootClaimID = saved.FloatingRootID;
+        f.CurrentLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
         ctx->CurrentLogicalParent = saved.LogicalParent;
     }
 
     void PushInheritedStyle(const InheritedStyle& style)
     {
-        auto* ctx = g_Context;
-        S_FAIL_IF(ctx->StyleStackDepth >= Context::MAX_STYLE_STACK_DEPTH);
-        ctx->StyleStack[ctx->StyleStackDepth++] = ctx->CurrentStyle;
-        InheritedStyle& cur = ctx->CurrentStyle;
+        auto& s = g_Context->Styles;
+        S_FAIL_IF(s.Depth >= Internal::StyleState::MAX_DEPTH);
+        s.Stack[s.Depth++] = s.Current;
+        InheritedStyle& cur = s.Current;
         cur.Size = style.Size.Or(cur.Size);
         cur.FontColor = style.FontColor.Or(cur.FontColor);
         if (style.FontFamily) cur.FontFamily = style.FontFamily;
@@ -858,11 +870,12 @@ namespace UI
 
     void PopInheritedStyle()
     {
-        S_FAIL_IF(g_Context->StyleStackDepth == 0);
-        g_Context->CurrentStyle = g_Context->StyleStack[--g_Context->StyleStackDepth];
+        auto& s = g_Context->Styles;
+        S_FAIL_IF(s.Depth == 0);
+        s.Current = s.Stack[--s.Depth];
     }
 
-    const InheritedStyle& GetInheritedStyle() { return g_Context->CurrentStyle; }
+    const InheritedStyle& GetInheritedStyle() { return g_Context->Styles.Current; }
 
     void ScrollTo(ElementID scrollableID, Transform32 target)
     {
@@ -919,9 +932,9 @@ namespace UI
     SArena* GetArena() { return g_Context->FrameContext->Arena; }
     SArena* GetPermanentArena() { return g_Context->Arena; }
     Size32 GetWindowSize() { return g_Context->FrameContext->WindowSize; }
-    Layer GetCurrentFloatingLayer() { return g_Context->CurrentFloatingLayer; }
+    Layer GetCurrentFloatingLayer() { return g_Context->Floating.CurrentLayer; }
     bool IsFrostEnabled() { return g_Context->FrostEnabled; }
-    Cursor GetFrameCursor() { return g_Context->FrameCursor; }
+    Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
     f32 GetAnimationRate() { return g_Context->AnimRate; }
@@ -929,7 +942,7 @@ namespace UI
     u32 GetElementPoolCapacity() { return g_Context->ElementPool.DenseCapacity; }
     PhaseTimings GetPhaseTimings() { return g_Context->Phases; }
 
-    void ValidateElementData(const Element& element, const ElementType& type)
+    void Internal::ValidateElementData(const Element& element, const ElementType& type)
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("Element data belongs to the UI thread"));
         S_FAIL_IF(!g_Context->FrameDataActive || element.State.LastFrameUsed != g_Context->CurrentFrame,
@@ -943,7 +956,7 @@ namespace UI
         }
     }
 
-    void EndFrameData()
+    void Internal::EndFrameData()
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("UI frames run on the thread that created the context"));
         g_Context->FrameDataActive = g_Context->FrameComplete = false;
@@ -968,518 +981,5 @@ namespace UI
         SChar* copy = (SChar*)SArena_Alloc(GetArena(), ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
         memcpy(copy, text, ((size_t)len + 1) * sizeof(SChar));
         return copy;
-    }
-
-    Json::Value CaptureString(SArena* arena, SString value)
-    {
-        const u32 len = value.Data ? SString_Length(value) : 0;
-        SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
-        if (len) memcpy(copy, SString_Cstr(value), len * sizeof(SChar));
-        copy[len] = 0;
-        Json::Value r = {};
-        r.Type = Json::Type::String;
-        r.StringValue = { copy, len };
-        return r;
-    }
-
-    Json::Value CaptureColor(SArena* arena, Color c)
-    {
-        SChar text[10];
-        SStr_Format(text, S("#%02x%02x%02x%02x"), c.R, c.G, c.B, c.A);
-        return Json::MakeString(arena, text);
-    }
-
-    Json::Value CaptureIcon(SArena* arena, const Icons::Icon& icon)
-    {
-        if (!icon) return Json::MakeNull();
-        if (Image::IsValid(icon.Bitmap)) return Json::MakeString(arena, S("image"));
-        const u32 value = Icons::GetValue(icon);
-        if (Icons::GetCatalog(icon) == Icons::Catalog::Semantic)
-            if (const SChar* name = Icons::GetName((Icons::Id)value)) return Json::MakeString(arena, name);
-        SChar text[32];
-        SStr_Format(text, S("catalog:%u:0x%x"), (u32)Icons::GetCatalog(icon), value);
-        return Json::MakeString(arena, text);
-    }
-
-    namespace
-    {
-        struct CaptureCtx
-        {
-            SArena* Arena;
-            bool Defaults = false;
-
-            void Set(Json::Value* o, const SChar* k, Json::Value v) const { Json::ObjectSet(Arena, o, k, v); }
-
-            Json::Value ID(ElementID id) const
-            {
-                if (!id.IsValid()) return Json::MakeNull();
-                SChar text[19];
-                SStr_Format(text, S("0x%016llx"), (unsigned long long)id.Value);
-                return Json::MakeString(Arena, text);
-            }
-
-            Json::Value Rect(Rect32 r) const
-            {
-                Json::Value o = Json::MakeObject(Arena, 4);
-                Set(&o, S("x"), Json::MakeNumber(r.Left));
-                Set(&o, S("y"), Json::MakeNumber(r.Top));
-                Set(&o, S("width"), Json::MakeNumber(r.Right - r.Left));
-                Set(&o, S("height"), Json::MakeNumber(r.Bottom - r.Top));
-                return o;
-            }
-
-            template <u32 N> void Name(Json::Value* o, const SChar* k, const SChar* const (&names)[N], u32 v) const
-            {
-                if (Defaults) v = 0;
-                else if (!v) return;
-                Set(o, k, Json::MakeString(Arena, v < N ? names[v] : S("unknown")));
-            }
-
-            void Flag(Json::Value* o, const SChar* k, bool v) const
-            {
-                if (v || Defaults) Set(o, k, Json::MakeBool(!Defaults));
-            }
-
-            void Num(Json::Value* o, const SChar* k, f64 v, f64 fb = 0) const
-            {
-                if (Defaults) v = fb;
-                else if (v == fb) return;
-                Set(o, k, Json::MakeNumber(v));
-            }
-
-            void Col(Json::Value* o, const SChar* k, Color c) const
-            {
-                if (Defaults) c = {};
-                else if (!c.A) return;
-                Set(o, k, CaptureColor(Arena, c));
-            }
-
-            void SizeField(Json::Value* o, const SChar* k, Size s) const
-            {
-                if (Defaults) { Set(o, k, Json::MakeNumber(0)); return; }
-                Json::Value v;
-                if (s.Kind == SizeKind::Fit) v = Json::MakeString(Arena, S("fit"));
-                else if (s.Kind == SizeKind::Fill) v = Json::MakeString(Arena, S("fill"));
-                else if (s.Kind == SizeKind::Percent) { SChar t[8]; SStr_Format(t, S("%u%%"), (u32)s.Value); v = Json::MakeString(Arena, t); }
-                else { if (!s.Value) return; v = Json::MakeNumber(s.Value); }
-                Set(o, k, v);
-            }
-
-            template <typename T> void FourSides(Json::Value* o, const SChar* k, const T (&vals)[4], T autoVal, T zeroVal) const
-            {
-                auto encode = [&](T v) { return v == autoVal ? Json::MakeString(Arena, S("auto")) : Json::MakeNumber(v); };
-                if (Defaults) { Set(o, k, encode(zeroVal)); return; }
-                if (vals[0] == zeroVal && vals[1] == zeroVal && vals[2] == zeroVal && vals[3] == zeroVal) return;
-                if (vals[0] == vals[1] && vals[1] == vals[2] && vals[2] == vals[3]) { Set(o, k, encode(vals[0])); return; }
-                Json::Value sides = Json::MakeArray(Arena, 4);
-                for (T s : vals) Json::ArrayPush(Arena, &sides, encode(s));
-                Set(o, k, sides);
-            }
-
-            Json::Value Transform(Transform32 t) const
-            {
-                Json::Value r = Json::MakeObject(Arena, 4);
-                Num(&r, S("translateX"), t.TranslateX); Num(&r, S("translateY"), t.TranslateY);
-                Num(&r, S("scaleX"), t.ScaleX, 1);      Num(&r, S("scaleY"), t.ScaleY, 1);
-                return r;
-            }
-
-            Json::Value Layout(const LayoutSpec& s) const
-            {
-                Json::Value l = Json::MakeObject(Arena, 8);
-                struct SizeEntry { const SChar* K; Size V; };
-                for (const SizeEntry& e : { SizeEntry{ S("width"), s.Width }, { S("height"), s.Height },
-                         { S("minWidth"), s.MinWidth }, { S("maxWidth"), s.MaxWidth }, { S("minHeight"), s.MinHeight }, { S("maxHeight"), s.MaxHeight } })
-                    SizeField(&l, e.K, e.V);
-                struct EdgeEntry { const SChar* K; Edges V; };
-                for (const EdgeEntry& e : { EdgeEntry{ S("margin"), s.Margin }, { S("padding"), s.Padding }, { S("border"), s.Border } })
-                {
-                    const u16 v[4] = { e.V.Top, e.V.Right, e.V.Bottom, e.V.Left };
-                    FourSides<u16>(&l, e.K, v, UINT16_MAX, 0);
-                }
-                const i16 iv[4] = { s.Inset.Top, s.Inset.Right, s.Inset.Bottom, s.Inset.Left };
-                FourSides<i16>(&l, S("inset"), iv, InsetAuto, InsetAuto);
-                const bool row = s.Direction == FlexDirection::Row;
-                Num(&l, S("rowGap"), row ? s.CrossGap : s.Gap);
-                Num(&l, S("columnGap"), row ? s.Gap : s.CrossGap);
-                Num(&l, S("flexGrow"), s.FlexGrow);
-                Num(&l, S("flexShrink"), s.FlexShrink, 1);
-                constexpr const SChar* dirs[] = { S("column"), S("row"), S("columnReverse"), S("rowReverse") };
-                constexpr const SChar* just[] = { S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
-                constexpr const SChar* items[] = { S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
-                constexpr const SChar* self[] = { S("auto"), S("start"), S("end"), S("center"), S("stretch"), S("baseline") };
-                constexpr const SChar* content[] = { S("stretch"), S("start"), S("end"), S("center"), S("spaceBetween"), S("spaceAround"), S("spaceEvenly") };
-                constexpr const SChar* ovf[] = { S("visible"), S("auto"), S("hidden"), S("scroll") };
-                constexpr const SChar* pos[] = { S("relative"), S("absolute") };
-                constexpr const SChar* wraps[] = { S("nowrap"), S("wrap") };
-                Name(&l, S("flexDirection"), dirs, (u32)s.Direction + (s.Reverse ? 2u : 0u));
-                Name(&l, S("justifyContent"), just, (u32)s.JustifyContent);
-                Name(&l, S("alignItems"), items, (u32)s.AlignItems);
-                Name(&l, S("alignSelf"), self, (u32)s.AlignSelf);
-                Name(&l, S("alignContent"), content, (u32)s.AlignContent);
-                Name(&l, S("overflow"), ovf, (u32)s.Overflow);
-                Name(&l, S("position"), pos, (u32)s.Position);
-                Name(&l, S("flexWrap"), wraps, s.Wrap ? 1u : 0u);
-                Flag(&l, S("ignoresParentScroll"), s.IgnoresParentScroll);
-                return l;
-            }
-
-            Json::Value Style(const ElementStyle& s) const
-            {
-                Json::Value r = Json::MakeObject(Arena, 6);
-                Col(&r, S("backgroundColor"), s.BackgroundColor);
-                Col(&r, S("borderColor"), s.BorderColor);
-                const BorderRadius& rad = s.BorderRadius;
-                if (Defaults || (rad.TopLeft == rad.TopRight && rad.TopRight == rad.BottomRight && rad.BottomRight == rad.BottomLeft))
-                    Num(&r, S("borderRadius"), rad.TopLeft);
-                else
-                {
-                    Json::Value c = Json::MakeArray(Arena, 4);
-                    for (u16 v : { rad.TopLeft, rad.TopRight, rad.BottomRight, rad.BottomLeft }) Json::ArrayPush(Arena, &c, Json::MakeNumber(v));
-                    Set(&r, S("borderRadius"), c);
-                }
-                Num(&r, S("opacity"), s.Opacity, 1);
-                constexpr const SChar* layers[] = { S("normal"), S("raised"), S("overlay"), S("drag"), S("chrome"), S("popup"), S("modal"), S("debug") };
-                constexpr const SChar* cursors[] = { S("arrow"), S("iBeam"), S("hand"), S("sizeNS"), S("sizeWE"), S("sizeNWSE"), S("sizeNESW"), S("sizeAll"), S("wait"), S("notAllowed") };
-                constexpr const SChar* mats[] = { S("solid"), S("frost") };
-                static_assert(sizeof(layers) / sizeof(layers[0]) == (u32)Layer::Count && sizeof(cursors) / sizeof(cursors[0]) == (u32)Cursor::Count);
-                Name(&r, S("layer"), layers, (u32)s.Layer);
-                Name(&r, S("cursor"), cursors, (u32)s.Cursor);
-                Name(&r, S("material"), mats, (u32)s.Material);
-                if (s.HasShadow || Defaults)
-                {
-                    Json::Value sh = Json::MakeObject(Arena, 5);
-                    Set(&sh, S("color"), CaptureColor(Arena, Defaults ? Color{} : s.Shadow.ShadowColor));
-                    Num(&sh, S("blurRadius"), s.Shadow.BlurRadius);
-                    Num(&sh, S("offsetX"), s.Shadow.OffsetX);
-                    Num(&sh, S("offsetY"), s.Shadow.OffsetY);
-                    Num(&sh, S("spread"), s.Shadow.Spread);
-                    Set(&r, S("boxShadow"), sh);
-                }
-                return r;
-            }
-
-            Json::Value Behavior(const ElementBehavior& b) const
-            {
-                Json::Value f = Json::MakeObject(Arena, 4);
-                struct FlagEntry { const SChar* K; u32 V; };
-                for (const FlagEntry& e : { FlagEntry{ S("disabled"), b.Disabled }, { S("selected"), b.Selected },
-                         { S("clickable"), b.MouseClickable }, { S("hoverable"), b.Hoverable }, { S("draggable"), b.Draggable },
-                         { S("droppable"), b.Droppable }, { S("keyboardFocusable"), b.KeyboardFocusable },
-                         { S("keyboardActivatable"), b.KeyboardActivatable }, { S("skipTabOrder"), b.SkipTabOrder },
-                         { S("hideScrollbar"), b.HideScrollbar } })
-                    Flag(&f, e.K, e.V != 0);
-                return f;
-            }
-
-            Json::Value State(const ElementState& st) const
-            {
-                constexpr const SChar* focusNames[] = { S("none"), S("hot"), S("active") };
-                Json::Value r = Json::MakeObject(Arena, 3);
-                Flag(&r, S("hot"), st.IsHot);
-                Flag(&r, S("active"), st.IsActive);
-                Flag(&r, S("dropTarget"), st.IsDropTarget);
-                Name(&r, S("keyboardFocus"), focusNames, (u32)st.KeyboardFocus);
-                return r;
-            }
-
-            Json::Value Scroll(f64 x, f64 y, f64 ow, f64 oh, f64 tx, f64 ty) const
-            {
-                Json::Value sc = Json::MakeObject(Arena, 6);
-                Set(&sc, S("x"), Json::MakeNumber(x));
-                Set(&sc, S("y"), Json::MakeNumber(y));
-                Set(&sc, S("overflowWidth"), Json::MakeNumber(ow));
-                Set(&sc, S("overflowHeight"), Json::MakeNumber(oh));
-                Num(&sc, S("targetX"), tx, x);
-                Num(&sc, S("targetY"), ty, y);
-                return sc;
-            }
-        };
-
-        bool SameRect(Rect32 a, Rect32 b) { return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom; }
-
-        void StripDefaults(Json::Value* data, const Json::Value* defaults, const SChar* type)
-        {
-            if (!Json::IsObject(data)) return;
-            u32 kept = 0;
-            for (u32 i = 0; i < data->ObjectValue.Count; ++i)
-            {
-                Json::Member& m = data->ObjectValue.Members[i];
-                const Json::Value* fb = Json::Get(defaults, m.Key);
-                if (!fb)
-                {
-                    SChar msg[256];
-                    SStr_Format(msg, S("%s data has a field, %s, that its default data lacks: CaptureData must write every field"), type, m.Key);
-                    S_FAIL(msg);
-                }
-                if (Json::IsObject(&m.Value) && Json::IsObject(fb)) { StripDefaults(&m.Value, fb, type); if (!m.Value.ObjectValue.Count) continue; }
-                else if (Json::Equal(&m.Value, fb)) continue;
-                data->ObjectValue.Members[kept++] = m;
-            }
-            data->ObjectValue.Count = kept;
-        }
-
-        bool ChildrenOverflow(const Element& el)
-        {
-            const Rect32 box = el.Geometry.PaddingRect;
-            for (const Element* c = FirstChildOf(&el); c; c = NextSiblingOf(c))
-            {
-                if (c->Layout.Position == Position::Absolute) continue;
-                const Rect32 r = c->Geometry.BorderRect;
-                if (r.Left < box.Left || r.Top < box.Top || r.Right > box.Right || r.Bottom > box.Bottom) return true;
-            }
-            return false;
-        }
-
-        struct CapturedElement { const Element* Source; u16 Depth; Json::Value Data; const Json::Value* Defaults; };
-
-        const Json::Value* OwnName(const Json::Value& data)
-        {
-            for (const SChar* key : { S("label"), S("title"), S("text") })
-                if (const Json::Value* v = Json::Get(&data, key); v && Json::IsString(v) && v->StringValue.Length) return v;
-            return nullptr;
-        }
-
-        const Json::Value* OwnIcon(const Json::Value& data)
-        {
-            const Json::Value* v = Json::Get(&data, S("icon"));
-            return v && Json::IsString(v) ? v : nullptr;
-        }
-
-        Json::Value AccessibleName(SArena* arena, const CapturedElement* cap, u32 count, u32 index)
-        {
-            const Element& el = *cap[index].Source;
-            if (!el.Behavior.MouseClickable && !el.Behavior.KeyboardFocusable) return Json::MakeNull();
-            if (const Json::Value* own = OwnName(cap[index].Data)) return *own;
-
-            constexpr u32 c_maxName = 160;
-            SChar* text = (SChar*)SArena_Alloc(arena, (c_maxName + 1) * sizeof(SChar), alignof(SChar));
-            u32 len = 0;
-            const Json::Value* icon = OwnIcon(cap[index].Data);
-            for (u32 i = index + 1; i < count && cap[i].Depth > cap[index].Depth && len < c_maxName;)
-            {
-                const Json::Value* part = OwnName(cap[i].Data);
-                if (!part) { if (!icon) icon = OwnIcon(cap[i].Data); ++i; continue; }
-                if (len) text[len++] = u' ';
-                const u32 take = min(part->StringValue.Length, c_maxName - min(len, c_maxName));
-                memcpy(text + len, part->StringValue.Chars, take * sizeof(SChar));
-                len += take;
-                const u16 depth = cap[i].Depth;
-                for (++i; i < count && cap[i].Depth > depth; ++i) {}
-            }
-            if (!len) return icon ? *icon : Json::MakeNull();
-            text[len] = 0;
-            Json::Value r = {};
-            r.Type = Json::Type::String;
-            r.StringValue = { text, len };
-            return r;
-        }
-
-        Json::Value CaptureElement(const CaptureCtx& w, const Element& el, Rect32 viewport, Json::Value data, Json::Value name,
-            const Json::Value* dataDefaults)
-        {
-            SArena* arena = w.Arena;
-            Json::Value r = Json::MakeObject(arena, 14);
-            auto field = [&](const SChar* key, Json::Value v)
-            {
-                if (!Json::IsObject(&v) || v.ObjectValue.Count) Json::ObjectSet(arena, &r, key, v);
-            };
-            field(S("id"), Json::MakeString(arena, el.ID.Text));
-            field(S("elementId"), w.ID(el.ID));
-            field(S("type"), Json::MakeString(arena, el.Type->Name));
-            if (Json::IsString(&name)) field(S("name"), name);
-            const Element* parent = LogicalParentOf(&el);
-            const Element* vp = VisualParentOf(&el);
-            if (parent) field(S("parent"), w.ID(parent->ID));
-            if (vp && vp != parent) field(S("visualParent"), w.ID(vp->ID));
-
-            const Rect32 border = WindowRect(&el, el.Geometry.BorderRect);
-            const Rect32 content = WindowRect(&el, el.Geometry.ContentRect);
-            const Rect32 hit = RectIntersection(HitRect(&el), viewport);
-            Json::Value geo = Json::MakeObject(arena, 4);
-            Json::ObjectSet(arena, &geo, S("border"), w.Rect(border));
-            if (!SameRect(content, border)) Json::ObjectSet(arena, &geo, S("content"), w.Rect(content));
-            if (!SameRect(hit, border)) Json::ObjectSet(arena, &geo, S("hit"), w.Rect(hit));
-            if (!el.VisualTransform.IsIdentity()) Json::ObjectSet(arena, &geo, S("transform"), w.Transform(el.VisualTransform));
-            field(S("geometry"), geo);
-            field(S("layout"), w.Layout(el.Layout));
-            field(S("style"), w.Style(el.Style));
-            field(S("behavior"), w.Behavior(el.Behavior));
-            field(S("state"), w.State(el.State));
-            if (el.Internal.Scrollable)
-            {
-                field(S("scroll"), w.Scroll(el.Scroll.PositionX, el.Scroll.PositionY, el.Geometry.OverflowSize.Width,
-                    el.Geometry.OverflowSize.Height, el.Scroll.TargetX, el.Scroll.TargetY));
-            }
-
-            Json::Value diag = Json::MakeArray(arena, 2);
-            auto diagnose = [&](const SChar* code) { Json::ArrayPush(arena, &diag, Json::MakeString(arena, code)); };
-            const bool emptyW = border.Right <= border.Left, emptyH = border.Bottom <= border.Top;
-            const bool empty = emptyW || emptyH;
-            const bool zeroW = el.Layout.Width.Kind == SizeKind::Pixels && el.Layout.Width.Value == 0 && el.Layout.FlexGrow == 0;
-            const bool zeroH = el.Layout.Height.Kind == SizeKind::Pixels && el.Layout.Height.Value == 0 && el.Layout.FlexGrow == 0;
-            bool inherited = false;
-            if (vp)
-            {
-                const Rect32 pb = WindowRect(vp, vp->Geometry.BorderRect);
-                inherited = pb.Right <= pb.Left || pb.Bottom <= pb.Top || !SameRect(RectIntersection(HitRect(vp), viewport), pb);
-            }
-            if (!inherited)
-            {
-                if (empty && !((!emptyW || zeroW) && (!emptyH || zeroH))) diagnose(S("zeroSize"));
-                else if (!empty && hit.Right <= hit.Left) diagnose(S("clipped"));
-                else if (!empty && !SameRect(hit, border)) diagnose(S("partiallyClipped"));
-            }
-            if (!empty && !el.Internal.Scrollable && ChildrenOverflow(el)) diagnose(S("overflow"));
-            if (const Json::Value* trunc = Json::Get(&data, S("truncated")); trunc && Json::AsBool(trunc)) diagnose(S("truncated"));
-            if (diag.ArrayValue.Count) field(S("diagnostics"), diag);
-
-            StripDefaults(&data, dataDefaults, el.Type->Name);
-            field(S("data"), data);
-            return r;
-        }
-    }
-
-    FrameSnapshot CaptureFrame(SArena* destination)
-    {
-        S_FAIL_IF(!g_Context || !destination || destination == g_Context->FrameContext->Arena,
-            S("Frame capture requires a separate destination arena"));
-        S_FAIL_IF(SCurrentThreadId() != g_Context->OwnerThread || !g_Context->FrameDataActive || !g_Context->FrameComplete,
-            S("Frame capture requires a completed UI frame, on the context's thread"));
-
-        const CaptureCtx w = { destination, false };
-        constexpr const SChar* c_focusNames[] = { S("none"), S("hot"), S("active") };
-        FrameSnapshot snap = { g_Context->CurrentFrame, Json::MakeObject(destination, 12) };
-        Json::ObjectSet(destination, &snap.Root, S("schemaVersion"), Json::MakeNumber(2));
-        Json::ObjectSet(destination, &snap.Root, S("frame"), Json::MakeNumber(snap.Frame));
-        Json::ObjectSet(destination, &snap.Root, S("width"), Json::MakeNumber(GetWindowSize().Width));
-        Json::ObjectSet(destination, &snap.Root, S("height"), Json::MakeNumber(GetWindowSize().Height));
-        Json::ObjectSet(destination, &snap.Root, S("scale"), Json::MakeNumber(g_Context->FrameContext->Scale));
-        Json::ObjectSet(destination, &snap.Root, S("coordinateSpace"), Json::MakeString(destination, S("logical")));
-        Json::ObjectSet(destination, &snap.Root, S("hot"), w.ID(GetHotID()));
-        Json::ObjectSet(destination, &snap.Root, S("active"), w.ID(GetActiveID(::Input::PointerButton::Left)));
-        const KeyboardFocusInfo focus = GetKeyboardFocus();
-        Json::ObjectSet(destination, &snap.Root, S("focus"), w.ID(focus.TargetID));
-        Json::ObjectSet(destination, &snap.Root, S("focusState"), Json::MakeString(destination, c_focusNames[(u32)focus.State < 3 ? (u32)focus.State : 0]));
-
-        Json::Value pointer = Json::MakeObject(destination, 6);
-        Json::ObjectSet(destination, &pointer, S("x"), Json::MakeNumber(g_Context->MousePosition.X));
-        Json::ObjectSet(destination, &pointer, S("y"), Json::MakeNumber(g_Context->MousePosition.Y));
-        Json::Value buttons = Json::MakeObject(destination, 3);
-        Json::ObjectSet(destination, &buttons, S("left"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Left)));
-        Json::ObjectSet(destination, &buttons, S("middle"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Middle)));
-        Json::ObjectSet(destination, &buttons, S("right"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Right)));
-        Json::ObjectSet(destination, &pointer, S("buttons"), buttons);
-        Json::ObjectSet(destination, &pointer, S("hover"), w.ID(g_Context->HoverTarget ? g_Context->HoverTarget->ID : ElementID{}));
-        Json::ObjectSet(destination, &pointer, S("press"), w.ID(g_Context->PressTargetID));
-        Json::ObjectSet(destination, &pointer, S("scroll"), w.ID(g_Context->ScrollTargetID));
-        Json::ObjectSet(destination, &snap.Root, S("pointer"), pointer);
-
-        Json::Value dropJson = Json::MakeNull();
-        if (const auto& d = g_Context->Drop; d.Active)
-        {
-            dropJson = Json::MakeObject(destination, 8);
-            Json::ObjectSet(destination, &dropJson, S("x"), Json::MakeNumber(d.Position.X));
-            Json::ObjectSet(destination, &dropJson, S("y"), Json::MakeNumber(d.Position.Y));
-            constexpr const SChar* c_kindNames[] = { S("files"), S("virtualFiles"), S("urls"), S("text"), S("html"), S("image") };
-            static_assert(::Input::DropKind::Files == 1 && ::Input::DropKind::Image == 1 << 5);
-            Json::Value kinds = Json::MakeArray(destination, 6);
-            for (u32 i = 0; i < 6; ++i)
-                if (d.Summary.Kinds & (1u << i)) Json::ArrayPush(destination, &kinds, Json::MakeString(destination, c_kindNames[i]));
-            Json::ObjectSet(destination, &dropJson, S("kinds"), kinds);
-            Json::ObjectSet(destination, &dropJson, S("fileCount"), Json::MakeNumber(d.Summary.FileCount));
-            Json::ObjectSet(destination, &dropJson, S("virtualFileCount"), Json::MakeNumber(d.Summary.VirtualFileCount));
-            Json::ObjectSet(destination, &dropJson, S("target"), w.ID(d.TargetID));
-            Json::ObjectSet(destination, &dropJson, S("hit"), w.ID(d.HitID));
-        }
-        Json::ObjectSet(destination, &snap.Root, S("drop"), dropJson);
-
-        const u32 cap = SSparseSet_Count(&g_Context->ElementPool);
-        auto* captured = SArena_PushArrayNoZero<CapturedElement>(destination, cap);
-        auto* types = SArena_PushArrayNoZero<const ElementType*>(destination, cap);
-        auto* typeDefaults = SArena_PushArrayNoZero<Json::Value>(destination, cap);
-        u32 typeCount = 0, count = 0;
-        TraversePreOrder(GetRootElement(), [&](const Element* el, u16 depth)
-        {
-            S_FAIL_IF(count >= cap, S("Frame capture found more elements than the pool holds"));
-            ValidateElementData(*el, *el->Type);
-            u32 t = 0;
-            while (t < typeCount && types[t] != el->Type) ++t;
-            if (t == typeCount)
-            {
-                void* initial = el->Type->DataSize > 0 ? SArena_Alloc(destination, el->Type->DataSize, el->Type->DataAlignment) : nullptr;
-                if (initial) el->Type->Initialize(initial);
-                types[typeCount] = el->Type;
-                typeDefaults[typeCount++] = el->Type->Capture(initial, destination);
-            }
-            captured[count++] = { el, depth, el->Type->Capture(el->Data, destination), &typeDefaults[t] };
-            return true;
-        });
-
-        const Rect32 viewport = { 0, 0, (i32)GetWindowSize().Width, (i32)GetWindowSize().Height };
-        Json::Value elements = Json::MakeArray(destination, count);
-        for (u32 i = 0; i < count; ++i)
-            Json::ArrayPush(destination, &elements,
-                CaptureElement(w, *captured[i].Source, viewport, captured[i].Data, AccessibleName(destination, captured, count, i), captured[i].Defaults));
-        Json::ObjectSet(destination, &snap.Root, S("elements"), elements);
-
-        const CaptureCtx d = { destination, true };
-        Json::Value geoDef = Json::MakeObject(destination, 4);
-        for (const SChar* k : { S("border"), S("content"), S("hit") }) Json::ObjectSet(destination, &geoDef, k, d.Rect({}));
-        Json::ObjectSet(destination, &geoDef, S("transform"), d.Transform({}));
-        Json::Value elDef = Json::MakeObject(destination, 15);
-        for (const SChar* k : { S("id"), S("type") }) Json::ObjectSet(destination, &elDef, k, Json::MakeString(destination, S("")));
-        for (const SChar* k : { S("elementId"), S("name"), S("parent"), S("visualParent") }) Json::ObjectSet(destination, &elDef, k, Json::MakeNull());
-        Json::ObjectSet(destination, &elDef, S("geometry"), geoDef);
-        Json::ObjectSet(destination, &elDef, S("layout"), d.Layout({}));
-        Json::ObjectSet(destination, &elDef, S("style"), d.Style({}));
-        Json::ObjectSet(destination, &elDef, S("behavior"), d.Behavior({}));
-        Json::ObjectSet(destination, &elDef, S("state"), d.State({}));
-        Json::ObjectSet(destination, &elDef, S("scroll"), d.Scroll(0, 0, 0, 0, 0, 0));
-        Json::ObjectSet(destination, &elDef, S("diagnostics"), Json::MakeArray(destination, 0));
-        Json::ObjectSet(destination, &elDef, S("data"), Json::MakeObject(destination, 0));
-        snap.ElementDefaults = elDef;
-
-        snap.DataDefaults = Json::MakeObject(destination, typeCount);
-        for (u32 i = 0; i < typeCount; ++i) Json::ObjectSet(destination, &snap.DataDefaults, types[i]->Name, typeDefaults[i]);
-        return snap;
-    }
-
-    PropertyLookup FindProperty(const FrameSnapshot& snapshot, const Json::Value* element, const Json::Value* path)
-    {
-        struct PropertyAlias { const SChar* Section; const SChar* Key; const SChar* Target; };
-        constexpr PropertyAlias c_aliases[] = {
-            { nullptr, S("visualParent"), S("parent") },
-            { S("geometry"), S("content"), S("border") },
-            { S("geometry"), S("hit"), S("border") },
-            { S("scroll"), S("targetX"), S("x") },
-            { S("scroll"), S("targetY"), S("y") },
-        };
-        auto memberOf = [](const Json::Value* o, const SChar* k) { return o ? Json::Get(o, k) : nullptr; };
-
-        const Json::Value* actual = element;
-        const Json::Value* known = &snapshot.ElementDefaults;
-        const u32 count = path && Json::IsArray(path) ? path->ArrayValue.Count : 0;
-        for (u32 i = 0; i < count; ++i)
-        {
-            const SChar* key = Json::AsString(&path->ArrayValue.Items[i]);
-            const Json::Value* knownChild = memberOf(known, key);
-            if (i == 0 && !SStr_Compare(key, S("data")))
-            {
-                const Json::Value* type = memberOf(element, S("type"));
-                knownChild = type && Json::IsString(type) ? memberOf(&snapshot.DataDefaults, Json::AsString(type)) : nullptr;
-            }
-            const Json::Value* actualChild = memberOf(actual, key);
-            for (const PropertyAlias& a : c_aliases)
-            {
-                if (actualChild || i > 1 || SStr_Compare(a.Key, key)) continue;
-                if (i == 0 ? !a.Section : a.Section && !SStr_Compare(a.Section, Json::AsString(&path->ArrayValue.Items[0])))
-                    actualChild = memberOf(actual, a.Target);
-            }
-            if (!actualChild && !knownChild) return { nullptr, known, i };
-            actual = actualChild;
-            known = knownChild;
-        }
-        return { actual ? actual : known, known, count };
     }
 }

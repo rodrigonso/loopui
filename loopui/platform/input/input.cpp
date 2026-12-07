@@ -21,25 +21,40 @@ namespace Input
             S("numpad-0"), S("numpad-1"), S("numpad-2"), S("numpad-3"), S("numpad-4"),
             S("numpad-5"), S("numpad-6"), S("numpad-7"), S("numpad-8"), S("numpad-9"),
         };
+
+        const SChar* GetCommonKeyCodeDisplayName(KeyCode code)
+        {
+            if (code >= KeyCode::F1 && code <= KeyCode::F24)
+            {
+                return c_fKeyDisplayNames[(u16)code - (u16)KeyCode::F1];
+            }
+            switch (code)
+            {
+            case KeyCode::Space:       return S("Space");
+            case KeyCode::CapsLock:    return S("Caps Lock");
+            case KeyCode::NumLock:     return S("Num Lock");
+            case KeyCode::ScrollLock:  return S("Scroll Lock");
+            case KeyCode::PrintScreen: return S("Print Screen");
+            case KeyCode::Pause:       return S("Pause");
+            case KeyCode::Menu:        return S("Menu");
+            default:                   return nullptr;
+            }
+        }
     }
 
-    const SChar* Internal::GetCommonKeyCodeDisplayName(KeyCode code)
+    const SChar* GetKeyDisplayName(Key key)
     {
-        if (code >= KeyCode::F1 && code <= KeyCode::F24)
+        if (!IsValidKey(key)) return nullptr;
+        if (key.IsCharacter())
         {
-            return c_fKeyDisplayNames[(u16)code - (u16)KeyCode::F1];
+            thread_local SChar result[3] = {};
+            const u32 count = SChar_EncodeUtf16(UppercaseChar(key.AsCharacter()), result);
+            result[count] = 0;
+            return result;
         }
-        switch (code)
-        {
-        case KeyCode::Space:       return S("Space");
-        case KeyCode::CapsLock:    return S("Caps Lock");
-        case KeyCode::NumLock:     return S("Num Lock");
-        case KeyCode::ScrollLock:  return S("Scroll Lock");
-        case KeyCode::PrintScreen: return S("Print Screen");
-        case KeyCode::Pause:       return S("Pause");
-        case KeyCode::Menu:        return S("Menu");
-        default:                   return nullptr;
-        }
+        const KeyCode code = key.AsKeyCode();
+        if (const SChar* common = GetCommonKeyCodeDisplayName(code)) return common;
+        return Internal::GetPlatformKeyCodeDisplayName(code);
     }
 
     bool IsTextKey(Key key, u16 modifiers)

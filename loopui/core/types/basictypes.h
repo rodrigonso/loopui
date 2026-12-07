@@ -11,6 +11,9 @@ using f64 = double;
 using i64 = int64_t;
 using i16 = int16_t;
 using i8 = int8_t;
+using SChar = char16_t;
+
+#define LOOPUI_S(str) u##str
 
 namespace LoopUI
 {
@@ -22,6 +25,9 @@ namespace LoopUI
 // Consumers embedding LoopUI alongside `using namespace std;` or custom `S`/`PI`/`min`/`max`
 // identifiers can define LOOPUI_NO_SHORT_NAMES before including LoopUI headers.
 #ifndef LOOPUI_NO_SHORT_NAMES
+#ifndef S
+#define S(str) LOOPUI_S(str)
+#endif
 using byte = uint8_t;
 inline constexpr f32 PI = LoopUI::PI;
 inline constexpr f32 TWO_PI = LoopUI::TWO_PI;

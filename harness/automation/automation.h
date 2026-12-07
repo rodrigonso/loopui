@@ -3,9 +3,9 @@
 #include "loopui/core/json.h"
 #include "loopui/core/types/schar.h"
 
-namespace Runtime::Offscreen
+namespace Host::Offscreen
 {
-    struct Host;
+    struct Instance;
 }
 
 namespace Harness::Automation
@@ -14,7 +14,7 @@ namespace Harness::Automation
 
     struct EngineDesc
     {
-        Runtime::Offscreen::Host* Host = nullptr;
+        Host::Offscreen::Instance* Host = nullptr;
         const SChar* ImageDirectory = nullptr;
     };
 

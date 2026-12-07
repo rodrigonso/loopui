@@ -4,16 +4,12 @@
 
 namespace Log
 {
-    void Initialize(const SChar* appName, const SChar* appDataDirectory);
-    void Shutdown();
-
     void Info(const char* fmt, ...) S_PRINTF_FORMAT(1, 2);
     void Warn(const char* fmt, ...) S_PRINTF_FORMAT(1, 2);
     void Error(const char* fmt, ...) S_PRINTF_FORMAT(1, 2);
 
     namespace Internal
     {
-        void FlushDeferred();
         enum class Level : u8
         {
             Info,
@@ -30,10 +26,6 @@ namespace Log
             static constexpr SFormatArg c_args[sizeof...(Args) + 1] = {SStrInternal::FormatArgOf<Args>()..., SFormatArg::Other};
             WriteChecked(level, fmt, c_args, (u32)sizeof...(Args), args...);
         }
-
-        void DebugOutput(const char* utf8Text);
-        // Lock-free, async-signal-safe write used by crash reporting.
-        void WriteCrash(const char* text, u32 length);
     }
 
     template <typename... Args> inline void Info(const SChar* fmt, Args... args) { Internal::Write(Internal::Level::Info, fmt, args...); }

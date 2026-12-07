@@ -46,6 +46,7 @@ namespace LoopUIArch
         std::string Ns;
         std::string Name;
         bool IsDef = false;
+        std::string DefFile;
     };
 
     struct ApiDecl
@@ -63,6 +64,7 @@ namespace LoopUIArch
         std::unordered_map<RawEdgeKey, RawEdgeVal, RawEdgeKeyHash> Edges;
         std::unordered_map<std::string, UsrOwner> Owners;
         std::unordered_map<std::string, ApiDecl> Api;
+        std::unordered_map<std::string, std::string> DefFiles;
     };
 
     struct ExtractOptions
@@ -108,9 +110,15 @@ namespace LoopUIArch
         return false;
     }
 
+    inline bool IsInternalFile(std::string_view relPath)
+    {
+        return relPath.ends_with("_internal.h") || relPath.ends_with("_internal.cpp") ||
+               relPath.find("/internal/") != std::string_view::npos;
+    }
+
     inline bool IsInternalSymbol(std::string_view relPath, std::string_view ns)
     {
-        if (relPath.ends_with("_internal.h") || relPath.ends_with("_internal.cpp")) return true;
+        if (IsInternalFile(relPath)) return true;
         std::size_t pos = 0;
         while (pos < ns.size())
         {

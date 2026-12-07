@@ -1,7 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/tabs/tabs.h"
-#include "loopui/ui/components/button.h"
 
 namespace Gallery
 {
@@ -89,7 +87,7 @@ namespace Gallery
                 items[i].StableID = p->Ids[i];
             }
 
-            UI::Tabs::BeginBuild(S("documents"), p->Documents,
+            UI::Tabs::Begin(S("documents"), p->Documents,
                 UI::Tabs::Options{}.Height(UI::SizePixels(UI::Sp(180))).ShowCloseButtons().ShowNewTabButton().AllowReorder().CloseOnMiddleClick());
             UI::Tabs::BeginBar(p->Documents, items, p->Count, p->Active);
             const UI::Tabs::BarResult bar = UI::Tabs::EndBar(p->Documents);
@@ -101,7 +99,7 @@ namespace Gallery
                 UI::Text(S("document_body"), SString_FromCStr(frame, body));
             }
             UI::Tabs::EndContent(p->Documents);
-            UI::Tabs::EndBuild(p->Documents);
+            UI::Tabs::End(p->Documents);
             ApplyDocumentEvents(bar);
 
             UI::Text(S("tabs_event"), SString_FromCStr(frame, p->LastEvent[0] ? p->LastEvent : S("Drag tabs to reorder; scroll when they overflow.")),
@@ -126,14 +124,14 @@ namespace Gallery
                 items[i].Closable = false;
             }
 
-            UI::Tabs::BeginBuild(S("rail"), p->Rail,
+            UI::Tabs::Begin(S("rail"), p->Rail,
                 UI::Tabs::Options{}.Height(UI::SizePixels(UI::Sp(180))).Orientation(UI::Tabs::Orientation::Vertical).Collapsed(p->Collapsed));
             UI::Tabs::BeginBar(p->Rail, items, c_railCount, p->RailActive);
             const UI::Tabs::BarResult bar = UI::Tabs::EndBar(p->Rail);
             UI::Tabs::BeginContent(p->Rail, S("rail_content"), UI::ElementOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M))));
             UI::Text(S("rail_body"), items[p->RailActive].Label);
             UI::Tabs::EndContent(p->Rail);
-            UI::Tabs::EndBuild(p->Rail);
+            UI::Tabs::End(p->Rail);
             if (bar.ClickedIndex >= 0) p->RailActive = bar.ClickedIndex;
             EndSection();
         }

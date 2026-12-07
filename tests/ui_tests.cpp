@@ -1,49 +1,50 @@
 #include "tests/test_common.h"
+#include "loopui/core/types/arena_internal.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/tasks/tasks.h"
-#include "loopui/platform/windowing/windowing.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/process.h"
-#include "loopui/runtime/runtime.h"
-#include "loopui/ui/components/accordion.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/avatar.h"
-#include "loopui/ui/components/badge.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/card.h"
-#include "loopui/ui/components/slider.h"
-#include "loopui/ui/components/spinner.h"
-#include "loopui/ui/components/calendar.h"
-#include "loopui/ui/components/collections/list_core.h"
-#include "loopui/ui/components/collections/command_palette.h"
-#include "loopui/ui/components/collections/list_view.h"
-#include "loopui/ui/components/collections/table_view.h"
-#include "loopui/ui/components/collections/tree_view.h"
-#include "loopui/ui/components/scrollbar.h"
-#include "loopui/ui/components/flyouts/popover.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/flyouts/color_picker.h"
-#include "loopui/ui/components/flyouts/combo_box.h"
-#include "loopui/ui/components/flyouts/dropdown_menu.h"
-#include "loopui/ui/components/flyouts/menu_bar.h"
-#include "loopui/ui/components/flyouts/flyout_core.h"
-#include "loopui/ui/components/flyouts/tooltip.h"
-#include "loopui/ui/components/modal.h"
-#include "loopui/ui/components/sheet.h"
-#include "loopui/ui/components/tabs/tabs.h"
-#include "loopui/ui/components/text/number_field.h"
-#include "loopui/ui/components/text/tag_input.h"
-#include "loopui/ui/components/text/text.h"
-#include "loopui/ui/components/text/text_editor.h"
-#include "loopui/ui/components/text/text_input.h"
-#include "loopui/ui/components/toast.h"
-#include "loopui/ui/components/toolbar.h"
+#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/text.h"
+#include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/host/host_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/ui/components/controls/accordion.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/controls/avatar.h"
+#include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/card.h"
+#include "loopui/ui/components/controls/slider.h"
+#include "loopui/ui/components/primitives/spinner.h"
+#include "loopui/ui/components/controls/calendar.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
+#include "loopui/ui/components/composites/collections/command_palette.h"
+#include "loopui/ui/components/composites/collections/list_view.h"
+#include "loopui/ui/components/composites/collections/table_view.h"
+#include "loopui/ui/components/composites/collections/tree_view.h"
+#include "loopui/ui/components/primitives/scrollbar.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
+#include "loopui/ui/components/composites/overlays/popover.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/composites/pickers/color_picker.h"
+#include "loopui/ui/components/composites/pickers/combo_box.h"
+#include "loopui/ui/components/composites/overlays/dropdown_menu.h"
+#include "loopui/ui/components/composites/overlays/menu_bar.h"
+#include "loopui/ui/components/composites/overlays/tooltip.h"
+#include "loopui/ui/components/composites/overlays/modal.h"
+#include "loopui/ui/components/composites/overlays/sheet.h"
+#include "loopui/ui/components/composites/tabs/tabs.h"
+#include "loopui/ui/components/composites/fields/number_field.h"
+#include "loopui/ui/components/composites/fields/tag_input.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/composites/overlays/toast.h"
+#include "loopui/ui/components/controls/toolbar.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/settings.h"
-#include "loopui/ui/components/text/text_core_internal.h"
+#include "loopui/ui/components/internal/text_core.h"
 #include <stdlib.h>
 
 void RunOptionsTests();
@@ -51,7 +52,6 @@ void RunOptionsTests();
 namespace
 {
     namespace Automation = Harness::Automation;
-    using Runtime::Offscreen::Host;
 
     u64 g_seed = 0x5EED;
 
@@ -211,7 +211,7 @@ namespace
         {
             SArena* frame = UI::GetArena();
             if (UI::Input::Use(g->Increment)) ++g->Clicks;
-            if (UI::Input::Use(g->OpenDialog)) UI::Modal::Open(g->Dialog);
+            if (UI::Input::Use(g->OpenDialog)) UI::Overlay::Open(g->Dialog);
             UI::ElementResult openMenu = {};
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
             {
@@ -220,10 +220,10 @@ namespace
                     g->TaskSubmitted = Tasks::IsValid(Tasks::Submit(Work, Completed, nullptr));
                 if (UI::Button(S("submit_slow_task"), SString_Literal(frame, S("Submit slow task"))).Activated())
                     g->TaskSubmitted = Tasks::IsValid(Tasks::Submit(SlowWork, Completed, nullptr));
-                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
                 Text(S("count"), g->Clicks);
                 Text(S("completions"), g->Completions);
-                Text(S("time"), Runtime::GetFrameTimeUs());
+                Text(S("time"), UI::GetFrameTimeUs());
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 UI::TextInput::Build(S("copy"), g->Copy, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 openMenu = UI::Button(S("open_menu"), SString_Literal(frame, S("Open menu")));
@@ -233,21 +233,21 @@ namespace
                 if (g->SpinningTask) UI::Spinner(S("busy"));
             }
             UI::EndContainer();
-            UI::DropdownMenu::BeginBuild(S("menu"), g->Menu, UI::DropdownMenu::Params::FromResult(openMenu));
+            UI::DropdownMenu::Begin(S("menu"), g->Menu, UI::DropdownMenu::Params::FromResult(openMenu));
             {
                 UI::DropdownMenu::Item(S("menu_item"), g->Menu, SString_Literal(frame, S("Item")));
                 UI::DropdownMenu::BeginSubmenu(S("menu_more"), g->Menu, SString_Literal(frame, S("More")));
                 UI::DropdownMenu::Item(S("menu_more_item"), g->Menu, SString_Literal(frame, S("Nested item")));
                 UI::DropdownMenu::EndSubmenu(g->Menu);
             }
-            UI::DropdownMenu::EndBuild(g->Menu);
-            if (UI::Modal::IsOpen(g->Dialog))
+            UI::DropdownMenu::End(g->Menu);
+            if (UI::Overlay::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -294,14 +294,14 @@ namespace
             Number(S("done"), g->Done);
             Number(S("ticks"), g->Ticks);
             SChar today[16];
-            UI::FormatDateIso(UI::Today(), today, 16);
+            UI::Calendar::FormatDateIso(UI::Calendar::Today(), today, 16);
             UI::Text(S("today"), SString_FromCStr(frame, today));
             UI::EndContainer();
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -339,13 +339,13 @@ namespace
             if (g->Shown)
             {
                 UI::BeginContainer(S("frame"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Row());
-                UI::ListCore::BeginBuild(S("list"), g->List, { .ItemCount = c_rows, .RowHeight = c_rowHeight });
+                UI::ListCore::Begin(S("list"), g->List, { .ItemCount = c_rows, .RowHeight = c_rowHeight });
                 for (i64 row = UI::ListCore::FirstVisibleRow(g->List); row < UI::ListCore::LastVisibleRow(g->List); ++row)
                 {
                     UI::BeginContainer(UI::KeyedID(S("row"), (u64)row), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels((u16)c_rowHeight)));
                     UI::EndContainer();
                 }
-                UI::ListCore::EndBuild(g->List, S("list_scrollbar"));
+                UI::ListCore::End(g->List, S("list_scrollbar"));
                 if (g->RevealEnd)
                 {
                     const f32 max = UI::ListCore::MaxScroll(g->List, UI::FlexDirection::Column);
@@ -359,9 +359,9 @@ namespace
             UI::EndContainer();
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -407,9 +407,9 @@ namespace
             UI::EndContainer();
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -482,7 +482,7 @@ namespace
                 Record(S("dynamic_text"), dynamicText);
                 if (dynamicText.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("dynamic_text")));
 
-                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
                 UI::Text(S("plain"), SString_Literal(frame, S("Not a drop target")));
                 UI::Text(S("last"), SString_FromCStr(frame, g->Last));
                 SChar dragging[64] = {};
@@ -490,13 +490,13 @@ namespace
                 UI::Text(S("dragging"), SString_FromCStr(frame, dragging));
             }
             UI::EndContainer();
-            if (UI::Modal::IsOpen(g->Dialog))
+            if (UI::Overlay::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
-        static Runtime::Config Config()
+        static Host::Config Config()
         {
-            Runtime::Config config = {};
+            Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
@@ -506,22 +506,22 @@ namespace
 
     struct Session
     {
-        Runtime::Config App = {};
-        Host* Host = nullptr;
+        Host::Config App = {};
+        Host::Offscreen::Instance* Host = nullptr;
         Automation::Engine* Engine = nullptr;
     };
 
-    Session* OpenApp(const Runtime::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
+    Session* OpenApp(const Host::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
         const SChar* dataDirectory = nullptr)
     {
         auto* session = new Session();
         session->App = app;
-        Runtime::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &session->App;
         desc.AppDataDirectory = dataDirectory;
         desc.Size = size;
         desc.ReducedMotion = reducedMotion;
-        session->Host = Runtime::Offscreen::Create(desc);
+        session->Host = Host::Offscreen::Create(desc);
         session->Engine = Automation::Create({ session->Host });
         return session;
     }
@@ -529,7 +529,7 @@ namespace
     template <typename App>
     Session* OpenFor(Size32 size = { 640, 480 }, bool reducedMotion = true)
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         if constexpr (requires { App::Initialize; }) config.Initialize = App::Initialize;
         if constexpr (requires { App::Begin; }) config.Begin = App::Begin;
@@ -548,7 +548,7 @@ namespace
     void Close(Session* session)
     {
         Automation::Destroy(session->Engine);
-        Runtime::Offscreen::Destroy(session->Host);
+        Host::Offscreen::Destroy(session->Host);
         delete session;
     }
 
@@ -641,15 +641,15 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::ButtonResult trigger = UI::Button(S("trigger"), SString_Literal(frame, S("Open")));
-            if (trigger.Activated()) UI::Popover::Toggle(Pop);
-            if (UI::Popover::BeginBuild(S("pop"), Pop, trigger)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
-            UI::Popover::EndBuild(Pop);
+            if (trigger.Activated()) UI::Overlay::Toggle(Pop);
+            if (UI::Popover::Begin(S("pop"), Pop, trigger)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
+            UI::Popover::End(Pop);
         }
     };
 
     void FlyoutReopensMidClose()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ReopenPopoverApp::Initialize;
         config.Build = ReopenPopoverApp::Build;
@@ -659,7 +659,7 @@ namespace
         DO(engine, "assert inside");
         DO(engine, "key escape");
         DO(engine, "wait --frames 2");
-        UI::Popover::Toggle(ReopenPopoverApp::Pop);
+        UI::Overlay::Toggle(ReopenPopoverApp::Pop);
         DO(engine, "wait --frames 90");
         DO(engine, "assert inside");
         DO(engine, "assert pop.open == true");
@@ -669,33 +669,33 @@ namespace
 
     void FlyoutAnchorFlipsWhenCramped()
     {
-        UI::FlyoutCore::Params params = {};
+        UI::Overlay::FlyoutParams params = {};
         params.Gap = 4;
         params.ViewportInset = 8;
         const Size32 window = { 800, 600 };
         const Size32 measured = { 150, 200 };
 
-        params.Anchor = UI::FlyoutCore::Anchor::Top;
+        params.Anchor = UI::Overlay::Anchor::Top;
         params.AnchorRect = { 100, 20, 200, 50 };
-        UI::FlyoutCore::Internal::Placement placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        UI::Overlay::Internal::Placement placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Top == 54);
         CHECK(placement.PanelOffset.Bottom == UI::InsetAuto);
         CHECK(placement.MaxHeight >= 200);
 
-        params.Anchor = UI::FlyoutCore::Anchor::Bottom;
+        params.Anchor = UI::Overlay::Anchor::Bottom;
         params.AnchorRect = { 100, 540, 200, 570 };
-        placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Bottom == 64);
         CHECK(placement.PanelOffset.Top == UI::InsetAuto);
         CHECK(placement.MaxHeight >= 200);
 
-        params.Anchor = UI::FlyoutCore::Anchor::Top;
+        params.Anchor = UI::Overlay::Anchor::Top;
         params.AnchorRect = { 100, 300, 200, 330 };
-        placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Bottom == 304);
 
         params.Height = 500;
-        placement = UI::FlyoutCore::Internal::ResolvePlacement(params, measured, window);
+        placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Top == 8);
         CHECK(placement.MaxHeight == 288);
     }
@@ -768,7 +768,7 @@ namespace
             return theme;
         }();
         static const UI::Theme::App additional[] = { { S("Brand"), &brand } };
-        Runtime::Config config = TestApp<0>::Config();
+        Host::Config config = TestApp<0>::Config();
         config.Themes.DarkOverride = &dark;
         config.Themes.AdditionalThemes = additional;
         config.Themes.AdditionalThemeCount = 1;
@@ -799,7 +799,7 @@ namespace
             return theme;
         }();
         static const UI::Theme::App additional[] = { { S("Unnamed"), &unnamed }, { S("NoFont"), &noFont } };
-        Runtime::Config config = TestApp<0>::Config();
+        Host::Config config = TestApp<0>::Config();
         config.Themes.LightOverride = &noFont;
         config.Themes.AdditionalThemes = additional;
         config.Themes.AdditionalThemeCount = 2;
@@ -920,12 +920,12 @@ namespace
     {
         Session* app = OpenApp(HotkeyApp::Config());
         DO(app->Engine, "wait --frames 1");
-        Runtime::EventQueue::Queue* queue = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
         const u16 primary = Input::GetPrimaryModifier();
         for (u32 i = 0; i < 3; i++)
         {
-            Runtime::EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
-            Runtime::EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
         DO(app->Engine, "wait --frames 6");
         DO(app->Engine, "assert saves.text == 3");
@@ -999,19 +999,19 @@ namespace
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
         DO(app->Engine, "wait");
-        Runtime::EventQueue::Queue* queue = Runtime::Offscreen::GetEvents(app->Host);
-        for (u32 i = 0; i < 3; i++) Runtime::EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        for (u32 i = 0; i < 3; i++) EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.caret == 0");
 
         DO(app->Engine, "key end --wait");
-        Runtime::EventQueue::PostText(queue, u'x');
-        Runtime::EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        Runtime::EventQueue::PostText(queue, u'y');
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'y');
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.value == abcy");
 
-        for (u32 i = 0; i < 2; i++) Runtime::EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 2; i++) EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
@@ -1024,7 +1024,7 @@ namespace
         DO(app->Engine, "hover increment --wait");
         DO(app->Engine, "assert increment.state.hot == true");
         // What the Windows host posts when the pointer leaves the window.
-        Runtime::EventQueue::PostPointerMove(Runtime::Offscreen::GetEvents(app->Host), -32768, -32768);
+        EventQueue::PostPointerMove(Host::Offscreen::GetEvents(app->Host), -32768, -32768);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
         Close(app);
@@ -1062,13 +1062,13 @@ namespace
         DO(engine, "assert inner.state.dropTarget == true");
         DO(engine, "assert zone.state.dropTarget == false");
         DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop zone --offset 4,190 --hold");
         DO(engine, "assert hovering.text == zone");
         FAILS(engine, "drop plain", "not_drop_target");
         DO(engine, "assert hovering missing");
         DO(engine, "assert dragging.text == \"\"");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop --leave");
         DO(engine, "assert hovering missing");
@@ -1099,22 +1099,22 @@ namespace
     void DropThroughTheEventQueue()
     {
         Session* app = OpenApp(DropApp::Config());
-        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
         DO(app->Engine, "wait");
         Input::DropPayload* payload = Input::Internal::Drop::Create();
         CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
-        Runtime::EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
+        EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == true");
-        Runtime::EventQueue::PostDropMove(events, 500, 400);
+        EventQueue::PostDropMove(events, 500, 400);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == false");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
-        Runtime::EventQueue::PostDropMove(events, 60, 60);
-        Runtime::EventQueue::PostDrop(events, 60, 60, payload);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        EventQueue::PostDropMove(events, 60, 60);
+        EventQueue::PostDrop(events, 60, 60, payload);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
-        Runtime::EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
+        EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
 
@@ -1125,13 +1125,13 @@ namespace
         DO(engine, "drop urls_only --files C:/photos/a.png --hold");
         DO(engine, "assert files_only.state.dropTarget == true");
         DO(engine, "assert urls_only.state.dropTarget == false");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
 
         DO(engine, "drop urls_only --url https://example.com/x --hold");
         DO(engine, "assert urls_only.state.dropTarget == true");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
 
@@ -1140,7 +1140,7 @@ namespace
         DO(engine, "drop dynamic_text --plain hello --hold");
         DO(engine, "assert dynamic_text.state.dropTarget == true");
         DO(engine, "assert hovering.text == dynamic_text");
-        CHECK(Runtime::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop dynamic_text");
         DO(engine, "assert last.text == \"dynamic_text text hello\"");
         FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");
@@ -1177,23 +1177,23 @@ namespace
 
     void AnimationFollowsFrameTime()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = AnimationApp::Build;
         Session* app = OpenApp(config, { 320, 240 }, false);
-        Runtime::Offscreen::Step(app->Host, 16667);
+        Host::Offscreen::Step(app->Host, 16667);
 
         for (int frame = 1; frame <= 8; ++frame)
         {
             AnimationApp::MovingTarget = 1.0f + (f32)frame * 0.001f;
             AnimationApp::AnimateSkipped = frame == 1;
-            Runtime::Offscreen::Step(app->Host, 16667);
+            Host::Offscreen::Step(app->Host, 16667);
         }
         CHECK(AnimationApp::Moving.Value > 0.5f);
         CHECK(AnimationApp::Skipped.Value == 0.0f);
 
         AnimationApp::AnimateSkipped = true;
-        Runtime::Offscreen::Step(app->Host, 16667);
+        Host::Offscreen::Step(app->Host, 16667);
         CHECK(AnimationApp::Skipped.Finished && AnimationApp::Skipped.Value == 1.0f);
         Close(app);
     }
@@ -1220,9 +1220,22 @@ namespace
     {
         Session* a = Open<0>();
         Session* b = Open<1>();
+        int dataA = 11, dataB = 22;
+        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        CHECK(Host::GetAppData() == nullptr);
+        CHECK(Host::GetAppData<int>() == nullptr);
+        Host::SetAppData(&dataA);
+        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        CHECK(Host::GetAppData<int>() == nullptr);
+        Host::SetAppData(&dataB);
+        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        CHECK(Host::GetAppData() == &dataA);
+        CHECK(Host::GetAppData<int>() == &dataA);
+        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        CHECK(Host::GetAppData<int>() == &dataB);
         DO(a->Engine, "click submit_slow_task");
-        CHECK(Tasks::InFlight(Runtime::Offscreen::GetEvents(a->Host)) == 1);
-        CHECK(Tasks::InFlight(Runtime::Offscreen::GetEvents(b->Host)) == 0);
+        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(a->Host)) == 1);
+        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(b->Host)) == 0);
         DO(b->Engine, "wait --timeout-ms 1000");
         Close(a);
         DO(b->Engine, "click submit_task");
@@ -1340,7 +1353,7 @@ namespace
         const Json::Value* result = Automation::Result(reply);
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         SArena pixels = SArena_Make();
-        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
         CHECK(frame.Width == 320 && frame.Height == 200);
         SArena_Release(&pixels);
         Close(app);
@@ -1360,18 +1373,18 @@ namespace
 
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("theme"), S("light")) && !Json::AsBool(Json::Get(result, S("dark"))));
-        CHECK(!Runtime::Offscreen::GetLastOutput(app->Host).Dark);
+        CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
 
         DO(app->Engine, "resize 320 200");
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         SArena pixels = SArena_Make();
-        const Renderer::FramePixels frame = Runtime::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &pixels);
         CHECK(frame.Width == 480 && frame.Height == 300);
         SArena_Release(&pixels);
 
         result = Automation::Result(DO(app->Engine, "prefer motion full"));
-        CHECK(text(result, S("motion"), S("full")) && !Runtime::Offscreen::GetEnvironment(app->Host).ReducedMotion);
+        CHECK(text(result, S("motion"), S("full")) && !Host::Offscreen::GetEnvironment(app->Host).ReducedMotion);
 
         FAILS(app->Engine, "prefer scale 0.75", "invalid_arguments");
         FAILS(app->Engine, "prefer scale 1.255", "invalid_arguments");
@@ -1403,7 +1416,7 @@ namespace
     void TimersFollowVirtualTime()
     {
         Session* app = OpenApp(TimerApp::Config());
-        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
         DO(app->Engine, "clock set 2026-01-15T09:30");
         DO(app->Engine, "click delay");
         CHECK(Tasks::Internal::Waiting(events, nullptr) == 1 && Tasks::InFlight(events) == 0);
@@ -1745,7 +1758,7 @@ namespace
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "key Primary+c --wait");
         DO(app->Engine, "key Primary+x --wait");
-        CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::GetText(secret)), S("hunter2 x")));
+        CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(secret)), S("hunter2 x")));
         DO(app->Engine, "click plain --wait");
         DO(app->Engine, "key Primary+v --wait");
         DO(app->Engine, "assert plain.value == \"\"");
@@ -1755,7 +1768,7 @@ namespace
         DO(app->Engine, "click secret --wait");
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "key Primary+v --wait");
-        CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::GetText(secret)), S("pasted")));
+        CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(secret)), S("pasted")));
         DO(app->Engine, "click __text_input_trailing_button --wait");
         DO(app->Engine, "assert secret.value == pasted");
         Close(app);
@@ -1858,7 +1871,7 @@ namespace
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "scroll output --y 10000 --wait");
         DO(app->Engine, "assert page.scroll.y == 0");
-        const UI::TextEditor::Viewport view = UI::TextEditor::GetViewport(output);
+        const UI::TextEditor::ViewportInfo view = UI::TextEditor::Viewport(output);
         const f32 below = (f32)c_lines * view.LineHeight
             - ((f32)view.FirstVisibleLine * view.LineHeight + view.ScrollOffsetY);
         CHECK(view.LineHeight > 0.0f && below > 2.0f * view.LineHeight && below <= (f32)OutputApp::c_viewport);
@@ -1962,7 +1975,7 @@ namespace
 
     void ShapeCacheFillsMidFrame()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ShapeCacheApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2017,7 +2030,7 @@ namespace
 
     void EllipseEdgesAndGradientAngles()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ShapeShadingApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2082,7 +2095,7 @@ namespace
 
     void RoundedClipSplitAndOpaqueFill()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = RoundedClipOpaqueApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2145,7 +2158,7 @@ namespace
 
     void OutOfViewElements()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = OutOfViewApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2184,7 +2197,7 @@ namespace
 
     void AbsoluteTextWrapsToRoom()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = AbsoluteTextApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2208,7 +2221,7 @@ namespace
 
     void ElementPoolHoldsManyElements()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ManyElementsApp::Build;
         Session* app = OpenApp(config, { 640, 480 });
@@ -2247,19 +2260,19 @@ namespace
             params.Nodes = Nodes;
             params.NodeCount = 5;
             params.NodesRevision = 1;
-            UI::TreeView::BeginBuild(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
                 UI::TreeView::BeginRow(Tree);
                 UI::TreeView::EndRow(Tree);
             }
-            UI::TreeView::EndBuild(Tree);
+            UI::TreeView::End(Tree);
         }
     };
 
     void TreeExpandAllReachesUnseenNodes()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ExpandAllApp::Initialize;
         config.Build = ExpandAllApp::Build;
@@ -2313,7 +2326,7 @@ namespace
             params.NodesRevision = 1;
             params.Columns = Columns ? columns : nullptr;
             params.ColumnCount = Columns ? 2 : 0;
-            UI::TreeView::BeginBuild(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
                 UI::TreeView::BeginRow(Tree);
@@ -2324,14 +2337,14 @@ namespace
                 }
                 UI::TreeView::EndRow(Tree);
             }
-            UI::TreeView::EndBuild(Tree);
+            UI::TreeView::End(Tree);
         }
     };
 
     // The grid's frame state points into the frame arena; a frame without columns must not reach it.
     void TreeDropsColumns()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TreeColumnsApp::Initialize;
         config.Build = TreeColumnsApp::Build;
@@ -2374,7 +2387,7 @@ namespace
     // and the runs it keeps take reservations sized to them.
     void LargeDocumentHoldsFewArenas()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = LargeDocumentApp::Initialize;
         config.Build = LargeDocumentApp::Build;
@@ -2431,7 +2444,7 @@ namespace
     // nothing again, and a width change rewraps without asking for shapes.
     void EditorKeepsItsFontAcrossLayouts()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = FontEditorApp::Initialize;
         config.Build = FontEditorApp::Build;
@@ -2465,7 +2478,7 @@ namespace
             UI::TextCore::ReleaseState(state);
             // Releasing the state let its runs go, but the range keeps its own.
             Kept = range && range->View.Text == run && width > 0.0f && UI::TextCore::Measure(*range->View.Text, 0, 8) == width
-                && SStr_Compare(range->View.Text->Request.Text, S("prepared")) == 0;
+                && SStr_Compare(UI::TextCore::RunText(*range->View.Text), S("prepared")) == 0;
             UI::TextCore::ReleasePreparedRange(range);
             SArena_Release(&Arena);
         }
@@ -2475,7 +2488,7 @@ namespace
     // shaped it, until ReleasePreparedRange.
     void PreparedRangeOutlivesItsState()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = PreparedRangeApp::Build;
         PreparedRangeApp::Done = false;
@@ -2536,7 +2549,7 @@ namespace
     // Paragraphs an edit leaves alone keep their wrapped lines, wherever the edit moves them.
     void ReusedLinesFollowTheirParagraphs()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ReusedLinesApp::Build;
         ReusedLinesApp::Done = false;
@@ -2578,7 +2591,7 @@ namespace
     // gets a larger half rather than running out.
     void LayoutGrowsPastItsFirstReserve()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = GrowingLayoutApp::Build;
         GrowingLayoutApp::Done = false;
@@ -2608,7 +2621,7 @@ namespace
     // as garbage dropped every label's shaping once a few thousand labels were truncated.
     void TruncatedLabelsKeepTheirShapes()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = TruncatedLabelsApp::Build;
         Session* app = OpenApp(config, { 1600, 1000 });
@@ -2639,7 +2652,7 @@ namespace
     // Labels whose text changes every frame leave their old runs as garbage, which is reclaimed.
     void ChangingLabelsStayBounded()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = ChangingLabelsApp::Build;
         Session* app = OpenApp(config, { 1600, 1000 });
@@ -2681,13 +2694,13 @@ namespace
                     UI::ComboBox::TriggerOptions{}.SelectedLabel(SString_Literal(frame, S("Apple"))));
             }
             if (UI::ComboBox::IsOpen(Combo)) OpenFrames++;
-            UI::ComboBox::BeginBuild(S("combo_popup"), Combo);
+            UI::ComboBox::Begin(S("combo_popup"), Combo);
             if (UI::ComboBox::AcceptsContent(Combo))
             {
                 for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo) && i < 3; i++)
                     UI::ComboBox::Item(Combo, i, SString_Literal(frame, S("Fruit")));
             }
-            UI::ComboBox::EndBuild(Combo);
+            UI::ComboBox::End(Combo);
         }
     };
 
@@ -2695,7 +2708,7 @@ namespace
     // trigger, which were frame memory.
     void ComboBoxLosesTrigger()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = HiddenTriggerApp::Initialize;
         config.Build = HiddenTriggerApp::Build;
@@ -2748,14 +2761,14 @@ namespace
                     params.DurationMs = 0;
                     UI::Toast::Show(g->Toasts, params);
                 }
-                if (UI::Button(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Sheet::Open(g->Locked);
+                if (UI::Button(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Overlay::Open(g->Locked);
             }
             UI::EndContainer();
-            if (UI::Sheet::BeginBuild(S("locked"), g->Locked, UI::Sheet::Options{}.Title(S("Locked")).Dismissable(false)))
+            if (UI::Sheet::Begin(S("locked"), g->Locked, UI::Sheet::Options{}.Title(S("Locked")).Dismissable(false)))
             {
-                if (UI::Button(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Sheet::Close(g->Locked);
+                if (UI::Button(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Overlay::Close(g->Locked);
             }
-            UI::Sheet::EndBuild(g->Locked);
+            UI::Sheet::End(g->Locked);
             UI::Toast::Build(S("toasts"), g->Toasts);
         }
 
@@ -2810,13 +2823,13 @@ namespace
         static void BuildAccordion(const SChar* id, UI::Accordion::State* state, u64 firstKey, const UI::Accordion::Options& options)
         {
             SArena* frame = UI::GetArena();
-            UI::Accordion::BeginBuild(id, state, options);
+            UI::Accordion::Begin(id, state, options);
             for (u64 key = firstKey; key < firstKey + 2; ++key)
             {
                 if (UI::Accordion::BeginItem(state, key, SString_Literal(frame, S("Section")))) UI::Text(S("body"), SString_Literal(frame, S("Body")));
                 UI::Accordion::EndItem(state);
             }
-            UI::Accordion::EndBuild(state);
+            UI::Accordion::End(state);
         }
 
         static void Build()
@@ -2890,7 +2903,7 @@ namespace
             }
             UI::EndContainer();
 
-            UI::Toast::BeginBuild(S("toasts"), g->Toasts,
+            UI::Toast::Begin(S("toasts"), g->Toasts,
                 UI::Toast::Options{}
                     .Width(UI::SizeFit())
                     .AlignItems(UI::AlignItems::Center)
@@ -2909,7 +2922,7 @@ namespace
                 }
                 UI::Toast::EndItem(g->Toasts);
             }
-            UI::Toast::EndBuild(g->Toasts);
+            UI::Toast::End(g->Toasts);
         }
     };
 
@@ -3028,7 +3041,7 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))));
             {
-                UI::Accordion::BeginBuild(S("owned"), Owned,
+                UI::Accordion::Begin(S("owned"), Owned,
                     UI::Accordion::Options{}.Bare().AllowMultiple().Dividers(false).Instant().Content(UI::ElementOptions{}.Padding(UI::Padding(0)).Gap(0)));
                 const UI::ElementOptions header = UI::ElementOptions{}.Height(UI::SizePixels(24)).MinHeight(UI::SizePixels(0)).Padding(UI::Padding(0));
 
@@ -3047,7 +3060,7 @@ namespace
                 UI::Accordion::Chevron(Owned);
                 if (UI::Accordion::EndHeader(Owned)) UI::MakeElement(S("static_body"), UI::ElementOptions{}.Height(UI::SizePixels(40)));
                 UI::Accordion::EndItem(Owned);
-                UI::Accordion::EndBuild(Owned);
+                UI::Accordion::End(Owned);
             }
             UI::EndContainer();
         }
@@ -3109,19 +3122,19 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
-            UI::Accordion::BeginBuild(S("outer"), Outer, UI::Accordion::Options{}.Bare().Instant());
+            UI::Accordion::Begin(S("outer"), Outer, UI::Accordion::Options{}.Bare().Instant());
             if (UI::Accordion::BeginItem(Outer, 1, SString_Literal(frame, S("Group"))))
             {
-                UI::Accordion::BeginBuild(S("inner"), Inner, UI::Accordion::Options{}.Bare().Instant());
+                UI::Accordion::Begin(S("inner"), Inner, UI::Accordion::Options{}.Bare().Instant());
                 if (UI::Accordion::BeginItem(Inner, 2, SString_Literal(frame, S("Tool"))))
                 {
                     UI::MakeElement(S("inner_body"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(40)));
                 }
                 UI::Accordion::EndItem(Inner);
-                UI::Accordion::EndBuild(Inner);
+                UI::Accordion::End(Inner);
             }
             UI::Accordion::EndItem(Outer);
-            UI::Accordion::EndBuild(Outer);
+            UI::Accordion::End(Outer);
             UI::TextInput::Build(S("field"), Field, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
             UI::EndContainer();
         }
@@ -3139,7 +3152,7 @@ namespace
         DO(app->Engine, "wait --frames 2");
         CHECK(UI::TextInput::IsFocused(App::Field));
         DO(app->Engine, "type field typed --wait");
-        CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::GetText(App::Field)), S("typed")));
+        CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(App::Field)), S("typed")));
         Close(app);
     }
 
@@ -3168,13 +3181,13 @@ namespace
                 items[1].Label = SString_Literal(frame, S("Settings"));
                 items[1].StableID = 2;
                 items[1].Icon = UI::IconId::Settings;
-                UI::Tabs::BeginBuild(S("rail"), Rail,
+                UI::Tabs::Begin(S("rail"), Rail,
                     UI::Tabs::Options{}.Orientation(UI::Tabs::Orientation::Vertical).Collapsed(Collapsed).AutoExpandOnHover(false));
                 UI::Tabs::BeginBar(Rail, items, 2, 0);
                 UI::Tabs::EndBar(Rail);
                 UI::Tabs::BeginContent(Rail, S("content"));
                 UI::Tabs::EndContent(Rail);
-                UI::Tabs::EndBuild(Rail);
+                UI::Tabs::End(Rail);
             }
             UI::EndContainer();
         }
@@ -3230,12 +3243,12 @@ namespace
                 items[i].StableID = i + 1;
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::Tabs::BeginBuild(S("rail"), Rail, UI::Tabs::Options{}.Orientation(UI::Tabs::Orientation::Vertical).Height(UI::SizePixels(160)));
+            UI::Tabs::Begin(S("rail"), Rail, UI::Tabs::Options{}.Orientation(UI::Tabs::Orientation::Vertical).Height(UI::SizePixels(160)));
             UI::Tabs::BeginBar(Rail, items, c_count, c_count - 1);
             UI::Tabs::EndBar(Rail);
             UI::Tabs::BeginContent(Rail, S("content"));
             UI::Tabs::EndContent(Rail);
-            UI::Tabs::EndBuild(Rail);
+            UI::Tabs::End(Rail);
             UI::EndContainer();
         }
     };
@@ -3298,7 +3311,7 @@ namespace
     void PointerGestures()
     {
         using App = GestureTestApp<72>;
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = App::Build;
         Session* app = OpenApp(config);
@@ -3470,7 +3483,7 @@ namespace
             params.RowHeight = 24;
             params.Columns = columns;
             params.ColumnCount = 2;
-            UI::TableView::BeginBuild(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
+            UI::TableView::Begin(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
             for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
             {
                 UI::TableView::BeginRow(Table, RowID);
@@ -3482,14 +3495,14 @@ namespace
                 UI::TableView::EndCell(Table);
                 UI::TableView::EndRow(Table);
             }
-            UI::TableView::EndBuild(Table);
+            UI::TableView::End(Table);
             UI::Text(S("after"), SString_Literal(frame, S("After the table")));
         }
     };
 
     void GridColumnResizeSticks()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = GridCellApp::Initialize;
         config.Build = GridCellApp::Build;
@@ -3528,7 +3541,7 @@ namespace
 
     void MultilineFieldScrolls()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MultilineFieldApp::Initialize;
         config.Build = MultilineFieldApp::Build;
@@ -3597,7 +3610,7 @@ namespace
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->Automated = Runtime::IsAutomated();
+            g->Automated = UI::IsAutomated();
             g->Field = UI::TextInput::MakeState(permanentArena, 64);
             g->Bare = UI::TextInput::MakeState(permanentArena, 64);
             g->Tree = UI::TreeView::MakeState(permanentArena);
@@ -3611,7 +3624,7 @@ namespace
         static void Shutdown()
         {
             UI::TreeView::ReleaseState(g->Tree);
-            UI::Modal::ReleaseState(g->Dialog);
+            UI::Overlay::Reset(g->Dialog);
         }
 
         static void Build()
@@ -3635,23 +3648,23 @@ namespace
                     UI::EndContainer();
                 }
                 if (UI::Button(S("jump"), SString_Literal(frame, S("Jump"))).Activated()) ++g->Jumps;
-                if (UI::Button(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Overlay::Open(g->Dialog);
                 if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(g->Tree, 102);
 
                 UI::TreeView::Params params = {};
                 params.Nodes = g->Nodes;
                 params.NodeCount = c_nodes;
                 params.NodesRevision = 1;
-                UI::TreeView::BeginBuild(S("tree"), g->Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
+                UI::TreeView::Begin(S("tree"), g->Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
                 for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); ++row)
                 {
                     UI::TreeView::BeginRow(g->Tree);
                     SChar text[32];
-                    SStr_Format(text, S("Row %llu"), (unsigned long long)UI::TreeView::RowNodeID(g->Tree, row));
+                    SStr_Format(text, S("Row %llu"), (unsigned long long)UI::TreeView::Row(g->Tree, row).NodeID);
                     UI::Text(S("label"), SString_FromCStr(frame, text));
                     UI::TreeView::EndRow(g->Tree);
                 }
-                const UI::TreeView::Result tree = UI::TreeView::EndBuild(g->Tree);
+                const UI::TreeView::Result tree = UI::TreeView::End(g->Tree);
                 if (tree.Toggled)
                 {
                     g->Toggled = tree.ToggledNodeID;
@@ -3659,7 +3672,7 @@ namespace
                 }
             }
             UI::EndContainer();
-            if (UI::Modal::IsOpen(g->Dialog))
+            if (UI::Overlay::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog,
                     UI::Modal::Options{}.Title(S("Delete")).Message(
                         S("C:\\Users\\someone\\Documents\\Projects\\a folder with a long name\\another folder\\report-final-final.docx will be moved to the Recycle Bin.")));
@@ -3668,7 +3681,7 @@ namespace
 
     void Enhancements()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = EnhancementsApp::Initialize;
         config.Build = EnhancementsApp::Build;
@@ -3898,14 +3911,14 @@ namespace
                 items[i].StableID = i + 1;
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::Tabs::BeginBuild(S("strip"), Strip, UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
+            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
             UI::Tabs::BeginBar(Strip, items, Count, (i32)Active);
             UI::Tabs::BarResult bar = UI::Tabs::EndBar(Strip);
             if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
                 NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::Tabs::TabHeight() / 2 });
             UI::Tabs::BeginContent(Strip, S("content"));
             UI::Tabs::EndContent(Strip);
-            UI::Tabs::EndBuild(Strip);
+            UI::Tabs::End(Strip);
             UI::EndContainer();
         }
     };
@@ -3999,7 +4012,7 @@ namespace
                 items[i].StableID = i + 1;
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::Tabs::BeginBuild(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().AllowTearOut());
+            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().AllowTearOut());
             UI::Tabs::BeginBar(Strip, items, 3, 0);
             const UI::Tabs::BarResult bar = UI::Tabs::EndBar(Strip);
             if (bar.Drag.Active || bar.Drag.EndedOutside) Drag = bar.Drag;
@@ -4007,7 +4020,7 @@ namespace
             Clicked |= bar.ClickedIndex >= 0;
             UI::Tabs::BeginContent(Strip, S("content"));
             UI::Tabs::EndContent(Strip);
-            UI::Tabs::EndBuild(Strip);
+            UI::Tabs::End(Strip);
             UI::EndContainer();
         }
     };
@@ -4057,12 +4070,12 @@ namespace
                 items[i].StableID = i + 1;
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::Tabs::BeginBuild(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().ShowCloseButtons());
+            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().ShowCloseButtons());
             UI::Tabs::BeginBar(Strip, items, c_count, 0);
             UI::Tabs::EndBar(Strip);
             UI::Tabs::BeginContent(Strip, S("content"));
             UI::Tabs::EndContent(Strip);
-            UI::Tabs::EndBuild(Strip);
+            UI::Tabs::End(Strip);
             UI::EndContainer();
         }
     };
@@ -4295,7 +4308,7 @@ namespace
             return -1;
         }
 
-        static void Apply(const UI::ReorderCore::Move& move)
+        static void Apply(const UI::ListView::ReorderMove& move)
         {
             const i64 from = IndexOf(move.SourceKey);
             if (from < 0 || (move.LastSourceKey && move.LastSourceKey != move.SourceKey)) return;
@@ -4349,14 +4362,14 @@ namespace
             params.NodeCount = c_treeNodes;
             params.RowHeight = rowHeight;
             params.MultiSelect = true;
-            UI::TreeView::BeginBuild(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
+            UI::TreeView::Begin(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
             for (i64 row = UI::TreeView::FirstVisibleRow(tree); row < UI::TreeView::LastVisibleRow(tree); ++row)
             {
                 UI::TreeView::BeginRow(tree);
-                Label(frame, UI::TreeView::RowNodeID(tree, row));
+                Label(frame, UI::TreeView::Row(tree, row).NodeID);
                 UI::TreeView::EndRow(tree);
             }
-            UI::TreeView::EndBuild(tree);
+            UI::TreeView::End(tree);
         }
 
         static void Build()
@@ -4372,7 +4385,7 @@ namespace
                 UI::ListView::Params listParams = {};
                 listParams.Rows = { g->Rows, c_listRows };
                 listParams.AllowReorder = true;
-                UI::ListView::BeginBuild(S("list"), g->List, listParams, UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)));
+                UI::ListView::Begin(S("list"), g->List, listParams, UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)));
                 const i64 count = UI::ListView::BuildRowCount(g->List);
                 for (i64 i = 0; i < count; ++i)
                 {
@@ -4381,7 +4394,7 @@ namespace
                     Label(frame, g->Rows[row].Key);
                     UI::ListView::EndRow(g->List);
                 }
-                const UI::ListView::Result list = UI::ListView::EndBuild(g->List);
+                const UI::ListView::Result list = UI::ListView::End(g->List);
                 if (list.Reorder.Valid) Apply(list.Reorder);
 
                 UI::BeginContainer(S("side"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
@@ -4405,7 +4418,7 @@ namespace
                     tableParams.ColumnCount = 1;
                     tableParams.ShowHeader = false;
                     tableParams.MultiSelect = true;
-                    UI::TableView::BeginBuild(S("table"), g->Table, tableParams, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
+                    UI::TableView::Begin(S("table"), g->Table, tableParams, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
                     for (i64 row = UI::TableView::FirstVisibleRow(g->Table); row < UI::TableView::LastVisibleRow(g->Table); ++row)
                     {
                         UI::TableView::BeginRow(g->Table, g->TableIDs[row]);
@@ -4414,7 +4427,7 @@ namespace
                         UI::TableView::EndCell(g->Table);
                         UI::TableView::EndRow(g->Table);
                     }
-                    UI::TableView::EndBuild(g->Table);
+                    UI::TableView::End(g->Table);
                 }
                 UI::EndContainer();
             }
@@ -4586,19 +4599,19 @@ namespace
             UI::ListView::Params params = {};
             params.Rows = { Rows, 200 };
             params.RowsRevision = Revision;
-            UI::ListView::BeginBuild(S("list"), List, params, UI::ListView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(300)));
+            UI::ListView::Begin(S("list"), List, params, UI::ListView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(300)));
             for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
             {
                 UI::ListView::BeginRow(List, UI::ListView::BuildRowIndex(List, i));
                 UI::ListView::EndRow(List);
             }
-            UI::ListView::EndBuild(List);
+            UI::ListView::End(List);
         }
     };
 
     void ListRowsRevision()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ListRevisionApp::Initialize;
         config.Build = ListRevisionApp::Build;
@@ -4654,7 +4667,7 @@ namespace
             SArena* frame = UI::GetArena();
             const auto label = [frame](const SChar* text) { return SString_FromCStr(frame, text); };
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
-            UI::MenuBar::BeginBuild(S("bar"), Bar);
+            UI::MenuBar::Begin(S("bar"), Bar);
             {
                 State* file = UI::MenuBar::BeginMenu(S("file"), Bar, label(S("File")));
                 Pick(Item(S("f_new"), file, label(S("New"))), S("f_new"));
@@ -4671,17 +4684,17 @@ namespace
                 Pick(Item(S("v_zoom"), view, label(S("Zoom"))), S("v_zoom"));
                 UI::MenuBar::EndMenu(Bar);
             }
-            UI::MenuBar::EndBuild(Bar);
+            UI::MenuBar::End(Bar);
             UI::Button(S("before"), label(S("Before")));
             UI::BeginContainer(S("area"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(60)).Clickable());
             const UI::ElementResult area = UI::EndContainer();
             if (area.MousePressed(Input::PointerButton::Right)) OpenAtMouse(Context);
             UI::EndContainer();
 
-            BeginBuild(S("context"), Context, Params{});
+            Begin(S("context"), Context, Params{});
             Pick(Item(S("c_one"), Context, label(S("One"))), S("c_one"));
             Pick(Item(S("c_two"), Context, label(S("Two"))), S("c_two"));
-            EndBuild(Context);
+            End(Context);
         }
     };
 
@@ -4706,7 +4719,7 @@ namespace
 
     Session* OpenMenuBarApp()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MenuBarApp::Initialize;
         config.Build = MenuBarApp::Build;
@@ -4857,7 +4870,7 @@ namespace
             list.Rows = { Rows, 5 };
             list.LabelAt = LabelAt;
             list.LabelContext = (void*)c_listLabels;
-            UI::ListView::BeginBuild(S("list"), List, list, UI::ListView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
+            UI::ListView::Begin(S("list"), List, list, UI::ListView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
             for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
             {
                 const i64 row = UI::ListView::BuildRowIndex(List, i);
@@ -4865,7 +4878,7 @@ namespace
                 UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_listLabels[row]));
                 UI::ListView::EndRow(List);
             }
-            UI::ListView::EndBuild(List);
+            UI::ListView::End(List);
 
             UI::TreeView::Params tree = {};
             tree.Nodes = Nodes;
@@ -4873,24 +4886,24 @@ namespace
             tree.ShowHeader = false;
             tree.LabelAt = LabelAt;
             tree.LabelContext = (void*)c_treeLabels;
-            UI::TreeView::BeginBuild(S("tree"), Tree, tree, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
+            UI::TreeView::Begin(S("tree"), Tree, tree, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); row++)
             {
                 UI::TreeView::BeginRow(Tree);
-                UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_treeLabels[UI::TreeView::RowNodeIndex(Tree, row)]));
+                UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_treeLabels[UI::TreeView::Row(Tree, row).NodeIndex]));
                 UI::TreeView::EndRow(Tree);
             }
-            UI::TreeView::EndBuild(Tree);
+            UI::TreeView::End(Tree);
             UI::EndContainer();
 
-            UI::CommandPalette::BeginBuild(S("palette"), Palette, UI::CommandPalette::Params{});
-            UI::CommandPalette::EndBuild(Palette);
+            UI::CommandPalette::Begin(S("palette"), Palette, UI::CommandPalette::Params{});
+            UI::CommandPalette::End(Palette);
         }
     };
 
     void CollectionTypeAhead()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TypeAheadApp::Initialize;
         config.Shutdown = TypeAheadApp::Shutdown;
@@ -4901,27 +4914,27 @@ namespace
         DO(engine, "wait");
 
         DO(engine, "click --text Apple --in list --wait");
-        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 0);
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
         DO(engine, "key b --wait");
-        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 2);
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 2);
         DO(engine, "key b --wait");
-        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 3);
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 3);
         DO(engine, "wait --frames 70");
         DO(engine, "key c --wait");
-        CHECK(UI::ListView::GetCursorIndex(TypeAheadApp::List) == 4);
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 4);
 
         DO(engine, "click --text Fruits --in tree --wait");
-        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 1);
+        CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 1);
         DO(engine, "key b --wait");
-        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 3);
+        CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 3);
         CHECK(UI::TreeView::IsSelected(TypeAheadApp::Tree, 3));
         DO(engine, "wait --frames 70");
         DO(engine, "key c --wait");
-        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 3);
+        CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 3);
         UI::TreeView::SetExpanded(TypeAheadApp::Tree, 4, true);
         DO(engine, "wait --frames 70");
         DO(engine, "key c --wait");
-        CHECK(UI::TreeView::GetCursorNodeID(TypeAheadApp::Tree) == 5);
+        CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 5);
         Close(app);
     }
 
@@ -4945,7 +4958,7 @@ namespace
 
     void CustomScrollbar()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = CustomScrollbarApp::Build;
         Session* app = OpenApp(config);
@@ -4961,7 +4974,7 @@ namespace
 
         static void Build()
         {
-            Inset = UI::Sp(UI::c_scrollbarOverlayInsetDesign);
+            Inset = UI::Sp(UI::ScrollbarOverlayInsetDesign);
             UI::BeginContainer(S("padded"),
                 UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Column().Padding(UI::Padding(20)).Overflow(UI::Overflow::Scroll));
             for (u32 i = 0; i < 20; i++) UI::Text(UI::KeyedID(S("entry"), i), SString_Literal(UI::GetArena(), S("Entry")));
@@ -4971,7 +4984,7 @@ namespace
 
     void ScrollbarIgnoresPadding()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = PaddedScrollbarApp::Build;
         Session* app = OpenApp(config);
@@ -5022,7 +5035,7 @@ namespace
             if (UI::Button(S("next"), SString_Literal(frame, S("Next"))).Activated()) Offset += 4;
             UI::EndContainer();
 
-            BeginBuild(S("menu"), Menu, Params::FromResult(open));
+            Begin(S("menu"), Menu, Params::FromResult(open));
             Separator(Menu);
             SectionHeader(Menu, SString_Literal(frame, S("Group")));
             Item(S("a"), Menu, SString_Literal(frame, S("A")));
@@ -5039,13 +5052,13 @@ namespace
             }
             for (u32 i = 0; i < 300; i++) Item(UI::KeyedID(S("extra"), i), Menu, SString_Literal(frame, S("Extra")));
             Separator(Menu);
-            EndBuild(Menu);
+            End(Menu);
         }
     };
 
     void MenuStructure()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MenuStructureApp::Initialize;
         config.Build = MenuStructureApp::Build;
@@ -5125,7 +5138,7 @@ namespace
     // the main screen's backing scale as well, which doubled them on a Retina display.
     void IconSizeIgnoresDisplayScale()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = IconScaleApp::Build;
         Session* app = OpenApp(config);
@@ -5148,7 +5161,7 @@ namespace
 
     void AgentTrialFixes()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TrialFixesApp::Initialize;
         config.Build = TrialFixesApp::Build;
@@ -5220,16 +5233,16 @@ namespace
                 UI::TreeView::Params params = {};
                 params.Nodes = nodes;
                 params.NodeCount = 5;
-                UI::TreeView::BeginBuild(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)));
+                UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)));
                 for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
                 {
                     UI::TreeView::BeginRow(Tree);
                     SChar label[24];
-                    SStr_Format(label, S("Node %llu"), (unsigned long long)UI::TreeView::RowNodeID(Tree, row));
+                    SStr_Format(label, S("Node %llu"), (unsigned long long)UI::TreeView::Row(Tree, row).NodeID);
                     UI::Text(S("label"), SString_FromCStr(frame, label));
                     UI::TreeView::EndRow(Tree);
                 }
-                UI::TreeView::EndBuild(Tree);
+                UI::TreeView::End(Tree);
 
                 UI::NumberField::Build(S("nan_num"), NanField, (f64)NAN, UI::NumberField::Options{}.Min(5.0).Max(20.0));
                 UI::NumberField::Build(S("huge_num"), HugeField, 1e100, UI::NumberField::Options{}.Decimals(2));
@@ -5240,7 +5253,7 @@ namespace
 
     void ReleaseBlockerRegressions()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ReleaseBlockerApp::Initialize;
         config.Shutdown = ReleaseBlockerApp::Shutdown;
@@ -5452,7 +5465,7 @@ namespace
 
     void TouchpadGesturesAndMagnify()
     {
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TouchpadGesturesApp::Initialize;
         config.Build = TouchpadGesturesApp::Build;
@@ -5509,7 +5522,7 @@ namespace
 
         // 4. TextEditor with RowSnap tracks pixel scrolls directly without snapping to a full row.
         DO(engine, "scroll editor --y 5 --unit pixel --wait");
-        const UI::TextEditor::Viewport pixelView = UI::TextEditor::GetViewport(TouchpadGesturesApp::Editor);
+        const UI::TextEditor::ViewportInfo pixelView = UI::TextEditor::Viewport(TouchpadGesturesApp::Editor);
         CHECK(pixelView.FirstVisibleLine == 0 && pixelView.ScrollOffsetY > 0.0f && pixelView.ScrollOffsetY < pixelView.LineHeight);
 
         Close(app);
@@ -5609,12 +5622,12 @@ namespace
     void TouchGesturesAndTouchAction()
     {
         TouchGesturesApp::Reset();
-        Runtime::Config config = {};
+        Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
         config.Build = TouchGesturesApp::Build;
         Session* app = OpenApp(config, { 640, 320 }, false);
         Automation::Engine* engine = app->Engine;
-        Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
         DO(engine, "wait --frames 2");
 
         auto ListScrollY = [&]()
@@ -5623,22 +5636,22 @@ namespace
         };
 
         // 1. 1-finger tap inside a scrollable list clicks the row without scrolling or leaving sticky hover.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 1, 100, 25, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 1, 100, 25, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 1, 102, 26, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 1, 102, 26, 0);
         DO(engine, "wait --frames 2");
         CHECK(TouchGesturesApp::RowClicks == 1 && ListScrollY() == 0 && !TouchGesturesApp::RowHovered);
 
         // 2. 1-finger drag inside a scrollable list scrolls 1:1 (no click) and coasts with momentum after lift.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 2, 100, 250, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 2, 100, 250, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 190, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 190, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 130, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 130, 0);
         DO(engine, "wait --frames 1");
         const u64 scrollAtLift = ListScrollY();
         CHECK(TouchGesturesApp::RowClicks == 1 && scrollAtLift >= 110);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 2, 100, 130, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 2, 100, 130, 0);
         DO(engine, "wait --frames 10");
         CHECK(ListScrollY() > scrollAtLift + 20);
         // Settling via a new tap stops momentum cleanly.
@@ -5646,36 +5659,36 @@ namespace
 
         // 3. 2-finger pinch on an Auto scrollable list locks to Magnify and does NOT scroll the list.
         const u64 scrollBeforePinch = ListScrollY();
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 10, 100, 150, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 11, 200, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 10, 100, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 11, 200, 150, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 10, 80, 160, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 11, 220, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 10, 80, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 11, 220, 160, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 10, 80, 160, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 11, 220, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 10, 80, 160, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 11, 220, 160, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::ListMagnifyCount >= 1 && TouchGesturesApp::ListMagnifyTotal > 0.25f);
         CHECK(ListScrollY() == scrollBeforePinch);
 
         // 4. TouchAction::None canvas receives immediate 1-finger press/drag and simultaneous 2-finger pan + pinch.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 20, 450, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 20, 450, 150, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::CanvasPresses == 1);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 20, 480, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 20, 480, 150, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::CanvasDragStarts == 1);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 20, 480, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 20, 480, 150, 0);
         DO(engine, "wait --frames 1");
 
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 30, 400, 150, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 31, 500, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 30, 400, 150, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 31, 500, 150, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 30, 380, 120, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 31, 520, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 30, 380, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 31, 520, 120, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 30, 380, 120, 0);
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 31, 520, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 30, 380, 120, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 31, 520, 120, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGesturesApp::CanvasScrollCount >= 1 && TouchGesturesApp::CanvasMagnifyCount >= 1 && TouchGesturesApp::CanvasMagnifyTotal > 0.25f);
         CHECK(!TouchGesturesApp::CanvasHovered);
@@ -5686,13 +5699,13 @@ namespace
         CHECK(TouchGesturesApp::CanvasHovered);
 
         // 6. Momentum stops immediately upon hitting a scroll boundary instead of burning frames.
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchDown, 40, 100, 40, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 40, 100, 40, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 180, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 180, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 290, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 290, 0);
         DO(engine, "wait --frames 1");
-        Runtime::EventQueue::PostTouch(events, Input::EventKind::TouchUp, 40, 100, 290, 0);
+        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 40, 100, 290, 0);
         const Json::Value* settle = Automation::Result(Automation::Run(engine, S("wait")));
         const Json::Value* framesVal = settle ? Json::Get(settle, S("frames")) : nullptr;
         CHECK(ListScrollY() == 0 && framesVal && Json::AsUInt(framesVal) < 40);
@@ -5814,8 +5827,8 @@ int main(int argc, char** argv)
         if (!strcmp(argv[i], "--seed")) g_seed = strtoull(argv[i + 1], nullptr, 10);
         else if (!strcmp(argv[i], "--only")) only = argv[i + 1];
     }
-    Runtime::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
+    Host::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
     const int result = LoopTest::RunCases(c_tests, (u32)(sizeof(c_tests) / sizeof(c_tests[0])), only);
-    Runtime::ShutdownProcess();
+    Host::ShutdownProcess();
     return result;
 }

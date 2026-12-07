@@ -1,9 +1,4 @@
-#include "loopui/pch.h"
-#include "loopui/runtime/app.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/text/text.h"
+#include "loopui/loopui.h"
 
 namespace App
 {
@@ -19,7 +14,7 @@ namespace App
         SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
     }
 
-    void Configure(Runtime::Config& config) { config.AppName = S("__APP_NAME__"); }
+    void Configure(Host::Config& config) { config.AppName = S("__APP_NAME__"); }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {

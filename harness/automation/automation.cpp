@@ -3,20 +3,19 @@
 #include "harness/automation/command.h"
 #include "harness/common.h"
 #include "harness/platform.h"
-#include "loopui/core/perf.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/platform/http/http.h"
+#include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/tasks/tasks.h"
-#include "loopui/runtime/event_queue.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/runtime.h"
-#include "loopui/ui/components/text/text_editor.h"
-#include "loopui/ui/components/text/text_input.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/host/host_internal.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include <algorithm>
@@ -32,7 +31,7 @@ namespace Harness::Automation
     struct Engine
     {
         SArena Permanent = {};
-        Runtime::Offscreen::Host* Host = nullptr;
+        Host::Offscreen::Instance* Host = nullptr;
         SChar ImageDirectory[c_maxPath] = {};
         bool HasImageDirectory = false;
 
@@ -60,7 +59,7 @@ namespace Harness::Automation
     {
         using Input::Event;
         using Input::EventKind;
-        namespace FrameReason = Runtime::FrameReason;
+        namespace FrameReason = UI::FrameReason;
 
         Engine* g = nullptr;
 
@@ -111,21 +110,21 @@ namespace Harness::Automation
         Report Current()
         {
             Report report;
-            Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(g->Host);
-            report.Reasons = Runtime::Offscreen::GetLastOutput(g->Host).Reasons;
-            report.Events = !Runtime::EventQueue::IsEmpty(events);
+            EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
+            report.Reasons = Host::Offscreen::GetLastOutput(g->Host).Reasons;
+            report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
             report.Requests = Http::InFlight(events);
             report.Timers = Tasks::Internal::Waiting(events, &report.NextTimerUs);
             return report;
         }
 
-        bool Closed() { return Runtime::Offscreen::GetLastOutput(g->Host).ShutdownRequested; }
+        bool Closed() { return Host::Offscreen::GetLastOutput(g->Host).ShutdownRequested; }
 
         bool Step(u64 deltaUs = DefaultFrameDeltaUs)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            const Runtime::FrameOutput& output = Runtime::Offscreen::Step(g->Host, deltaUs);
+            const Host::FrameOutput& output = Host::Offscreen::Step(g->Host, deltaUs);
             g->HasRoot = false;
             if (output.ShutdownRequested) return FailFatal(S("app_closed"));
             g->Frame = output.Frame;
@@ -140,7 +139,7 @@ namespace Harness::Automation
                 FailFatal(S("app_closed"));
                 return &g->EmptyRoot;
             }
-            Runtime::MakeCurrent(Runtime::Offscreen::GetContext(g->Host));
+            Host::BindContext(Host::Offscreen::GetContext(g->Host));
             SArena_Reset(&g->SnapshotArena);
             const bool counting = Perf::IsEnabled();
             Perf::Enable(false);
@@ -153,7 +152,7 @@ namespace Harness::Automation
         bool Push(const Event& event)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            return Runtime::EventQueue::Post(Runtime::Offscreen::GetEvents(g->Host), event) || Fail(S("queue_full"));
+            return EventQueue::Post(Host::Offscreen::GetEvents(g->Host), event) || Fail(S("queue_full"));
         }
 
         const Json::Value* Elements()
@@ -752,7 +751,7 @@ namespace Harness::Automation
             g->Dragging = false;
             Input::Internal::Drop::Release(g->HeldDrop);
             g->HeldDrop = nullptr;
-            Runtime::EventQueue::PostDropLeave(Runtime::Offscreen::GetEvents(g->Host));
+            EventQueue::PostDropLeave(Host::Offscreen::GetEvents(g->Host));
             return Step() && Follow();
         }
 
@@ -802,9 +801,9 @@ namespace Harness::Automation
             }
             if (carries) g->HeldDrop = payload;
             const Point32 physical = Physical(at);
-            Runtime::EventQueue::Queue* events = Runtime::Offscreen::GetEvents(g->Host);
-            if (!g->Dragging) Runtime::EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
-            else Runtime::EventQueue::PostDropMove(events, physical.X, physical.Y);
+            EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
+            if (!g->Dragging) EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
+            else EventQueue::PostDropMove(events, physical.X, physical.Y);
             g->Dragging = true;
             if (!Step() || !Follow()) return false;
 
@@ -842,7 +841,7 @@ namespace Harness::Automation
             Input::DropPayload* dropped = g->HeldDrop;
             g->HeldDrop = nullptr;
             g->Dragging = false;
-            Runtime::EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
+            EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
             return Step() && Follow();
         }
 
@@ -1132,7 +1131,7 @@ namespace Harness::Automation
                 if (background) Platform::Pause(16);
                 // Nothing moves until a delayed task is due, so skip straight to it.
                 u64 deltaUs = DefaultFrameDeltaUs;
-                const u64 nowUs = Runtime::EventQueue::Now(Runtime::Offscreen::GetEvents(g->Host));
+                const u64 nowUs = EventQueue::Now(Host::Offscreen::GetEvents(g->Host));
                 if (idle && report.NextTimerUs != UINT64_MAX && report.NextTimerUs > nowUs + deltaUs) deltaUs = report.NextTimerUs - nowUs;
                 if (!Step(deltaUs)) return Waited::Failed;
                 ++i;
@@ -1165,7 +1164,7 @@ namespace Harness::Automation
 
         bool Resize(Size32 size)
         {
-            Runtime::Offscreen::Resize(g->Host, size, Runtime::Offscreen::GetScale(g->Host));
+            Host::Offscreen::Resize(g->Host, size, Host::Offscreen::GetScale(g->Host));
             return Step() && SettleWindow();
         }
 
@@ -1198,7 +1197,7 @@ namespace Harness::Automation
         {
             if (Closed()) return FailFatal(S("app_closed"));
             SArena_Reset(&g->PixelArena);
-            *pixels = Runtime::Offscreen::ReadFrame(g->Host, *region, &g->PixelArena);
+            *pixels = Host::Offscreen::ReadFrame(g->Host, *region, &g->PixelArena);
             if (!pixels->Pixels) return Fail(S("outside_frame"));
             region->Right = region->Left + (i32)pixels->Width;
             region->Bottom = region->Top + (i32)pixels->Height;
@@ -1484,35 +1483,35 @@ namespace Harness::Automation
 
         void PreferCommand(const Command& c)
         {
-            Runtime::Offscreen::Host* host = g->Host;
+            Host::Offscreen::Instance* host = g->Host;
             if (c.Preference != Preference::None)
             {
                 switch (c.Preference)
                 {
-                case Preference::Theme: Runtime::Offscreen::SetSystemDark(host, !c.Light); break;
-                case Preference::Scale: Runtime::Offscreen::Resize(host, Runtime::Offscreen::GetSize(host), c.Scale); break;
-                case Preference::Motion: Runtime::Offscreen::SetReducedMotion(host, c.Reduced); break;
+                case Preference::Theme: Host::Offscreen::SetSystemDark(host, !c.Light); break;
+                case Preference::Scale: Host::Offscreen::Resize(host, Host::Offscreen::GetSize(host), c.Scale); break;
+                case Preference::Motion: Host::Offscreen::SetReducedMotion(host, c.Reduced); break;
                 default: break;
                 }
                 if (!Step() || !SettleWindow() || !Settle(c)) return;
             }
-            const Runtime::Environment& environment = Runtime::Offscreen::GetEnvironment(host);
+            const UI::Environment& environment = Host::Offscreen::GetEnvironment(host);
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("theme"), Text(environment.SystemDark ? S("dark") : S("light")));
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
             Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
             // The theme the app shows, which differs from the system's when the app picks its own.
-            Set(&g->Result, S("dark"), Json::MakeBool(Runtime::Offscreen::GetLastOutput(host).Dark));
+            Set(&g->Result, S("dark"), Json::MakeBool(Host::Offscreen::GetLastOutput(host).Dark));
         }
 
         void ClockCommand(const Command& c)
         {
             if (c.SetClock)
             {
-                Runtime::Offscreen::SetClock(g->Host, c.Clock);
+                Host::Offscreen::SetClock(g->Host, c.Clock);
                 if (!Step() || !Settle(c)) return;
             }
-            const Time::DateTime now = Runtime::Offscreen::GetClock(g->Host);
+            const Time::DateTime now = Host::Offscreen::GetClock(g->Host);
             SChar text[32];
             SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
                 now.Milliseconds);
@@ -2156,7 +2155,7 @@ namespace Harness::Automation
         g = engine;
         Perf::Enable(true);
         Perf::Reset();
-        const Runtime::FrameOutput& output = Runtime::Offscreen::GetLastOutput(engine->Host);
+        const Host::FrameOutput& output = Host::Offscreen::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;
         if (!output.Frame && !output.ShutdownRequested && Step()) SettleWindow();
         g = nullptr;
@@ -2184,7 +2183,7 @@ namespace Harness::Automation
         engine->Details = Json::MakeNull();
         engine->Result = Json::MakeNull();
         engine->HasRoot = false;
-        if (Runtime::Offscreen::GetLastOutput(engine->Host).Frame) engine->Frame = Runtime::Offscreen::GetLastOutput(engine->Host).Frame;
+        if (Host::Offscreen::GetLastOutput(engine->Host).Frame) engine->Frame = Host::Offscreen::GetLastOutput(engine->Host).Frame;
 
         Command command;
         Json::Value error;

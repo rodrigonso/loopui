@@ -2,11 +2,6 @@
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/sstring.h"
 
-namespace Runtime::EventQueue
-{
-    struct Queue;
-}
-
 namespace Http
 {
     using RequestId = u32;
@@ -88,11 +83,6 @@ namespace Http
         void* UserData = nullptr;
     };
 
-    void Initialize(const SChar* appName);
-    // Cancels every request and waits, at most a couple of seconds, until the platform can no
-    // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
-    void Shutdown();
-
     RequestId Start(const Request& request);
 
     void Cancel(RequestId requestId);
@@ -103,11 +93,4 @@ namespace Http
     // The returned string belongs to response->Arena and is valid until ResponseFn returns.
     // Returns null when the header is absent or the response has no native headers.
     const SChar* GetResponseHeader(Response* response, const SChar* name);
-
-    u32 InFlight(Runtime::EventQueue::Queue* queue);
-
-    namespace Internal
-    {
-        void ReleaseQueue(Runtime::EventQueue::Queue* queue);
-    }
 }

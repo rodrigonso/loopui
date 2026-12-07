@@ -3,12 +3,13 @@
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
+#include "loopui/ui/action_types.h"
+#include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/ui/input/actions.h"
 #include "loopui/core/json.h"
 
 struct SArena;
@@ -77,7 +78,12 @@ namespace UI
         },
     };
 
-    void ValidateElementData(const Element& element, const ElementType& type);
+    namespace Internal
+    {
+        void ValidateElementData(const Element& element, const ElementType& type);
+        void RequestStateAnimation();
+    }
+
     enum class KeyboardFocusState : u8
     {
         None = 0,
@@ -166,8 +172,6 @@ namespace UI
         Renderer::ShadowStyle Shadow = {};
     };
 
-    void RequestStateAnimation();
-
     struct ElementState
     {
         u64 KeyboardFocusTargetID = 0;
@@ -194,19 +198,19 @@ namespace UI
 
         inline f32 SampleHotT() const
         {
-            if (HotSettling) RequestStateAnimation();
+            if (HotSettling) Internal::RequestStateAnimation();
             return HotT;
         }
 
         inline f32 SampleActiveT() const
         {
-            if (ActiveSettling) RequestStateAnimation();
+            if (ActiveSettling) Internal::RequestStateAnimation();
             return ActiveT;
         }
 
         inline f32 SampleFocusT() const
         {
-            if (FocusSettling) RequestStateAnimation();
+            if (FocusSettling) Internal::RequestStateAnimation();
             return FocusT;
         }
 
@@ -240,13 +244,13 @@ namespace UI
 
         template <typename TResult> const typename TResult::Data& DataAs() const
         {
-            ValidateElementData(*this, ElementTypeOf<TResult>);
+            Internal::ValidateElementData(*this, ElementTypeOf<TResult>);
             return *static_cast<const typename TResult::Data*>(Data);
         }
 
         template <typename TResult> typename TResult::Data& DataAs()
         {
-            ValidateElementData(*this, ElementTypeOf<TResult>);
+            Internal::ValidateElementData(*this, ElementTypeOf<TResult>);
             return *static_cast<typename TResult::Data*>(Data);
         }
     };
@@ -260,14 +264,6 @@ namespace UI
     inline Element* PrevSiblingOf(const LayoutNode* n) { return n ? AsElement(n->Hierarchy.Prev) : nullptr; }
     inline Element* VisualParentOf(const LayoutNode* element) { return element ? AsElement(element->Hierarchy.Parent) : nullptr; }
     inline Element* LogicalParentOf(const Element* element) { return element ? element->LogicalParent : nullptr; }
-
-    enum class ComponentSize : u8
-    {
-        Small = 0,
-        Medium,
-        Large,
-        Count
-    };
 
     enum class FieldStyle : u8
     {
@@ -465,218 +461,8 @@ namespace UI
         Opt<Renderer::ShadowStyle> Shadow = {};
     };
 
-#define S_UI_BOX_BUILDERS(Type)                                                                                                            \
-    Type& Width(UI::Size w) { Layout.Width = w; return *this; }                                                                            \
-    Type& Height(UI::Size h) { Layout.Height = h; return *this; }                                                                          \
-    Type& MinWidth(UI::Size w) { Layout.MinWidth = w; return *this; }                                                                      \
-    Type& MinHeight(UI::Size h) { Layout.MinHeight = h; return *this; }                                                                    \
-    Type& MaxWidth(UI::Size w) { Layout.MaxWidth = w; return *this; }                                                                      \
-    Type& MaxHeight(UI::Size h) { Layout.MaxHeight = h; return *this; }                                                                    \
-    Type& Opacity(f32 o) { Style.Opacity = o; return *this; }                                                                              \
-    Type& Disabled(bool v = true) { Behavior.Disabled = v; return *this; }
-
-#define S_UI_PLACE_BUILDERS(Type)                                                                                                          \
-    Type& Margin(UI::Margin m) { Layout.Margin = m; return *this; }                                                                        \
-    Type& FlexGrow(u16 v) { Layout.FlexGrow = v; return *this; }                                                                           \
-    Type& FlexShrink(u8 v) { Layout.FlexShrink = v; return *this; }                                                                        \
-    Type& AlignSelf(UI::AlignSelf a) { Layout.AlignSelf = a; return *this; }                                                               \
-    Type& Position(UI::Position p) { Layout.Position = p; return *this; }                                                                  \
-    Type& Inset(UI::Inset o) { Layout.Inset = o; return *this; }                                                                           \
-    Type& Layer(UI::Layer layer) { Style.Layer = layer; return *this; }
-
-#define S_UI_NO_PLACE_BUILDERS                                                                                                             \
-    void Margin(UI::Margin m) = delete;                                                                                                    \
-    void FlexGrow(u16 v) = delete;                                                                                                         \
-    void FlexShrink(u8 v) = delete;                                                                                                        \
-    void AlignSelf(UI::AlignSelf a) = delete;                                                                                              \
-    void Position(UI::Position p) = delete;                                                                                                \
-    void Inset(UI::Inset o) = delete;                                                                                                      \
-    void Layer(UI::Layer layer) = delete;
-
-#define S_UI_SURFACE_BUILDERS(Type)                                                                                                        \
-    Type& Padding(UI::Padding p) { Layout.Padding = p; return *this; }                                                                     \
-    Type& Border(UI::Border b) { Layout.Border = b; return *this; }                                                                        \
-    Type& BackgroundColor(Color c) { Style.BackgroundColor = c; return *this; }                                                                    \
-    Type& BorderColor(Color c) { Style.BorderColor = c; return *this; }                                                                    \
-    Type& BorderRadius(UI::BorderRadius r) { Style.BorderRadius = r; return *this; }                                                       \
-    Type& BoxShadow(Renderer::ShadowStyle s) { Style.Shadow = s; return *this; }                                                           \
-    Type& BoxShadow() { Style.Shadow = Renderer::ShadowStyle{}; return *this; }                                                            \
-    Type& Material(UI::Material m) { Style.Material = m; return *this; }                                                                   \
-    Type& Frost(bool v = true) { Style.Material = v ? UI::Material::Frost : UI::Material::Solid; return *this; }                           \
-    Type& RenderBackground(UI::ElementRenderFn fn) { Style.RenderBackground = fn; return *this; }                                          \
-    Type& RenderForeground(UI::ElementRenderFn fn) { Style.RenderForeground = fn; return *this; }
-
-#define S_UI_DIRECTION_BUILDERS(Type)                                                                                                      \
-    Type& FlexDirection(UI::FlexDirection d) { Layout.Direction = d; return *this; }                                                       \
-    Type& Row() { Layout.Direction = UI::FlexDirection::Row; return *this; }                                                               \
-    Type& Column() { Layout.Direction = UI::FlexDirection::Column; return *this; }
-
-#define S_UI_ARRANGE_BUILDERS(Type)                                                                                                        \
-    Type& Gap(u16 g) { Layout.RowGap = g; Layout.ColumnGap = g; return *this; }                                                            \
-    Type& Gap(u16 row, u16 column) { Layout.RowGap = row; Layout.ColumnGap = column; return *this; }                                       \
-    Type& RowGap(u16 g) { Layout.RowGap = g; return *this; }                                                                               \
-    Type& ColumnGap(u16 g) { Layout.ColumnGap = g; return *this; }                                                                         \
-    Type& JustifyContent(UI::JustifyContent j) { Layout.JustifyContent = j; return *this; }                                                \
-    Type& AlignItems(UI::AlignItems a) { Layout.AlignItems = a; return *this; }                                                            \
-    Type& AlignContent(UI::AlignContent a) { Layout.AlignContent = a; return *this; }                                                      \
-    Type& Overflow(UI::Overflow o) { Layout.Overflow = o; return *this; }                                                                  \
-    Type& FlexWrap(bool w = true) { Layout.Wrap = w; return *this; }                                                                       \
-    Type& Reverse(bool r = true) { Layout.Reverse = r; return *this; }                                                                     \
-    Type& HideScrollbar(bool v = true) { Behavior.HideScrollbar = v; return *this; }
-
-#define S_UI_FLOW_BUILDERS(Type)                                                                                                           \
-    S_UI_DIRECTION_BUILDERS(Type)                                                                                                          \
-    S_UI_ARRANGE_BUILDERS(Type)
-
-#define S_UI_GLYPH_BUILDERS(Type)                                                                                                          \
-    Type& FontColor(Color c) { Text.FontColor = c; return *this; }                                                                         \
-    Type& FontSize(u16 s) { Text.FontSize = s; return *this; }
-
-#define S_UI_FACE_BUILDERS(Type)                                                                                                           \
-    Type& FontFamily(const SChar* f) { Text.FontFamily = f; return *this; }                                                                \
-    Type& TextStyleFlags(u16 flags) { Text.StyleFlags = flags; return *this; }                                                             \
-    Type& Bold(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Bold) : (u16)(f & (u16)~Renderer::TextStyle_Bold); return *this; }\
-    Type& Italic(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Italic) : (u16)(f & (u16)~Renderer::TextStyle_Italic); return *this; }\
-    Type& Underline(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Underline) : (u16)(f & (u16)~Renderer::TextStyle_Underline); return *this; }\
-    Type& DoubleUnderline(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_DoubleUnderline) : (u16)(f & (u16)~Renderer::TextStyle_DoubleUnderline); return *this; }\
-    Type& Strikethrough(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Strikethrough) : (u16)(f & (u16)~Renderer::TextStyle_Strikethrough); return *this; }
-
-#define S_UI_PARAGRAPH_BUILDERS(Type)                                                                                                      \
-    Type& TextOverflow(Renderer::TextOverflow o) { Text.Overflow = o; return *this; }                                                      \
-    Type& TextAlign(Renderer::TextAlign a) { Text.Alignment = a; return *this; }                                                           \
-    Type& TextWrap(UI::TextWrap v) { Text.Wrapping = v; return *this; }
-
-#define S_UI_INHERITED_TEXT_BUILDERS(Type)                                                                                                 \
-    Type& FontColor(Color c) { Text.FontColor = c; return *this; }                                                                         \
-    Type& FontSize(u16 s) { Text.FontSize = s; return *this; }                                                                             \
-    Type& FontFamily(const SChar* f) { Text.FontFamily = f; return *this; }                                                                \
-    Type& Bold(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Bold) : (u16)(f & (u16)~Renderer::TextStyle_Bold); return *this; }\
-    Type& Italic(bool v = true) { const u16 f = Text.StyleFlags.Or(Renderer::TextStyle_None); Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Italic) : (u16)(f & (u16)~Renderer::TextStyle_Italic); return *this; }\
-    Type& TextAlign(Renderer::TextAlign a) { Text.Alignment = a; return *this; }                                                           \
-    Type& TextWrap(UI::TextWrap v) { Text.Wrapping = v; return *this; }
-
-#define S_UI_NO_GLYPH_BUILDERS                                                                                                             \
-    void FontColor(Color c) = delete;                                                                                                      \
-    void FontSize(u16 s) = delete;
-
-#define S_UI_NO_FACE_BUILDERS                                                                                                              \
-    void FontFamily(const SChar* f) = delete;                                                                                              \
-    void Bold(bool v = true) = delete;                                                                                                     \
-    void Italic(bool v = true) = delete;
-
-#define S_UI_NO_PARAGRAPH_BUILDERS                                                                                                         \
-    void TextAlign(Renderer::TextAlign a) = delete;                                                                                        \
-    void TextWrap(UI::TextWrap v) = delete;
-
-#define S_UI_NO_TEXT_BUILDERS                                                                                                              \
-    S_UI_NO_GLYPH_BUILDERS                                                                                                                 \
-    S_UI_NO_FACE_BUILDERS                                                                                                                  \
-    S_UI_NO_PARAGRAPH_BUILDERS
-
-#define S_UI_TEXT_BUILDERS(Type)                                                                                                           \
-    S_UI_GLYPH_BUILDERS(Type)                                                                                                              \
-    S_UI_FACE_BUILDERS(Type)                                                                                                               \
-    S_UI_PARAGRAPH_BUILDERS(Type)
-
-#define S_UI_INTERACTION_BUILDERS(Type)                                                                                                    \
-    Type& Hoverable(bool v = true) { Behavior.Hoverable = v; return *this; }                                                               \
-    Type& Clickable(bool v = true) { Behavior.MouseClickable = v; return *this; }                                                          \
-    Type& Draggable(bool v = true) { Behavior.Draggable = v; return *this; }                                                               \
-    Type& Droppable(bool v = true) { Behavior.DropKinds = v ? ::Input::DropKind::All : 0u; return *this; }                                 \
-    Type& Droppable(u32 kinds) { Behavior.DropKinds = kinds & ::Input::DropKind::All; return *this; }                                      \
-    Type& KeyboardFocusable(bool v = true) { Behavior.KeyboardFocusable = v; return *this; }                                               \
-    Type& KeyboardActivatable(bool v = true) { Behavior.KeyboardActivatable = v; if (v) Behavior.KeyboardFocusable = true; return *this; } \
-    Type& KeyboardNavRootX(bool v = true) { Behavior.KeyboardNavRootX = v; return *this; }                                                 \
-    Type& KeyboardNavRootY(bool v = true) { Behavior.KeyboardNavRootY = v; return *this; }                                                 \
-    Type& KeyboardNavRoot(bool v = true) { Behavior.KeyboardNavRootX = v; Behavior.KeyboardNavRootY = v; return *this; }                   \
-    Type& KeyboardNavRootTransparent(bool v = true) { Behavior.KeyboardNavRootTransparent = v; return *this; }                             \
-    Type& SkipTabOrder(bool v = true) { Behavior.SkipTabOrder = v; return *this; }                                                         \
-    Type& CaptureTab(bool v = true) { Behavior.CaptureTab = v; return *this; }                                                             \
-    Type& Selected(bool v = true) { Behavior.Selected = v; return *this; }                                                                 \
-    Type& SuppressHoverOverlay(bool v = true) { Behavior.SuppressHoverOverlay = v; return *this; }                                         \
-    Type& SuppressPressedOverlay(bool v = true) { Behavior.SuppressPressedOverlay = v; return *this; }                                     \
-    Type& SuppressKeyboardFocusRing(bool v = true) { Behavior.SuppressKeyboardFocusRing = v; return *this; }                               \
-    Type& SuppressInteractionOverlays(bool v = true) { Behavior.SuppressHoverOverlay = v; Behavior.SuppressPressedOverlay = v; Behavior.SuppressKeyboardFocusRing = v; return *this; }\
-    Type& TouchAction(UI::TouchAction a) { Behavior.TouchAction = a; return *this; }                                                       \
-    Type& SetCursor(UI::Cursor c) { Style.Cursor = c; return *this; }
-
-#define S_UI_SIZE_BUILDERS(Type)                                                                                                           \
-    Type& Size(UI::ComponentSize s) { _Size = s; return *this; }                                                                           \
-    Type& Small() { _Size = UI::ComponentSize::Small; return *this; }                                                                      \
-    Type& Large() { _Size = UI::ComponentSize::Large; return *this; }
-
-#define S_UI_NO_SURFACE_BUILDERS                                                                                                           \
-    void Padding(UI::Padding p) = delete;                                                                                                  \
-    void Border(UI::Border b) = delete;                                                                                                    \
-    void BackgroundColor(Color c) = delete;                                                                                                        \
-    void BorderColor(Color c) = delete;                                                                                                    \
-    void BorderRadius(UI::BorderRadius r) = delete;                                                                                        \
-    void BoxShadow(Renderer::ShadowStyle s) = delete;                                                                                      \
-    void BoxShadow() = delete;                                                                                                             \
-    void Material(UI::Material m) = delete;                                                                                                \
-    void Frost(bool v = true) = delete;                                                                                                    \
-    void RenderBackground(UI::ElementRenderFn fn) = delete;                                                                                \
-    void RenderForeground(UI::ElementRenderFn fn) = delete;
-
-#define S_UI_NO_DIRECTION_BUILDERS                                                                                                         \
-    void FlexDirection(UI::FlexDirection d) = delete;                                                                                      \
-    void Row() = delete;                                                                                                                   \
-    void Column() = delete;
-
-#define S_UI_NO_ARRANGE_BUILDERS                                                                                                           \
-    void Gap(u16 g) = delete;                                                                                                              \
-    void Gap(u16 row, u16 column) = delete;                                                                                                \
-    void RowGap(u16 g) = delete;                                                                                                           \
-    void ColumnGap(u16 g) = delete;                                                                                                        \
-    void JustifyContent(UI::JustifyContent j) = delete;                                                                                    \
-    void AlignItems(UI::AlignItems a) = delete;                                                                                            \
-    void AlignContent(UI::AlignContent a) = delete;                                                                                        \
-    void Overflow(UI::Overflow o) = delete;                                                                                                \
-    void FlexWrap(bool w = true) = delete;                                                                                                 \
-    void Reverse(bool r = true) = delete;                                                                                                  \
-    void HideScrollbar(bool v = true) = delete;
-
-#define S_UI_NO_FLOW_BUILDERS                                                                                                              \
-    S_UI_NO_DIRECTION_BUILDERS                                                                                                             \
-    S_UI_NO_ARRANGE_BUILDERS
-
-#define S_UI_NO_INTERACTION_BUILDERS                                                                                                       \
-    void Hoverable(bool v = true) = delete;                                                                                                \
-    void Clickable(bool v = true) = delete;                                                                                                \
-    void Draggable(bool v = true) = delete;                                                                                                \
-    void Droppable(bool v = true) = delete;                                                                                                \
-    void Droppable(u32 kinds) = delete;                                                                                                    \
-    void KeyboardFocusable(bool v = true) = delete;                                                                                        \
-    void KeyboardActivatable(bool v = true) = delete;                                                                                      \
-    void KeyboardNavRootX(bool v = true) = delete;                                                                                         \
-    void KeyboardNavRootY(bool v = true) = delete;                                                                                         \
-    void KeyboardNavRoot(bool v = true) = delete;                                                                                          \
-    void KeyboardNavRootTransparent(bool v = true) = delete;                                                                               \
-    void SkipTabOrder(bool v = true) = delete;                                                                                             \
-    void CaptureTab(bool v = true) = delete;                                                                                               \
-    void Selected(bool v = true) = delete;                                                                                                 \
-    void SuppressHoverOverlay(bool v = true) = delete;                                                                                     \
-    void SuppressPressedOverlay(bool v = true) = delete;                                                                                   \
-    void SuppressKeyboardFocusRing(bool v = true) = delete;                                                                                \
-    void SuppressInteractionOverlays(bool v = true) = delete;                                                                              \
-    void TouchAction(UI::TouchAction a) = delete;                                                                                          \
-    void SetCursor(UI::Cursor c) = delete;
-
-#define S_UI_NO_SIZE_BUILDERS                                                                                                              \
-    void Size(UI::ComponentSize s) = delete;                                                                                               \
-    void Small() = delete;                                                                                                                 \
-    void Large() = delete;
-
-    struct ElementOptions
+    struct ElementOptionsData
     {
-        S_UI_BOX_BUILDERS(ElementOptions)
-        S_UI_PLACE_BUILDERS(ElementOptions)
-        S_UI_SURFACE_BUILDERS(ElementOptions)
-        S_UI_FLOW_BUILDERS(ElementOptions)
-        S_UI_INTERACTION_BUILDERS(ElementOptions)
-        S_UI_SIZE_BUILDERS(ElementOptions)
-        S_UI_INHERITED_TEXT_BUILDERS(ElementOptions)
-
         ElementLayout Layout = {};
         ElementText Text = {};
         ElementStyleOptions Style = {};
@@ -684,26 +470,150 @@ namespace UI
         Opt<ComponentSize> _Size = {};
     };
 
-    struct TextOptions : ElementOptions
+    namespace OptionCap
     {
-        S_UI_BOX_BUILDERS(TextOptions)
-        S_UI_PLACE_BUILDERS(TextOptions)
-        S_UI_SURFACE_BUILDERS(TextOptions)
-        S_UI_TEXT_BUILDERS(TextOptions)
-        S_UI_INTERACTION_BUILDERS(TextOptions)
-        S_UI_NO_FLOW_BUILDERS
-        S_UI_NO_SIZE_BUILDERS
+        enum : u32
+        {
+            None          = 0,
+            Box           = 1u << 0,
+            Place         = 1u << 1,
+            Surface       = 1u << 2,
+            Direction     = 1u << 3,
+            Arrange       = 1u << 4,
+            Flow          = Direction | Arrange,
+            Glyph         = 1u << 5,
+            Face          = 1u << 6,
+            Paragraph     = 1u << 7,
+            Text          = Glyph | Face | Paragraph,
+            InheritedText = 1u << 8,
+            Interaction   = 1u << 9,
+            Size          = 1u << 10,
+            Control       = Box | Place | Surface | Interaction | Size,
+            TextControl   = Control | Text,
+            Element       = Control | Flow | InheritedText,
+        };
+    }
 
+    template <typename Derived, u32 Caps, typename Data = ElementOptionsData>
+    struct OptionsBase : Data
+    {
+        static_assert(((Caps & OptionCap::InheritedText) == 0) || ((Caps & OptionCap::Text) == 0),
+            "Use either OptionCap::Text (Glyph/Face/Paragraph) or OptionCap::InheritedText, not both");
+
+        OptionsBase() = default;
+        explicit OptionsBase(const ElementOptionsData& data) { static_cast<ElementOptionsData&>(*this) = data; }
+
+        // Box
+        Derived& Width(UI::Size w) requires ((Caps & OptionCap::Box) != 0) { this->Layout.Width = w; return static_cast<Derived&>(*this); }
+        Derived& Height(UI::Size h) requires ((Caps & OptionCap::Box) != 0) { this->Layout.Height = h; return static_cast<Derived&>(*this); }
+        Derived& MinWidth(UI::Size w) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MinWidth = w; return static_cast<Derived&>(*this); }
+        Derived& MinHeight(UI::Size h) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MinHeight = h; return static_cast<Derived&>(*this); }
+        Derived& MaxWidth(UI::Size w) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MaxWidth = w; return static_cast<Derived&>(*this); }
+        Derived& MaxHeight(UI::Size h) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MaxHeight = h; return static_cast<Derived&>(*this); }
+        Derived& Opacity(f32 o) requires ((Caps & OptionCap::Box) != 0) { this->Style.Opacity = o; return static_cast<Derived&>(*this); }
+        Derived& Disabled(bool v = true) requires ((Caps & OptionCap::Box) != 0) { this->Behavior.Disabled = v; return static_cast<Derived&>(*this); }
+
+        // Place
+        Derived& Margin(UI::Margin m) requires ((Caps & OptionCap::Place) != 0) { this->Layout.Margin = m; return static_cast<Derived&>(*this); }
+        Derived& FlexGrow(u16 v) requires ((Caps & OptionCap::Place) != 0) { this->Layout.FlexGrow = v; return static_cast<Derived&>(*this); }
+        Derived& FlexShrink(u8 v) requires ((Caps & OptionCap::Place) != 0) { this->Layout.FlexShrink = v; return static_cast<Derived&>(*this); }
+        Derived& AlignSelf(UI::AlignSelf a) requires ((Caps & OptionCap::Place) != 0) { this->Layout.AlignSelf = a; return static_cast<Derived&>(*this); }
+        Derived& Position(UI::Position p) requires ((Caps & OptionCap::Place) != 0) { this->Layout.Position = p; return static_cast<Derived&>(*this); }
+        Derived& Inset(UI::Inset o) requires ((Caps & OptionCap::Place) != 0) { this->Layout.Inset = o; return static_cast<Derived&>(*this); }
+        Derived& Layer(UI::Layer layer) requires ((Caps & OptionCap::Place) != 0) { this->Style.Layer = layer; return static_cast<Derived&>(*this); }
+
+        // Surface
+        Derived& Padding(UI::Padding p) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Padding = p; return static_cast<Derived&>(*this); }
+        Derived& Border(UI::Border b) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Border = b; return static_cast<Derived&>(*this); }
+        Derived& BackgroundColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BackgroundColor = c; return static_cast<Derived&>(*this); }
+        Derived& BorderColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderColor = c; return static_cast<Derived&>(*this); }
+        Derived& BorderRadius(UI::BorderRadius r) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderRadius = r; return static_cast<Derived&>(*this); }
+        Derived& BoxShadow(Renderer::ShadowStyle s) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = s; return static_cast<Derived&>(*this); }
+        Derived& BoxShadow() requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = Renderer::ShadowStyle{}; return static_cast<Derived&>(*this); }
+        Derived& Material(UI::Material m) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = m; return static_cast<Derived&>(*this); }
+        Derived& Frost(bool v = true) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = v ? UI::Material::Frost : UI::Material::Solid; return static_cast<Derived&>(*this); }
+        Derived& RenderBackground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderBackground = fn; return static_cast<Derived&>(*this); }
+        Derived& RenderForeground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderForeground = fn; return static_cast<Derived&>(*this); }
+
+        // Direction
+        Derived& FlexDirection(UI::FlexDirection d) requires ((Caps & OptionCap::Direction) != 0) { this->Layout.Direction = d; return static_cast<Derived&>(*this); }
+        Derived& Row() requires ((Caps & OptionCap::Direction) != 0) { this->Layout.Direction = UI::FlexDirection::Row; return static_cast<Derived&>(*this); }
+        Derived& Column() requires ((Caps & OptionCap::Direction) != 0) { this->Layout.Direction = UI::FlexDirection::Column; return static_cast<Derived&>(*this); }
+
+        // Arrange
+        Derived& Gap(u16 g) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.RowGap = g; this->Layout.ColumnGap = g; return static_cast<Derived&>(*this); }
+        Derived& Gap(u16 row, u16 column) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.RowGap = row; this->Layout.ColumnGap = column; return static_cast<Derived&>(*this); }
+        Derived& RowGap(u16 g) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.RowGap = g; return static_cast<Derived&>(*this); }
+        Derived& ColumnGap(u16 g) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.ColumnGap = g; return static_cast<Derived&>(*this); }
+        Derived& JustifyContent(UI::JustifyContent j) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.JustifyContent = j; return static_cast<Derived&>(*this); }
+        Derived& AlignItems(UI::AlignItems a) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.AlignItems = a; return static_cast<Derived&>(*this); }
+        Derived& AlignContent(UI::AlignContent a) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.AlignContent = a; return static_cast<Derived&>(*this); }
+        Derived& Overflow(UI::Overflow o) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.Overflow = o; return static_cast<Derived&>(*this); }
+        Derived& FlexWrap(bool w = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.Wrap = w; return static_cast<Derived&>(*this); }
+        Derived& Reverse(bool r = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.Reverse = r; return static_cast<Derived&>(*this); }
+        Derived& HideScrollbar(bool v = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Behavior.HideScrollbar = v; return static_cast<Derived&>(*this); }
+
+        // Text (Glyph / Face / Paragraph / InheritedText)
+        Derived& FontColor(Color c) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontColor = c; return static_cast<Derived&>(*this); }
+        Derived& FontSize(u16 s) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontSize = s; return static_cast<Derived&>(*this); }
+        Derived& FontFamily(const SChar* f) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontFamily = f; return static_cast<Derived&>(*this); }
+        Derived& TextStyleFlags(u16 flags) requires ((Caps & OptionCap::Face) != 0) { this->Text.StyleFlags = flags; return static_cast<Derived&>(*this); }
+        Derived& Bold(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Bold) : (u16)(f & (u16)~Renderer::TextStyle_Bold); return static_cast<Derived&>(*this); }
+        Derived& Italic(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Italic) : (u16)(f & (u16)~Renderer::TextStyle_Italic); return static_cast<Derived&>(*this); }
+        Derived& Underline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Underline) : (u16)(f & (u16)~Renderer::TextStyle_Underline); return static_cast<Derived&>(*this); }
+        Derived& DoubleUnderline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_DoubleUnderline) : (u16)(f & (u16)~Renderer::TextStyle_DoubleUnderline); return static_cast<Derived&>(*this); }
+        Derived& Strikethrough(bool v = true) requires ((Caps & OptionCap::Face) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Strikethrough) : (u16)(f & (u16)~Renderer::TextStyle_Strikethrough); return static_cast<Derived&>(*this); }
+        Derived& TextOverflow(Renderer::TextOverflow o) requires ((Caps & OptionCap::Paragraph) != 0) { this->Text.Overflow = o; return static_cast<Derived&>(*this); }
+        Derived& TextAlign(Renderer::TextAlign a) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText)) != 0) { this->Text.Alignment = a; return static_cast<Derived&>(*this); }
+        Derived& TextWrap(UI::TextWrap v) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText)) != 0) { this->Text.Wrapping = v; return static_cast<Derived&>(*this); }
+
+        // Interaction
+        Derived& Hoverable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Hoverable = v; return static_cast<Derived&>(*this); }
+        Derived& Clickable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.MouseClickable = v; return static_cast<Derived&>(*this); }
+        Derived& Draggable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Draggable = v; return static_cast<Derived&>(*this); }
+        Derived& Droppable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.DropKinds = v ? ::Input::DropKind::All : 0u; return static_cast<Derived&>(*this); }
+        Derived& Droppable(u32 kinds) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.DropKinds = kinds & ::Input::DropKind::All; return static_cast<Derived&>(*this); }
+        Derived& KeyboardFocusable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardFocusable = v; return static_cast<Derived&>(*this); }
+        Derived& KeyboardActivatable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardActivatable = v; if (v) this->Behavior.KeyboardFocusable = true; return static_cast<Derived&>(*this); }
+        Derived& KeyboardNavRootX(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootX = v; return static_cast<Derived&>(*this); }
+        Derived& KeyboardNavRootY(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootY = v; return static_cast<Derived&>(*this); }
+        Derived& KeyboardNavRoot(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootX = v; this->Behavior.KeyboardNavRootY = v; return static_cast<Derived&>(*this); }
+        Derived& KeyboardNavRootTransparent(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootTransparent = v; return static_cast<Derived&>(*this); }
+        Derived& SkipTabOrder(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SkipTabOrder = v; return static_cast<Derived&>(*this); }
+        Derived& CaptureTab(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.CaptureTab = v; return static_cast<Derived&>(*this); }
+        Derived& Selected(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Selected = v; return static_cast<Derived&>(*this); }
+        Derived& SuppressHoverOverlay(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SuppressHoverOverlay = v; return static_cast<Derived&>(*this); }
+        Derived& SuppressPressedOverlay(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SuppressPressedOverlay = v; return static_cast<Derived&>(*this); }
+        Derived& SuppressKeyboardFocusRing(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SuppressKeyboardFocusRing = v; return static_cast<Derived&>(*this); }
+        Derived& SuppressInteractionOverlays(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SuppressHoverOverlay = v; this->Behavior.SuppressPressedOverlay = v; this->Behavior.SuppressKeyboardFocusRing = v; return static_cast<Derived&>(*this); }
+        Derived& TouchAction(UI::TouchAction a) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.TouchAction = a; return static_cast<Derived&>(*this); }
+        Derived& SetCursor(UI::Cursor c) requires ((Caps & OptionCap::Interaction) != 0) { this->Style.Cursor = c; return static_cast<Derived&>(*this); }
+
+        // Size
+        Derived& Size(UI::ComponentSize s) requires ((Caps & OptionCap::Size) != 0) { this->_Size = s; return static_cast<Derived&>(*this); }
+        Derived& Small() requires ((Caps & OptionCap::Size) != 0) { this->_Size = UI::ComponentSize::Small; return static_cast<Derived&>(*this); }
+        Derived& Large() requires ((Caps & OptionCap::Size) != 0) { this->_Size = UI::ComponentSize::Large; return static_cast<Derived&>(*this); }
+    };
+
+    struct ElementOptions : OptionsBase<ElementOptions, OptionCap::Element>
+    {
+        ElementOptions() = default;
+        ElementOptions(const ElementOptionsData& data) : OptionsBase(data) {}
+    };
+    static_assert(sizeof(ElementOptions) == sizeof(ElementOptionsData), "OptionsBase must add zero size overhead");
+
+    struct TextOptions : OptionsBase<TextOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Text | OptionCap::Interaction>
+    {
         TextOptions() = default;
-        explicit TextOptions(const ElementOptions& options) { static_cast<ElementOptions&>(*this) = options; }
-        static TextOptions Of(const ElementOptions& owner)
+        explicit TextOptions(const ElementOptionsData& options) : OptionsBase(options) {}
+        static TextOptions Of(const ElementOptionsData& owner)
         {
             TextOptions options;
             options.Text = owner.Text;
             options.Text.Wrapping = owner.Text.Wrapping.Or(TextWrap::NoWrap);
             return options;
         }
-        static TextOptions Of(const ElementOptions& owner, const ElementOptions& label)
+        static TextOptions Of(const ElementOptionsData& owner, const ElementOptionsData& label)
         {
             TextOptions options(label);
             options.Text.FontColor = label.Text.FontColor.Or(owner.Text.FontColor);
@@ -717,45 +627,22 @@ namespace UI
         }
     };
 
-    // Lifecycle. A runtime context owns its UI and drives these; apps never call them.
-    namespace Internal
-    {
-        struct Context;
-        Context* Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes);
-        void Destroy(Context* context);
-        void Bind(Context* context);
-        bool IsFrameRendering();
-        void CheckBalanced(const SChar* builder);
-        void CompleteRegistration();
-        const Rect32* GetDragAreas(u32* outCount);
-        struct DropAnswer
-        {
-            u32 AcceptedKinds = 0;
-            u32 EventsRead = 0;
-        };
-        DropAnswer GetDropAnswer();
-        void DeferEvent(Event* evt);
-        void ShutdownProcess();
-    }
-    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
-    void Build();
-    void EndFrame();
-    void EndFrameData();
-
     void DefaultRenderBackground(Element* element);
     void DefaultRenderForeground(Element* element);
+    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2);
+    Corners InnerClipRadii(const Element* element);
 
-    Element& MakeElement(const SChar* id, const ElementOptions& options = {},
+    Element& MakeElement(const SChar* id, const ElementOptionsData& options = {},
         const ElementType& type = ElementTypeOf<ElementResult>);
     template <typename TResult>
-    Element& MakeElement(const SChar* id, const ElementOptions& options = {})
+    Element& MakeElement(const SChar* id, const ElementOptionsData& options = {})
     {
         return MakeElement(id, options, ElementTypeOf<TResult>);
     }
-    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options = {},
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptionsData& options = {},
         const ElementType& type = ElementTypeOf<ElementResult>);
     template <typename TResult>
-    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptions& options = {})
+    Element& MakeElement(const SChar* prefix, u64 key, const ElementOptionsData& options = {})
     {
         return MakeElement(prefix, key, options, ElementTypeOf<TResult>);
     }
@@ -822,9 +709,6 @@ namespace UI
     void PushInheritedStyle(const InheritedStyle& style);
     void PopInheritedStyle();
     const InheritedStyle& GetInheritedStyle();
-
-    void PushEvent(const ::Input::Event& evt);
-    void PushEvent(const Event& evt);
 
     bool NextEvent(Event** evt);
     void ConsumeEvent(Event* evt);
@@ -915,7 +799,6 @@ namespace UI
     SArena* GetPermanentArena();
     Size32 GetWindowSize();
     Layer GetCurrentFloatingLayer();
-    Cursor GetFrameCursor();
     u32 GetCurrentFrame();
 
     f32 GetAnimationRate();

@@ -1,26 +1,18 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/core/types/arena.h"
 
 namespace
 {
-    bool IsSinglePathComponent(const SChar* name)
-    {
-        if (!name || name[0] == u'\0') return false;
-        if (SStr_Compare(name, S(".")) == 0 || SStr_Compare(name, S("..")) == 0) return false;
-        for (const SChar* p = name; *p; ++p)
-        {
-            if (*p == u'/' || *p == u'\\' || *p == u':') return false;
-        }
-        return true;
-    }
-
     u32 g_atomicTempCounter = 0;
 }
 
+SChar FileSystem::Internal::PathSeparator() { return u'\\'; }
+
 bool FileSystem::ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u32 capacity)
 {
-    if (!IsSinglePathComponent(appName) || !outPath || capacity == 0) return false;
+    if (!Internal::IsSinglePathComponent(appName) || !outPath || capacity == 0) return false;
 
     wchar_t appDataPath[FileSystem::MaxPathLength];
     DWORD len = ::GetEnvironmentVariableW(L"APPDATA", appDataPath, FileSystem::MaxPathLength);
@@ -50,41 +42,6 @@ bool FileSystem::RenameFile(const SChar* from, const SChar* to)
 {
     if (!from || !to) return false;
     return ::MoveFileExW(ToWide(from), ToWide(to), MOVEFILE_REPLACE_EXISTING) != FALSE;
-}
-
-bool FileSystem::JoinPath(const SChar* directory, const SChar* child, SChar* outPath, u32 capacity)
-{
-    if (!directory || !child || !outPath || capacity == 0) return false;
-
-    u32 directoryLength = SStr_Length(directory);
-    bool hasTrailingSeparator = directoryLength > 0 && (directory[directoryLength - 1] == u'\\' || directory[directoryLength - 1] == u'/');
-
-    u32 childOffset = 0;
-    while (child[childOffset] == u'\\' || child[childOffset] == u'/')
-    {
-        childOffset++;
-    }
-    u32 childLength = SStr_Length(child + childOffset);
-
-    u64 requiredLength = (u64)directoryLength + (hasTrailingSeparator ? 0 : 1) + childLength;
-    if (directoryLength == 0 || childLength == 0 || requiredLength >= capacity)
-    {
-        outPath[0] = 0;
-        return false;
-    }
-
-    SStr_CopyCounted(outPath, capacity, directory, directoryLength);
-    u32 childDestination = directoryLength;
-    if (hasTrailingSeparator)
-    {
-        outPath[directoryLength - 1] = u'\\';
-    }
-    else
-    {
-        outPath[childDestination++] = u'\\';
-    }
-    SStr_CopyCounted(outPath + childDestination, capacity - childDestination, child + childOffset, childLength);
-    return true;
 }
 
 bool FileSystem::Exists(const SChar* path)

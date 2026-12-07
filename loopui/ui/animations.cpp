@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/animations.h"
-#include "loopui/ui/settings.h"
-#include "loopui/runtime/runtime.h"
+#include "loopui/ui/frame_internal.h"
 
 namespace UI
 {
@@ -42,7 +41,7 @@ namespace UI
         {
             if (a->Finished) return a->Value;
 
-            const u64 now = Runtime::GetFrameTimeUs();
+            const u64 now = UI::GetFrameTimeUs();
             const f32 elapsedMs = now > a->StartUs ? (f32)(now - a->StartUs) / 1000.0f : 0.0f;
             if (!(a->Duration > 0.0f) || elapsedMs >= a->Duration)
             {
@@ -52,14 +51,14 @@ namespace UI
             }
 
             a->Value = Mix(a->From, a->Target, ApplyEasing(elapsedMs / a->Duration, a->Easing));
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
             return a->Value;
         }
 
         template <typename T> void Start(Anim<T>* a, T from, T target, f32 durationMs, Easing easing)
         {
             const f32 ms = Motion::Duration(durationMs);
-            Runtime::RequestNextFrame(Runtime::FrameReason::Animation);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
             if (!(ms > 0.0f) || !isfinite(ms))
             {
                 Place(a, target);
@@ -70,7 +69,7 @@ namespace UI
             a->Value = from;
             a->From = from;
             a->Target = target;
-            a->StartUs = Runtime::GetFrameTimeUs();
+            a->StartUs = UI::GetFrameTimeUs();
             a->Duration = ms;
             a->Easing = easing;
             a->Finished = false;
@@ -89,7 +88,7 @@ namespace UI
         }
     }
 
-    f32 Motion::Duration(f32 durationMs) { return Settings::IsMotionReduced() ? 0.0f : durationMs; }
+    f32 Motion::Duration(f32 durationMs) { return Internal::IsMotionReduced() ? 0.0f : durationMs; }
 
     f32 Animate(AnimFloat* a, f32 target, f32 durationMs, Easing easing)
     {

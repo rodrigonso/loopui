@@ -73,6 +73,7 @@ namespace LoopUIArch
     inline constexpr int CXCursor_Namespace = 22;
     inline constexpr int CXCursor_LinkageSpec = 23;
     inline constexpr int CXCursor_Constructor = 24;
+    inline constexpr int CXCursor_Destructor = 25;
     inline constexpr int CXCursor_TemplateTypeParameter = 27;
     inline constexpr int CXCursor_NonTypeTemplateParameter = 28;
     inline constexpr int CXCursor_TemplateTemplateParameter = 29;

@@ -1,12 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/collections/command_palette.h"
-#include "loopui/ui/components/collections/filterable_list_view.h"
-#include "loopui/ui/components/collections/list_view.h"
-#include "loopui/ui/components/collections/table_view.h"
-#include "loopui/ui/components/collections/tree_view.h"
-#include "loopui/ui/components/icon.h"
 
 namespace Gallery
 {
@@ -87,7 +80,7 @@ namespace Gallery
 
         const SChar* FileKind(u64 id) { return c_kinds[id % 4 == 0 ? 3 : id % 4 == 1 ? 1 : id % 4 == 2 ? 2 : 0]; }
 
-        void ApplyMove(const UI::ReorderCore::Move& move)
+        void ApplyMove(const UI::ListView::ReorderMove& move)
         {
             u32 count = c_noteCount + 3;
             i64 from = -1;
@@ -126,7 +119,7 @@ namespace Gallery
             params.Rows = { g->NoteRows, c_noteCount + 3 };
             params.AllowReorder = true;
             params.LabelAt = NoteLabelAt;
-            UI::ListView::BeginBuild(S("notes"), g->Notes, params, UI::ListView::Options{}.Width(UI::SizePixels(UI::Sp(360))).Height(UI::SizePixels(UI::Sp(240))));
+            UI::ListView::Begin(S("notes"), g->Notes, params, UI::ListView::Options{}.Width(UI::SizePixels(UI::Sp(360))).Height(UI::SizePixels(UI::Sp(240))));
             for (i64 i = 0; i < UI::ListView::BuildRowCount(g->Notes); i++)
             {
                 const i64 row = UI::ListView::BuildRowIndex(g->Notes, i);
@@ -145,7 +138,7 @@ namespace Gallery
                 }
                 UI::ListView::EndRow(g->Notes);
             }
-            const UI::ListView::Result result = UI::ListView::EndBuild(g->Notes);
+            const UI::ListView::Result result = UI::ListView::End(g->Notes);
             if (result.Reorder.Valid) ApplyMove(result.Reorder);
             if (result.ActivatedIndex >= 0) SetEvent(S("Opened %s"), SString_Cstr(NoteLabel(g->NoteOrder[result.ActivatedIndex])));
             EndSection();
@@ -159,14 +152,14 @@ namespace Gallery
             params.NodeCount = c_treeCount;
             params.MultiSelect = true;
             params.LabelAt = TreeLabelAt;
-            UI::TreeView::BeginBuild(S("tree"), g->Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(UI::Sp(360))).Height(UI::SizePixels(UI::Sp(240))));
+            UI::TreeView::Begin(S("tree"), g->Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(UI::Sp(360))).Height(UI::SizePixels(UI::Sp(240))));
             for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); row++)
             {
                 UI::TreeView::BeginRow(g->Tree);
-                UI::Text(S("label"), Label(c_treeLabels[UI::TreeView::RowNodeIndex(g->Tree, row)]));
+                UI::Text(S("label"), Label(c_treeLabels[UI::TreeView::Row(g->Tree, row).NodeIndex]));
                 UI::TreeView::EndRow(g->Tree);
             }
-            UI::TreeView::EndBuild(g->Tree);
+            UI::TreeView::End(g->Tree);
             EndSection();
         }
 
@@ -207,7 +200,7 @@ namespace Gallery
             params.SortDirection = g->Sort;
             params.MultiSelect = true;
             params.AlternatingRows = true;
-            UI::TableView::BeginBuild(S("files"), g->Files, params, UI::TableView::Options{}.Width(UI::SizePixels(UI::Sp(520))).Height(UI::SizePixels(UI::Sp(260))));
+            UI::TableView::Begin(S("files"), g->Files, params, UI::TableView::Options{}.Width(UI::SizePixels(UI::Sp(520))).Height(UI::SizePixels(UI::Sp(260))));
             for (i64 row = UI::TableView::FirstVisibleRow(g->Files); row < UI::TableView::LastVisibleRow(g->Files); row++)
             {
                 const u64 id = g->FileIDs[row];
@@ -225,11 +218,11 @@ namespace Gallery
                 UI::TableView::EndCell(g->Files);
                 UI::TableView::EndRow(g->Files);
             }
-            UI::TableView::EndBuild(g->Files);
-            if (UI::TableView::SortChanged(g->Files))
+            const UI::TableView::Result tableResult = UI::TableView::End(g->Files);
+            if (tableResult.SortChanged)
             {
-                g->SortColumn = UI::TableView::SortClickedColumn(g->Files);
-                g->Sort = UI::TableView::SortClickedDirection(g->Files);
+                g->SortColumn = tableResult.SortColumn;
+                g->Sort = tableResult.SortDirection;
                 SortFiles();
             }
             EndSection();
@@ -258,9 +251,9 @@ namespace Gallery
         void Countries()
         {
             BeginBox(S("countries_section"), S("Filterable list view: type to filter, Enter to pick"));
-            UI::FilterableListView::BeginBuild(S("countries"), g->Countries,
+            UI::FilterableListView::Begin(S("countries"), g->Countries,
                 UI::FilterableListView::Options{}.Placeholder(S("Filter countries")).LeadingIcon(UI::IconId::Search).Width(UI::SizePixels(UI::Sp(320))).Height(UI::SizePixels(UI::Sp(260))));
-            const SString filter = UI::FilterableListView::GetFilterText(g->Countries);
+            const SString filter = UI::FilterableListView::FilterText(g->Countries);
             u32* shown = (u32*)SArena_Alloc(UI::GetArena(), sizeof(u32) * c_countryCount, alignof(u32));
             UI::ListView::RowInfo* rows = (UI::ListView::RowInfo*)SArena_Alloc(UI::GetArena(), sizeof(UI::ListView::RowInfo) * c_countryCount, alignof(UI::ListView::RowInfo));
             u32 count = 0;
@@ -270,16 +263,16 @@ namespace Gallery
                 shown[count] = i;
                 rows[count++] = { .Key = i + 1, .Height = UI::ListView::DefaultRowHeight(UI::ComponentSize::Medium) };
             }
-            UI::FilterableListView::BeginList(g->Countries, { .Rows = { rows, count } });
-            for (i64 i = 0; i < UI::FilterableListView::BuildRowCount(g->Countries); i++)
+            UI::ListView::State* list = UI::FilterableListView::BeginList(g->Countries, { .Rows = { rows, count } });
+            for (i64 i = 0; i < UI::ListView::BuildRowCount(list); i++)
             {
-                const i64 row = UI::FilterableListView::BuildRowIndex(g->Countries, i);
-                UI::FilterableListView::BeginRow(g->Countries, row);
+                const i64 row = UI::ListView::BuildRowIndex(list, i);
+                UI::ListView::BeginRow(list, row);
                 UI::Text(S("name"), Label(c_countries[shown[row]]));
-                UI::FilterableListView::EndRow(g->Countries);
+                UI::ListView::EndRow(list);
             }
             UI::FilterableListView::EndList(g->Countries);
-            const UI::FilterableListView::Result result = UI::FilterableListView::EndBuild(g->Countries);
+            const UI::FilterableListView::Result result = UI::FilterableListView::End(g->Countries);
             if (result.ActivatedIndex >= 0) SetEvent(S("Picked %s"), c_countries[shown[result.ActivatedIndex]]);
             EndSection();
         }
@@ -303,7 +296,7 @@ namespace Gallery
             const bool themes = UI::CommandPalette::CurrentPage(g->Palette) == c_themePage;
             const SChar* const* labels = themes ? c_themes : c_commands;
             const u32 total = themes ? c_themeCount : c_commandCount;
-            const SString filter = UI::CommandPalette::GetFilterText(g->Palette);
+            const SString filter = UI::CommandPalette::FilterText(g->Palette);
             u32* shown = (u32*)SArena_Alloc(UI::GetArena(), sizeof(u32) * total, alignof(u32));
             UI::ListView::RowInfo* rows = (UI::ListView::RowInfo*)SArena_Alloc(UI::GetArena(), sizeof(UI::ListView::RowInfo) * total, alignof(UI::ListView::RowInfo));
             u32 count = 0;
@@ -317,17 +310,17 @@ namespace Gallery
             UI::CommandPalette::Params params = {};
             params.Rows = { rows, count };
             params.Placeholder = themes ? S("Pick a theme") : S("Type a command");
-            if (UI::CommandPalette::BeginBuild(S("palette"), g->Palette, params))
+            if (UI::ListView::State* list = UI::CommandPalette::Begin(S("palette"), g->Palette, params))
             {
-                for (i64 row = UI::CommandPalette::FirstVisibleRow(g->Palette); row < UI::CommandPalette::LastVisibleRow(g->Palette) && row < (i64)count; row++)
+                for (i64 row = UI::ListView::FirstVisibleRow(list); row < UI::ListView::LastVisibleRow(list) && row < (i64)count; row++)
                 {
-                    UI::CommandPalette::BeginRow(g->Palette);
+                    UI::ListView::BeginRow(list);
                     UI::Text(S("label"), Label(labels[shown[row]]), UI::TextOptions{}.Width(UI::SizeFill()));
                     if (!themes && shown[row] == 3) UI::Icon(S("more"), UI::IconId::ChevronRight);
-                    UI::CommandPalette::EndRow(g->Palette);
+                    UI::ListView::EndRow(list);
                 }
             }
-            const UI::CommandPalette::Result result = UI::CommandPalette::EndBuild(g->Palette);
+            const UI::CommandPalette::Result result = UI::CommandPalette::End(g->Palette);
             if (result.ActivatedIndex < 0 || result.ActivatedIndex >= (i64)count) return;
             const u32 picked = shown[result.ActivatedIndex];
             if (!themes && picked == 3)

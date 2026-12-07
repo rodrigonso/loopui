@@ -555,10 +555,12 @@ namespace LoopUIArch
                 if (isCl)
                 {
                     if (tok == "/c" || tok == "-c" || tok == "/nologo" || tok == "/Zi" || tok == "/Z7" ||
-                        tok == "/RTC1" || tok == "/Ob0" || tok == "/Od" || tok == "/GS")
+                        tok == "/RTC1" || tok == "/Ob0" || tok == "/Od" || tok == "/GS" ||
+                        tok == "/WX" || tok == "-WX" || tok == "-Werror")
                         continue;
                     if (tok.starts_with("/Yu") || tok.starts_with("/Yc") || tok.starts_with("/Fp") ||
                         tok.starts_with("/Fo") || tok.starts_with("/Fd") ||
+                        tok.starts_with("/W") || tok.starts_with("/clang:-W") ||
                         tok.starts_with("/clang:-gcodeview") || tok.starts_with("-clang:-M") ||
                         tok.starts_with("/clang:-M"))
                         continue;
@@ -567,8 +569,17 @@ namespace LoopUIArch
                 else
                 {
                     if (tok == "-c" || tok == "-MD" || tok == "-MMD" ||
+                        tok == "-Werror" || tok.starts_with("-Werror=") ||
                         tok.starts_with("-MF") || tok.starts_with("-MT"))
                         continue;
+                    if (tok == "-Xclang" && i + 1 < tokens.size() && tokens[i + 1] == "-include-pch")
+                    {
+                        // Clang emits: -Xclang -include-pch -Xclang <pch-path> (or -Xclang -include-pch <pch-path>)
+                        i += 1;
+                        if (i + 1 < tokens.size() && tokens[i + 1] == "-Xclang") i += 1;
+                        if (i + 1 < tokens.size()) i += 1;
+                        continue;
+                    }
                     if (tok == "-o" || tok == "-MF" || tok == "-MT" || tok == "-MQ" || tok == "-include-pch")
                     {
                         skipNext = true;
@@ -1153,14 +1164,31 @@ namespace LoopUIArch
                     isSys = fce.IsSys;
                 }
 
-                if (isDef && !dstRel.empty() && EndsWithAny(dstRel, { ".cpp", ".mm" }))
+                const auto headerPrivacyRank = [](std::string_view p) -> int {
+                    if (p.find("/internal/") != std::string_view::npos) return 2;
+                    if (p.ends_with("_internal.h")) return 1;
+                    return 0;
+                };
+                const auto isSameOrParentDir = [](std::string_view headerPath, std::string_view implPath) {
+                    const std::size_t slash = headerPath.rfind('/');
+                    if (slash == std::string_view::npos) return false;
+                    return implPath.starts_with(headerPath.substr(0, slash + 1));
+                };
+                const bool dstIsSource = EndsWithAny(dstRel, { ".cpp", ".mm" });
+                const bool dstIsBackend = IsBackendPath(dstRel);
+                const int dstRank = headerPrivacyRank(dstRel);
+                if (isDef && !dstRel.empty() && (dstIsSource || dstIsBackend || dstRank > 0))
                 {
                     const CXSourceLocation cLoc = Lc->getCursorLocation(canon);
                     const SourceLocInfo cInfo = Lc->GetLocation(canon);
                     if (cInfo.File)
                     {
                         const auto& cfce = ResolveFile(cInfo.File, cInfo.FileName, cLoc);
-                        if (!cfce.Rel.empty() && EndsWithAny(cfce.Rel, { ".h", ".hpp" }))
+                        if (!cfce.Rel.empty() && EndsWithAny(cfce.Rel, { ".h", ".hpp" }) &&
+                            (dstIsSource ||
+                             (dstIsBackend && !IsBackendPath(cfce.Rel)) ||
+                             (dstRank > 0 && headerPrivacyRank(cfce.Rel) < dstRank && !IsBackendPath(cfce.Rel) &&
+                              isSameOrParentDir(cfce.Rel, dstRel))))
                         {
                             dstRel = cfce.Rel;
                             ownerCursor = canon;
@@ -1184,7 +1212,7 @@ namespace LoopUIArch
             {
                 auto it = Out->Owners.find(usr);
                 if (it == Out->Owners.end() || (isDef && !it->second.IsDef))
-                    Out->Owners[usr] = UsrOwner{ dstRel, dstNs, dstName, isDef };
+                    Out->Owners[usr] = UsrOwner{ dstRel, dstNs, dstName, isDef, {} };
             }
 
             int WalkNode(CXCursor cursor, bool topLevel, bool inNsScope)
@@ -1217,13 +1245,42 @@ namespace LoopUIArch
                     return CXChildVisit_Continue;
                 }
 
+                // Track non-backend source definitions of header-declared symbols so cross-node
+                // split declarations ("declare in lower layer, define in higher layer") cannot hide edges.
+                if (EndsWithAny(srcRel, { ".cpp", ".cc", ".cxx", ".mm" }) && !IsBackendPath(srcRel) &&
+                    (kind == CXCursor_FunctionDecl || kind == CXCursor_CXXMethod ||
+                     kind == CXCursor_Constructor || kind == CXCursor_Destructor ||
+                     kind == CXCursor_FunctionTemplate || kind == CXCursor_VarDecl) &&
+                    Lc->isCursorDefinition(cursor) != 0)
+                {
+                    const bool hasAnon = std::find(NsStack.begin(), NsStack.end(), "(anon)") != NsStack.end();
+                    if (!hasAnon)
+                    {
+                        CXCursor canon = Lc->getCanonicalCursor(cursor);
+                        if (!Lc->Cursor_isNull(canon))
+                        {
+                            const CXSourceLocation cLoc = Lc->getCursorLocation(canon);
+                            const SourceLocInfo cInfo = Lc->GetLocation(canon);
+                            if (cInfo.File)
+                            {
+                                const auto& cfce = ResolveFile(cInfo.File, cInfo.FileName, cLoc);
+                                if (!cfce.Rel.empty() && EndsWithAny(cfce.Rel, { ".h", ".hpp" }))
+                                {
+                                    std::string usr = Lc->TakeString(Lc->getCursorUSR(canon));
+                                    if (!usr.empty()) Out->DefFiles.emplace(std::move(usr), srcRel);
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (inNsScope && EndsWithAny(srcRel, { ".h", ".hpp" }))
                 {
                     if (const char* apiKind = ApiKindFor(kind))
                     {
                         const bool hasAnon = std::find(NsStack.begin(), NsStack.end(), "(anon)") != NsStack.end();
                         const std::string nsStr = JoinNs(NsStack);
-                        if (!hasAnon && !IsInternalSymbol(srcRel, nsStr))
+                        if (!hasAnon && !IsInternalSymbol(srcRel, nsStr) && !IsBackendPath(srcRel))
                         {
                             const bool isDef = Lc->isCursorDefinition(cursor) != 0;
                             bool keep = true;
@@ -1459,8 +1516,7 @@ namespace LoopUIArch
             std::string outNorm = e.Output;
             std::replace(outNorm.begin(), outNorm.end(), '\\', '/');
             if (outNorm.find("LoopUIHeaderChecks.dir") != std::string::npos ||
-                e.File.find("cmake_pch") != std::string::npos ||
-                e.File.find("layering_check.cpp") != std::string::npos)
+                e.File.find("cmake_pch") != std::string::npos)
                 continue;
             const std::string rel = NormalizePath(e.File, repoRootGeneric, repoRootLower);
             if (rel.empty() || rel.starts_with("build/") ||
@@ -1536,6 +1592,18 @@ namespace LoopUIArch
                 if (it == outGraph.Api.end() || (a.IsDef && !it->second.IsDef))
                     outGraph.Api[u] = std::move(a);
             }
+            for (auto& [u, df] : r.Graph.DefFiles)
+            {
+                auto it = outGraph.DefFiles.find(u);
+                if (it == outGraph.DefFiles.end() || df < it->second)
+                    outGraph.DefFiles[u] = std::move(df);
+            }
+        }
+
+        for (auto& [u, o] : outGraph.Owners)
+        {
+            if (auto it = outGraph.DefFiles.find(u); it != outGraph.DefFiles.end())
+                o.DefFile = it->second;
         }
 
         const auto t1 = std::chrono::steady_clock::now();
@@ -1580,11 +1648,12 @@ namespace LoopUIArch
         for (const auto* kv : owners)
         {
             JsonValue arr = JsonValue::MakeArray();
-            arr.ArrVal.reserve(4);
+            arr.ArrVal.reserve(kv->second.DefFile.empty() ? 4 : 5);
             arr.Push(JsonValue::String(kv->second.File));
             arr.Push(JsonValue::String(kv->second.Ns));
             arr.Push(JsonValue::String(kv->second.Name));
             arr.Push(JsonValue::Bool(kv->second.IsDef));
+            if (!kv->second.DefFile.empty()) arr.Push(JsonValue::String(kv->second.DefFile));
             jOwners.ObjVal.emplace_back(kv->first, std::move(arr));
         }
 
@@ -1653,7 +1722,8 @@ namespace LoopUIArch
             if (!val.IsArray() || val.ArrVal.size() < 4) continue;
             const auto& a = val.ArrVal;
             if (!a[0].IsString() || !a[1].IsString() || !a[2].IsString()) continue;
-            outGraph.Owners.emplace(usr, UsrOwner{ a[0].StrVal, a[1].StrVal, a[2].StrVal, a[3].IsBool() ? a[3].BoolVal : false });
+            std::string defFile = (a.size() >= 5 && a[4].IsString()) ? a[4].StrVal : std::string{};
+            outGraph.Owners.emplace(usr, UsrOwner{ a[0].StrVal, a[1].StrVal, a[2].StrVal, a[3].IsBool() ? a[3].BoolVal : false, std::move(defFile) });
         }
 
         if (jApi && jApi->IsObject())

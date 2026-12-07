@@ -1,0 +1,135 @@
+#pragma once
+#include "loopui/core/time.h"
+#include "loopui/core/types/basictypes.h"
+#include "loopui/core/types/schar.h"
+#include "loopui/host/app.h"
+#include "loopui/host/host.h"
+#include "loopui/host/settings.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/ui/frame.h"
+
+namespace Host
+{
+    struct ProcessDesc
+    {
+        const SChar* AppName = LOOPUI_S("App");
+        const SChar* LogName = nullptr;
+        const SChar* LogDirectory = nullptr;
+        bool Graphics = true;
+    };
+
+    void InitializeProcess(const ProcessDesc& desc);
+    bool ResolveAppDataDirectory(const SChar* appName, const SChar* configured, SChar* outPath, u32 capacity);
+    void BeginProcessShutdown();
+    void ShutdownProcess();
+
+    struct Context;
+
+    struct Services
+    {
+        void* UserData = nullptr;
+        bool (*SetClipboardText)(void* userData, const SChar* text, u32 length) = nullptr;
+        SChar* (*GetClipboardText)(void* userData, SArena* arena, u32* outLength) = nullptr;
+        void (*WindowCommand)(void* userData, UI::WindowCommand command) = nullptr;
+    };
+
+    struct ContextDesc
+    {
+        const Config* App = nullptr;
+        const SChar* AppDataDirectory = nullptr;
+        EventQueue::Queue* Events = nullptr;
+        Services Services = {};
+        UI::Environment Environment = {};
+        bool Headless = false;
+    };
+
+    Context* CreateContext(const ContextDesc& desc);
+    void DestroyContext(Context* context);
+    void BindContext(Context* context);
+
+    struct FrameInput
+    {
+        u64 TimeUs = 0;
+        u64 DeltaUs = 0;
+        UI::Environment Environment = {};
+        Renderer::Target* Target = nullptr;
+    };
+
+    struct FrameOutput
+    {
+        u32 Frame = 0;
+        u32 Reasons = 0;
+        u64 WakeAtUs = 0;
+        Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
+        bool Dark = true;
+        // Window regions that drag the window, in logical pixels. Valid until the next frame.
+        const Rect32* DragAreas = nullptr;
+        u32 DragAreaCount = 0;
+        u32 DropAcceptedKinds = 0;
+        u32 DropEventsRead = 0;
+        bool ShutdownRequested = false;
+    };
+
+    FrameOutput RunFrame(Context* context, const FrameInput& input);
+}
+
+namespace Host::Internal
+{
+    inline constexpr const char* c_frameMemory =
+        "frame memory that has been reset. Memory from UI::GetArena(), and the frame arena App::Initialize is given, lasts until the "
+        "next frame begins: a pointer or an SString was kept from an earlier frame. Keep what must last in the permanent arena.";
+}
+
+namespace Host::Settings::Internal
+{
+    struct State;
+    State* Create(SArena* permanentArena, const SChar* appDataDirectory);
+    void Bind(State* settings);
+    void CompleteInitialization();
+}
+
+namespace Host::Offscreen
+{
+    struct Instance;
+
+    struct Desc
+    {
+        const Config* App = nullptr;
+        const SChar* AppDataDirectory = nullptr;
+        Size32 Size = { 1280, 800 };
+        f32 Scale = 1.0f;
+        bool SystemDark = true;
+        bool ReducedMotion = false;
+        // The local time the app sees at its first frame, which then moves with frame time. Year 0
+        // takes the system's time. The clock is the process's: one instance at a time sets it.
+        Time::DateTime Clock = {};
+    };
+
+    Instance* Create(const Desc& desc);
+    void Destroy(Instance* instance);
+
+    void DestroyApp(Instance* instance, const void* unloadingModuleBase = nullptr, u64 unloadingModuleSize = 0);
+    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory);
+
+    EventQueue::Queue* GetEvents(Instance* instance);
+    Context* GetContext(Instance* instance);
+
+    const FrameOutput& Step(Instance* instance, u64 deltaUs);
+    const FrameOutput& GetLastOutput(Instance* instance);
+
+    void Resize(Instance* instance, Size32 size, f32 scale);
+    Size32 GetSize(Instance* instance);
+    f32 GetScale(Instance* instance);
+
+    // The OS settings the app sees from the next frame, as when a person changes them.
+    void SetSystemDark(Instance* instance, bool dark);
+    void SetReducedMotion(Instance* instance, bool reduced);
+    const UI::Environment& GetEnvironment(Instance* instance);
+
+    // The app's local time: Time::GetLocalDateTime. Setting it moves it there; it keeps moving with frame time.
+    void SetClock(Instance* instance, const Time::DateTime& time);
+    Time::DateTime GetClock(Instance* instance);
+
+    Renderer::FramePixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
+}

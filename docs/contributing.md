@@ -16,17 +16,17 @@
 An interaction test reads like an agent's session:
 
 ```cpp
-Runtime::Offscreen::HostDesc desc = {};
+Host::Offscreen::Desc desc = {};
 desc.App = &app;
 desc.Size = { 640, 480 };
-Runtime::Offscreen::Host* host = Runtime::Offscreen::Create(desc);
+Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
 Harness::Automation::Engine* engine = Harness::Automation::Create({ host });
 
 const Json::Value& reply = Harness::Automation::Run(engine, S("click increment --wait"));
 CHECK(Harness::Automation::Succeeded(reply));
 
 Harness::Automation::Destroy(engine);
-Runtime::Offscreen::Destroy(host);
+Host::Offscreen::Destroy(host);
 ```
 
 `RandomInput` prints the seed it used; `LoopUIUiTests --seed N` replays a run.

@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/metal/metal_renderer.h"
-#include "loopui/platform/renderer/material.h"
+#include "loopui/platform/renderer/metal/metal_renderer_internal.h"
+#include "loopui/platform/renderer/internal/material.h"
 
 namespace Renderer
 {

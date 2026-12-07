@@ -5,8 +5,8 @@ struct SArena;
 
 namespace Input::Internal
 {
-    // Display names for keys whose labels are identical across platforms (Space, Lock keys, F1-F24, etc.).
-    const SChar* GetCommonKeyCodeDisplayName(KeyCode code);
+    // Platform-specific display names for keys whose labels differ between Windows and macOS.
+    const SChar* GetPlatformKeyCodeDisplayName(KeyCode code);
 
     namespace Clipboard
     {

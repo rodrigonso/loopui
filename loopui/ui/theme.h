@@ -4,6 +4,17 @@
 
 struct SArena;
 
+namespace UI
+{
+    enum class ComponentSize : u8
+    {
+        Small = 0,
+        Medium,
+        Large,
+        Count
+    };
+}
+
 namespace UI::Theme
 {
     enum class ColorToken : u8
@@ -152,7 +163,6 @@ namespace UI::Theme
     u32 FontSize();
     const SChar* FontFamily();
     const SChar* MonoFontFamily();
-    bool UseRoundedCorners();
     u16 ControlRadius();
     u16 PanelRadius();
     u16 SurfaceRadius();
@@ -171,25 +181,11 @@ namespace UI::Theme
         Color Foreground;
     };
     AccentSwatch GetAccentSwatch(Accent accent);
+}
 
-    namespace Internal
-    {
-        struct State;
-        State* Create(SArena* permanentArena, const AppCatalog& appThemes);
-        void Bind(State* theme);
-
-        // UI::Settings owns these selections and persists them; apps change them through it.
-        // SetAccent only records the accent: the next SetRegistered applies it.
-        void SetAccent(Accent accent, Opt<Color> custom);
-        // Like SetAccent: an empty family or a size of 0 keeps the theme's own.
-        void SetTypography(const SChar* fontFamily, u32 fontSize);
-        bool SetRegistered(const SChar* id);
-        bool IsAccentApplied();
-        bool IsActiveDark();
-        void UpdateTransitions();
-    }
-
-    inline constexpr f32 c_designFontSize = 14.0f;
-    inline u16 Em(f32 multiplier) { return (u16)(FontSize() * multiplier); }
-    inline u16 Sp(u16 designPixels) { return (u16)(FontSize() * designPixels / c_designFontSize + 0.5f); }
+namespace UI
+{
+    inline constexpr f32 DesignFontSize = 14.0f;
+    inline u16 Em(f32 multiplier) { return (u16)(Theme::FontSize() * multiplier); }
+    inline u16 Sp(u16 designPixels) { return (u16)(Theme::FontSize() * designPixels / DesignFontSize + 0.5f); }
 }

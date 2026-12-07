@@ -1,11 +1,9 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/glyph_atlas.h"
-#include "loopui/platform/renderer/text_shaper.h"
-#include "loopui/platform/renderer/d3d11/d3d11_renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
+#include "loopui/platform/renderer/internal/text.h"
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 #include "loopui/platform/text/text.h"
-#include "loopui/platform/renderer/text_policy.h"
 #include <new>
 
 namespace Renderer
@@ -515,8 +513,6 @@ namespace Renderer
 
         static_assert(GlyphAtlas::c_pageDimension == LoopUIGlyphAtlasDimension);
 
-        u16 FontFaceStyleFlags(u16 styleFlags) { return styleFlags & (TextStyle_Bold | TextStyle_Italic); }
-
         // The atlas key and DirectWrite face must use the same ceiled physical em size.
         u16 PhysicalSize64ForDraw(f32 logicalSize)
         {
@@ -609,9 +605,9 @@ namespace Renderer
 
         FontMetrics GetCachedFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags = TextStyle_None)
         {
-            const SChar* requestedFamily = TextPolicy::ResolveFamily(fontFamily);
-            u16 size = TextPolicy::ResolveSize(fontSize);
-            u16 fontStyleFlags = FontFaceStyleFlags(styleFlags);
+            const SChar* requestedFamily = Text::ResolveFamily(fontFamily);
+            u16 size = Text::ResolveSize(fontSize);
+            u16 fontStyleFlags = Text::FontStyleFlags(styleFlags);
 
             DeviceResources* dr = &g_rendererState->DeviceResources;
 
@@ -698,9 +694,9 @@ namespace Renderer
             ProcessResources* resources = &g_rendererState->ProcessResources;
             if (!resources->DWriteFactory) return nullptr;
 
-            const SChar* family = TextPolicy::ResolveFamily(request.FontFamily);
+            const SChar* family = Text::ResolveFamily(request.FontFamily);
             IDWriteFontCollection* collection = ResolveLayoutCollection(&family);
-            const u16 size = TextPolicy::ResolveSize(request.FontSize);
+            const u16 size = Text::ResolveSize(request.FontSize);
             const DWRITE_FONT_WEIGHT weight = (request.StyleFlags & TextStyle_Bold) ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
             const DWRITE_FONT_STYLE style = (request.StyleFlags & TextStyle_Italic) ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
 
@@ -743,23 +739,6 @@ namespace Renderer
                 layout->SetMaxWidth(width);
             }
             return layout;
-        }
-
-        void AllocateShapeStorage(SArena* arena, u32 glyphCount, u32 clusterCount, u32 runCount, u32 textLength, bool allocateCaretOffsets,
-            Text::ShapedText* shaped)
-        {
-            shaped->Glyphs = glyphCount ? (Text::ShapedGlyph*)SArena_Alloc(arena, (size_t)glyphCount * sizeof(Text::ShapedGlyph),
-                                              alignof(Text::ShapedGlyph))
-                                        : nullptr;
-            shaped->Clusters = clusterCount ? (Text::ShapedCluster*)SArena_Alloc(arena, (size_t)clusterCount * sizeof(Text::ShapedCluster),
-                                                  alignof(Text::ShapedCluster))
-                                            : nullptr;
-            shaped->LogicalClusters = clusterCount ? (u32*)SArena_Alloc(arena, (size_t)clusterCount * sizeof(u32), alignof(u32)) : nullptr;
-            shaped->Runs = runCount
-                               ? (Text::ShapedRun*)SArena_Alloc(arena, (size_t)runCount * sizeof(Text::ShapedRun), alignof(Text::ShapedRun))
-                               : nullptr;
-            shaped->CaretOffsets =
-                allocateCaretOffsets ? (f32*)SArena_Alloc(arena, ((size_t)textLength + 1) * sizeof(f32), alignof(f32)) : nullptr;
         }
 
         void MeasureCaretsByHitTest(IDWriteTextLayout* layout, u32 length, f32* carets)
@@ -838,7 +817,8 @@ namespace Renderer
                 return false;
             }
 
-            AllocateShapeStorage(arena, counter.GlyphCount, counter.ClusterCount, counter.RunCount, request.Length, true, &shaped);
+            Text::AllocateShapeStorage(arena, counter.GlyphCount, counter.ClusterCount, counter.RunCount, request.Length, true,
+                &shaped);
 
             ShapedTextOwner* owner = (ShapedTextOwner*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(ShapedTextOwner));
             if (!owner)
@@ -860,7 +840,8 @@ namespace Renderer
             }
 
             bool leftToRight = true;
-            for (u32 i = 0; i < shaped.RunCount && leftToRight; i++) leftToRight = (shaped.Runs[i].BidiLevel & 1) == 0;
+            const Text::ShapedRun* runs = shaped.Runs;
+            for (u32 i = 0; i < shaped.RunCount && leftToRight; i++) leftToRight = (runs[i].BidiLevel & 1) == 0;
             if (!leftToRight || !MeasureLeftToRightCarets(layout, request.Length, arena, shaped.CaretOffsets))
             {
                 MeasureCaretsByHitTest(layout, request.Length, shaped.CaretOffsets);
@@ -876,28 +857,7 @@ namespace Renderer
                 cluster.Advance = fabsf(b - a);
             }
 
-            if (shaped.ClusterCount > 1)
-            {
-                std::stable_sort(shaped.Clusters, shaped.Clusters + shaped.ClusterCount,
-                    [](const Text::ShapedCluster& left, const Text::ShapedCluster& right)
-                    {
-                        if (left.X != right.X) return left.X < right.X;
-                        return left.TextStart < right.TextStart;
-                    });
-            }
-
-            for (u32 i = 0; i < shaped.ClusterCount; i++) shaped.LogicalClusters[i] = i;
-            if (shaped.ClusterCount > 1)
-            {
-                std::sort(shaped.LogicalClusters, shaped.LogicalClusters + shaped.ClusterCount,
-                    [&shaped](u32 a, u32 b)
-                    {
-                        const Text::ShapedCluster& left = shaped.Clusters[a];
-                        const Text::ShapedCluster& right = shaped.Clusters[b];
-                        return left.TextStart < right.TextStart
-                               || (left.TextStart == right.TextStart && left.TextLength < right.TextLength);
-                    });
-            }
+            Text::FinalizeClusters(&shaped);
 
             DWRITE_TEXT_METRICS metrics = {};
             if (SUCCEEDED(layout->GetMetrics(&metrics)))
@@ -921,14 +881,43 @@ namespace Renderer
         void ReleaseOwner(void* owner) { ReleaseShapedTextOwner((ShapedTextOwner*)owner); }
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForDraw(run.FontSize); }
         u32 MonochromeShading(bool translationOnly) { return (u32)ResolveMonochromeGlyphShading(translationOnly); }
-    }
 
-    static bool EncodeIconGlyph(Icons::Icon icon, Icons::FontGlyph* outGlyph, SChar characters[2], u32* outLength)
-    {
-        const Icons::Symbol symbol = Icons::Resolve(icon);
-        if (symbol.Kind == Icons::SymbolKind::None) return false;
+        bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outRight)
+        {
+            bool found = false;
+            f32 left = 0.0f;
+            f32 right = 0.0f;
+            for (u32 i = 0; i < shaped.GlyphCount; i++)
+            {
+                const ShapedGlyph& glyph = shaped.Glyphs[i];
+                if (glyph.RunIndex >= shaped.RunCount) continue;
+                const ShapedRun& run = shaped.Runs[glyph.RunIndex];
+                const DWriteFontHandle* font = (const DWriteFontHandle*)run.FontHandle;
+                if (!font || !font->Face) continue;
 
-        if (symbol.Kind != Icons::SymbolKind::GlyphInFamily)
+                DWRITE_FONT_METRICS fontMetrics = {};
+                font->Face->GetMetrics(&fontMetrics);
+                if (fontMetrics.designUnitsPerEm == 0) continue;
+
+                DWRITE_GLYPH_METRICS glyphMetrics = {};
+                if (FAILED(font->Face->GetDesignGlyphMetrics(&glyph.GlyphIndex, 1, &glyphMetrics, FALSE))) continue;
+
+                const f32 scale = (f32)run.FontSize / (f32)fontMetrics.designUnitsPerEm;
+                const f32 glyphLeft = glyph.X + (f32)glyphMetrics.leftSideBearing * scale;
+                const f32 glyphRight = glyph.X + ((f32)glyphMetrics.advanceWidth - (f32)glyphMetrics.rightSideBearing) * scale;
+                left = found ? min(left, glyphLeft) : glyphLeft;
+                right = found ? max(right, glyphRight) : glyphRight;
+                found = true;
+            }
+            if (found)
+            {
+                *outLeft = left;
+                *outRight = right;
+            }
+            return found;
+        }
+
+        bool DrawSystemSymbol(const SChar*, Rect32, Color, u16, u8, u8)
         {
             static const bool loggedUnsupportedSymbol = []()
             {
@@ -939,123 +928,7 @@ namespace Renderer
             return false;
         }
 
-        if (!symbol.Glyph.Family || symbol.Glyph.Codepoint == 0 || symbol.Glyph.Codepoint > 0x10FFFF)
-        {
-            return false;
-        }
-        *outGlyph = symbol.Glyph;
-        *outLength = SChar_EncodeUtf16(symbol.Glyph.Codepoint, characters);
-        return true;
-    }
-
-    static bool ShapeIcon(Icons::Icon icon, u16 fontSize, SArena* arena, SChar characters[2], u32* characterCount, Text::ShapedText* shaped)
-    {
-        Icons::FontGlyph glyph = {};
-        if (!EncodeIconGlyph(icon, &glyph, characters, characterCount))
-        {
-            return false;
-        }
-        const Text::ShapeRequest request = { characters, *characterCount, glyph.Family, fontSize, TextStyle_None, nullptr, 0 };
-        return Text::Shape(request, arena, shaped);
-    }
-
-    static bool ShapeInkBounds(const Text::ShapedText& shaped, f32* outLeft, f32* outRight)
-    {
-        bool found = false;
-        f32 left = 0.0f;
-        f32 right = 0.0f;
-        for (u32 i = 0; i < shaped.GlyphCount; i++)
-        {
-            const Text::ShapedGlyph& glyph = shaped.Glyphs[i];
-            if (glyph.RunIndex >= shaped.RunCount) continue;
-            const Text::ShapedRun& run = shaped.Runs[glyph.RunIndex];
-            const DWriteFontHandle* font = (const DWriteFontHandle*)run.FontHandle;
-            if (!font || !font->Face) continue;
-
-            DWRITE_FONT_METRICS fontMetrics = {};
-            font->Face->GetMetrics(&fontMetrics);
-            if (fontMetrics.designUnitsPerEm == 0) continue;
-
-            DWRITE_GLYPH_METRICS glyphMetrics = {};
-            if (FAILED(font->Face->GetDesignGlyphMetrics(&glyph.GlyphIndex, 1, &glyphMetrics, FALSE)))
-            {
-                continue;
-            }
-
-            const f32 scale = (f32)run.FontSize / (f32)fontMetrics.designUnitsPerEm;
-            const f32 glyphLeft = glyph.X + (f32)glyphMetrics.leftSideBearing * scale;
-            const f32 glyphRight = glyph.X + ((f32)glyphMetrics.advanceWidth - (f32)glyphMetrics.rightSideBearing) * scale;
-            left = found ? min(left, glyphLeft) : glyphLeft;
-            right = found ? max(right, glyphRight) : glyphRight;
-            found = true;
-        }
-        if (found)
-        {
-            *outLeft = left;
-            *outRight = right;
-        }
-        return found;
-    }
-
-    void DrawIcon(Icons::Icon icon, Rect32 position, Color color, u16 fontSize, TextAlign align)
-    {
-        if (TextPolicy::DrawImageIcon(icon, position, color, fontSize, align)) return;
-
-        SArenaScope arena(g_frameState->FrameArena);
-        SChar characters[2] = {};
-        u32 characterCount = 0;
-        Text::ShapedText shaped = {};
-        if (!ShapeIcon(icon, fontSize, arena, characters, &characterCount, &shaped))
-        {
-            return;
-        }
-
-        u8 hAlign, vAlign;
-        DecomposeTextAlign(align, hAlign, vAlign);
-
-        f32 originX = (f32)position.Left;
-        const f32 baselineY = TextPolicy::ResolveIconBaselineY(position, shaped.PrimaryMetrics, vAlign);
-
-        if (hAlign != 0)
-        {
-            f32 inkLeft = 0.0f;
-            f32 inkRight = shaped.Width;
-            ShapeInkBounds(shaped, &inkLeft, &inkRight);
-            if (hAlign == 1)
-            {
-                originX = ((f32)position.Left + (f32)position.Right) * 0.5f - (inkLeft + inkRight) * 0.5f;
-            }
-            else if (hAlign == 2)
-            {
-                originX = (f32)position.Right - inkRight;
-            }
-        }
-
-        Text::Draw(&shaped, characters, originX, baselineY, color);
-        Text::Release(&shaped);
-    }
-
-    InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
-    {
-        InlineMetrics imageMetrics = {};
-        if (TextPolicy::MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
-
-        SArenaScope arena(g_frameState->FrameArena);
-        SChar characters[2] = {};
-        u32 characterCount = 0;
-        Text::ShapedText shaped = {};
-        if (!ShapeIcon(icon, fontSize, arena, characters, &characterCount, &shaped))
-        {
-            return {};
-        }
-
-        const Size16 natural = { TextPolicy::SaturateDimension(shaped.Width),
-            TextPolicy::SaturateDimension(shaped.PrimaryMetrics.LineHeight) };
-
-        const InlineMetrics result =
-            TextPolicy::ResolveIconBox(natural, shaped.PrimaryMetrics, TextPolicy::StrutMetrics(TextPolicy::ResolveSize(fontSize)));
-        Text::Release(&shaped);
-        return result;
+        bool MeasureSystemSymbol(const SChar*, u16, Size16*) { return false; }
     }
 
     FontMetrics MeasureFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)

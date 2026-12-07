@@ -4,7 +4,7 @@
 // the constant buffer. AA fringe is encoded entirely in vertex alpha;
 // the pixel shader only applies the clip.
 
-#include "loopui/platform/renderer/shader_abi.h"
+#include "loopui/platform/renderer/internal/shader_abi.h"
 
 cbuffer CB : register(b0)
 {

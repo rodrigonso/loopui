@@ -1,11 +1,5 @@
-#include "loopui/pch.h"
+#include "loopui/loopui.h"
 #include "gallery.h"
-#include "loopui/ui/components/image.h"
-#include "loopui/ui/components/radio_group.h"
-#include "loopui/ui/components/slider.h"
-#include "loopui/ui/components/text/number_field.h"
-#include "loopui/ui/components/text/text_editor.h"
-#include "loopui/ui/components/text/text_input.h"
 
 namespace Gallery
 {
@@ -122,9 +116,9 @@ namespace Gallery
                     S("price_field"), g->PriceField, g->Price, UI::NumberField::Options{}.Min(0.0).Step(0.25).Decimals(2));
                 if (price.Changed) g->Price = price.Value;
 
-                UI::NumberField::BeginBuild(S("weight_field"), g->WeightField, g->Weight, UI::NumberField::Options{}.Range(0.0, 50.0).Step(0.5));
+                UI::NumberField::Begin(S("weight_field"), g->WeightField, g->Weight, UI::NumberField::Options{}.Range(0.0, 50.0).Step(0.5));
                 UI::Text(S("unit"), Label(S("kg")), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).FlexShrink(0));
-                UI::NumberField::Result weight = UI::NumberField::EndBuild(g->WeightField);
+                UI::NumberField::Result weight = UI::NumberField::End(g->WeightField);
                 if (weight.Changed) g->Weight = weight.Value;
 
                 UI::NumberField::Build(S("max_field"), g->MaxField, 10.0, UI::NumberField::Options{}.Range(0.0, 10.0));

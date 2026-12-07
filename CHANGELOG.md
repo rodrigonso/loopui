@@ -12,14 +12,76 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- Added `loopui/loopui.h`, a public umbrella header exposing the entire portable public API (core,
+  platform services, UI foundation, all public components, and host) without internal or OS headers,
+  precompiled automatically for apps declared with `loopui_add_app`.
 - Added `loopui_arch` (`tools/arch/`), a native C++20 architecture graph tool that extracts
   compiler-verified dependencies and public APIs via dynamically loaded `libclang`, renders
   interactive HTML architecture/diff diagrams (`render html`) and compiler-verified API reference
   Markdown (`render api`), and exposes structured JSON `query`, `diff`, and `check` subcommands
   for agents and scripts.
 
+### Breaking
+
+- **App precompiled header & public API (`loopui/loopui.h`):**
+  - `loopui_add_app` now precompiles `loopui/loopui.h` instead of internal `loopui/pch.h`. Apps no
+    longer implicitly receive C++ standard headers (`<algorithm>`, `<cassert>`, `<cmath>`,
+    `<limits>`, `<new>`, `<type_traits>`, `<utility>`) or internal
+    `loopui/ui/components/internal/component.h` helpers and constants (such as
+    `c_controlBorderWidth`); include any needed standard headers explicitly.
+  - Moved `DesignFontSize`, `Em`, and `Sp` from `UI::Theme` to `UI` (`UI::Sp`, `UI::Em`,
+    `UI::DesignFontSize` in `loopui/ui/theme.h`), removing the `UI::Theme::` duplicates.
+- **Layer & header layout (`host/`, `platform/`, `core/`):**
+  - `loopui/runtime/*` (`Runtime::`) moved to `loopui/host/*` (`Host::`). Frame/window/clipboard
+    APIs moved to `UI::` (`UI::FrameReason`, `UI::RequestNextFrame`, `UI::RequestFrameAfter`,
+    `UI::GetFrameTimeUs`, `UI::GetFrameDeltaMs`, `UI::GetEnvironment`, `UI::IsAutomated`,
+    `UI::RequestWindowCommand`, `UI::Clipboard`), working uniformly across windowed, offscreen, and
+    headless contexts.
+  - Removed `loopui/host/context.h`; apps use `loopui/host/host.h` (`Host::RequestShutdown`,
+    `Host::SetAppData`, `Host::GetAppData`, `Host::RunWindow`, `Host::RunHeadless`). Moved
+    `SetAppData`/`GetAppData` from `Host::Settings` to `Host::` and replaced
+    `Host::GetAppDataRaw()` with overloaded `Host::GetAppData()`. Host/harness internals
+    (`Host::InitializeProcess`, `Host::ShutdownProcess`, `Host::Context`, `Host::RunFrame`) live
+    in `host/context_internal.h`, `host/offscreen_internal.h`, and `host/debug_overlay_internal.h`.
+  - Moved `event_queue` to `loopui/platform/event_queue/event_queue.h` (`EventQueue::`), `memory`
+    to `loopui/core/memory/`, and `S_FAIL_IF` / crash notes to `loopui/core/crash.h`.
+  - Renamed `loopui/platform/app_resources/` (`AppResources::`) to `loopui/platform/resources/`
+    (`Resources::`) and `Image::LoadFromAppResource` to `Image::LoadFromResource`.
+  - Split `UI::Input` action PODs out of `ui/frame.h` into `loopui/ui/action_types.h` and moved
+    `UI::ComponentSize` into `loopui/ui/theme.h`.
+  - Renamed `UI::Settings::SetUseRoundedCorners` → `SetRoundedCornersEnabled`,
+    `UI::Settings::SetFrostedLayers` → `SetFrostedLayersEnabled`, and removed duplicate
+    `UI::Theme::UseRoundedCorners()` (use `UI::Settings::IsRoundedCornersEnabled()`).
+  - Moved host/harness subsystem lifecycle and internal types (`Initialize`, `BeginShutdown`,
+    `Shutdown`, `InFlight`, `Create`/`Destroy`, `EventQueue::Post*`, `Windowing::Handle`,
+    `Renderer::Target`, `Renderer::FramePixels`, and `platform/renderer/shaped_text_internal.h`)
+    into `*_internal.h` headers across `platform/tasks`, `platform/http`, `platform/image`,
+    `platform/logging`, `platform/crash`, `platform/event_queue`, `platform/windowing`, and
+    `platform/renderer`.
+- **Component hierarchy, options & naming (`loopui/ui/components/`):**
+  - Replaced all 18 `S_UI_*_BUILDERS` / `S_UI_NO_*_BUILDERS` macros with flat
+    `UI::OptionsBase<Derived, Caps, Data>` constrained by `UI::OptionCap` bitflags.
+  - Reorganized components into `primitives/`, `controls/`, and
+    `composites/{overlays,pickers,fields,collections,tabs}/` (no compatibility forwarding headers).
+  - Removed `controls/checkbox_button.{h,cpp}` (`CheckboxOptions::Framed()` replaces
+    `CheckboxButton`) and `ButtonOptionsBase`.
+  - Renamed scoped component entry points from `BeginBuild`/`EndBuild` to `Begin`/`End`, dropped
+    the `Get*` prefix from component state getters, renamed `TextEditor::Selection` →
+    `SelectionRange` and `TextEditor::Viewport` → `ViewportInfo`, and scoped `Date`/`Weekday`,
+    `Hsv`, and `TimeOfDay` under `UI::Calendar`, `UI::ColorPicker`, and `UI::TimePicker`.
+  - Standardized all public `UI::` constants to `PascalCase` (`DesignFontSize`, `ScrollbarWidthDesign`, `MaxPageDepth`, `StickyShadowWidthDesign`, `DefaultMinWidthEm`, `DefaultMaxWidthEm`, `DefaultDurationMs`, `TooltipDelayMs`, `NoTime`).
+  - Unified overlay state under `UI::Overlay` (`Modal::State`, `Sheet::State`, `Popover::State`
+    inherit `Overlay::PanelState` / `Overlay::FlyoutState` and share `Overlay::*` methods); moved
+    `TableView`/`TreeView` header/sort results onto `Result`, replaced `TreeView::Row*` getters
+    with `TreeView::Row` (returning `TreeView::RowInfo`), and returned `ListView::State*` from
+    `FilterableListView::BeginList` and `CommandPalette::Begin` (removing 12 pass-through row
+    wrappers).
+
 ### Changed
 
+- Refactored LoopUI into a strictly downward 4-layer DAG (`apps / harness / tests` → `host` → `ui` → `platform` → `core`, with `ui/components/` strictly tiered `internal/` → `primitives/` → `controls/` → `composites/`), verified at 0 violations and 0 cycles by `loopui_arch check`, including `host/debug_overlay_internal.h` + `host/debug_overlay.cpp` and `ui/input_router.cpp` + `ui/touch.cpp` owned cleanly under `UI::Internal`.
+- Deduplicated HTTP request/slot lifecycle across WinHTTP and NSURLSession into shared `platform/http/http.cpp`.
+- Embedded `Overlay::FlyoutState` / `Modal::State` directly by value inside `DropdownMenu`, `ComboBox`, `DatePicker`, `TimePicker`, `ColorPicker`, and `CommandPalette` (eliminating extra arena allocations and pointer indirections), extracted shared `GridCore::BeginBody` / `EndBody` / `HeaderEvent` for collection views, and standardized file-local constants to `c_*`.
 - Replaced the hand-rolled C++ header parser in `loopui docs` (`harness/cli/apidocs.cpp`) with
   compiler-generated `docs/api.md` produced by `loopui_arch render api` and bundled into SDK
   release archives; `loopui docs <symbol> --raw` now queries `api.md` directly when the argument

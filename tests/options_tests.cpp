@@ -1,45 +1,43 @@
 #include "tests/test_common.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/process.h"
-#include "loopui/ui/components/alert.h"
-#include "loopui/ui/components/avatar.h"
-#include "loopui/ui/components/badge.h"
-#include "loopui/ui/components/breadcrumb.h"
-#include "loopui/ui/components/button.h"
-#include "loopui/ui/components/card.h"
-#include "loopui/ui/components/checkbox.h"
-#include "loopui/ui/components/checkbox_button.h"
-#include "loopui/ui/components/chip.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/divider.h"
-#include "loopui/ui/components/empty_state.h"
-#include "loopui/ui/components/grid.h"
-#include "loopui/ui/components/icon.h"
-#include "loopui/ui/components/link.h"
-#include "loopui/ui/components/progress.h"
-#include "loopui/ui/components/radio_group.h"
-#include "loopui/ui/components/segmented_button.h"
-#include "loopui/ui/components/slider.h"
-#include "loopui/ui/components/spinner.h"
-#include "loopui/ui/components/text/text.h"
-#include "loopui/ui/components/toggle.h"
-#include "loopui/ui/components/toolbar.h"
-#include "loopui/ui/components/accordion.h"
-#include "loopui/ui/components/app_bar.h"
-#include "loopui/ui/components/calendar.h"
-#include "loopui/ui/components/collections/list_view.h"
-#include "loopui/ui/components/flyouts/color_picker.h"
-#include "loopui/ui/components/flyouts/date_picker.h"
-#include "loopui/ui/components/flyouts/popover.h"
-#include "loopui/ui/components/flyouts/time_picker.h"
-#include "loopui/ui/components/modal.h"
-#include "loopui/ui/components/sheet.h"
-#include "loopui/ui/components/split_view.h"
-#include "loopui/ui/components/text/number_field.h"
-#include "loopui/ui/components/text/tag_input.h"
-#include "loopui/ui/components/text/text_editor.h"
-#include "loopui/ui/components/text/text_input.h"
-#include "loopui/ui/components/toast.h"
+#include "loopui/host/host_internal.h"
+#include "loopui/ui/components/controls/alert.h"
+#include "loopui/ui/components/controls/avatar.h"
+#include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/breadcrumb.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/card.h"
+#include "loopui/ui/components/controls/checkbox.h"
+#include "loopui/ui/components/controls/chip.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/divider.h"
+#include "loopui/ui/components/controls/empty_state.h"
+#include "loopui/ui/components/primitives/grid.h"
+#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/controls/link.h"
+#include "loopui/ui/components/primitives/progress.h"
+#include "loopui/ui/components/controls/radio_group.h"
+#include "loopui/ui/components/controls/segmented_button.h"
+#include "loopui/ui/components/controls/slider.h"
+#include "loopui/ui/components/primitives/spinner.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/toggle.h"
+#include "loopui/ui/components/controls/toolbar.h"
+#include "loopui/ui/components/controls/accordion.h"
+#include "loopui/ui/components/controls/app_bar.h"
+#include "loopui/ui/components/controls/calendar.h"
+#include "loopui/ui/components/composites/collections/list_view.h"
+#include "loopui/ui/components/composites/pickers/color_picker.h"
+#include "loopui/ui/components/composites/pickers/date_picker.h"
+#include "loopui/ui/components/composites/overlays/popover.h"
+#include "loopui/ui/components/composites/pickers/time_picker.h"
+#include "loopui/ui/components/composites/overlays/modal.h"
+#include "loopui/ui/components/composites/overlays/sheet.h"
+#include "loopui/ui/components/controls/split_view.h"
+#include "loopui/ui/components/composites/fields/number_field.h"
+#include "loopui/ui/components/composites/fields/tag_input.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/composites/overlays/toast.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -189,7 +187,7 @@ namespace
                 UI::EndButton();
             } },
         { "Checkbox", [] { UI::Checkbox(S("c"), true, Label(S("Checkbox")), Options<UI::CheckboxOptions>()); } },
-        { "CheckboxButton", [] { UI::CheckboxButton(S("c"), true, Label(S("Checkbox")), Options<UI::CheckboxButtonOptions>()); } },
+        { "CheckboxFramed", [] { UI::Checkbox(S("c"), true, Label(S("Checkbox")), Options<UI::CheckboxOptions>().Framed()); } },
         { "Toggle", [] { UI::Toggle(S("c"), true, Label(S("Toggle")), Options<UI::ToggleOptions>()); } },
         { "Chip", [] { UI::Chip(S("c"), Label(S("Chip")), Options<UI::ChipOptions>()); } },
         { "Badge", [] { UI::Badge(S("c"), Label(S("Badge")), Options<UI::BadgeOptions>()); } },
@@ -333,19 +331,19 @@ namespace
             []
             {
                 auto* state = State<UI::Calendar::State>([](SArena* arena) { return UI::Calendar::MakeState(arena); });
-                UI::Calendar::Build(S("c"), state, UI::Date{ 2024, 5, 17 }, Options<UI::Calendar::Options>());
+                UI::Calendar::Build(S("c"), state, UI::Calendar::Date{ 2024, 5, 17 }, Options<UI::Calendar::Options>());
             } },
         { "DatePicker",
             []
             {
                 auto* state = State<UI::DatePicker::State>([](SArena* arena) { return UI::DatePicker::MakeState(arena); });
-                UI::DatePicker::Build(S("c"), state, UI::Date{ 2024, 5, 17 }, Options<UI::DatePicker::Options>());
+                UI::DatePicker::Build(S("c"), state, UI::Calendar::Date{ 2024, 5, 17 }, Options<UI::DatePicker::Options>());
             } },
         { "TimePicker",
             []
             {
                 auto* state = State<UI::TimePicker::State>([](SArena* arena) { return UI::TimePicker::MakeState(arena); });
-                UI::TimePicker::Build(S("c"), state, UI::TimeOfDay{ 14, 30 }, Options<UI::TimePicker::Options>());
+                UI::TimePicker::Build(S("c"), state, UI::TimePicker::TimeOfDay{ 14, 30 }, Options<UI::TimePicker::Options>());
             } },
         { "ColorPicker",
             []
@@ -358,70 +356,70 @@ namespace
             {
                 auto* state = State<UI::Accordion::State>([](SArena* arena) { return UI::Accordion::MakeState(arena); });
                 if (g_created) UI::Accordion::SetExpanded(state, 1, true);
-                UI::Accordion::BeginBuild(S("c"), state, Options<UI::Accordion::Options>());
+                UI::Accordion::Begin(S("c"), state, Options<UI::Accordion::Options>());
                 if (UI::Accordion::BeginItem(state, 1, Label(S("First")))) UI::Text(S("a"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
                 if (UI::Accordion::BeginItem(state, 2, Label(S("Second")))) UI::Text(S("b"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
-                UI::Accordion::EndBuild(state);
+                UI::Accordion::End(state);
             } },
         { "AccordionItem",
             []
             {
                 auto* state = State<UI::Accordion::State>([](SArena* arena) { return UI::Accordion::MakeState(arena); });
-                UI::Accordion::BeginBuild(S("list"), state);
+                UI::Accordion::Begin(S("list"), state);
                 if (UI::Accordion::BeginItem(state, 1, Label(S("A section title")), Options<UI::Accordion::ItemOptions>())) UI::Text(S("a"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
-                UI::Accordion::EndBuild(state);
+                UI::Accordion::End(state);
             } },
         { "SplitView",
             []
             {
                 auto* state = State<UI::SplitView::State>([](SArena* arena) { return UI::SplitView::MakeState(arena, 0.3f); });
-                UI::SplitView::BeginBuild(S("c"), state, Options<UI::SplitView::Options>());
+                UI::SplitView::Begin(S("c"), state, Options<UI::SplitView::Options>());
                 UI::SplitView::BeginItem(state, 0);
                 UI::Text(S("a"), Label(S("One")));
                 UI::SplitView::EndItem(state);
                 UI::SplitView::BeginItem(state, 1);
                 UI::Text(S("b"), Label(S("Two")));
                 UI::SplitView::EndItem(state);
-                UI::SplitView::EndBuild(state);
+                UI::SplitView::End(state);
             } },
         { "Popover",
             []
             {
                 auto* state = State<UI::Popover::State>([](SArena* arena) { return UI::Popover::MakeState(arena); });
-                if (g_created) UI::Popover::Open(state);
-                if (UI::Popover::BeginBuild(S("c"), state, Rect32{ 200, 100, 300, 130 }, Options<UI::Popover::Options>()))
+                if (g_created) UI::Overlay::Open(state);
+                if (UI::Popover::Begin(S("c"), state, Rect32{ 200, 100, 300, 130 }, Options<UI::Popover::Options>()))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Text(S("b"), Label(S("Two")));
                 }
-                UI::Popover::EndBuild(state);
+                UI::Popover::End(state);
             } },
         { "Sheet",
             []
             {
                 auto* state = State<UI::Sheet::State>([](SArena* arena) { return UI::Sheet::MakeState(arena); });
-                if (g_created) UI::Sheet::Open(state);
-                if (UI::Sheet::BeginBuild(S("c"), state, Options<UI::Sheet::Options>().Title(S("A sheet"))))
+                if (g_created) UI::Overlay::Open(state);
+                if (UI::Sheet::Begin(S("c"), state, Options<UI::Sheet::Options>().Title(S("A sheet"))))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Text(S("b"), Label(S("Two")));
                 }
-                UI::Sheet::EndBuild(state);
+                UI::Sheet::End(state);
             } },
         { "Modal",
             []
             {
                 auto* state = State<UI::Modal::State>([](SArena* arena) { return UI::Modal::MakeState(arena); });
-                if (g_created) UI::Modal::Open(state);
-                if (UI::Modal::BeginBuild(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog"))))
+                if (g_created) UI::Overlay::Open(state);
+                if (UI::Modal::Begin(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog"))))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Text(S("b"), Label(S("Two")));
                 }
-                UI::Modal::EndBuild(state);
+                UI::Modal::End(state);
             } },
         { "Toast",
             []
@@ -435,14 +433,14 @@ namespace
                     params.DurationMs = 0;
                     UI::Toast::Show(state, params);
                 }
-                UI::Toast::BeginBuild(S("c"), state, Options<UI::Toast::Options>());
+                UI::Toast::Begin(S("c"), state, Options<UI::Toast::Options>());
                 while (UI::Toast::BeginItem(state))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Button(S("b"), Label(S("Two")));
                     UI::Toast::EndItem(state);
                 }
-                UI::Toast::EndBuild(state);
+                UI::Toast::End(state);
             } },
         { "ListView",
             []
@@ -457,14 +455,14 @@ namespace
                 UI::ListView::Params params = {};
                 params.Rows.Rows = rows;
                 params.Rows.Count = 3;
-                UI::ListView::BeginBuild(S("c"), state, params, Options<UI::ListView::Options>());
+                UI::ListView::Begin(S("c"), state, params, Options<UI::ListView::Options>());
                 for (u32 i = 0; i < 3; ++i)
                 {
                     UI::ListView::BeginRow(state);
                     UI::Text(S("a"), Label(S("A row")));
                     UI::ListView::EndRow(state);
                 }
-                UI::ListView::EndBuild(state);
+                UI::ListView::End(state);
             } },
         { "AppBar", [] { UI::AppBar(S("c"), Label(S("A title")), Options<UI::AppBarOptions>()); } },
     };
@@ -527,12 +525,12 @@ namespace
         Renderer::FramePixels Pixels = {};
     };
 
-    Frame Capture(Runtime::Offscreen::Host* host, u32 option, Value value, SArena* arena)
+    Frame Capture(Host::Offscreen::Instance* host, u32 option, Value value, SArena* arena)
     {
         g_option = option;
         g_value = value;
-        Runtime::Offscreen::Step(host, 16667);
-        Runtime::Offscreen::Step(host, 16667);
+        Host::Offscreen::Step(host, 16667);
+        Host::Offscreen::Step(host, 16667);
         Frame frame;
         const UI::FrameSnapshot snapshot = UI::CaptureFrame(arena);
         const Json::Value* elements = Json::Get(&snapshot.Root, S("elements"));
@@ -552,8 +550,8 @@ namespace
             }
             frame.Elements = Json::Serialize(arena, shown, false);
         }
-        const Size32 size = Runtime::Offscreen::GetSize(host);
-        frame.Pixels = Runtime::Offscreen::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
+        const Size32 size = Host::Offscreen::GetSize(host);
+        frame.Pixels = Host::Offscreen::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
         return frame;
     }
 
@@ -568,7 +566,7 @@ namespace
 void RunOptionsTests()
 {
     SArena arena = SArena_Make();
-    Runtime::Config config = {};
+    Host::Config config = {};
     config.AppName = S("LoopUIOptionsTests");
     config.Initialize = Initialize;
     config.Build = Build;
@@ -578,11 +576,11 @@ void RunOptionsTests()
     for (const Component& component : c_components)
     {
         g_component = &component;
-        Runtime::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &config;
         desc.Size = { 640, 480 };
         desc.ReducedMotion = true;
-        Runtime::Offscreen::Host* host = Runtime::Offscreen::Create(desc);
+        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
 
         for (u32 option = 0; option < OptionCount; ++option)
         {
@@ -598,7 +596,7 @@ void RunOptionsTests()
             printf("  FAIL Options: %s.%s %s\n", component.Name, c_optionNames[option], does ? "(exempt-but-works)" : "(does nothing)");
             ++(does ? stale : inert);
         }
-        Runtime::Offscreen::Destroy(host);
+        Host::Offscreen::Destroy(host);
     }
     SArena_Release(&arena);
     LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");

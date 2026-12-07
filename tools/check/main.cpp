@@ -29,7 +29,9 @@ namespace
     {
         std::string DisplayPath;
         bool InFramework = false;
+        bool InCore = false;
         bool InPlatform = false;
+        bool InUi = false;
         bool IsPortableLayering = false;
         bool IsHeader = false;
         bool IsWinBackend = false;
@@ -104,6 +106,7 @@ namespace
     bool IsWinBackendRel(std::string_view lowerRel)
     {
         return lowerRel == "loopui/win32.h"
+            || lowerRel.starts_with("loopui/core/memory/win32/")
             || (lowerRel.starts_with("loopui/platform/")
                 && (Contains(lowerRel, "/win32/")
                     || Contains(lowerRel, "/d3d11/")
@@ -115,8 +118,8 @@ namespace
     {
         return IsBackendPath(lowerRel)
             || InList(lowerRel, {
-                "loopui/layering_check.cpp", "loopui/win32.h", "loopui/macos.h",
-                "loopui/runtime/entry.cpp", "loopui/core/compiler.h" });
+                "loopui/win32.h", "loopui/macos.h",
+                "loopui/host/entry.cpp", "loopui/core/compiler.h" });
     }
 
     bool IsNativePlatformHeader(std::string_view lowerInc)
@@ -202,7 +205,7 @@ namespace
     {
         return InList(lowerRel, {
             "loopui/platform/image/image_internal.cpp",
-            "loopui/platform/app_resources/macos/macos_app_resources.mm",
+            "loopui/platform/resources/macos/macos_resources.mm",
             "loopui/platform/renderer/d3d11/d3d11_text.cpp",
             "loopui/platform/renderer/metal/metal_text.mm" });
     }
@@ -818,7 +821,8 @@ namespace
             {
                 if (!it->is_directory(ec)) continue;
                 std::string name = ToLowerAscii(it->path().filename().generic_string());
-                if (IsBackendDirName(name))
+                std::string rel = ToLowerAscii(fs::relative(it->path(), coreDir, ec).generic_string());
+                if (IsBackendDirName(name) && rel != "memory/win32" && rel != "memory/macos")
                 {
                     violations.push_back({
                         it->path().generic_string(), 1, "LOOPUI001", "LAYERING VIOLATION",
@@ -995,15 +999,17 @@ int main(int argc, char** argv)
         FileContext ctx;
         ctx.DisplayPath = std::move(displayPath);
         ctx.InFramework = lowerRel.starts_with("loopui/");
+        ctx.InCore = lowerRel.starts_with("loopui/core/");
         ctx.InPlatform = lowerRel.starts_with("loopui/platform/");
+        ctx.InUi = lowerRel.starts_with("loopui/ui/");
         ctx.IsPortableLayering = ctx.InFramework && !IsLayeringExemptBackend(lowerRel);
         ctx.IsHeader = IsHeaderExtension(lowerRel);
         ctx.IsWinBackend = IsWinBackendRel(lowerRel);
         ctx.IsSyncCpp = (lowerRel == "loopui/core/types/synchronization.cpp");
         ctx.IsTimeOrSyncCpp = ctx.IsSyncCpp || (lowerRel == "loopui/core/time.cpp");
-        ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/");
+        ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/") || lowerRel == "loopui/core/crash.cpp";
         ctx.IsLoggingDir = lowerRel.starts_with("loopui/platform/logging/");
-        ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji.h") || lowerRel.starts_with("tests/");
+        ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji_internal.h") || lowerRel.starts_with("tests/");
         ctx.HeapAllowed = IsHeapAllowlisted(lowerRel);
         ctx.BannerAllowed = IsBannerAllowlisted(lowerRel);
 
@@ -1036,11 +1042,35 @@ int main(int argc, char** argv)
             if (hasInclude)
             {
                 std::string lowerInc = ToLowerAscii(incPath);
-                if (ctx.InPlatform && Contains(lowerInc, "loopui/ui/"))
+                if (lowerInc == "loopui.h" || lowerInc.ends_with("/loopui.h"))
                 {
                     violations.push_back({
                         ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                        "platform/ includes a UI header. A capability is called by the UI layer, not the other way round",
+                        "framework code must not include the public umbrella header 'loopui/loopui.h'; include specific headers instead",
+                        std::string(TrimAscii(rawLine))
+                    });
+                }
+                else if (ctx.InCore && (Contains(lowerInc, "loopui/platform/") || Contains(lowerInc, "loopui/ui/") || Contains(lowerInc, "loopui/host/")))
+                {
+                    violations.push_back({
+                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                        "core/ must not include headers from platform/, ui/, or host/",
+                        std::string(TrimAscii(rawLine))
+                    });
+                }
+                else if (ctx.InPlatform && (Contains(lowerInc, "loopui/ui/") || Contains(lowerInc, "loopui/host/")))
+                {
+                    violations.push_back({
+                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                        "platform/ must not include headers from ui/ or host/",
+                        std::string(TrimAscii(rawLine))
+                    });
+                }
+                else if (ctx.InUi && Contains(lowerInc, "loopui/host/"))
+                {
+                    violations.push_back({
+                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                        "ui/ must not include headers from host/",
                         std::string(TrimAscii(rawLine))
                     });
                 }

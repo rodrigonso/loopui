@@ -3,15 +3,14 @@
 #include "harness/crash.h"
 #include "harness/platform.h"
 #include "harness/protocol.h"
-#include "loopui/platform/crash/crash.h"
+#include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/runtime/offscreen_host.h"
-#include "loopui/runtime/process.h"
-#include "loopui/runtime/context.h"
-#include "loopui/ui/components/container.h"
-#include "loopui/ui/components/text/text.h"
-#include "loopui/ui/components/text/text_core.h"
-#include "loopui/ui/components/text/text_input.h"
+#include "loopui/host/host_internal.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/internal/text_core.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/input/actions.h"
 #include <stdio.h>
 #include <string.h>
 #include <thread>
@@ -135,33 +134,33 @@ namespace
 
     void GuardFrameMemory(SArena*, SArena* frameArena, const SChar*)
     {
-        if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Runtime::c_frameMemory);
+        if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Host::Internal::c_frameMemory);
     }
 
     int DieBuilding(void (*build)(), const SChar* directory)
     {
-        Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
-        static Runtime::Config config = {};
+        Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
+        static Host::Config config = {};
         config.AppName = S("LoopUICrashTests");
         config.Initialize = GuardFrameMemory;
         config.Build = build;
-        Runtime::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &config;
-        Runtime::Offscreen::Host* host = Runtime::Offscreen::Create(desc);
-        for (int frame = 0; frame < 3; ++frame) Runtime::Offscreen::Step(host, 16667);
+        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+        for (int frame = 0; frame < 3; ++frame) Host::Offscreen::Step(host, 16667);
         return 0;
     }
 
     int DieInitializing(void (*initialize)(SArena*, SArena*, const SChar*), const SChar* directory)
     {
-        Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
-        static Runtime::Config config = {};
+        Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
+        static Host::Config config = {};
         config.AppName = S("LoopUICrashTests");
         config.Initialize = initialize;
         config.Build = [] {};
-        Runtime::Offscreen::HostDesc desc = {};
+        Host::Offscreen::Desc desc = {};
         desc.App = &config;
-        Runtime::Offscreen::Create(desc);
+        Host::Offscreen::Create(desc);
         return 0;
     }
 
@@ -173,7 +172,7 @@ namespace
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
         if (!strcmp(how, "released")) return DieBuilding(BuildReleased, directory);
         if (!strcmp(how, "text_thread")) return DieBuilding(BuildThenTextElsewhere, directory);
-        Runtime::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
+        Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
         if (!strcmp(how, "check")) Checked(3);
         else if (!strcmp(how, "bare")) CheckedBare(0);
         else if (!strcmp(how, "null")) WriteThroughNull();

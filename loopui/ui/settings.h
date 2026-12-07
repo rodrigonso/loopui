@@ -2,9 +2,11 @@
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/schar.h"
 
-namespace UI
+struct SArena;
+
+namespace Json
 {
-    enum class ComponentSize : u8;
+    struct Value;
 }
 
 namespace UI::Settings
@@ -53,25 +55,17 @@ namespace UI::Settings
     bool IsMotionReduced();
 
     ComponentSize GetDefaultComponentSize();
-    bool IsRoundedCornersEnabled();
-
-    void SetUseRoundedCorners(bool enabled);
     void SetDefaultComponentSize(ComponentSize size);
-    void SetShadowsEnabled(bool enabled);
-    void SetFrostedLayers(bool enabled);
+
+    bool IsRoundedCornersEnabled();
+    void SetRoundedCornersEnabled(bool enabled);
 
     bool IsShadowsEnabled();
+    void SetShadowsEnabled(bool enabled);
+
     bool IsFrostedLayersEnabled();
+    void SetFrostedLayersEnabled(bool enabled);
+
     bool IsEffectiveThemeDark();
     void ResetToDefaults();
-
-    namespace Internal
-    {
-        struct State;
-        State* Create(SArena* permanentArena);
-        void Bind(State* settings);
-        void Load();
-        // Resolves the theme again, as when "System" must follow a change in the OS appearance.
-        void RefreshTheme();
-    }
 }
