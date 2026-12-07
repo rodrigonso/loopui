@@ -104,9 +104,11 @@ namespace UI::TextCore
         State* RunSource = nullptr;
         SSparseSet<Run*> Runs = {};
         RunStorage* RetainedStorage = nullptr;
+        size_t LastLiveBytes = 0;
         u32 RunGeneration = 0;
         u32 RunFontGeneration = 0;
         u32 RunClock = 0;
+        u32 OldestRunClock = 0;
         u32 ClearEpoch = 1;
         u32 LiveRunCount = 0;
         u32 RunsTouchedThisClock = 0;
@@ -159,8 +161,10 @@ namespace UI::TextCore
         SArena g_storagePool[c_storagePoolCapacity] = {};
         u32 g_storagePoolCount = 0;
 
-        constexpr u32 c_labelRunMaxAge = 1;
+        constexpr u32 c_labelRunMaxAge = 120;
+        constexpr u32 c_labelRunPressureMaxAge = 1;
         constexpr size_t c_labelRunGarbageFloor = 1024u * 1024u;
+        constexpr size_t c_labelCacheBudgetBytes = 4u * 1024u * 1024u;
         constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
         constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
 
@@ -620,19 +624,36 @@ namespace UI::TextCore
             }
         }
 
-        void TrimRuns(State* state, u32 maxAge, size_t garbageFloor)
+        void TrimLabelRuns(State* state)
         {
             if (!state) return;
-            if (state->RunsTouchedThisClock == state->LiveRunCount && !state->HasRunGarbage)
+            const auto advanceClock = [state]
             {
                 state->RunsTouchedThisClock = 0;
                 state->RunClock++;
-                return;
+            };
+
+            if (state->RunsTouchedThisClock == state->LiveRunCount && !state->HasRunGarbage)
+            {
+                state->OldestRunClock = state->RunClock;
+                return advanceClock();
+            }
+
+            RunStorage* storage = state->RetainedStorage;
+            const size_t used = storage ? storage->Arena.Used : 0;
+            // Under budget, keep unused runs warm across brief unmounts; under churn past the budget,
+            // fall back to 1-frame retention (never 0, so TryReuseLabelRun never sees an evicted run).
+            const bool overBudget = used > c_labelCacheBudgetBytes && used > state->LastLiveBytes + c_labelRunGarbageFloor;
+            const u32 maxAge = overBudget ? c_labelRunPressureMaxAge : c_labelRunMaxAge;
+            if (!overBudget && !state->HasRunGarbage && state->RunClock - state->OldestRunClock <= maxAge)
+            {
+                return advanceClock();
             }
 
             bool emptiedChain = false;
             size_t liveBytes = 0;
             u32 liveCount = 0;
+            u32 oldestClock = state->RunClock;
             for (u32 i = 0; i < state->Runs.HighWater; i++)
             {
                 if (!state->Runs.Alive[i]) continue;
@@ -643,6 +664,7 @@ namespace UI::TextCore
                     {
                         liveBytes += run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0);
                         liveCount++;
+                        oldestClock = min(oldestClock, run->LastUsed);
                         link = &run->NextHashMatch;
                         continue;
                     }
@@ -653,21 +675,21 @@ namespace UI::TextCore
                 emptiedChain |= state->Runs.Values[i] == nullptr;
             }
             state->LiveRunCount = liveCount;
+            state->OldestRunClock = liveCount ? oldestClock : state->RunClock;
             if (emptiedChain) SSparseSet_Prune(&state->Runs, [](u64, Run* head) { return head == nullptr; });
 
-            if (RunStorage* storage = state->RetainedStorage)
+            if (storage)
             {
                 const SSparseSet<Run*>& runs = state->Runs;
                 liveBytes += sizeof(RunStorage)
                     + (size_t)runs.DenseCapacity * (sizeof(Run*) + sizeof(u64) + sizeof(u8) + sizeof(u32))
                     + (size_t)runs.SparseCapacity * sizeof(SSparseSetInternal::Slot);
-                const size_t used = storage->Arena.Used;
+                state->LastLiveBytes = liveBytes;
                 const size_t garbage = used > liveBytes ? used - liveBytes : 0;
-                state->HasRunGarbage = garbage > garbageFloor;
-                if (garbage > garbageFloor && garbage > liveBytes) ClearRuns(state);
+                state->HasRunGarbage = garbage > c_labelRunGarbageFloor;
+                if (garbage > c_labelRunGarbageFloor && garbage > liveBytes) ClearRuns(state);
             }
-            state->RunsTouchedThisClock = 0;
-            state->RunClock++;
+            advanceClock();
         }
 
         void EnsureFrameArrays()
@@ -887,7 +909,7 @@ namespace UI::TextCore
         for (u32 i = 0; i < g_frameStates.Count; i++) ReleaseState(g_frameStates.Data[i]);
         g_frameRuns = {};
         g_frameStates = {};
-        TrimRuns(g_labels, c_labelRunMaxAge, c_labelRunGarbageFloor);
+        TrimLabelRuns(g_labels);
         SArena_Reset(g_frameTextArena);
     }
 
@@ -1050,6 +1072,7 @@ namespace UI::TextCore
             Log::Error("TextCore: could not index retained text");
             return nullptr;
         }
+        if (state->LiveRunCount == 0) state->OldestRunClock = state->RunClock;
         run->LastUsed = state->RunClock;
         run->NextHashMatch = *head;
         *head = run;
@@ -1074,6 +1097,8 @@ namespace UI::TextCore
         }
         state->Runs = {};
         state->ClearEpoch++;
+        state->OldestRunClock = state->RunClock;
+        state->LastLiveBytes = 0;
         state->LiveRunCount = 0;
         state->RunsTouchedThisClock = 0;
         state->HasRunGarbage = false;

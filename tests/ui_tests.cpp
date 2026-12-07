@@ -2675,6 +2675,45 @@ namespace
         Close(app);
     }
 
+    struct HiddenLabelsApp
+    {
+        static inline bool Show = true;
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("labels"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().FlexWrap());
+            if (UI::Button(S("toggle"), SString_Literal(frame, S("Toggle"))).MouseClicked(Input::PointerButton::Left)) Show = !Show;
+            if (Show)
+            {
+                for (u32 i = 0; i < 6000; i++)
+                {
+                    const SChar text[] = { (SChar)('a' + i % 26), (SChar)('a' + i / 26 % 26), (SChar)('a' + i / 676 % 26), 0 };
+                    UI::Text(UI::KeyedID(S("label"), i), SString_FromCStr(frame, text));
+                }
+            }
+            UI::EndContainer();
+        }
+    };
+
+    // Hiding a view briefly (tab switch, search filter) should not evict its cached label shapes.
+    void HiddenLabelsKeepTheirShapes()
+    {
+        HiddenLabelsApp::Show = true;
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = HiddenLabelsApp::Build;
+        Session* app = OpenApp(config, { 1600, 1000 });
+        DO(app->Engine, "wait");
+        DO(app->Engine, "click toggle");
+        DO(app->Engine, "wait --frames 5");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "click toggle");
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf text.shaped == 0");
+        Close(app);
+    }
+
     struct HiddenTriggerApp
     {
         static inline UI::ComboBox::State* Combo = nullptr;
@@ -6035,6 +6074,7 @@ namespace
         { "LayoutGrowsPastItsFirstReserve", LayoutGrowsPastItsFirstReserve },
         { "TruncatedLabelsKeepTheirShapes", TruncatedLabelsKeepTheirShapes },
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
+        { "HiddenLabelsKeepTheirShapes", HiddenLabelsKeepTheirShapes },
         { "ListRowsRevision", ListRowsRevision },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
         { "ToastWindowMarginsAndCustomItems", ToastWindowMarginsAndCustomItems },
