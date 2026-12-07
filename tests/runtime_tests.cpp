@@ -538,6 +538,53 @@ namespace
     }
 
 #if S_PLATFORM_WINDOWS
+    void PointerTracking()
+    {
+        SArena arena = SArena_MakeSmall();
+        u32 wakes = 0;
+        auto onWake = [](void* user) { ++*(u32*)user; };
+        Queue::Queue* queue = Queue::Create(&arena, { &wakes, Clock, onWake });
+
+        Windowing::Internal::PointerTracker tracker = {};
+        Queue::Event evt = {};
+
+        Expect(tracker.PostMove(queue, 10, 20) && wakes == 1, "first pointer move posts and wakes once");
+        Expect(Queue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::MouseMove && evt.Input.Position.X == 10 && evt.Input.Position.Y == 20,
+            "first pointer move queues its coordinates");
+
+        Expect(!tracker.PostMove(queue, 10, 20) && wakes == 1 && Queue::IsEmpty(queue),
+            "same-coordinate pointer move is suppressed without waking");
+
+        Expect(tracker.PostMove(queue, 11, 20) && wakes == 2 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
+            "changed pointer coordinates post and wake");
+
+        tracker.TrackingClientLeave = true;
+        Expect(!tracker.PostLeave(queue, false, true) && !tracker.TrackingClientLeave && wakes == 2 && Queue::IsEmpty(queue),
+            "leave while captured clears tracking without posting or waking");
+
+        tracker.TrackingClientLeave = true;
+        Expect(tracker.PostLeave(queue, false, false) && !tracker.TrackingClientLeave && wakes == 3,
+            "first uncaptured leave posts outside and wakes once");
+        Expect(Queue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::MouseMove
+                && evt.Input.Position.X == Windowing::Internal::c_pointerOutside
+                && evt.Input.Position.Y == Windowing::Internal::c_pointerOutside,
+            "uncaptured leave queues c_pointerOutside");
+
+        tracker.TrackingNonClientLeave = true;
+        Expect(!tracker.PostLeave(queue, true, false) && !tracker.TrackingNonClientLeave && wakes == 3 && Queue::IsEmpty(queue),
+            "duplicate leave while already outside clears tracking without posting or waking");
+
+        Expect(tracker.PostMove(queue, 11, 20) && wakes == 4 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
+            "re-entering at the prior coordinate after leave posts and wakes");
+
+        tracker.Invalidate();
+        Expect(tracker.PostMove(queue, 11, 20) && wakes == 5 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
+            "invalidation (touch/DPI) lets the same coordinate post again");
+
+        Queue::Destroy(queue);
+        SArena_Release(&arena);
+    }
+
     Input::Key TranslateKeypad(UINT virtualKey, u16 scanCode, bool extended)
     {
         return Input::Internal::TranslateKeyCode({ (u16)virtualKey, scanCode, extended });
@@ -750,6 +797,7 @@ void RunRuntimeTests()
     DropBitmaps();
     DropPayloads();
 #if S_PLATFORM_WINDOWS
+    PointerTracking();
     KeypadKeys();
     DropDataObjects();
 #endif
