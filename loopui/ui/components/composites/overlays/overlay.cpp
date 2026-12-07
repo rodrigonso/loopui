@@ -214,20 +214,38 @@ namespace UI::Overlay
         SetKeyboardFocus(elementID, KeyboardFocusState::Hot);
     }
 
+    void ApplyPresence(Element* panel, f32 presence)
+    {
+        if (!panel) return;
+        const f32 scale = Motion::EnterScale + (1.0f - Motion::EnterScale) * presence;
+        panel->Style.Opacity *= presence;
+        panel->VisualTransform.ScaleX = scale;
+        panel->VisualTransform.ScaleY = scale;
+    }
+
+    bool StepPresence(State* state, f32* outPresence, f32 enterMs)
+    {
+        if (!state || !state->IsOpen)
+        {
+            if (outPresence) *outPresence = 0.0f;
+            return false;
+        }
+        const bool closing = state->PendingClose;
+        const f32 presence = Animate(&state->Presence, closing ? 0.0f : 1.0f, closing ? Motion::Exit : enterMs, Easing::EaseOut);
+        if (outPresence) *outPresence = presence;
+        if (closing && state->Presence.Finished)
+        {
+            FinishClose(state);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+            return false;
+        }
+        return true;
+    }
+
     namespace Internal
     {
         namespace
         {
-            bool TickPresence(State* overlay, f32 enterMs, f32* presence)
-            {
-                const bool closing = overlay->PendingClose;
-                *presence = Animate(&overlay->Presence, closing ? 0.0f : 1.0f, closing ? Motion::Exit : enterMs, Easing::EaseOut);
-                if (!closing || !overlay->Presence.Finished) return false;
-                FinishClose(overlay);
-                UI::RequestNextFrame(UI::FrameReason::Animation);
-                return true;
-            }
-
             void TakeKeyboard(State* overlay, ElementID panelID)
             {
                 if (!overlay->IsOpen || overlay->PendingClose || overlay->PanelID != 0) return;
@@ -292,7 +310,7 @@ namespace UI::Overlay
             if (TrackKeyboard(state)) Close(state);
 
             f32 presence = 0.0f;
-            if (TickPresence(state, Motion::Dialog, &presence))
+            if (!StepPresence(state, &presence, Motion::Dialog))
             {
                 frame->Closed = true;
                 return nullptr;
@@ -376,137 +394,139 @@ namespace UI::Overlay
             EndContainer();
             frame->FooterOpen = false;
         }
+    }
 
-        Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window)
+    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window)
+    {
+        i32 windowW = max(1, ClampPositiveI32(window.Width));
+        i32 windowH = max(1, ClampPositiveI32(window.Height));
+        i32 insetX = min((i32)params.ViewportInset, (windowW - 1) / 2);
+        i32 insetY = min((i32)params.ViewportInset, (windowH - 1) / 2);
+        i32 viewportL = insetX;
+        i32 viewportT = insetY;
+        i32 viewportR = windowW - insetX;
+        i32 viewportB = windowH - insetY;
+        i32 viewportW = max(1, viewportR - viewportL);
+
+        i32 minW = ClampCoordinate((i32)params.MinWidth, 1, min(viewportW, (i32)UINT16_MAX));
+        i32 maxW = min(viewportW, (i32)UINT16_MAX);
+        if (params.MaxWidth && *params.MaxWidth > 0) maxW = min(maxW, (i32)*params.MaxWidth);
+        maxW = max(maxW, minW);
+
+        i32 desiredW = params.Width ? (i32)*params.Width : ClampPositiveI32(measured.Width);
+        desiredW = ClampCoordinate(desiredW, minW, maxW);
+
+        i32 anchorL = params.AnchorRect.Left;
+        i32 anchorR = max(params.AnchorRect.Right, anchorL);
+
+        Placement result = {};
+        result.MinWidth = ClampU16(minW);
+        result.MaxWidth = ClampU16(maxW);
+        if (params.Width) result.Width = ClampU16(desiredW);
+
+        if (IsBesideAnchor(params.Anchor))
         {
-            i32 windowW = max(1, ClampPositiveI32(window.Width));
-            i32 windowH = max(1, ClampPositiveI32(window.Height));
-            i32 insetX = min((i32)params.ViewportInset, (windowW - 1) / 2);
-            i32 insetY = min((i32)params.ViewportInset, (windowH - 1) / 2);
-            i32 viewportL = insetX;
-            i32 viewportT = insetY;
-            i32 viewportR = windowW - insetX;
-            i32 viewportB = windowH - insetY;
-            i32 viewportW = max(1, viewportR - viewportL);
+            i32 rightStart = anchorR + (i32)params.Gap;
+            i32 leftStart = anchorL - (i32)params.Gap - desiredW;
+            bool fitsRight = (rightStart + desiredW) <= viewportR;
+            bool fitsLeft = leftStart >= viewportL;
+            bool placeRight = (params.Anchor == Anchor::Right) ? (fitsRight || !fitsLeft) : (!fitsLeft && fitsRight);
 
-            i32 minW = ClampCoordinate((i32)params.MinWidth, 1, min(viewportW, (i32)UINT16_MAX));
-            i32 maxW = min(viewportW, (i32)UINT16_MAX);
-            if (params.MaxWidth && *params.MaxWidth > 0) maxW = min(maxW, (i32)*params.MaxWidth);
-            maxW = max(maxW, minW);
-
-            i32 desiredW = params.Width ? (i32)*params.Width : ClampPositiveI32(measured.Width);
-            desiredW = ClampCoordinate(desiredW, minW, maxW);
-
-            i32 anchorL = params.AnchorRect.Left;
-            i32 anchorR = max(params.AnchorRect.Right, anchorL);
-
-            Placement result = {};
-            result.MinWidth = ClampU16(minW);
-            result.MaxWidth = ClampU16(maxW);
-            if (params.Width) result.Width = ClampU16(desiredW);
-
-            if (IsBesideAnchor(params.Anchor))
+            i16 besideLeft = InsetAuto;
+            i16 besideRight = InsetAuto;
+            if (placeRight)
             {
-                i32 rightStart = anchorR + (i32)params.Gap;
-                i32 leftStart = anchorL - (i32)params.Gap - desiredW;
-                bool fitsRight = (rightStart + desiredW) <= viewportR;
-                bool fitsLeft = leftStart >= viewportL;
-                bool placeRight = (params.Anchor == Anchor::Right) ? (fitsRight || !fitsLeft) : (!fitsLeft && fitsRight);
-
-                i16 besideLeft = InsetAuto;
-                i16 besideRight = InsetAuto;
-                if (placeRight)
-                {
-                    besideLeft = ClampInset(ClampCoordinate(rightStart, viewportL, max(viewportL, viewportR - desiredW)));
-                }
-                else
-                {
-                    besideRight = ClampInset(windowW - ClampCoordinate(anchorL - (i32)params.Gap, viewportL + desiredW, viewportR));
-                }
-
-                i32 besideMaxH = ClampCoordinate(viewportB - viewportT, 1, UINT16_MAX);
-                if (params.MaxHeight && *params.MaxHeight > 0) besideMaxH = min(besideMaxH, (i32)*params.MaxHeight);
-                besideMaxH = max(1, besideMaxH);
-
-                i32 besideH = ClampCoordinate(params.Height ? (i32)*params.Height : ClampPositiveI32(measured.Height), 1, besideMaxH);
-                if (params.Height) result.Height = ClampU16(besideH);
-
-                const i32 besideTop =
-                    params.Centered ? params.AnchorRect.Top + (params.AnchorRect.Bottom - params.AnchorRect.Top) / 2 - besideH / 2 : params.AnchorRect.Top;
-                result.MaxHeight = ClampU16(besideMaxH);
-                result.PanelOffset = Inset(ClampInset(ClampCoordinate(besideTop, viewportT, max(viewportT, viewportB - besideH))), besideRight, InsetAuto, besideLeft);
-                result.Side = placeRight ? Anchor::Right : Anchor::Left;
-                return result;
-            }
-
-            bool alignLeading = (anchorL + desiredW <= viewportR) || (anchorR - desiredW < viewportL);
-
-            i16 offsetLeft = InsetAuto;
-            i16 offsetRight = InsetAuto;
-            if (params.Centered)
-            {
-                offsetLeft = ClampInset(ClampCoordinate(anchorL + (anchorR - anchorL) / 2 - desiredW / 2, viewportL, max(viewportL, viewportR - desiredW)));
-            }
-            else if (alignLeading)
-            {
-                offsetLeft = ClampInset(ClampCoordinate(anchorL, viewportL, max(viewportL, viewportR - desiredW)));
+                besideLeft = ClampInset(ClampCoordinate(rightStart, viewportL, max(viewportL, viewportR - desiredW)));
             }
             else
             {
-                offsetRight = ClampInset(windowW - ClampCoordinate(anchorR, viewportL + desiredW, viewportR));
+                besideRight = ClampInset(windowW - ClampCoordinate(anchorL - (i32)params.Gap, viewportL + desiredW, viewportR));
             }
 
-            i32 belowEdge = ClampCoordinate(params.AnchorRect.Bottom + (i32)params.Gap, viewportT, viewportB);
-            i32 aboveEdge = ClampCoordinate(params.AnchorRect.Top - (i32)params.Gap, viewportT, viewportB);
-            i32 spaceBelow = viewportB - belowEdge;
-            i32 spaceAbove = aboveEdge - viewportT;
+            i32 besideMaxH = ClampCoordinate(viewportB - viewportT, 1, UINT16_MAX);
+            if (params.MaxHeight && *params.MaxHeight > 0) besideMaxH = min(besideMaxH, (i32)*params.MaxHeight);
+            besideMaxH = max(1, besideMaxH);
 
-            const i32 needed = params.Height ? max(1, (i32)*params.Height) : ClampPositiveI32(measured.Height);
-            const bool fitsBelow = spaceBelow >= needed;
-            const bool fitsAbove = spaceAbove >= needed;
-            bool openBelow;
-            switch (params.Anchor)
-            {
-            case Anchor::Bottom:
-                openBelow = fitsBelow || !fitsAbove;
-                break;
-            case Anchor::Top:
-                openBelow = !fitsAbove && fitsBelow;
-                break;
-            default:
-                openBelow =
-                    params.Height ? (spaceBelow >= max(1, (i32)*params.Height)) || (spaceBelow >= spaceAbove) : spaceBelow >= spaceAbove;
-                break;
-            }
+            i32 besideH = ClampCoordinate(params.Height ? (i32)*params.Height : ClampPositiveI32(measured.Height), 1, besideMaxH);
+            if (params.Height) result.Height = ClampU16(besideH);
 
-            i32 maxHeight = ClampCoordinate(openBelow ? spaceBelow : spaceAbove, 1, UINT16_MAX);
-            if (params.MaxHeight && *params.MaxHeight > 0) maxHeight = min(maxHeight, (i32)*params.MaxHeight);
-            maxHeight = max(1, maxHeight);
-
-            result.MaxHeight = ClampU16(maxHeight);
-
-            i16 offsetTop = InsetAuto;
-            i16 offsetBottom = InsetAuto;
-            if (params.Height)
-            {
-                i32 flyoutH = min(max(1, (i32)*params.Height), maxHeight);
-                result.Height = ClampU16(flyoutH);
-                offsetTop = ClampInset(ClampCoordinate(openBelow ? belowEdge : aboveEdge - flyoutH, viewportT, max(viewportT, viewportB - flyoutH)));
-            }
-            else if (openBelow)
-            {
-                offsetTop = ClampInset(min(belowEdge, viewportB - 1));
-            }
-            else
-            {
-                offsetBottom = ClampInset(windowH - max(viewportT + 1, aboveEdge));
-            }
-
-            result.PanelOffset = Inset(offsetTop, offsetRight, offsetBottom, offsetLeft);
-            result.Side = openBelow ? Anchor::Bottom : Anchor::Top;
+            const i32 besideTop =
+                params.Centered ? params.AnchorRect.Top + (params.AnchorRect.Bottom - params.AnchorRect.Top) / 2 - besideH / 2 : params.AnchorRect.Top;
+            result.MaxHeight = ClampU16(besideMaxH);
+            result.PanelOffset = Inset(ClampInset(ClampCoordinate(besideTop, viewportT, max(viewportT, viewportB - besideH))), besideRight, InsetAuto, besideLeft);
+            result.Side = placeRight ? Anchor::Right : Anchor::Left;
             return result;
         }
+
+        bool alignLeading = (anchorL + desiredW <= viewportR) || (anchorR - desiredW < viewportL);
+
+        i16 offsetLeft = InsetAuto;
+        i16 offsetRight = InsetAuto;
+        if (params.Centered)
+        {
+            offsetLeft = ClampInset(ClampCoordinate(anchorL + (anchorR - anchorL) / 2 - desiredW / 2, viewportL, max(viewportL, viewportR - desiredW)));
+        }
+        else if (alignLeading)
+        {
+            offsetLeft = ClampInset(ClampCoordinate(anchorL, viewportL, max(viewportL, viewportR - desiredW)));
+        }
+        else
+        {
+            offsetRight = ClampInset(windowW - ClampCoordinate(anchorR, viewportL + desiredW, viewportR));
+        }
+
+        i32 belowEdge = ClampCoordinate(params.AnchorRect.Bottom + (i32)params.Gap, viewportT, viewportB);
+        i32 aboveEdge = ClampCoordinate(params.AnchorRect.Top - (i32)params.Gap, viewportT, viewportB);
+        i32 spaceBelow = viewportB - belowEdge;
+        i32 spaceAbove = aboveEdge - viewportT;
+
+        const i32 needed = params.Height ? max(1, (i32)*params.Height) : ClampPositiveI32(measured.Height);
+        const bool fitsBelow = spaceBelow >= needed;
+        const bool fitsAbove = spaceAbove >= needed;
+        bool openBelow;
+        switch (params.Anchor)
+        {
+        case Anchor::Bottom:
+            openBelow = fitsBelow || !fitsAbove;
+            break;
+        case Anchor::Top:
+            openBelow = !fitsAbove && fitsBelow;
+            break;
+        default:
+            openBelow =
+                params.Height ? (spaceBelow >= max(1, (i32)*params.Height)) || (spaceBelow >= spaceAbove) : spaceBelow >= spaceAbove;
+            break;
+        }
+
+        i32 maxHeight = ClampCoordinate(openBelow ? spaceBelow : spaceAbove, 1, UINT16_MAX);
+        if (params.MaxHeight && *params.MaxHeight > 0) maxHeight = min(maxHeight, (i32)*params.MaxHeight);
+        maxHeight = max(1, maxHeight);
+
+        result.MaxHeight = ClampU16(maxHeight);
+
+        i16 offsetTop = InsetAuto;
+        i16 offsetBottom = InsetAuto;
+        if (params.Height)
+        {
+            i32 flyoutH = min(max(1, (i32)*params.Height), maxHeight);
+            result.Height = ClampU16(flyoutH);
+            offsetTop = ClampInset(ClampCoordinate(openBelow ? belowEdge : aboveEdge - flyoutH, viewportT, max(viewportT, viewportB - flyoutH)));
+        }
+        else if (openBelow)
+        {
+            offsetTop = ClampInset(min(belowEdge, viewportB - 1));
+        }
+        else
+        {
+            offsetBottom = ClampInset(windowH - max(viewportT + 1, aboveEdge));
+        }
+
+        result.PanelOffset = Inset(offsetTop, offsetRight, offsetBottom, offsetLeft);
+        result.Side = openBelow ? Anchor::Bottom : Anchor::Top;
+        return result;
     }
+
+    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured) { return ResolvePlacement(params, measured, GetWindowSize()); }
 
     Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options, const ElementType& type)
     {
@@ -548,7 +568,7 @@ namespace UI::Overlay
             measured = surface->Geometry.DesiredSize;
         }
 
-        Internal::Placement placement = Internal::ResolvePlacement(params, measured, GetWindowSize());
+        Placement placement = ResolvePlacement(params, measured);
 
         ElementOptions flyoutOptions = options;
         flyoutOptions.Layout.Position = Position::Absolute;
@@ -564,10 +584,11 @@ namespace UI::Overlay
         Element& flyout = BeginContainer(id, flyoutOptions, type);
 
         const bool freshOpen = state->IsOpen && state->PanelID == 0;
-        const bool closed = TickOverlayAnim(&state->Presence, &flyout, false, state->PendingClose, Motion::Enter);
-        if (closed)
+        f32 presence = 0.0f;
+        const bool alive = StepPresence(state, &presence, Motion::Enter);
+        ApplyPresence(&flyout, presence);
+        if (!alive)
         {
-            FinishClose(state);
             state->SurfaceID = 0;
             frame->Result.IsOpen = false;
             frame->Result.Closed = true;

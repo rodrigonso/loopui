@@ -1,5 +1,4 @@
 #pragma once
-#include "loopui/ui/animations.h"
 #include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/theme.h"
@@ -229,23 +228,6 @@ namespace UI
     }
 
     template <typename T> inline T MakeResult(const ElementResult& base) { return MakeResult<T>(base, base.Box); }
-
-    inline void ApplyOverlayPresence(Element* panel, f32 presence)
-    {
-        const f32 scale = Motion::EnterScale + (1.0f - Motion::EnterScale) * presence;
-        panel->Style.Opacity *= presence;
-        panel->VisualTransform.ScaleX = scale;
-        panel->VisualTransform.ScaleY = scale;
-    }
-
-    inline bool TickOverlayAnim(AnimFloat* presence, Element* panel, bool freshOpen, bool wantClose, f32 enterMs)
-    {
-        if (freshOpen) Snap(presence, 0.0f);
-        ApplyOverlayPresence(panel, Animate(presence, wantClose ? 0.0f : 1.0f, wantClose ? Motion::Exit : enterMs, Easing::EaseOut));
-        const bool closed = wantClose && presence->Finished;
-        if (closed) UI::RequestNextFrame(UI::FrameReason::Animation);
-        return closed;
-    }
 
     inline u16 SquareIconInset(u16 side, u16 iconWidth) { return side > iconWidth ? (u16)((side - iconWidth) / 2u) : (u16)0; }
 

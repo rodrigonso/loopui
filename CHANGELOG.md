@@ -10,6 +10,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- `Host::GetNativeWindowHandle()` returns the native OS window handle (`HWND` on Windows,
+  `NSWindow*` on macOS), or `nullptr` when running headless or under the offscreen harness.
+- Promoted `UI::Overlay::Placement` and `UI::Overlay::ResolvePlacement` to the public `UI::Overlay`
+  API, and added `UI::Overlay::StepPresence` and `UI::Overlay::ApplyPresence` for custom floating
+  overlays using `UI::Overlay::State`.
+
 ### Changed
 
 - `loopui test` now accepts `--config Debug|Release`, `--arch x64|arm64`, and `--release-harness`

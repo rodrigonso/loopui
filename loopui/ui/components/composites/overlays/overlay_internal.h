@@ -3,17 +3,6 @@
 
 namespace UI::Overlay::Internal
 {
-    struct Placement
-    {
-        Inset PanelOffset = {};
-        Opt<u16> Width = {};
-        u16 MinWidth = 1;
-        u16 MaxWidth = 1;
-        Opt<u16> Height = {};
-        u16 MaxHeight = 1;
-        Overlay::Anchor Side = Overlay::Anchor::Bottom;
-    };
-
     struct PanelFrame
     {
         Element* Scrim = nullptr;
@@ -30,8 +19,6 @@ namespace UI::Overlay::Internal
         u8 FooterOpen : 1 = false;
         u8 HasFooter : 1 = false;
     };
-
-    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window);
 
     void ApplyPanelShell(ElementOptions* panel);
     void BeginBody(PanelFrame* frame, const ElementOptions& viewport, const ElementOptions& content);

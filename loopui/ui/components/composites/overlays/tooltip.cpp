@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
-#include "loopui/ui/components/composites/overlays/overlay_internal.h"
+#include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -38,7 +38,7 @@ namespace UI
             params.Gap = Sp(Theme::Spacing::XS);
             params.ViewportInset = Sp(Theme::Spacing::S);
             params.Centered = true;
-            const Overlay::Internal::Placement placement = Overlay::Internal::ResolvePlacement(params, size, GetWindowSize());
+            const Overlay::Placement placement = Overlay::ResolvePlacement(params, size);
             for (u8 side = 0; side < 4; side++)
             {
                 if (c_sides[side] == placement.Side) *resolved = (TooltipPlacement)side;
@@ -149,9 +149,15 @@ namespace UI
             else
             {
                 data.Placement = placement;
-                const bool closed = TickOverlayAnim(&data.Presence, &bubble, data.FreshOpen, !visible, Motion::Hover);
+                if (data.FreshOpen) Snap(&data.Presence, 0.0f);
+                const bool wantClose = !visible;
+                Overlay::ApplyPresence(&bubble, Animate(&data.Presence, wantClose ? 0.0f : 1.0f, wantClose ? Motion::Exit : Motion::Hover, Easing::EaseOut));
                 data.FreshOpen = false;
-                if (closed) data.Phase = c_phaseHidden;
+                if (wantClose && data.Presence.Finished)
+                {
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
+                    data.Phase = c_phaseHidden;
+                }
             }
 
             EndFloatingLayer();

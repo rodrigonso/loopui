@@ -420,7 +420,7 @@ namespace Host
             desc.App = host->App;
             desc.AppDataDirectory = host->AppDataDirectory;
             desc.Events = host->Events;
-            desc.Services = { host, SetWindowClipboardText, GetWindowClipboardText, RunNativeWindowCommand };
+            desc.Services = { host, SetWindowClipboardText, GetWindowClipboardText, RunNativeWindowCommand, host->Window.Value };
             desc.Environment = ReadEnvironment(host);
             Context* context = CreateContext(desc);
 
@@ -684,6 +684,8 @@ namespace Host
     void SetAppData(void* data) { Current()->AppData = data; }
 
     void* GetAppData() { return Current()->AppData; }
+
+    void* GetNativeWindowHandle() { return Current()->HostServices.NativeWindowHandle; }
 
     int RunWindow(const Config& config)
     {

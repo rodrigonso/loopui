@@ -25,7 +25,7 @@
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
-#include "loopui/ui/components/composites/overlays/overlay_internal.h"
+#include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/components/composites/overlays/popover.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
@@ -678,25 +678,25 @@ namespace
 
         params.Anchor = UI::Overlay::Anchor::Top;
         params.AnchorRect = { 100, 20, 200, 50 };
-        UI::Overlay::Internal::Placement placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
+        UI::Overlay::Placement placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Top == 54);
         CHECK(placement.PanelOffset.Bottom == UI::InsetAuto);
         CHECK(placement.MaxHeight >= 200);
 
         params.Anchor = UI::Overlay::Anchor::Bottom;
         params.AnchorRect = { 100, 540, 200, 570 };
-        placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
+        placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Bottom == 64);
         CHECK(placement.PanelOffset.Top == UI::InsetAuto);
         CHECK(placement.MaxHeight >= 200);
 
         params.Anchor = UI::Overlay::Anchor::Top;
         params.AnchorRect = { 100, 300, 200, 330 };
-        placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
+        placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Bottom == 304);
 
         params.Height = 500;
-        placement = UI::Overlay::Internal::ResolvePlacement(params, measured, window);
+        placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Top == 8);
         CHECK(placement.MaxHeight == 288);
     }
@@ -5774,6 +5774,103 @@ namespace
         Close(app);
     }
 
+    struct OverlayPrimitivesApp
+    {
+        static inline UI::Overlay::State State = {};
+        static inline bool ClosedReturnedFalse = false;
+        static inline bool PlacementOk = false;
+        static inline bool NativeHandleNull = false;
+        static inline f32 LastPresence = -1.0f;
+        static inline f32 LastOpacity = -1.0f;
+        static inline f32 LastScale = -1.0f;
+
+        static void Build()
+        {
+            NativeHandleNull = Host::GetNativeWindowHandle() == nullptr;
+
+            UI::Overlay::FlyoutParams params = {};
+            params.AnchorRect = { 10, 10, 80, 30 };
+            params.Anchor = UI::Overlay::Anchor::Bottom;
+            params.Gap = 4;
+            const UI::Overlay::Placement p = UI::Overlay::ResolvePlacement(params, { 120, 60 });
+            PlacementOk = p.Side == UI::Overlay::Anchor::Bottom && p.PanelOffset.Top == 34 && p.PanelOffset.Left == 10;
+
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            if (UI::Button(S("open"), SString_Literal(UI::GetArena(), S("Open"))).Activated()) UI::Overlay::Open(&State);
+            if (UI::Button(S("close"), SString_Literal(UI::GetArena(), S("Close"))).Activated()) UI::Overlay::Close(&State);
+
+            f32 presence = -1.0f;
+            if (!UI::Overlay::StepPresence(&State, &presence))
+            {
+                if (presence == 0.0f) ClosedReturnedFalse = true;
+            }
+            else
+            {
+                UI::BeginFloatingLayer(UI::Layer::Popup);
+                UI::Element& panel = UI::BeginContainer(S("custom_overlay"),
+                    UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(50)).Position(UI::Position::Absolute));
+                UI::Overlay::ApplyPresence(&panel, presence);
+                LastPresence = presence;
+                LastOpacity = panel.Style.Opacity;
+                LastScale = panel.VisualTransform.ScaleX;
+                UI::EndContainer();
+                UI::EndFloatingLayer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void OverlayPrimitivesAndNativeHandle()
+    {
+        OverlayPrimitivesApp::State = {};
+        OverlayPrimitivesApp::ClosedReturnedFalse = false;
+        OverlayPrimitivesApp::PlacementOk = false;
+        OverlayPrimitivesApp::NativeHandleNull = false;
+        OverlayPrimitivesApp::LastPresence = -1.0f;
+        OverlayPrimitivesApp::LastOpacity = -1.0f;
+        OverlayPrimitivesApp::LastScale = -1.0f;
+
+        Session* app = OpenFor<OverlayPrimitivesApp>({ 320, 200 });
+        DO(app->Engine, "wait --frames 1");
+        CHECK(OverlayPrimitivesApp::NativeHandleNull);
+        CHECK(OverlayPrimitivesApp::PlacementOk);
+        CHECK(OverlayPrimitivesApp::ClosedReturnedFalse);
+        CHECK(!UI::Overlay::IsOpen(&OverlayPrimitivesApp::State));
+
+        DO(app->Engine, "click open --wait");
+        CHECK(UI::Overlay::IsOpen(&OverlayPrimitivesApp::State));
+        CHECK(OverlayPrimitivesApp::LastPresence > 0.99f);
+        CHECK(OverlayPrimitivesApp::LastOpacity > 0.99f);
+        CHECK(OverlayPrimitivesApp::LastScale > 0.99f);
+
+        OverlayPrimitivesApp::ClosedReturnedFalse = false;
+        DO(app->Engine, "click close --wait");
+        CHECK(!UI::Overlay::IsOpen(&OverlayPrimitivesApp::State));
+        CHECK(OverlayPrimitivesApp::ClosedReturnedFalse);
+        Close(app);
+
+        // A context whose Services supply a NativeWindowHandle exposes it through Host::GetNativeWindowHandle().
+        static void* s_seenHandle = nullptr;
+        s_seenHandle = nullptr;
+        int dummyWindow = 0;
+        SArena arena = SArena_MakeSmall("native handle test");
+        EventQueue::Queue* events = EventQueue::Create(&arena, { nullptr, [](void*) -> u64 { return 0; }, [](void*) {} });
+        Host::Config config = {};
+        config.AppName = S("NativeHandleTest");
+        config.Initialize = [](SArena*, SArena*, const SChar*) { s_seenHandle = Host::GetNativeWindowHandle(); };
+        Host::ContextDesc desc = {};
+        desc.App = &config;
+        desc.Events = events;
+        desc.Headless = true;
+        desc.Services.NativeWindowHandle = &dummyWindow;
+        Host::Context* ctx = Host::CreateContext(desc);
+        CHECK(s_seenHandle == &dummyWindow);
+        CHECK(Host::GetNativeWindowHandle() == &dummyWindow);
+        Host::DestroyContext(ctx);
+        EventQueue::Destroy(events);
+        SArena_Release(&arena);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -5877,6 +5974,7 @@ namespace
         { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },
         { "PerfCounts", PerfCounts },
         { "CustomComponentHelpers", CustomComponentHelpers },
+        { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "Options", RunOptionsTests },
     };
 }

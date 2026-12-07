@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
+#include "loopui/ui/animations.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/internal/type_ahead.h"

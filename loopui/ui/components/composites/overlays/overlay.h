@@ -32,6 +32,8 @@ namespace UI::Overlay
     bool IsClosing(const State* state);
     bool IsShowing(const State* state);
     void SetDefaultFocus(const State* state, ElementID elementID);
+    bool StepPresence(State* state, f32* outPresence = nullptr, f32 enterMs = Motion::Enter);
+    void ApplyPresence(Element* panel, f32 presence);
 
     struct FlyoutParams
     {
@@ -49,6 +51,20 @@ namespace UI::Overlay
         u8 Backdrop : 1 = true;
         u8 Centered : 1 = false;
     };
+
+    struct Placement
+    {
+        Inset PanelOffset = {};
+        Opt<u16> Width = {};
+        u16 MinWidth = 1;
+        u16 MaxWidth = 1;
+        Opt<u16> Height = {};
+        u16 MaxHeight = 1;
+        Overlay::Anchor Side = Overlay::Anchor::Bottom;
+    };
+
+    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window);
+    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured);
 
     struct FlyoutOptions : OptionsBase<FlyoutOptions, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {

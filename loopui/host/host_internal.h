@@ -32,6 +32,7 @@ namespace Host
         bool (*SetClipboardText)(void* userData, const SChar* text, u32 length) = nullptr;
         SChar* (*GetClipboardText)(void* userData, SArena* arena, u32* outLength) = nullptr;
         void (*WindowCommand)(void* userData, UI::WindowCommand command) = nullptr;
+        void* NativeWindowHandle = nullptr;
     };
 
     struct ContextDesc
