@@ -269,6 +269,7 @@ ones `run` takes, except `start` and `stop`, since the runner starts and stops e
 & $loopui test Gallery examples\Gallery\tests\pages.test   # these files, or the .test files in these directories
 & $loopui test Gallery --only overlays          # only the tests whose name contains the text
 & $loopui test Gallery --no-build               # as built: a stale build fails with stale_build
+& $loopui test --config Release --release-harness # build and test a harness-enabled Release binary
 ```
 
 `test` reads every file first, and checks every line as `run` would parse it, so a mistake fails
@@ -380,7 +381,9 @@ SHA-256 checksum, installs the SDK under `LOOPUI_HOME/sdk/v<ver>/`, and rewrites
 {"ok":true,"result":{"app":"Notes","root":"C:\\src\\Notes","from":{"version":"0.1.0","sha256":"..."},"to":{"version":"0.2.0","sha256":"...","path":"..."},"changed":true,"changelog":"https://github.com/rodrigonso/loopui/blob/v0.2.0/CHANGELOG.md","next":"Run `loopui test` ..."}}
 ```
 
-`changed` is false when `loopui.json` already pins that release and checksum. It fails with
+`changed` is false when `loopui.json` already pins that release and checksum. If the installed
+`loopui` CLI is older than the upgraded SDK, the result includes a `warnings` hint showing how to
+update the CLI (`install.ps1` / `install.sh`). It fails with
 `no_project` when no `loopui.json` is found, `download_failed` when GitHub cannot be reached,
 `checksum_missing` or `checksum_mismatch` if verification fails, or `extract_failed` if extraction
 fails. `loopui version` reports the CLI version, `LOOPUI_HOME`, and the active app's SDK.

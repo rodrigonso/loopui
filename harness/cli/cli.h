@@ -152,8 +152,9 @@ namespace Harness::Cli
         u64 Built = 0;
     };
 
-    Manifest LoadManifest();
+    Manifest LoadManifest(const SChar* config = nullptr, const SChar* arch = nullptr);
     Manifest LoadSelfManifest();
+    bool HasManifestApp(const Manifest& manifest, const SChar* app);
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
         const SChar** hotModule = nullptr, const SChar** hotLibrary = nullptr);
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
@@ -161,7 +162,7 @@ namespace Harness::Cli
     bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
     void FindSources(const Manifest& manifest, const SChar* app, Sources* sources);
     Platform::Tree Scan(const Sources& sources);
-    bool CheckBuilt(const SChar* executable);
+    bool CheckBuilt(const SChar* executable, const Manifest* manifest = nullptr);
     // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
     // warnings, with paths relative to root.
     bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs,
@@ -195,6 +196,8 @@ namespace Harness::Cli
     const SChar* StripLeadingV(const SChar* version);
     int RunCommand(const SChar* const* arguments, u32 count, const SChar** output, u32 timeoutMs = 10 * 60 * 1000);
     bool ValidVersionString(const SChar* version);
+    int CompareSemver(const SChar* a, const SChar* b);
+    const SChar* CliUpgradeCommand();
 
     struct Project
     {

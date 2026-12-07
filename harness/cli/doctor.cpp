@@ -142,6 +142,16 @@ namespace Harness::Cli
             if (project.SdkVersion[0]) Set(&proj, S("sdkVersion"), Text(project.SdkVersion));
             if (project.SdkPath[0]) Set(&proj, S("sdkPath"), Text(project.SdkPath));
             Set(&g_result, S("project"), proj);
+            if (project.SdkVersion[0] && CompareSemver(c_version, project.SdkVersion) < 0)
+            {
+                auto warnings = Json::MakeArray(&g_arena, 1);
+                SChar msg[512];
+                SStr_Format(msg,
+                    S("The installed loopui CLI is v%s, which is older than this project's SDK v%s. Update the CLI with: %s"),
+                    c_version, project.SdkVersion, CliUpgradeCommand());
+                Json::ArrayPush(&g_arena, &warnings, Text(msg));
+                Set(&g_result, S("warnings"), warnings);
+            }
         }
         return Emit(0);
     }

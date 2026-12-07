@@ -79,7 +79,19 @@ namespace Harness::Cli
             bool ok = LoadSession();
             if (ok && !app)
             {
-                if (g_session.Exists && g_session.App[0]) app = g_session.App;
+                if (g_session.Exists && g_session.App[0])
+                {
+                    if (project.Found && project.App[0])
+                    {
+                        const bool known = !SStr_CompareIgnoreCaseAscii(g_session.App, project.App)
+                            || HasManifestApp(LoadManifest(S("Debug")), g_session.App);
+                        app = known ? g_session.App : project.App;
+                    }
+                    else
+                    {
+                        app = g_session.App;
+                    }
+                }
                 else if (project.Found && project.App[0]) app = project.App;
                 else ok = Invalid(S("Name the app to build: this session has not run one."));
             }
@@ -94,7 +106,7 @@ namespace Harness::Cli
                 ok = ResolveSdk(&project, nullptr, true, sdkDir, sdkVer, sdkSha);
                 if (ok)
                 {
-                    manifest = LoadManifest();
+                    manifest = LoadManifest(S("Debug"));
                     bool manifestReady = SamePath(manifest.Root, sdkDir)
                         && Json::IsArray(&manifest.Build) && manifest.Build.ArrayValue.Count > 0;
                     if (manifestReady)
@@ -120,7 +132,7 @@ namespace Harness::Cli
                         prebuilt = ok;
                         if (ok)
                         {
-                            manifest = LoadManifest();
+                            manifest = LoadManifest(S("Debug"));
                             foundApp = FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary);
                             if (foundApp && Platform::ModifiedTime(executable) < buildStarted)
                                 Platform::SetModifiedTime(executable, buildStarted);

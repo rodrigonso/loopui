@@ -289,6 +289,46 @@ namespace Harness::Cli
         return true;
     }
 
+    int CompareSemver(const SChar* a, const SChar* b)
+    {
+        auto parse = [](const SChar* text, u32 parts[3]) -> bool
+        {
+            const SChar* p = StripLeadingV(text);
+            if (!p || !p[0]) return false;
+            for (u32 i = 0; i < 3; ++i)
+            {
+                if (*p < u'0' || *p > u'9') return false;
+                u32 v = 0;
+                while (*p >= u'0' && *p <= u'9')
+                {
+                    v = v * 10 + (u32)(*p - u'0');
+                    ++p;
+                }
+                parts[i] = v;
+                if (i < 2)
+                {
+                    if (*p != u'.') return false;
+                    ++p;
+                }
+            }
+            return *p == 0 || *p == u'-' || *p == u'+';
+        };
+        u32 av[3] = {}, bv[3] = {};
+        if (!parse(a, av) || !parse(b, bv)) return 0;
+        for (u32 i = 0; i < 3; ++i)
+            if (av[i] != bv[i]) return av[i] < bv[i] ? -1 : 1;
+        return 0;
+    }
+
+    const SChar* CliUpgradeCommand()
+    {
+#if defined(_WIN32)
+        return S("irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex");
+#else
+        return S("curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh");
+#endif
+    }
+
     const SChar* DefaultArch()
     {
 #if defined(_M_ARM64) || defined(__aarch64__)

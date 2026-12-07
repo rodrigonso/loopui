@@ -10,6 +10,23 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Changed
+
+- `loopui test` now accepts `--config Debug|Release`, `--arch x64|arm64`, and `--release-harness`
+  for symmetry with `loopui build` (failing fast if `--config Release` is requested to build without
+  `--release-harness`).
+- `loopui upgrade` and `loopui doctor` now emit a `warnings` hint when the installed `loopui` CLI
+  version is older than the project's SDK version.
+
+### Fixed
+
+- Fixed `loopui dev` session stickiness in SDK projects after `loopui start <custom-exe-path>`:
+  `dev` now falls back to `loopui.json`'s `app` when the previous session's app name is not a build
+  target in the manifest.
+- Fixed a leftover `Begin`/`End` typo in `docs/ui.md` and documented custom-component `Result`
+  aggregate initialization (`Result{ UI::EndContainer() }`) and templated `OptionsBase` styling
+  helpers.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

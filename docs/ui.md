@@ -38,9 +38,8 @@ UI::ListView::Begin(S("notes"), list,
 UI::ListView::End(list);
 ```
 
-`Begin`/`End` is deliberately not spelled `Begin`/`End`: a component that nests another
-calls both from inside its own `Begin`, and the longer name keeps an unqualified call from
-resolving to the enclosing namespace's pair. Nested sub-scopes keep their own descriptive names —
+Components qualify nested calls with their namespace (`UI::ListView::Begin`/`UI::ListView::End`).
+Nested sub-scopes keep their own descriptive names —
 `BeginRow`/`EndRow`, `BeginHeader`/`EndHeader`, `BeginItem`/`EndItem` — because they open a region
 *inside* the component rather than the component itself. Flat, stateless scopes stay flat
 (`UI::BeginContainer`, `UI::BeginButton`, `UI::BeginGrid`), since there is no namespace to supply
@@ -52,7 +51,8 @@ own — uniformity is the point, so a caller never has to check:
 - **`Options`**, deriving `OptionsBase<Options, OptionCap::...>` with the builder groups it honours. Never raw
   `ElementOptions` in a component's own signature. See [Options](#options-do-something).
 - **`Result`**, deriving `ElementResult`, returned by `Build` and `End` — even with no extra
-  fields, so `result.Activated()` and `result.Box` are always reachable.
+  fields, so `result.Activated()` and `result.Box` are always reachable. Custom components build
+  their `Result` subclass with aggregate initialization (`Result{ UI::EndContainer() }`).
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
 - **`MakeState`** and **`ReleaseState`**. Component states allocated with `MakeState(permanentArena)`
   need not call `ReleaseState` at exit or on hot reload (they do not trigger hot-reload's app-arena
@@ -85,7 +85,9 @@ calling it is a compile error rather than a call that is accepted and ignored: `
 container, `.Gap()` on a slider and `.AlignSelf()` on a dialog do not compile. Custom app
 components can derive their own `Options` from `UI::OptionsBase<Options, OptionCap::...>`, merge
 caller options over defaults with `options.WithDefaults(defaults)`, and match built-in control
-sizing with `UI::EffectiveComponentSize(size)` and `UI::GetControlMetrics(size)`.
+sizing with `UI::EffectiveComponentSize(size)` and `UI::GetControlMetrics(size)`. To share a
+styling helper across distinct `OptionsBase` types without weakening `OptionCap` checks, parameterize
+the helper on the option type (`template <typename Opts> Opts& ApplyPill(Opts& opts)`).
 
 The builders come in groups (`loopui/ui/ui.h`), and what a component is decides which it takes:
 

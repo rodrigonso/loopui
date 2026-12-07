@@ -309,10 +309,28 @@ namespace Harness::Cli
         Reset();
         SArena_Reset(&g_scriptArena);
         g_session.Name = S("test");
-        if (!Parse(arguments, Bit(OSession) | Bit(OOnly) | Bit(ONoBuild), 0, c_maxPositionals)) return Usage();
+        const u32 allowed = Bit(OSession) | Bit(OOnly) | Bit(ONoBuild) | Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness);
+        if (!Parse(arguments, allowed, 0, c_maxPositionals)) return Usage();
         const u64 started = Time::GetTickCountUs();
         const SChar* only = g_values[OOnly];
         const bool build = !Has(ONoBuild);
+        const SChar* configArg = Has(OConfig) ? g_values[OConfig] : S("Debug");
+        if (SStr_CompareIgnoreCaseAscii(configArg, S("Debug")) && SStr_CompareIgnoreCaseAscii(configArg, S("Release")))
+        {
+            Invalid(S("--config must be Debug or Release."));
+            return Usage();
+        }
+        const bool isRelease = !SStr_CompareIgnoreCaseAscii(configArg, S("Release"));
+        const SChar* canonicalConfig = isRelease ? S("Release") : S("Debug");
+
+        const SChar* arch = Has(OArch) ? g_values[OArch] : DefaultArch();
+        if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
+            && SStr_CompareIgnoreCaseAscii(arch, S("arm64")))
+        {
+            Invalid(S("--arch must be x64 or arm64."));
+            return Usage();
+        }
+
         SChar executable[c_maxPath];
         const SChar* name = nullptr;
         const SChar* directory = S("");
@@ -343,7 +361,15 @@ namespace Harness::Cli
             return Usage();
         }
 
+        if (isRelease && build && project.Found && !Has(OReleaseHarness))
+        {
+            Invalid(S("Release builds leave the harness out by default. Pass --release-harness with --config Release to build and test a harness-enabled Release binary, or --no-build to test an existing one."));
+            return Usage();
+        }
+
         Manifest manifest;
+        const SChar* manifestConfig = Has(OConfig) ? canonicalConfig : (project.Found ? S("Debug") : nullptr);
+        const SChar* manifestArch = Has(OArch) ? arch : nullptr;
         bool ok = !IsPath(appArg) || Invalid(S("test builds an app, so it takes the app's name rather than a path."));
         bool prebuilt = false;
         if (ok && build && project.Found)
@@ -351,18 +377,19 @@ namespace Harness::Cli
             // Always build via BuildProject so loopui.json SDK changes take effect immediately.
             if (LoadSession()) StopApp();
             const u64 buildStarted = Platform::FileTimeNow();
-            ok = BuildProject(project, nullptr, S("Debug"), nullptr, false, true, appArg, false, false, &buildMs);
+            ok = BuildProject(project, nullptr, canonicalConfig, arch, Has(OReleaseHarness), !isRelease, appArg, false, false, &buildMs);
             prebuilt = ok;
             if (ok)
             {
-                manifest = LoadManifest();
-                if (FindApp(manifest, appArg, true, executable, &name, &directory) && Platform::ModifiedTime(executable) < buildStarted)
+                manifest = LoadManifest(canonicalConfig, arch);
+                ok = FindApp(manifest, appArg, true, executable, &name, &directory);
+                if (ok && Platform::ModifiedTime(executable) < buildStarted)
                     Platform::SetModifiedTime(executable, buildStarted);
             }
         }
         else if (ok)
         {
-            manifest = LoadManifest();
+            manifest = LoadManifest(manifestConfig, manifestArch);
             ok = FindApp(manifest, appArg, !build, executable, &name, &directory);
         }
         ok = ok && FindTestFiles(fileArgs, fileArgCount, directory, &files, &fileCount);
@@ -381,7 +408,7 @@ namespace Harness::Cli
             }
         }
         if (ok && !prebuilt && LoadSession()) StopApp();
-        if (ok && !prebuilt) ok = build ? Build(manifest, name, executable, &buildMs) : CheckBuilt(executable);
+        if (ok && !prebuilt) ok = build ? Build(manifest, name, executable, &buildMs) : CheckBuilt(executable, &manifest);
         if (!ok)
         {
             Record(arguments, g_session.Name);
