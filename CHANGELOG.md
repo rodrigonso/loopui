@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-07
+
 ### Added
 
 - `UI::ElementOptions::PixelSnapping(bool)` (inherited by all `OptionsBase` builders) lets an
@@ -36,6 +38,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `--release-harness`).
 - `loopui upgrade` and `loopui doctor` now emit a `warnings` hint when the installed `loopui` CLI
   version is older than the project's SDK version.
+- Optimized `App::Build` and text label caching: `AcquireElement` follows the prior frame's sibling
+  chain to avoid hash probes, unchanged `UI::Text` labels reuse `LabelRun`s in place, `TextCore`
+  retains unused label shapes for up to 120 frames (within a 4 MB budget) across brief unmounts,
+  and `SyncElementInput`, `ApplyInheritedStyle`, and `ResultFromElement` add fast-path guards.
 
 ### Fixed
 
