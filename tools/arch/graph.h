@@ -43,9 +43,11 @@ namespace LoopUIArch
         int Refs = 0;
         int Calls = 0;
         int InternalRefs = 0;
+        int InternalFileRefs = 0;
         int UniqueSymbols = 0;
         std::vector<std::string> SampleSymbols;
         std::vector<std::string> InternalSymbols;
+        std::vector<std::string> InternalFileSymbols;
         std::vector<std::string> AllSymbols;
     };
 

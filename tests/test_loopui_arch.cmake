@@ -90,6 +90,32 @@ file(WRITE "${_split_def_cache}" [[{
 }]])
 _run_arch("check-split-def-layer-violation" 1 "\"rule\": \"layer_order\"" check --cache "${_split_def_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
 
+set(_app_internal_cache "${LOOPUI_TEST_TMP_DIR}/app_internal.json")
+file(WRITE "${_app_internal_cache}" [[{
+  "edges": [
+    ["examples/Gallery/src/app.cpp", 15, 5, "usr:win_int", "Gallery", "call"]
+  ],
+  "owners": {
+    "usr:win_int": ["loopui/platform/windowing/windowing_internal.h", "Windowing::Internal", "Secret", true]
+  },
+  "api": {}
+}]])
+_run_arch("check-app-internal-violation" 1 "\"rule\": \"forbid_app_internals\"" check --cache "${_app_internal_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
+
+set(_host_comp_internal_cache "${LOOPUI_TEST_TMP_DIR}/host_comp_internal.json")
+file(WRITE "${_host_comp_internal_cache}" [[{
+  "edges": [
+    ["loopui/host/host.cpp", 20, 5, "usr:btn", "Host", "call"],
+    ["loopui/host/host.cpp", 22, 5, "usr:tc", "Host", "call"]
+  ],
+  "owners": {
+    "usr:btn": ["loopui/ui/components/controls/button.h", "UI", "Button", true],
+    "usr:tc": ["loopui/ui/components/internal/text_core.h", "UI::TextCore", "Edit", true]
+  },
+  "api": {}
+}]])
+_run_arch("check-host-comp-internal-violation" 1 "\"rule\": \"forbid_edges\"" check --cache "${_host_comp_internal_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
+
 set(_umbrella_repo "${LOOPUI_TEST_TMP_DIR}/umbrella_repo")
 file(MAKE_DIRECTORY "${_umbrella_repo}/loopui/core")
 file(WRITE "${_umbrella_repo}/loopui/core/pub.h" "#pragma once\n")

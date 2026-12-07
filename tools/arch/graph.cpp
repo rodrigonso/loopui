@@ -289,9 +289,11 @@ namespace LoopUIArch
             int Refs = 0;
             int Calls = 0;
             int InternalRefs = 0;
+            int InternalFileRefs = 0;
             int UniqueSymbols = 0;
             std::vector<std::string> SampleSymbols;
             std::vector<std::string> InternalSymbols;
+            std::vector<std::string> InternalFileSymbols;
             std::vector<std::string> Symbols;
             bool HasAllSymbols = false;
         };
@@ -320,6 +322,7 @@ namespace LoopUIArch
                 rec.Refs += e.Refs;
                 rec.Calls += e.Calls;
                 rec.InternalRefs += e.InternalRefs;
+                rec.InternalFileRefs += e.InternalFileRefs;
                 if (!e.AllSymbols.empty())
                 {
                     auto& ss = symSets[key];
@@ -331,6 +334,7 @@ namespace LoopUIArch
                 }
                 MergeSamples(rec.SampleSymbols, e.SampleSymbols, 6);
                 MergeSamples(rec.InternalSymbols, e.InternalSymbols, 6);
+                MergeSamples(rec.InternalFileSymbols, e.InternalFileSymbols, 6);
             }
 
             std::vector<AggEdge> out;
@@ -517,6 +521,12 @@ namespace LoopUIArch
         bool MatchesPattern(std::string_view nid, std::string_view pattern)
         {
             if (nid == pattern || GlobMatch(nid, pattern)) return true;
+            if (pattern.ends_with("/*"))
+            {
+                const std::string_view base = pattern.substr(0, pattern.size() - 2);
+                if (!base.empty() && base.find('*') == std::string_view::npos && base.find('?') == std::string_view::npos)
+                    return IsDescendantOrSelf(nid, base);
+            }
             if (pattern.find('*') == std::string_view::npos && pattern.find('?') == std::string_view::npos)
             {
                 while (!pattern.empty() && pattern.back() == '/') pattern.remove_suffix(1);
@@ -850,9 +860,11 @@ namespace LoopUIArch
             int Refs = 0;
             int Calls = 0;
             int InternalRefs = 0;
+            int InternalFileRefs = 0;
             std::set<std::string> Symbols;
             std::vector<std::string> SampleSymbols;
             std::vector<std::string> InternalSymbols;
+            std::vector<std::string> InternalFileSymbols;
         };
         std::map<std::pair<std::string, std::string>, TempEdge> edgeData;
 
@@ -909,6 +921,11 @@ namespace LoopUIArch
                 ++rec.InternalRefs;
                 MergeSampleOne(rec.InternalSymbols, symLabel, 5);
             }
+            if (IsInternalFile(owner.File))
+            {
+                ++rec.InternalFileRefs;
+                MergeSampleOne(rec.InternalFileSymbols, symLabel, 5);
+            }
             if (rec.Symbols.insert(symLabel).second)
                 MergeSampleOne(rec.SampleSymbols, symLabel, 5);
         }
@@ -960,9 +977,11 @@ namespace LoopUIArch
             dstRec.Refs += rec.Refs;
             dstRec.Calls += rec.Calls;
             dstRec.InternalRefs += rec.InternalRefs;
+            dstRec.InternalFileRefs += rec.InternalFileRefs;
             edgeSymSets[fkey].insert(rec.Symbols.begin(), rec.Symbols.end());
             MergeSamples(dstRec.SampleSymbols, rec.SampleSymbols, 6);
             MergeSamples(dstRec.InternalSymbols, rec.InternalSymbols, 6);
+            MergeSamples(dstRec.InternalFileSymbols, rec.InternalFileSymbols, 6);
         }
 
         for (auto& [k, dstRec] : finalEdges)
@@ -1634,10 +1653,17 @@ namespace LoopUIArch
         addForbid("host/*", "platform/renderer/internal/*", "Host must not depend on renderer internals");
         addForbid("harness/*", "platform/renderer/internal/*", "Harness must not depend on renderer internals");
         addForbid("apps/*", "platform/renderer/internal/*", "Apps must not depend on renderer internals");
+        addForbid("host/*", "ui/components/internal/*", "Host must not depend on component internals");
+        addForbid("host/*", "ui/components/composites/internal/*", "Host must not depend on composite internals");
+        addForbid("harness/*", "ui/components/internal/*", "Harness must not depend on component internals");
+        addForbid("harness/*", "ui/components/composites/internal/*", "Harness must not depend on composite internals");
+        addForbid("apps/*", "ui/components/internal/*", "Apps must not depend on component internals");
+        addForbid("apps/*", "ui/components/composites/internal/*", "Apps must not depend on composite internals");
 
         JsonValue cfg = JsonValue::MakeObject();
         cfg.Set("layer_order", std::move(layers));
         cfg.Set("forbid_backend_imports", JsonValue::Bool(true));
+        cfg.Set("forbid_app_internals", JsonValue::Bool(true));
         cfg.Set("forbid_internal_crossings", JsonValue::Bool(false));
         cfg.Set("forbid_cycles", JsonValue::String("leaf"));
         cfg.Set("forbid_edges", std::move(forbidEdges));
@@ -1924,6 +1950,7 @@ namespace LoopUIArch
         }
 
         const bool forbidBackend = cfg.Find("forbid_backend_imports") && cfg.Find("forbid_backend_imports")->BoolVal;
+        const bool forbidAppInternals = cfg.Find("forbid_app_internals") && cfg.Find("forbid_app_internals")->BoolVal;
         const bool forbidInternal = cfg.Find("forbid_internal_crossings") && cfg.Find("forbid_internal_crossings")->BoolVal;
         const std::string forbidCycles = (cfg.Find("forbid_cycles") && cfg.Find("forbid_cycles")->IsString())
             ? cfg.Find("forbid_cycles")->StrVal
@@ -1981,6 +2008,21 @@ namespace LoopUIArch
                     v.Set("refs", JsonValue::Int(e.Refs));
                     v.Set("sample_symbols", StringArrayJson(e.SampleSymbols));
                     v.Set("message", JsonValue::String("Backend leak: '" + e.From + "' directly imports backend '" + e.To + "'"));
+                    violations.Push(std::move(v));
+                }
+            }
+
+            if (forbidAppInternals && ns.Top == "apps" && nd.Top != "apps" && e.InternalFileRefs > 0)
+            {
+                if (!isExempt(e.From, e.To, "forbid_app_internals"))
+                {
+                    JsonValue v = JsonValue::MakeObject();
+                    v.Set("rule", JsonValue::String("forbid_app_internals"));
+                    v.Set("from", JsonValue::String(e.From));
+                    v.Set("to", JsonValue::String(e.To));
+                    v.Set("refs", JsonValue::Int(e.InternalFileRefs));
+                    v.Set("sample_symbols", StringArrayJson(e.InternalFileSymbols));
+                    v.Set("message", JsonValue::String("App internal leak: '" + e.From + "' directly uses framework internal symbols from '" + e.To + "'"));
                     violations.Push(std::move(v));
                 }
             }
