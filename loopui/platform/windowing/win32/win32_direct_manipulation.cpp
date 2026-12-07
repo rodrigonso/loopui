@@ -50,7 +50,6 @@ namespace
         f32 LastScale = 1.0f;
         f32 LastX = 0.0f;
         f32 LastY = 0.0f;
-        Point32 LastCursor = { INT32_MIN, INT32_MIN };
 
         void ResetTransform()
         {
@@ -90,11 +89,7 @@ namespace
             POINT cursor = {};
             if (!Window || !Events || !::GetCursorPos(&cursor)) return;
             ::ScreenToClient(Window, &cursor);
-            if (cursor.x != LastCursor.X || cursor.y != LastCursor.Y)
-            {
-                LastCursor = { (i32)cursor.x, (i32)cursor.y };
-                EventQueue::PostPointerMove(Events, LastCursor.X, LastCursor.Y);
-            }
+            Windowing::Internal::PostPointerMove(Events, (i32)cursor.x, (i32)cursor.y);
         }
 
         void EndCurrentGesture(bool cancelled)
@@ -262,7 +257,6 @@ bool Windowing::Internal::InitializeDirectManipulation(
     g_dm.Events = events;
     g_dm.UpdateMsg = updateMsg;
     g_dm.TimerId = timerId;
-    g_dm.LastCursor = { INT32_MIN, INT32_MIN };
 
     RECT client = {};
     ::GetClientRect(hwnd, &client);
@@ -336,7 +330,6 @@ bool Windowing::Internal::HandleDirectManipulationHitTest(void* window, u32 poin
     POINTER_INPUT_TYPE pointerType = PT_POINTER;
     if (!g_dm.Viewport || !window || !::GetPointerType(pointerId, &pointerType) || pointerType != PT_TOUCHPAD) return false;
 
-    g_dm.LastCursor = { INT32_MIN, INT32_MIN };
     g_dm.SyncCursorPosition();
     if (FAILED(g_dm.Viewport->SetContact(pointerId))) return false;
     g_dm.SetPolling(true);

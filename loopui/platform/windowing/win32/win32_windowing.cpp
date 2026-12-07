@@ -74,14 +74,13 @@ namespace
         u32 ReducedMotion = 0;
         u32 ActiveTouchIds[c_maxTouchContacts] = {};
         u32 ActiveTouchCount = 0;
+        Windowing::Internal::PointerTracker Pointer = {};
         Windowing::LaunchConfig Launch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
     };
 
     State* g_state = nullptr;
-    // Far enough outside that scaling to logical pixels can't bring it back onto the window.
-    constexpr i32 c_pointerOutside = -32768;
     constexpr u32 c_resizeSyncTimeoutMs = 50;
     HWND CreateMainWindow();
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -319,8 +318,31 @@ namespace
                                     : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
                                     : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
                                                                : Input::EventKind::TouchCancel;
+        // Touch suppresses hover and overwrites UI's pointer position, so the next mouse move
+        // must be delivered even if it lands on the pre-touch coordinate.
+        g_state->Pointer.Invalidate();
         EventQueue::PostTouch(Events(), kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
         return true;
+    }
+
+    void EnsureLeaveTracking(HWND hwnd, bool isNonClient, i32 x = 0, i32 y = 0)
+    {
+        bool& tracking = isNonClient ? g_state->Pointer.TrackingNonClientLeave : g_state->Pointer.TrackingClientLeave;
+        if (tracking) return;
+
+        if (!isNonClient && ::GetCapture() == hwnd)
+        {
+            RECT clientRect = {};
+            ::GetClientRect(hwnd, &clientRect);
+            const POINT pt = { x, y };
+            if (!::PtInRect(&clientRect, pt)) return;
+        }
+
+        TRACKMOUSEEVENT tme = {};
+        tme.cbSize = sizeof(tme);
+        tme.dwFlags = isNonClient ? (TME_LEAVE | TME_NONCLIENT) : TME_LEAVE;
+        tme.hwndTrack = hwnd;
+        if (::TrackMouseEvent(&tme)) tracking = true;
     }
 
     void InitializeCursors()
@@ -366,6 +388,34 @@ namespace
         f32 inverse = 1.0f / scale;
         return { (i32)((f32)physical.X * inverse), (i32)((f32)physical.Y * inverse) };
     }
+}
+
+bool Windowing::Internal::PointerTracker::PostMove(EventQueue::Queue* events, i32 x, i32 y)
+{
+    if (!events) return false;
+    if (HasLastPosition && LastPosition.X == x && LastPosition.Y == y) return false;
+    LastPosition = { x, y };
+    HasLastPosition = true;
+    EventQueue::PostPointerMove(events, x, y);
+    return true;
+}
+
+bool Windowing::Internal::PointerTracker::PostLeave(EventQueue::Queue* events, bool isNonClient, bool hasCapture)
+{
+    if (isNonClient) TrackingNonClientLeave = false;
+    else TrackingClientLeave = false;
+    if (hasCapture) return false;
+    return PostMove(events, c_pointerOutside, c_pointerOutside);
+}
+
+void Windowing::Internal::PointerTracker::Invalidate() { HasLastPosition = false; }
+
+bool Windowing::Internal::PostPointerMove(EventQueue::Queue* events, i32 x, i32 y)
+{
+    if (g_state) return g_state->Pointer.PostMove(events, x, y);
+    if (!events) return false;
+    EventQueue::PostPointerMove(events, x, y);
+    return true;
 }
 
 void Windowing::Initialize(SArena* permanentArena)
@@ -687,15 +737,10 @@ namespace
         }
         case WM_NCMOUSEMOVE:
         {
+            EnsureLeaveTracking(hwnd, true);
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            ScreenToClient(hwnd, &pt);
-            EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
-
-            TRACKMOUSEEVENT tme = {};
-            tme.cbSize = sizeof(TRACKMOUSEEVENT);
-            tme.dwFlags = TME_LEAVE | TME_NONCLIENT;
-            tme.hwndTrack = hwnd;
-            ::TrackMouseEvent(&tme);
+            ::ScreenToClient(hwnd, &pt);
+            g_state->Pointer.PostMove(Events(), (i32)pt.x, (i32)pt.y);
             return 0;
         }
         case WM_NCMOUSELEAVE:
@@ -704,8 +749,7 @@ namespace
             // The pointer left the window (or moved between its client and frame, when the next move
             // puts it back). Report it far outside, so nothing stays hovered, unless a held button
             // keeps it captured for a drag.
-            if (::GetCapture() != hwnd) EventQueue::PostPointerMove(Events(), c_pointerOutside, c_pointerOutside);
-            RequestFrame();
+            g_state->Pointer.PostLeave(Events(), uMsg == WM_NCMOUSELEAVE, ::GetCapture() == hwnd);
             return 0;
         }
         case WM_CLOSE:
@@ -840,16 +884,10 @@ namespace
         }
         case WM_MOUSEMOVE:
         {
-            TRACKMOUSEEVENT tme = {};
-            tme.cbSize = sizeof(TRACKMOUSEEVENT);
-            tme.dwFlags = TME_LEAVE;
-            tme.hwndTrack = hwnd;
-            ::TrackMouseEvent(&tme);
-
-            i32 x = GET_X_LPARAM(lParam);
-            i32 y = GET_Y_LPARAM(lParam);
-
-            EventQueue::PostPointerMove(Events(), x, y);
+            const i32 x = GET_X_LPARAM(lParam);
+            const i32 y = GET_Y_LPARAM(lParam);
+            EnsureLeaveTracking(hwnd, false, x, y);
+            g_state->Pointer.PostMove(Events(), x, y);
             return 0;
         }
         case WM_LBUTTONDOWN:
@@ -901,20 +939,12 @@ namespace
             return TRUE;
         }
         case WM_MOUSEWHEEL:
-        {
-            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            ::ScreenToClient(hwnd, &pt);
-            EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
-            Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), false);
-            EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
-            return 0;
-        }
         case WM_MOUSEHWHEEL:
         {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
-            EventQueue::PostPointerMove(Events(), (i32)pt.x, (i32)pt.y);
-            Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), true);
+            g_state->Pointer.PostMove(Events(), (i32)pt.x, (i32)pt.y);
+            Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), uMsg == WM_MOUSEHWHEEL);
             EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
             return 0;
         }
@@ -1000,6 +1030,7 @@ namespace
         {
             u32 dpi = HIWORD(wParam);
             SAtomicStore(&g_state->DPI, dpi > 0 ? dpi : 96);
+            g_state->Pointer.Invalidate();
             if (const RECT* suggested = (const RECT*)lParam)
             {
                 ::SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,

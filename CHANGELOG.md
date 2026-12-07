@@ -28,6 +28,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Fixed spurious Win32 render-thread wakeups from same-coordinate `WM_MOUSEMOVE` / `WM_NCMOUSEMOVE`
+  messages, duplicate or captured `WM_MOUSELEAVE` / `WM_NCMOUSELEAVE` messages, and redundant
+  `TrackMouseEvent` re-arming during off-window drags, consolidating Win32 cursor tracking with
+  DirectManipulation.
 - Fixed `loopui dev` session stickiness in SDK projects after `loopui start <custom-exe-path>`:
   `dev` now falls back to `loopui.json`'s `app` when the previous session's app name is not a build
   target in the manifest.

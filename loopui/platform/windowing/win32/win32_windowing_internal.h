@@ -4,6 +4,23 @@
 
 namespace Windowing::Internal
 {
+    // Far enough outside that scaling to logical pixels can't bring it back onto the window.
+    constexpr i32 c_pointerOutside = -32768;
+
+    struct PointerTracker
+    {
+        Point32 LastPosition = {};
+        bool HasLastPosition = false;
+        bool TrackingClientLeave = false;
+        bool TrackingNonClientLeave = false;
+
+        bool PostMove(EventQueue::Queue* events, i32 x, i32 y);
+        bool PostLeave(EventQueue::Queue* events, bool isNonClient, bool hasCapture);
+        void Invalidate();
+    };
+
+    bool PostPointerMove(EventQueue::Queue* events, i32 x, i32 y);
+
     bool RegisterDropTarget(void* window, EventQueue::Queue* events);
     void RevokeDropTarget(void* window);
 
