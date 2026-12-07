@@ -83,3 +83,13 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_hot_reload.cmake")
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()
+
+# Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
+set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIStressTests LoopUITemplateTests)
+if(TARGET Gallery)
+    list(APPEND _gpu_tests LoopUIGalleryTests)
+endif()
+if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
+    list(APPEND _gpu_tests LoopUIHotReloadTests)
+endif()
+set_property(TEST ${_gpu_tests} APPEND PROPERTY RESOURCE_LOCK LoopUIGpu)
