@@ -45,6 +45,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
     in `host/context_internal.h`, `host/offscreen_internal.h`, and `host/debug_overlay_internal.h`.
   - Moved `event_queue` to `loopui/platform/event_queue/event_queue.h` (`EventQueue::`), `memory`
     to `loopui/core/memory/`, and `S_FAIL_IF` / crash notes to `loopui/core/crash.h`.
+  - Renamed `loopui/platform/app_resources/` (`AppResources::`) to `loopui/platform/resources/`
+    (`Resources::`) and `Image::LoadFromAppResource` to `Image::LoadFromResource`.
   - Split `UI::Input` action PODs out of `ui/frame.h` into `loopui/ui/action_types.h` and moved
     `UI::ComponentSize` into `loopui/ui/theme.h`.
   - Renamed `UI::Settings::SetUseRoundedCorners` → `SetRoundedCornersEnabled`,

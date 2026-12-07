@@ -226,7 +226,7 @@ namespace App
         g->Picker = UI::ComboBox::MakeState(permanentArena);
         g->BarePicker = UI::ComboBox::MakeState(permanentArena);
         g->Dialog = UI::Modal::MakeState(permanentArena);
-        Image::LoadResult logo = Image::LoadFromAppResource(S("assets/logo.png"));
+        Image::LoadResult logo = Image::LoadFromResource(S("assets/logo.png"));
         S_FAIL_IF(!logo.Succeeded(), S("The packaged app logo could not be loaded"));
         g->Logo = logo.Image;
         for (u32 i = 1; i < c_pageCount; i++) c_pages[i]->Initialize(permanentArena);

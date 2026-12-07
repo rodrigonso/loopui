@@ -2,7 +2,7 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 
-namespace AppResources
+namespace Resources
 {
     enum class Error : u8
     {
@@ -24,9 +24,9 @@ namespace AppResources
     struct OpenResult
     {
         View Resource = {};
-        AppResources::Error Error = AppResources::Error::None;
+        Resources::Error Error = Resources::Error::None;
 
-        bool Succeeded() const { return Error == AppResources::Error::None; }
+        bool Succeeded() const { return Error == Resources::Error::None; }
     };
 
     OpenResult Open(const SChar* relativePath);

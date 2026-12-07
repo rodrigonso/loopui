@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
-#include "loopui/platform/app_resources/app_resources.h"
-#include "loopui/platform/app_resources/app_resources_internal.h"
+#include "loopui/platform/resources/resources.h"
+#include "loopui/platform/resources/resources_internal.h"
 
-namespace AppResources
+namespace Resources
 {
     namespace
     {

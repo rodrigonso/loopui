@@ -386,7 +386,7 @@ Image::Handle logo;
 
 void App::Initialize(SArena*, SArena*, const SChar*)
 {
-    Image::LoadResult loaded = Image::LoadFromAppResource(S("logo.png"));
+    Image::LoadResult loaded = Image::LoadFromResource(S("logo.png"));
     if (loaded.Succeeded()) logo = loaded.Image;
 }
 
@@ -402,7 +402,7 @@ void App::Build()
 void App::Shutdown() { Image::Release(&logo); }
 ```
 
-`LoadFromFile`, `LoadFromMemory` and `LoadFromAppResource` are synchronous and thread-safe. For
+`LoadFromFile`, `LoadFromMemory` and `LoadFromResource` are synchronous and thread-safe. For
 large images, call them from `Tasks::Submit` and publish the handle in the completion callback; if
 work is cancelled after decoding, release the unpublished handle from the worker. The framework
 copies encoded data, normalizes pixels to premultiplied BGRA, applies EXIF orientation by default,
@@ -416,5 +416,5 @@ draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.
 
-For non-image files, `AppResources::Open(S("data/defaults.json"))` returns a borrowed byte view
-valid until `AppResources::Close(&view)`. The name must match its `RESOURCES` entry exactly.
+For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
+valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.

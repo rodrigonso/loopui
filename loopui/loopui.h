@@ -20,10 +20,10 @@
 #include "loopui/core/utils.h"
 
 // Platform services
-#include "loopui/platform/app_resources/app_resources.h"
 #include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/resources/resources.h"
 #include "loopui/platform/icons/icons.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop.h"

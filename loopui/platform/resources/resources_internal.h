@@ -1,7 +1,7 @@
 #pragma once
-#include "loopui/platform/app_resources/app_resources.h"
+#include "loopui/platform/resources/resources.h"
 
-namespace AppResources::Internal
+namespace Resources::Internal
 {
     Error OpenCanonical(const SChar* relativePath, View* outResource);
     void CloseBackend(View* resource);

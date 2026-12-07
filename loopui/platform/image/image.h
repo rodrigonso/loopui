@@ -93,7 +93,7 @@ namespace Image
 
     LoadResult LoadFromFile(const SChar* path, const LoadOptions& options = {});
     LoadResult LoadFromMemory(const void* encodedBytes, u32 encodedByteCount, const LoadOptions& options = {});
-    LoadResult LoadFromAppResource(const SChar* relativePath, const LoadOptions& options = {});
+    LoadResult LoadFromResource(const SChar* relativePath, const LoadOptions& options = {});
     LoadResult LoadFromPixels(u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, const LoadOptions& options = {});
 
     bool GetInfo(Handle image, Info* outInfo);

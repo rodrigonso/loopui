@@ -10,7 +10,7 @@
 #include "loopui/core/memory/memory_internal.h"
 #include "loopui/core/emoji_internal.h"
 #include "loopui/core/utils.h"
-#include "loopui/platform/app_resources/app_resources.h"
+#include "loopui/platform/resources/resources.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/logging/logger.h"
 #include "loopui/core/json.h"

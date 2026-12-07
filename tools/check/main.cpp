@@ -205,7 +205,7 @@ namespace
     {
         return InList(lowerRel, {
             "loopui/platform/image/image_internal.cpp",
-            "loopui/platform/app_resources/macos/macos_app_resources.mm",
+            "loopui/platform/resources/macos/macos_resources.mm",
             "loopui/platform/renderer/d3d11/d3d11_text.cpp",
             "loopui/platform/renderer/metal/metal_text.mm" });
     }

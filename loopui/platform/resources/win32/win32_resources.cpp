@@ -1,9 +1,9 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/app_resources/app_resources_internal.h"
-#include "loopui/platform/app_resources/win32/win32_app_resources_internal.h"
+#include "loopui/platform/resources/resources_internal.h"
+#include "loopui/platform/resources/win32/win32_resources_internal.h"
 #include "loopui/win32.h"
 
-namespace AppResources::Internal
+namespace Resources::Internal
 {
     namespace
     {

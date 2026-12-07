@@ -14,7 +14,7 @@
 │   │   ├── crash/                      #     Crash handler, faults, and the crash report
 │   │   ├── event_queue/                #     Thread-safe per-context event & callback queue
 │   │   ├── input/                      #     Keys, chords, bindings and the system clipboard
-│   │   ├── app_resources/              #     Packaged app files and native lookup
+│   │   ├── resources/                  #     Packaged app files and native lookup
 │   │   ├── windowing/                  #     Window contract and native message loop
 │   │   ├── tasks/                      #     Asynchronous and periodic work
 │   │   ├── text/                       #     Encoding and typography

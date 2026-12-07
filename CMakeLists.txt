@@ -149,10 +149,10 @@ set(LOOPUI_CORE_SOURCES
     loopui/core/types/synchronization.cpp)
 
 set(LOOPUI_PLATFORM_SOURCES
-    loopui/platform/app_resources/app_resources.cpp
     loopui/platform/crash/crash.cpp
     loopui/platform/event_queue/event_queue.cpp
     loopui/platform/filesystem/filesystem.cpp
+    loopui/platform/resources/resources.cpp
     loopui/platform/http/http.cpp
     loopui/platform/icons/icons.cpp
     loopui/platform/input/drop.cpp
@@ -244,10 +244,10 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/collections/tree_view.cpp)
 
 set(LOOPUI_WINDOWS_BACKEND_SOURCES
-    loopui/platform/app_resources/win32/win32_app_resources.cpp
     loopui/platform/crash/win32/win32_crash.cpp
     loopui/platform/filesystem/win32/win32_filesystem.cpp
     loopui/platform/http/winhttp/winhttp_http.cpp
+    loopui/platform/resources/win32/win32_resources.cpp
     loopui/platform/image/wic/wic_image.cpp
     loopui/platform/icons/win32/win32_icons.cpp
     loopui/platform/input/win32/win32_input.cpp
@@ -287,10 +287,10 @@ if(APPLE)
     endif()
 
     set(LOOPUI_MACOS_BACKEND_SOURCES
-        loopui/platform/app_resources/macos/macos_app_resources.mm
         loopui/platform/crash/macos/macos_crash.cpp
         loopui/platform/filesystem/macos/macos_filesystem.mm
         loopui/platform/http/nsurlsession/nsurlsession_http.mm
+        loopui/platform/resources/macos/macos_resources.mm
         loopui/platform/icons/macos/macos_icons.cpp
         ${LOOPUI_IMAGEIO_SOURCE}
         loopui/platform/input/macos/macos_input.mm
@@ -331,11 +331,11 @@ set(LOOPUI_PORTABLE_HEADERS
     loopui/core/types/spool.h
     loopui/core/types/sstring.h
     loopui/core/types/synchronization.h
-    loopui/platform/app_resources/app_resources.h
-    loopui/platform/app_resources/app_resources_internal.h
     loopui/platform/crash/crash_internal.h
     loopui/platform/filesystem/filesystem.h
     loopui/platform/http/http.h
+    loopui/platform/resources/resources.h
+    loopui/platform/resources/resources_internal.h
     loopui/platform/http/http_internal.h
     loopui/platform/icons/icons.h
     loopui/platform/icons/icons_internal.h

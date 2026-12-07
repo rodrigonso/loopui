@@ -1,5 +1,5 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/app_resources/app_resources_internal.h"
+#include "loopui/platform/resources/resources_internal.h"
 
 #import <Foundation/Foundation.h>
 
@@ -32,13 +32,13 @@ namespace
         return candidate[rootLength] == '/';
     }
 
-    AppResources::Error RealPathError()
+    Resources::Error RealPathError()
     {
-        return errno == ENOENT || errno == ENOTDIR ? AppResources::Error::NotFound : AppResources::Error::OpenFailed;
+        return errno == ENOENT || errno == ENOTDIR ? Resources::Error::NotFound : Resources::Error::OpenFailed;
     }
 }
 
-AppResources::Error AppResources::Internal::OpenCanonical(const SChar* relativePath, View* outResource)
+Resources::Error Resources::Internal::OpenCanonical(const SChar* relativePath, View* outResource)
 {
     if (!relativePath || !outResource) return Error::InvalidArgument;
     *outResource = {};
@@ -101,7 +101,7 @@ AppResources::Error AppResources::Internal::OpenCanonical(const SChar* relativeP
     }
 }
 
-void AppResources::Internal::CloseBackend(View* resource)
+void Resources::Internal::CloseBackend(View* resource)
 {
     if (!resource || !resource->BackendState) return;
 
