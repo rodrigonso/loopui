@@ -221,6 +221,7 @@ namespace Harness::Cli
         const Platform::EnvVar* env, u32 envCount)
     {
         constexpr u32 c_buildTimeoutMs = 30 * 60 * 1000;
+        g_lastBuildOutput[0] = 0;
         FileSystem::RemoveFile(output);
         const u64 started = Time::GetTickCountUs();
         Platform::Process process;
@@ -235,7 +236,12 @@ namespace Harness::Cli
         if (exited != Result::Success) Platform::Terminate(process);
         Platform::Release(&process);
         *elapsedMs = (u32)((Time::GetTickCountUs() - started) / 1000);
-        if (exited == Result::Success && code == 0) return true;
+        if (exited == Result::Success && code == 0)
+        {
+            SStr_Copy(g_lastBuildOutput, output);
+            SStr_Copy(g_lastBuildRoot, root);
+            return true;
+        }
         if (exited == Result::Success) Detail(S("exitCode"), Json::MakeNumber(code));
         else Detail(S("message"), Text(S("The build did not finish in 30 minutes.")));
         BuildDiagnostics diagnostics;
@@ -286,10 +292,7 @@ namespace Harness::Cli
             }
         }
         const u64 buildStarted = Platform::FileTimeNow();
-        g_lastBuildOutput[0] = 0;
         if (!RunBuild(arguments, words + 1, output, manifest.Root, elapsedMs, envVars, envCount)) return false;
-        SStr_Copy(g_lastBuildOutput, output);
-        SStr_Copy(g_lastBuildRoot, manifest.Root);
         if (Platform::ModifiedTime(executable) < buildStarted) Platform::SetModifiedTime(executable, buildStarted);
         return true;
     }
