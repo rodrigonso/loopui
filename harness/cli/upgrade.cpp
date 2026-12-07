@@ -67,12 +67,23 @@ namespace Harness::Cli
             g_result = Object();
             Set(&g_result, S("app"), Text(project.App));
             Set(&g_result, S("root"), Text(project.Root));
+            Set(&g_result, S("cliVersion"), Text(c_version));
             Set(&g_result, S("from"), from);
             Set(&g_result, S("to"), to);
             Set(&g_result, S("changed"), Json::MakeBool(changed));
             SChar link[512];
             SStr_Format(link, S("https://github.com/%s/blob/%s/CHANGELOG.md"), c_repo, tag);
             Set(&g_result, S("changelog"), Text(link));
+            if (CompareSemver(c_version, targetVersion) < 0)
+            {
+                auto warnings = Json::MakeArray(&g_arena, 1);
+                SChar msg[512];
+                SStr_Format(msg,
+                    S("The installed loopui CLI is v%s, which is older than SDK v%s (`upgrade` updates the project SDK only). Update the CLI with: %s"),
+                    c_version, targetVersion, CliUpgradeCommand());
+                Json::ArrayPush(&g_arena, &warnings, Text(msg));
+                Set(&g_result, S("warnings"), warnings);
+            }
             if (changed)
                 Set(&g_result, S("next"), Text(S("Run `loopui test` to rebuild with the new SDK and verify your tests. Commit loopui.json when they pass.")));
             return true;

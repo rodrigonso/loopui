@@ -91,7 +91,7 @@ namespace Harness::Cli
             "                                                2026-01-15T09:30. It moves with frame time.\n"
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
             "Test\n"
-            "  test [app] [file|dir ...] [--only TEXT] [--no-build]\n"
+            "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64] [--release-harness]\n"
             "                                                Build the app and run its .test files, from its\n"
             "                                                tests directory unless named, each test in a fresh\n"
             "                                                app with fresh data. In an SDK app with loopui.json,\n"

@@ -92,19 +92,51 @@ namespace Harness::Cli
         return LoadManifestFile(path);
     }
 
-    Manifest LoadManifest()
+    Manifest LoadManifest(const SChar* config, const SChar* arch)
     {
         Project project;
         if (FindProject(&project))
         {
             SChar path[c_maxPath];
-            if (ProjectManifestPath(project, S("Debug"), nullptr, path, c_maxPath) && FileSystem::Exists(path))
+            if (config && config[0])
+            {
+                if (ProjectManifestPath(project, config, arch, path, c_maxPath) && FileSystem::Exists(path))
+                    return LoadManifestFile(path);
+                return {};
+            }
+            if (ProjectManifestPath(project, S("Debug"), arch, path, c_maxPath) && FileSystem::Exists(path))
                 return LoadManifestFile(path);
-            if (ProjectManifestPath(project, S("Release"), nullptr, path, c_maxPath) && FileSystem::Exists(path))
+            if (ProjectManifestPath(project, S("Release"), arch, path, c_maxPath) && FileSystem::Exists(path))
                 return LoadManifestFile(path);
             return {};
         }
+        if (config && config[0])
+        {
+            SChar self[c_maxPath], cfgDir[c_maxPath], harnessDir[c_maxPath], targetDir[c_maxPath], path[c_maxPath];
+            if (Platform::ExecutablePath(self, c_maxPath))
+            {
+                ParentDirectory(self, cfgDir);
+                ParentDirectory(cfgDir, harnessDir);
+                if (FileSystem::JoinPath(harnessDir, config, targetDir, c_maxPath)
+                    && FileSystem::JoinPath(targetDir, S("loopui-apps.json"), path, c_maxPath)
+                    && FileSystem::Exists(path))
+                    return LoadManifestFile(path);
+            }
+            return {};
+        }
         return LoadSelfManifest();
+    }
+
+    bool HasManifestApp(const Manifest& manifest, const SChar* app)
+    {
+        if (!app || !app[0] || !Json::IsObject(&manifest.Apps)) return false;
+        for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
+        {
+            const auto& member = manifest.Apps.ObjectValue.Members[i];
+            if (!SStr_CompareIgnoreCaseAscii(member.Key, app) && String(Field(&member.Value, S("executable"))))
+                return true;
+        }
+        return false;
     }
 
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
@@ -188,9 +220,10 @@ namespace Harness::Cli
         return tree;
     }
 
-    bool CheckBuilt(const SChar* executable)
+    bool CheckBuilt(const SChar* executable, const Manifest* manifestOverride)
     {
-        const Manifest manifest = LoadManifest();
+        const Manifest loaded = manifestOverride ? Manifest{} : LoadManifest();
+        const Manifest& manifest = manifestOverride ? *manifestOverride : loaded;
         SChar full[c_maxPath], candidate[c_maxPath];
         if (!Platform::FullPath(executable, full, c_maxPath)) return true;
         for (u32 i = 0; Json::IsObject(&manifest.Apps) && i < manifest.Apps.ObjectValue.Count; ++i)
