@@ -24,19 +24,28 @@ jobs:
           persist-credentials: false
 
       # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
-      - name: Install LLVM
+      - name: Ensure LLVM 22
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.1-win64.exe'
-          curl.exe -fsSL --retry 3 -o $installer 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/LLVM-22.1.1-win64.exe'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-          if ($proc.ExitCode) { exit $proc.ExitCode }
-          $ver = (& "$env:ProgramFiles\LLVM\bin\clang-cl.exe" --version) -join "`n"
-          Write-Host $ver
-          if ($ver -notmatch 'clang version 22\.') { throw "Expected Clang 22, got: $ver" }
+          $clangCl = Join-Path $env:ProgramFiles 'LLVM\bin\clang-cl.exe'
+          $needInstall = $true
+          if (Test-Path -LiteralPath $clangCl -PathType Leaf) {
+            $ver = (& $clangCl --version) -join "`n"
+            Write-Host $ver
+            if ($ver -match 'clang version (2[2-9]|[3-9]\d)\.') { $needInstall = $false }
+          }
+          if ($needInstall) {
+            $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.1-win64.exe'
+            curl.exe -fsSL --retry 3 -o $installer 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/LLVM-22.1.1-win64.exe'
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+            if ($proc.ExitCode) { exit $proc.ExitCode }
+            $ver = (& $clangCl --version) -join "`n"
+            Write-Host $ver
+            if ($ver -notmatch 'clang version (2[2-9]|[3-9]\d)\.') { throw "Expected Clang 22+, got: $ver" }
+          }
 
       - name: Install LoopUI CLI (Windows)
         if: runner.os == 'Windows'

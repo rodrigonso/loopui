@@ -27,6 +27,9 @@ param(
 
     [switch]$HotReload,
 
+    # Optional CTest regex filter (-R) when -Test is set.
+    [string]$TestFilter,
+
     # Optional path to the loopui CLI executable, forwarded to CMake for CTest harness tests.
     [string]$Cli
 )
@@ -39,6 +42,9 @@ if ($ConfigureOnly -and $Test) {
 }
 if ($Target -and ($ConfigureOnly -or $Test)) {
     throw '-Target builds part of the tree; it cannot be combined with -ConfigureOnly or -Test.'
+}
+if ($TestFilter -and -not $Test) {
+    throw '-TestFilter requires -Test.'
 }
 if ($HotReload -and $Configuration -eq 'Release') {
     throw '-HotReload is supported for Debug builds only.'
@@ -267,7 +273,10 @@ try {
 
     if ($Test) {
         $ctest = Join-Path (Split-Path -Parent $cmake) 'ctest.exe'
-        & $ctest --test-dir $buildRoot -C $Configuration --output-on-failure
+        $jobs = [Math]::Max(1, [Environment]::ProcessorCount)
+        $ctestArgs = @('--test-dir', $buildRoot, '-C', $Configuration, '--output-on-failure', '--parallel', $jobs)
+        if ($TestFilter) { $ctestArgs += @('-R', $TestFilter) }
+        & $ctest @ctestArgs
         Stop-OnFailure 'The tests'
     }
 } finally {
