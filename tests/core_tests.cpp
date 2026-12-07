@@ -6,7 +6,7 @@
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/internal/id_table.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
-#include "loopui/ui/components/composites/overlays/overlay_internal.h"
+#include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/layout.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
@@ -690,8 +690,8 @@ namespace
         params.AnchorRect = { 70000, 70000, 70100, 70030 };
         params.Anchor = UI::Overlay::Anchor::Bottom;
         params.MinWidth = 100;
-        const UI::Overlay::Internal::Placement below =
-            UI::Overlay::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
+        const UI::Overlay::Placement below =
+            UI::Overlay::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
         Expect(below.MaxWidth == UINT16_MAX && below.MaxHeight <= UINT16_MAX, "flyout sizes clamp to u16 on oversized windows");
         Expect(below.PanelOffset.Left >= 0 && below.PanelOffset.Left <= INT16_MAX, "flyout left offset clamps to non-negative i16");
         Expect((below.PanelOffset.Top == UI::InsetAuto || below.PanelOffset.Top >= 0)
@@ -699,8 +699,8 @@ namespace
             "flyout vertical offset does not wrap negative");
 
         params.Anchor = UI::Overlay::Anchor::Right;
-        const UI::Overlay::Internal::Placement beside =
-            UI::Overlay::Internal::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
+        const UI::Overlay::Placement beside =
+            UI::Overlay::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
         Expect(beside.MaxHeight == UINT16_MAX && beside.PanelOffset.Top >= 0 && beside.PanelOffset.Left >= 0,
             "beside-anchor flyout clamps size and inset offsets on oversized windows");
     }

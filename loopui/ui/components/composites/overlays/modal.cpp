@@ -68,7 +68,7 @@ namespace UI::Modal
         frame->Gap = metrics.Gap;
 
         Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, frame->Size, GetWindowSize()));
-        ApplyOverlayPresence(&panel, presence);
+        Overlay::ApplyPresence(&panel, presence);
         Overlay::Internal::AttachPanel(state, frame, &panel);
 
         const bool header = !SString_IsEmpty(frame->Title);

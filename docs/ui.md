@@ -73,7 +73,9 @@ shared interaction conventions apply across component families:
   from inside a `Modal` or `Sheet` must call `Begin`/`End` inside that modal/sheet scope
   so they inherit `Layer::Modal` instead of sitting behind it. `Modal` and `Sheet` trap keyboard
   focus and return it on close; `Toast` and `Tooltip` timers do not block `loopui wait` (step them
-  with `wait --frames`).
+  with `wait --frames`). Custom floating overlays can embed `UI::Overlay::State` and use
+  `UI::Overlay::ResolvePlacement`, `UI::Overlay::StepPresence`, and `UI::Overlay::ApplyPresence`
+  for anchored placement and enter/exit presence animation.
 - **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
   `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
   applies changes reported by `SortChanged` / `BarResult`.

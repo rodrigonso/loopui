@@ -251,6 +251,9 @@ Host::Settings::Save();
 
 `Host::SetAppData(pointer)` and `Host::GetAppData<T>()` keep one pointer of the app's own on the
 current context, for code that has no other way to reach the app's state.
+`Host::GetNativeWindowHandle()` returns the native OS window handle (`HWND` on Windows, `NSWindow*`
+on macOS) for platform interop such as native file dialogs or shell operations, or `nullptr` when
+running headless or under the offscreen harness.
 
 ## Logging
 
