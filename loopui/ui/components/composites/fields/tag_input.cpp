@@ -77,22 +77,6 @@ namespace UI::TagInput
             return AddOutcome::Added;
         }
 
-        u32 TakeBackspacesOnEmpty(State* state)
-        {
-            if (state->Count == 0 || !TextInput::IsFocused(state->Field) || !SString_IsEmpty(TextInput::Text(state->Field))) return 0;
-
-            u32 taken = 0;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Kind != EventKind::Action || evt->Semantics.Kind != Input::Semantic::Edit) continue;
-                if (evt->Semantics.Op != Input::EditOp::Delete || evt->Semantics.DeltaX >= 0) continue;
-                if (evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                ConsumeEvent(evt);
-                taken++;
-            }
-            return taken;
-        }
-
         bool CommitText(State* state, bool submitted, bool allowDuplicates)
         {
             const SString text = TextInput::Text(state->Field);
@@ -249,14 +233,6 @@ namespace UI::TagInput
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
 
         bool removed = false;
-        if (!disabled)
-        {
-            for (u32 n = TakeBackspacesOnEmpty(state); n > 0 && state->Count > 0; n--)
-            {
-                Remove(state, state->Count - 1);
-                removed = true;
-            }
-        }
 
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.FontFamily, fontSize);
         const u16 tallest = max(ChipHeight(size), lineHeight);
@@ -295,6 +271,11 @@ namespace UI::TagInput
             Remove(state, (u32)removeIndex);
             removed = true;
             TextInput::RequestFocus(state->Field, false);
+        }
+        else if (!disabled && state->Count > 0 && fieldResult.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Field)))
+        {
+            Remove(state, state->Count - 1);
+            removed = true;
         }
 
         bool added = false;

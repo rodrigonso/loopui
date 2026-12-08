@@ -148,8 +148,8 @@ namespace UI::GridCore
         ListCore::Params ListParams = {};
         SelectionCore::Rows Rows = {};
         Opt<Padding> BodyPadding = {};
-        ListCore::EventHandler HandleEvent = nullptr;
-        void* EventContext = nullptr;
+        ListCore::KeyboardHandler HandleKeyboard = nullptr;
+        void* KeyboardContext = nullptr;
         const SChar* WrapperID = nullptr;
         u8 HasColumns : 1 = true;
         u8 FitHeight : 1 = false;

@@ -228,30 +228,22 @@ namespace UI::TimePicker
             UI::DrawFocusRing(column->Geometry.BorderRect, column->Style.BorderRadius, keyed ? 1.0f : column->State.SampleFocusT());
         }
 
-        Outcome HandleColumnKeys(State* state, const Element& element, Column column, const Clock& clock)
+        Outcome HandleColumnKeys(State* state, Element& element, Column column, const Clock& clock)
         {
             Outcome outcome = {};
             if (!element.State.IsKeyboardActive() || GetKeyboardFocus().TargetID != element.ID) return outcome;
-            for (Event* event = nullptr; NextEvent(&event);)
+            const KeyboardInput kb = TakeKeyboardInput(&element);
+            if (kb.Submitted) outcome.Commit = true;
+            if (kb.Navigate.Valid)
             {
-                if (event->Kind != EventKind::Action || event->ActionScope != Input::ActionScope::ActiveElement) continue;
-                if (event->Semantics.Kind == Input::Semantic::Accept)
+                state->Keyed = true;
+                if (kb.Navigate.DeltaUnit == Input::Unit::Char && kb.Navigate.DeltaY == 0 && kb.Navigate.DeltaX != 0)
                 {
-                    outcome.Commit = true;
-                    ConsumeEvent(event);
+                    outcome.FocusNeighbour = kb.Navigate.DeltaX;
                 }
-                else if (event->Semantics.Kind == Input::Semantic::Navigate)
+                else
                 {
-                    const Input::NavigateInfo nav = NavigateFromEvent(*event);
-                    ConsumeEvent(event);
-                    if (!nav.Valid) continue;
-                    state->Keyed = true;
-                    if (nav.DeltaUnit == Input::Unit::Char && nav.DeltaY == 0 && nav.DeltaX != 0)
-                    {
-                        outcome.FocusNeighbour = nav.DeltaX;
-                        continue;
-                    }
-                    const i32 row = SteppedRow(nav, column, state->Pending, clock);
+                    const i32 row = SteppedRow(kb.Navigate, column, state->Pending, clock);
                     if (row >= 0)
                     {
                         state->Pending = WithRow(column, row, state->Pending, clock);

@@ -698,9 +698,7 @@ namespace UI::Tabs
 
             if (options._BarRightClickable) o.Behavior.MouseClickable = true;
 
-            o.Behavior.KeyboardNavRootX = !isVertical;
-            o.Behavior.KeyboardNavRootY = isVertical;
-            o.Behavior.KeyboardNavRootTransparent = true;
+            o.Behavior.ArrowNav = isVertical ? ArrowNav::Vertical : ArrowNav::Horizontal;
             o.Behavior.Disabled = m.Disabled;
 
             return BeginContainer(S("__tabs_bar"), o);
@@ -757,7 +755,7 @@ namespace UI::Tabs
             out.MiddleClicked = res.MouseClicked(::Input::PointerButton::Middle);
             out.DragStarted = res.DragStarted();
             out.DragEnded = res.DragEnded();
-            out.RemoveKey = options._ShowCloseButtons && item.Closable && !m.Disabled && res.KeyboardFocus != KeyboardFocusState::None && TakeRemoveKey();
+            out.RemoveKey = options._ShowCloseButtons && item.Closable && !m.Disabled && res.DeletePressed();
             return out;
         }
 
@@ -1079,7 +1077,7 @@ namespace UI::Tabs
 
         bool OwnsTabHotKeys(Element* root)
         {
-            if (!root || !IsInActiveKeyboardNavRoot(root)) return false;
+            if (!root || !IsInActiveFocusScope(root)) return false;
 
             const KeyboardFocusInfo focus = GetKeyboardFocus();
             Element* target = GetElement(focus.TargetID);

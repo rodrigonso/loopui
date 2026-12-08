@@ -1027,8 +1027,8 @@ namespace UI::GridCore
             coreOptions.Type = &ElementTypeOf<OverlayResult>;
         }
         if (fixedColumns) coreOptions.RowWidth = SizePixels(RowWidthPixels(state));
-        coreOptions.HandleEvent = params.HandleEvent;
-        coreOptions.EventContext = params.EventContext;
+        coreOptions.HandleKeyboard = params.HandleKeyboard;
+        coreOptions.KeyboardContext = params.KeyboardContext;
         coreOptions.BeforeResolve = RevealPending;
         coreOptions.BeforeResolveContext = reveal;
 

@@ -79,7 +79,7 @@ namespace UI::ListCore
         u8 RowSnap : 1 = false;
     };
 
-    using EventHandler = bool (*)(State* core, Event* event, void* context);
+    using KeyboardHandler = void (*)(State* core, Element* scroll, void* context);
     using BeforeResolveHandler = void (*)(State* core, void* context);
 
     struct Projection
@@ -101,8 +101,8 @@ namespace UI::ListCore
         const ElementType* Type = &ElementTypeOf<Result>;
         ElementOptions ScrollOptions = {};
         Opt<Size> RowWidth = {};
-        EventHandler HandleEvent = nullptr;
-        void* EventContext = nullptr;
+        KeyboardHandler HandleKeyboard = nullptr;
+        void* KeyboardContext = nullptr;
         BeforeResolveHandler BeforeResolve = nullptr;
         void* BeforeResolveContext = nullptr;
         ProjectHandler Project = nullptr;

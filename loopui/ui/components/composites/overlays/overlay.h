@@ -19,7 +19,6 @@ namespace UI::Overlay
     {
         u8 IsOpen : 1 = false;
         u8 PendingClose : 1 = false;
-        u8 NavFocusSettled : 1 = false;
         ElementID PanelID = 0;
         AnimFloat Presence = {};
     };

@@ -398,33 +398,6 @@ namespace UI::Calendar
             EndContainer();
         }
 
-        bool HandleGridKeys(State* state, Weekday firstDay, const Range& range)
-        {
-            bool commit = false;
-            for (Event* event = nullptr; NextEvent(&event);)
-            {
-                if (event->Kind == EventKind::Text && event->CodePoint == u' ')
-                {
-                    commit = true;
-                    ConsumeEvent(event);
-                    continue;
-                }
-                if (event->Kind != EventKind::Action || event->ActionScope != Input::ActionScope::ActiveElement) continue;
-                if (event->Semantics.Kind == Input::Semantic::Accept)
-                {
-                    commit = true;
-                    ConsumeEvent(event);
-                }
-                else if (event->Semantics.Kind == Input::Semantic::Navigate)
-                {
-                    MoveCursor(state, NavigateFromEvent(*event), firstDay, range);
-                    state->Keyed = true;
-                    ConsumeEvent(event);
-                }
-            }
-            return commit;
-        }
-
         Result BuildImpl(const SChar* id, State* state, Date value, const Options& options)
         {
             S_FAIL_IF(!id || !id[0]);
@@ -468,8 +441,13 @@ namespace UI::Calendar
             Date newSelected = selected;
             const bool gridFocused = !disabled && grid.State.IsKeyboardActive() && GetKeyboardFocus().TargetID == grid.ID;
             if (!gridFocused) state->Keyed = false;
-            const bool commit = gridFocused && HandleGridKeys(state, options._FirstDayOfWeek, range);
-            if (commit && InRange(state->Cursor, range)) newSelected = state->Cursor;
+            const KeyboardInput kb = gridFocused ? TakeKeyboardInput(&grid) : KeyboardInput{};
+            if (kb.Navigate.Valid)
+            {
+                MoveCursor(state, kb.Navigate, options._FirstDayOfWeek, range);
+                state->Keyed = true;
+            }
+            if ((kb.Submitted || kb.SpacePressed) && InRange(state->Cursor, range)) newSelected = state->Cursor;
 
             const Date first = state->Month;
             const i32 leading = (i32)FloorMod((i32)DayOfWeek(first) - (i32)options._FirstDayOfWeek, 7);

@@ -444,47 +444,36 @@ namespace UI::DropdownMenu
 
             if (focusContent && content.State.IsKeyboardActive())
             {
-                for (Event* evt = nullptr; NextEvent(&evt);)
+                const KeyboardInput kb = TakeKeyboardInput(&content);
+                if (kb.Navigate.Valid)
                 {
-                    if (evt->Kind != EventKind::Action) continue;
-
-                    if (evt->Semantics.Kind == Input::Semantic::Navigate)
+                    const Input::NavigateInfo& nav = kb.Navigate;
+                    if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
                     {
-                        const Input::ActionSemantics& nav = evt->Semantics;
-                        if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
-                        {
-                            menu->PendingSteps += nav.DeltaY > 0 ? 1 : -1;
-                        }
-                        else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
-                        {
-                            if (nav.DeltaX > 0)
-                            {
-                                menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
-                                menu->_FrameRightPressed = true;
-                            }
-                            else if (menu->Parent) menu->_FrameCloseSelf = true;
-                            else menu->_FrameNavigateOut = -1;
-                        }
-                        else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
-                        {
-                            menu->PendingJump = (i8)(((nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
-                            menu->PendingSteps = 0;
-                        }
-
-                        ConsumeEvent(evt);
+                        menu->PendingSteps += nav.DeltaY > 0 ? 1 : -1;
                     }
-                    else if (menu->CursorIndex >= 0
-                             && (evt->Semantics.Kind == Input::Semantic::Accept || (evt->Action == Input::Builtins::Activate && !TypeAhead::IsActive(menu->TypeAhead))))
+                    else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
                     {
-                        menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
-                        ConsumeEvent(evt);
+                        if (nav.DeltaX > 0)
+                        {
+                            menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
+                            menu->_FrameRightPressed = true;
+                        }
+                        else if (menu->Parent) menu->_FrameCloseSelf = true;
+                        else menu->_FrameNavigateOut = -1;
                     }
-                    else if (evt->Action == Input::Builtins::FocusNext || evt->Action == Input::Builtins::FocusPrevious)
+                    else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
                     {
-                        Close(RootOf(menu));
-                        ConsumeEvent(evt);
+                        menu->PendingJump = (i8)(((nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
+                        menu->PendingSteps = 0;
                     }
                 }
+                if (menu->CursorIndex >= 0
+                    && (kb.Submitted || (kb.SpacePressed && !TypeAhead::IsActive(menu->TypeAhead))))
+                {
+                    menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
+                }
+                if (kb.TabDirection != 0) Close(RootOf(menu));
             }
 
             menu->_FrameResult.CursorIndex = menu->CursorIndex;

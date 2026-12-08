@@ -128,6 +128,17 @@ namespace UI
         None,
     };
 
+    enum class ArrowNav : u8
+    {
+        None = 0,
+        Horizontal = (1 << 0),
+        Vertical = (1 << 1),
+        Both = Horizontal | Vertical,
+    };
+
+    constexpr ArrowNav operator|(ArrowNav a, ArrowNav b) { return (ArrowNav)((u8)a | (u8)b); }
+    constexpr ArrowNav operator&(ArrowNav a, ArrowNav b) { return (ArrowNav)((u8)a & (u8)b); }
+
     struct ElementBehavior
     {
         u32 Hoverable : 1 = false;
@@ -138,10 +149,8 @@ namespace UI
         u32 DropKinds : 6 = 0;
         u32 KeyboardFocusable : 1 = false;
         u32 KeyboardActivatable : 1 = false;
-        u32 KeyboardNavRootX : 1 = false;
-        u32 KeyboardNavRootY : 1 = false;
-        u32 KeyboardNavRootTransparent : 1 = false;
-        u32 KeyboardNavRootHoldsCancel : 1 = false;
+        u32 ArrowNav : 2 = 0;
+        u32 FocusScope : 1 = false;
         u32 Disabled : 1 = false;
         u32 Selected : 1 = false;
         u32 SuppressHoverOverlay : 1 = false;
@@ -151,8 +160,7 @@ namespace UI
         u32 CaptureTab : 1 = false;
         u32 TouchActionNone : 1 = false;
 
-        inline bool IsKeyboardNavRoot() const { return KeyboardNavRootX || KeyboardNavRootY; }
-        inline bool IsOpaqueKeyboardNavRoot() const { return IsKeyboardNavRoot() && !KeyboardNavRootTransparent; }
+        inline bool HasArrowNav(UI::ArrowNav axis) const { return (ArrowNav & (u32)axis) != 0; }
     };
 
     struct ElementStyle
@@ -175,9 +183,7 @@ namespace UI
 
     struct ElementState
     {
-        u64 KeyboardFocusTargetID = 0;
         u64 FloatingRootID = 0;
-        u64 ParentKeyboardNavRootID = 0;
 
         u32 LastFrameUsed = 0;
         f32 HotT = 0.0f;
@@ -185,10 +191,8 @@ namespace UI
         f32 FocusT = 0.0f;
 
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
-        KeyboardFocusState KeyboardFocusTargetState = KeyboardFocusState::None;
         u8 IsHot : 1 = false;
         u8 IsActive : 1 = false;
-        u8 KeyboardFocusInitialized : 1 = false;
         u8 IsDropTarget : 1 = false;
         u8 HotSettling : 1 = false;
         u8 ActiveSettling : 1 = false;
@@ -222,7 +226,7 @@ namespace UI
         }
     };
     static_assert(__is_trivially_copyable(ElementState));
-    static_assert(sizeof(ElementState) == 48, "ElementState layout changed; audit hot-state padding");
+    static_assert(sizeof(ElementState) == 32, "ElementState layout changed; audit hot-state padding");
 
     struct Element : LayoutNode
     {
@@ -334,6 +338,20 @@ namespace UI
         Activated = LeftClicked | KeyboardPressed,
     };
 
+    struct KeyboardInput
+    {
+        Input::NavigateInfo Navigate = {};
+        Input::EditInfo Edit = {};
+        SString Text = {};
+        u16 Modifiers = 0;
+        i8 TabDirection = 0;
+        u8 Submitted : 1 = false;
+        u8 SpacePressed : 1 = false;
+        u8 Cancelled : 1 = false;
+
+        bool DeletePressed() const { return Edit.Valid && Edit.Op == Input::EditOp::Delete; }
+    };
+
     struct ElementResult
     {
         struct Data {};
@@ -352,8 +370,12 @@ namespace UI
         Input::NavigateInfo Navigate = {};
         Input::EditInfo Edit = {};
         SString Text = {};
+        i8 TabDirection = 0;
         u8 Submitted : 1 = false;
+        u8 SpacePressed : 1 = false;
         u8 Cancelled : 1 = false;
+
+        bool DeletePressed() const { return Edit.Valid && Edit.Op == Input::EditOp::Delete; }
 
         inline bool Activated() const { return !!(Flags & ElementResultFlag::Activated); }
         inline bool Activating() const { return !!(Flags & ElementResultFlag::Activating); }
@@ -396,9 +418,8 @@ namespace UI
         Opt<u32> DropKinds = {};
         Opt<bool> KeyboardFocusable = {};
         Opt<bool> KeyboardActivatable = {};
-        Opt<bool> KeyboardNavRootX = {};
-        Opt<bool> KeyboardNavRootY = {};
-        Opt<bool> KeyboardNavRootTransparent = {};
+        Opt<UI::ArrowNav> ArrowNav = {};
+        Opt<bool> FocusScope = {};
         Opt<bool> Disabled = {};
         Opt<bool> Selected = {};
         Opt<bool> SuppressHoverOverlay = {};
@@ -582,10 +603,8 @@ namespace UI
         Derived& Droppable(u32 kinds) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.DropKinds = kinds & ::Input::DropKind::All; return static_cast<Derived&>(*this); }
         Derived& KeyboardFocusable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardFocusable = v; return static_cast<Derived&>(*this); }
         Derived& KeyboardActivatable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardActivatable = v; if (v) this->Behavior.KeyboardFocusable = true; return static_cast<Derived&>(*this); }
-        Derived& KeyboardNavRootX(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootX = v; return static_cast<Derived&>(*this); }
-        Derived& KeyboardNavRootY(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootY = v; return static_cast<Derived&>(*this); }
-        Derived& KeyboardNavRoot(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootX = v; this->Behavior.KeyboardNavRootY = v; return static_cast<Derived&>(*this); }
-        Derived& KeyboardNavRootTransparent(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardNavRootTransparent = v; return static_cast<Derived&>(*this); }
+        Derived& ArrowNav(UI::ArrowNav axes) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.ArrowNav = axes; return static_cast<Derived&>(*this); }
+        Derived& FocusScope(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.FocusScope = v; return static_cast<Derived&>(*this); }
         Derived& SkipTabOrder(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SkipTabOrder = v; return static_cast<Derived&>(*this); }
         Derived& CaptureTab(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.CaptureTab = v; return static_cast<Derived&>(*this); }
         Derived& Selected(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Selected = v; return static_cast<Derived&>(*this); }
@@ -678,6 +697,7 @@ namespace UI
     PropertyLookup FindProperty(const FrameSnapshot& snapshot, const Json::Value* element, const Json::Value* path);
     Element* GetElement(ElementID ID);
     ElementResult ResultFromElement(Element* element);
+    KeyboardInput TakeKeyboardInput(Element* element);
 
     const Element* GetRootElement();
     const Element* FindChild(const Element* parent, const SChar* id);
@@ -688,16 +708,15 @@ namespace UI
     void BeginFloatingLayer(Layer layer);
     void EndFloatingLayer();
 
-    bool IsInActiveKeyboardNavRoot(const Element* element);
-    i32 GetActiveKeyboardNavRootDistance(const Element* element);
     bool SetKeyboardFocus(ElementID ID, KeyboardFocusState state);
+    void ClearKeyboardFocus();
     KeyboardFocusInfo GetKeyboardFocus();
 
-    void EnterKeyboardNavRoot(ElementID navRootID);
-    void ExitKeyboardNavRoot(ElementID navRootID);
-
-    bool IsKeyboardNavRootActive(ElementID navRootID);
-    bool WasKeyboardNavRootCancelled(ElementID navRootID);
+    void PushFocusScope(ElementID scopeID, bool holdsCancel = false);
+    void PopFocusScope(ElementID scopeID);
+    bool IsFocusScopeActive(ElementID scopeID);
+    bool WasFocusScopeCancelled(ElementID scopeID);
+    bool IsInActiveFocusScope(const Element* element);
 
     struct InheritedStyle
     {
@@ -732,8 +751,6 @@ namespace UI
     bool NextEvent(Event** evt);
     void ConsumeEvent(Event* evt);
     bool CancelPressed();
-
-    Input::NavigateInfo NavigateFromEvent(const Event& evt);
 
     Point32 GetMousePosition();
     Point32 GetMousePositionInScrollSpace(const Element* element);

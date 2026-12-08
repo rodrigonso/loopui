@@ -213,36 +213,38 @@ namespace UI::ListView
             if (index != state->CursorIndex) SetCursorIndex(state, index);
             return handled;
         }
-        bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
+        void HandleCoreKeyboard(ListCore::State* core, Element* scroll, void* context)
         {
             State* state = (State*)context;
-            Element* scroll = ListCore::ScrollElement(core);
-            if (!scroll || !scroll->State.IsKeyboardActive() || GetKeyboardFocus().TargetID != scroll->ID || event->Kind != EventKind::Action)
+            if (!scroll || !scroll->State.IsKeyboardActive() || GetKeyboardFocus().TargetID != scroll->ID) return;
+
+            if (state->_FrameAllowReorder)
             {
-                return false;
-            }
-            if (state->_FrameAllowReorder && (event->Action == Input::Builtins::ReorderPrevious || event->Action == Input::Builtins::ReorderNext))
-            {
-                if (state->_FrameReorderActive) return true;
-                const i64 source = state->CursorIndex;
-                const i64 step = event->Action == Input::Builtins::ReorderPrevious ? -1 : 1;
-                if (source >= 0 && RowAt(state->_FrameModel, source).Reorderable)
+                for (Event* event = nullptr; NextEvent(&event);)
                 {
-                    state->_FrameReorderActive = true;
-                    for (i64 i = source + step; i >= 0 && i < state->_FrameModel.Count; i += step)
+                    if (event->Kind != EventKind::Action) continue;
+                    if (event->Action != Input::Builtins::ReorderPrevious && event->Action != Input::Builtins::ReorderNext) continue;
+                    ConsumeEvent(event);
+                    if (state->_FrameReorderActive) continue;
+                    const i64 source = state->CursorIndex;
+                    const i64 step = event->Action == Input::Builtins::ReorderPrevious ? -1 : 1;
+                    if (source >= 0 && RowAt(state->_FrameModel, source).Reorderable)
                     {
-                        const RowInfo candidate = RowAt(state->_FrameModel, i);
-                        if (!candidate.ReorderDropTarget) continue;
-                        state->_FrameMove = ReorderCore::Normalize(ReorderModel(state), state->CursorKey, 0, { candidate.Key, step > 0 });
-                        if (state->_FrameMove.Valid) ListCore::EnsureRowVisible(core, i);
-                        break;
+                        state->_FrameReorderActive = true;
+                        for (i64 i = source + step; i >= 0 && i < state->_FrameModel.Count; i += step)
+                        {
+                            const RowInfo candidate = RowAt(state->_FrameModel, i);
+                            if (!candidate.ReorderDropTarget) continue;
+                            state->_FrameMove = ReorderCore::Normalize(ReorderModel(state), state->CursorKey, 0, { candidate.Key, step > 0 });
+                            if (state->_FrameMove.Valid) ListCore::EnsureRowVisible(core, i);
+                            break;
+                        }
                     }
                 }
-                return true;
             }
-            if (event->Semantics.Kind != Input::Semantic::Navigate) return false;
-            if (state->_FrameReorderActive) return true;
-            return Navigate(state, NavigateFromEvent(*event));
+
+            const KeyboardInput kb = TakeKeyboardInput(scroll);
+            if (!state->_FrameReorderActive && kb.Navigate.Valid) Navigate(state, kb.Navigate);
         }
 
         void BeforeCoreResolve(ListCore::State*, void* context)
@@ -467,8 +469,8 @@ namespace UI::ListView
         };
         ListCore::Options coreOptions = {};
         coreOptions.ScrollOptions = scrollOptions;
-        coreOptions.HandleEvent = HandleCoreEvent;
-        coreOptions.EventContext = state;
+        coreOptions.HandleKeyboard = HandleCoreKeyboard;
+        coreOptions.KeyboardContext = state;
         coreOptions.BeforeResolve = BeforeCoreResolve;
         coreOptions.BeforeResolveContext = state;
         if (state->_FrameAllowReorder)

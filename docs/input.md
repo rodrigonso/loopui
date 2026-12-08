@@ -46,27 +46,27 @@ Enter or Space invokes a hot-only control, and keypad Enter works as Enter. An a
 instead becomes active and owns keyboard input until Escape returns it to hot or Tab moves focus.
 Tabbing to another activatable control activates it immediately. Clicking a focusable control, or
 one of its descendants, focuses it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for
-programmatic focus.
+programmatic focus and `ClearKeyboardFocus()` to clear it.
 
 An element's result holds one keyboard operation a frame: a caret move, an edit, a submit, a cancel
-or a run of typed text. Keys that arrive faster than frames, as on a slow frame or with a held key,
-are held back and applied in order over the next frames, so none is dropped and typing, Backspace
-and typing again lands as typed.
+or a run of typed text. Containers that need keyboard input before emitting their children can call
+`TakeKeyboardInput(element)` during `Begin*`; it is idempotent within a frame, so `ResultFromElement`
+reuses the same result without double-consuming events. Keys that arrive faster than frames, as on a
+slow frame or with a held key, are held back and applied in order over the next frames, so none is
+dropped and typing, Backspace and typing again lands as typed.
 
-A newly entered root focuses its first focusable child, which for a modal is usually a header
+A newly entered focus scope focuses its first focusable child, which for a modal is usually a header
 close button rather than the action the dialog is asking about. `Overlay::SetDefaultFocus(state, id)`
 nominates the element to focus instead. It applies only while the modal holds no focus target of
 its own, so it seeds focus on open and re-seeds when the focused element stops being built,
 without pulling focus back from wherever the user has since moved it.
 
-`.KeyboardNavRootX()`, `.KeyboardNavRootY()` and `.KeyboardNavRoot()` define navigation scopes.
-Nested roots are candidates only when explicitly focusable. Transparent roots keep arrows local
-while letting Tab cross their boundary. An arrow moves to the nearest candidate on screen in its
-direction, preferring candidates in the scrolling container that holds the focused element, so a
-list or tab strip is walked to its end before focus leaves it. Opaque roots entered with `EnterKeyboardNavRoot()` suspend
-and restore the exact parent target. When focus leaves a branch of nested roots, each keeps its
-last target for when focus returns, but only the roots on the path to the focused element read
-input.
+`.ArrowNav(ArrowNav::Horizontal|Vertical|Both)` enables spatial arrow-key navigation within a
+container while letting Tab cross its boundary. An arrow moves to the nearest candidate on screen in
+its direction, preferring candidates in the scrolling container that holds the focused element, so a
+list or tab strip is walked to its end before focus leaves it. Modal overlays and flyouts mark their
+container `.FocusScope()` and push it with `PushFocusScope(id, holdsCancel)` / `PopFocusScope(id)`,
+which traps focus inside the scope and suspends/restores the caller's exact target when popped.
 
 The generic focus ring renders after normal content for both hot and active focus. Use
 `.SuppressKeyboardFocusRing()` only when a component deliberately supplies its own visual.

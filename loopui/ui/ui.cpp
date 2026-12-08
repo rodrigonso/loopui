@@ -261,36 +261,57 @@ namespace UI
             if (hasTransform) Renderer::PopMatrix();
         }
 
-        bool RenderKeyboardFocusOverlayElement(Element* element, Element* focusTarget, f32 opacity)
+        void RenderKeyboardFocusOverlay(Element* focusTarget)
         {
-            if (!element || element->Style.Opacity <= 0.0f || (!element->Internal.Visible && element->Internal.ClipChildren)) return false;
-            const bool hasTransform = PushElementVisualTransform(element);
-            const bool hasPixelSnapping = element->Style.PixelSnapping != 0;
-            const bool prevPixelSnapping = hasPixelSnapping ? Renderer::SetPixelSnapping(element->Style.PixelSnapping == 2u) : true;
-            opacity *= element->Style.Opacity;
-            bool found = element == focusTarget;
-            if (found && element->Internal.Visible && !element->Behavior.SuppressKeyboardFocusRing
-                && RectIntersects(element->Geometry.BorderRect, element->Geometry.ClipRect))
+            constexpr u32 c_maxDepth = 128;
+            Element* chain[c_maxDepth];
+            u32 depth = 0;
+            for (Element* el = focusTarget; el && depth < c_maxDepth; el = VisualParentOf(el)) chain[depth++] = el;
+            if (depth == 0 || chain[depth - 1] != g_Context->RootElement) return;
+
+            bool hasTransform[c_maxDepth], hasScroll[c_maxDepth], hasSnap[c_maxDepth], prevSnap[c_maxDepth];
+            f32 opacity = 1.0f;
+            u32 pushed = 0;
+            bool visible = true;
+            for (u32 k = 0; k < depth; ++k)
             {
-                const f32 focusT = element->State.SampleFocusT();
-                if (focusT > 0.0f) DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, opacity * focusT);
+                Element* el = chain[depth - 1 - k];
+                if (el->Style.Opacity <= 0.0f || (!el->Internal.Visible && el->Internal.ClipChildren)) { visible = false; break; }
+                hasTransform[k] = PushElementVisualTransform(el);
+                hasSnap[k] = el->Style.PixelSnapping != 0;
+                prevSnap[k] = hasSnap[k] ? Renderer::SetPixelSnapping(el->Style.PixelSnapping == 2u) : true;
+                opacity *= el->Style.Opacity;
+                hasScroll[k] = false;
+                if (k + 1 < depth && el->Internal.Scrollable)
+                {
+                    const Element* next = chain[depth - 2 - k];
+                    if (!(next->Layout.IgnoresParentScroll && DefersScrollExemptChildren(el)))
+                    {
+                        Renderer::PushMatrix(Matrix3x2::Translation(-(f32)el->Scroll.Transform.TranslateX, -(f32)el->Scroll.Transform.TranslateY));
+                        hasScroll[k] = true;
+                    }
+                }
+                pushed = k + 1;
             }
-            if (!found)
+
+            if (visible && focusTarget->Internal.Visible && !focusTarget->Behavior.SuppressKeyboardFocusRing
+                && RectIntersects(focusTarget->Geometry.BorderRect, focusTarget->Geometry.ClipRect))
             {
-                VisitPaintChildren(element, [&](Element* child) { found = RenderKeyboardFocusOverlayElement(child, focusTarget, opacity); return !found; });
+                const f32 focusT = focusTarget->State.SampleFocusT();
+                if (focusT > 0.0f) DrawFocusRing(focusTarget->Geometry.BorderRect, focusTarget->Style.BorderRadius, opacity * focusT);
             }
-            if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
-            if (hasTransform) Renderer::PopMatrix();
-            return found;
+
+            for (u32 k = pushed; k-- > 0;)
+            {
+                if (hasScroll[k]) Renderer::PopMatrix();
+                if (hasSnap[k]) Renderer::SetPixelSnapping(prevSnap[k]);
+                if (hasTransform[k]) Renderer::PopMatrix();
+            }
         }
 
         void PruneElementPool()
         {
-            if (g_Context->BuiltThisFrame == SSparseSet_Count(&g_Context->ElementPool))
-            {
-                g_Context->Nav.RootMemo = {};
-                return;
-            }
+            if (g_Context->BuiltThisFrame == SSparseSet_Count(&g_Context->ElementPool)) return;
             const u32 currentFrame = g_Context->CurrentFrame;
             SSparseSet_Prune(&g_Context->ElementPool,
                 [=](u64, Element& element)
@@ -301,7 +322,6 @@ namespace UI
                     Internal::RetireElementInput(element.ID);
                     return true;
                 });
-            g_Context->Nav.RootMemo = {};
         }
 
         S_FORCEINLINE u64 HashKeyed(const SChar* prefix, u64 key, u64 seed = 14695981039346656037ull)
@@ -455,9 +475,8 @@ namespace UI
                 .DropKinds = dropKinds,
                 .KeyboardFocusable = bo.KeyboardFocusable.Or(false) || activatable,
                 .KeyboardActivatable = activatable,
-                .KeyboardNavRootX = bo.KeyboardNavRootX.Or(false),
-                .KeyboardNavRootY = bo.KeyboardNavRootY.Or(false),
-                .KeyboardNavRootTransparent = bo.KeyboardNavRootTransparent.Or(false),
+                .ArrowNav = (u32)bo.ArrowNav.Or(ArrowNav::None),
+                .FocusScope = bo.FocusScope.Or(false),
                 .Disabled = bo.Disabled.Or(false),
                 .Selected = bo.Selected.Or(false),
                 .SuppressHoverOverlay = bo.SuppressHoverOverlay.Or(false),
@@ -485,7 +504,6 @@ namespace UI
             element->LogicalParent = ctx->CurrentLogicalParent;
             if (!ctx->CurrentParent)
             {
-                element->State.ParentKeyboardNavRootID = 0;
                 ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
                 ctx->ChildCursor.Next[0] = oldFirst;
                 ctx->ChildCursor.Depth = 1;
@@ -506,20 +524,12 @@ namespace UI
                 }
                 ctx->CurrentParent->Hierarchy.ChildCount++;
                 ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
-
-                Element* lp = element->LogicalParent;
-                element->State.ParentKeyboardNavRootID = !lp ? 0 : (lp->Behavior.IsKeyboardNavRoot() ? lp->ID.Value : lp->State.ParentKeyboardNavRootID);
             }
 
-            if (ctx->Drop.Active || ctx->Input.Drag.SourceID == element->ID || flags.IsKeyboardNavRoot()
-                || ctx->Nav.ActiveRootCount > 0 || ctx->Nav.ActiveRootsOverflowed)
-            {
+            if (ctx->Drop.Active || ctx->Input.Drag.SourceID == element->ID)
                 Internal::SyncElementInput(element);
-            }
             else
-            {
                 element->State.IsDropTarget = false;
-            }
             return *element;
         }
 
@@ -681,7 +691,7 @@ namespace UI
         ctx->CurrentParent = ctx->CurrentLogicalParent = nullptr;
 
         const Size32 win = ctx->FrameContext->WindowSize;
-        MakeElement(S("__root"), ElementOptions{}.Width(SizePixels(win.Width)).Height(SizePixels(win.Height)).KeyboardNavRootY());
+        MakeElement(S("__root"), ElementOptions{}.Width(SizePixels(win.Width)).Height(SizePixels(win.Height)).ArrowNav(ArrowNav::Vertical));
     }
 
     void Internal::EndFrame()
@@ -713,7 +723,7 @@ namespace UI
         {
             RenderElement(ctx->RootElement);
             if (Element* focusTarget = Internal::ResolveKeyboardFocusOverlayTarget())
-                RenderKeyboardFocusOverlayElement(ctx->RootElement, focusTarget, 1.0f);
+                RenderKeyboardFocusOverlay(focusTarget);
         }
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
@@ -1002,9 +1012,8 @@ namespace UI
         {
             result.Behavior.KeyboardActivatable = false;
         }
-        result.Behavior.KeyboardNavRootX = Behavior.KeyboardNavRootX.Or(defaults.Behavior.KeyboardNavRootX);
-        result.Behavior.KeyboardNavRootY = Behavior.KeyboardNavRootY.Or(defaults.Behavior.KeyboardNavRootY);
-        result.Behavior.KeyboardNavRootTransparent = Behavior.KeyboardNavRootTransparent.Or(defaults.Behavior.KeyboardNavRootTransparent);
+        result.Behavior.ArrowNav = Behavior.ArrowNav.Or(defaults.Behavior.ArrowNav);
+        result.Behavior.FocusScope = Behavior.FocusScope.Or(defaults.Behavior.FocusScope);
         result.Behavior.Disabled = Behavior.Disabled.Or(defaults.Behavior.Disabled);
         result.Behavior.Selected = Behavior.Selected.Or(defaults.Behavior.Selected);
         result.Behavior.SuppressHoverOverlay = Behavior.SuppressHoverOverlay.Or(defaults.Behavior.SuppressHoverOverlay);

@@ -81,7 +81,7 @@ namespace UI::MenuBar
             const KeyboardFocusInfo previous = state->ReturnFocus;
             state->ReturnFocus = {};
             if (previous.State != KeyboardFocusState::None && GetElement(previous.TargetID)) SetKeyboardFocus(previous.TargetID, previous.State);
-            else if (Element* focused = GetElement(GetKeyboardFocus().TargetID)) SetKeyboardFocus(focused->ID, KeyboardFocusState::None);
+            else ClearKeyboardFocus();
         }
 
         void ToggleBarFocus(State* state)
@@ -200,8 +200,7 @@ namespace UI::MenuBar
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XXS));
         ElementOptions bar = MergeElementOptions(options, defaults);
-        bar.Behavior.KeyboardNavRootX = true;
-        bar.Behavior.KeyboardNavRootTransparent = true;
+        bar.Behavior.ArrowNav = ArrowNav::Horizontal;
         return BeginContainer<Result>(id, bar);
     }
 

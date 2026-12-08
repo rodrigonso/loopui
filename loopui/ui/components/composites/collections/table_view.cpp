@@ -254,31 +254,24 @@ namespace UI::TableView
     }
 
 
-    static bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
+    static void HandleCoreKeyboard(ListCore::State*, Element* scroll, void* context)
     {
         State* state = (State*)context;
         auto& params = state->_FrameParams;
-        Element* scroll = ListCore::ScrollElement(core);
+        if (!scroll || !scroll->State.IsKeyboardActive() || params.ItemCount <= 0) return;
 
-        bool canNavigate = scroll && scroll->State.IsKeyboardActive() && params.ItemCount > 0;
-        if (!canNavigate || event->Kind != EventKind::Action) return false;
-
-        if (event->Semantics.Kind == Input::Semantic::Navigate)
+        const KeyboardInput kb = TakeKeyboardInput(scroll);
+        if (kb.Navigate.Valid)
         {
             const u64 previous = state->Sel.Cursor;
-            Navigate(state, params.ItemCount, NavigateFromEvent(*event));
-            if (state->Sel.Cursor == previous) return false;
-            SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, event->Modifiers, params.MultiSelect);
-            return true;
+            Navigate(state, params.ItemCount, kb.Navigate);
+            if (state->Sel.Cursor != previous)
+                SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, kb.Modifiers, params.MultiSelect);
         }
-
-        if (event->Semantics.Kind == Input::Semantic::Edit && event->Semantics.Op == Input::EditOp::SelectAll && params.MultiSelect)
+        else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && params.MultiSelect)
         {
             SelectionCore::SelectAll(&state->Sel, RowsOf(state));
-            return true;
         }
-
-        return false;
     }
 
     static void EmitTableViewBody(State* state)
@@ -297,8 +290,8 @@ namespace UI::TableView
         };
         body.Rows = RowsOf(state);
         body.BodyPadding = params.BodyPadding;
-        body.HandleEvent = HandleCoreEvent;
-        body.EventContext = state;
+        body.HandleKeyboard = HandleCoreKeyboard;
+        body.KeyboardContext = state;
         body.WrapperID = S("__tv_body");
         body.HasColumns = true;
         body.FitHeight = state->FitHeight;
