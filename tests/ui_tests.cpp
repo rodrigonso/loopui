@@ -1778,6 +1778,44 @@ namespace
         Close(app);
     }
 
+    struct BeginEndMutateApp
+    {
+        static inline UI::TextInput::State* Field = nullptr;
+        static inline UI::TextInput::State* Secret = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Field = UI::TextInput::MakeState(permanentArena);
+            Secret = UI::TextInput::MakeState(permanentArena);
+            UI::TextInput::SetText(Field, S("initial"), 7);
+            UI::TextInput::SetText(Secret, S("secret"), 6);
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8));
+            UI::TextInput::Begin(S("field"), Field, UI::TextInput::Options{}.Width(UI::SizePixels(200)));
+            if (UI::Button(S("clear_field"), SString_Literal(UI::GetArena(), S("Clear"))).Activated()) UI::TextInput::Clear(Field);
+            UI::TextInput::End(Field);
+            UI::TextInput::Begin(S("secret"), Secret, UI::TextInput::Options{}.Password().Width(UI::SizePixels(200)));
+            if (UI::Button(S("replace_secret"), SString_Literal(UI::GetArena(), S("Replace"))).Activated()) UI::TextInput::SetText(Secret, S("ab"), 2);
+            UI::TextInput::End(Secret);
+            UI::EndContainer();
+        }
+    };
+
+    void TextInputMutatedBetweenBeginAndEnd()
+    {
+        Session* app = OpenFor<BeginEndMutateApp>();
+        DO(app->Engine, "assert field.value == initial");
+        DO(app->Engine, "assert secret.value == \"\u2022\u2022\u2022\u2022\u2022\u2022\"");
+        DO(app->Engine, "click clear_field --wait");
+        DO(app->Engine, "assert field.value == \"\"");
+        DO(app->Engine, "click replace_secret --wait");
+        DO(app->Engine, "assert secret.value == \"\u2022\u2022\"");
+        Close(app);
+    }
+
     struct EditorApp
     {
         static inline UI::TextEditor::State* Document = nullptr;
@@ -2479,15 +2517,20 @@ namespace
             Done = true;
             Arena = SArena_MakeSmall("prepared ranges");
             UI::TextCore::State* state = UI::TextCore::MakeState(&Arena);
-            const Renderer::Text::ShapeRequest request = { S("prepared"), 8, nullptr, 14, Renderer::TextStyle_None, nullptr, 0 };
-            UI::TextCore::Run* run = UI::TextCore::Retain(state, request);
-            UI::TextCore::PreparedRange* range = UI::TextCore::PrepareRange(run, 0, 8, &Arena);
-            const f32 width = UI::TextCore::Measure(*run, 0, 8);
+            UI::TextCore::SetText(state, S("prepared"), 8);
+            const UI::TextCore::Layout* layout = UI::TextCore::ResolveLayout(state, UI::GetArena(), 0.0f, nullptr, 14, Renderer::TextStyle_None);
+            UI::TextCore::PreparedLines prepared = {};
+            UI::TextCore::PrepareLines(layout, 0, layout ? layout->LineCount : 0, &prepared, &Arena);
+            UI::TextCore::ShapedRange before = {};
+            const bool hadRange = UI::TextCore::GetShapedRange(layout, 0, &prepared, &before);
+            const f32 width = hadRange && before.Text ? UI::TextCore::Measure(*before.Text, 0, 8) : 0.0f;
             UI::TextCore::ReleaseState(state);
-            // Releasing the state let its runs go, but the range keeps its own.
-            Kept = range && range->View.Text == run && width > 0.0f && UI::TextCore::Measure(*range->View.Text, 0, 8) == width
-                && SStr_Compare(UI::TextCore::RunText(*range->View.Text), S("prepared")) == 0;
-            UI::TextCore::ReleasePreparedRange(range);
+            // Releasing the state let its layout go, but the prepared lines keep the run alive.
+            UI::TextCore::ShapedRange after = {};
+            Kept = hadRange && UI::TextCore::GetShapedRange(layout, 0, &prepared, &after)
+                && after.Text == before.Text && width > 0.0f && UI::TextCore::Measure(*after.Text, 0, 8) == width
+                && SStr_Compare(UI::TextCore::RunText(*after.Text), S("prepared")) == 0;
+            UI::TextCore::ReleasePreparedLines(&prepared);
             SArena_Release(&Arena);
         }
     };
@@ -6635,6 +6678,7 @@ namespace
         { "RandomInput", RandomInput },
         { "FeedbackHelpers", FeedbackHelpers },
         { "PasswordMasking", PasswordMasking },
+        { "TextInputMutatedBetweenBeginAndEnd", TextInputMutatedBetweenBeginAndEnd },
         { "TextEditorLargeDocument", TextEditorLargeDocument },
         { "TextEditorStopsAtEnd", TextEditorStopsAtEnd },
         { "ColorClusterStaysCached", ColorClusterStaysCached },

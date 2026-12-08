@@ -33,24 +33,15 @@ namespace UI::TextCore
         ShapedRange View = {};
     };
 
-    Run* Retain(State* state, const Renderer::Text::ShapeRequest& request);
-    void ClearRuns(State* state);
     f32 Measure(const Run& run, u32 start, u32 length);
     const SChar* RunText(const Run& run);
     u32 RunLength(const Run& run);
 
-    // A range's geometry, copied into arena, which must outlive it. It keeps the run alive until
-    // ReleasePreparedRange, which frees nothing: the arena does.
-    PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
-    void ReleasePreparedRange(PreparedRange* range);
     void Draw(const PreparedRange* range, Rect32 rect, Color color,
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u16 decorations = 0);
-    void Draw(const ShapedRange& range, Rect32 rect, Color color,
-        Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u16 decorations = 0,
-        const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0);
+
+    const SChar* InternFontFamily(const SChar* family);
 
     struct LabelMetrics
     {
@@ -61,8 +52,6 @@ namespace UI::TextCore
     Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics);
     bool TryReuseLabelRun(Run* run, u32 epoch, const Renderer::Text::ShapeRequest& request, LabelMetrics* outMetrics);
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
-    void EndLabelFrame();
-    void ShutdownLabels();
 
     struct Config
     {
@@ -122,7 +111,6 @@ namespace UI::TextCore
         u16 FontSize = 0;
         u16 StyleFlags = 0;
         f32 WrapWidth = 0.0f;
-        bool BreakWords = false;
         const Renderer::Text::StyleSpan* Spans = nullptr;
         u32 SpanCount = 0;
     };
@@ -137,9 +125,6 @@ namespace UI::TextCore
     const Layout* GetLayout(const State* state);
 
     f32 UnwrappedContentWidth(const Layout* layout);
-    u32 LineIndexFromIndex(const Layout* layout, u32 index);
-    u32 LineStart(const Layout* layout, u32 lineIndex);
-    u32 LineEnd(const Layout* layout, u32 lineIndex);
 
     struct PreparedLines
     {
@@ -154,12 +139,8 @@ namespace UI::TextCore
     void ReleasePreparedLines(PreparedLines* prepared);
     bool GetShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, ShapedRange* range);
     f32 XFromIndex(const ShapedRange& range, u32 lineOffset);
-    void DrawLine(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, Rect32 rect, Color color,
-        Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints = nullptr,
-        u32 paintCount = 0, u16 decorations = 0);
     struct Caret { u32 LineIndex = 0; f32 X = 0.0f; };
     Caret CaretFromIndex(const Layout* layout, u32 index, const PreparedLines* prepared = nullptr);
-    u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr);
 
     struct Block
     {
@@ -212,23 +193,14 @@ namespace UI::TextCore
     };
 
     void Select(Selection* selection, u32 cursor, u32 mark, u32 length);
-    void SelectWordAt(Selection* selection, const SelectionText& text, u32 index);
-    void SelectLineAt(Selection* selection, const SelectionText& text, u32 index);
     void ApplyPointer(Selection* selection, const ElementResult& result, const SelectionText& text, u32 hit,
         bool selectLineOnTripleClick);
-    void Navigate(Selection* selection, const Input::NavigateInfo& navigate, const SelectionText& text);
     void CopySelection(const Selection& selection, const SelectionText& text);
 
     u32 GetCursor(const State* state);
     u32 GetMark(const State* state);
     void SetSelection(State* state, u32 cursor, u32 mark);
-    void PlaceCursor(State* state, u32 index, bool keepMark);
-    void SelectAll(State* state);
-    void SelectWordAt(State* state, u32 index);
     void ClampSelection(State* state);
-    struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
-    bool ProcessKeyboard(State* state, const ElementResult& result, const LineContext& lines, SArena* scratch,
-        bool insertLineBreak = false);
 
     struct Palette { Color Text = {}; Color Placeholder = {}; Color Selection = {}; Color Caret = {}; };
     struct Frame
@@ -244,14 +216,21 @@ namespace UI::TextCore
         u8 Multiline : 1 = false;
         u8 Focused : 1 = false;
     };
+    struct EditRenderData
+    {
+        const State* Content = nullptr;
+        Frame Frame = {};
+        Palette Palette = {};
+        ElementID EditorIdentity = {};
+        bool ReadOnly = false;
+    };
     Block FrameBlock(const Frame& frame, const Rect32& content);
-    void Paint(const Frame& frame, const Rect32& content, const Palette& palette);
+    void PaintEdit(const EditRenderData& data, const Rect32& content);
     Palette PaletteFor(Color text);
-    void CaptureCaret(SArena* arena, Json::Value* value, const Frame& frame);
+    void CaptureEditData(SArena* arena, Json::Value* value, const EditRenderData& data, bool masked = false);
     f32 ScrollCaretX(f32 caretX, f32 scrollX, f32 contentWidth, f32 viewportWidth);
 
     bool SubmitSurfaces(const Config& config, u16 modifiers);
-    bool IsEditorActive(ElementID identity);
 
     struct EditSession
     {
@@ -262,9 +241,11 @@ namespace UI::TextCore
         u8 FocusRequested : 1 = false;
         u8 FocusSelectAll : 1 = false;
     };
-    void BeginEditFrame(EditSession* session);
+    void BeginEditFrame(EditSession* session, State* edit, bool multiline, bool readOnly, bool masked, u32 maxLength);
     void RequestEditFocus(EditSession* session, bool selectAll);
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus);
+    void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
+        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline);
 
     struct EditView
     {

@@ -10,62 +10,6 @@ namespace UI
     {
         constexpr f32 c_minWrapWidth = 0.001f;
 
-        constexpr u32 c_maxInternedFontFamilies = 32;
-        SArena* g_fontFamilyArena = nullptr;
-        const SChar* g_fontFamilies[c_maxInternedFontFamilies] = {};
-        u32 g_fontFamilyCount = 0;
-        const SChar* g_lastFontFamilyIn = nullptr;
-        const SChar* g_lastFontFamilyOut = nullptr;
-        bool g_textCleanupRegistered = false;
-
-        void ReleaseTextFrameResources() { TextCore::EndLabelFrame(); }
-
-        void ShutdownText()
-        {
-            TextCore::ShutdownLabels();
-            SArena_Release(g_fontFamilyArena);
-            g_fontFamilyArena = nullptr;
-            g_fontFamilyCount = 0;
-            g_lastFontFamilyIn = nullptr;
-            g_lastFontFamilyOut = nullptr;
-            g_textCleanupRegistered = false;
-        }
-
-        void EnsureTextCleanup()
-        {
-            if (g_textCleanupRegistered) return;
-            Internal::RegisterTextCleanup(ReleaseTextFrameResources, ShutdownText);
-            g_textCleanupRegistered = true;
-        }
-
-        const SChar* InternFontFamily(const SChar* family)
-        {
-            if (!family || !family[0]) return nullptr;
-            if (family == g_lastFontFamilyIn || family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
-            for (u32 i = 0; i < g_fontFamilyCount; ++i)
-            {
-                if (g_fontFamilies[i] == family || SStr_Compare(g_fontFamilies[i], family) == 0)
-                {
-                    g_lastFontFamilyIn = family;
-                    g_lastFontFamilyOut = g_fontFamilies[i];
-                    return g_lastFontFamilyOut;
-                }
-            }
-            if (g_fontFamilyCount >= c_maxInternedFontFamilies) return CopyFrameText(family);
-            if (!g_fontFamilyArena)
-            {
-                EnsureTextCleanup();
-                g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
-            }
-            const u32 length = SStr_Length(family);
-            SChar* copy = (SChar*)SArena_Alloc(g_fontFamilyArena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
-            memcpy(copy, family, ((size_t)length + 1) * sizeof(SChar));
-            g_fontFamilies[g_fontFamilyCount++] = copy;
-            g_lastFontFamilyIn = family;
-            g_lastFontFamilyOut = copy;
-            return copy;
-        }
-
         bool UsesLineLayout(const TextResult::Data* data) { return data->Wrapping == TextWrap::Wrap || data->HasHardBreak; }
 
         bool ContainsNewline(SString string)
@@ -86,7 +30,6 @@ namespace UI
 
             if (shapeLabel && !data->HasHardBreak && data->String.Data && data->String.Data->Length)
             {
-                EnsureTextCleanup();
                 u32 epoch = 0;
                 TextCore::LabelMetrics label = {};
                 TextCore::Run* run = TextCore::AcquireLabelRun(
@@ -125,7 +68,7 @@ namespace UI
             const SChar* fontFamily = options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily;
             return {
                 .TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text)),
-                .FontFamily = InternFontFamily(fontFamily),
+                .FontFamily = TextCore::InternFontFamily(fontFamily),
                 .FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize()),
                 .StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None),
                 .Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft),
@@ -164,7 +107,6 @@ namespace UI
             {
                 return TextCore::LayoutOf(data->BlockLayout);
             }
-            EnsureTextCleanup();
             const SChar* base = nullptr;
             u32 len = 0;
             Internal::TextSliceOf(data, &base, &len);
@@ -175,7 +117,6 @@ namespace UI
             request.FontSize = data->FontSize;
             request.StyleFlags = data->StyleFlags;
             request.WrapWidth = wrapWidth;
-            request.BreakWords = false;
             request.Spans = spans.Styles;
             request.SpanCount = spans.StyleCount;
             data->BlockLayout = TextCore::AcquireLayout(request, GetArena(), &data->BlockEpoch);
@@ -207,6 +148,13 @@ namespace UI
                 ? Renderer::TextOverflow::Hidden : data->Overflow;
         }
 
+        void DrawPreparedLabel(TextResult::Data* data, const Rect32& rect, Renderer::TextOverflow overflow)
+        {
+            if (!data->LabelRun) return;
+            if (!data->Prepared) data->Prepared = TextCore::PrepareLabelWhole(data->LabelRun, overflow);
+            TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, overflow, data->StyleFlags);
+        }
+
         void RenderText(Element* element)
         {
             DefaultRenderBackground(element);
@@ -219,13 +167,8 @@ namespace UI
 
             if (FitsSingleLine(d, face, (u32)max(0, content.Right - content.Left), false))
             {
-                const auto overflow = LineOverflowOf(d);
                 d->Truncated = d->Overflow != Renderer::TextOverflow::Visible && (i32)face.LineBox.Height > max(0, content.Bottom - content.Top);
-                if (d->LabelRun)
-                {
-                    if (!d->Prepared) d->Prepared = TextCore::PrepareLabelWhole(d->LabelRun, overflow);
-                    TextCore::Draw(d->Prepared, content, d->TextColor, d->Align, overflow, d->StyleFlags);
-                }
+                DrawPreparedLabel(d, content, LineOverflowOf(d));
                 return;
             }
             Internal::DrawTextBlock(d, {}, content, Internal::VisibleClipRect(element), nullptr, nullptr);
@@ -336,7 +279,6 @@ namespace UI
         req.FontFamily = props.FontFamily;
         req.FontSize = props.FontSize;
         req.StyleFlags = props.StyleFlags;
-        req.BreakWords = false;
         req.Spans = spans.Styles;
         req.SpanCount = spans.StyleCount;
         if (!TextCore::TryReuseLayoutContent(slot->BlockLayout, slot->BlockEpoch, req)) return false;
@@ -426,11 +368,7 @@ namespace UI
     {
         const Renderer::InlineMetrics& metrics = FaceMetrics(data);
         data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)metrics.Natural.Width > max(0, rect.Right - rect.Left);
-        if (data->LabelRun && !data->Prepared)
-        {
-            data->Prepared = TextCore::PrepareLabelWhole(data->LabelRun, data->Overflow);
-        }
-        TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, data->Overflow, data->StyleFlags);
+        DrawPreparedLabel(data, rect, data->Overflow);
     }
 
     Json::Value TextResult::CaptureData(const Data& data, SArena* arena)
