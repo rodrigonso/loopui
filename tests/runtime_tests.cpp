@@ -7,6 +7,7 @@
 #include "loopui/host/host_internal.h"
 #include <stdio.h>
 #include <string.h>
+#include <thread>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
 #include <shlobj.h>
@@ -340,6 +341,84 @@ namespace
         Expect(moves == 50, "a short queue keeps every move");
         Queue::Destroy(queue);
         SArena_Release(&arena);
+    }
+
+    void QueueStandaloneCalls()
+    {
+        const u32 live = SArena_LiveCount();
+        SArena arena = SArena_MakeSmall();
+
+        Queue::Queue* plain = Queue::Create(&arena);
+        Expect(Queue::Now(plain) > 0, "standalone queue has a live monotonic clock");
+        Expect(Queue::DrainCalls(plain) == 0, "empty standalone queue drains zero calls");
+        Queue::Destroy(plain);
+
+        struct DispatchState
+        {
+            Queue::Queue* Queue = nullptr;
+            SEvent Wake = {};
+            u64 MainThread = 0;
+            u32 Order[4] = {};
+            u32 Count = 0;
+            bool AllOnMain = true;
+        } state = {};
+        state.MainThread = SCurrentThreadId();
+
+        auto onWake = [](void* user) { SEventSignal((SEvent*)user); };
+        Queue::Queue* queue = Queue::Create(&arena, onWake, &state.Wake);
+        state.Queue = queue;
+
+        struct Item
+        {
+            DispatchState* State;
+            u32 Value;
+            Item* Nested;
+        };
+        Item nestedItem = { &state, 3, nullptr };
+        Item items[3] = {
+            { &state, 1, nullptr },
+            { &state, 2, &nestedItem },
+            { &state, 4, nullptr },
+        };
+
+        auto run = [](void* data)
+        {
+            auto* item = (Item*)data;
+            DispatchState* s = item->State;
+            if (SCurrentThreadId() != s->MainThread) s->AllOnMain = false;
+            if (s->Count < 4) s->Order[s->Count] = item->Value;
+            s->Count++;
+            if (item->Nested)
+            {
+                Queue::Call(s->Queue, [](void* nested)
+                {
+                    auto* n = (Item*)nested;
+                    if (SCurrentThreadId() != n->State->MainThread) n->State->AllOnMain = false;
+                    if (n->State->Count < 4) n->State->Order[n->State->Count] = n->Value;
+                    n->State->Count++;
+                }, item->Nested);
+            }
+        };
+
+        std::thread worker([&]()
+        {
+            Queue::Call(queue, run, &items[0]);
+            Queue::Call(queue, run, &items[1]);
+            Queue::Call(queue, run, &items[2]);
+        });
+        worker.join();
+
+        Expect(SEventWaitFor(&state.Wake, 1000), "background Call signals the standalone wake callback");
+        Expect(Queue::DrainCalls(queue) == 4, "DrainCalls runs queued and re-entrant Call callbacks");
+        Expect(state.AllOnMain, "DrainCalls runs callbacks on the draining thread");
+        Expect(state.Count == 4 && state.Order[0] == 1 && state.Order[1] == 2 && state.Order[2] == 4 && state.Order[3] == 3,
+            "DrainCalls preserves FIFO order");
+        Expect(Queue::DrainCalls(queue) == 0, "second DrainCalls returns zero when empty");
+        Expect(Queue::DrainCalls(nullptr) == 0, "DrainCalls tolerates nullptr");
+
+        Queue::Destroy(queue);
+        SArena_Release(&arena);
+        Expect(SArena_LiveCount() == live, "standalone queue leaves no arena behind");
     }
 
     // A decoded image's first row is its top row on every platform; macOS once stored it upside down.
@@ -792,6 +871,7 @@ void RunRuntimeTests()
     FilesReadEmpty();
     QueueStall();
     QueueShort();
+    QueueStandaloneCalls();
     ImageRowsTopDown();
     DropHtmlClips();
     DropBitmaps();

@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/time.h"
 #include "loopui/core/utils.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/input/drop_internal.h"
@@ -87,6 +88,13 @@ namespace EventQueue
         }
 
         bool ProduceInput(Queue* queue, const Input::Event& input) { return Produce(queue, { .Input = input }); }
+
+        u64 DefaultClock(void*) { return Time::GetTickCountUs(); }
+    }
+
+    Queue* Create(SArena* arena, void (*wake)(void* user), void* user)
+    {
+        return Create(arena, { .User = user, .Clock = DefaultClock, .Wake = wake });
     }
 
     Queue* Create(SArena* arena, const QueueDesc& desc)
@@ -276,5 +284,25 @@ namespace EventQueue
     void Call(Queue* queue, void (*fn)(void* data), void* data)
     {
         Produce(queue, { .Fn = fn, .Data = data, .IsCall = true });
+    }
+
+    u32 DrainCalls(Queue* queue)
+    {
+        if (!queue) return 0;
+        u32 count = 0;
+        Event evt;
+        while (Pop(queue, &evt))
+        {
+            if (evt.IsCall)
+            {
+                if (evt.Fn) evt.Fn(evt.Data);
+                count++;
+            }
+            else
+            {
+                Input::Internal::Drop::Release(evt.Input.DropPayload);
+            }
+        }
+        return count;
     }
 }

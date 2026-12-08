@@ -104,7 +104,9 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
 hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
 schedule work on a queue through `event_queue.h` with `Call(queue, fn, data)` (which runs
-`fn(data)` in the next frame, before `App::Begin`); backends, the harness, and tests post input
+`fn(data)` in the next frame, before `App::Begin`), and standalone unit tests can create, drain,
+and destroy a queue directly via `EventQueue::Create(arena, wake, user)`, `DrainCalls(queue)`,
+and `Destroy(queue)` without booting a host; backends, the harness, and tests post input
 via `PostPointer*`/`PostKey`/`PostDrop*` in `event_queue_internal.h`. A full queue fails fast.
 The queue carries only input and calls: a change to the window's size, scale or theme is not an
 event, because the host reads the environment before every frame, so a window only asks for one.

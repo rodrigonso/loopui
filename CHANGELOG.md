@@ -12,6 +12,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- Added standalone `EventQueue::Create(arena, wake, user)`, `EventQueue::Destroy(queue)`, and
+  `EventQueue::DrainCalls(queue)` to `loopui/platform/event_queue/event_queue.h` so unit tests
+  (`loopui_add_test`) can test background-thread `EventQueue::Call` dispatch without internal
+  headers or a host.
 - Added `UI::RichText` (`loopui/ui/components/controls/rich_text.h`), wrapped text with spans that
   change color, style, font family and size, plus span backgrounds, links, and mouse selection that
   copies. It lays out, aligns, measures and baseline-aligns like `UI::Text`.
