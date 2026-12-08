@@ -971,6 +971,9 @@ namespace UI
         result.Layout.Wrap = Layout.Wrap.Or(defaults.Layout.Wrap);
         result.Layout.Reverse = Layout.Reverse.Or(defaults.Layout.Reverse);
 
+        result.Style.RenderBackground = Style.RenderBackground ? Style.RenderBackground : defaults.Style.RenderBackground;
+        result.Style.RenderForeground = Style.RenderForeground ? Style.RenderForeground : defaults.Style.RenderForeground;
+        result.Style.MeasureContent = Style.MeasureContent ? Style.MeasureContent : defaults.Style.MeasureContent;
         result.Style.BackgroundColor = Style.BackgroundColor.Or(defaults.Style.BackgroundColor);
         result.Style.BorderColor = Style.BorderColor.Or(defaults.Style.BorderColor);
         result.Style.BorderRadius = Style.BorderRadius.Or(defaults.Style.BorderRadius);

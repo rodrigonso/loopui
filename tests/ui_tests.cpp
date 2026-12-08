@@ -5761,13 +5761,23 @@ namespace
     {
         static inline bool Passed = false;
 
+        static void DefaultBg(UI::Element*) {}
+        static void DefaultFg(UI::Element*) {}
+        static void CallerFg(UI::Element*) {}
+        static Size32 DefaultMeasure(UI::LayoutNode*, UI::Constraints) { return {}; }
+        static Size32 CallerMeasure(UI::LayoutNode*, UI::Constraints) { return {}; }
+
         static void Build()
         {
-            const UI::ElementOptions defaults = UI::ElementOptions{}
+            UI::ElementOptions defaults = UI::ElementOptions{}
                 .Width(UI::SizeFill())
                 .Height(UI::SizePixels(120))
                 .KeyboardActivatable(true)
-                .FontSize(16);
+                .FontSize(16)
+                .RenderBackground(DefaultBg)
+                .RenderForeground(DefaultFg);
+            defaults.Style.MeasureContent = DefaultMeasure;
+
             const UI::ElementOptions merged = CustomWidgetOptions{}
                 .Height(UI::SizePixels(80))
                 .KeyboardFocusable(false)
@@ -5776,7 +5786,17 @@ namespace
                 && merged.Layout.Height.Set && merged.Layout.Height.Value.Value == 80.0f
                 && merged.Text.FontSize.Set && merged.Text.FontSize.Value == 16
                 && merged.Behavior.KeyboardFocusable.Set && !merged.Behavior.KeyboardFocusable.Value
-                && merged.Behavior.KeyboardActivatable.Set && !merged.Behavior.KeyboardActivatable.Value;
+                && merged.Behavior.KeyboardActivatable.Set && !merged.Behavior.KeyboardActivatable.Value
+                && merged.Style.RenderBackground == DefaultBg
+                && merged.Style.RenderForeground == DefaultFg
+                && merged.Style.MeasureContent == DefaultMeasure;
+
+            CustomWidgetOptions callerOverrides = CustomWidgetOptions{}.RenderForeground(CallerFg);
+            callerOverrides.Style.MeasureContent = CallerMeasure;
+            const UI::ElementOptions overridden = callerOverrides.WithDefaults(defaults);
+            const bool overrideOk = overridden.Style.RenderBackground == DefaultBg
+                && overridden.Style.RenderForeground == CallerFg
+                && overridden.Style.MeasureContent == CallerMeasure;
 
             const UI::ComponentSize baseSize = UI::EffectiveComponentSize();
             const UI::ControlMetrics baseMetrics = UI::GetControlMetrics();
@@ -5784,7 +5804,9 @@ namespace
                 && UI::ListView::DefaultRowHeight() == baseMetrics.Height
                 && UI::TreeView::DefaultRowHeight() == baseMetrics.Height
                 && UI::ChipHeight() == UI::ChipHeight(baseSize)
-                && UI::Overlay::SurfaceDefaults()._Size.Or(UI::ComponentSize::Medium) == baseSize;
+                && UI::Overlay::SurfaceDefaults()._Size.Or(UI::ComponentSize::Medium) == baseSize
+                && baseMetrics.CornerRadius == UI::ControlCornerRadius(baseSize)
+                && baseMetrics.BorderWidth == UI::c_controlBorderWidth;
 
             UI::InheritedStyle inherited = {};
             inherited.Size = UI::ComponentSize::Large;
@@ -5797,10 +5819,15 @@ namespace
                 && explicitSize == UI::ComponentSize::Small
                 && largeMetrics.Height > smallMetrics.Height
                 && largeMetrics.Gap > smallMetrics.Gap
+                && largeMetrics.CornerRadius == UI::ControlCornerRadius(UI::ComponentSize::Large)
+                && smallMetrics.CornerRadius == UI::ControlCornerRadius(UI::ComponentSize::Small)
+                && largeMetrics.CornerRadius > smallMetrics.CornerRadius
+                && largeMetrics.BorderWidth == UI::c_controlBorderWidth
+                && smallMetrics.BorderWidth == UI::c_controlBorderWidth
                 && UI::TableView::DefaultRowHeight() == largeMetrics.Height;
             UI::PopInheritedStyle();
 
-            Passed = mergeOk && defaultRowOk && inheritedOk;
+            Passed = mergeOk && overrideOk && defaultRowOk && inheritedOk;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::EndContainer();
         }

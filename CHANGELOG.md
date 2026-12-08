@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Added `CornerRadius` and `BorderWidth` to `UI::ControlMetrics` (`UI::GetControlMetrics(size)`),
+  exposing size-scaled control corner radii and border width for custom components.
+
+### Fixed
+
+- Fixed `UI::ElementOptionsData::WithDefaults` dropping `Style.RenderBackground`,
+  `Style.RenderForeground`, and `Style.MeasureContent` callbacks supplied in `defaults`.
+
 ## [0.5.1] - 2026-12-07
 
 ### Added

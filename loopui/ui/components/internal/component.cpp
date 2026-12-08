@@ -7,6 +7,12 @@ namespace UI
     {
         const ComponentSize resolved = EffectiveComponentSize(size);
         const ComponentMetrics metrics = GetComponentMetrics(resolved);
-        return { metrics.Insets, metrics.Gap, ComputeControlHeight(resolved) };
+        return {
+            metrics.Insets,
+            metrics.Gap,
+            ComputeControlHeight(resolved),
+            ControlCornerRadius(resolved),
+            c_controlBorderWidth,
+        };
     }
 }

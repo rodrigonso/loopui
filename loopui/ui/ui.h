@@ -724,6 +724,8 @@ namespace UI
         UI::Padding Padding = {};
         u16 Gap = 0;
         f32 Height = 0.0f;
+        u16 CornerRadius = 0;
+        u16 BorderWidth = 0;
     };
     ControlMetrics GetControlMetrics(Opt<ComponentSize> size = {});
 
