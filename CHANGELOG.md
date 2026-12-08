@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-08
+
 ### Added
 
 - Added standalone `EventQueue::Create(arena, wake, user)`, `EventQueue::Destroy(queue)`, and
