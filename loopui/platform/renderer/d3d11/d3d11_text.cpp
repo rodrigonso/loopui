@@ -544,7 +544,7 @@ namespace Renderer
             }
 
             ProcessResources* processResources = &g_rendererState->ProcessResources;
-            const SChar* family = ::Text::Typography::ResolveFamily(requestedFamily);
+            const SChar* family = Typography::ResolveFamily(requestedFamily);
             IDWriteFontCollection* fontCollection = nullptr;
 
             UINT32 familyIndex = 0;
@@ -567,7 +567,7 @@ namespace Renderer
             if (!exists)
             {
                 Log::Info(S("Font '%s' not found, falling back to system-ui"), family);
-                family = ::Text::Typography::FamilyName(::Text::Typography::FontRole::UI);
+                family = Typography::FamilyName(Typography::FontRole::UI);
                 fontCollection = processResources->SystemFontCollection;
                 S_FAIL_IF_FAILED(fontCollection->FindFamilyName(ToWide(family), &familyIndex, &exists));
             }
@@ -641,7 +641,7 @@ namespace Renderer
                 return resources->SystemFontCollection;
             }
 
-            *family = ::Text::Typography::FamilyName(::Text::Typography::FontRole::UI);
+            *family = Typography::FamilyName(Typography::FontRole::UI);
             return resources->SystemFontCollection;
         }
 
@@ -1409,7 +1409,7 @@ namespace Renderer
 
             const DWriteFontHandle* font = (const DWriteFontHandle*)request.FontHandle;
             const SChar* family =
-                font && font->FamilyName[0] ? font->FamilyName : ::Text::Typography::FamilyName(::Text::Typography::FontRole::Emoji);
+                font && font->FamilyName[0] ? font->FamilyName : Typography::FamilyName(Typography::FontRole::Emoji);
             IDWriteFontCollection* collection = ResolveLayoutCollection(&family);
             const DWRITE_FONT_WEIGHT weight = font ? font->Weight : DWRITE_FONT_WEIGHT_NORMAL;
             const DWRITE_FONT_STYLE style = font ? font->Style : DWRITE_FONT_STYLE_NORMAL;

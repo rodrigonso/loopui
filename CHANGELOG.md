@@ -15,6 +15,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 - Added `CornerRadius` and `BorderWidth` to `UI::ControlMetrics` (`UI::GetControlMetrics(size)`),
   exposing size-scaled control corner radii and border width for custom components.
 
+### Changed
+
+- Moved `Text::Typography` (`loopui/platform/text/text.h`) to `Renderer::Typography`, removing the
+  top-level `namespace Text` from `loopui/loopui.h` so it no longer collides with app/test helpers
+  named `Text(...)`.
+
 ### Fixed
 
 - Fixed `UI::ElementOptionsData::WithDefaults` dropping `Style.RenderBackground`,

@@ -60,7 +60,7 @@ namespace
     struct InstalledFamilyList
     {
         SArena Storage = {};
-        Text::Typography::FontFamily* Items = nullptr;
+        Renderer::Typography::FontFamily* Items = nullptr;
         u32 Count = 0;
     };
 
@@ -91,7 +91,7 @@ namespace
             return result;
         }
 
-        u64 itemBytes = (u64)nativeCount * sizeof(Text::Typography::FontFamily);
+        u64 itemBytes = (u64)nativeCount * sizeof(Renderer::Typography::FontFamily);
         if (itemBytes > SIZE_MAX)
         {
             ::CFRelease(names);
@@ -101,7 +101,7 @@ namespace
 
         result.Storage = SArena_MakeSmall("font list");
         result.Items =
-            (Text::Typography::FontFamily*)SArena_Alloc(&result.Storage, (size_t)itemBytes, alignof(Text::Typography::FontFamily));
+            (Renderer::Typography::FontFamily*)SArena_Alloc(&result.Storage, (size_t)itemBytes, alignof(Renderer::Typography::FontFamily));
 
         for (CFIndex i = 0; i < nativeCount; i++)
         {
@@ -115,7 +115,7 @@ namespace
             SChar* copiedName = (SChar*)SArena_Alloc(&result.Storage, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
             if (!MacOS::CopyString(name, copiedName, (u32)length + 1)) continue;
 
-            Text::Typography::FontFamily& family = result.Items[result.Count++];
+            Renderer::Typography::FontFamily& family = result.Items[result.Count++];
             family.Name = copiedName;
             family.IsMonospaced = FontIsMonospaced(name);
         }
@@ -124,7 +124,7 @@ namespace
 
         for (u32 i = 1; i < result.Count; i++)
         {
-            Text::Typography::FontFamily value = result.Items[i];
+            Renderer::Typography::FontFamily value = result.Items[i];
             u32 j = i;
             while (j > 0 && SStr_CompareIgnoreCaseAscii(value.Name, result.Items[j - 1].Name) < 0)
             {
@@ -144,7 +144,7 @@ namespace
     }
 }
 
-const SChar* Text::Typography::FamilyName(FontRole role)
+const SChar* Renderer::Typography::FamilyName(FontRole role)
 {
     const NativeFamilies& families = PlatformFamilies();
     switch (role)
@@ -161,7 +161,7 @@ const SChar* Text::Typography::FamilyName(FontRole role)
     return families.UI;
 }
 
-const SChar* Text::Typography::ResolveFamily(const SChar* requested)
+const SChar* Renderer::Typography::ResolveFamily(const SChar* requested)
 {
     if (!requested || requested[0] == u'\0') return FamilyName(FontRole::UI);
     if (SStr_Compare(requested, SystemUIFamilyToken) == 0) return FamilyName(FontRole::UI);
@@ -169,7 +169,7 @@ const SChar* Text::Typography::ResolveFamily(const SChar* requested)
     return requested;
 }
 
-u32 Text::Typography::GetInstalledFamilies(const FontFamily** outFamilies)
+u32 Renderer::Typography::GetInstalledFamilies(const FontFamily** outFamilies)
 {
     const InstalledFamilyList& families = InstalledFamilies();
     if (outFamilies) *outFamilies = families.Items;

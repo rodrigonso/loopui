@@ -293,7 +293,7 @@ namespace Renderer
             if (!font || !familyMatched)
             {
                 if (font) CFRelease(font);
-                const SChar* fallback = ::Text::Typography::FamilyName(::Text::Typography::FontRole::UI);
+                const SChar* fallback = Typography::FamilyName(Typography::FontRole::UI);
                 NSString* fallbackName = StringFromSChars(fallback, (u32)SStr_Length(fallback));
                 font = CTFontCreateWithName((__bridge CFStringRef)fallbackName, (CGFloat)size, nullptr);
                 Log::Info("Metal renderer: font '%s' was not found; using the system UI font", familyName.UTF8String);

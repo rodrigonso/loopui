@@ -725,11 +725,11 @@ namespace Renderer
     {
         const SChar* ResolveFamily(const SChar* fontFamily)
         {
-            if (fontFamily && fontFamily[0] != u'\0') return ::Text::Typography::ResolveFamily(fontFamily);
+            if (fontFamily && fontFamily[0] != u'\0') return Typography::ResolveFamily(fontFamily);
 
             const SChar* configured = g_frameState->DefaultFontFamily;
-            if (configured[0] != u'\0') return ::Text::Typography::ResolveFamily(configured);
-            return ::Text::Typography::FamilyName(::Text::Typography::FontRole::UI);
+            if (configured[0] != u'\0') return Typography::ResolveFamily(configured);
+            return Typography::FamilyName(Typography::FontRole::UI);
         }
 
         u16 ResolveSize(u16 fontSize)

@@ -116,8 +116,8 @@ namespace UI::Theme
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
             t.FontSize = 14;
-            SStr_Copy(t.FontFamily, Text::Typography::SystemUIFamilyToken);
-            SStr_Copy(t.MonoFontFamily, Text::Typography::MonospaceFamilyToken);
+            SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
+            SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 56), 8.0f, 0.0f, 2.0f, 0.0f };
             t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 64), 16.0f, 0.0f, 4.0f, -2.0f };
             // WinUI's AcrylicInAppFillColorDefaultBrush.
@@ -154,8 +154,8 @@ namespace UI::Theme
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
             t.FontSize = 14;
-            SStr_Copy(t.FontFamily, Text::Typography::SystemUIFamilyToken);
-            SStr_Copy(t.MonoFontFamily, Text::Typography::MonospaceFamilyToken);
+            SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
+            SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 16), 6.0f, 0.0f, 2.0f, 0.0f };
             t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 24), 16.0f, 0.0f, 4.0f, -4.0f };
             // WinUI's AcrylicInAppFillColorDefaultBrush.

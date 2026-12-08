@@ -36,7 +36,7 @@ namespace
     struct InstalledFamilyList
     {
         SArena Storage = {};
-        Text::Typography::FontFamily* Items = nullptr;
+        Renderer::Typography::FontFamily* Items = nullptr;
         u32 Count = 0;
     };
 
@@ -69,8 +69,8 @@ namespace
         }
 
         result.Storage = SArena_MakeSmall("font list");
-        result.Items = (Text::Typography::FontFamily*)SArena_Alloc(&result.Storage, sizeof(Text::Typography::FontFamily) * familyCount,
-            alignof(Text::Typography::FontFamily));
+        result.Items = (Renderer::Typography::FontFamily*)SArena_Alloc(&result.Storage, sizeof(Renderer::Typography::FontFamily) * familyCount,
+            alignof(Renderer::Typography::FontFamily));
 
         for (u32 i = 0; i < familyCount; i++)
         {
@@ -117,7 +117,7 @@ namespace
                         font->Release();
                     }
 
-                    Text::Typography::FontFamily& info = result.Items[result.Count++];
+                    Renderer::Typography::FontFamily& info = result.Items[result.Count++];
                     info.Name = name;
                     info.IsMonospaced = isMonospaced;
                 }
@@ -129,7 +129,7 @@ namespace
 
         for (u32 i = 1; i < result.Count; i++)
         {
-            Text::Typography::FontFamily value = result.Items[i];
+            Renderer::Typography::FontFamily value = result.Items[i];
             u32 j = i;
             while (j > 0 && SStr_CompareIgnoreCaseAscii(value.Name, result.Items[j - 1].Name) < 0)
             {
@@ -152,7 +152,7 @@ namespace
 
 }
 
-const SChar* Text::Typography::FamilyName(FontRole role)
+const SChar* Renderer::Typography::FamilyName(FontRole role)
 {
     switch (role)
     {
@@ -168,7 +168,7 @@ const SChar* Text::Typography::FamilyName(FontRole role)
     return SystemUIFamily();
 }
 
-const SChar* Text::Typography::ResolveFamily(const SChar* requested)
+const SChar* Renderer::Typography::ResolveFamily(const SChar* requested)
 {
     if (!requested || requested[0] == u'\0') return SystemUIFamily();
     if (SStr_Compare(requested, SystemUIFamilyToken) == 0) return SystemUIFamily();
@@ -176,7 +176,7 @@ const SChar* Text::Typography::ResolveFamily(const SChar* requested)
     return requested;
 }
 
-u32 Text::Typography::GetInstalledFamilies(const FontFamily** outFamilies)
+u32 Renderer::Typography::GetInstalledFamilies(const FontFamily** outFamilies)
 {
     const InstalledFamilyList& families = InstalledFamilies();
     if (outFamilies) *outFamilies = families.Items;
