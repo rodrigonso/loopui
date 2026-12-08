@@ -553,7 +553,15 @@ namespace UI
                 while (LastChildOf(box) && !IsNestedFocusScope(box, tabScope)) box = LastChildOf(box);
                 return box;
             };
-            for (Element* box = searchStart;;)
+            Element* start = searchStart;
+            if (start == tabScope)
+            {
+                start = forward ? FirstChildOf(tabScope) : deepestLast(tabScope);
+                if (!start || start == tabScope) return nullptr;
+                if (IsKeyboardNavCandidate(start, tabScope) && !start->Behavior.SkipTabOrder) return start;
+            }
+            bool wrapped = false;
+            for (Element* box = start;;)
             {
                 Element* prev = box;
                 if (forward)
@@ -565,18 +573,34 @@ namespace UI
                         {
                             if (NextSiblingOf(p)) { box = NextSiblingOf(p); break; }
                             Element* vp = VisualParentOf(p);
-                            if (vp == tabScope || !vp) { box = FirstChildOf(tabScope); break; }
+                            if (vp == tabScope || !vp)
+                            {
+                                if (wrapped) return nullptr;
+                                wrapped = true;
+                                box = FirstChildOf(tabScope);
+                                break;
+                            }
                         }
                     }
                 }
                 else
                 {
                     if (PrevSiblingOf(box)) box = deepestLast(PrevSiblingOf(box));
-                    else { Element* vp = VisualParentOf(box); box = (vp && vp != tabScope) ? vp : deepestLast(tabScope); }
+                    else
+                    {
+                        Element* vp = VisualParentOf(box);
+                        if (vp && vp != tabScope) box = vp;
+                        else
+                        {
+                            if (wrapped) return nullptr;
+                            wrapped = true;
+                            box = deepestLast(tabScope);
+                        }
+                    }
                 }
-                if (box == prev) return nullptr;
-                if (box != searchStart && IsKeyboardNavCandidate(box, tabScope) && !box->Behavior.SkipTabOrder) return box;
-                if (box == searchStart) return nullptr;
+                if (!box || box == prev) return nullptr;
+                if (box != start && IsKeyboardNavCandidate(box, tabScope) && !box->Behavior.SkipTabOrder) return box;
+                if (box == start) return nullptr;
             }
         }
 

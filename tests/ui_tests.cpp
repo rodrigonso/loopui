@@ -4260,6 +4260,38 @@ namespace
         Close(app);
     }
 
+    struct EmptyFocusScopeApp
+    {
+        static inline UI::Modal::State* Modal = nullptr;
+        static void Initialize(SArena* permanent, SArena*, const SChar*)
+        {
+            Modal = UI::Modal::MakeState(permanent);
+            UI::Overlay::Open(Modal);
+        }
+        static void Shutdown() { Modal = nullptr; }
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::Button(S("bg_btn"), SString_Literal(frame, S("Background")));
+            if (UI::Modal::Begin(S("empty_modal"), Modal, UI::Modal::Options{}.Dismissable(false)))
+            {
+                UI::Text(S("line_a"), SString_Literal(frame, S("One")));
+                UI::Text(S("line_b"), SString_Literal(frame, S("Two")));
+                UI::Modal::End(Modal);
+            }
+        }
+    };
+
+    void EmptyFocusScopeTabTerminates()
+    {
+        Session* app = OpenFor<EmptyFocusScopeApp>();
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "key tab --wait");
+        DO(app->Engine, "key Shift+tab --wait");
+        DO(app->Engine, "assert bg_btn.state.keyboardFocus == none");
+        Close(app);
+    }
+
     template <int Instance>
     struct ScrollBehaviourApp
     {
@@ -6416,6 +6448,7 @@ namespace
         { "TabTearOutReportsOutside", TabTearOutReportsOutside },
         { "DraggedTabKeepsContentWhileScrolling", DraggedTabKeepsContentWhileScrolling },
         { "FocusScrollsIntoView", FocusScrollsIntoView },
+        { "EmptyFocusScopeTabTerminates", EmptyFocusScopeTabTerminates },
         { "ScrollingBehaviour", ScrollingBehaviour },
         { "MenuTypeAhead", MenuTypeAhead },
         { "MenuStructure", MenuStructure },
