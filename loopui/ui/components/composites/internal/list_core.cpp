@@ -708,14 +708,10 @@ namespace UI::ListCore
         BeginParent(&scroll);
         state->_FrameScroll = &scroll;
 
+        if (options.HandleKeyboard) options.HandleKeyboard(state, &scroll, options.KeyboardContext);
+
         for (Event* event = nullptr; NextEvent(&event);)
         {
-            if (options.HandleEvent && options.HandleEvent(state, event, options.EventContext))
-            {
-                ConsumeEvent(event);
-                continue;
-            }
-
             if (event->Kind == EventKind::Scroll && event->TargetID == scroll.ID)
             {
                 ScrollAxes axes = ScrollAxes::Vertical;

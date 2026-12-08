@@ -134,21 +134,27 @@ namespace UI::Internal
 
     struct KeyboardNavState
     {
-        static constexpr u32 MAX_ACTIVE_ROOTS = 64;
-        static constexpr u32 MAX_SUSPENDED_FOCUS = 16;
-        struct SuspendedFocus { u64 RootID; u64 TargetID; KeyboardFocusState State; };
+        static constexpr u32 MAX_SCOPES = 16;
 
-        ElementID RootID = 0;
-        ElementID CancelledRootID = 0;
-        ElementID PreviousRootID = 0;
-        u8 RootExplicitlyChanged : 1 = false;
+        struct FocusScope
+        {
+            u64 ScopeID = 0;
+            u64 SavedFocusID = 0;
+            KeyboardFocusState SavedFocusState = KeyboardFocusState::None;
+            u8 HoldsCancel : 1 = false;
+            u8 Initialized : 1 = false;
+        };
+
+        u64 FocusID = 0;
+        KeyboardFocusState FocusState = KeyboardFocusState::None;
+        u8 RootInitialized : 1 = false;
         u8 CancelPressed : 1 = false;
-        struct { u64 ID = 0; Element* Root = nullptr; } RootMemo;
-        u64 ActiveRoots[MAX_ACTIVE_ROOTS] = {};
-        u32 ActiveRootCount = 0;
-        u8 ActiveRootsOverflowed : 1 = false;
-        SuspendedFocus SuspendedFocuses[MAX_SUSPENDED_FOCUS] = {};
-        u32 SuspendedFocusCount = 0;
+        ElementID CancelledScopeID = 0;
+        FocusScope Scopes[MAX_SCOPES] = {};
+        u32 ScopeCount = 0;
+
+        u64 KeyboardInputTargetID = 0;
+        KeyboardInput CachedKeyboardInput = {};
     };
 
     struct PointerState

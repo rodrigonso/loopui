@@ -333,54 +333,40 @@ namespace UI::ColorPicker
             return nav.DeltaUnit == Input::Unit::Word || nav.DeltaUnit == Input::Unit::Page ? 0.1f : 0.01f;
         }
 
-        bool HandleKeys(Element& element, f32* x, f32 xMax, f32* y, bool* done)
+        bool ApplyKeyNav(const ElementResult& result, f32* x, f32 xMax, f32* y, bool* done)
         {
-            if (!element.State.IsKeyboardActive() || GetKeyboardFocus().TargetID != element.ID) return false;
-            bool moved = false;
-            for (Event* event = nullptr; NextEvent(&event);)
-            {
-                if (event->Kind != EventKind::Action || event->ActionScope != Input::ActionScope::ActiveElement) continue;
-                if (event->Semantics.Kind == Input::Semantic::Accept)
-                {
-                    *done = true;
-                    ConsumeEvent(event);
-                    continue;
-                }
-                if (event->Semantics.Kind != Input::Semantic::Navigate) continue;
-                const Input::NavigateInfo nav = NavigateFromEvent(*event);
-                ConsumeEvent(event);
-                if (!nav.Valid) continue;
+            if (result.Submitted) *done = true;
+            if (!result.Navigate.Valid) return false;
+            const Input::NavigateInfo& nav = result.Navigate;
 
-                const f32 fromX = *x;
-                const f32 fromY = y ? *y : 0.0f;
-                if (nav.DeltaUnit == Input::Unit::Line || nav.DeltaUnit == Input::Unit::Document)
+            const f32 fromX = *x;
+            const f32 fromY = y ? *y : 0.0f;
+            if (nav.DeltaUnit == Input::Unit::Line || nav.DeltaUnit == Input::Unit::Document)
+            {
+                if (nav.DeltaX != 0) *x = nav.DeltaX < 0 ? 0.0f : xMax;
+                else if (y && nav.DeltaY != 0) *y = nav.DeltaY < 0 ? 1.0f : 0.0f;
+            }
+            else if (nav.DeltaUnit == Input::Unit::Page)
+            {
+                const f32 step = KeyStep(nav) * (nav.DeltaY < 0 || nav.DeltaX > 0 ? 1.0f : -1.0f);
+                if (y) *y = Clamp01(*y + step);
+                else *x = *x + step * xMax;
+            }
+            else
+            {
+                const f32 step = KeyStep(nav);
+                if (y)
                 {
-                    if (nav.DeltaX != 0) *x = nav.DeltaX < 0 ? 0.0f : xMax;
-                    else if (y && nav.DeltaY != 0) *y = nav.DeltaY < 0 ? 1.0f : 0.0f;
-                }
-                else if (nav.DeltaUnit == Input::Unit::Page)
-                {
-                    const f32 step = KeyStep(nav) * (nav.DeltaY < 0 || nav.DeltaX > 0 ? 1.0f : -1.0f);
-                    if (y) *y = Clamp01(*y + step);
-                    else *x = *x + step * xMax;
+                    *x = *x + (f32)nav.DeltaX * step * xMax;
+                    *y = Clamp01(*y - (f32)nav.DeltaY * step);
                 }
                 else
                 {
-                    const f32 step = KeyStep(nav);
-                    if (y)
-                    {
-                        *x = *x + (f32)nav.DeltaX * step * xMax;
-                        *y = Clamp01(*y - (f32)nav.DeltaY * step);
-                    }
-                    else
-                    {
-                        *x = *x + (f32)(nav.DeltaX - nav.DeltaY) * step * xMax;
-                    }
+                    *x = *x + (f32)(nav.DeltaX - nav.DeltaY) * step * xMax;
                 }
-                *x = *x < 0.0f ? 0.0f : (*x > xMax ? xMax : *x);
-                moved |= *x != fromX || (y && *y != fromY);
             }
-            return moved;
+            *x = *x < 0.0f ? 0.0f : (*x > xMax ? xMax : *x);
+            return *x != fromX || (y && *y != fromY);
         }
 
         bool PointerFraction(const ElementResult& result, Element& element, f32* fx, f32* fy)
@@ -404,8 +390,8 @@ namespace UI::ColorPicker
         Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done, bool* cancelled)
         {
             Element& strip = BeginContainer<SliderResult>(id, options);
-            *edited |= HandleKeys(strip, value, maximum, nullptr, done);
             const ElementResult result = EndContainer();
+            if (result.IsKeyboardActive()) *edited |= ApplyKeyNav(result, value, maximum, nullptr, done);
             f32 fx = 0.0f;
             if (PointerFraction(result, strip, &fx, nullptr))
             {
@@ -474,7 +460,7 @@ namespace UI::ColorPicker
                 tabStop = index;
                 break;
             }
-            BeginContainer(S("__presets"), ElementOptions{}.Column().Width(SizeFill()).Gap(gap).KeyboardNavRoot().KeyboardNavRootTransparent());
+            BeginContainer(S("__presets"), ElementOptions{}.Column().Width(SizeFill()).Gap(gap).ArrowNav(ArrowNav::Both));
             for (u32 index = 0; index < options._PresetCount; index++)
             {
                 if (index % perRow == 0) BeginContainer(KeyedID(S("__presetRow"), index / perRow), ElementOptions{}.Row().Height(SizeFit()).Gap(gap));
@@ -520,8 +506,9 @@ namespace UI::ColorPicker
                 SetKeyboardFocus(area.ID, KeyboardFocusState::Active);
                 state->FocusRequested = false;
             }
-            edited |= HandleKeys(area, &hsv.S, 1.0f, &hsv.V, done);
+            const bool areaWasActive = area.State.IsKeyboardActive();
             const ElementResult areaResult = EndContainer();
+            if (areaWasActive) edited |= ApplyKeyNav(areaResult, &hsv.S, 1.0f, &hsv.V, done);
             f32 fx = 0.0f, fy = 0.0f;
             if (PointerFraction(areaResult, area, &fx, &fy))
             {

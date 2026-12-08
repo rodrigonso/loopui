@@ -58,8 +58,7 @@ namespace UI
         root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
         root.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);
-        root.Behavior.KeyboardNavRootX = true;
-        root.Behavior.KeyboardNavRootTransparent = true;
+        root.Behavior.ArrowNav = ArrowNav::Horizontal;
         root.Text = {};
 
         Element& element = BeginContainer<BreadcrumbResult>(id, root);

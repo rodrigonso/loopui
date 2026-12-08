@@ -10,6 +10,28 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Added `UI::TakeKeyboardInput(Element*)` and `UI::KeyboardInput` for idempotent keyboard input
+  consumption during `Begin*`, plus `SpacePressed`, `TabDirection`, and `DeletePressed()` on
+  `UI::ElementResult` and `BackspaceAtStart` on `UI::TextInput::Result`.
+- Added `UI::ClearKeyboardFocus()`, `UI::ArrowNav`, `.ArrowNav(...)`, `.FocusScope()`, and focus
+  scope stack helpers (`UI::PushFocusScope`, `UI::PopFocusScope`, `UI::IsFocusScopeActive`,
+  `UI::WasFocusScopeCancelled`, `UI::IsInActiveFocusScope`).
+
+### Changed
+
+- Replaced distributed per-element `KeyboardNavRoot` state and APIs (`.KeyboardNavRoot*()`,
+  `EnterKeyboardNavRoot`, `LeaveKeyboardNavRoot`, `IsKeyboardNavRootActive`,
+  `IsInActiveKeyboardNavRoot`, `KeyboardNavRootCancelled`, `NavigateFromEvent`) with a single
+  central focus target + focus scope stack, shrinking `UI::ElementState` from 48 to 32 bytes and
+  rendering the focus ring via an O(depth) parent-chain replay instead of a full tree walk.
+
+### Fixed
+
+- Fixed `MenuBar` failing to clear keyboard focus when closing a menu that had no prior focus
+  target.
+
 ## [0.5.2] - 2026-12-08
 
 ### Added

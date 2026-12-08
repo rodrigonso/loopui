@@ -130,9 +130,7 @@ namespace UI::Accordion
                                           .Padding(Padding(top, inset, inset, inset));
             ElementOptions content = MergeElementOptions(state->Content, defaults);
             content.Layout.FlexShrink = 0;
-            content.Behavior.KeyboardNavRootX = true;
-            content.Behavior.KeyboardNavRootY = true;
-            content.Behavior.KeyboardNavRootTransparent = true;
+            content.Behavior.ArrowNav = ArrowNav::Both;
             BeginContainer(S("__content"), content);
         }
     }
@@ -220,8 +218,7 @@ namespace UI::Accordion
         ElementOptions root = MergeElementOptions(options, defaults);
         root.Layout.Direction = FlexDirection::Column;
         root.Layout.RowGap = 0;
-        root.Behavior.KeyboardNavRootY = true;
-        root.Behavior.KeyboardNavRootTransparent = true;
+        root.Behavior.ArrowNav = ArrowNav::Vertical;
 
         Element& element = BeginContainer<Result>(id, root);
         element.DataAs<Result>().AllowMultiple = state->AllowMultiple;

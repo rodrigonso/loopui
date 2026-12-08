@@ -69,8 +69,7 @@ namespace UI::PickerCore
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
     {
-        if (required || !hasValue || trigger.KeyboardFocus == KeyboardFocusState::None) return false;
-        return TakeRemoveKey();
+        return !required && hasValue && trigger.DeletePressed();
     }
 
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)

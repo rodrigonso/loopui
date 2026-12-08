@@ -155,7 +155,6 @@ namespace UI::Overlay
         {
             overlay->IsOpen = false;
             overlay->PendingClose = false;
-            overlay->NavFocusSettled = false;
             overlay->PanelID = 0;
         }
     }
@@ -167,7 +166,6 @@ namespace UI::Overlay
         if (!reopening) Snap(&state->Presence, 0.0f);
         state->IsOpen = true;
         state->PendingClose = false;
-        state->NavFocusSettled = false;
         if (reopening) state->PanelID = 0;
         UI::RequestNextFrame(UI::FrameReason::Animation);
         return reopening;
@@ -177,7 +175,7 @@ namespace UI::Overlay
     {
         if (!state || !state->IsOpen || state->PendingClose) return;
         state->PendingClose = true;
-        ExitKeyboardNavRoot(state->PanelID);
+        PopFocusScope(state->PanelID);
         UI::RequestNextFrame(UI::FrameReason::Animation);
     }
 
@@ -191,10 +189,9 @@ namespace UI::Overlay
     void Reset(State* state)
     {
         if (!state) return;
-        ExitKeyboardNavRoot(state->PanelID);
+        PopFocusScope(state->PanelID);
         state->IsOpen = false;
         state->PendingClose = false;
-        state->NavFocusSettled = false;
         state->PanelID = 0;
         Snap(&state->Presence, 0.0f);
     }
@@ -206,10 +203,8 @@ namespace UI::Overlay
     void SetDefaultFocus(const State* state, ElementID elementID)
     {
         if (!state || !elementID.IsValid() || !state->IsOpen || state->PendingClose) return;
-
-        Element* panel = GetElement(state->PanelID);
-        if (!panel) return;
-        if (panel->State.KeyboardFocusTargetState != KeyboardFocusState::None) return;
+        if (!IsFocusScopeActive(state->PanelID)) return;
+        if (GetKeyboardFocus().State != KeyboardFocusState::None) return;
 
         SetKeyboardFocus(elementID, KeyboardFocusState::Hot);
     }
@@ -246,27 +241,6 @@ namespace UI::Overlay
     {
         namespace
         {
-            void TakeKeyboard(State* overlay, ElementID panelID)
-            {
-                if (!overlay->IsOpen || overlay->PendingClose || overlay->PanelID != 0) return;
-                EnterKeyboardNavRoot(panelID);
-                overlay->PanelID = panelID;
-            }
-
-            bool TrackKeyboard(State* overlay)
-            {
-                if (!overlay->IsOpen || overlay->PendingClose || overlay->PanelID == 0) return false;
-                if (WasKeyboardNavRootCancelled(overlay->PanelID)) return true;
-                if (IsKeyboardNavRootActive(overlay->PanelID))
-                {
-                    overlay->NavFocusSettled = true;
-                    return false;
-                }
-                const KeyboardFocusInfo focus = GetKeyboardFocus();
-                if (overlay->NavFocusSettled && (!focus.TargetID.IsValid() || focus.State == KeyboardFocusState::None)) EnterKeyboardNavRoot(overlay->PanelID);
-                return false;
-            }
-
             Element& MakeScrim(const SChar* id, bool scrim, f32 presence)
             {
                 ElementOptions options = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Position(Position::Absolute).Clickable().RenderBackground(RenderScrim);
@@ -289,8 +263,8 @@ namespace UI::Overlay
             panel->Layout.Overflow = {};
             panel->Layout.Wrap = {};
             panel->Layout.Reverse = {};
-            panel->Behavior.KeyboardNavRootX = true;
-            panel->Behavior.KeyboardNavRootY = true;
+            panel->Behavior.ArrowNav = ArrowNav::Both;
+            panel->Behavior.FocusScope = true;
             panel->Behavior.MouseClickable = true;
         }
 
@@ -307,7 +281,7 @@ namespace UI::Overlay
             frame->LightDismiss = lightDismiss;
 
             if (!state->IsOpen) return nullptr;
-            if (TrackKeyboard(state)) Close(state);
+            if (!state->PendingClose && state->PanelID != 0 && WasFocusScopeCancelled(state->PanelID)) Close(state);
 
             f32 presence = 0.0f;
             if (!StepPresence(state, &presence, Motion::Dialog))
@@ -326,8 +300,11 @@ namespace UI::Overlay
         void AttachPanel(PanelState* state, PanelFrame* frame, Element* panel)
         {
             if (frame->Scrim) frame->Scrim->DataAs<ScrimResult>().PanelID = panel->ID;
-            panel->Behavior.KeyboardNavRootHoldsCancel = !frame->Dismissable;
-            TakeKeyboard(state, panel->ID);
+            if (state->IsOpen && !state->PendingClose)
+            {
+                PushFocusScope(panel->ID, !frame->Dismissable);
+                state->PanelID = panel->ID;
+            }
             frame->BodyOpen = false;
             frame->FooterOpen = false;
             frame->HasFooter = false;
@@ -535,10 +512,10 @@ namespace UI::Overlay
         frame->Dismissed = state->BackdropDismissed;
         state->BackdropDismissed = false;
 
-        if (state->IsOpen && !state->PendingClose && state->PanelID != 0 && !IsKeyboardNavRootActive(state->PanelID))
+        if (state->IsOpen && !state->PendingClose && state->PanelID != 0 && !IsFocusScopeActive(state->PanelID))
         {
             frame->Dismissed = true;
-            frame->Cancelled = WasKeyboardNavRootCancelled(state->PanelID);
+            frame->Cancelled = WasFocusScopeCancelled(state->PanelID);
             Close(state);
         }
 
@@ -578,7 +555,8 @@ namespace UI::Overlay
         flyoutOptions.Layout.MaxWidth = SizePixels(placement.MaxWidth);
         flyoutOptions.Layout.Height = placement.Height ? SizePixels(*placement.Height) : SizeFit();
         flyoutOptions.Layout.MaxHeight = SizePixels(placement.MaxHeight);
-        flyoutOptions.Behavior.KeyboardNavRootY = true;
+        flyoutOptions.Behavior.ArrowNav = ArrowNav::Vertical;
+        flyoutOptions.Behavior.FocusScope = true;
         if (params.ScrollWhenConstrained) flyoutOptions.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Auto);
 
         Element& flyout = BeginContainer(id, flyoutOptions, type);
@@ -595,15 +573,11 @@ namespace UI::Overlay
             return flyout;
         }
 
-        if (!state->PendingClose)
+        if (!state->PendingClose && freshOpen)
         {
-            if (freshOpen)
-            {
-                state->PanelID = flyout.ID;
-                frame->FreshOpen = true;
-            }
-
-            EnterKeyboardNavRoot(state->PanelID);
+            state->PanelID = flyout.ID;
+            frame->FreshOpen = true;
+            PushFocusScope(state->PanelID);
         }
 
         state->SurfaceID = flyout.ID;

@@ -439,18 +439,15 @@ namespace UI::TreeView
         }
 
 
-        bool HandleCoreEvent(ListCore::State* core, Event* event, void* context)
+        void HandleCoreKeyboard(ListCore::State*, Element* scroll, void* context)
         {
             State* state = (State*)context;
-            Element* scroll = ListCore::ScrollElement(core);
+            if (!scroll || !scroll->State.IsKeyboardActive() || state->_FrameVisibleRowCount <= 0) return;
 
-            bool canNavigate = scroll && scroll->State.IsKeyboardActive() && state->_FrameVisibleRowCount > 0;
-            if (!canNavigate) return false;
-
-            const bool subtreeKey = event->Kind == EventKind::Key && event->Modifiers == ::Input::Modifier::Alt
-                                    && (event->Key == ::Input::Keys::ArrowRight || event->Key == ::Input::Keys::ArrowLeft);
-            if (subtreeKey)
+            for (Event* event = nullptr; NextEvent(&event);)
             {
+                if (event->Kind != EventKind::Key || event->Modifiers != ::Input::Modifier::Alt) continue;
+                if (event->Key != ::Input::Keys::ArrowRight && event->Key != ::Input::Keys::ArrowLeft) continue;
                 if (event->KeyPhase != ::Input::KeyPhase::Release)
                 {
                     const i64 cursor = ResolveCursorIndex(state, state->_FrameParams);
@@ -461,33 +458,21 @@ namespace UI::TreeView
                             event->Key == ::Input::Keys::ArrowRight);
                     }
                 }
-                return true;
+                ConsumeEvent(event);
             }
 
-            if (event->Kind != EventKind::Action) return false;
-
-            if (event->Semantics.Kind == Input::Semantic::Navigate)
+            const KeyboardInput kb = TakeKeyboardInput(scroll);
+            if (kb.Navigate.Valid)
             {
                 const u64 previous = state->Sel.Cursor;
-                TreeViewNavigate(state, NavigateFromEvent(*event));
-
+                TreeViewNavigate(state, kb.Navigate);
                 if (state->Sel.Cursor != previous)
-                {
-                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, event->Modifiers, state->_FrameParams.MultiSelect);
-                    return true;
-                }
-
-                return event->Semantics.DeltaX != 0 && event->Semantics.DeltaUnit == Input::Unit::Char;
+                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, kb.Modifiers, state->_FrameParams.MultiSelect);
             }
-
-            if (event->Semantics.Kind == Input::Semantic::Edit && event->Semantics.Op == Input::EditOp::SelectAll
-                && state->_FrameParams.MultiSelect)
+            else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && state->_FrameParams.MultiSelect)
             {
                 SelectAll(state);
-                return true;
             }
-
-            return false;
         }
         bool ExpandAncestors(State* state, const Params& params, u64 nodeID)
         {
@@ -549,8 +534,8 @@ namespace UI::TreeView
         };
         body.Rows = RowsOf(state);
         body.BodyPadding = params.BodyPadding ? params.BodyPadding : (!hasColumns ? Opt<Padding>(state->_FrameTreePadding) : Opt<Padding>{});
-        body.HandleEvent = HandleCoreEvent;
-        body.EventContext = state;
+        body.HandleKeyboard = HandleCoreKeyboard;
+        body.KeyboardContext = state;
         body.WrapperID = S("__tree_body");
         body.HasColumns = hasColumns;
         body.MultiSelect = params.MultiSelect;

@@ -33,8 +33,6 @@ namespace UI::CommandPalette
 
         FilterableListView::Internal::FilterSession FilterSession = {};
 
-        ElementID FilterElementID = 0;
-
         u8 _FrameBackRequested : 1 = false;
         u8 _FrameBackspaceOnEmpty : 1 = false;
         u8 _FrameCompletionRequested : 1 = false;
@@ -151,42 +149,6 @@ namespace UI::CommandPalette
         Overlay::Close(&state->Modal);
     }
 
-    static bool TakeCompletionGesture(State* state)
-    {
-        Element* filter = GetElement(state->FilterElementID);
-        if (!filter || !filter->Behavior.CaptureTab) return false;
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            if (evt->Kind == EventKind::Action && evt->Action == Input::Builtins::FocusNext)
-            {
-                ConsumeEvent(evt);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    static void PeekFrameEvents(State* state, const Options& options)
-    {
-        if (!TextInput::IsFocused(state->Filter)) return;
-
-        if (options.Behavior.CaptureTab.Or(false) && TakeCompletionGesture(state))
-        {
-            state->_FrameCompletionRequested = true;
-        }
-
-        if (!SString_IsEmpty(TextInput::Text(state->Filter))) return;
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            if (evt->Kind != EventKind::Action) continue;
-            if (evt->Semantics.Kind == Input::Semantic::Edit && evt->Semantics.Op == Input::EditOp::Delete && evt->Semantics.DeltaX < 0)
-            {
-                state->_FrameBackspaceOnEmpty = true;
-                ConsumeEvent(evt);
-            }
-        }
-    }
-
     ListView::State* Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         state->_FrameBackRequested = false;
@@ -224,8 +186,6 @@ namespace UI::CommandPalette
 
         state->_FrameEmitted = true;
 
-        PeekFrameEvents(state, options);
-
         ComponentSize size = EffectiveComponentSize(options._Size);
 
         ElementOptions contentDefaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
@@ -255,7 +215,8 @@ namespace UI::CommandPalette
                 .SuppressKeyboardFocusRing = true,
                 .CaptureTab = options.Behavior.CaptureTab.Or(false),
             });
-        if (bar.Input.Box) state->FilterElementID = bar.Input.Box->ID;
+        state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.Input.TabDirection > 0;
+        state->_FrameBackspaceOnEmpty = bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter));
         state->_FrameBackRequested = bar.Input.LeadingButtonClicked;
         state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
         state->_FrameResult.FilterChanged = bar.Input.Changed;

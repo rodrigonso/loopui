@@ -213,7 +213,7 @@ namespace UI
         const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
                            s.BorderRadius || s.Opacity || s.Material || s.Shadow;
         const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
-                              b.KeyboardActivatable || b.KeyboardNavRootX || b.KeyboardNavRootY || b.KeyboardNavRootTransparent || b.Disabled ||
+                              b.KeyboardActivatable || b.ArrowNav || b.FocusScope || b.Disabled ||
                               b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.CaptureTab ||
                               b.TouchAction;
         return !layout && !style && !behavior;
@@ -269,19 +269,6 @@ namespace UI
             controlHeight > c_controlBorderFrame + 2u * fit.FieldPadV ? (u16)(controlHeight - c_controlBorderFrame - 2u * fit.FieldPadV) : (u16)0;
         fit.Button = FitAffixPadding(metrics.Natural.Width, metrics.LineBox.Height, ComponentPadding(buttonSize).Top, contentBox);
         return fit;
-    }
-
-    inline bool TakeRemoveKey()
-    {
-        bool taken = false;
-        for (Event* evt = nullptr; NextEvent(&evt);)
-        {
-            if (evt->Kind != EventKind::Action || evt->Semantics.Kind != Input::Semantic::Edit) continue;
-            if (evt->Semantics.Op != Input::EditOp::Delete || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-            ConsumeEvent(evt);
-            taken = true;
-        }
-        return taken;
     }
 
     namespace Chrome

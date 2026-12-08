@@ -471,8 +471,11 @@ namespace UI::TextInput
         view.ScrollOffsetY = ScrollCore::Displayed(state->ScrollY);
         view.ViewportHeight = contentHeight;
         view.SelectLineOnTripleClick = multiline;
+        const bool caretAtStart = TextCore::GetCursor(edit) == 0 && TextCore::GetMark(edit) == 0;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, edit, containerResult, view);
         const bool changed = outcome.Changed;
+        const bool backspaceAtStart = caretAtStart && containerResult.Edit.Valid
+            && containerResult.Edit.Op == Input::EditOp::Delete && containerResult.Edit.DeltaX < 0;
 
         layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
@@ -524,6 +527,7 @@ namespace UI::TextInput
         result.Changed = changed;
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
+        result.BackspaceAtStart = backspaceAtStart;
         result.Submitted = containerResult.Submitted
             && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
         result.SubmitModifiers = result.Submitted ? containerResult.SubmitModifiers : (u16)0;

@@ -46,18 +46,6 @@ namespace UI
             }
         }
 
-        bool TakeSpace()
-        {
-            bool pressed = false;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Kind != EventKind::Action || evt->Action != Input::Builtins::Activate) continue;
-                pressed |= evt->KeyPhase == ::Input::KeyPhase::Press;
-                ConsumeEvent(evt);
-            }
-            return pressed;
-        }
-
         f32 DotDiameter(u16 circle)
         {
             i32 dot = max(4, (i32)(circle * 3 + 4) / 8);
@@ -200,7 +188,7 @@ namespace UI
                 cursor = moved;
                 next = moved;
             }
-            if ((TakeSpace() || base.Submitted) && IsSelectable(items, count, cursor)) next = cursor;
+            if ((base.SpacePressed || base.Submitted) && IsSelectable(items, count, cursor)) next = cursor;
         }
 
         for (u32 i = 0; i < count; ++i)

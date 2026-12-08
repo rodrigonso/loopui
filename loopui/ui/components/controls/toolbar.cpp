@@ -13,8 +13,7 @@ namespace UI
             ElementOptions bar = MergeElementOptions(options, defaults);
             bar.Layout.Direction = bar.Layout.Direction.Or(FlexDirection::Row);
             bar.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
-            bar.Behavior.KeyboardNavRootX = true;
-            bar.Behavior.KeyboardNavRootTransparent = true;
+            bar.Behavior.ArrowNav = ArrowNav::Horizontal;
             return bar;
         }
     }
