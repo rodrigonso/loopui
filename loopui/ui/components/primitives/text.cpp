@@ -18,10 +18,7 @@ namespace UI
         const SChar* g_lastFontFamilyOut = nullptr;
         bool g_textCleanupRegistered = false;
 
-        void ReleaseTextFrameResources()
-        {
-            TextCore::EndLabelFrame();
-        }
+        void ReleaseTextFrameResources() { TextCore::EndLabelFrame(); }
 
         void ShutdownText()
         {
@@ -110,35 +107,79 @@ namespace UI
             return data->Metrics;
         }
 
-        void InitData(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
+        struct ResolvedTextProps
+        {
+            Color TextColor;
+            const SChar* FontFamily;
+            u16 FontSize;
+            u16 StyleFlags;
+            Renderer::TextAlign Align;
+            Renderer::TextOverflow Overflow;
+            TextWrap Wrapping;
+        };
+
+        ResolvedTextProps ResolveTextProps(const ElementOptionsData& options, const InheritedStyle* inherited)
         {
             static const InheritedStyle s_none = {};
             const InheritedStyle& from = inherited ? *inherited : s_none;
             const SChar* fontFamily = options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily;
+            return {
+                .TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text)),
+                .FontFamily = InternFontFamily(fontFamily),
+                .FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize()),
+                .StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None),
+                .Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft),
+                .Overflow = options.Text.Overflow.Or(from.Overflow).Or(Renderer::TextOverflow::Hidden),
+                .Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap),
+            };
+        }
+
+        void ApplyTextProps(TextResult::Data* data, const ResolvedTextProps& props)
+        {
+            data->TextColor = props.TextColor;
+            data->FontFamily = props.FontFamily;
+            data->FontSize = props.FontSize;
+            data->StyleFlags = props.StyleFlags;
+            data->Align = props.Align;
+            data->Overflow = props.Overflow;
+            data->Wrapping = props.Wrapping;
+        }
+
+        void InitData(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
+        {
             *data = {};
             data->String = frameString;
-            data->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-            data->FontFamily = InternFontFamily(fontFamily);
-            data->FontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
-            data->StyleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
-            data->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);
-            data->Overflow = options.Text.Overflow.Or(from.Overflow).Or(Renderer::TextOverflow::Hidden);
-            data->Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap);
+            ApplyTextProps(data, ResolveTextProps(options, inherited));
             data->HasHardBreak = ContainsNewline(frameString);
         }
 
         const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth, const Internal::TextSpans& spans = {})
         {
-            if (!data->Lines)
+            if (data->RetainedLines)
             {
-                EnsureTextCleanup();
-                data->Lines = TextCore::MakeFrameLabelState();
-                const SChar* base = data->String.Data ? data->String.Data->Base : (data->LabelRun ? TextCore::RunText(*data->LabelRun) : nullptr);
-                const u32 len = data->String.Data ? data->String.Data->Length : (data->LabelRun ? TextCore::RunLength(*data->LabelRun) : 0);
-                TextCore::SetText(data->Lines, base, len);
+                return TextCore::ResolveLayout(data->RetainedLines, GetArena(), wrapWidth, data->FontFamily, data->FontSize,
+                    data->StyleFlags, spans.Styles, spans.StyleCount);
             }
-            return TextCore::ResolveLayout(data->Lines, GetArena(), wrapWidth, data->FontFamily, data->FontSize, data->StyleFlags,
-                spans.Styles, spans.StyleCount);
+            if (data->BlockLayout && TextCore::TryReuseLayoutWidth(data->BlockLayout, data->BlockEpoch, wrapWidth))
+            {
+                return TextCore::LayoutOf(data->BlockLayout);
+            }
+            EnsureTextCleanup();
+            const SChar* base = nullptr;
+            u32 len = 0;
+            Internal::TextSliceOf(data, &base, &len);
+            TextCore::LayoutRequest request = {};
+            request.Text = base;
+            request.Length = len;
+            request.FontFamily = data->FontFamily;
+            request.FontSize = data->FontSize;
+            request.StyleFlags = data->StyleFlags;
+            request.WrapWidth = wrapWidth;
+            request.BreakWords = false;
+            request.Spans = spans.Styles;
+            request.SpanCount = spans.StyleCount;
+            data->BlockLayout = TextCore::AcquireLayout(request, GetArena(), &data->BlockEpoch);
+            return TextCore::LayoutOf(data->BlockLayout);
         }
 
         f32 WrapWidthFor(const TextResult::Data* data, Constraints constraints)
@@ -149,7 +190,7 @@ namespace UI
 
         bool FitsSingleLine(const TextResult::Data* data, const Renderer::InlineMetrics& metrics, u32 maxWidth, bool minContent)
         {
-            if (data->HasHardBreak || data->Lines) return false;
+            if (data->HasHardBreak || data->BlockLayout || data->RetainedLines) return false;
             if (data->LabelRun && (data->HasTrailingSpace || (minContent && data->HasBreakOpportunity))) return false;
             return maxWidth == SizeUnbounded || metrics.Natural.Width <= maxWidth;
         }
@@ -187,7 +228,7 @@ namespace UI
                 }
                 return;
             }
-            Internal::DrawTextBlock(d, {}, content, nullptr, nullptr);
+            Internal::DrawTextBlock(d, {}, content, Internal::VisibleClipRect(element), nullptr, nullptr);
         }
 
         Size32 MeasureText(LayoutNode* node, Constraints constraints)
@@ -207,18 +248,126 @@ namespace UI
         }
     }
 
+    void Internal::TextSliceOf(const TextResult::Data* data, const SChar** outText, u32* outLength)
+    {
+        *outText = nullptr;
+        *outLength = 0;
+        if (!data) return;
+        if (data->RetainedLines)
+        {
+            const SString text = TextCore::PeekText(data->RetainedLines);
+            if (text.Data)
+            {
+                *outText = text.Data->Base;
+                *outLength = text.Data->Length;
+            }
+            return;
+        }
+        if (data->String.Data)
+        {
+            *outText = data->String.Data->Base;
+            *outLength = data->String.Data->Length;
+            return;
+        }
+        if (data->BlockLayout)
+        {
+            if (const TextCore::Layout* layout = TextCore::LayoutOf(data->BlockLayout))
+            {
+                *outText = layout->Text;
+                *outLength = layout->TextLength;
+                return;
+            }
+        }
+        if (data->LabelRun)
+        {
+            *outText = TextCore::RunText(*data->LabelRun);
+            *outLength = TextCore::RunLength(*data->LabelRun);
+        }
+    }
+
+    Rect32 Internal::VisibleClipRect(const Element* element)
+    {
+        const Rect32& content = element->Geometry.ContentRect;
+        const Transform32& visual = element->Geometry.CumulativeVisualTransform;
+        if (visual.HasScale()) return content;
+        if (visual.HasTranslation())
+        {
+            return TransformRect(element->Geometry.ClipRect, Transform32{ -visual.TranslateX, -visual.TranslateY });
+        }
+        return element->Geometry.ClipRect;
+    }
+
     void Internal::InitText(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
     {
         InitData(data, frameString, options, inherited);
     }
 
-    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content)
+    void Internal::InitRetainedText(TextResult::Data* data, TextCore::State* retained, const ElementOptionsData& options,
+        const InheritedStyle* inherited)
+    {
+        const Renderer::InlineMetrics prevMetrics = data->Metrics;
+        const bool prevMetricsResolved = data->MetricsResolved;
+        const SChar* prevFontFamily = data->FontFamily;
+        const u16 prevFontSize = data->FontSize;
+        const u16 prevStyleFlags = data->StyleFlags;
+        InitData(data, {}, options, inherited);
+        data->RetainedLines = retained;
+        data->HasHardBreak = true;
+        if (prevMetricsResolved && prevFontFamily == data->FontFamily && prevFontSize == data->FontSize
+            && Renderer::Text::FontStyleFlags(prevStyleFlags) == Renderer::Text::FontStyleFlags(data->StyleFlags)
+            && TextCore::GetLayout(retained))
+        {
+            data->Metrics = prevMetrics;
+            data->MetricsResolved = true;
+        }
+    }
+
+    bool Internal::TryReuseTextBlockInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options,
+        const InheritedStyle* inherited, const TextSpans& spans)
+    {
+        if (!slot->BlockLayout) return false;
+        const ResolvedTextProps props = ResolveTextProps(options, inherited);
+        const u32 textLen = string.Data ? string.Data->Length : 0;
+        const SChar* textBase = textLen ? string.Data->Base : nullptr;
+
+        TextCore::LayoutRequest req = {};
+        req.Text = textBase;
+        req.Length = textLen;
+        req.FontFamily = props.FontFamily;
+        req.FontSize = props.FontSize;
+        req.StyleFlags = props.StyleFlags;
+        req.BreakWords = false;
+        req.Spans = spans.Styles;
+        req.SpanCount = spans.StyleCount;
+        if (!TextCore::TryReuseLayoutContent(slot->BlockLayout, slot->BlockEpoch, req)) return false;
+
+        const TextCore::Layout* layout = TextCore::LayoutOf(slot->BlockLayout);
+        const bool hasHardBreak = layout && layout->ParagraphCount > 1;
+        if (spans.StyleCount == 0 && props.Wrapping == TextWrap::NoWrap && !hasHardBreak) return false;
+
+        const bool sameFace = slot->MetricsResolved && slot->FontFamily == props.FontFamily && slot->FontSize == props.FontSize
+            && Renderer::Text::FontStyleFlags(slot->StyleFlags) == Renderer::Text::FontStyleFlags(props.StyleFlags);
+        slot->String = {};
+        ApplyTextProps(slot, props);
+        slot->LabelRun = nullptr;
+        slot->Prepared = nullptr;
+        slot->RetainedLines = nullptr;
+        slot->LabelEpoch = 0;
+        slot->MetricsResolved = sameFace;
+        slot->HasHardBreak = hasHardBreak;
+        slot->HasBreakOpportunity = false;
+        slot->HasTrailingSpace = false;
+        slot->Truncated = false;
+        return true;
+    }
+
+    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, const Rect32* viewport)
     {
         const i32 contentWidth = max(0, content.Right - content.Left);
         const f32 wrapWidth = data->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
         const TextCore::Layout* layout = ResolveLines(data, wrapWidth, spans);
         if (!layout) return {};
-        return TextCore::PlaceBlock(layout, content, (f32)LineHeightOf(data, layout, spans), data->Align);
+        return TextCore::PlaceBlock(layout, content, (f32)LineHeightOf(data, layout, spans), data->Align, viewport);
     }
 
     Size32 Internal::MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextSpans& spans, Constraints constraints)
@@ -230,30 +379,31 @@ namespace UI
         return TextCore::MeasureBlock(node, layout, lineHeight, baseline, data->Align, constraints);
     }
 
-    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, TextCore::LineUnderlay underlay,
-        const void* context)
+    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, const Rect32& viewport,
+        TextCore::LineUnderlay underlay, const void* context)
     {
-        const TextCore::Block block = PlaceTextBlock(data, spans, content);
+        const bool clip = data->Overflow != Renderer::TextOverflow::Visible;
+        const Rect32 activeViewport = clip ? RectIntersection(content, viewport) : viewport;
+        const TextCore::Block block = PlaceTextBlock(data, spans, content, &activeViewport);
         const TextCore::Layout* layout = block.Layout;
         if (!layout || layout->LineCount == 0 || block.LineHeight <= 0.0f) return 0;
 
         const auto overflow = LineOverflowOf(data);
-        const bool clip = data->Overflow != Renderer::TextOverflow::Visible;
         data->Truncated = clip
             && ((i32)((f32)layout->LineCount * block.LineHeight) > content.Bottom - content.Top
                 || (data->Wrapping == TextWrap::NoWrap && TextCore::UnwrappedContentWidth(layout) > (f32)max(0, content.Right - content.Left)));
 
         u32 firstLine = 0;
         u32 lastLine = layout->LineCount;
-        if (clip)
-        {
-            Renderer::PushClipRect(content);
-            TextCore::VisibleLines(block, &firstLine, &lastLine);
-        }
+        TextCore::VisibleLines(block, &firstLine, &lastLine);
+        if (firstLine >= lastLine) return layout->LineCount;
+
+        if (clip) Renderer::PushClipRect(content);
         SArenaScope scratch = SArena_Scratch();
         TextCore::PreparedLines prepared = {};
         TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch, overflow);
-        TextCore::DrawLines(block, prepared, data->TextColor, overflow, spans.Paints, spans.PaintCount, underlay, context);
+        TextCore::DrawLines(block, prepared, data->TextColor, overflow, spans.Paints, spans.PaintCount, underlay, context,
+            data->StyleFlags);
         TextCore::ReleasePreparedLines(&prepared);
         if (clip) Renderer::PopClipRect();
         return layout->LineCount;
@@ -286,9 +436,10 @@ namespace UI
     Json::Value TextResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 9);
-        const Json::Value textVal = data.String.Data ? CaptureString(arena, data.String)
-                                                     : (data.LabelRun ? Json::MakeString(arena, TextCore::RunText(*data.LabelRun))
-                                                                      : Json::MakeString(arena, S("")));
+        const SChar* textBase = nullptr;
+        u32 textLen = 0;
+        Internal::TextSliceOf(&data, &textBase, &textLen);
+        const Json::Value textVal = textBase ? Json::MakeString(arena, textBase) : Json::MakeString(arena, S(""));
         Json::ObjectSet(arena, &value, S("text"), textVal);
         Json::ObjectSet(arena, &value, S("fontFamily"), data.FontFamily ? Json::MakeString(arena, data.FontFamily) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("fontSize"), Json::MakeNumber(data.FontSize));
@@ -315,32 +466,26 @@ namespace UI
         bool TryReuseLabelInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options, const InheritedStyle* inherited)
         {
             if (!slot->LabelRun) return false;
-            static const InheritedStyle s_none = {};
-            const InheritedStyle& from = inherited ? *inherited : s_none;
-            const SChar* fontFamily = InternFontFamily(options.Text.FontFamily ? options.Text.FontFamily : from.FontFamily);
-            const u16 fontSize = options.Text.FontSize.Or(from.FontSize).Or(Theme::FontSize());
-            const u16 styleFlags = options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
-            if (slot->FontFamily != fontFamily || slot->FontSize != fontSize || slot->StyleFlags != styleFlags) return false;
+            const ResolvedTextProps props = ResolveTextProps(options, inherited);
+            if (slot->FontFamily != props.FontFamily || slot->FontSize != props.FontSize || slot->StyleFlags != props.StyleFlags) return false;
 
             const u32 textLen = string.Data ? string.Data->Length : 0;
             const SChar* textBase = textLen ? string.Data->Base : nullptr;
             TextCore::LabelMetrics label = {};
             if (!TextCore::TryReuseLabelRun(slot->LabelRun, slot->LabelEpoch,
-                    { textBase, textLen, fontFamily, fontSize, styleFlags, nullptr, 0 }, &label))
+                    { textBase, textLen, props.FontFamily, props.FontSize, props.StyleFlags, nullptr, 0 }, &label))
             {
                 return false;
             }
 
-            const Renderer::TextOverflow overflow = options.Text.Overflow.Or(from.Overflow).Or(Renderer::TextOverflow::Hidden);
-            if (slot->Overflow != overflow) slot->Prepared = nullptr;
+            if (slot->Overflow != props.Overflow) slot->Prepared = nullptr;
             slot->String = {};
-            slot->TextColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-            slot->Align = options.Text.Alignment.Or(from.TextAlign).Or(Renderer::TextAlign::MiddleLeft);
-            slot->Overflow = overflow;
-            slot->Wrapping = options.Text.Wrapping.Or(from.Wrapping).Or(TextWrap::Wrap);
+            ApplyTextProps(slot, props);
             slot->Metrics = label.Face;
             slot->MetricsResolved = true;
-            slot->Lines = nullptr;
+            slot->BlockLayout = nullptr;
+            slot->BlockEpoch = 0;
+            slot->RetainedLines = nullptr;
             slot->HasHardBreak = false;
             slot->HasBreakOpportunity = label.HasBreakOpportunity;
             slot->HasTrailingSpace = label.HasTrailingSpace;
@@ -359,7 +504,10 @@ namespace UI
         element.ContentMinHeightIsNatural = 1;
 
         TextResult::Data& slot = element.DataAs<TextResult>();
-        if (!TryReuseLabelInPlace(&slot, string, options, inherited))
+        const bool reused = slot.BlockLayout
+                                ? Internal::TryReuseTextBlockInPlace(&slot, string, options, inherited, {})
+                                : TryReuseLabelInPlace(&slot, string, options, inherited);
+        if (!reused)
         {
             InitData(&slot, CopyFrameString(string), options, inherited);
         }

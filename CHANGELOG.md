@@ -18,6 +18,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 - Added `UI::ClearKeyboardFocus()`, `UI::ArrowNav`, `.ArrowNav(...)`, `.FocusScope()`, and focus
   scope stack helpers (`UI::PushFocusScope`, `UI::PopFocusScope`, `UI::IsFocusScopeActive`,
   `UI::WasFocusScopeCancelled`, `UI::IsInActiveFocusScope`).
+- Added opt-in retained `UI::RichTextState` (`UI::MakeRichTextState`, `UI::ReleaseRichTextState`,
+  `UI::SetRichText`, and `UI::RichText(id, state, options)`) for large or frequently scrolled rich
+  text documents.
 
 ### Changed
 
@@ -26,11 +29,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `IsInActiveKeyboardNavRoot`, `KeyboardNavRootCancelled`, `NavigateFromEvent`) with a single
   central focus target + focus scope stack, shrinking `UI::ElementState` from 48 to 32 bytes and
   rendering the focus ring via an O(depth) parent-chain replay instead of a full tree walk.
+- Unified stateless wrapped text layout across `UI::Text` and `UI::RichText` on a shared
+  budget-managed immutable layout cache (`TextCore::CachedLayout`) with cached `Run` wrap metrics,
+  eliminating per-frame string copies and re-wrapping on steady frames and link hover.
 
 ### Fixed
 
 - Fixed `MenuBar` failing to clear keyboard focus when closing a menu that had no prior focus
   target.
+- Fixed viewport culling for wrapped `UI::Text` and `UI::RichText` inside scrollable containers so
+  `DrawTextBlock` intersects against the active clip viewport instead of preparing and submitting
+  offscreen lines, and added vertical clip culling in `Renderer::Text::Draw`.
 
 ## [0.5.2] - 2026-12-08
 

@@ -16,9 +16,17 @@ namespace UI::Internal
         u32 PaintCount = 0;
     };
 
+    void TextSliceOf(const TextResult::Data* data, const SChar** outText, u32* outLength);
+    Rect32 VisibleClipRect(const Element* element);
+
     void InitText(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited);
-    TextCore::Block PlaceTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content);
+    void InitRetainedText(TextResult::Data* data, TextCore::State* retained, const ElementOptionsData& options,
+        const InheritedStyle* inherited);
+    bool TryReuseTextBlockInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options,
+        const InheritedStyle* inherited, const TextSpans& spans);
+    TextCore::Block PlaceTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content,
+        const Rect32* viewport = nullptr);
     Size32 MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextSpans& spans, Constraints constraints);
-    u32 DrawTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, TextCore::LineUnderlay underlay,
-        const void* context);
+    u32 DrawTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, const Rect32& viewport,
+        TextCore::LineUnderlay underlay, const void* context);
 }

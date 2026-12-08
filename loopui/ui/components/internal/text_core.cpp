@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/internal/text_core.h"
+#include "loopui/ui/components/internal/arena_cache.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/ui/theme.h"
@@ -82,9 +83,25 @@ namespace UI::TextCore
         size_t Bytes = 0;
         Renderer::InlineMetrics WholeMetrics = {};
         PreparedRange* Whole = nullptr; // in the run's storage, for as long as the run
+        WrapUnit* WrapUnits = nullptr;
+        u8* WrapFlags = nullptr;
+        u32 WrapUnitCount = 0;
+        f32 InitialCaret = 0.0f;
         u8 HasWholeMetrics : 1 = false;
+        u8 HasWrapMetrics : 1 = false;
         u8 HasBreakOpportunity : 1 = false;
         u8 HasTrailingSpace : 1 = false;
+    };
+
+    struct CachedLayout
+    {
+        Layout Value = {};
+        ParagraphShape* Shapes = nullptr;
+        f32 WrapWidth = 0.0f;
+        CachedLayout* NextHashMatch = nullptr;
+        u32 LastUsed = 0;
+        size_t Bytes = 0;
+        u8 BreakWords : 1 = false;
     };
 
     struct Paragraph
@@ -101,18 +118,10 @@ namespace UI::TextCore
 
     struct RunCache
     {
-        SSparseSet<Run*> Table = {};
-        State* Source = nullptr;
+        Internal::ArenaCache<Run> Cache = {};
         RunStorage* RetainedStorage = nullptr;
-        size_t LastLiveBytes = 0;
         u32 RunGeneration = 0;
         u32 RunFontGeneration = 0;
-        u32 RunClock = 0;
-        u32 OldestRunClock = 0;
-        u32 ClearEpoch = 1;
-        u32 LiveRunCount = 0;
-        u32 RunsTouchedThisClock = 0;
-        u8 HasRunGarbage : 1 = false;
     };
 
     struct FlowCache
@@ -147,7 +156,6 @@ namespace UI::TextCore
     struct State
     {
         Config Configuration = {};
-        SArena* TransientArena = nullptr;
         u32 PaintedFrame = 0;
         SArena ContentArena = {};
         SString Buffer = {};
@@ -160,6 +168,15 @@ namespace UI::TextCore
     namespace
     {
         void ReleaseLayoutStorage(State* state);
+        void ClearCachedLayouts();
+        void TrimCachedLayouts();
+
+        struct LayoutCache
+        {
+            Internal::ArenaCache<CachedLayout> Cache = {};
+            u32 Generation = 0;
+            u32 FontGeneration = 0;
+        };
 
         constexpr Bounds c_emptyBounds = { FLT_MAX, -FLT_MAX };
         constexpr u32 c_storagePoolCapacity = 32;
@@ -175,21 +192,34 @@ namespace UI::TextCore
         SArena g_storagePool[c_storagePoolCapacity] = {};
         u32 g_storagePoolCount = 0;
 
-        constexpr u32 c_labelRunMaxAge = 120;
-        constexpr u32 c_labelRunPressureMaxAge = 1;
-        constexpr size_t c_labelRunGarbageFloor = 1024u * 1024u;
-        constexpr size_t c_labelCacheBudgetBytes = 4u * 1024u * 1024u;
+        constexpr Internal::ArenaCacheConfig c_labelRunCacheConfig = {
+            .Name = "text run",
+            .ReserveBytes = c_sharedStorageReserve,
+            .BudgetBytes = 4u * 1024u * 1024u,
+            .GarbageFloor = 1024u * 1024u,
+            .MaxAge = 120,
+            .PressureMaxAge = 1,
+            .InitialCapacity = 16,
+        };
+        constexpr Internal::ArenaCacheConfig c_layoutCacheConfig = {
+            .Name = "cached text layouts",
+            .ReserveBytes = 256ull * 1024ull * 1024ull,
+            .BudgetBytes = 4u * 1024u * 1024u,
+            .GarbageFloor = 512u * 1024u,
+            .MaxAge = 120,
+            .PressureMaxAge = 1,
+            .InitialCapacity = 64,
+        };
         constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
         constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
 
         SArena* g_frameTextArena = nullptr;
-        SArray<State*> g_frameStates = {};
         SArray<Run*> g_frameRuns = {};
 
-        // The label cache: one state for the process, so it needs no arena of its own.
         State g_labelState;
         State* g_labels = nullptr;
         u32 g_labelCheckedFrame = 0;
+        LayoutCache g_layoutCache = {};
 
 #if defined(_DEBUG)
         u64 g_textThread = 0;
@@ -741,59 +771,29 @@ namespace UI::TextCore
         {
             state->Runs.RetainedStorage = MakeStorage(c_sharedStorageReserve);
             state->Runs.RetainedStorage->References = 1;
-            state->Runs.Table = SSparseSet_MakeInArena<Run*>(&state->Runs.RetainedStorage->Arena, 16);
+            state->Runs.Cache.Table = SSparseSet_MakeInArena<Run*>(&state->Runs.RetainedStorage->Arena, c_labelRunCacheConfig.InitialCapacity);
         }
         const u64 hash = RequestHash(request);
-        Run** head = SSparseSet_Find(&state->Runs.Table, hash);
-        for (Run* candidate = head ? *head : nullptr; candidate; candidate = candidate->NextHashMatch)
+        if (Run* existing = Internal::ArenaCache_Find(&state->Runs.Cache, hash, [&](const Run& c) { return SameRequest(c.Request, request); }))
         {
-            if (!SameRequest(candidate->Request, request)) continue;
-            if (candidate->LastUsed != state->Runs.RunClock)
-            {
-                candidate->LastUsed = state->Runs.RunClock;
-                state->Runs.RunsTouchedThisClock++;
-            }
-            return candidate;
+            Internal::ArenaCache_Touch(&state->Runs.Cache, existing);
+            return existing;
         }
         Run* run = MakeRun(request, state->Runs.RetainedStorage);
         if (!run) return nullptr;
-        head = SSparseSet_GetOrCreate(&state->Runs.Table, hash);
-        if (!head)
+        if (!Internal::ArenaCache_Insert(&state->Runs.Cache, hash, run))
         {
             ReleaseRun(run);
             Log::Error("TextCore: could not index retained text");
             return nullptr;
         }
-        if (state->Runs.LiveRunCount == 0) state->Runs.OldestRunClock = state->Runs.RunClock;
-        run->LastUsed = state->Runs.RunClock;
-        run->NextHashMatch = *head;
-        *head = run;
-        state->Runs.LiveRunCount++;
-        state->Runs.RunsTouchedThisClock++;
         return run;
     }
 
     void ClearRuns(State* state)
     {
         if (!state) return;
-        for (u32 i = 0; i < state->Runs.Table.HighWater; i++)
-        {
-            if (!state->Runs.Table.Alive[i]) continue;
-            for (Run* run = state->Runs.Table.Values[i]; run;)
-            {
-                Run* next = run->NextHashMatch;
-                run->NextHashMatch = nullptr;
-                ReleaseRun(run);
-                run = next;
-            }
-        }
-        state->Runs.Table = {};
-        state->Runs.ClearEpoch++;
-        state->Runs.OldestRunClock = state->Runs.RunClock;
-        state->Runs.LastLiveBytes = 0;
-        state->Runs.LiveRunCount = 0;
-        state->Runs.RunsTouchedThisClock = 0;
-        state->Runs.HasRunGarbage = false;
+        Internal::ArenaCache_ClearEntries(&state->Runs.Cache, [](Run* run) { ReleaseRun(run); });
         ReleaseStorage(state->Runs.RetainedStorage);
         state->Runs.RetainedStorage = nullptr;
     }
@@ -802,80 +802,17 @@ namespace UI::TextCore
     {
         void TouchRun(State* state, Run* run)
         {
-            if (!state || !run) return;
-            if (run->LastUsed != state->Runs.RunClock)
-            {
-                run->LastUsed = state->Runs.RunClock;
-                state->Runs.RunsTouchedThisClock++;
-            }
+            if (state) Internal::ArenaCache_Touch(&state->Runs.Cache, run);
         }
 
         void TrimLabelRuns(State* state)
         {
             if (!state) return;
-            const auto advanceClock = [state]
-            {
-                state->Runs.RunsTouchedThisClock = 0;
-                state->Runs.RunClock++;
-            };
-
-            if (state->Runs.RunsTouchedThisClock == state->Runs.LiveRunCount && !state->Runs.HasRunGarbage)
-            {
-                state->Runs.OldestRunClock = state->Runs.RunClock;
-                return advanceClock();
-            }
-
             RunStorage* storage = state->Runs.RetainedStorage;
-            const size_t used = storage ? storage->Arena.Used : 0;
-            // Under budget, keep unused runs warm across brief unmounts; under churn past the budget,
-            // fall back to 1-frame retention (never 0, so TryReuseLabelRun never sees an evicted run).
-            const bool overBudget = used > c_labelCacheBudgetBytes && used > state->Runs.LastLiveBytes + c_labelRunGarbageFloor;
-            const u32 maxAge = overBudget ? c_labelRunPressureMaxAge : c_labelRunMaxAge;
-            if (!overBudget && !state->Runs.HasRunGarbage && state->Runs.RunClock - state->Runs.OldestRunClock <= maxAge)
-            {
-                return advanceClock();
-            }
-
-            bool emptiedChain = false;
-            size_t liveBytes = 0;
-            u32 liveCount = 0;
-            u32 oldestClock = state->Runs.RunClock;
-            for (u32 i = 0; i < state->Runs.Table.HighWater; i++)
-            {
-                if (!state->Runs.Table.Alive[i]) continue;
-                Run** link = &state->Runs.Table.Values[i];
-                while (Run* run = *link)
-                {
-                    if (state->Runs.RunClock - run->LastUsed <= maxAge)
-                    {
-                        liveBytes += run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0);
-                        liveCount++;
-                        oldestClock = min(oldestClock, run->LastUsed);
-                        link = &run->NextHashMatch;
-                        continue;
-                    }
-                    *link = run->NextHashMatch;
-                    run->NextHashMatch = nullptr;
-                    ReleaseRun(run);
-                }
-                emptiedChain |= state->Runs.Table.Values[i] == nullptr;
-            }
-            state->Runs.LiveRunCount = liveCount;
-            state->Runs.OldestRunClock = liveCount ? oldestClock : state->Runs.RunClock;
-            if (emptiedChain) SSparseSet_Prune(&state->Runs.Table, [](u64, Run* head) { return head == nullptr; });
-
-            if (storage)
-            {
-                const SSparseSet<Run*>& runs = state->Runs.Table;
-                liveBytes += sizeof(RunStorage)
-                    + (size_t)runs.DenseCapacity * (sizeof(Run*) + sizeof(u64) + sizeof(u8) + sizeof(u32))
-                    + (size_t)runs.SparseCapacity * sizeof(SSparseSetInternal::Slot);
-                state->Runs.LastLiveBytes = liveBytes;
-                const size_t garbage = used > liveBytes ? used - liveBytes : 0;
-                state->Runs.HasRunGarbage = garbage > c_labelRunGarbageFloor;
-                if (garbage > c_labelRunGarbageFloor && garbage > liveBytes) ClearRuns(state);
-            }
-            advanceClock();
+            Internal::ArenaCache_Trim(&state->Runs.Cache, storage ? &storage->Arena : nullptr, sizeof(RunStorage), c_labelRunCacheConfig,
+                [](Run* run) { ReleaseRun(run); },
+                [](const Run* run) { return run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0); },
+                [state] { ClearRuns(state); });
         }
 
         void EnsureFrameArrays()
@@ -887,7 +824,6 @@ namespace UI::TextCore
                 g_frameTextArena = SArena_Create({ .Name = "frame text", .Trim = SArenaTrim::Adaptive, .RetainFloor = c_frameTextRetainBytes,
                     .TrimMinimum = c_frameTextTrimBytes });
             }
-            g_frameStates = SArray_Make<State*>(g_frameTextArena);
             g_frameRuns = SArray_Make<Run*>(g_frameTextArena);
         }
 
@@ -897,7 +833,7 @@ namespace UI::TextCore
             if (!g_labels)
             {
                 memset(&g_labelState, 0, sizeof(g_labelState));
-                g_labelState.Runs.ClearEpoch = 1;
+                g_labelState.Runs.Cache.ClearEpoch = 1;
                 g_labelState.History.UndoBudgetBytes = 1;
                 g_labels = &g_labelState;
             }
@@ -907,6 +843,10 @@ namespace UI::TextCore
                 g_labelCheckedFrame = frame;
                 const u32 metricsGen = Renderer::GetFontMetricsGeneration();
                 const u32 fontGen = Renderer::GetDefaultFontGeneration();
+                if (g_layoutCache.Cache.OwnedArena.Base && (g_layoutCache.Generation != metricsGen || g_layoutCache.FontGeneration != fontGen))
+                {
+                    ClearCachedLayouts();
+                }
                 if (g_labels->Runs.RetainedStorage && (g_labels->Runs.RunGeneration != metricsGen || g_labels->Runs.RunFontGeneration != fontGen))
                 {
                     ClearRuns(g_labels);
@@ -941,7 +881,7 @@ namespace UI::TextCore
             run->HasTrailingSpace = last == u' ' || last == u'\t';
             run->HasWholeMetrics = true;
         }
-        if (outEpoch) *outEpoch = labels->Runs.ClearEpoch;
+        if (outEpoch) *outEpoch = labels->Runs.Cache.ClearEpoch;
         if (outMetrics)
         {
             outMetrics->Face = run->WholeMetrics;
@@ -958,7 +898,7 @@ namespace UI::TextCore
     {
         if (!run) return false;
         State* labels = Labels();
-        if (epoch != labels->Runs.ClearEpoch || !run->HasWholeMetrics || run->Request.Length != request.Length
+        if (epoch != labels->Runs.Cache.ClearEpoch || !run->HasWholeMetrics || run->Request.Length != request.Length
             || (request.Length && memcmp(run->Request.Text, request.Text, (size_t)request.Length * sizeof(SChar)) != 0))
         {
             return false;
@@ -984,27 +924,13 @@ namespace UI::TextCore
         return run->Whole;
     }
 
-    State* MakeFrameLabelState()
-    {
-        EnsureFrameArrays();
-        State* state = MakeState(g_frameTextArena);
-        if (state)
-        {
-            state->TransientArena = g_frameTextArena;
-            state->Runs.Source = Labels();
-            SArray_Push(&g_frameStates, state);
-        }
-        return state;
-    }
-
     void EndLabelFrame()
     {
-        if (!g_frameTextArena && !g_labels && g_frameRuns.Count == 0 && g_frameStates.Count == 0) return;
+        if (!g_frameTextArena && !g_labels && g_frameRuns.Count == 0 && !g_layoutCache.Cache.OwnedArena.Base) return;
         CheckThread();
         for (u32 i = 0; i < g_frameRuns.Count; i++) ReleaseRun(g_frameRuns.Data[i]);
-        for (u32 i = 0; i < g_frameStates.Count; i++) ReleaseState(g_frameStates.Data[i]);
         g_frameRuns = {};
-        g_frameStates = {};
+        TrimCachedLayouts();
         TrimLabelRuns(g_labels);
         SArena_Reset(g_frameTextArena);
     }
@@ -1014,6 +940,7 @@ namespace UI::TextCore
         // The process is shutting down after its UI threads: this thread takes text over, then lets go.
         ForgetThread();
         EndLabelFrame();
+        ClearCachedLayouts();
         ReleaseState(g_labels);
         g_labels = nullptr;
         g_labelCheckedFrame = 0;
@@ -1043,8 +970,6 @@ namespace UI::TextCore
             if (state->Configuration.Editable)
                 state->Buffer = SStringInternal::MakeGrowableInOwnedArena(&state->ContentArena,
                     state->Configuration.InitialCapacity, state->Configuration.BufferReserve);
-            else if (state->TransientArena)
-                state->Buffer = SString_MakeEmpty(state->TransientArena, 1);
             else
             {
                 state->ContentArena = SArena_MakeWithReserve(ContentStorageBytes(0), "text content");
@@ -1126,19 +1051,14 @@ namespace UI::TextCore
         }
         else if (!state->Configuration.Editable)
         {
-            SArena* arena = state->TransientArena;
-            if (!arena)
+            const size_t bytes = ContentStorageBytes(length);
+            if (state->ContentArena.Reserved < bytes)
             {
-                const size_t bytes = ContentStorageBytes(length);
-                if (state->ContentArena.Reserved < bytes)
-                {
-                    if (state->ContentArena.Base) SArena_Release(&state->ContentArena);
-                    state->ContentArena = SArena_MakeWithReserve(bytes, "text content");
-                }
-                arena = &state->ContentArena;
-                SArena_Reset(arena);
+                if (state->ContentArena.Base) SArena_Release(&state->ContentArena);
+                state->ContentArena = SArena_MakeWithReserve(bytes, "text content");
             }
-            state->Buffer = SString_Make(arena, length + 1, text, length);
+            SArena_Reset(&state->ContentArena);
+            state->Buffer = SString_Make(&state->ContentArena, length + 1, text, length);
         }
         else
         {
@@ -1191,9 +1111,8 @@ namespace UI::TextCore
 
         // The half the next layout is built in, emptied and able to hold `bytes`. One too small is
         // made again at the size needed, which is safe as it holds nothing in use.
-        SArena* NextHalf(State* state, ArenaPair* pair, size_t bytes)
+        SArena* NextHalf(ArenaPair* pair, size_t bytes)
         {
-            if (state->TransientArena) return state->TransientArena;
             SArena* half = &pair->Halves[pair->Index ^ 1];
             bytes += c_layoutReserveSlack;
             if (half->Base && half->Reserved < bytes) SArena_Release(half);
@@ -1358,26 +1277,31 @@ namespace UI::TextCore
             }
         }
 
-        u32 BuildWrapUnits(SArena* scratch, const SChar* text, u32 length, const Run& run, WrapUnit** outUnits,
-            u8** outFlags)
+        void EnsureWrapMetrics(Run* run)
         {
-            EnsureIndex(run);
-            const auto& shaped = run.Shaped;
-            SArray<WrapUnit> units = SArray_Make<WrapUnit>(scratch, max(run.BoundaryCount, 1u));
-            for (u32 i = 1; i < run.BoundaryCount; i++)
+            if (!run || run->HasWrapMetrics) return;
+            EnsureIndex(*run);
+            SArena* arena = &run->Storage->Arena;
+            const size_t before = arena->Used;
+            const u32 count = run->BoundaryCount > 0 ? run->BoundaryCount - 1 : 0;
+            WrapUnit* units = count ? (WrapUnit*)SArena_Alloc(arena, (size_t)count * sizeof(WrapUnit), alignof(WrapUnit)) : nullptr;
+            for (u32 i = 0; i < count; i++)
             {
-                const u32 end = run.Boundaries[i].Position;
-                SArray_Push(&units, WrapUnit{ end, CaretBoundaryX(shaped, end) });
+                const u32 end = run->Boundaries[i + 1].Position;
+                units[i] = { end, CaretBoundaryX(run->Shaped, end) };
             }
 
-            const size_t flagBytes = WrapUnitFlagBytes(units.Count);
-            u8* packedFlags = flagBytes ? (u8*)SArena_Alloc(scratch, flagBytes, alignof(u8)) : nullptr;
+            const size_t flagBytes = WrapUnitFlagBytes(count);
+            u8* packedFlags = flagBytes ? (u8*)SArena_Alloc(arena, flagBytes, alignof(u8)) : nullptr;
             if (flagBytes) memset(packedFlags, 0, flagBytes);
-            ClassifyWrapUnits(text, length, units.Data, packedFlags, units.Count);
+            ClassifyWrapUnits(run->Request.Text, run->Request.Length, units, packedFlags, count);
 
-            *outUnits = units.Data;
-            *outFlags = packedFlags;
-            return units.Count;
+            run->WrapUnits = units;
+            run->WrapFlags = packedFlags;
+            run->WrapUnitCount = count;
+            run->InitialCaret = CaretBoundaryX(run->Shaped, 0);
+            run->HasWrapMetrics = true;
+            run->Bytes += arena->Used - before;
         }
 
         u64 HashParagraph(const SChar* text, u32 length)
@@ -1451,18 +1375,18 @@ namespace UI::TextCore
             }
         }
 
-        bool AnalyzeParagraph(State* cache, SArena* metricArena, const SChar* text, u32 length, const SChar* fontFamily, u16 fontSize,
+        bool AnalyzeParagraph(const SChar* text, u32 length, const SChar* fontFamily, u16 fontSize,
             u16 styleFlags, const Renderer::Text::StyleSpan* spans, u32 spanCount, ParagraphShape* outShape)
         {
             *outShape = {};
             const Renderer::Text::ShapeRequest request = ShapeRequestFor(text, length, fontFamily, fontSize, styleFlags, spans, spanCount);
-            State* runs = cache->Runs.Source ? cache->Runs.Source : cache;
-            outShape->Retained = cache->TransientArena ? Retain(runs, request) : MakeRun(request);
+            outShape->Retained = MakeRun(request);
             if (!outShape->Retained) return false;
-            if (cache->TransientArena) AddRef(outShape->Retained);
-            outShape->WrapUnitCount =
-                BuildWrapUnits(metricArena, text, length, *outShape->Retained, &outShape->WrapUnits, &outShape->WrapFlags);
-            outShape->InitialCaret = CaretBoundaryX(outShape->Retained->Shaped, 0);
+            EnsureWrapMetrics(outShape->Retained);
+            outShape->WrapUnits = outShape->Retained->WrapUnits;
+            outShape->WrapFlags = outShape->Retained->WrapFlags;
+            outShape->WrapUnitCount = outShape->Retained->WrapUnitCount;
+            outShape->InitialCaret = outShape->Retained->InitialCaret;
             outShape->LineHeight = outShape->Retained->Shaped.PrimaryMetrics.LineHeight;
             outShape->HasMetrics = true;
             return true;
@@ -1768,7 +1692,7 @@ namespace UI::TextCore
                 if (!previous[i].Shape || !previous[i].Shape->HasMetrics) return false;
             }
 
-            SArena* layoutArena = NextHalf(cache, &cache->Flow.Layouts, LayoutBytes(count, length));
+            SArena* layoutArena = NextHalf(&cache->Flow.Layouts, LayoutBytes(count, length));
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
 
@@ -1805,17 +1729,17 @@ namespace UI::TextCore
             const u32 previousCount = shapeUsable ? ownedPreviousCount : 0;
 
             const u32 count = CountParagraphs(text, length);
-            SArena* layoutArena = NextHalf(cache, &cache->Flow.Layouts, LayoutBytes(count, length));
+            SArena* layoutArena = NextHalf(&cache->Flow.Layouts, LayoutBytes(count, length));
             Paragraph* paragraphs = (Paragraph*)SArena_Alloc(layoutArena, (size_t)count * sizeof(Paragraph), alignof(Paragraph));
             memset(paragraphs, 0, (size_t)count * sizeof(Paragraph));
 
-            SArena* nextMetricArena = NextHalf(cache, &cache->Flow.Metrics, MetricBytes(count));
+            SArena* nextMetricArena = NextHalf(&cache->Flow.Metrics, MetricBytes(count));
             ParagraphShape* shapes =
                 (ParagraphShape*)SArena_Alloc(nextMetricArena, (size_t)count * sizeof(ParagraphShape), alignof(ParagraphShape));
             memset(shapes, 0, (size_t)count * sizeof(ParagraphShape));
             InitializeParagraphs(text, length, paragraphs, shapes, count);
             // The budget is for the wrap metrics cloned below, not the paragraph array before them.
-            const size_t metricBudget = cache->TransientArena ? SIZE_MAX : nextMetricArena->Used + ReflowMetricMemoryBudget;
+            const size_t metricBudget = nextMetricArena->Used + ReflowMetricMemoryBudget;
 
             const Paragraph** sources = (const Paragraph**)SArena_Alloc(scratch, (size_t)count * sizeof(Paragraph*), alignof(Paragraph*));
             memset(sources, 0, (size_t)count * sizeof(Paragraph*));
@@ -1850,7 +1774,6 @@ namespace UI::TextCore
             }
 
             size_t fullShapeBytes = 0;
-            size_t* fullShapeBudget = cache->TransientArena ? nullptr : &fullShapeBytes;
             const bool breakWords = BreaksWords(cache);
 
             // Each paragraph that needs shaping is analyzed, measured, wrapped and kept or let go
@@ -1858,7 +1781,6 @@ namespace UI::TextCore
             // a large document holds one paragraph's analysis at a time, not all of them.
             u8* analyzedHere = (u8*)SArena_Alloc(scratch, count, alignof(u8));
             memset(analyzedHere, 0, count);
-            const bool scratchIsOwn = scratch != nextMetricArena && scratch != layoutArena;
             for (u32 i = 0; i < count; i++)
             {
                 const Paragraph* source = sources[i];
@@ -1870,17 +1792,17 @@ namespace UI::TextCore
                 u32 paraSpanCount = 0;
                 SliceParagraphSpans(scratch, spans, spanCount, paragraphs[i].Start, paragraphs[i].Length, &paraSpans, &paraSpanCount);
                 ParagraphShape analyzed = {};
-                if (AnalyzeParagraph(cache, scratch, text + paragraphs[i].Start, paragraphs[i].Length, fontFamily, fontSize, styleFlags,
+                if (AnalyzeParagraph(text + paragraphs[i].Start, paragraphs[i].Length, fontFamily, fontSize, styleFlags,
                         paraSpans, paraSpanCount, &analyzed))
                 {
                     analyzedHere[i] = 1;
                     if (spanCount) lineHeight = max(lineHeight, analyzed.LineHeight);
                     CloneWrapMetrics(analyzed, nextMetricArena, metricBudget, &shapes[i]);
                     if (!paragraphs[i].Lines) WrapParagraph(&paragraphs[i], layoutArena, scratch, wrapWidth, analyzed, breakWords);
-                    RetainFullShape(analyzed.Retained, fullShapeBudget, &shapes[i]);
+                    RetainFullShape(analyzed.Retained, &fullShapeBytes, &shapes[i]);
                 }
                 ReleaseShapes(&analyzed, 1);
-                if (scratchIsOwn) SArena_PopTo(mark);
+                SArena_PopTo(mark);
             }
 
             // Then the paragraphs kept from the previous layout, after the new ones in the budgets.
@@ -1893,7 +1815,7 @@ namespace UI::TextCore
                 if (sourceShape->HasMetrics) CloneWrapMetrics(*sourceShape, nextMetricArena, metricBudget, &shapes[i]);
                 if (!paragraphs[i].Lines && sourceShape->HasMetrics)
                     WrapParagraph(&paragraphs[i], layoutArena, scratch, wrapWidth, *sourceShape, breakWords);
-                if (sourceShape->Retained) RetainFullShape(sourceShape->Retained, fullShapeBudget, &shapes[i]);
+                if (sourceShape->Retained) RetainFullShape(sourceShape->Retained, &fullShapeBytes, &shapes[i]);
             }
 
             Layout* layout =
@@ -1907,7 +1829,7 @@ namespace UI::TextCore
             ReleaseShapes(ownedPreviousShapes, ownedPreviousCount);
 
             Flip(&cache->Flow.Metrics, true);
-            if (!cache->TransientArena) SArena_Trim(nextMetricArena, nextMetricArena->Used);
+            SArena_Trim(nextMetricArena, nextMetricArena->Used);
             Flip(&cache->Flow.Layouts);
         }
 
@@ -1961,7 +1883,6 @@ namespace UI::TextCore
         const Renderer::Text::StyleSpan* spans, u32 spanCount)
     {
         if (!cache || !scratch) return nullptr;
-        S_FAIL_IF(cache->TransientArena == scratch);
         const SString content = GetText(cache);
         const SChar* text = content.Data->Base;
         const u32 length = content.Data->Length;
@@ -2004,6 +1925,199 @@ namespace UI::TextCore
         cache->Flow.Current->StyleFlags = styleFlags;
         return cache->Flow.Current;
     }
+
+    namespace
+    {
+        f32 NormalizeWrapWidth(f32 width) { return width <= 0.0f ? 0.0f : width; }
+
+        void ReleaseCachedLayoutRuns(CachedLayout* entry)
+        {
+            if (!entry || !entry->Shapes) return;
+            for (u32 i = 0; i < entry->Value.ParagraphCount; i++)
+            {
+                if (entry->Shapes[i].Retained) ReleaseRun(entry->Shapes[i].Retained);
+                entry->Shapes[i].Retained = nullptr;
+            }
+        }
+
+        void ClearCachedLayouts()
+        {
+            Internal::ArenaCache_Clear(&g_layoutCache.Cache, ReleaseCachedLayoutRuns);
+        }
+
+        SArena* EnsureLayoutCache()
+        {
+            const bool fresh = !g_layoutCache.Cache.OwnedArena.Base;
+            SArena* arena = Internal::ArenaCache_Ensure(&g_layoutCache.Cache, c_layoutCacheConfig);
+            if (fresh)
+            {
+                g_layoutCache.Generation = Renderer::GetFontMetricsGeneration();
+                g_layoutCache.FontGeneration = Renderer::GetDefaultFontGeneration();
+            }
+            return arena;
+        }
+
+        void TouchCachedLayout(State* labels, CachedLayout* entry)
+        {
+            if (!Internal::ArenaCache_Touch(&g_layoutCache.Cache, entry)) return;
+            for (u32 i = 0; i < entry->Value.ParagraphCount; i++)
+            {
+                if (entry->Shapes[i].Retained) TouchRun(labels, entry->Shapes[i].Retained);
+            }
+        }
+
+        void TrimCachedLayouts()
+        {
+            Internal::ArenaCache_Trim(&g_layoutCache.Cache, c_layoutCacheConfig, ReleaseCachedLayoutRuns);
+        }
+
+        u64 LayoutRequestHash(const LayoutRequest& request)
+        {
+            u64 hash = 14695981039346656037ull;
+            const auto add = [&hash](u32 value) { hash = (hash ^ value) * 1099511628211ull; };
+            for (u32 i = 0; i < request.Length; i++) add((u16)request.Text[i]);
+            add(request.Length);
+            if (request.FontFamily)
+                for (const SChar* c = request.FontFamily; *c; c++) add((u16)*c);
+            add(request.FontFamily != nullptr);
+            add(request.FontSize);
+            add(Renderer::Text::FontStyleFlags(request.StyleFlags));
+            const f32 wrapWidth = NormalizeWrapWidth(request.WrapWidth);
+            u32 widthBits = 0;
+            memcpy(&widthBits, &wrapWidth, sizeof(widthBits));
+            add(widthBits);
+            add(request.BreakWords ? 1u : 0u);
+            if (request.SpanCount)
+            {
+                const u64 sh = HashSpans(request.Spans, request.SpanCount, request.Length);
+                add((u32)sh);
+                add((u32)(sh >> 32));
+            }
+            return hash;
+        }
+
+        bool SameLayoutContent(const CachedLayout& entry, const LayoutRequest& request)
+        {
+            const Layout& layout = entry.Value;
+            if (layout.TextLength != request.Length || layout.FontSize != request.FontSize
+                || Renderer::Text::FontStyleFlags(layout.StyleFlags) != Renderer::Text::FontStyleFlags(request.StyleFlags)
+                || entry.BreakWords != (request.BreakWords ? 1u : 0u) || layout.SpanCount != request.SpanCount
+                || !SameString(layout.FontFamily, request.FontFamily)) return false;
+            if (request.Length && layout.Text != request.Text
+                && memcmp(layout.Text, request.Text, (size_t)request.Length * sizeof(SChar)) != 0) return false;
+            for (u32 i = 0; i < request.SpanCount; i++)
+            {
+                const auto& x = layout.Spans[i];
+                const auto& y = request.Spans[i];
+                const u32 start = min(y.Start, request.Length);
+                if (x.Start != start || x.Length != min(y.Length, request.Length - start)
+                    || Renderer::Text::FontStyleFlags(x.StyleFlags) != Renderer::Text::FontStyleFlags(y.StyleFlags)
+                    || x.FontSize != y.FontSize || !SameString(x.FontFamily, y.FontFamily)) return false;
+            }
+            return true;
+        }
+
+        bool SameLayoutRequest(const CachedLayout& entry, const LayoutRequest& request)
+        {
+            return entry.WrapWidth == NormalizeWrapWidth(request.WrapWidth) && SameLayoutContent(entry, request);
+        }
+
+        SChar* CopyStringToArena(SArena* arena, const SChar* text, u32 length)
+        {
+            SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            if (length) memcpy(copy, text, (size_t)length * sizeof(SChar));
+            copy[length] = 0;
+            return copy;
+        }
+    }
+
+    CachedLayout* AcquireLayout(const LayoutRequest& request, SArena* scratch, u32* outEpoch)
+    {
+        if (!scratch) return nullptr;
+        State* labels = Labels();
+        SArena* arena = EnsureLayoutCache();
+        if (outEpoch) *outEpoch = g_layoutCache.Cache.ClearEpoch;
+
+        const u64 hash = LayoutRequestHash(request);
+        if (CachedLayout* existing = Internal::ArenaCache_Find(&g_layoutCache.Cache, hash,
+                [&](const CachedLayout& e) { return SameLayoutRequest(e, request); }))
+        {
+            TouchCachedLayout(labels, existing);
+            return existing;
+        }
+
+        const size_t before = arena->Used;
+        const u16 fontStyleFlags = Renderer::Text::FontStyleFlags(request.StyleFlags);
+        const f32 wrapWidth = NormalizeWrapWidth(request.WrapWidth);
+        const SChar* ownedText = CopyStringToArena(arena, request.Text ? request.Text : S(""), request.Length);
+
+        SArenaScope scratchScope(scratch);
+        const u32 paragraphCount = CountParagraphs(ownedText, request.Length);
+        Paragraph* paragraphs = (Paragraph*)SArena_Alloc(arena, (size_t)paragraphCount * sizeof(Paragraph), alignof(Paragraph));
+        memset(paragraphs, 0, (size_t)paragraphCount * sizeof(Paragraph));
+        ParagraphShape* shapes = (ParagraphShape*)SArena_Alloc(arena, (size_t)paragraphCount * sizeof(ParagraphShape), alignof(ParagraphShape));
+        memset(shapes, 0, (size_t)paragraphCount * sizeof(ParagraphShape));
+        InitializeParagraphs(ownedText, request.Length, paragraphs, shapes, paragraphCount);
+
+        f32 lineHeight = Renderer::MeasureFontMetrics(request.FontFamily, request.FontSize, fontStyleFlags).LineHeight;
+        for (u32 i = 0; i < paragraphCount; i++)
+        {
+            const SArenaMark mark = SArena_Mark(scratch);
+            const Renderer::Text::StyleSpan* paraSpans = nullptr;
+            u32 paraSpanCount = 0;
+            SliceParagraphSpans(scratch, request.Spans, request.SpanCount, paragraphs[i].Start, paragraphs[i].Length,
+                &paraSpans, &paraSpanCount);
+            const Renderer::Text::ShapeRequest shapeReq = ShapeRequestFor(ownedText + paragraphs[i].Start, paragraphs[i].Length,
+                request.FontFamily, request.FontSize, fontStyleFlags, paraSpans, paraSpanCount);
+            Run* run = Retain(labels, shapeReq);
+            if (run)
+            {
+                AddRef(run);
+                EnsureWrapMetrics(run);
+                shapes[i].Retained = run;
+                shapes[i].WrapUnits = run->WrapUnits;
+                shapes[i].WrapFlags = run->WrapFlags;
+                shapes[i].WrapUnitCount = run->WrapUnitCount;
+                shapes[i].InitialCaret = run->InitialCaret;
+                shapes[i].LineHeight = run->Shaped.PrimaryMetrics.LineHeight;
+                shapes[i].HasMetrics = true;
+                if (request.SpanCount) lineHeight = max(lineHeight, shapes[i].LineHeight);
+                WrapParagraph(&paragraphs[i], arena, scratch, wrapWidth, shapes[i], request.BreakWords);
+            }
+            SArena_PopTo(mark);
+        }
+
+        CachedLayout* entry = SArena_PushAndZeroStruct(arena, CachedLayout);
+        entry->Shapes = shapes;
+        entry->WrapWidth = wrapWidth;
+        entry->BreakWords = request.BreakWords ? 1u : 0u;
+        Layout* built = CreateLayout(arena, paragraphs, paragraphCount, lineHeight, ownedText, request.FontFamily, request.FontSize,
+            fontStyleFlags, request.Spans, request.SpanCount);
+        entry->Value = *built;
+        entry->Bytes = arena->Used - before;
+        Internal::ArenaCache_Insert(&g_layoutCache.Cache, hash, entry);
+        return entry;
+    }
+
+    bool TryReuseLayoutContent(CachedLayout* layout, u32 epoch, const LayoutRequest& request)
+    {
+        State* labels = Labels();
+        if (!layout || !g_layoutCache.Cache.OwnedArena.Base || epoch != g_layoutCache.Cache.ClearEpoch) return false;
+        if (!SameLayoutContent(*layout, request)) return false;
+        TouchCachedLayout(labels, layout);
+        return true;
+    }
+
+    bool TryReuseLayoutWidth(CachedLayout* layout, u32 epoch, f32 wrapWidth)
+    {
+        State* labels = Labels();
+        if (!layout || !g_layoutCache.Cache.OwnedArena.Base || epoch != g_layoutCache.Cache.ClearEpoch) return false;
+        if (layout->WrapWidth != NormalizeWrapWidth(wrapWidth)) return false;
+        TouchCachedLayout(labels, layout);
+        return true;
+    }
+
+    const Layout* LayoutOf(const CachedLayout* layout) { return layout ? &layout->Value : nullptr; }
 
     f32 UnwrappedContentWidth(const Layout* layout)
     {
@@ -2131,12 +2245,13 @@ namespace UI::TextCore
     }
 
     void DrawLine(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, Rect32 rect, Color color,
-        Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount)
+        Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount,
+        u16 decorations)
     {
         ShapedRange range = {};
         if (!GetShapedRange(layout, lineIndex, prepared, &range)) return;
-        const u16 decorations = Renderer::Text::DecorationStyleFlags(layout->StyleFlags);
-        if (!paints || paintCount == 0) return Draw(range, rect, color, align, overflow, decorations);
+        const u16 deco = Renderer::Text::DecorationStyleFlags(decorations);
+        if (!paints || paintCount == 0) return Draw(range, rect, color, align, overflow, deco);
 
         const Line& line = layout->Lines[lineIndex];
         const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
@@ -2150,7 +2265,7 @@ namespace UI::TextCore
             const u32 end = min(paints[i].Start + paints[i].Length, lineEnd);
             if (end > start) local[localCount++] = { start - paragraphStart, end - start, paints[i].TextColor, paints[i].Decorations };
         }
-        Draw(range, rect, color, align, overflow, decorations, local, localCount);
+        Draw(range, rect, color, align, overflow, deco, local, localCount);
     }
 
     Caret CaretFromIndex(const Layout* layout, u32 index, const PreparedLines* prepared)
@@ -2216,13 +2331,14 @@ namespace UI::TextCore
         }
     }
 
-    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align)
+    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align, const Rect32* viewport)
     {
         constexpr Renderer::TextAlign c_lineAligns[] = {
             Renderer::TextAlign::MiddleLeft, Renderer::TextAlign::Center, Renderer::TextAlign::MiddleRight };
         Block block = {};
         block.Layout = layout;
         block.Content = content;
+        block.Viewport = viewport ? *viewport : content;
         block.Top = content.Top;
         block.LineHeight = lineHeight;
         block.Align = c_lineAligns[HorizontalOf(align)];
@@ -2261,8 +2377,16 @@ namespace UI::TextCore
         *outLast = count;
         if (!layout || block.LineHeight <= 0.0f) return;
 
-        const f32 top = (f32)block.Content.Top + block.ScrollY - (f32)block.Top;
-        const f32 bottom = (f32)block.Content.Bottom + block.ScrollY - (f32)block.Top;
+        const Rect32 view = block.Viewport;
+        if (view.Right <= view.Left || view.Bottom <= view.Top)
+        {
+            *outFirst = 0;
+            *outLast = 0;
+            return;
+        }
+
+        const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
+        const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
         const i64 first = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
         const i64 last = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
         *outFirst = (u32)max(0LL, min(first, (i64)count));
@@ -2288,7 +2412,7 @@ namespace UI::TextCore
     }
 
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
-        const Renderer::Text::PaintSpan* paints, u32 paintCount, LineUnderlay underlay, const void* context)
+        const Renderer::Text::PaintSpan* paints, u32 paintCount, LineUnderlay underlay, const void* context, u16 decorations)
     {
         const Layout* layout = block.Layout;
         if (!layout || prepared.Layout != layout) return;
@@ -2300,7 +2424,7 @@ namespace UI::TextCore
                 ShapedRange range = {};
                 if (GetShapedRange(layout, i, &prepared, &range)) underlay(context, block, i, range);
             }
-            DrawLine(layout, i, &prepared, LineRect(block, i), color, block.Align, overflow, paints, paintCount);
+            DrawLine(layout, i, &prepared, LineRect(block, i), color, block.Align, overflow, paints, paintCount, decorations);
         }
     }
 
@@ -3015,6 +3139,7 @@ namespace UI::TextCore
         Block block = {};
         block.Layout = frame.Layout;
         block.Content = content;
+        block.Viewport = content;
         block.Top = content.Top;
         block.FirstLine = frame.Multiline ? frame.ScrollLine : 0;
         block.LineHeight = frame.Multiline ? (frame.Layout ? frame.Layout->LineHeight : 0.0f) : (f32)(content.Bottom - content.Top);
@@ -3056,7 +3181,7 @@ namespace UI::TextCore
 
         if (hasText)
         {
-            DrawLines(block, prepared, palette.Text, Renderer::TextOverflow::Visible);
+            DrawLines(block, prepared, palette.Text, Renderer::TextOverflow::Visible, nullptr, 0, nullptr, nullptr, layout->StyleFlags);
         }
         else if (frame.Placeholder)
         {

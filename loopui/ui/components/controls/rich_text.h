@@ -44,6 +44,12 @@ namespace UI
         bool HasSelection() const { return SelectionStart != SelectionEnd; }
     };
 
+    struct RichTextState;
+    RichTextState* MakeRichTextState(SArena* arena);
+    void ReleaseRichTextState(RichTextState* state);
+    void SetRichText(RichTextState* state, SString text, const RichTextSpan* spans = nullptr, u32 spanCount = 0);
+
     RichTextResult RichText(const SChar* id, SString text, const RichTextSpan* spans = nullptr, u32 spanCount = 0,
         const RichTextOptions& options = {});
+    RichTextResult RichText(const SChar* id, RichTextState* state, const RichTextOptions& options = {});
 }

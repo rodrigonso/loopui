@@ -9,6 +9,7 @@ namespace UI::TextCore
     struct State;
     struct Run;
     struct Paragraph;
+    struct CachedLayout;
 
     inline constexpr size_t ReflowMetricMemoryBudget = 4u * 1024u * 1024u;
     inline constexpr size_t FullShapeMemoryBudget = 512u * 1024u;
@@ -60,7 +61,6 @@ namespace UI::TextCore
     Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics);
     bool TryReuseLabelRun(Run* run, u32 epoch, const Renderer::Text::ShapeRequest& request, LabelMetrics* outMetrics);
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
-    State* MakeFrameLabelState();
     void EndLabelFrame();
     void ShutdownLabels();
 
@@ -114,6 +114,24 @@ namespace UI::TextCore
         u32 SpanCount = 0;
     };
 
+    struct LayoutRequest
+    {
+        const SChar* Text = nullptr;
+        u32 Length = 0;
+        const SChar* FontFamily = nullptr;
+        u16 FontSize = 0;
+        u16 StyleFlags = 0;
+        f32 WrapWidth = 0.0f;
+        bool BreakWords = false;
+        const Renderer::Text::StyleSpan* Spans = nullptr;
+        u32 SpanCount = 0;
+    };
+
+    CachedLayout* AcquireLayout(const LayoutRequest& request, SArena* scratch, u32* outEpoch = nullptr);
+    bool TryReuseLayoutContent(CachedLayout* cached, u32 epoch, const LayoutRequest& request);
+    bool TryReuseLayoutWidth(CachedLayout* cached, u32 epoch, f32 wrapWidth);
+    const Layout* LayoutOf(const CachedLayout* cached);
+
     const Layout* ResolveLayout(State* state, SArena* scratch, f32 wrapWidth, const SChar* fontFamily,
         u16 fontSize, u16 styleFlags, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0);
     const Layout* GetLayout(const State* state);
@@ -137,8 +155,8 @@ namespace UI::TextCore
     bool GetShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, ShapedRange* range);
     f32 XFromIndex(const ShapedRange& range, u32 lineOffset);
     void DrawLine(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, Rect32 rect, Color color,
-        Renderer::TextAlign align, Renderer::TextOverflow overflow,
-        const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0);
+        Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints = nullptr,
+        u32 paintCount = 0, u16 decorations = 0);
     struct Caret { u32 LineIndex = 0; f32 X = 0.0f; };
     Caret CaretFromIndex(const Layout* layout, u32 index, const PreparedLines* prepared = nullptr);
     u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr);
@@ -147,6 +165,7 @@ namespace UI::TextCore
     {
         const Layout* Layout = nullptr;
         Rect32 Content = {};
+        Rect32 Viewport = {};
         i32 Top = 0;
         u32 FirstLine = 0;
         f32 LineHeight = 0.0f;
@@ -155,7 +174,8 @@ namespace UI::TextCore
         Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
     };
 
-    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align);
+    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
+        const Rect32* viewport = nullptr);
     Rect32 LineRect(const Block& block, u32 lineIndex);
     f32 LineLeft(const Block& block, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
@@ -163,7 +183,7 @@ namespace UI::TextCore
     using LineUnderlay = void (*)(const void* context, const Block& block, u32 lineIndex, const ShapedRange& range);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, LineUnderlay underlay = nullptr,
-        const void* context = nullptr);
+        const void* context = nullptr, u16 decorations = 0);
     void FillLineRange(const Block& block, u32 lineIndex, const ShapedRange& range, u32 start, u32 end, Color color,
         u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,

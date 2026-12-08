@@ -895,6 +895,30 @@ namespace Renderer
             const PaintSpan* paints, u32 paintCount, u32 rangeStart, u32 rangeLength, const u32* visualClusters, u32 visualClusterCount)
         {
             if (!shaped || !g_frameState) return;
+            const ClipEntry clip = DrawListCurrentClip();
+            if (clip.ScissorRect.Right <= clip.ScissorRect.Left || clip.ScissorRect.Bottom <= clip.ScissorRect.Top) return;
+
+            const bool translationOnly = IsTranslationOnly(g_frameState->CurrentTransform);
+            if (translationOnly)
+            {
+                f32 maxAscent = shaped->PrimaryMetrics.Ascent;
+                f32 maxDescent = shaped->PrimaryMetrics.Descent;
+                f32 maxLineHeight = shaped->PrimaryMetrics.LineHeight;
+                for (u32 i = 0; i < shaped->RunCount; i++)
+                {
+                    const FontMetrics& m = shaped->Runs[i].Metrics;
+                    maxAscent = max(maxAscent, m.Ascent);
+                    maxDescent = max(maxDescent, m.Descent);
+                    maxLineHeight = max(maxLineHeight, m.LineHeight);
+                }
+                const f32 verticalMargin = max(maxLineHeight, 16.0f);
+                if (!LogicalVerticalRangeIntersectsClip(clip, baselineY - maxAscent - verticalMargin,
+                        baselineY + maxDescent + verticalMargin))
+                {
+                    return;
+                }
+            }
+
             BindGlyphRecords(shaped);
             rangeStart = min(rangeStart, shaped->TextLength);
             const ClusterFilter filter = {
@@ -905,9 +929,7 @@ namespace Renderer
                 rangeStart + min(rangeLength, shaped->TextLength - rangeStart),
             };
 
-            const bool translationOnly = IsTranslationOnly(g_frameState->CurrentTransform);
             const u32 monochromeShading = Backend::MonochromeShading(translationOnly);
-            const ClipEntry clip = DrawListCurrentClip();
             GlyphPlacer placer = { translationOnly, false, g_frameState->DpiScale };
             DrawListReserveGlyphs(shaped->GlyphCount);
 
@@ -915,6 +937,7 @@ namespace Renderer
             const ShapedGlyph* glyphs = shaped->Glyphs;
             const ClusterPaint paint = { color, DecorationStyleFlags(decorations), paints, paints ? paintCount : 0 };
             u32 runIndex = UINT32_MAX;
+            bool runVerticallyInside = false;
             Color clusterColor = color;
             u32 packedColor = PackGlyphColor(color, g_frameState->CurrentOpacity);
             u16 physicalSize64 = 0;
@@ -927,6 +950,9 @@ namespace Renderer
                 {
                     runIndex = cluster->RunIndex;
                     physicalSize64 = Backend::PhysicalSize64(run);
+                    const f32 pad = max(run.Metrics.LineHeight * 0.5f, 4.0f);
+                    runVerticallyInside = LogicalVerticalRangeInsideClip(clip, baselineY - run.Metrics.Ascent - pad,
+                        baselineY + run.Metrics.Descent + pad);
                 }
                 if (paint.SpanCount)
                 {
@@ -938,7 +964,8 @@ namespace Renderer
                     }
                 }
                 if (clusterColor.A == 0) continue;
-                const bool cpuCull = !LogicalHorizontalRangeInsideClip(clip, originX + cluster->X, originX + cluster->X + cluster->Advance);
+                const bool cpuCull = !runVerticallyInside
+                    || !LogicalHorizontalRangeInsideClip(clip, originX + cluster->X, originX + cluster->X + cluster->Advance);
 
                 if (cluster->IsColor && characters && cluster->TextLength > 0 && cluster->TextStart + cluster->TextLength <= shaped->TextLength)
                 {
@@ -960,7 +987,7 @@ namespace Renderer
                         ? GlyphAtlas::AcquireGlyph(glyph.RecordId, glyphRun.FontHandle, placement)
                         : GlyphAtlas::AcquireGlyph(glyphRun.FontId, glyphRun.FontHandle, glyph.GlyphIndex,
                             ownRun ? physicalSize64 : Backend::PhysicalSize64(glyphRun), placement);
-                    if (entry) PushGlyph(entry, placement, packedColor, monochromeShading, cpuCull);
+                    if (entry) PushGlyph(entry, placement, packedColor, monochromeShading, cpuCull || !ownRun);
                 }
             }
 
