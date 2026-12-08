@@ -13,11 +13,7 @@ namespace UI::TextInput
 {
     struct Result::Data
     {
-        const TextCore::State* Content = nullptr;
-        TextCore::Frame Frame = {};
-        TextCore::Palette Palette = {};
-        ElementID EditorIdentity = {};
-        bool ReadOnly = false;
+        TextCore::EditRenderData Edit = {};
         bool Password = false;
         bool Masked = false;
     };
@@ -25,10 +21,8 @@ namespace UI::TextInput
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 8);
-        Json::ObjectSet(arena, &value, S("value"), CaptureString(arena, TextCore::PeekText(data.Content)));
-        TextCore::CaptureCaret(arena, &value, data.Frame);
-        Json::ObjectSet(arena, &value, S("readOnly"), Json::MakeBool(data.ReadOnly));
-        Json::ObjectSet(arena, &value, S("multiline"), Json::MakeBool(data.Frame.Multiline));
+        TextCore::CaptureEditData(arena, &value, data.Edit, data.Masked);
+        Json::ObjectSet(arena, &value, S("multiline"), Json::MakeBool(data.Edit.Frame.Multiline));
         Json::ObjectSet(arena, &value, S("password"), Json::MakeBool(data.Password));
         Json::ObjectSet(arena, &value, S("masked"), Json::MakeBool(data.Masked));
         return value;
@@ -58,9 +52,7 @@ namespace UI::TextInput
 
     struct State
     {
-        SArena* Arena = nullptr;
         TextCore::State* Edit = nullptr;
-        TextCore::State* Mask = nullptr;
 
         f32 ScrollX = 0.0f;
         ScrollCore::LinearState ScrollY = {};
@@ -73,6 +65,7 @@ namespace UI::TextInput
             Element* Container = nullptr;
             Element* TextArea = nullptr;
             Element* Scrollbar = nullptr;
+            const TextCore::Layout* Layout = nullptr;
             const SChar* FontFamily = nullptr;
             const SChar* Placeholder = nullptr;
             f32 WrapWidth = 0.0f;
@@ -84,6 +77,7 @@ namespace UI::TextInput
             u8 Multiline : 1 = false;
             u8 FitToText : 1 = false;
             u8 Password : 1 = false;
+            u8 Masked : 1 = false;
             u8 AutoFocus : 1 = false;
             u8 LeadingButtonClicked : 1 = false;
             u8 TrailingButtonClicked : 1 = false;
@@ -109,15 +103,12 @@ namespace UI::TextInput
         state->Edit = TextCore::MakeState(
             arena, { .Editable = true, .InitialCapacity = initialCapacity,
                 .BufferReserve = TextCore::FieldBufferReserve, .UndoBudgetBytes = TextCore::FieldUndoBudget });
-        state->Arena = arena;
         return state;
     }
 
     void ReleaseState(State* state)
     {
-        if (!state) return;
-        TextCore::ReleaseState(state->Edit);
-        TextCore::ReleaseState(state->Mask);
+        if (state) TextCore::ReleaseState(state->Edit);
     }
 
     SString Text(State* state)
@@ -158,12 +149,7 @@ namespace UI::TextInput
         {
             Element* owner = GetElement(element->DataAs<TextAreaResult>().Owner);
             if (!owner || !owner->Is<Result>()) return;
-            Result::Data* d = &owner->DataAs<Result>();
-            bool isKeyboardActive = TextCore::IsEditorActive(d->EditorIdentity);
-            TextCore::Frame frame = d->Frame;
-            frame.Focused = isKeyboardActive;
-            if (!frame.Layout) return;
-            TextCore::Paint(frame, element->Geometry.ContentRect, d->Palette);
+            TextCore::PaintEdit(owner->DataAs<Result>().Edit, element->Geometry.ContentRect);
         }
 
         Size FitToTextWidth(const TextCore::Layout* layout, u32 textLength, const SChar* placeholder, const SChar* fontFamily,
@@ -217,15 +203,11 @@ namespace UI::TextInput
             u16 fontSize, u16 styleFlags)
         {
             if (!masked) return TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
-            u32 length = TextCore::GetText(state->Edit).Data->Length;
-            if (!state->Mask) state->Mask = TextCore::MakeState(state->Arena);
-            if (TextCore::GetText(state->Mask).Data->Length != length)
-            {
-                SChar* bullets = (SChar*)SArena_Alloc(GetArena(), (size_t)max(length, 1u) * sizeof(SChar), alignof(SChar));
-                for (u32 i = 0; i < length; ++i) bullets[i] = c_maskGlyph;
-                TextCore::SetText(state->Mask, bullets, length);
-            }
-            return TextCore::ResolveLayout(state->Mask, GetArena(), 0.0f, fontFamily, fontSize, styleFlags);
+            const u32 length = TextCore::GetText(state->Edit).Data->Length;
+            SChar* bullets = length ? SArena_PushArray<SChar>(GetArena(), length) : nullptr;
+            for (u32 i = 0; i < length; ++i) bullets[i] = c_maskGlyph;
+            return TextCore::LayoutOf(TextCore::AcquireLayout(
+                { bullets, length, fontFamily, fontSize, styleFlags, 0.0f, nullptr, 0 }, GetArena()));
         }
 
     }
@@ -235,16 +217,9 @@ namespace UI::TextInput
         S_FAIL_IF(!id);
         S_FAIL_IF(!state);
 
-        TextCore::BeginEditFrame(&state->Session);
-
         bool password = options._Password;
         bool multiline = options._Multiline && !password;
-        auto config = TextCore::GetConfig(state->Edit);
-        config.Multiline = multiline;
-        config.ReadOnly = options._ReadOnly;
-        config.Masked = password;
-        config.MaxLength = options._MaxLength;
-        TextCore::SetConfig(state->Edit, config);
+        TextCore::BeginEditFrame(&state->Session, state->Edit, multiline, options._ReadOnly, password, options._MaxLength);
         bool masked = password && !state->Revealed;
 
         ComponentSize size = EffectiveComponentSize(options._Size);
@@ -263,6 +238,7 @@ namespace UI::TextInput
         state->_Frame.Multiline = multiline;
         state->_Frame.FitToText = fitToText;
         state->_Frame.Password = password;
+        state->_Frame.Masked = masked;
         state->_Frame.AutoFocus = options._AutoFocus;
         const SChar* placeholder = CopyFrameText(options._Placeholder);
         state->_Frame.Placeholder = placeholder;
@@ -271,6 +247,7 @@ namespace UI::TextInput
         state->_Frame.MaxLines = options._MaxLines;
 
         const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, fontFamily, fontSize, styleFlags);
+        state->_Frame.Layout = layout;
 
         ElementOptions defaults = Chrome::FieldFrame(size, options._Style)
                                       .Width(SizeFill())
@@ -322,8 +299,6 @@ namespace UI::TextInput
 
         Element& container = BeginContainer<Result>(id, co);
 
-        TextCore::ClampSelection(state->Edit);
-
         IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
 
         state->_Frame.LeadingButtonClicked = false;
@@ -339,16 +314,11 @@ namespace UI::TextInput
 
         Result::Data* renderData = &container.DataAs<Result>();
         *renderData = {};
-        renderData->ReadOnly = options._ReadOnly;
+        renderData->Edit.ReadOnly = options._ReadOnly;
+        renderData->Edit.EditorIdentity = container.ID;
+        renderData->Edit.Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
         renderData->Password = password;
         renderData->Masked = masked;
-        renderData->EditorIdentity = container.ID;
-        renderData->Frame.Layout = layout;
-        TextCore::NotePainted(state->Edit);
-        TextCore::NotePainted(state->Mask);
-        renderData->Frame.Placeholder = placeholder;
-        renderData->Frame.Multiline = multiline;
-        renderData->Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
 
         ElementOptions textAreaOpts = {};
         if (fitToText)
@@ -459,8 +429,14 @@ namespace UI::TextInput
         const bool focusRequested = TextCore::ApplyFocusRequests(&state->Session, edit, container.ID, frame.AutoFocus);
 
         const bool masked = frame.Password && !state->Revealed;
-        const TextCore::Layout* layout =
-            ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
+        const SString currentText = TextCore::PeekText(edit);
+        const u32 currentLength = currentText.Data ? currentText.Data->Length : 0;
+        const bool layoutValid = masked == frame.Masked
+            && (masked ? (frame.Layout && frame.Layout->TextLength == currentLength)
+                       : TextCore::GetLayout(edit) == frame.Layout);
+        const TextCore::Layout* layout = layoutValid
+            ? frame.Layout
+            : ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
         TextCore::EditView view = {};
         view.FocusTarget = container.ID;
@@ -477,10 +453,9 @@ namespace UI::TextInput
         const bool backspaceAtStart = caretAtStart && containerResult.Edit.Valid
             && containerResult.Edit.Op == Input::EditOp::Delete && containerResult.Edit.DeltaX < 0;
 
-        layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
+        if (changed) layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
 
         u32 cursor = TextCore::GetCursor(edit);
-        u32 mark = TextCore::GetMark(edit);
 
         if (frame.FitToText)
         {
@@ -509,19 +484,9 @@ namespace UI::TextInput
             bar.ScrollPixels = scrollY;
         }
 
-
         Result::Data* renderData = &container.DataAs<Result>();
-        renderData->Frame.Layout = layout;
-        TextCore::NotePainted(state->Edit);
-        TextCore::NotePainted(state->Mask);
         renderData->Masked = masked;
-        renderData->Content = masked ? state->Mask : state->Edit;
-        renderData->Frame.Cursor = cursor;
-        renderData->Frame.Mark = mark;
-        renderData->Frame.ScrollX = state->ScrollX;
-        renderData->Frame.ScrollLine = 0;
-        renderData->Frame.ScrollOffsetY = scrollY;
-        renderData->Frame.LastActivityTimeUs = state->Session.LastActivityTimeUs;
+        TextCore::CommitEditFrame(&renderData->Edit, edit, layout, frame.Placeholder, state->ScrollX, 0, scrollY, state->Session, multiline);
 
         Result result = MakeResult<Result>(containerResult);
         result.Changed = changed;

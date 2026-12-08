@@ -200,6 +200,26 @@ namespace Renderer
         return left >= (f32)clip.ScissorRect.Left && right <= (f32)clip.ScissorRect.Right;
     }
 
+    inline bool LogicalVerticalRangeInsideClip(const ClipEntry& clip, f32 logicalTop, f32 logicalBottom)
+    {
+        if (!IsTranslationOnly(g_frameState->CurrentTransform)) return false;
+        f32 physicalA = (logicalTop + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
+        f32 physicalB = (logicalBottom + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
+        const f32 top = LoopUI::Min(physicalA, physicalB);
+        const f32 bottom = LoopUI::Max(physicalA, physicalB);
+        return top >= (f32)clip.ScissorRect.Top && bottom <= (f32)clip.ScissorRect.Bottom;
+    }
+
+    inline bool LogicalVerticalRangeIntersectsClip(const ClipEntry& clip, f32 logicalTop, f32 logicalBottom)
+    {
+        if (!IsTranslationOnly(g_frameState->CurrentTransform)) return true;
+        f32 physicalA = (logicalTop + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
+        f32 physicalB = (logicalBottom + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
+        const f32 top = LoopUI::Min(physicalA, physicalB);
+        const f32 bottom = LoopUI::Max(physicalA, physicalB);
+        return bottom > (f32)clip.ScissorRect.Top && top < (f32)clip.ScissorRect.Bottom;
+    }
+
     inline bool ShouldSnapToPixelGrid()
     {
         return g_frameState->CurrentPixelSnapping && IsTranslationOnly(g_frameState->CurrentTransform);

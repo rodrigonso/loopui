@@ -13,25 +13,19 @@ namespace UI::TextEditor
 
     struct Result::Data
     {
-        const TextCore::State* Content = nullptr;
-        TextCore::Frame Frame = {};
-        TextCore::Palette Palette = {};
-        ElementID EditorIdentity = {};
+        TextCore::EditRenderData Edit = {};
         Color GutterColor = {};
         f32 GutterWidth = 0.0f;
         bool LineNumbers = false;
-        bool ReadOnly = false;
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 8);
-        Json::ObjectSet(arena, &value, S("value"), CaptureString(arena, TextCore::PeekText(data.Content)));
-        TextCore::CaptureCaret(arena, &value, data.Frame);
-        Json::ObjectSet(arena, &value, S("readOnly"), Json::MakeBool(data.ReadOnly));
+        TextCore::CaptureEditData(arena, &value, data.Edit);
         Json::ObjectSet(arena, &value, S("lineNumbers"), Json::MakeBool(data.LineNumbers));
-        Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Frame.ScrollLine));
-        Json::ObjectSet(arena, &value, S("scrollOffsetY"), Json::MakeNumber(data.Frame.ScrollOffsetY));
+        Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Edit.Frame.ScrollLine));
+        Json::ObjectSet(arena, &value, S("scrollOffsetY"), Json::MakeNumber(data.Edit.Frame.ScrollOffsetY));
         return value;
     }
 
@@ -192,18 +186,16 @@ namespace UI::TextEditor
             return document + trailing;
         }
 
-        void RenderGutter(const Result::Data* d, const TextCore::Layout* layout, const Rect32& content)
+        void RenderGutter(const Result::Data* d, const Rect32& content)
         {
+            const TextCore::Layout* layout = d->Edit.Frame.Layout;
             Rect32 gutter = content;
             gutter.Right = content.Left + (i32)d->GutterWidth;
 
             Renderer::PushClipRect(gutter);
-            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -d->Frame.ScrollOffsetY });
+            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -d->Edit.Frame.ScrollOffsetY });
 
-            TextCore::Frame frame = d->Frame;
-            frame.Layout = layout;
-            frame.Multiline = true;
-            const TextCore::Block block = TextCore::FrameBlock(frame, content);
+            const TextCore::Block block = TextCore::FrameBlock(d->Edit.Frame, content);
             u32 firstLine = 0;
             u32 lastLine = 0;
             TextCore::VisibleLines(block, &firstLine, &lastLine);
@@ -233,14 +225,11 @@ namespace UI::TextEditor
             Element* owner = GetElement(element->DataAs<ViewportResult>().Owner);
             if (!owner || !owner->Is<Result>()) return;
             Result::Data* d = &owner->DataAs<Result>();
-            bool isKeyboardActive = TextCore::IsEditorActive(d->EditorIdentity);
-            TextCore::Frame frame = d->Frame;
-            frame.Focused = isKeyboardActive;
-            if (!frame.Layout) return;
+            if (!d->Edit.Frame.Layout) return;
 
             Rect32 content = element->Geometry.ContentRect;
-            if (d->LineNumbers) RenderGutter(d, frame.Layout, content);
-            TextCore::Paint(frame, TextRect(content, d->GutterWidth), d->Palette);
+            if (d->LineNumbers) RenderGutter(d, content);
+            TextCore::PaintEdit(d->Edit, TextRect(content, d->GutterWidth));
         }
 
         void SetScroll(State* state, ScrollCore::Pt pt)
@@ -301,14 +290,8 @@ namespace UI::TextEditor
         S_FAIL_IF(!state);
         const u64 frameTimeUs = UI::GetFrameTimeUs();
 
-        TextCore::BeginEditFrame(&state->Session);
+        TextCore::BeginEditFrame(&state->Session, state->Edit, true, options._ReadOnly, false, options._MaxLength);
         state->ScrollPastEnd = options._ScrollPastEnd;
-
-        auto config = TextCore::GetConfig(state->Edit);
-        config.Multiline = true;
-        config.ReadOnly = options._ReadOnly;
-        config.MaxLength = options._MaxLength;
-        TextCore::SetConfig(state->Edit, config);
 
         ComponentSize specSize = EffectiveComponentSize(options._Size);
         ComponentMetrics metrics = GetComponentMetrics(specSize);
@@ -333,7 +316,6 @@ namespace UI::TextEditor
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
 
-        TextCore::ClampSelection(state->Edit);
         f32 wrapWidth = options._WrapText ? max(0.0f, state->ViewportWidth) : 0.0f;
         const TextCore::Layout* layout =
             TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
@@ -352,7 +334,7 @@ namespace UI::TextEditor
 
         Result::Data* renderData = &outer.DataAs<Result>();
         *renderData = {};
-        renderData->ReadOnly = options._ReadOnly;
+        renderData->Edit.ReadOnly = options._ReadOnly;
 
         const ScrollCore::Metrics scrollMetrics = ScrollMetrics(state);
         ScrollCore::ClampState(scrollMetrics, &state->Scroll);
@@ -425,7 +407,6 @@ namespace UI::TextEditor
 
         if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
         u32 cursor = TextCore::GetCursor(state->Edit);
-        u32 mark = TextCore::GetMark(state->Edit);
 
         if (outcome.CaretMoved || state->RevealSelectionRequested)
         {
@@ -433,32 +414,21 @@ namespace UI::TextEditor
             state->Session.LastActivityTimeUs = frameTimeUs;
         }
 
-        renderData->EditorIdentity = content.ID;
+        renderData->Edit.EditorIdentity = content.ID;
+        renderData->Edit.Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
         renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
         renderData->GutterWidth = gutterWidth;
         renderData->LineNumbers = options._LineNumbers;
 
-        renderData->Frame.Layout = layout;
-        TextCore::NotePainted(state->Edit);
-        renderData->Content = state->Edit;
-        renderData->Frame.Cursor = cursor;
-        renderData->Frame.Mark = mark;
-        renderData->Frame.Placeholder = CopyFrameText(options._Placeholder);
-        renderData->Frame.ScrollX = state->ScrollX;
-        {
-            const ScrollCore::Pt framePt = ScrollPt(state);
-            renderData->Frame.ScrollLine = (u32)max(0LL, framePt.Idx);
-            renderData->Frame.ScrollOffsetY = framePt.Off;
-            state->FrameViewport = {
-                .FirstVisibleLine = renderData->Frame.ScrollLine,
-                .ScrollOffsetY = renderData->Frame.ScrollOffsetY,
-                .LineHeight = layout->LineHeight,
-            };
-        }
-        renderData->Frame.LastActivityTimeUs = state->Session.LastActivityTimeUs;
-        renderData->Frame.Multiline = true;
-
-        renderData->Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+        const ScrollCore::Pt framePt = ScrollPt(state);
+        const u32 scrollLine = (u32)max(0LL, framePt.Idx);
+        TextCore::CommitEditFrame(&renderData->Edit, state->Edit, layout, CopyFrameText(options._Placeholder), state->ScrollX,
+            scrollLine, framePt.Off, state->Session, true);
+        state->FrameViewport = {
+            .FirstVisibleLine = scrollLine,
+            .ScrollOffsetY = framePt.Off,
+            .LineHeight = layout->LineHeight,
+        };
 
         Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
         state->ViewportWidth = (f32)(textBox.Right - textBox.Left);
@@ -499,10 +469,10 @@ namespace UI::TextEditor
                 ScrollCore::SnapToPixels(updatedMetrics, &state->Scroll, scrollbarResult.ScrollPixels);
             }
             const ScrollCore::Pt updatedPt = ScrollPt(state);
-            renderData->Frame.ScrollLine = (u32)max(0LL, updatedPt.Idx);
-            renderData->Frame.ScrollOffsetY = updatedPt.Off;
-            state->FrameViewport.FirstVisibleLine = renderData->Frame.ScrollLine;
-            state->FrameViewport.ScrollOffsetY = renderData->Frame.ScrollOffsetY;
+            renderData->Edit.Frame.ScrollLine = (u32)max(0LL, updatedPt.Idx);
+            renderData->Edit.Frame.ScrollOffsetY = updatedPt.Off;
+            state->FrameViewport.FirstVisibleLine = renderData->Edit.Frame.ScrollLine;
+            state->FrameViewport.ScrollOffsetY = renderData->Edit.Frame.ScrollOffsetY;
         }
 
         state->_FrameOuter = &outer;

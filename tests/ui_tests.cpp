@@ -1778,6 +1778,44 @@ namespace
         Close(app);
     }
 
+    struct BeginEndMutateApp
+    {
+        static inline UI::TextInput::State* Field = nullptr;
+        static inline UI::TextInput::State* Secret = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Field = UI::TextInput::MakeState(permanentArena);
+            Secret = UI::TextInput::MakeState(permanentArena);
+            UI::TextInput::SetText(Field, S("initial"), 7);
+            UI::TextInput::SetText(Secret, S("secret"), 6);
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8));
+            UI::TextInput::Begin(S("field"), Field, UI::TextInput::Options{}.Width(UI::SizePixels(200)));
+            if (UI::Button(S("clear_field"), SString_Literal(UI::GetArena(), S("Clear"))).Activated()) UI::TextInput::Clear(Field);
+            UI::TextInput::End(Field);
+            UI::TextInput::Begin(S("secret"), Secret, UI::TextInput::Options{}.Password().Width(UI::SizePixels(200)));
+            if (UI::Button(S("replace_secret"), SString_Literal(UI::GetArena(), S("Replace"))).Activated()) UI::TextInput::SetText(Secret, S("ab"), 2);
+            UI::TextInput::End(Secret);
+            UI::EndContainer();
+        }
+    };
+
+    void TextInputMutatedBetweenBeginAndEnd()
+    {
+        Session* app = OpenFor<BeginEndMutateApp>();
+        DO(app->Engine, "assert field.value == initial");
+        DO(app->Engine, "assert secret.value == \"\u2022\u2022\u2022\u2022\u2022\u2022\"");
+        DO(app->Engine, "click clear_field --wait");
+        DO(app->Engine, "assert field.value == \"\"");
+        DO(app->Engine, "click replace_secret --wait");
+        DO(app->Engine, "assert secret.value == \"\u2022\u2022\"");
+        Close(app);
+    }
+
     struct EditorApp
     {
         static inline UI::TextEditor::State* Document = nullptr;
@@ -2479,15 +2517,20 @@ namespace
             Done = true;
             Arena = SArena_MakeSmall("prepared ranges");
             UI::TextCore::State* state = UI::TextCore::MakeState(&Arena);
-            const Renderer::Text::ShapeRequest request = { S("prepared"), 8, nullptr, 14, Renderer::TextStyle_None, nullptr, 0 };
-            UI::TextCore::Run* run = UI::TextCore::Retain(state, request);
-            UI::TextCore::PreparedRange* range = UI::TextCore::PrepareRange(run, 0, 8, &Arena);
-            const f32 width = UI::TextCore::Measure(*run, 0, 8);
+            UI::TextCore::SetText(state, S("prepared"), 8);
+            const UI::TextCore::Layout* layout = UI::TextCore::ResolveLayout(state, UI::GetArena(), 0.0f, nullptr, 14, Renderer::TextStyle_None);
+            UI::TextCore::PreparedLines prepared = {};
+            UI::TextCore::PrepareLines(layout, 0, layout ? layout->LineCount : 0, &prepared, &Arena);
+            UI::TextCore::ShapedRange before = {};
+            const bool hadRange = UI::TextCore::GetShapedRange(layout, 0, &prepared, &before);
+            const f32 width = hadRange && before.Text ? UI::TextCore::Measure(*before.Text, 0, 8) : 0.0f;
             UI::TextCore::ReleaseState(state);
-            // Releasing the state let its runs go, but the range keeps its own.
-            Kept = range && range->View.Text == run && width > 0.0f && UI::TextCore::Measure(*range->View.Text, 0, 8) == width
-                && SStr_Compare(UI::TextCore::RunText(*range->View.Text), S("prepared")) == 0;
-            UI::TextCore::ReleasePreparedRange(range);
+            // Releasing the state let its layout go, but the prepared lines keep the run alive.
+            UI::TextCore::ShapedRange after = {};
+            Kept = hadRange && UI::TextCore::GetShapedRange(layout, 0, &prepared, &after)
+                && after.Text == before.Text && width > 0.0f && UI::TextCore::Measure(*after.Text, 0, 8) == width
+                && SStr_Compare(UI::TextCore::RunText(*after.Text), S("prepared")) == 0;
+            UI::TextCore::ReleasePreparedLines(&prepared);
             SArena_Release(&Arena);
         }
     };
@@ -6087,6 +6130,227 @@ namespace
         Close(app);
     }
 
+    struct RichTextCullCacheApp
+    {
+        static inline SArena* StateArena = nullptr;
+        static inline UI::RichTextState* Retained = nullptr;
+        static inline bool ShowStateless = true;
+        static inline bool ShowRetained = false;
+        static inline bool ShowPlainText = false;
+        static inline bool ShowTwoLinks = false;
+        static inline SChar BigDoc[4096] = {};
+        static inline u32 BigDocLen = 0;
+        static inline u32 MarkerStart = 0;
+        static inline u32 MarkerLen = 0;
+
+        static void InitDoc()
+        {
+            BigDocLen = 0;
+            for (u32 line = 0; line < 120; line++)
+            {
+                SChar buf[40];
+                if (line == 100)
+                {
+                    MarkerStart = BigDocLen;
+                    SStr_Format(buf, S("\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 line %03u\n"), line);
+                    MarkerLen = 8;
+                }
+                else
+                {
+                    SStr_Format(buf, S("Alpha beta gamma line %03u\n"), line);
+                }
+                const u32 n = SStr_Length(buf);
+                memcpy(BigDoc + BigDocLen, buf, (size_t)n * sizeof(SChar));
+                BigDocLen += n;
+            }
+            BigDoc[BigDocLen] = 0;
+        }
+
+        static void Init(SArena* perm, SArena*, const SChar*)
+        {
+            StateArena = perm;
+            InitDoc();
+            Retained = UI::MakeRichTextState(perm);
+            const UI::RichTextSpan spans[] = {
+                { .Start = 0, .Length = 5, .StyleFlags = Renderer::TextStyle_Bold },
+                { .Start = MarkerStart, .Length = MarkerLen, .TextColor = Color(0, 220, 40) },
+            };
+            UI::SetRichText(Retained, SString_Make(perm, BigDocLen + 1, BigDoc, BigDocLen), spans, 2);
+        }
+
+        static void Shutdown()
+        {
+            UI::ReleaseRichTextState(Retained);
+            Retained = nullptr;
+        }
+
+        static void Build()
+        {
+            SArena* arena = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(8)).Gap(8));
+            {
+                UI::BeginContainer(S("scroll_box"),
+                    UI::ElementOptions{}
+                        .Width(UI::SizeFill())
+                        .Height(UI::SizePixels(100))
+                        .MaxHeight(UI::SizePixels(100))
+                        .Overflow(UI::Overflow::Auto));
+                {
+                    const SString doc = SString_Make(arena, BigDocLen + 1, BigDoc, BigDocLen);
+                    const UI::RichTextSpan spans[] = {
+                        { .Start = 0, .Length = 5, .StyleFlags = Renderer::TextStyle_Bold },
+                        { .Start = MarkerStart, .Length = MarkerLen, .TextColor = Color(0, 220, 40) },
+                    };
+                    if (ShowStateless)
+                    {
+                        UI::RichText(S("rt_scroll"), doc, spans, 2,
+                            UI::RichTextOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
+                    }
+                    if (ShowRetained && Retained)
+                    {
+                        UI::RichText(S("rt_retained"), Retained,
+                            UI::RichTextOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
+                    }
+                    if (ShowPlainText)
+                    {
+                        UI::Text(S("txt_scroll"), doc, UI::TextOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
+                    }
+                }
+                UI::EndContainer();
+
+                if (ShowTwoLinks)
+                {
+                    const UI::RichTextSpan linkSpans[] = { { .Start = 0, .Length = 8, .LinkId = 9u } };
+                    UI::RichText(S("link_a"), SString_Literal(arena, S("        ")), linkSpans, 1);
+                    UI::RichText(S("link_b"), SString_Literal(arena, S("        ")), linkSpans, 1);
+                }
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void RichTextViewportCullingAndCaching()
+    {
+        RichTextCullCacheApp::ShowStateless = true;
+        RichTextCullCacheApp::ShowRetained = false;
+        RichTextCullCacheApp::ShowPlainText = false;
+        RichTextCullCacheApp::ShowTwoLinks = false;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = RichTextCullCacheApp::Init;
+        config.Shutdown = RichTextCullCacheApp::Shutdown;
+        config.Build = RichTextCullCacheApp::Build;
+        Session* app = OpenApp(config, { 360, 260 });
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert rt_scroll.lineCount >= 120");
+
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf text.shaped == 0");
+        DO(engine, "perf text.requests == 0");
+        DO(engine, "perf draw.instances > 30");
+        DO(engine, "perf draw.instances < 500");
+
+        DO(engine, "perf --reset");
+        DO(engine, "resize 240 260");
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf text.shaped == 0");
+        DO(engine, "perf draw.instances < 500");
+
+        DO(engine, "resize 360 260");
+        DO(engine, "wait --frames 1");
+        const u64 overflowH = QueryNumber(engine, S("query scroll_box --fields scroll"), { S("scroll"), S("overflowHeight") });
+        CHECK(overflowH > 1000 && overflowH != UINT64_MAX);
+        {
+            const u64 targetY = ((overflowH + 100) * 100) / 121;
+            const u64 scrollDelta = targetY > 30 ? targetY - 30 : 0;
+            SChar scrollCmd[96];
+            SStr_Format(scrollCmd, S("scroll scroll_box --y %llu --unit pixel --wait"), (unsigned long long)scrollDelta);
+            Do(engine, scrollCmd, __LINE__);
+        }
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf text.shaped == 0");
+        DO(engine, "perf draw.instances > 30");
+        DO(engine, "perf draw.instances < 500");
+        {
+            SArena readArena = SArena_MakeSmall("scroll marker readback");
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, &readArena);
+            u32 greenPixels = 0;
+            for (u32 y = 0; y < frame.Height; y++)
+            {
+                const u8* row = frame.Pixels + y * frame.Stride;
+                for (u32 x = 0; x < frame.Width; x++)
+                {
+                    if (row[x * 4 + 1] > 180 && row[x * 4 + 0] < 60 && row[x * 4 + 2] < 80) greenPixels++;
+                }
+            }
+            CHECK(greenPixels > 20);
+            SArena_Release(&readArena);
+        }
+
+        RichTextCullCacheApp::ShowStateless = false;
+        RichTextCullCacheApp::ShowPlainText = true;
+        DO(engine, "scroll scroll_box --y -10000 --unit pixel --wait");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf text.shaped == 0");
+        DO(engine, "perf text.requests == 0");
+        DO(engine, "perf draw.instances > 30");
+        DO(engine, "perf draw.instances < 500");
+
+        RichTextCullCacheApp::ShowPlainText = false;
+        RichTextCullCacheApp::ShowRetained = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert rt_retained.lineCount >= 120");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf text.shaped == 0");
+        DO(engine, "perf text.requests == 0");
+        DO(engine, "perf draw.instances > 30");
+        DO(engine, "perf draw.instances < 1000");
+
+        UI::SetRichText(RichTextCullCacheApp::Retained, SString_Literal(RichTextCullCacheApp::StateArena, S("Short updated text")));
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert rt_retained.lineCount == 1");
+        DO(engine, "assert rt_retained.text == 'Short updated text'");
+
+        RichTextCullCacheApp::ShowRetained = false;
+        RichTextCullCacheApp::ShowTwoLinks = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf --reset");
+        DO(engine, "hover link_a --offset 8,9");
+        DO(engine, "assert link_a.hoveredLink == 9");
+        DO(engine, "perf text.shaped == 0");
+        CHECK(Json::IsObject(Json::Get(Automation::Result(DO(engine, "ink link_a")), S("bounds"))));
+        CHECK(Json::IsNull(Json::Get(Automation::Result(DO(engine, "ink link_b")), S("bounds"))));
+
+        {
+            Renderer::Target* target = Renderer::CreateTextureTarget();
+            Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
+            Renderer::PushClipRect({ 0, 50, 200, 100 });
+            const u32 before = Renderer::g_frameState->DrawList.Instances.Count;
+            SArena scratch = SArena_MakeSmall("vert cull test");
+            const SString sample = SString_Literal(&scratch, S("Vertically culled line of text"));
+            Renderer::DrawString(sample, { 0, 0, 200, 20 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
+            Renderer::DrawString(sample, { 0, 140, 200, 160 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
+            CHECK(Renderer::g_frameState->DrawList.Instances.Count == before);
+            Renderer::DrawString(sample, { 0, 60, 200, 80 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
+            CHECK(Renderer::g_frameState->DrawList.Instances.Count > before);
+            Renderer::PopClipRect();
+            Renderer::EndFrame();
+            SArena_Release(&scratch);
+            Renderer::DestroyTarget(target);
+        }
+
+        Close(app);
+    }
+
     struct OverlayPrimitivesApp
     {
         static inline UI::Overlay::State State = {};
@@ -6414,6 +6678,7 @@ namespace
         { "RandomInput", RandomInput },
         { "FeedbackHelpers", FeedbackHelpers },
         { "PasswordMasking", PasswordMasking },
+        { "TextInputMutatedBetweenBeginAndEnd", TextInputMutatedBetweenBeginAndEnd },
         { "TextEditorLargeDocument", TextEditorLargeDocument },
         { "TextEditorStopsAtEnd", TextEditorStopsAtEnd },
         { "ColorClusterStaysCached", ColorClusterStaysCached },
@@ -6467,6 +6732,7 @@ namespace
         { "PerfCounts", PerfCounts },
         { "CustomComponentHelpers", CustomComponentHelpers },
         { "RichTextComponent", RichTextComponent },
+        { "RichTextViewportCullingAndCaching", RichTextViewportCullingAndCaching },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "Options", RunOptionsTests },

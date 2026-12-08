@@ -124,8 +124,7 @@ namespace UI::TextInput
 
     struct State;
 
-    // The arena must live as long as the state: a password field adds its mask to it on first use.
-    // It must also outlive every frame that builds the field, until the next frame begins.
+    // The arena must outlive every frame that builds the field, until the next frame begins.
     State* MakeState(SArena* arena, u32 initialCapacity = 256);
     void ReleaseState(State* state);
 

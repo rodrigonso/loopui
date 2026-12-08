@@ -7,6 +7,7 @@ namespace UI::TextCore
     struct State;
     struct Run;
     struct PreparedRange;
+    struct CachedLayout;
 }
 
 namespace UI
@@ -27,8 +28,10 @@ namespace UI
             Renderer::TextOverflow Overflow = Renderer::TextOverflow::Hidden;
             TextCore::Run* LabelRun = nullptr;
             TextCore::PreparedRange* Prepared = nullptr;
-            TextCore::State* Lines = nullptr;
+            TextCore::CachedLayout* BlockLayout = nullptr;
+            TextCore::State* RetainedLines = nullptr;
             u32 LabelEpoch = 0;
+            u32 BlockEpoch = 0;
             TextWrap Wrapping = TextWrap::Wrap;
             bool HasHardBreak = false;
             bool HasBreakOpportunity = false;
