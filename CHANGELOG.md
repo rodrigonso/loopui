@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-08
+
 ### Added
 
 - Added `UI::TakeKeyboardInput(Element*)` and `UI::KeyboardInput` for idempotent keyboard input
@@ -32,6 +34,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 - Unified stateless wrapped text layout across `UI::Text` and `UI::RichText` on a shared
   budget-managed immutable layout cache (`TextCore::CachedLayout`) with cached `Run` wrap metrics,
   eliminating per-frame string copies and re-wrapping on steady frames and link hover.
+- Consolidated `TextCore::State` arenas (7 → 3), removed `TextInput::State::Mask` in favor of shared
+  cached masked layouts, and unified edit frame/paint/capture plumbing across `TextInput` and
+  `TextEditor`.
 
 ### Fixed
 
