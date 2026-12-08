@@ -29,14 +29,13 @@ namespace Renderer::Text
     const SChar* ResolveFamily(const SChar* fontFamily);
     u16 ResolveSize(u16 fontSize);
     u16 SaturateDimension(f32 value);
-    inline u16 FontStyleFlags(u16 styleFlags) { return styleFlags & (TextStyle_Bold | TextStyle_Italic); }
 
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
     void ClearCache();
     void BindGlyphRecords(ShapedText* text);
-    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, Color color, const StyleSpan* colorSpans = nullptr,
-        u32 colorSpanCount = 0, u32 rangeStart = 0, u32 rangeLength = UINT32_MAX, const u32* visualClusters = nullptr,
-        u32 visualClusterCount = 0);
+    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, Color color, u16 decorations = TextStyle_None,
+        const PaintSpan* paints = nullptr, u32 paintCount = 0, u32 rangeStart = 0, u32 rangeLength = UINT32_MAX,
+        const u32* visualClusters = nullptr, u32 visualClusterCount = 0);
 
     void AllocateShapeStorage(SArena* arena, u32 glyphCount, u32 clusterCount, u32 runCount, u32 textLength, bool allocateCaretOffsets,
         ShapedText* shaped);

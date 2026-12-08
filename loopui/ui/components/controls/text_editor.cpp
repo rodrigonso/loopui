@@ -200,9 +200,13 @@ namespace UI::TextEditor
             Renderer::PushClipRect(gutter);
             Renderer::PushMatrix({ 1, 0, 0, 1, 0, -d->Frame.ScrollOffsetY });
 
+            TextCore::Frame frame = d->Frame;
+            frame.Layout = layout;
+            frame.Multiline = true;
+            const TextCore::Block block = TextCore::FrameBlock(frame, content);
             u32 firstLine = 0;
             u32 lastLine = 0;
-            TextCore::VisibleLineRange(layout, content, d->Frame.ScrollLine, d->Frame.ScrollOffsetY, true, &firstLine, &lastLine);
+            TextCore::VisibleLines(block, &firstLine, &lastLine);
 
             u16 gap = Sp(c_gutterGapDesign);
             for (u32 i = firstLine; i < lastLine; i++)
@@ -212,7 +216,7 @@ namespace UI::TextEditor
                 {
                     SChar text[16] = {};
                     SStr_Format(text, S("%u"), layout->Lines[i].ParagraphIndex + 1);
-                    Rect32 row = TextCore::LineRect(content, i, d->Frame.ScrollLine, layout->LineHeight, true);
+                    Rect32 row = TextCore::LineRect(block, i);
                     row.Left = gutter.Left;
                     row.Right = gutter.Right - (i32)gap;
                     Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->FontFamily, layout->FontSize,

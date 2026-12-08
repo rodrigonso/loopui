@@ -398,12 +398,22 @@ namespace Renderer
 
         struct ResolvedTextStyle
         {
+            const SChar* FontFamily = nullptr;
+            u16 FontSize = 0;
             u16 StyleFlags = TextStyle_None;
         };
 
+        bool SameFontStyle(const ResolvedTextStyle& a, const ResolvedTextStyle& b)
+        {
+            if (a.FontSize != b.FontSize || Text::FontStyleFlags(a.StyleFlags) != Text::FontStyleFlags(b.StyleFlags)) return false;
+            if (a.FontFamily == b.FontFamily) return true;
+            if (!a.FontFamily || !b.FontFamily) return false;
+            return SStr_Compare(a.FontFamily, b.FontFamily) == 0;
+        }
+
         ResolvedTextStyle ResolveTextStyle(const Text::ShapeRequest& request, u32 position)
         {
-            ResolvedTextStyle result = { request.StyleFlags };
+            ResolvedTextStyle result = { request.FontFamily, request.FontSize, request.StyleFlags };
             if (!request.Spans) return result;
 
             u32 cursor = 0;
@@ -419,6 +429,11 @@ namespace Renderer
                 if (position < end)
                 {
                     result.StyleFlags = request.Spans[index].StyleFlags;
+                    if (request.Spans[index].FontFamily && request.Spans[index].FontFamily[0] != u'\0')
+                    {
+                        result.FontFamily = request.Spans[index].FontFamily;
+                    }
+                    if (request.Spans[index].FontSize > 0) result.FontSize = request.Spans[index].FontSize;
                     return result;
                 }
                 cursor = end;
@@ -455,14 +470,18 @@ namespace Renderer
             if (owner && --owner->RefCount == 0) DestroyCoreTextOwner(owner);
         }
 
-        CoreTextShapedOwner* CreateCoreTextOwner(const Text::ShapeRequest& request, const FontCacheEntry** outBaseFont)
+        CoreTextShapedOwner* CreateCoreTextOwner(const Text::ShapeRequest& request, FontCacheEntry* outBaseFont)
         {
             FontCacheEntry* baseFont = GetFont(request.FontFamily, request.FontSize, request.StyleFlags);
             if (!baseFont || !baseFont->FontHandle) return nullptr;
-            if (outBaseFont) *outBaseFont = baseFont;
 
             CoreTextShapedOwner* owner = new CoreTextShapedOwner();
             owner->BaseFont = (CTFontRef)CFRetain((CTFontRef)baseFont->FontHandle);
+            if (outBaseFont)
+            {
+                *outBaseFont = *baseFont;
+                outBaseFont->FontHandle = (void*)owner->BaseFont;
+            }
             owner->String = CFStringCreateWithCharacters(kCFAllocatorDefault, (const UniChar*)request.Text, request.Length);
             if (!owner->String)
             {
@@ -483,6 +502,7 @@ namespace Renderer
 
             if (request.Spans && request.SpanCount > 0)
             {
+                const ResolvedTextStyle baseStyle = { request.FontFamily, request.FontSize, request.StyleFlags };
                 for (u32 start = 0; start < request.Length;)
                 {
                     const ResolvedTextStyle style = ResolveTextStyle(request, start);
@@ -490,15 +510,18 @@ namespace Renderer
                     while (end < request.Length)
                     {
                         const ResolvedTextStyle next = ResolveTextStyle(request, end);
-                        if (Text::FontStyleFlags(next.StyleFlags) != Text::FontStyleFlags(style.StyleFlags)) break;
+                        if (!SameFontStyle(next, style)) break;
                         end = NextComposedBoundary(owner->String, request.Length, end);
                     }
 
-                    if (Text::FontStyleFlags(style.StyleFlags) != baseFont->StyleFlags)
+                    if (!SameFontStyle(style, baseStyle))
                     {
-                        FontCacheEntry* font = GetFont(request.FontFamily, request.FontSize, style.StyleFlags);
-                        CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName,
-                            font->FontHandle);
+                        FontCacheEntry* font = GetFont(style.FontFamily, style.FontSize, style.StyleFlags);
+                        if (font && font->FontHandle)
+                        {
+                            CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName,
+                                font->FontHandle);
+                        }
                     }
                     start = end;
                 }
@@ -852,10 +875,10 @@ namespace Renderer
         {
             // The shaped text stays in the arena; a failure gives back what it took.
             const SArenaMark start = SArena_Mark(arena);
-            const FontCacheEntry* baseFont = nullptr;
+            FontCacheEntry baseFont = {};
             CoreTextShapedOwner* owner = CreateCoreTextOwner(request, &baseFont);
             if (!owner) return false;
-            if (!PopulateCoreTextShape(request, owner->String, owner->Line, baseFont, arena, outText))
+            if (!PopulateCoreTextShape(request, owner->String, owner->Line, &baseFont, arena, outText))
             {
                 ReleaseCoreTextOwner(owner);
                 SArena_PopTo(start);

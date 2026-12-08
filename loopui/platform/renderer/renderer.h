@@ -24,8 +24,7 @@ namespace Renderer
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth);
     void DrawPath(PathView path, const PathStyle& style);
     void DrawString(SString string, Rect32 rect, Color color, const SChar* fontFamily = nullptr, u16 fontSize = 0, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u16 styleFlags = TextStyle_None);
-    void DrawString(SString string, Rect32 rect, Color defaultColor, const TextColorRange* colorRanges, u32 rangeCount, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
-    void DrawString(SString string, Rect32 rect, Color defaultColor, const TextStyleRange* styleRanges, u32 rangeCount, const SChar* fontFamily = nullptr, u16 fontSize = 0);
+    void DrawString(SString string, Rect32 rect, Color defaultColor, const TextSpan* spans, u32 spanCount, const SChar* fontFamily = nullptr, u16 fontSize = 0, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u16 styleFlags = TextStyle_None);
     void DrawIcon(Icons::Icon icon, Rect32 position, Color color, u16 fontSize = 0, TextAlign align = TextAlign::Center);
 
     FontMetrics MeasureFontMetrics(const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);

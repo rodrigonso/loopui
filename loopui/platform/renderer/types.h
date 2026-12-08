@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
+#include "loopui/core/types/schar.h"
 
 namespace Renderer
 {
@@ -79,17 +80,13 @@ namespace Renderer
         u16 Baseline = 0;
     };
 
-    struct TextColorRange
+    struct TextSpan
     {
-        u32 StartPosition;
-        u32 Length;
-        Color TextColor;
-    };
-    struct TextStyleRange
-    {
-        u32 StartPosition;
-        u32 Length;
-        Color TextColor;
-        u16 StyleFlags;
+        u32 Start = 0;
+        u32 Length = 0;
+        Opt<Color> TextColor = {};
+        Opt<u16> StyleFlags = {};
+        const SChar* FontFamily = nullptr;
+        u16 FontSize = 0;
     };
 }

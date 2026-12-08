@@ -231,6 +231,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/controls/toolbar.cpp
     loopui/ui/components/controls/breadcrumb.cpp
     loopui/ui/components/controls/link.cpp
+    loopui/ui/components/controls/rich_text.cpp
     loopui/ui/components/primitives/progress.cpp
     loopui/ui/components/controls/alert.cpp
     loopui/ui/components/controls/avatar.cpp

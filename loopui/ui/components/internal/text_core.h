@@ -17,24 +17,6 @@ namespace UI::TextCore
     inline constexpr size_t DocumentUndoBudget = 4ull * 1024ull * 1024ull;
     inline constexpr size_t FieldUndoBudget = 256ull * 1024ull;
 
-    struct Config
-    {
-        u8 Editable : 1 = false;
-        u8 Multiline : 1 = false;
-        u8 ReadOnly : 1 = false;
-        u8 Masked : 1 = false;
-        u32 MaxLength = 0;
-        u32 InitialCapacity = 64;
-        size_t BufferReserve = DocumentBufferReserve;
-        size_t UndoBudgetBytes = DocumentUndoBudget;
-    };
-
-    State* MakeState(SArena* arena, const Config& config = {});
-    void ReleaseState(State* state);
-    void NotePainted(State* state);
-    void SetConfig(State* state, const Config& config);
-    Config GetConfig(const State* state);
-
     struct ShapedRange
     {
         Run* Text = nullptr;
@@ -63,7 +45,11 @@ namespace UI::TextCore
     void ReleasePreparedRange(PreparedRange* range);
     void Draw(const PreparedRange* range, Rect32 rect, Color color,
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
+        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u16 decorations = 0);
+    void Draw(const ShapedRange& range, Rect32 rect, Color color,
+        Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
+        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u16 decorations = 0,
+        const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0);
 
     struct LabelMetrics
     {
@@ -77,6 +63,28 @@ namespace UI::TextCore
     State* MakeFrameLabelState();
     void EndLabelFrame();
     void ShutdownLabels();
+
+    struct Config
+    {
+        u8 Editable : 1 = false;
+        u8 Multiline : 1 = false;
+        u8 ReadOnly : 1 = false;
+        u8 Masked : 1 = false;
+        u32 MaxLength = 0;
+        u32 InitialCapacity = 64;
+        size_t BufferReserve = DocumentBufferReserve;
+        size_t UndoBudgetBytes = DocumentUndoBudget;
+    };
+
+    State* MakeState(SArena* arena, const Config& config = {});
+    void ReleaseState(State* state);
+    void NotePainted(State* state);
+    void SetConfig(State* state, const Config& config);
+    Config GetConfig(const State* state);
+    SString GetText(State* state);
+    SString PeekText(const State* state);
+    void SetText(State* state, const SChar* text, u32 length);
+    void Clear(State* state);
 
     struct Line
     {
@@ -102,14 +110,12 @@ namespace UI::TextCore
         const SChar* FontFamily = nullptr;
         u16 FontSize = 0;
         u16 StyleFlags = 0;
+        const Renderer::Text::StyleSpan* Spans = nullptr;
+        u32 SpanCount = 0;
     };
 
-    SString GetText(State* state);
-    SString PeekText(const State* state);
-    void SetText(State* state, const SChar* text, u32 length);
-    void Clear(State* state);
     const Layout* ResolveLayout(State* state, SArena* scratch, f32 wrapWidth, const SChar* fontFamily,
-        u16 fontSize, u16 styleFlags);
+        u16 fontSize, u16 styleFlags, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0);
     const Layout* GetLayout(const State* state);
 
     f32 UnwrappedContentWidth(const Layout* layout);
@@ -130,12 +136,68 @@ namespace UI::TextCore
     void ReleasePreparedLines(PreparedLines* prepared);
     bool GetShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, ShapedRange* range);
     f32 XFromIndex(const ShapedRange& range, u32 lineOffset);
-    void Draw(const ShapedRange& range, Rect32 rect, Color color,
-        Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
+    void DrawLine(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, Rect32 rect, Color color,
+        Renderer::TextAlign align, Renderer::TextOverflow overflow,
+        const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0);
     struct Caret { u32 LineIndex = 0; f32 X = 0.0f; };
     Caret CaretFromIndex(const Layout* layout, u32 index, const PreparedLines* prepared = nullptr);
     u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr);
+
+    struct Block
+    {
+        const Layout* Layout = nullptr;
+        Rect32 Content = {};
+        i32 Top = 0;
+        u32 FirstLine = 0;
+        f32 LineHeight = 0.0f;
+        f32 ScrollX = 0.0f;
+        f32 ScrollY = 0.0f;
+        Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
+    };
+
+    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align);
+    Rect32 LineRect(const Block& block, u32 lineIndex);
+    f32 LineLeft(const Block& block, const ShapedRange& range);
+    void VisibleLines(const Block& block, u32* first, u32* last);
+    u32 IndexAt(const Block& block, Point32 point);
+    using LineUnderlay = void (*)(const void* context, const Block& block, u32 lineIndex, const ShapedRange& range);
+    void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
+        const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, LineUnderlay underlay = nullptr,
+        const void* context = nullptr);
+    void FillLineRange(const Block& block, u32 lineIndex, const ShapedRange& range, u32 start, u32 end, Color color,
+        u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false);
+    Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
+        Constraints constraints);
+
+    struct Selection
+    {
+        u32 Cursor = 0;
+        u32 Mark = 0;
+        f32 DesiredX = 0.0f;
+        u8 DesiredXValid : 1 = false;
+
+        u32 Low() const { return Cursor < Mark ? Cursor : Mark; }
+        u32 High() const { return Cursor < Mark ? Mark : Cursor; }
+        bool IsEmpty() const { return Cursor == Mark; }
+    };
+
+    struct SelectionText
+    {
+        const SChar* Text = nullptr;
+        u32 Length = 0;
+        const Layout* Layout = nullptr;
+        f32 ViewportHeight = 0.0f;
+        u8 Multiline : 1 = false;
+        u8 Masked : 1 = false;
+    };
+
+    void Select(Selection* selection, u32 cursor, u32 mark, u32 length);
+    void SelectWordAt(Selection* selection, const SelectionText& text, u32 index);
+    void SelectLineAt(Selection* selection, const SelectionText& text, u32 index);
+    void ApplyPointer(Selection* selection, const ElementResult& result, const SelectionText& text, u32 hit,
+        bool selectLineOnTripleClick);
+    void Navigate(Selection* selection, const Input::NavigateInfo& navigate, const SelectionText& text);
+    void CopySelection(const Selection& selection, const SelectionText& text);
 
     u32 GetCursor(const State* state);
     u32 GetMark(const State* state);
@@ -162,16 +224,14 @@ namespace UI::TextCore
         u8 Multiline : 1 = false;
         u8 Focused : 1 = false;
     };
-    void VisibleLineRange(const Layout* layout, const Rect32& content, u32 scrollLine, f32 scrollOffsetY, bool multiline,
-        u32* first, u32* last);
-    Rect32 LineRect(const Rect32& content, u32 lineIndex, u32 baseLine, f32 lineHeight, bool multiline);
+    Block FrameBlock(const Frame& frame, const Rect32& content);
     void Paint(const Frame& frame, const Rect32& content, const Palette& palette);
-
-    bool SubmitSurfaces(const Config& config, u16 modifiers);
-    bool IsEditorActive(ElementID identity);
     Palette PaletteFor(Color text);
     void CaptureCaret(SArena* arena, Json::Value* value, const Frame& frame);
     f32 ScrollCaretX(f32 caretX, f32 scrollX, f32 contentWidth, f32 viewportWidth);
+
+    bool SubmitSurfaces(const Config& config, u16 modifiers);
+    bool IsEditorActive(ElementID identity);
 
     struct EditSession
     {

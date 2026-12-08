@@ -725,7 +725,24 @@ namespace Renderer
                 if (span.Start >= request.Length || span.Length == 0) continue;
                 const u64 rawEnd = (u64)span.Start + span.Length;
                 const u32 end = rawEnd > request.Length ? request.Length : (u32)rawEnd;
-                if (!ApplyLayoutStyle(layout, { span.Start, end - span.Start }, span.StyleFlags))
+                const DWRITE_TEXT_RANGE spanRange = { span.Start, end - span.Start };
+                if (span.FontFamily && span.FontFamily[0] != u'\0')
+                {
+                    const SChar* spanFamily = Text::ResolveFamily(span.FontFamily);
+                    IDWriteFontCollection* spanCollection = ResolveLayoutCollection(&spanFamily);
+                    if (FAILED(layout->SetFontCollection(spanCollection, spanRange))
+                        || FAILED(layout->SetFontFamilyName(ToWide(spanFamily), spanRange)))
+                    {
+                        layout->Release();
+                        return nullptr;
+                    }
+                }
+                if (span.FontSize > 0 && FAILED(layout->SetFontSize((f32)span.FontSize, spanRange)))
+                {
+                    layout->Release();
+                    return nullptr;
+                }
+                if (!ApplyLayoutStyle(layout, spanRange, span.StyleFlags))
                 {
                     layout->Release();
                     return nullptr;

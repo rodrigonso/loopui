@@ -12,11 +12,21 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- Added `UI::RichText` (`loopui/ui/components/controls/rich_text.h`), wrapped text with spans that
+  change color, style, font family and size, plus span backgrounds, links, and mouse selection that
+  copies. It lays out, aligns, measures and baseline-aligns like `UI::Text`.
 - Added `CornerRadius` and `BorderWidth` to `UI::ControlMetrics` (`UI::GetControlMetrics(size)`),
   exposing size-scaled control corner radii and border width for custom components.
 
 ### Changed
 
+- Underline, double underline and strikethrough are painted when text is drawn rather than shaped
+  into it, so toggling them (a `UI::Link` or `UI::RichText` link on hover) no longer reshapes text.
+- Replaced `Renderer::TextColorRange`, `Renderer::TextStyleRange`, and their separate `DrawString`
+  overloads with `Renderer::TextSpan` and one ranged `Renderer::DrawString` overload, which also
+  takes per-span font family and size. It now takes `align` and `overflow` like the plain overload,
+  and its default `TextAlign::MiddleLeft` centres text vertically where the old overloads drew from
+  the top: pass `TextAlign::TopLeft` to keep the old placement.
 - Moved `Text::Typography` (`loopui/platform/text/text.h`) to `Renderer::Typography`, removing the
   top-level `namespace Text` from `loopui/loopui.h` so it no longer collides with app/test helpers
   named `Text(...)`.

@@ -82,12 +82,12 @@ namespace UI
             return false;
         }
 
-        const Renderer::InlineMetrics& FaceMetrics(TextResult::Data* data)
+        const Renderer::InlineMetrics& FaceMetrics(TextResult::Data* data, bool shapeLabel = true)
         {
             if (data->MetricsResolved) return data->Metrics;
             data->MetricsResolved = true;
 
-            if (!data->HasHardBreak && data->String.Data && data->String.Data->Length)
+            if (shapeLabel && !data->HasHardBreak && data->String.Data && data->String.Data->Length)
             {
                 EnsureTextCleanup();
                 u32 epoch = 0;
@@ -127,7 +127,7 @@ namespace UI
             data->HasHardBreak = ContainsNewline(frameString);
         }
 
-        const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth)
+        const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth, const Internal::TextSpans& spans = {})
         {
             if (!data->Lines)
             {
@@ -137,7 +137,8 @@ namespace UI
                 const u32 len = data->String.Data ? data->String.Data->Length : (data->LabelRun ? TextCore::RunLength(*data->LabelRun) : 0);
                 TextCore::SetText(data->Lines, base, len);
             }
-            return TextCore::ResolveLayout(data->Lines, GetArena(), wrapWidth, data->FontFamily, data->FontSize, data->StyleFlags);
+            return TextCore::ResolveLayout(data->Lines, GetArena(), wrapWidth, data->FontFamily, data->FontSize, data->StyleFlags,
+                spans.Styles, spans.StyleCount);
         }
 
         f32 WrapWidthFor(const TextResult::Data* data, Constraints constraints)
@@ -146,25 +147,23 @@ namespace UI
             return max((f32)constraints.MaxWidth, c_minWrapWidth);
         }
 
-        Renderer::TextAlign LineAlignOf(Renderer::TextAlign align)
-        {
-            switch (align)
-            {
-            case Renderer::TextAlign::TopCenter:
-            case Renderer::TextAlign::Center:
-            case Renderer::TextAlign::BottomCenter: return Renderer::TextAlign::Center;
-            case Renderer::TextAlign::TopRight:
-            case Renderer::TextAlign::MiddleRight:
-            case Renderer::TextAlign::BottomRight:  return Renderer::TextAlign::MiddleRight;
-            default:                                return Renderer::TextAlign::MiddleLeft;
-            }
-        }
-
         bool FitsSingleLine(const TextResult::Data* data, const Renderer::InlineMetrics& metrics, u32 maxWidth, bool minContent)
         {
             if (data->HasHardBreak || data->Lines) return false;
             if (data->LabelRun && (data->HasTrailingSpace || (minContent && data->HasBreakOpportunity))) return false;
             return maxWidth == SizeUnbounded || metrics.Natural.Width <= maxWidth;
+        }
+
+        u32 LineHeightOf(TextResult::Data* data, const TextCore::Layout* layout, const Internal::TextSpans& spans)
+        {
+            const u32 face = FaceMetrics(data, false).LineBox.Height;
+            return spans.StyleCount && layout ? max(face, (u32)ceilf(layout->LineHeight)) : face;
+        }
+
+        Renderer::TextOverflow LineOverflowOf(const TextResult::Data* data)
+        {
+            return data->Wrapping == TextWrap::Wrap && data->Overflow == Renderer::TextOverflow::Ellipsis
+                ? Renderer::TextOverflow::Hidden : data->Overflow;
         }
 
         void RenderText(Element* element)
@@ -175,78 +174,20 @@ namespace UI
             if (!UsesLineLayout(d)) return Internal::DrawLabel(d, content);
 
             const Renderer::InlineMetrics& face = FaceMetrics(d);
-            const u32 lineHeight = face.LineBox.Height;
-            if (lineHeight == 0) return;
+            if (face.LineBox.Height == 0) return;
 
-            const i32 contentWidth = max(0, content.Right - content.Left);
-            if (FitsSingleLine(d, face, (u32)contentWidth, false))
+            if (FitsSingleLine(d, face, (u32)max(0, content.Right - content.Left), false))
             {
-                const auto overflow = d->Wrapping == TextWrap::Wrap && d->Overflow == Renderer::TextOverflow::Ellipsis
-                    ? Renderer::TextOverflow::Hidden : d->Overflow;
-                d->Truncated = d->Overflow != Renderer::TextOverflow::Visible && (i32)lineHeight > max(0, content.Bottom - content.Top);
+                const auto overflow = LineOverflowOf(d);
+                d->Truncated = d->Overflow != Renderer::TextOverflow::Visible && (i32)face.LineBox.Height > max(0, content.Bottom - content.Top);
                 if (d->LabelRun)
                 {
                     if (!d->Prepared) d->Prepared = TextCore::PrepareLabelWhole(d->LabelRun, overflow);
-                    TextCore::Draw(d->Prepared, content, d->TextColor, d->Align, overflow);
+                    TextCore::Draw(d->Prepared, content, d->TextColor, d->Align, overflow, d->StyleFlags);
                 }
                 return;
             }
-
-            const f32 wrapWidth = d->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
-            const TextCore::Layout* layout = ResolveLines(d, wrapWidth);
-            if (!layout || layout->LineCount == 0) return;
-            const i32 blockHeight = (i32)(layout->LineCount * lineHeight);
-            const i32 slack = (content.Bottom - content.Top) - blockHeight;
-            i32 top = content.Top;
-            switch (BaselineAnchorOf(d->Align))
-            {
-            case BaselineAnchor::Center: top += slack / 2; break;
-            case BaselineAnchor::Bottom: top += slack; break;
-            case BaselineAnchor::Top: break;
-            }
-
-            const Renderer::TextAlign lineAlign = LineAlignOf(d->Align);
-            const auto overflow = d->Wrapping == TextWrap::Wrap && d->Overflow == Renderer::TextOverflow::Ellipsis
-                ? Renderer::TextOverflow::Hidden : d->Overflow;
-
-            const bool clip = d->Overflow != Renderer::TextOverflow::Visible;
-            d->Truncated = clip
-                && (blockHeight > content.Bottom - content.Top
-                    || (d->Wrapping == TextWrap::NoWrap && TextCore::UnwrappedContentWidth(layout) > (f32)contentWidth));
-            if (clip) Renderer::PushClipRect(content);
-
-            u32 firstLine = 0;
-            u32 lastLine = layout->LineCount;
-            if (clip)
-            {
-                const f32 first = ((f32)content.Top - (f32)top) / (f32)lineHeight;
-                const f32 last = ((f32)content.Bottom - (f32)top) / (f32)lineHeight;
-                firstLine = (u32)max(0, min((i32)floorf(first), (i32)layout->LineCount));
-                lastLine = (u32)max((i32)firstLine, min((i32)ceilf(last), (i32)layout->LineCount));
-            }
-
-            SArenaScope scratch = SArena_Scratch();
-            TextCore::PreparedLines prepared = {};
-            TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch, overflow);
-
-            for (u32 i = firstLine; i < lastLine; i++)
-            {
-                const TextCore::Line& line = layout->Lines[i];
-                if (line.Length == 0) continue;
-
-                Rect32 lineRect = content;
-                lineRect.Top = top + (i32)(i * lineHeight);
-                lineRect.Bottom = lineRect.Top + (i32)lineHeight;
-
-                TextCore::ShapedRange range = {};
-                if (TextCore::GetShapedRange(layout, i, &prepared, &range))
-                {
-                    TextCore::Draw(range, lineRect, d->TextColor, lineAlign, overflow);
-                }
-            }
-
-            TextCore::ReleasePreparedLines(&prepared);
-            if (clip) Renderer::PopClipRect();
+            Internal::DrawTextBlock(d, {}, content, nullptr, nullptr);
         }
 
         Size32 MeasureText(LayoutNode* node, Constraints constraints)
@@ -262,18 +203,60 @@ namespace UI
                 if (constraints.MinContent) return { (u32)metrics.Natural.Width, (u32)metrics.LineBox.Height };
                 return { min((u32)metrics.Natural.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
             }
-
-            const f32 wrapWidth = WrapWidthFor(data, constraints);
-            const TextCore::Layout* layout = ResolveLines(data, wrapWidth);
-            SetContentMaxSize(node, { (u32)ceilf(TextCore::UnwrappedContentWidth(layout)), layout->ParagraphCount * metrics.LineBox.Height });
-            SetContentBaseline(node, metrics.Baseline, layout->LineCount * metrics.LineBox.Height, BaselineAnchorOf(data->Align));
-
-            const u32 width = (u32)ceilf(layout->ContentWidth);
-            const u32 height = layout->LineCount * metrics.LineBox.Height;
-            const Size32 result = { constraints.MinContent ? width : min(width, constraints.MaxWidth),
-                constraints.MinContent ? height : min(height, constraints.MaxHeight) };
-            return result;
+            return Internal::MeasureTextBlock(node, data, {}, constraints);
         }
+    }
+
+    void Internal::InitText(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
+    {
+        InitData(data, frameString, options, inherited);
+    }
+
+    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content)
+    {
+        const i32 contentWidth = max(0, content.Right - content.Left);
+        const f32 wrapWidth = data->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
+        const TextCore::Layout* layout = ResolveLines(data, wrapWidth, spans);
+        if (!layout) return {};
+        return TextCore::PlaceBlock(layout, content, (f32)LineHeightOf(data, layout, spans), data->Align);
+    }
+
+    Size32 Internal::MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextSpans& spans, Constraints constraints)
+    {
+        const Renderer::InlineMetrics& metrics = FaceMetrics(data, false);
+        const TextCore::Layout* layout = ResolveLines(data, WrapWidthFor(data, constraints), spans);
+        const u32 lineHeight = LineHeightOf(data, layout, spans);
+        const u32 baseline = metrics.Baseline + (lineHeight - metrics.LineBox.Height) / 2;
+        return TextCore::MeasureBlock(node, layout, lineHeight, baseline, data->Align, constraints);
+    }
+
+    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, TextCore::LineUnderlay underlay,
+        const void* context)
+    {
+        const TextCore::Block block = PlaceTextBlock(data, spans, content);
+        const TextCore::Layout* layout = block.Layout;
+        if (!layout || layout->LineCount == 0 || block.LineHeight <= 0.0f) return 0;
+
+        const auto overflow = LineOverflowOf(data);
+        const bool clip = data->Overflow != Renderer::TextOverflow::Visible;
+        data->Truncated = clip
+            && ((i32)((f32)layout->LineCount * block.LineHeight) > content.Bottom - content.Top
+                || (data->Wrapping == TextWrap::NoWrap && TextCore::UnwrappedContentWidth(layout) > (f32)max(0, content.Right - content.Left)));
+
+        u32 firstLine = 0;
+        u32 lastLine = layout->LineCount;
+        if (clip)
+        {
+            Renderer::PushClipRect(content);
+            TextCore::VisibleLines(block, &firstLine, &lastLine);
+        }
+        SArenaScope scratch = SArena_Scratch();
+        TextCore::PreparedLines prepared = {};
+        TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch, overflow);
+        TextCore::DrawLines(block, prepared, data->TextColor, overflow, spans.Paints, spans.PaintCount, underlay, context);
+        TextCore::ReleasePreparedLines(&prepared);
+        if (clip) Renderer::PopClipRect();
+        return layout->LineCount;
     }
 
     bool Internal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptionsData& options)
@@ -297,7 +280,7 @@ namespace UI
         {
             data->Prepared = TextCore::PrepareLabelWhole(data->LabelRun, data->Overflow);
         }
-        TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, data->Overflow);
+        TextCore::Draw(data->Prepared, rect, data->TextColor, data->Align, data->Overflow, data->StyleFlags);
     }
 
     Json::Value TextResult::CaptureData(const Data& data, SArena* arena)

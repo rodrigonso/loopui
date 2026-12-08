@@ -72,6 +72,7 @@
 #include "loopui/ui/components/controls/empty_state.h"
 #include "loopui/ui/components/controls/link.h"
 #include "loopui/ui/components/controls/radio_group.h"
+#include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"

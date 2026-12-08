@@ -7,12 +7,25 @@
 
 namespace Renderer::Text
 {
+    inline constexpr u16 DecorationStyles = TextStyle_Underline | TextStyle_DoubleUnderline | TextStyle_Strikethrough;
+    inline u16 FontStyleFlags(u16 styleFlags) { return styleFlags & (TextStyle_Bold | TextStyle_Italic); }
+    inline u16 DecorationStyleFlags(u16 styleFlags) { return styleFlags & DecorationStyles; }
+
     struct StyleSpan
     {
         u32 Start;
         u32 Length;
-        Color TextColor;
         u16 StyleFlags;
+        const SChar* FontFamily;
+        u16 FontSize;
+    };
+
+    struct PaintSpan
+    {
+        u32 Start;
+        u32 Length;
+        Opt<Color> TextColor;
+        Opt<u16> Decorations;
     };
 
     struct ShapeRequest
@@ -64,7 +77,8 @@ namespace Renderer::Text
     void Release(ShapedText* text);
     void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color,
         TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible,
-        const u32* visualClusters = nullptr, u32 visualClusterCount = 0);
+        const u32* visualClusters = nullptr, u32 visualClusterCount = 0, u16 decorations = TextStyle_None,
+        const PaintSpan* paints = nullptr, u32 paintCount = 0);
 
     u32 HitTestRange(const ShapedText& text, u32 start, u32 length, f32 x);
     void RangeBounds(const ShapedText& text, u32 start, u32 length, f32* outLeft, f32* outRight);
