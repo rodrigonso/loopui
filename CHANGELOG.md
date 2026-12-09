@@ -16,6 +16,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   on dense oscillating fills and spiky polylines: `ReconcileFillSpans` now matches active spans by
   `LeftEdge` instead of array index, `TessellateFill` selects the lower-density sweep axis (X vs.
   Y), and opaque strokes with sharp hairpins stay on the direct linear stroke path.
+- Fixed `UI::TreeView` internal indent/spacer elements (`__tv_indent`, `__tv_leaf_spacer`,
+  `__tv_chevron_gap`) triggering false-positive `zeroSize` diagnostics by giving them an explicit
+  zero height (`SizePixels(0)`).
+- Rejected app themes with opaque (`alpha == 255`) `UI::Theme::ColorToken::Hover` or `Pressed`
+  tokens during theme registration, since both are painted as translucent foreground overlays.
 
 ## [0.5.3] - 2026-12-08
 

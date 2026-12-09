@@ -641,7 +641,8 @@ namespace UI::TreeView
         state->_FrameChevronModifiers = 0;
 
         f32 indent = (f32)vr.IndentLevel * state->_FrameIndentWidth;
-        if (indent > 0.0f) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels((u16)indent)));
+        const u16 indentPx = (u16)max(0.0f, indent);
+        if (indentPx > 0) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels(indentPx)).Height(SizePixels(0)));
         if (!state->_FrameParams.ShowExpandIcons) return;
 
         f32 chevronWidth = state->_FrameChevronWidth;
@@ -671,11 +672,12 @@ namespace UI::TreeView
         }
         else
         {
-            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels((u16)chevronWidth)));
+            const u16 chevronPx = (u16)max(0.0f, chevronWidth);
+            if (chevronPx > 0) MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronPx)).Height(SizePixels(0)));
         }
 
         u16 gap = ComponentGap(state->_FrameSize);
-        if (gap > 0) MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)));
+        if (gap > 0) MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)).Height(SizePixels(0)));
     }
 
     Element& BeginRow(State* state, const ElementOptions& options)

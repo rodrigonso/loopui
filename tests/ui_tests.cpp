@@ -802,14 +802,40 @@ namespace
             theme.FontSize = 0;
             return theme;
         }();
-        static const UI::Theme::App additional[] = { { S("Unnamed"), &unnamed }, { S("NoFont"), &noFont } };
+        static const UI::Theme::Definition opaqueHover = [] {
+            UI::Theme::Definition theme = UI::Theme::GetBuiltInDark();
+            SStr_Copy(theme.Name, S("Opaque hover"));
+            theme.Colors[(u8)UI::Theme::ColorToken::Hover] = Color(0x2a2d2e);
+            return theme;
+        }();
+        static const UI::Theme::Definition opaquePressed = [] {
+            UI::Theme::Definition theme = UI::Theme::GetBuiltInDark();
+            SStr_Copy(theme.Name, S("Opaque pressed"));
+            theme.Colors[(u8)UI::Theme::ColorToken::Pressed] = Color(0x3a3d3e);
+            return theme;
+        }();
+        static const UI::Theme::Definition opaqueSelection = [] {
+            UI::Theme::Definition theme = UI::Theme::GetBuiltInDark();
+            SStr_Copy(theme.Name, S("Opaque selection"));
+            theme.Colors[(u8)UI::Theme::ColorToken::Selection] = Color(0x264f78);
+            return theme;
+        }();
+        static const UI::Theme::App additional[] = {
+            { S("Unnamed"), &unnamed },
+            { S("NoFont"), &noFont },
+            { S("OpaqueHover"), &opaqueHover },
+            { S("OpaquePressed"), &opaquePressed },
+            { S("OpaqueSelection"), &opaqueSelection },
+        };
         Host::Config config = TestApp<0>::Config();
         config.Themes.LightOverride = &noFont;
         config.Themes.AdditionalThemes = additional;
-        config.Themes.AdditionalThemeCount = 2;
+        config.Themes.AdditionalThemeCount = 5;
         Session* app = OpenApp(config);
-        CHECK(UI::Settings::GetThemeOptionCount() == 3);
+        CHECK(UI::Settings::GetThemeOptionCount() == 4);
         CHECK(!UI::Theme::FindRegistered(S("Unnamed")) && !UI::Theme::FindRegistered(S("NoFont")));
+        CHECK(!UI::Theme::FindRegistered(S("OpaqueHover")) && !UI::Theme::FindRegistered(S("OpaquePressed")));
+        CHECK(UI::Theme::FindRegistered(S("OpaqueSelection")) != nullptr);
         CHECK(UI::Theme::FindRegistered(S("Light"))->FontSize == UI::Theme::GetBuiltInLight().FontSize);
         Close(app);
     }
@@ -5422,16 +5448,49 @@ namespace
     struct DiagnosticsFilterApp
     {
         static inline bool IncludeBroken = false;
+        static inline UI::TreeView::State* Tree = nullptr;
 
-        static void Initialize(SArena*, SArena*, const SChar*) { IncludeBroken = false; }
+        static void Initialize(SArena* permanent, SArena*, const SChar*)
+        {
+            IncludeBroken = false;
+            Tree = UI::TreeView::MakeState(permanent);
+        }
+
+        static void Shutdown()
+        {
+            UI::TreeView::ReleaseState(Tree);
+            Tree = nullptr;
+        }
 
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
             {
                 const UI::ButtonResult btn = UI::Button(S("action"), SString_Literal(frame, S("Action")));
                 UI::Tooltip(S("action_tip"), btn, SString_Literal(frame, S("Helpful tip")));
+
+                static UI::TreeView::Node nodes[] = {
+                    { 1, 0, true },
+                    { 2, 1, false },
+                    { 3, 0, false },
+                };
+                UI::TreeView::Params params = {};
+                params.Nodes = nodes;
+                params.NodeCount = 3;
+                params.NodesRevision = 1;
+                params.ForceExpanded = true;
+                UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)));
+                for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
+                {
+                    UI::TreeView::BeginRow(Tree);
+                    SChar label[24];
+                    SStr_Format(label, S("Node %llu"), (unsigned long long)UI::TreeView::Row(Tree, row).NodeID);
+                    UI::Text(S("label"), SString_FromCStr(frame, label));
+                    UI::TreeView::EndRow(Tree);
+                }
+                UI::TreeView::End(Tree);
+
                 if (IncludeBroken)
                 {
                     UI::BeginContainer(S("fit_parent"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
