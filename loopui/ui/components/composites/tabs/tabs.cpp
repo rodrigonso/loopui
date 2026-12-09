@@ -3,6 +3,7 @@
 #include "loopui/ui/animations.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/reorder_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -1395,9 +1396,18 @@ namespace UI::Tabs
         return -1;
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        return SArena_PushAndZeroStruct(arena, State);
+        UI::Internal::StatePool<State> g_statePool("UI::Tabs::State");
+    }
+
+    State* MakeState() { return g_statePool.Alloc(); }
+
+    void ReleaseState(State* state)
+    {
+        if (!state) return;
+        CancelDrag(state->Drag.ElemID);
+        g_statePool.Free(state);
     }
 
     Element& Begin(const SChar* id, State* state, const Options& options)

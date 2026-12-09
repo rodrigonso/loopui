@@ -1,12 +1,13 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/ui_internal.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/renderer/renderer.h"
 
-namespace UI
+namespace UI::RichText
 {
     namespace
     {
@@ -30,7 +31,7 @@ namespace UI
             return copy;
         }
 
-        void FlattenSpansIntoArena(SArena* arena, u32 length, u16 baseStyleFlags, Color linkColor, const RichTextSpan* spans, u32 spanCount,
+        void FlattenSpansIntoArena(SArena* arena, u32 length, u16 baseStyleFlags, Color linkColor, const Span* spans, u32 spanCount,
             Internal::TextSpans* outSpans, RichTextMark** outBackgrounds, u32* outBackgroundCount, RichTextMark** outLinks,
             u32* outLinkCount, bool* outHasLinks)
         {
@@ -80,7 +81,7 @@ namespace UI
                 bool covered = false;
                 for (u32 i = 0; i < spanCount; i++)
                 {
-                    const RichTextSpan& span = spans[i];
+                    const Span& span = spans[i];
                     const u32 spanStart = min(span.Start, length);
                     if (spanStart >= end || spanStart + min(span.Length, length - spanStart) <= start) continue;
                     covered = true;
@@ -128,16 +129,27 @@ namespace UI
             *outLinkCount = linkCount;
             *outHasLinks = linkCount > 0;
         }
+
+        TextCore::Config CoreConfig()
+        {
+            TextCore::Config config = {};
+            config.Multiline = true;
+            config.Editable = false;
+            config.ReadOnly = true;
+            config.UndoBudgetBytes = 1;
+            return config;
+        }
     }
 
-    struct RichTextState
+    struct State
     {
         TextCore::State* Core = nullptr;
         SArena SpanArena = {};
-        RichTextSpan* InputSpans = nullptr;
+        Span* InputSpans = nullptr;
         u32 InputSpanCount = 0;
         u32 TextLength = 0;
         u32 SpanRevision = 0;
+        u32 BuiltFrame = 0;
 
         SArena FlatArena = {};
         u32 FlatRevision = 0;
@@ -152,31 +164,43 @@ namespace UI
         u8 FlatValid : 1 = false;
     };
 
-    RichTextState* MakeRichTextState(SArena* arena)
+    namespace
     {
-        S_FAIL_IF(!arena);
-        RichTextState* state = SArena_PushAndZeroStruct(arena, RichTextState);
-        TextCore::Config config = {};
-        config.Multiline = true;
-        config.Editable = false;
-        config.ReadOnly = true;
-        config.UndoBudgetBytes = 1;
-        state->Core = TextCore::MakeState(arena, config);
+        void DestroyState(State* state)
+        {
+            TextCore::ReleaseState(state->Core);
+            if (state->FlatArena.Base) SArena_Release(&state->FlatArena);
+            if (state->SpanArena.Base) SArena_Release(&state->SpanArena);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::RichText::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Core = TextCore::MakeState(CoreConfig());
         return state;
     }
 
-    void ReleaseRichTextState(RichTextState* state)
-    {
-        if (!state) return;
-        TextCore::ReleaseState(state->Core);
-        if (state->SpanArena.Base) SArena_Release(&state->SpanArena);
-        if (state->FlatArena.Base) SArena_Release(&state->FlatArena);
-        *state = {};
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
-    void SetRichText(RichTextState* state, SString text, const RichTextSpan* spans, u32 spanCount)
+    void Set(State* state, SString text, const Span* spans, u32 spanCount)
     {
         S_FAIL_IF(!state || !state->Core);
+        if (UI::Internal::IsFrameDataActive() && state->BuiltFrame == UI::GetCurrentFrame())
+        {
+            TextCore::State* oldCore = state->Core;
+            state->Core = TextCore::MakeState(CoreConfig());
+            TextCore::ReleaseState(oldCore);
+            UI::Internal::DeferArenaRelease(&state->FlatArena);
+            state->Flattened = {};
+            state->Backgrounds = nullptr;
+            state->BackgroundCount = 0;
+            state->Links = nullptr;
+            state->LinkCount = 0;
+            state->BuiltFrame = 0;
+        }
         const SChar* base = text.Data ? text.Data->Base : nullptr;
         const u32 len = text.Data ? text.Data->Length : 0;
         TextCore::SetText(state->Core, base, len);
@@ -189,7 +213,7 @@ namespace UI
         if (spans && spanCount > 0)
         {
             if (!state->SpanArena.Base) state->SpanArena = SArena_MakeWithReserve(16ull * 1024ull * 1024ull, "rich text state spans");
-            auto* copied = SArena_PushArray<RichTextSpan>(&state->SpanArena, spanCount);
+            auto* copied = SArena_PushArray<Span>(&state->SpanArena, spanCount);
             for (u32 i = 0; i < spanCount; i++)
             {
                 copied[i] = spans[i];
@@ -204,7 +228,7 @@ namespace UI
         state->FlatValid = false;
     }
 
-    struct RichTextResult::Data
+    struct Result::Data
     {
         TextResult::Data Text = {};
         Internal::TextSpans Spans = {};
@@ -226,14 +250,17 @@ namespace UI
 
     namespace
     {
-        void EnsureStateFlattened(RichTextState* state, u16 baseStyleFlags, Color linkColor)
+        void EnsureStateFlattened(State* state, u16 baseStyleFlags, Color linkColor)
         {
             if (state->FlatValid && state->FlatRevision == state->SpanRevision && state->FlatStyleFlags == baseStyleFlags
                 && state->FlatLinkColor == linkColor)
             {
                 return;
             }
-            if (state->FlatArena.Base) SArena_Reset(&state->FlatArena);
+            if (UI::Internal::IsFrameDataActive() && state->BuiltFrame == UI::GetCurrentFrame())
+                UI::Internal::DeferArenaRelease(&state->FlatArena);
+            else if (state->FlatArena.Base)
+                SArena_Reset(&state->FlatArena);
             state->Flattened = {};
             state->Backgrounds = nullptr;
             state->BackgroundCount = 0;
@@ -254,7 +281,7 @@ namespace UI
             state->FlatValid = true;
         }
 
-        u32 TextLength(const RichTextResult::Data& data)
+        u32 TextLength(const Result::Data& data)
         {
             const SChar* base = nullptr;
             u32 len = 0;
@@ -275,7 +302,7 @@ namespace UI
             return true;
         }
 
-        Opt<u32> LinkAt(const RichTextResult::Data& data, const TextCore::Block& block, Point32 point)
+        Opt<u32> LinkAt(const Result::Data& data, const TextCore::Block& block, Point32 point)
         {
             const TextCore::Layout* layout = block.Layout;
             if (!data.HasLinks || !layout || point.Y < block.Top || block.LineHeight <= 0.0f) return {};
@@ -305,7 +332,7 @@ namespace UI
             return hit;
         }
 
-        TextCore::SelectionText SelectionTextOf(const RichTextResult::Data& data, const TextCore::Layout* layout)
+        TextCore::SelectionText SelectionTextOf(const Result::Data& data, const TextCore::Layout* layout)
         {
             const SChar* base = nullptr;
             u32 len = 0;
@@ -320,7 +347,7 @@ namespace UI
 
         void DrawUnderlay(const void* context, const TextCore::Block& block, u32 lineIndex, const TextCore::ShapedRange& range)
         {
-            const auto& data = *(const RichTextResult::Data*)context;
+            const auto& data = *(const Result::Data*)context;
             for (u32 i = 0; i < data.BackgroundCount; i++)
             {
                 const RichTextMark& mark = data.Backgrounds[i];
@@ -333,19 +360,19 @@ namespace UI
 
         Size32 MeasureRichText(LayoutNode* node, Constraints constraints)
         {
-            auto* data = &AsElement(node)->DataAs<RichTextResult>();
+            auto* data = &AsElement(node)->DataAs<Result>();
             return Internal::MeasureTextBlock(node, &data->Text, data->Spans, constraints);
         }
 
         void RenderRichText(Element* element)
         {
             DefaultRenderBackground(element);
-            auto* data = &element->DataAs<RichTextResult>();
+            auto* data = &element->DataAs<Result>();
             data->LineCount = Internal::DrawTextBlock(&data->Text, data->Spans, element->Geometry.ContentRect,
                 Internal::VisibleClipRect(element), DrawUnderlay, data);
         }
 
-        void ProcessPointer(Element& element, RichTextResult::Data* data, RichTextResult* result)
+        void ProcessPointer(Element& element, Result::Data* data, Result* result)
         {
             const Rect32 content = element.Geometry.ContentRect;
             const auto flags = result->Flags;
@@ -379,7 +406,7 @@ namespace UI
             }
         }
 
-        RichTextResult FinishRichText(Element& element, RichTextResult::Data& data, const RichTextOptions& options, bool interactive,
+        Result FinishRichText(Element& element, Result::Data& data, const Options& options, bool interactive,
             bool selectable, bool disabled)
         {
             const u32 length = TextLength(data);
@@ -388,7 +415,7 @@ namespace UI
             data.Selectable = selectable;
             data.HoveredLink = {};
 
-            RichTextResult result = MakeResult<RichTextResult>(ResultFromElement(&element));
+            Result result = MakeResult<Result>(ResultFromElement(&element));
             if (interactive) ProcessPointer(element, &data, &result);
 
             if (selectable && !disabled)
@@ -429,7 +456,7 @@ namespace UI
         }
     }
 
-    Json::Value RichTextResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 9);
         const bool selection = data.Selectable && !data.Selection.IsEmpty();
@@ -450,7 +477,7 @@ namespace UI
 
     namespace
     {
-        Element& BeginRichTextElement(const SChar* id, const RichTextOptions& options, bool hasLinks, bool* outInteractive)
+        Element& BeginRichTextElement(const SChar* id, const Options& options, bool hasLinks, bool* outInteractive)
         {
             const bool selectable = options._Selectable;
             const bool disabled = options.Behavior.Disabled.Or(false);
@@ -471,14 +498,14 @@ namespace UI
                 }
             }
 
-            Element& element = MakeElement<RichTextResult>(id, resolved);
+            Element& element = MakeElement<Result>(id, resolved);
             element.Style.RenderBackground = RenderRichText;
             element.Measure = MeasureRichText;
             element.ContentMinHeightIsNatural = 1;
             return element;
         }
 
-        u16 ResolveBaseStyleFlags(const RichTextOptions& options, const InheritedStyle* inherited)
+        u16 ResolveBaseStyleFlags(const Options& options, const InheritedStyle* inherited)
         {
             static const InheritedStyle s_none = {};
             const InheritedStyle& from = inherited ? *inherited : s_none;
@@ -486,7 +513,7 @@ namespace UI
         }
     }
 
-    RichTextResult RichText(const SChar* id, SString text, const RichTextSpan* spans, u32 spanCount, const RichTextOptions& options)
+    Result Build(const SChar* id, SString text, const Span* spans, u32 spanCount, const Options& options)
     {
         bool hasLinks = false;
         for (u32 i = 0; spans && i < spanCount && !hasLinks; i++) hasLinks = (bool)spans[i].LinkId;
@@ -498,7 +525,7 @@ namespace UI
         const Color linkColor = Theme::GetColor(Theme::ColorToken::Accent);
         const u32 textLen = text.Data ? text.Data->Length : 0;
 
-        auto& data = element.DataAs<RichTextResult>();
+        auto& data = element.DataAs<Result>();
         RichTextMark* backgrounds = nullptr;
         RichTextMark* links = nullptr;
         bool flatHasLinks = false;
@@ -517,7 +544,7 @@ namespace UI
         return FinishRichText(element, data, options, interactive, options._Selectable, options.Behavior.Disabled.Or(false));
     }
 
-    RichTextResult RichText(const SChar* id, RichTextState* state, const RichTextOptions& options)
+    Result Build(const SChar* id, State* state, const Options& options)
     {
         S_FAIL_IF(!state || !state->Core);
         const InheritedStyle* inherited = IsComponentPart(id) ? nullptr : &GetInheritedStyle();
@@ -526,7 +553,7 @@ namespace UI
         bool interactive = false;
         Element& element = BeginRichTextElement(id, options, state->HasLinks != 0, &interactive);
 
-        auto& data = element.DataAs<RichTextResult>();
+        auto& data = element.DataAs<Result>();
         data.Spans = state->Flattened;
         data.Backgrounds = state->Backgrounds;
         data.BackgroundCount = state->BackgroundCount;
@@ -535,6 +562,7 @@ namespace UI
         data.HasLinks = state->HasLinks;
         data.InputSpanCount = state->InputSpanCount;
 
+        state->BuiltFrame = UI::GetCurrentFrame();
         Internal::InitRetainedText(&data.Text, state->Core, options, inherited);
         return FinishRichText(element, data, options, interactive, options._Selectable, options.Behavior.Disabled.Or(false));
     }

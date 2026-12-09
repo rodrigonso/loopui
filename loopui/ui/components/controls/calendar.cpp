@@ -4,6 +4,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/core/time.h"
 
 namespace UI::Calendar
@@ -567,9 +568,14 @@ namespace UI::Calendar
         return value;
     }
 
-    State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+    namespace
+    {
+        UI::Internal::StatePool<State> g_statePool("UI::Calendar::State");
+    }
 
-    void ReleaseState(State* state) { (void)state; }
+    State* MakeState() { return g_statePool.Alloc(); }
+
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     Date Cursor(const State* state) { return state ? state->Cursor : Date{}; }
 

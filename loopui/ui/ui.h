@@ -39,7 +39,6 @@ namespace UI
         size_t DataSize;
         size_t DataAlignment;
         void (*Initialize)(void*);
-        void (*Release)(void*);
         Json::Value (*Capture)(const void*, SArena*);
     };
 
@@ -55,13 +54,6 @@ namespace UI
             {
                 const Data initial = {};
                 memcpy(data, &initial, sizeof(Data));
-            }
-        },
-        [](void* data)
-        {
-            if constexpr (requires(typename TResult::Data& value) { TResult::ReleaseData(value); })
-            {
-                TResult::ReleaseData(*static_cast<typename TResult::Data*>(data));
             }
         },
         [](const void* data, SArena* arena)

@@ -54,10 +54,12 @@ own — uniformity is the point, so a caller never has to check:
   fields, so `result.Activated()` and `result.Box` are always reachable. Custom components build
   their `Result` subclass with aggregate initialization (`Result{ UI::EndContainer() }`).
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
-- **`MakeState`** and **`ReleaseState`**. Component states allocated with `MakeState(permanentArena)`
-  need not call `ReleaseState` at exit or on hot reload (they do not trigger hot-reload's app-arena
-  leak check); `ReleaseState` is for components you create and drop dynamically mid-run, and a
-  component owning nested component states releases those too.
+- **`MakeState`** and **`ReleaseState`**. Every stateful UI component exposes an opaque
+  `struct State;`, an arena-free `MakeState(...)`, and a matching `ReleaseState(State*)`.
+  Calling `ReleaseState` during `App::Build()` or `App::End()` on the same frame the component was
+  built is safe: frame-bound resources are retired after layout, rendering, and frame capture finish.
+  Every `MakeState(...)` must be paired with `ReleaseState(...)` before shutdown; unreleased states
+  fail loudly at UI context destruction and process shutdown.
 
 Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
 

@@ -12,7 +12,7 @@ namespace UI::TableView
     using SortDirection = Collections::SortDirection;
     using ColumnLayoutMode = Collections::ColumnLayoutMode;
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
     u64 CursorRowID(const State* state);
     void SetCursorRowID(State* state, u64 rowID);

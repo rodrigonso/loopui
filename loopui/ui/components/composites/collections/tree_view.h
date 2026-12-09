@@ -18,7 +18,7 @@ namespace UI::TreeView
         u8 HasChildren : 1 = false;
     };
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     u64 CursorNodeID(const State* state);

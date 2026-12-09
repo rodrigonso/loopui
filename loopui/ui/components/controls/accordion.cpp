@@ -1,14 +1,47 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/text.h"
 
 namespace UI::Accordion
 {
+    struct State
+    {
+        SArena* KeyArena = nullptr;
+        u64* Keys = nullptr;
+        u32 KeyCount = 0;
+        u32 KeyCapacity = 0;
+
+        bool AllowMultiple = false;
+        bool Built = false;
+        bool Bare = false;
+        bool Dividers = false;
+        bool Instant = false;
+        ComponentSize Size = ComponentSize::Medium;
+        ElementOptions Content = {};
+        u32 ItemIndex = 0;
+        u32 ExpandedCount = 0;
+        bool ItemOpen = false;
+        bool ContentOpen = false;
+        bool ItemToggled = false;
+        bool ItemStatic = false;
+        Opt<bool> ItemExpanded = {};
+        u64 ItemKey = 0;
+        Element* Item = nullptr;
+        Element* Header = nullptr;
+        Element* LastHeader = nullptr;
+        bool LastHeaderOpen = false;
+        bool Toggled = false;
+        u64 ToggledKey = 0;
+    };
+
     namespace
     {
+        UI::Internal::StatePool<State> g_statePool("UI::Accordion::State");
+
         i32 FindKey(const State* state, u64 key)
         {
             for (u32 i = 0; i < state->KeyCount; ++i)
@@ -135,17 +168,13 @@ namespace UI::Accordion
         }
     }
 
-    State* MakeState(SArena* arena) { return SArena_Push<State>(arena); }
+    State* MakeState() { return g_statePool.Alloc(); }
 
-    // The state can be used again afterwards: its keys make a new arena when one is next expanded.
     void ReleaseState(State* state)
     {
         if (!state) return;
         SArena_Release(state->KeyArena);
-        state->KeyArena = nullptr;
-        state->Keys = nullptr;
-        state->KeyCount = 0;
-        state->KeyCapacity = 0;
+        g_statePool.Free(state);
     }
 
     bool IsExpanded(const State* state, u64 key) { return state && FindKey(state, key) >= 0; }

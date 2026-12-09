@@ -3,6 +3,7 @@
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/icon.h"
 
 namespace UI::NumberField
@@ -42,10 +43,15 @@ namespace UI::NumberField
         u8 _FrameWasFocused : 1 = false;
     };
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Field = TextInput::MakeState(arena, 32);
+        UI::Internal::StatePool<State> g_statePool("UI::NumberField::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Field = TextInput::MakeState(32);
         return state;
     }
 
@@ -53,6 +59,7 @@ namespace UI::NumberField
     {
         if (!state) return;
         TextInput::ReleaseState(state->Field);
+        g_statePool.Free(state);
     }
 
     bool IsFocused(const State* state) { return state && TextInput::IsFocused(state->Field); }

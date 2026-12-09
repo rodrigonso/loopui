@@ -6,6 +6,7 @@
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/platform/renderer/renderer.h"
 
 #include <string.h>
@@ -84,6 +85,13 @@ namespace UI::GridCore
         i32 ResizeDragStartMouseX = 0;
     };
 
+    namespace
+    {
+        void DestroyState(State* state) { SArena_Release(state->Arena); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::GridCore::State");
+    }
+
     static constexpr u16 c_resizeHandleDesign = 6;
     static constexpr u16 c_defaultMinColumnWidthDesign = 30;
     static constexpr f32 c_minFlexWeight = 0.01f;
@@ -91,20 +99,9 @@ namespace UI::GridCore
 
     static void RenderHeaderColumnDividers(Element* element);
 
-    State* MakeState(SArena* arena)
-    {
-        State* state = SArena_Push<State>(arena);
-        *state = {};
-        return state;
-    }
+    State* MakeState() { return g_statePool.Alloc(); }
 
-    // The state can be built again afterwards, starting from no column sizes.
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        SArena_Release(state->Arena);
-        *state = {};
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     static SArena* ColumnArena(State* state)
     {

@@ -64,37 +64,9 @@ namespace UI::Accordion
         }
     };
 
-    struct State
-    {
-        SArena* KeyArena; // holds only Keys, made on the first expansion
-        u64* Keys;
-        u32 KeyCount;
-        u32 KeyCapacity;
+    struct State;
 
-        bool AllowMultiple;
-        bool Built;
-        bool Bare;
-        bool Dividers;
-        bool Instant;
-        ComponentSize Size;
-        ElementOptions Content;
-        u32 ItemIndex;
-        u32 ExpandedCount;
-        bool ItemOpen;
-        bool ContentOpen;
-        bool ItemToggled;
-        bool ItemStatic;
-        Opt<bool> ItemExpanded;
-        u64 ItemKey;
-        Element* Item;
-        Element* Header;
-        Element* LastHeader;
-        bool LastHeaderOpen;
-        bool Toggled;
-        u64 ToggledKey;
-    };
-
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     bool IsExpanded(const State* state, u64 key);

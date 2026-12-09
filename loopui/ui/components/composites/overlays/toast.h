@@ -90,7 +90,7 @@ namespace UI::Toast
 
     struct State;
 
-    State* MakeState(SArena* arena, u32 capacity = 6);
+    State* MakeState(u32 capacity = 6);
     void ReleaseState(State* state);
 
     Handle Show(State* state, const Params& params);

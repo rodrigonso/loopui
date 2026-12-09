@@ -72,7 +72,7 @@ namespace UI::TextEditor
     struct State;
 
     // The arena must outlive every frame that builds the editor, until the next frame begins.
-    State* MakeState(SArena* arena, u32 initialCapacity = 64 * 1024);
+    State* MakeState(u32 initialCapacity = 64 * 1024);
     void ReleaseState(State* state);
 
     SString Text(State* state);

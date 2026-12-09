@@ -255,6 +255,7 @@ namespace UI
         const u16 prevStyleFlags = data->StyleFlags;
         InitData(data, {}, options, inherited);
         data->RetainedLines = retained;
+        TextCore::MarkFrameUsed(retained);
         data->HasHardBreak = true;
         if (prevMetricsResolved && prevFontFamily == data->FontFamily && prevFontSize == data->FontSize
             && Renderer::Text::FontStyleFlags(prevStyleFlags) == Renderer::Text::FontStyleFlags(data->StyleFlags)

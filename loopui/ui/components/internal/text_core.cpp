@@ -2,6 +2,7 @@
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/arena_cache.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/emoji_internal.h"
@@ -162,7 +163,57 @@ namespace UI::TextCore
 
     namespace
     {
+        void ReleaseShapes(ParagraphShape* shapes, u32 count);
+        void ReleasePair(ArenaPair* pair);
         void ReleaseLayoutStorage(State* state);
+
+        void DestroyState(State* state)
+        {
+            ReleaseLayoutStorage(state);
+            if (state->ContentArena.Base) SArena_Release(&state->ContentArena);
+            if (state->History.Arena.Base) SArena_Release(&state->History.Arena);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TextCore::State");
+
+        struct RetiredLayout
+        {
+            ParagraphShape* Shapes = nullptr;
+            u32 ParagraphCount = 0;
+            ArenaPair Storage = {};
+        };
+
+        void ReleaseRetiredLayout(void* ctx)
+        {
+            RetiredLayout* retired = (RetiredLayout*)ctx;
+            ReleaseShapes(retired->Shapes, retired->ParagraphCount);
+            ReleasePair(&retired->Storage);
+        }
+
+        void RetireLiveLayoutAndContent(State* state)
+        {
+            if (state->Flow.Shapes || state->Flow.Storage.Halves[0].Base || state->Flow.Storage.Halves[1].Base)
+            {
+                RetiredLayout* retired = SArena_PushStruct(UI::GetArena(), RetiredLayout);
+                retired->Shapes = state->Flow.Shapes;
+                retired->ParagraphCount = state->Flow.ParagraphCount;
+                retired->Storage = state->Flow.Storage;
+                state->Flow.Shapes = nullptr;
+                state->Flow.Storage = {};
+                state->Flow.Current = nullptr;
+                state->Flow.FontFamily = nullptr;
+                state->Flow.Paragraphs = nullptr;
+                state->Flow.ParagraphCount = 0;
+                UI::Internal::DeferFrameCleanup(ReleaseRetiredLayout, retired);
+            }
+            if (state->ContentArena.Base)
+            {
+                UI::Internal::DeferArenaRelease(&state->ContentArena);
+                state->Buffer = {};
+            }
+            state->PaintedFrame = 0;
+        }
+
         void ClearCachedLayouts();
         void TrimCachedLayouts();
         void EndLabelFrame();
@@ -1046,14 +1097,9 @@ namespace UI::TextCore
         }
     }
 
-    State* MakeState(SArena* arena, const Config& config)
+    State* MakeState(const Config& config)
     {
-        if (!arena)
-        {
-            Log::Error("TextCore: state requires an arena");
-            return nullptr;
-        }
-        State* state = SArena_PushAndZeroStruct(arena, State);
+        State* state = g_statePool.Alloc();
         SetConfig(state, config);
         return state;
     }
@@ -1112,6 +1158,11 @@ namespace UI::TextCore
         if (state->Configuration.MaxLength) length = min(length, state->Configuration.MaxLength);
         if (length && length < sourceLength && SChar_IsHighSurrogate(text[length - 1])
             && SChar_IsLowSurrogate(text[length])) --length;
+        if (UI::Internal::IsFrameDataActive() && state->PaintedFrame == UI::GetCurrentFrame())
+        {
+            RetireLiveLayoutAndContent(state);
+            aliasOffset = UINT32_MAX;
+        }
         if (aliasOffset != UINT32_MAX)
         {
             SString_RemoveRange(state->Buffer, aliasOffset + length, state->Buffer.Data->Length);
@@ -1147,27 +1198,12 @@ namespace UI::TextCore
 
     void Clear(State* state) { SetText(state, nullptr, 0); }
 
-    void NotePainted(State* state)
+    void MarkFrameUsed(State* state)
     {
-        if (state) state->PaintedFrame = UI::GetCurrentFrame();
+        if (state && UI::Internal::IsFrameDataActive()) state->PaintedFrame = UI::GetCurrentFrame();
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        S_FAIL_IF(state->PaintedFrame != 0 && UI::Internal::IsFrameRendering() && state->PaintedFrame == UI::GetCurrentFrame(),
-            S("A text field's state was released in the frame that built it, before the frame was drawn. Release it in "
-              "App::End or the next App::Begin, or before building the field this frame."));
-        ReleaseLayoutStorage(state);
-        if (state->ContentArena.Base) SArena_Release(&state->ContentArena);
-        if (state->History.Arena.Base) SArena_Release(&state->History.Arena);
-        // The configuration outlives the content, so a state built again edits as it did.
-        const Config configuration = state->Configuration;
-        const size_t undoBudget = state->History.UndoBudgetBytes;
-        *state = {};
-        state->Configuration = configuration;
-        state->History.UndoBudgetBytes = undoBudget;
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     namespace
     {
@@ -3242,7 +3278,7 @@ namespace UI::TextCore
 
     void CaptureEditData(SArena* arena, Json::Value* value, const EditRenderData& data, bool masked)
     {
-        SString text = PeekText(data.Content);
+        SString text = data.Text;
         if (masked && text.Data && text.Data->Length > 0)
         {
             const u32 len = text.Data->Length;
@@ -3343,9 +3379,9 @@ namespace UI::TextCore
     void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
         u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline)
     {
-        data->Content = edit;
+        data->Text = PeekText(edit);
         data->Frame.Layout = layout;
-        NotePainted(edit);
+        MarkFrameUsed(edit);
         data->Frame.Cursor = GetCursor(edit);
         data->Frame.Mark = GetMark(edit);
         data->Frame.Placeholder = placeholder;

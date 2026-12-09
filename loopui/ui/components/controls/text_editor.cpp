@@ -4,6 +4,7 @@
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/input/input.h"
 
@@ -61,10 +62,15 @@ namespace UI::TextEditor
         u8 _FrameChanged : 1 = false;
     };
 
-    State* MakeState(SArena* arena, u32 initialCapacity)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Edit = TextCore::MakeState(arena,
+        UI::Internal::StatePool<State> g_statePool("UI::TextEditor::State");
+    }
+
+    State* MakeState(u32 initialCapacity)
+    {
+        State* state = g_statePool.Alloc();
+        state->Edit = TextCore::MakeState(
             { .Editable = true, .InitialCapacity = initialCapacity });
         state->RevealViewportWidth = -1.0f;
         state->RevealViewportHeight = -1.0f;
@@ -77,6 +83,7 @@ namespace UI::TextEditor
     {
         if (!state) return;
         TextCore::ReleaseState(state->Edit);
+        g_statePool.Free(state);
     }
 
     SString Text(State* state) { return state ? TextCore::GetText(state->Edit) : SString{}; }

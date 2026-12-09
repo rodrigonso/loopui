@@ -135,30 +135,30 @@ namespace Gallery
         {
             p = SArena_PushAndZeroStruct(permanentArena, State);
             *p = {};
-            p->Calendar = UI::Calendar::MakeState(permanentArena);
-            p->MondayCalendar = UI::Calendar::MakeState(permanentArena);
-            p->DisabledCalendar = UI::Calendar::MakeState(permanentArena);
+            p->Calendar = UI::Calendar::MakeState();
+            p->MondayCalendar = UI::Calendar::MakeState();
+            p->DisabledCalendar = UI::Calendar::MakeState();
             p->Day = c_day;
             p->MondayDay = c_day;
 
-            p->EmptyDate = UI::DatePicker::MakeState(permanentArena);
-            p->IsoDate = UI::DatePicker::MakeState(permanentArena);
-            p->LongDate = UI::DatePicker::MakeState(permanentArena);
-            p->DisabledDate = UI::DatePicker::MakeState(permanentArena);
+            p->EmptyDate = UI::DatePicker::MakeState();
+            p->IsoDate = UI::DatePicker::MakeState();
+            p->LongDate = UI::DatePicker::MakeState();
+            p->DisabledDate = UI::DatePicker::MakeState();
             p->IsoDateValue = c_day;
             p->LongDateValue = c_day;
 
-            p->Time24 = UI::TimePicker::MakeState(permanentArena);
-            p->Time12 = UI::TimePicker::MakeState(permanentArena);
-            p->DisabledTime = UI::TimePicker::MakeState(permanentArena);
-            p->EmptyTime = UI::TimePicker::MakeState(permanentArena);
+            p->Time24 = UI::TimePicker::MakeState();
+            p->Time12 = UI::TimePicker::MakeState();
+            p->DisabledTime = UI::TimePicker::MakeState();
+            p->EmptyTime = UI::TimePicker::MakeState();
             p->Time24Value = { 14, 30 };
             p->Time12Value = { 9, 15 };
 
-            p->PresetColor = UI::ColorPicker::MakeState(permanentArena);
-            p->AlphaColor = UI::ColorPicker::MakeState(permanentArena);
-            p->SwatchColor = UI::ColorPicker::MakeState(permanentArena);
-            p->DisabledColor = UI::ColorPicker::MakeState(permanentArena);
+            p->PresetColor = UI::ColorPicker::MakeState();
+            p->AlphaColor = UI::ColorPicker::MakeState();
+            p->SwatchColor = UI::ColorPicker::MakeState();
+            p->DisabledColor = UI::ColorPicker::MakeState();
             p->ColorValue = Color(0x0090FF);
             p->AlphaColorValue = Color(0x30, 0xA4, 0x6C, 0x99);
             p->SwatchColorValue = Color(0xF76B15);
@@ -173,7 +173,26 @@ namespace Gallery
         }
 
         void BuildLayers() {}
+
+        void Shutdown()
+        {
+            UI::Calendar::ReleaseState(p->Calendar);
+            UI::Calendar::ReleaseState(p->MondayCalendar);
+            UI::Calendar::ReleaseState(p->DisabledCalendar);
+            UI::DatePicker::ReleaseState(p->EmptyDate);
+            UI::DatePicker::ReleaseState(p->IsoDate);
+            UI::DatePicker::ReleaseState(p->LongDate);
+            UI::DatePicker::ReleaseState(p->DisabledDate);
+            UI::TimePicker::ReleaseState(p->Time24);
+            UI::TimePicker::ReleaseState(p->Time12);
+            UI::TimePicker::ReleaseState(p->DisabledTime);
+            UI::TimePicker::ReleaseState(p->EmptyTime);
+            UI::ColorPicker::ReleaseState(p->PresetColor);
+            UI::ColorPicker::ReleaseState(p->AlphaColor);
+            UI::ColorPicker::ReleaseState(p->SwatchColor);
+            UI::ColorPicker::ReleaseState(p->DisabledColor);
+        }
     }
 
-    const Page PickersPage = { S("Pickers"), Initialize, Build, BuildLayers };
+    const Page PickersPage = { S("Pickers"), Initialize, Build, BuildLayers, Shutdown };
 }

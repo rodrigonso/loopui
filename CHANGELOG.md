@@ -17,11 +17,21 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- Unified all stateful UI components on opaque `struct State;`, arena-free `MakeState(...)`, and
+  paired `ReleaseState(State*)` backed by internal state pools with loud leak detection at shutdown,
+  and normalized retained rich text into `UI::RichText::State`, `MakeState`, `ReleaseState`, `Set`,
+  `Span`, `Options`, `Result`, and `Build`. `Modal`, `Sheet`, and `Popover` now expose their own
+  `Open`/`Close`/`Toggle`/`Reset`/`IsOpen` state methods.
 - Unlocked the `tabs.*` built-in actions (`NewTab`, `CloseTab`, `NextTab`, `PreviousTab`,
   `SelectTab[0..8]`) for user rebinding and app opt-out, and updated `RegisterAction` conflict
   diagnostics to name built-in collisions and point to `UI::Input::Use` / `ClearDefaultBindings`.
 
 ### Fixed
+
+- Fixed same-frame `ReleaseState(...)` and post-emit text mutations during `App::Build()` or
+  `App::End()` causing use-after-free faults in Layout/Render/`CaptureFrame`: frame-bound layouts,
+  runs, and buffers are now snapshotted or deferred through the frame retirement queue until
+  `EndFrameData()`.
 
 - Fixed O(N^2) trapezoid/triangle explosion and multi-second frame stalls in `Renderer::DrawPath`
   on dense oscillating fills and spiky polylines: `ReconcileFillSpans` now matches active spans by

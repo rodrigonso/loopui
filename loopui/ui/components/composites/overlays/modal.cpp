@@ -8,6 +8,8 @@
 
 namespace UI::Modal
 {
+    LOOPUI_DEFINE_OVERLAY_STATE(Overlay::PanelState, "UI::Modal::State")
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 2);

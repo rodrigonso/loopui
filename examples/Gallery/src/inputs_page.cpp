@@ -283,20 +283,20 @@ namespace Gallery
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->QuantityField = UI::NumberField::MakeState(permanentArena);
-            g->PriceField = UI::NumberField::MakeState(permanentArena);
-            g->WeightField = UI::NumberField::MakeState(permanentArena);
-            g->MaxField = UI::NumberField::MakeState(permanentArena);
-            g->DisabledField = UI::NumberField::MakeState(permanentArena);
-            g->Password = UI::TextInput::MakeState(permanentArena);
-            g->RevealPassword = UI::TextInput::MakeState(permanentArena);
-            g->DisabledPassword = UI::TextInput::MakeState(permanentArena);
+            g->QuantityField = UI::NumberField::MakeState();
+            g->PriceField = UI::NumberField::MakeState();
+            g->WeightField = UI::NumberField::MakeState();
+            g->MaxField = UI::NumberField::MakeState();
+            g->DisabledField = UI::NumberField::MakeState();
+            g->Password = UI::TextInput::MakeState();
+            g->RevealPassword = UI::TextInput::MakeState();
+            g->DisabledPassword = UI::TextInput::MakeState();
             const SChar* seeded = S("open sesame");
             UI::TextInput::SetText(g->RevealPassword, seeded, (u32)SStr_Length(seeded));
             UI::TextInput::SetText(g->DisabledPassword, seeded, (u32)SStr_Length(seeded));
-            g->Comment = UI::TextInput::MakeState(permanentArena, 512);
-            g->Document = UI::TextEditor::MakeState(permanentArena, 4096);
-            g->Log = UI::TextEditor::MakeState(permanentArena, 4096);
+            g->Comment = UI::TextInput::MakeState(512);
+            g->Document = UI::TextEditor::MakeState(4096);
+            g->Log = UI::TextEditor::MakeState(4096);
             const SChar* document = S("# Notes\n\nA text editor for documents: Enter inserts a newline, Tab indents,\nand long lines wrap to the editor's width.\n\n- Line numbers run down the left.\n- Undo and redo with Ctrl+Z and Ctrl+Y.\n");
             UI::TextEditor::SetText(g->Document, document, (u32)SStr_Length(document));
             const SChar* log = S("12:00:01 INFO  App started\n12:00:01 INFO  Loaded 3 notebooks\n12:00:02 WARN  Sync is paused while offline\n12:00:05 INFO  Saved note 'Groceries'\n12:00:09 INFO  Reconnected; sync resumed\n12:00:10 INFO  Pulled 2 changes\n12:00:14 ERROR Could not reach the attachment server, retrying in 30 s\n12:00:44 INFO  Attachment upload finished\n");
@@ -314,7 +314,23 @@ namespace Gallery
         }
 
         void BuildLayers() {}
+
+        void Shutdown()
+        {
+            UI::NumberField::ReleaseState(g->QuantityField);
+            UI::NumberField::ReleaseState(g->PriceField);
+            UI::NumberField::ReleaseState(g->WeightField);
+            UI::NumberField::ReleaseState(g->MaxField);
+            UI::NumberField::ReleaseState(g->DisabledField);
+            UI::TextInput::ReleaseState(g->Password);
+            UI::TextInput::ReleaseState(g->RevealPassword);
+            UI::TextInput::ReleaseState(g->DisabledPassword);
+            UI::TextInput::ReleaseState(g->Comment);
+            UI::TextEditor::ReleaseState(g->Document);
+            UI::TextEditor::ReleaseState(g->Log);
+            Image::Release(&g->DroppedImage);
+        }
     }
 
-    const Page InputsPage = { S("Inputs"), Initialize, Build, BuildLayers };
+    const Page InputsPage = { S("Inputs"), Initialize, Build, BuildLayers, Shutdown };
 }

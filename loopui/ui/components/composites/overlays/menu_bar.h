@@ -6,7 +6,7 @@ namespace UI::MenuBar
 {
     struct State;
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     bool IsOpen(const State* state);

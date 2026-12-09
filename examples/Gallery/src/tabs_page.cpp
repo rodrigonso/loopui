@@ -29,8 +29,8 @@ namespace Gallery
         {
             p = SArena_PushAndZeroStruct(permanentArena, State);
             *p = {};
-            p->Documents = UI::Tabs::MakeState(permanentArena);
-            p->Rail = UI::Tabs::MakeState(permanentArena);
+            p->Documents = UI::Tabs::MakeState();
+            p->Rail = UI::Tabs::MakeState();
             for (u32 i = 0; i < 4; i++) p->Ids[p->Count++] = p->NextId++;
         }
 
@@ -143,7 +143,13 @@ namespace Gallery
         }
 
         void BuildLayers() {}
+
+        void Shutdown()
+        {
+            UI::Tabs::ReleaseState(p->Documents);
+            UI::Tabs::ReleaseState(p->Rail);
+        }
     }
 
-    const Page TabsPage = { S("Tabs"), Initialize, Build, BuildLayers };
+    const Page TabsPage = { S("Tabs"), Initialize, Build, BuildLayers, Shutdown };
 }

@@ -4,6 +4,7 @@
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 
 namespace UI::DatePicker
 {
@@ -33,10 +34,15 @@ namespace UI::DatePicker
         return value;
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Calendar = Calendar::MakeState(arena);
+        UI::Internal::StatePool<State> g_statePool("UI::DatePicker::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Calendar = Calendar::MakeState();
         return state;
     }
 
@@ -45,6 +51,7 @@ namespace UI::DatePicker
         if (!state) return;
         Overlay::Reset(&state->Core);
         Calendar::ReleaseState(state->Calendar);
+        g_statePool.Free(state);
     }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }

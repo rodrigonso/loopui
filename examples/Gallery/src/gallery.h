@@ -24,6 +24,7 @@ namespace Gallery
         void (*Initialize)(SArena* permanentArena);
         void (*Build)();
         void (*BuildLayers)();
+        void (*Shutdown)();
     };
 
     extern const Page InputsPage;

@@ -225,10 +225,10 @@ namespace Gallery
             g = SArena_PushAndZeroStruct(permanentArena, State);
             g->Progress = 0.5f;
             g->OpenSelected = true;
-            g->Tags = UI::TagInput::MakeState(permanentArena, 16, 32);
+            g->Tags = UI::TagInput::MakeState(16, 32);
             const SChar* tags[] = { S("design"), S("research"), S("accessibility"), S("motion") };
             for (const SChar* tag : tags) AddTag(g->Tags, tag);
-            g->LockedTags = UI::TagInput::MakeState(permanentArena, 4, 32);
+            g->LockedTags = UI::TagInput::MakeState(4, 32);
             AddTag(g->LockedTags, S("release"));
             AddTag(g->LockedTags, S("2.4"));
         }
@@ -244,7 +244,13 @@ namespace Gallery
         }
 
         void BuildLayers() {}
+
+        void Shutdown()
+        {
+            UI::TagInput::ReleaseState(g->Tags);
+            UI::TagInput::ReleaseState(g->LockedTags);
+        }
     }
 
-    const Page FeedbackPage = { S("Feedback"), Initialize, Build, BuildLayers };
+    const Page FeedbackPage = { S("Feedback"), Initialize, Build, BuildLayers, Shutdown };
 }

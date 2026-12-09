@@ -125,7 +125,7 @@ namespace UI::TextInput
     struct State;
 
     // The arena must outlive every frame that builds the field, until the next frame begins.
-    State* MakeState(SArena* arena, u32 initialCapacity = 256);
+    State* MakeState(u32 initialCapacity = 256);
     void ReleaseState(State* state);
 
     // The returned string aliases the live buffer: it is valid until the next edit, and never

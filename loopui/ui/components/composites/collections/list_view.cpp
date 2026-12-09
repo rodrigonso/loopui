@@ -5,6 +5,7 @@
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/internal/type_ahead.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 
 namespace UI::ListView
 {
@@ -337,10 +338,15 @@ namespace UI::ListView
         }
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Core = ListCore::MakeState(arena);
+        UI::Internal::StatePool<State> g_statePool("UI::ListView::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Core = ListCore::MakeState();
         state->CursorIndex = -1;
         state->_FrameCurrentRow = -1;
         return state;
@@ -348,11 +354,10 @@ namespace UI::ListView
 
     void ReleaseState(State* state)
     {
-        if (state)
-        {
-            CancelDrag(state->SourceElementID);
-            ListCore::ReleaseState(state->Core);
-        }
+        if (!state) return;
+        CancelDrag(state->SourceElementID);
+        ListCore::ReleaseState(state->Core);
+        g_statePool.Free(state);
     }
 
     i64 CursorIndex(const State* state) { return state ? state->CursorIndex : -1; }

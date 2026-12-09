@@ -12,6 +12,92 @@ namespace UI
         Context* g_Context = nullptr;
         void (*g_onTextFrameEnd)() = nullptr;
         void (*g_onTextShutdown)() = nullptr;
+        constexpr u32 c_maxOrphanStatePools = 64;
+        StatePoolNode g_orphanPoolNodes[c_maxOrphanStatePools] = {};
+        u32 g_orphanPoolCount = 0;
+        StatePoolNode* g_orphanStatePools = nullptr;
+
+        struct DeferredStateFree
+        {
+            SPool* Slots = nullptr;
+            void (*Destroy)(void*) = nullptr;
+            void* Ptr = nullptr;
+        };
+
+        void FinishDeferredStateFree(void* ctx)
+        {
+            auto* node = (DeferredStateFree*)ctx;
+            if (node->Destroy) node->Destroy(node->Ptr);
+            SPool_Free(node->Slots, node->Ptr);
+        }
+
+        StatePoolNode* FindStatePool(StatePoolNode* head, const StatePoolDesc& desc)
+        {
+            for (StatePoolNode* node = head; node; node = node->Next)
+                if (node->Desc == &desc) return node;
+            return nullptr;
+        }
+
+        StatePoolNode* FindOrCreateStatePool(Context* ctx, const StatePoolDesc& desc)
+        {
+            StatePoolNode*& head = ctx ? ctx->StatePools : g_orphanStatePools;
+            if (StatePoolNode* existing = FindStatePool(head, desc)) return existing;
+
+            StatePoolNode* node = nullptr;
+            if (ctx)
+            {
+                node = SArena_Push<StatePoolNode>(ctx->Arena);
+            }
+            else
+            {
+                S_FAIL_IF(g_orphanPoolCount >= c_maxOrphanStatePools, S("Too many context-less state pools"));
+                node = &g_orphanPoolNodes[g_orphanPoolCount++];
+            }
+            *node = { &desc, SPool_Create({ .Name = desc.Name, .SlotSize = desc.SlotSize, .SlotAlignment = desc.SlotAlignment }), head };
+            head = node;
+            return node;
+        }
+
+        void DrainDeferredCleanups(Context* ctx)
+        {
+            if (!ctx) return;
+            DeferredCleanup* node = ctx->DeferredCleanups;
+            ctx->DeferredCleanups = nullptr;
+            ctx->DeferredCleanupsTail = nullptr;
+            while (node)
+            {
+                DeferredCleanup* next = node->Next;
+                if (node->Fn) node->Fn(node->Ctx);
+                node = next;
+            }
+        }
+
+        void ReleaseDeferredArena(void* ctx)
+        {
+            SArena* arena = (SArena*)ctx;
+            if (arena && arena->Base) SArena_Release(arena);
+        }
+
+        void CheckStatePoolLeaks(const StatePoolNode* head)
+        {
+            u32 totalLeaked = 0;
+            const char* firstName = nullptr;
+            for (const StatePoolNode* node = head; node; node = node->Next)
+            {
+                const u32 count = SPool_Live(node->Slots);
+                if (!count) continue;
+                if (!firstName) firstName = node->Desc->Name;
+                totalLeaked += count;
+                Log::Error("UI state leak: %u unreleased %s instance(s)", count, node->Desc->Name);
+            }
+            if (totalLeaked > 0)
+            {
+                SChar msg[256];
+                SStr_Format(msg, S("Unreleased UI component state detected at shutdown (%u leaked, e.g. %hs). Call ReleaseState() for every MakeState()."),
+                    totalLeaked, firstName ? firstName : "unknown");
+                S_FAIL(msg);
+            }
+        }
     }
 
     Corners InnerClipRadii(const Element* element)
@@ -85,7 +171,6 @@ namespace UI
             if (!element.Data) return;
             auto* pool = FindDataPool(*element.Type);
             S_FAIL_IF(!pool, S("Element data pool is missing"));
-            element.Type->Release(element.Data);
             SPool_Free(pool->Slots, element.Data);
             element.Data = nullptr;
         }
@@ -602,12 +687,17 @@ namespace UI
         S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("UI shutdown belongs to the UI thread"));
         Context* previous = g_Context;
         g_Context = ctx;
+        ctx->FrameDataActive = ctx->FrameComplete = false;
+        DrainDeferredCleanups(ctx);
+        CheckStatePoolLeaks(ctx->StatePools);
         SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element) { ReleaseElementData(element); });
         DestroyInput(ctx);
         if (previous == ctx) Bind(nullptr);
         else g_Context = previous;
         for (ElementDataPool* pool = ctx->DataPools; pool; pool = pool->Next) SPool_Release(pool->Slots);
         ctx->DataPools = nullptr;
+        for (StatePoolNode* pool = ctx->StatePools; pool; pool = pool->Next) SPool_Release(pool->Slots);
+        ctx->StatePools = nullptr;
         SArena_Release(&ctx->Strings.Arenas[0]);
         SArena_Release(&ctx->Strings.Arenas[1]);
         SSparseSet_Release(&ctx->ElementPool);
@@ -631,8 +721,34 @@ namespace UI
         g_onTextShutdown = onShutdown;
     }
 
+    void* Internal::AllocState(const StatePoolDesc& desc)
+    {
+        return SPool_Alloc(FindOrCreateStatePool(g_Context, desc)->Slots);
+    }
+
+    void Internal::FreeState(const StatePoolDesc& desc, void* ptr)
+    {
+        if (!ptr) return;
+        StatePoolNode* pool = g_Context ? FindStatePool(g_Context->StatePools, desc) : nullptr;
+        if (!pool) pool = FindStatePool(g_orphanStatePools, desc);
+        S_FAIL_IF(!pool, S("State pool is missing"));
+        if (IsFrameDataActive())
+        {
+            DeferredStateFree* node = SArena_PushStruct(GetArena(), DeferredStateFree);
+            *node = { pool->Slots, desc.Destroy, ptr };
+            DeferFrameCleanup(FinishDeferredStateFree, node);
+            return;
+        }
+        if (desc.Destroy) desc.Destroy(ptr);
+        SPool_Free(pool->Slots, ptr);
+    }
+
     void Internal::ShutdownProcess()
     {
+        CheckStatePoolLeaks(g_orphanStatePools);
+        for (StatePoolNode* pool = g_orphanStatePools; pool; pool = pool->Next) SPool_Release(pool->Slots);
+        g_orphanStatePools = nullptr;
+        g_orphanPoolCount = 0;
         if (g_onTextShutdown) g_onTextShutdown();
     }
 
@@ -1090,6 +1206,43 @@ namespace UI
     Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
+    bool Internal::IsFrameDataActive() { return g_Context && g_Context->FrameDataActive; }
+
+    void Internal::DeferFrameCleanup(void (*fn)(void*), void* ctx)
+    {
+        if (!fn) return;
+        if (!IsFrameDataActive())
+        {
+            fn(ctx);
+            return;
+        }
+        DeferredCleanup* node = SArena_PushStruct(GetArena(), DeferredCleanup);
+        node->Fn = fn;
+        node->Ctx = ctx;
+        node->Next = nullptr;
+        if (g_Context->DeferredCleanupsTail) g_Context->DeferredCleanupsTail->Next = node;
+        else g_Context->DeferredCleanups = node;
+        g_Context->DeferredCleanupsTail = node;
+    }
+
+    void Internal::DeferArenaRelease(SArena* arena)
+    {
+        if (!arena || !arena->Base) return;
+        if (!IsFrameDataActive())
+        {
+            SArena_Release(arena);
+            return;
+        }
+        if (arena->SelfHosted)
+        {
+            DeferFrameCleanup(ReleaseDeferredArena, arena);
+            return;
+        }
+        SArena* copy = SArena_PushStruct(GetArena(), SArena);
+        *copy = *arena;
+        *arena = {};
+        DeferFrameCleanup(ReleaseDeferredArena, copy);
+    }
     f32 GetAnimationRate() { return g_Context->AnimRate; }
     u32 GetElementPoolCount() { return SSparseSet_Count(&g_Context->ElementPool); }
     u32 GetElementPoolCapacity() { return g_Context->ElementPool.DenseCapacity; }
@@ -1112,8 +1265,9 @@ namespace UI
     void Internal::EndFrameData()
     {
         S_FAIL_IF(!g_Context || SCurrentThreadId() != g_Context->OwnerThread, S("UI frames run on the thread that created the context"));
-        if (g_onTextFrameEnd) g_onTextFrameEnd();
         g_Context->FrameDataActive = g_Context->FrameComplete = false;
+        DrainDeferredCleanups(g_Context);
+        if (g_onTextFrameEnd) g_onTextFrameEnd();
     }
 
     const SChar* KeyedID(const SChar* prefix, u64 key)

@@ -6,6 +6,7 @@
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 
 namespace UI::ComboBox
 {
@@ -39,10 +40,15 @@ namespace UI::ComboBox
         u8 _FrameItemClicked : 1 = false;
     };
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->List = ListView::MakeState(arena);
+        UI::Internal::StatePool<State> g_statePool("UI::ComboBox::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->List = ListView::MakeState();
         return state;
     }
 
@@ -51,6 +57,7 @@ namespace UI::ComboBox
         if (!state) return;
         Overlay::Reset(&state->Core);
         ListView::ReleaseState(state->List);
+        g_statePool.Free(state);
     }
 
     namespace

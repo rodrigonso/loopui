@@ -95,12 +95,13 @@ namespace
         UI::EndContainer();
     }
 
-    S_NOINLINE void BuildReleased()
+    S_NOINLINE void LayOutElsewhere()
     {
-        static SArena s_arena = SArena_MakeSmall();
-        static UI::TextInput::State* s_notes = UI::TextInput::MakeState(&s_arena);
-        UI::TextInput::Build(S("notes"), s_notes);
-        UI::TextInput::ReleaseState(s_notes);
+        UI::TextCore::State* state = UI::TextCore::MakeState();
+        UI::TextCore::SetText(state, S("elsewhere"), 9);
+        SArenaScope scratch = SArena_Scratch();
+        UI::TextCore::ResolveLayout(state, scratch, 0.0f, nullptr, 14, 0);
+        UI::TextCore::ReleaseState(state);
     }
 
     S_NOINLINE void BuildStale()
@@ -110,13 +111,19 @@ namespace
         UI::Text(S("kept"), kept);
     }
 
-    S_NOINLINE void LayOutElsewhere()
+    S_NOINLINE int DieLeakedState(const SChar* directory)
     {
-        SArena arena = SArena_MakeSmall();
-        UI::TextCore::State* state = UI::TextCore::MakeState(&arena);
-        UI::TextCore::SetText(state, S("elsewhere"), 9);
-        SArenaScope scratch = SArena_Scratch();
-        UI::TextCore::ResolveLayout(state, scratch, 0.0f, nullptr, 14, 0);
+        Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
+        static Host::Config config = {};
+        config.AppName = S("LoopUICrashTests");
+        config.Initialize = [](SArena*, SArena*, const SChar*) { (void)UI::TextInput::MakeState(); };
+        config.Build = [] {};
+        Host::Offscreen::Desc desc = {};
+        desc.App = &config;
+        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+        Host::Offscreen::Step(host, 16667);
+        Host::Offscreen::Destroy(host);
+        return 0;
     }
 
     S_NOINLINE void BuildThenTextElsewhere()
@@ -182,7 +189,7 @@ namespace
         if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
         if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
-        if (!strcmp(how, "released")) return DieBuilding(BuildReleased, directory);
+        if (!strcmp(how, "leaked_state")) return DieLeakedState(directory);
         if (!strcmp(how, "text_thread")) return DieBuilding(BuildThenTextElsewhere, directory);
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
         if (!strcmp(how, "check")) Checked(3);
@@ -233,8 +240,8 @@ namespace
 #endif
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
-        { .How = "released", .Kind = S("fail"), .MessageHas = S("A text field's state was released in the frame that built it"), .Thread = S("ui"),
-            .Function = S("BuildReleased") },
+        { .How = "leaked_state", .Kind = S("fail"), .MessageHas = S("Unreleased UI component state detected at shutdown"), .Thread = S("ui"),
+            .Function = S("DieLeakedState") },
         { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
         { .How = "shortcut", .Kind = S("fail"),
             .MessageHas = S("RegisterAction 'crash.second': its default shortcut conflicts: primary+k is already bound to 'crash.first'"),

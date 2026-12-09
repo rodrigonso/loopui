@@ -1,13 +1,34 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
 
 namespace UI::SplitView
 {
+    struct State
+    {
+        f32 Position = 0.0f;
+        f32 Fraction = 0.0f;
+        f32 InitialFraction = 0.0f;
+        f32 Available = 0.0f;
+
+        Element* Root = nullptr;
+        Element* First = nullptr;
+        bool Vertical = false;
+        bool Proportional = false;
+        f32 MinFirst = 0.0f;
+        f32 MinSecond = 0.0f;
+        f32 Step = 0.0f;
+        f32 StartPosition = 0.0f;
+        u32 PaneIndex = 0;
+    };
+
     namespace
     {
+        UI::Internal::StatePool<State> g_statePool("UI::SplitView::State");
+
         f32 MainExtent(Rect32 rect, bool vertical) { return (f32)(vertical ? rect.Bottom - rect.Top : rect.Right - rect.Left); }
 
         f32 ClampPosition(const State* state, f32 position)
@@ -107,9 +128,9 @@ namespace UI::SplitView
         }
     }
 
-    State* MakeState(SArena* arena, f32 initialFraction)
+    State* MakeState(f32 initialFraction)
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
+        State* state = g_statePool.Alloc();
         const f32 fraction = max(0.0f, min(initialFraction, 1.0f));
         state->Position = -1.0f;
         state->Fraction = fraction;
@@ -117,7 +138,7 @@ namespace UI::SplitView
         return state;
     }
 
-    void ReleaseState(State* state) { (void)state; }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     f32 Position(const State* state) { return (state && state->Available > 0.0f) ? state->Position : -1.0f; }
 

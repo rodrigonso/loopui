@@ -43,7 +43,7 @@ namespace UI::Calendar
 
     struct State;
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     Date Cursor(const State* state);

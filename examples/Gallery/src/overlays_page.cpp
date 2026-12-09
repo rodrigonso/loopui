@@ -40,19 +40,19 @@ namespace Gallery
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->Filters = UI::Popover::MakeState(permanentArena);
-            g->Bar = UI::MenuBar::MakeState(permanentArena);
-            g->Dlg = UI::Modal::MakeState(permanentArena);
-            g->Confirm = UI::Modal::MakeState(permanentArena);
-            g->DlgCombo = UI::ComboBox::MakeState(permanentArena);
-            g->SheetCombo = UI::ComboBox::MakeState(permanentArena);
-            g->DlgMenu = UI::DropdownMenu::MakeState(permanentArena);
-            g->DlgName = UI::TextInput::MakeState(permanentArena, 64);
-            g->LongMenu = UI::DropdownMenu::MakeState(permanentArena);
-            g->Context = UI::DropdownMenu::MakeState(permanentArena);
-            g->Toasts = UI::Toast::MakeState(permanentArena);
-            g->Sheet = UI::Sheet::MakeState(permanentArena);
-            g->Name = UI::TextInput::MakeState(permanentArena, 64);
+            g->Filters = UI::Popover::MakeState();
+            g->Bar = UI::MenuBar::MakeState();
+            g->Dlg = UI::Modal::MakeState();
+            g->Confirm = UI::Modal::MakeState();
+            g->DlgCombo = UI::ComboBox::MakeState();
+            g->SheetCombo = UI::ComboBox::MakeState();
+            g->DlgMenu = UI::DropdownMenu::MakeState();
+            g->DlgName = UI::TextInput::MakeState(64);
+            g->LongMenu = UI::DropdownMenu::MakeState();
+            g->Context = UI::DropdownMenu::MakeState();
+            g->Toasts = UI::Toast::MakeState();
+            g->Sheet = UI::Sheet::MakeState();
+            g->Name = UI::TextInput::MakeState(64);
             const SChar* name = S("Ada Lovelace");
             UI::TextInput::SetText(g->Name, name, SStr_Length(name));
         }
@@ -94,7 +94,7 @@ namespace Gallery
             {
                 UI::ButtonResult trigger = UI::Button(S("popover_trigger"), Label(S("Filters")),
                     UI::ButtonOptions{}.Leading(UI::ButtonAffix{}.Icon(UI::IconId::Filter)));
-                if (trigger.Activated()) UI::Overlay::Toggle(g->Filters);
+                if (trigger.Activated()) UI::Popover::Toggle(g->Filters);
 
                 if (UI::Popover::Begin(S("filters_popover"), g->Filters, trigger, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(260)))))
                 {
@@ -108,7 +108,7 @@ namespace Gallery
                             g->ShowArchived = true;
                             g->CompactRows = false;
                         }
-                        if (UI::Button(S("apply"), Label(S("Apply")), UI::ButtonOptions{}.Primary()).Activated()) UI::Overlay::Close(g->Filters);
+                        if (UI::Button(S("apply"), Label(S("Apply")), UI::ButtonOptions{}.Primary()).Activated()) UI::Popover::Close(g->Filters);
                     }
                     UI::EndContainer();
                 }
@@ -152,7 +152,7 @@ namespace Gallery
                     if (UI::Button(ids[i], Label(labels[i])).Activated())
                     {
                         g->SheetSide = sides[i];
-                        UI::Overlay::Open(g->Sheet);
+                        UI::Sheet::Open(g->Sheet);
                     }
                 }
             }
@@ -186,7 +186,7 @@ namespace Gallery
                     if (Item(S("m_wrap"), file, Label(S("Word wrap")), ItemOptions{}.Checked(g->WordWrap)).Activated()) g->WordWrap = !g->WordWrap;
                     Separator(file);
                     SectionHeader(file, Label(S("Danger zone")));
-                    if (Item(S("m_delete"), file, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) UI::Overlay::Open(g->Confirm);
+                    if (Item(S("m_delete"), file, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) UI::Modal::Open(g->Confirm);
                 }
                 UI::MenuBar::EndMenu(g->Bar);
 
@@ -265,9 +265,9 @@ namespace Gallery
             BeginSection(S("dialogs"), S("Dialogs"));
             UI::BeginContainer(S("row"), RowOptions());
             {
-                if (UI::Button(S("open_dlg"), Label(S("Dialog"))).Activated()) { g->Strict = false; g->Tall = false; UI::Overlay::Open(g->Dlg); }
-                if (UI::Button(S("open_strict"), Label(S("Required dialog"))).Activated()) { g->Strict = true; g->Tall = false; UI::Overlay::Open(g->Dlg); }
-                if (UI::Button(S("open_tall"), Label(S("Tall dialog"))).Activated()) { g->Strict = false; g->Tall = true; UI::Overlay::Open(g->Dlg); }
+                if (UI::Button(S("open_dlg"), Label(S("Dialog"))).Activated()) { g->Strict = false; g->Tall = false; UI::Modal::Open(g->Dlg); }
+                if (UI::Button(S("open_strict"), Label(S("Required dialog"))).Activated()) { g->Strict = true; g->Tall = false; UI::Modal::Open(g->Dlg); }
+                if (UI::Button(S("open_tall"), Label(S("Tall dialog"))).Activated()) { g->Strict = false; g->Tall = true; UI::Modal::Open(g->Dlg); }
             }
             UI::EndContainer();
             EndSection();
@@ -288,12 +288,12 @@ namespace Gallery
                 if (UI::DropdownMenu::Item(S("dm_a"), g->DlgMenu, Label(S("Alpha"))).Activated()) Picked(S("Alpha"));
                 if (UI::DropdownMenu::Item(S("dm_b"), g->DlgMenu, Label(S("Beta"))).Activated()) Picked(S("Beta"));
                 UI::DropdownMenu::End(g->DlgMenu);
-                if (UI::Button(S("dlg_nested"), Label(S("Ask to confirm"))).Activated()) UI::Overlay::Open(g->Confirm);
+                if (UI::Button(S("dlg_nested"), Label(S("Ask to confirm"))).Activated()) UI::Modal::Open(g->Confirm);
                 if (UI::Button(S("dlg_toast"), Label(S("Show a toast"))).Activated()) ShowToast(UI::Toast::Kind::Info, S("From the dialog"), S("A toast over a dialog."));
                 for (u32 i = 0; g->Tall && i < 40; i++) UI::Text(UI::KeyedID(S("tall_line"), i), Label(S("A line of content in a tall dialog.")));
 
                 UI::Modal::BeginFooter(g->Dlg);
-                if (UI::Button(S("dlg_close"), Label(S("Close")), UI::ButtonOptions{}.Primary()).Activated()) UI::Overlay::Close(g->Dlg);
+                if (UI::Button(S("dlg_close"), Label(S("Close")), UI::ButtonOptions{}.Primary()).Activated()) UI::Modal::Close(g->Dlg);
                 UI::Modal::EndFooter(g->Dlg);
             }
             UI::Modal::End(g->Dlg);
@@ -323,14 +323,14 @@ namespace Gallery
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Placeholder(S("Name")).Width(UI::SizeFill()));
                 if (UI::Checkbox(S("updates"), g->Updates, Label(S("Email me about updates"))).Toggled) g->Updates = !g->Updates;
                 Combo(S("sheet_combo"), S("sheet_combo_popup"), g->SheetCombo, &g->SheetFruit);
-                if (UI::Button(S("sheet_confirm"), Label(S("Ask to confirm"))).Activated()) UI::Overlay::Open(g->Confirm);
+                if (UI::Button(S("sheet_confirm"), Label(S("Ask to confirm"))).Activated()) UI::Modal::Open(g->Confirm);
 
                 UI::Sheet::BeginFooter(g->Sheet);
                 {
-                    if (UI::Button(S("cancel"), Label(S("Cancel"))).Activated()) UI::Overlay::Close(g->Sheet);
+                    if (UI::Button(S("cancel"), Label(S("Cancel"))).Activated()) UI::Sheet::Close(g->Sheet);
                     if (UI::Button(S("save"), Label(S("Save")), UI::ButtonOptions{}.Primary()).Activated())
                     {
-                        UI::Overlay::Close(g->Sheet);
+                        UI::Sheet::Close(g->Sheet);
                         ShowToast(UI::Toast::Kind::Success, S("Profile saved"), S("Your changes are live."));
                     }
                 }
@@ -346,7 +346,24 @@ namespace Gallery
                 ShowToast(UI::Toast::Kind::Success, S("Note restored"), S("It is back in your notes."));
             }
         }
+
+        void Shutdown()
+        {
+            UI::Popover::ReleaseState(g->Filters);
+            UI::MenuBar::ReleaseState(g->Bar);
+            UI::Modal::ReleaseState(g->Dlg);
+            UI::Modal::ReleaseState(g->Confirm);
+            UI::ComboBox::ReleaseState(g->DlgCombo);
+            UI::ComboBox::ReleaseState(g->SheetCombo);
+            UI::DropdownMenu::ReleaseState(g->DlgMenu);
+            UI::TextInput::ReleaseState(g->DlgName);
+            UI::DropdownMenu::ReleaseState(g->LongMenu);
+            UI::DropdownMenu::ReleaseState(g->Context);
+            UI::Toast::ReleaseState(g->Toasts);
+            UI::Sheet::ReleaseState(g->Sheet);
+            UI::TextInput::ReleaseState(g->Name);
+        }
     }
 
-    const Page OverlaysPage = { S("Overlays"), Initialize, Build, BuildLayers };
+    const Page OverlaysPage = { S("Overlays"), Initialize, Build, BuildLayers, Shutdown };
 }

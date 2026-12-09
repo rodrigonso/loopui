@@ -9,7 +9,7 @@ namespace UI::FilterableListView
 {
     struct State;
 
-    State* MakeState(SArena* arena, u32 inputCapacity = 256);
+    State* MakeState(u32 inputCapacity = 256);
     void ReleaseState(State* state);
 
     SString FilterText(State* state);

@@ -4,6 +4,7 @@
 #include "loopui/ui/components/composites/collections/filterable_list_view_internal.h"
 
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -24,7 +25,7 @@ namespace UI::CommandPalette
 
     struct State
     {
-        Modal::State Modal = {};
+        Modal::State* Modal = nullptr;
         TextInput::State* Filter = nullptr;
         ListView::State* List = nullptr;
 
@@ -45,16 +46,18 @@ namespace UI::CommandPalette
 
     namespace
     {
+        UI::Internal::StatePool<State> g_statePool("UI::CommandPalette::State");
         constexpr u16 c_defaultWidthDesign = 800;
         constexpr u16 c_viewportMarginDesign = 140;
         constexpr i32 c_viewportHeightPercent = 80;
     }
 
-    State* MakeState(SArena* arena, u32 inputCapacity)
+    State* MakeState(u32 inputCapacity)
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Filter = TextInput::MakeState(arena, inputCapacity);
-        state->List = ListView::MakeState(arena);
+        State* state = g_statePool.Alloc();
+        state->Modal = Modal::MakeState();
+        state->Filter = TextInput::MakeState(inputCapacity);
+        state->List = ListView::MakeState();
         state->PageStack[0] = 0;
         state->PageDepth = 1;
         return state;
@@ -63,12 +66,13 @@ namespace UI::CommandPalette
     void ReleaseState(State* state)
     {
         if (!state) return;
-        Overlay::Reset(&state->Modal);
+        Modal::ReleaseState(state->Modal);
         TextInput::ReleaseState(state->Filter);
         ListView::ReleaseState(state->List);
+        g_statePool.Free(state);
     }
 
-    bool IsOpen(State* state) { return state && Overlay::IsOpen(&state->Modal); }
+    bool IsOpen(State* state) { return state && Modal::IsOpen(state->Modal); }
 
     u32 CurrentPage(const State* state)
     {
@@ -140,13 +144,13 @@ namespace UI::CommandPalette
         for (u32 i = 0; i < pathCount; i++) state->PageStack[i] = pagePath[i];
         state->PageDepth = pathCount;
         ResetInput(state);
-        Overlay::Open(&state->Modal);
+        Modal::Open(state->Modal);
     }
 
     void Close(State* state)
     {
         if (!state) return;
-        Overlay::Close(&state->Modal);
+        Modal::Close(state->Modal);
     }
 
     ListView::State* Begin(const SChar* id, State* state, const Params& params, const Options& options)
@@ -171,7 +175,7 @@ namespace UI::CommandPalette
             modalMaxHeight = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
         }
 
-        const bool open = Modal::Begin(id, &state->Modal,
+        const bool open = Modal::Begin(id, state->Modal,
             Modal::Options{}
                 .Padding(Padding(0))
                 .Border(Border(0))
@@ -251,7 +255,7 @@ namespace UI::CommandPalette
     {
         if (!state->_FrameEmitted)
         {
-            Modal::Result modalResult = Modal::End(&state->Modal);
+            Modal::Result modalResult = Modal::End(state->Modal);
             Result closed = {};
             closed.Cancelled = modalResult.Closed;
             return closed;
@@ -262,7 +266,7 @@ namespace UI::CommandPalette
         auto& data = content.Box->DataAs<Result>();
         data.Filter = CopyFrameString(FilterText(state));
         data.CursorIndex = ListView::CursorIndex(state->List);
-        Modal::Result modalResult = Modal::End(&state->Modal);
+        Modal::Result modalResult = Modal::End(state->Modal);
         data.Open = IsOpen(state);
 
         Result result = state->_FrameResult;

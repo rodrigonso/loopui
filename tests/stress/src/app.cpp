@@ -214,9 +214,9 @@ namespace App
     {
         g = SArena_PushAndZeroStruct(permanentArena, State);
         *g = {};
-        g->List = UI::ListView::MakeState(permanentArena);
-        g->Table = UI::TableView::MakeState(permanentArena);
-        g->Tree = UI::TreeView::MakeState(permanentArena);
+        g->List = UI::ListView::MakeState();
+        g->Table = UI::TableView::MakeState();
+        g->Tree = UI::TreeView::MakeState();
         g->ListRows = (UI::ListView::RowInfo*)SArena_Alloc(permanentArena, sizeof(UI::ListView::RowInfo) * c_maxRows, alignof(UI::ListView::RowInfo));
         g->TableIDs = (u64*)SArena_Alloc(permanentArena, sizeof(u64) * c_maxRows, alignof(u64));
         g->Nodes = (UI::TreeView::Node*)SArena_Alloc(permanentArena, sizeof(UI::TreeView::Node) * c_maxRows, alignof(UI::TreeView::Node));

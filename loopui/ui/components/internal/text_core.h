@@ -65,9 +65,9 @@ namespace UI::TextCore
         size_t UndoBudgetBytes = DocumentUndoBudget;
     };
 
-    State* MakeState(SArena* arena, const Config& config = {});
+    State* MakeState(const Config& config = {});
     void ReleaseState(State* state);
-    void NotePainted(State* state);
+    void MarkFrameUsed(State* state);
     void SetConfig(State* state, const Config& config);
     Config GetConfig(const State* state);
     SString GetText(State* state);
@@ -218,7 +218,7 @@ namespace UI::TextCore
     };
     struct EditRenderData
     {
-        const State* Content = nullptr;
+        SString Text = {};
         Frame Frame = {};
         Palette Palette = {};
         ElementID EditorIdentity = {};

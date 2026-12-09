@@ -3,6 +3,7 @@
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
 
 namespace UI::MenuBar
@@ -139,9 +140,10 @@ namespace UI::MenuBar
             Entry* entry = spare;
             if (!entry)
             {
+                if (!state->Arena) state->Arena = SArena_Create({ .Name = "MenuBar", .Reserve = 64 * 1024 });
                 entry = SArena_PushAndZeroStruct(state->Arena, Entry);
                 *entry = {};
-                entry->Menu = DropdownMenu::MakeState(state->Arena);
+                entry->Menu = DropdownMenu::MakeState();
                 entry->Next = state->First;
                 state->First = entry;
             }
@@ -157,18 +159,19 @@ namespace UI::MenuBar
         }
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        *state = {};
-        state->Arena = arena;
-        return state;
+        UI::Internal::StatePool<State> g_statePool("UI::MenuBar::State");
     }
+
+    State* MakeState() { return g_statePool.Alloc(); }
 
     void ReleaseState(State* state)
     {
         if (!state) return;
         for (Entry* entry = state->First; entry; entry = entry->Next) DropdownMenu::ReleaseState(entry->Menu);
+        SArena_Release(state->Arena);
+        g_statePool.Free(state);
     }
 
     bool IsOpen(const State* state) { return state && OpenEntry(state) != nullptr; }

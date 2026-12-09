@@ -189,10 +189,18 @@ namespace
                 UI::Input::ActionOptions{}.Label(S("Increment")).Default(Input::PrimaryChord(Input::Keys::Character(u'i'))));
             g->OpenDialog = UI::Input::RegisterAction(S("test.open_dialog"),
                 UI::Input::ActionOptions{}.Label(S("Open dialog")).Default(Input::PrimaryChord(Input::Keys::Character(u'o'))));
-            g->Name = UI::TextInput::MakeState(permanentArena, 64);
-            g->Copy = UI::TextInput::MakeState(permanentArena, 64);
-            g->Dialog = UI::Modal::MakeState(permanentArena);
-            g->Menu = UI::DropdownMenu::MakeState(permanentArena);
+            g->Name = UI::TextInput::MakeState(64);
+            g->Copy = UI::TextInput::MakeState(64);
+            g->Dialog = UI::Modal::MakeState();
+            g->Menu = UI::DropdownMenu::MakeState();
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(g->Name);
+            UI::TextInput::ReleaseState(g->Copy);
+            UI::Modal::ReleaseState(g->Dialog);
+            UI::DropdownMenu::ReleaseState(g->Menu);
         }
 
         static void Work(void*) {}
@@ -216,7 +224,7 @@ namespace
         {
             SArena* frame = UI::GetArena();
             if (UI::Input::Use(g->Increment)) ++g->Clicks;
-            if (UI::Input::Use(g->OpenDialog)) UI::Overlay::Open(g->Dialog);
+            if (UI::Input::Use(g->OpenDialog)) UI::Modal::Open(g->Dialog);
             UI::ElementResult openMenu = {};
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
             {
@@ -225,7 +233,7 @@ namespace
                     g->TaskSubmitted = Tasks::IsValid(Tasks::Submit(Work, Completed, nullptr));
                 if (UI::Button(S("submit_slow_task"), SString_Literal(frame, S("Submit slow task"))).Activated())
                     g->TaskSubmitted = Tasks::IsValid(Tasks::Submit(SlowWork, Completed, nullptr));
-                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
+                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 Text(S("count"), g->Clicks);
                 Text(S("completions"), g->Completions);
                 Text(S("time"), UI::GetFrameTimeUs());
@@ -246,7 +254,7 @@ namespace
                 UI::DropdownMenu::EndSubmenu(g->Menu);
             }
             UI::DropdownMenu::End(g->Menu);
-            if (UI::Overlay::IsOpen(g->Dialog))
+            if (UI::Modal::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
@@ -256,6 +264,7 @@ namespace
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
+            config.Shutdown = Shutdown;
             return config;
         }
     };
@@ -333,7 +342,7 @@ namespace
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->List = UI::ListCore::MakeState(permanentArena);
+            g->List = UI::ListCore::MakeState();
         }
 
         static void Shutdown() { UI::ListCore::ReleaseState(g->List); }
@@ -435,8 +444,10 @@ namespace
         static void Initialize(SArena* permanentArena, SArena*, const SChar*)
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
-            g->Dialog = UI::Modal::MakeState(permanentArena);
+            g->Dialog = UI::Modal::MakeState();
         }
+
+        static void Shutdown() { UI::Modal::ReleaseState(g->Dialog); }
 
         static void Record(const SChar* where, const UI::ElementResult& result)
         {
@@ -487,7 +498,7 @@ namespace
                 Record(S("dynamic_text"), dynamicText);
                 if (dynamicText.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("dynamic_text")));
 
-                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
+                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 UI::Text(S("plain"), SString_Literal(frame, S("Not a drop target")));
                 UI::Text(S("last"), SString_FromCStr(frame, g->Last));
                 SChar dragging[64] = {};
@@ -495,7 +506,7 @@ namespace
                 UI::Text(S("dragging"), SString_FromCStr(frame, dragging));
             }
             UI::EndContainer();
-            if (UI::Overlay::IsOpen(g->Dialog))
+            if (UI::Modal::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog, UI::Modal::Options{}.Title(S("Dialog")).Message(S("Press escape to close.")));
         }
 
@@ -505,6 +516,7 @@ namespace
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
             config.Build = Build;
+            config.Shutdown = Shutdown;
             return config;
         }
     };
@@ -641,12 +653,13 @@ namespace
     struct ReopenPopoverApp
     {
         static inline UI::Popover::State* Pop = nullptr;
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Pop = UI::Popover::MakeState(permanentArena); }
+        static void Initialize(SArena*, SArena*, const SChar*) { Pop = UI::Popover::MakeState(); }
+        static void Shutdown() { UI::Popover::ReleaseState(Pop); }
         static void Build()
         {
             SArena* frame = UI::GetArena();
             UI::ButtonResult trigger = UI::Button(S("trigger"), SString_Literal(frame, S("Open")));
-            if (trigger.Activated()) UI::Overlay::Toggle(Pop);
+            if (trigger.Activated()) UI::Popover::Toggle(Pop);
             if (UI::Popover::Begin(S("pop"), Pop, trigger)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
             UI::Popover::End(Pop);
         }
@@ -658,13 +671,14 @@ namespace
         config.AppName = S("LoopUIUiTests");
         config.Initialize = ReopenPopoverApp::Initialize;
         config.Build = ReopenPopoverApp::Build;
+        config.Shutdown = ReopenPopoverApp::Shutdown;
         Session* app = OpenApp(config, { 640, 480 }, false);
         Automation::Engine* engine = app->Engine;
         DO(engine, "click trigger --wait");
         DO(engine, "assert inside");
         DO(engine, "key escape");
         DO(engine, "wait --frames 2");
-        UI::Overlay::Toggle(ReopenPopoverApp::Pop);
+        UI::Popover::Toggle(ReopenPopoverApp::Pop);
         DO(engine, "wait --frames 90");
         DO(engine, "assert inside");
         DO(engine, "assert pop.open == true");
@@ -1804,7 +1818,7 @@ namespace
 
         auto add = [](UI::TagInput::State* state, const SChar* text) { return UI::TagInput::Add(state, text, SStr_Length(text)); };
         auto is = [](UI::TagInput::State* state, u32 index, const SChar* text) { return !SStr_Compare(SString_Cstr(UI::TagInput::Get(state, index)), text); };
-        UI::TagInput::State* tags = UI::TagInput::MakeState(&arena, 3, 5);
+        UI::TagInput::State* tags = UI::TagInput::MakeState(3, 5);
         CHECK(add(tags, S("  ui ")) && is(tags, 0, S("ui")));
         CHECK(!add(tags, S("UI")) && !add(tags, S("   ")));
         CHECK(UI::TagInput::Add(tags, S("UI"), 2, true));
@@ -1825,10 +1839,16 @@ namespace
         static inline UI::TextInput::State* Secret = nullptr;
         static inline UI::TextInput::State* Plain = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Secret = UI::TextInput::MakeState(permanentArena, 64);
-            Plain = UI::TextInput::MakeState(permanentArena, 64);
+            Secret = UI::TextInput::MakeState(64);
+            Plain = UI::TextInput::MakeState(64);
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Secret);
+            UI::TextInput::ReleaseState(Plain);
         }
 
         static void Build()
@@ -1894,12 +1914,18 @@ namespace
         static inline UI::TextInput::State* Field = nullptr;
         static inline UI::TextInput::State* Secret = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Field = UI::TextInput::MakeState(permanentArena);
-            Secret = UI::TextInput::MakeState(permanentArena);
+            Field = UI::TextInput::MakeState();
+            Secret = UI::TextInput::MakeState();
             UI::TextInput::SetText(Field, S("initial"), 7);
             UI::TextInput::SetText(Secret, S("secret"), 6);
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Field);
+            UI::TextInput::ReleaseState(Secret);
         }
 
         static void Build()
@@ -1932,10 +1958,12 @@ namespace
         static inline UI::TextEditor::State* Document = nullptr;
         static inline size_t BuildBytes = 0;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Document = UI::TextEditor::MakeState(permanentArena);
+            Document = UI::TextEditor::MakeState();
         }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Document); }
 
         static void Build()
         {
@@ -1983,10 +2011,12 @@ namespace
         static constexpr u16 c_viewport = 100;
         static inline UI::TextEditor::State* Output = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Output = UI::TextEditor::MakeState(permanentArena);
+            Output = UI::TextEditor::MakeState();
         }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Output); }
 
         static void Build()
         {
@@ -2397,9 +2427,9 @@ namespace
         static inline UI::TreeView::State* Tree = nullptr;
         static inline UI::TreeView::Node Nodes[5] = {};
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Tree = UI::TreeView::MakeState(permanentArena);
+            Tree = UI::TreeView::MakeState();
             Nodes[0] = { 1, 0, true };
             Nodes[1] = { 2, 1, true };
             Nodes[2] = { 3, 2, false };
@@ -2465,9 +2495,9 @@ namespace
         static inline UI::TreeView::Node Nodes[2] = {};
         static inline bool Columns = true;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Tree = UI::TreeView::MakeState(permanentArena);
+            Tree = UI::TreeView::MakeState();
             Nodes[0] = { 1, 0, false };
             Nodes[1] = { 2, 0, false };
             Columns = true;
@@ -2526,9 +2556,9 @@ namespace
     {
         static inline UI::TextEditor::State* Editor = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena* frameArena, const SChar*)
+        static void Initialize(SArena*, SArena* frameArena, const SChar*)
         {
-            Editor = UI::TextEditor::MakeState(permanentArena);
+            Editor = UI::TextEditor::MakeState();
             constexpr u32 c_lines = 5000;
             constexpr u32 c_lineCapacity = 16;
             SChar* text = SArena_PushArrayNoZero<SChar>(frameArena, (size_t)c_lines * c_lineCapacity);
@@ -2584,9 +2614,9 @@ namespace
         static inline UI::TextEditor::State* Editor = nullptr;
         static inline bool Narrow = false;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Editor = UI::TextEditor::MakeState(permanentArena);
+            Editor = UI::TextEditor::MakeState();
             Narrow = false;
             const SChar* text = S("A paragraph long enough to wrap differently at two widths, in a font the editor names.\nAnd a second one.");
             UI::TextEditor::SetText(Editor, text, SStr_Length(text));
@@ -2632,7 +2662,7 @@ namespace
             if (Done) return;
             Done = true;
             Arena = SArena_MakeSmall("prepared ranges");
-            UI::TextCore::State* state = UI::TextCore::MakeState(&Arena);
+            UI::TextCore::State* state = UI::TextCore::MakeState();
             UI::TextCore::SetText(state, S("prepared"), 8);
             const UI::TextCore::Layout* layout = UI::TextCore::ResolveLayout(state, UI::GetArena(), 0.0f, nullptr, 14, Renderer::TextStyle_None);
             UI::TextCore::PreparedLines prepared = {};
@@ -2688,7 +2718,7 @@ namespace
             Done = true;
             SArena arena = SArena_MakeSmall("reused lines");
             SArenaScope scratch = SArena_Scratch();
-            UI::TextCore::State* kept = UI::TextCore::MakeState(&arena);
+            UI::TextCore::State* kept = UI::TextCore::MakeState();
             const SChar* texts[] = {
                 S("first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
                 S("XX first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
@@ -2702,7 +2732,7 @@ namespace
                 // The kept state rebuilds from its previous layout, reusing unchanged paragraphs' lines.
                 UI::TextCore::SetText(kept, text, SStr_Length(text));
                 const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch, 90.0f, nullptr, 14, 0);
-                UI::TextCore::State* fresh = UI::TextCore::MakeState(&arena);
+                UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
                 const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch, 90.0f, nullptr, 14, 0);
                 Matched = Matched && expected->LineCount > 3 && SameLines(reused, expected);
@@ -2714,7 +2744,7 @@ namespace
             {
                 UI::TextCore::SetText(kept, text, SStr_Length(text));
                 const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch, 90.0f, nullptr, 14, 0, spans, 1);
-                UI::TextCore::State* fresh = UI::TextCore::MakeState(&arena);
+                UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
                 const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch, 90.0f, nullptr, 14, 0, spans, 1);
                 bool sameWidths = SameLines(reused, expected);
@@ -2755,7 +2785,7 @@ namespace
             SArenaScope scratch = SArena_Scratch();
             SChar* breaks = SArena_PushArrayNoZero<SChar>(&arena, c_lines);
             for (u32 i = 0; i < c_lines; i++) breaks[i] = '\n';
-            UI::TextCore::State* state = UI::TextCore::MakeState(&arena);
+            UI::TextCore::State* state = UI::TextCore::MakeState();
             UI::TextCore::SetText(state, S("a"), 1);
             const u32 small = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
             // Its layout now needs more than a small state reserves, so the next half is made bigger.
@@ -2898,9 +2928,9 @@ namespace
         static inline UI::ComboBox::State* Combo = nullptr;
         static inline u32 OpenFrames = 0;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Combo = UI::ComboBox::MakeState(permanentArena);
+            Combo = UI::ComboBox::MakeState();
             OpenFrames = 0;
         }
 
@@ -2959,8 +2989,14 @@ namespace
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->Toasts = UI::Toast::MakeState(permanentArena, 2);
-            g->Locked = UI::Sheet::MakeState(permanentArena);
+            g->Toasts = UI::Toast::MakeState(2);
+            g->Locked = UI::Sheet::MakeState();
+        }
+
+        static void Shutdown()
+        {
+            UI::Toast::ReleaseState(g->Toasts);
+            UI::Sheet::ReleaseState(g->Locked);
         }
 
         static void Build()
@@ -2982,12 +3018,12 @@ namespace
                     params.DurationMs = 0;
                     UI::Toast::Show(g->Toasts, params);
                 }
-                if (UI::Button(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Overlay::Open(g->Locked);
+                if (UI::Button(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Sheet::Open(g->Locked);
             }
             UI::EndContainer();
             if (UI::Sheet::Begin(S("locked"), g->Locked, UI::Sheet::Options{}.Title(S("Locked")).Dismissable(false)))
             {
-                if (UI::Button(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Overlay::Close(g->Locked);
+                if (UI::Button(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Sheet::Close(g->Locked);
             }
             UI::Sheet::End(g->Locked);
             UI::Toast::Build(S("toasts"), g->Toasts);
@@ -3031,14 +3067,20 @@ namespace
         static inline UI::Accordion::State* Multi = nullptr;
         static inline UI::Accordion::State* Single = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Multi = UI::Accordion::MakeState(permanentArena);
-            Single = UI::Accordion::MakeState(permanentArena);
+            Multi = UI::Accordion::MakeState();
+            Single = UI::Accordion::MakeState();
             UI::Accordion::SetExpanded(Multi, 1, true);
             UI::Accordion::SetExpanded(Multi, 2, true);
             UI::Accordion::SetExpanded(Single, 3, true);
             UI::Accordion::SetExpanded(Single, 4, true);
+        }
+
+        static void Shutdown()
+        {
+            UI::Accordion::ReleaseState(Multi);
+            UI::Accordion::ReleaseState(Single);
         }
 
         static void BuildAccordion(const SChar* id, UI::Accordion::State* state, u64 firstKey, const UI::Accordion::Options& options)
@@ -3107,8 +3149,10 @@ namespace
         static void Initialize(SArena* permanentArena, SArena*, const SChar*)
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
-            g->Toasts = UI::Toast::MakeState(permanentArena, 4);
+            g->Toasts = UI::Toast::MakeState(4);
         }
+
+        static void Shutdown() { UI::Toast::ReleaseState(g->Toasts); }
 
         static void Build()
         {
@@ -3250,12 +3294,14 @@ namespace
         static inline bool Open = false;
         static inline u32 Toggles = 0;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Owned = UI::Accordion::MakeState(permanentArena);
+            Owned = UI::Accordion::MakeState();
             Open = false;
             Toggles = 0;
         }
+
+        static void Shutdown() { UI::Accordion::ReleaseState(Owned); }
 
         static void Build()
         {
@@ -3331,12 +3377,19 @@ namespace
         static inline UI::Accordion::State* Inner = nullptr;
         static inline UI::TextInput::State* Field = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Outer = UI::Accordion::MakeState(permanentArena);
-            Inner = UI::Accordion::MakeState(permanentArena);
-            Field = UI::TextInput::MakeState(permanentArena, 64);
+            Outer = UI::Accordion::MakeState();
+            Inner = UI::Accordion::MakeState();
+            Field = UI::TextInput::MakeState(64);
             UI::Accordion::SetExpanded(Outer, 1, true);
+        }
+
+        static void Shutdown()
+        {
+            UI::Accordion::ReleaseState(Outer);
+            UI::Accordion::ReleaseState(Inner);
+            UI::TextInput::ReleaseState(Field);
         }
 
         static void Build()
@@ -3383,11 +3436,13 @@ namespace
         static inline UI::Tabs::State* Rail = nullptr;
         static inline bool Collapsed = false;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Rail = UI::Tabs::MakeState(permanentArena);
+            Rail = UI::Tabs::MakeState();
             Collapsed = false;
         }
+
+        static void Shutdown() { UI::Tabs::ReleaseState(Rail); }
 
         static void Build()
         {
@@ -3453,7 +3508,8 @@ namespace
         static constexpr u32 c_count = 8;
         static inline UI::Tabs::State* Rail = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Rail = UI::Tabs::MakeState(permanentArena); }
+        static void Initialize(SArena*, SArena*, const SChar*) { Rail = UI::Tabs::MakeState(); }
+        static void Shutdown() { UI::Tabs::ReleaseState(Rail); }
 
         static void Build()
         {
@@ -3688,7 +3744,7 @@ namespace
         static inline UI::TableView::State* Table = nullptr;
         static inline const u64 RowID = 7;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Table = UI::TableView::MakeState(permanentArena); }
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
         static void Shutdown() { UI::TableView::ReleaseState(Table); }
 
         static void Build()
@@ -3750,9 +3806,9 @@ namespace
     {
         static inline UI::TextInput::State* Notes = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Notes = UI::TextInput::MakeState(permanentArena);
+            Notes = UI::TextInput::MakeState();
             const SChar* text = S("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten");
             UI::TextInput::SetText(Notes, text, (u32)SStr_Length(text));
         }
@@ -3832,10 +3888,10 @@ namespace
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
             g->Automated = UI::IsAutomated();
-            g->Field = UI::TextInput::MakeState(permanentArena, 64);
-            g->Bare = UI::TextInput::MakeState(permanentArena, 64);
-            g->Tree = UI::TreeView::MakeState(permanentArena);
-            g->Dialog = UI::Modal::MakeState(permanentArena);
+            g->Field = UI::TextInput::MakeState(64);
+            g->Bare = UI::TextInput::MakeState(64);
+            g->Tree = UI::TreeView::MakeState();
+            g->Dialog = UI::Modal::MakeState();
             for (u64 i = 0; i < 50; ++i) g->Nodes[i] = { i + 1, 0, false };
             // A chain at the end, closed: 100 holds 101, which holds 102.
             g->Nodes[50] = { 100, 0, true };
@@ -3844,8 +3900,10 @@ namespace
         }
         static void Shutdown()
         {
+            UI::TextInput::ReleaseState(g->Field);
+            UI::TextInput::ReleaseState(g->Bare);
             UI::TreeView::ReleaseState(g->Tree);
-            UI::Overlay::Reset(g->Dialog);
+            UI::Modal::ReleaseState(g->Dialog);
         }
 
         static void Build()
@@ -3869,7 +3927,7 @@ namespace
                     UI::EndContainer();
                 }
                 if (UI::Button(S("jump"), SString_Literal(frame, S("Jump"))).Activated()) ++g->Jumps;
-                if (UI::Button(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Overlay::Open(g->Dialog);
+                if (UI::Button(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(g->Dialog);
                 if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(g->Tree, 102);
 
                 UI::TreeView::Params params = {};
@@ -3893,7 +3951,7 @@ namespace
                 }
             }
             UI::EndContainer();
-            if (UI::Overlay::IsOpen(g->Dialog))
+            if (UI::Modal::IsOpen(g->Dialog))
                 UI::Modal::Build(S("dialog"), g->Dialog,
                     UI::Modal::Options{}.Title(S("Delete")).Message(
                         S("C:\\Users\\someone\\Documents\\Projects\\a folder with a long name\\another folder\\report-final-final.docx will be moved to the Recycle Bin.")));
@@ -3988,10 +4046,12 @@ namespace
     {
         static inline UI::SplitView::State* Split = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Split = UI::SplitView::MakeState(permanentArena, 0.7f);
+            Split = UI::SplitView::MakeState(0.7f);
         }
+
+        static void Shutdown() { UI::SplitView::ReleaseState(Split); }
 
         static void Build()
         {
@@ -4174,11 +4234,13 @@ namespace
         static inline UI::Tabs::State* Strip = nullptr;
         static inline UI::Tabs::HitTestResult NewTabHit = {};
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Strip = UI::Tabs::MakeState(permanentArena);
+            Strip = UI::Tabs::MakeState();
             NewTabHit = {};
         }
+
+        static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
 
         static void Build()
         {
@@ -4275,12 +4337,14 @@ namespace
         static inline bool Reordered = false;
         static inline bool Clicked = false;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Strip = UI::Tabs::MakeState(permanentArena);
+            Strip = UI::Tabs::MakeState();
             Drag = {};
             Reordered = Clicked = false;
         }
+
+        static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
 
         static void Build()
         {
@@ -4338,7 +4402,8 @@ namespace
         static constexpr u32 c_count = 12;
         static inline UI::Tabs::State* Strip = nullptr;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*) { Strip = UI::Tabs::MakeState(permanentArena); }
+        static void Initialize(SArena*, SArena*, const SChar*) { Strip = UI::Tabs::MakeState(); }
+        static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
 
         static void Build()
         {
@@ -4480,12 +4545,16 @@ namespace
     struct EmptyFocusScopeApp
     {
         static inline UI::Modal::State* Modal = nullptr;
-        static void Initialize(SArena* permanent, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Modal = UI::Modal::MakeState(permanent);
-            UI::Overlay::Open(Modal);
+            Modal = UI::Modal::MakeState();
+            UI::Modal::Open(Modal);
         }
-        static void Shutdown() { Modal = nullptr; }
+        static void Shutdown()
+        {
+            UI::Modal::ReleaseState(Modal);
+            Modal = nullptr;
+        }
         static void Build()
         {
             SArena* frame = UI::GetArena();
@@ -4636,10 +4705,10 @@ namespace
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->List = UI::ListView::MakeState(permanentArena);
-            g->Tree = UI::TreeView::MakeState(permanentArena);
-            g->SizedTree = UI::TreeView::MakeState(permanentArena);
-            g->Table = UI::TableView::MakeState(permanentArena);
+            g->List = UI::ListView::MakeState();
+            g->Tree = UI::TreeView::MakeState();
+            g->SizedTree = UI::TreeView::MakeState();
+            g->Table = UI::TableView::MakeState();
             for (i64 i = 0; i < c_listRows; ++i) g->Order[i] = (u64)i + 1;
             for (i64 i = 0; i < c_tableRows; ++i) g->TableIDs[i] = 5001 + (u64)i;
             UI::TreeView::State* trees[2] = { g->Tree, g->SizedTree };
@@ -4656,6 +4725,14 @@ namespace
                 UI::TreeView::SetExpanded(trees[t], base + 3, true);
             }
             g->TableCount = c_tableRows;
+        }
+
+        static void Shutdown()
+        {
+            UI::ListView::ReleaseState(g->List);
+            UI::TreeView::ReleaseState(g->Tree);
+            UI::TreeView::ReleaseState(g->SizedTree);
+            UI::TableView::ReleaseState(g->Table);
         }
 
         static void Label(SArena* frame, u64 key)
@@ -4892,9 +4969,9 @@ namespace
         static inline UI::ListView::RowInfo Rows[200] = {};
         static inline u64 Revision = 1;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            List = UI::ListView::MakeState(permanentArena);
+            List = UI::ListView::MakeState();
             for (u64 i = 0; i < 200; i++) Rows[i] = { .Key = i + 1, .Height = 30.0f };
         }
 
@@ -4960,11 +5037,17 @@ namespace
         static inline UI::DropdownMenu::State* Context = nullptr;
         static inline SChar Picked[32] = {};
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Bar = UI::MenuBar::MakeState(permanentArena);
-            Context = UI::DropdownMenu::MakeState(permanentArena);
+            Bar = UI::MenuBar::MakeState();
+            Context = UI::DropdownMenu::MakeState();
             Picked[0] = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::MenuBar::ReleaseState(Bar);
+            UI::DropdownMenu::ReleaseState(Context);
         }
 
         static void Pick(UI::DropdownMenu::ItemResult item, const SChar* id)
@@ -5034,6 +5117,7 @@ namespace
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MenuBarApp::Initialize;
         config.Build = MenuBarApp::Build;
+        config.Shutdown = MenuBarApp::Shutdown;
         Session* app = OpenApp(config);
         DO(app->Engine, "wait --frames 2");
         return app;
@@ -5153,11 +5237,11 @@ namespace
 
         static SString LabelAt(i64 index, void* context) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)context)[index]); }
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            List = UI::ListView::MakeState(permanentArena);
-            Tree = UI::TreeView::MakeState(permanentArena);
-            Palette = UI::CommandPalette::MakeState(permanentArena);
+            List = UI::ListView::MakeState();
+            Tree = UI::TreeView::MakeState();
+            Palette = UI::CommandPalette::MakeState();
             for (u64 i = 0; i < 5; i++) Rows[i] = { .Key = i + 1, .Height = 24.0f, .Selectable = i != 1 };
             Nodes[0] = { 1, 0, true };
             Nodes[1] = { 2, 1, false };
@@ -5330,11 +5414,13 @@ namespace
         static inline UI::DropdownMenu::State* Menu = nullptr;
         static inline u32 Offset = 0;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Menu = UI::DropdownMenu::MakeState(permanentArena);
+            Menu = UI::DropdownMenu::MakeState();
             Offset = 0;
         }
+
+        static void Shutdown() { UI::DropdownMenu::ReleaseState(Menu); }
 
         static void Build()
         {
@@ -5373,6 +5459,7 @@ namespace
         config.AppName = S("LoopUIUiTests");
         config.Initialize = MenuStructureApp::Initialize;
         config.Build = MenuStructureApp::Build;
+        config.Shutdown = MenuStructureApp::Shutdown;
         Session* app = OpenApp(config);
         DO(app->Engine, "click open --wait");
         CHECK(QueryCount(app->Engine, S("query --type divider")) == 1);
@@ -5400,11 +5487,17 @@ namespace
         static inline u32 RowClicks = 0;
         static inline SChar Placeholder[64] = {};
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            FromBuffer = UI::TextInput::MakeState(permanentArena, 64);
-            FromLiteral = UI::TextInput::MakeState(permanentArena, 64);
+            FromBuffer = UI::TextInput::MakeState(64);
+            FromLiteral = UI::TextInput::MakeState(64);
             RowClicks = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(FromBuffer);
+            UI::TextInput::ReleaseState(FromLiteral);
         }
 
         static void Build()
@@ -5476,6 +5569,7 @@ namespace
         config.AppName = S("LoopUIUiTests");
         config.Initialize = TrialFixesApp::Initialize;
         config.Build = TrialFixesApp::Build;
+        config.Shutdown = TrialFixesApp::Shutdown;
         Session* app = OpenApp(config);
         DO(app->Engine, "wait --frames 3");
 
@@ -5506,11 +5600,11 @@ namespace
         static inline UI::NumberField::State* HugeField = nullptr;
         static inline bool Cyclic = false;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Tree = UI::TreeView::MakeState(permanentArena);
-            NanField = UI::NumberField::MakeState(permanentArena);
-            HugeField = UI::NumberField::MakeState(permanentArena);
+            Tree = UI::TreeView::MakeState();
+            NanField = UI::NumberField::MakeState();
+            HugeField = UI::NumberField::MakeState();
             Cyclic = false;
         }
 
@@ -5598,10 +5692,10 @@ namespace
         static inline bool IncludeBroken = false;
         static inline UI::TreeView::State* Tree = nullptr;
 
-        static void Initialize(SArena* permanent, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
             IncludeBroken = false;
-            Tree = UI::TreeView::MakeState(permanent);
+            Tree = UI::TreeView::MakeState();
         }
 
         static void Shutdown()
@@ -5739,9 +5833,9 @@ namespace
         static inline f32 CanvasScrollX = 0.0f;
         static inline f32 CanvasScrollY = 0.0f;
 
-        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Editor = UI::TextEditor::MakeState(permanentArena, 4096);
+            Editor = UI::TextEditor::MakeState(4096);
             SChar text[512] = {};
             u32 len = 0;
             for (u32 i = 0; i < 40; ++i)
@@ -6170,24 +6264,24 @@ namespace
                 UI::BeginContainer(S("fit_box"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
                 {
                     const SChar* fitStr = S("Status: ready inline_code ok");
-                    const UI::RichTextSpan fitSpans[] = {
+                    const UI::RichText::Span fitSpans[] = {
                         { .Start = 0, .Length = 7, .StyleFlags = Renderer::TextStyle_Bold },
                         { .Start = 8, .Length = 5, .TextColor = Color(40, 180, 90) },
                         { .Start = 14, .Length = 11, .BackgroundColor = Color(60, 60, 75), .FontFamily = S("Consolas"), .CornerRadius = 4, .HorizontalPadding = 3 },
                     };
-                    UI::RichText(S("fit_multi"), SString_FromCStr(arena, fitStr), fitSpans, 3,
-                        UI::RichTextOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
+                    UI::RichText::Build(S("fit_multi"), SString_FromCStr(arena, fitStr), fitSpans, 3,
+                        UI::RichText::Options{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
                 }
                 UI::EndContainer();
 
                 const SChar* docStr = S("Open link now\nSecond paragraph has bold colored words that wrap cleanly");
-                const UI::RichTextSpan docSpans[] = {
+                const UI::RichText::Span docSpans[] = {
                     { .Start = 5, .Length = 4, .LinkId = 42u },
                     { .Start = 35, .Length = 12, .StyleFlags = Renderer::TextStyle_Bold },
                     { .Start = 40, .Length = 13, .TextColor = Color(220, 80, 60) },
                 };
-                const UI::RichTextResult r = UI::RichText(S("wrapped"), SString_FromCStr(arena, docStr), docSpans, 3,
-                    UI::RichTextOptions{}.Width(UI::SizePixels(180)).Selectable());
+                const UI::RichText::Result r = UI::RichText::Build(S("wrapped"), SString_FromCStr(arena, docStr), docSpans, 3,
+                    UI::RichText::Options{}.Width(UI::SizePixels(180)).Selectable());
                 LastHoveredLink = r.HoveredLink;
                 if (r.ClickedLink)
                 {
@@ -6197,27 +6291,27 @@ namespace
                 LastSelStart = r.SelectionStart;
                 LastSelEnd = r.SelectionEnd;
 
-                const UI::RichTextSpan blockSpans[] = {
+                const UI::RichText::Span blockSpans[] = {
                     { .Start = 0, .Length = 2, .TextColor = Color(255, 0, 0), .FontSize = 36 },
                     { .Start = 2, .Length = 2, .TextColor = Color(0, 0, 255), .FontSize = 36 },
                 };
-                UI::RichText(S("blocks"), SString_Literal(arena, S("\u2588\u2588\u2588\u2588")), blockSpans, 2);
+                UI::RichText::Build(S("blocks"), SString_Literal(arena, S("\u2588\u2588\u2588\u2588")), blockSpans, 2);
 
-                const UI::RichTextSpan pillSpans[] = {
+                const UI::RichText::Span pillSpans[] = {
                     { .Start = 0, .Length = 12, .BackgroundColor = Color(0, 0, 255, 128), .CornerRadius = 4, .HorizontalPadding = 3 },
                     { .Start = 4, .Length = 2, .TextColor = Color(255, 0, 0) },
                 };
-                UI::RichText(S("pill"), SString_Literal(arena, S("            ")), pillSpans, 2);
+                UI::RichText::Build(S("pill"), SString_Literal(arena, S("            ")), pillSpans, 2);
 
-                const UI::RichTextSpan spaceLink[] = { { .Start = 0, .Length = 8, .LinkId = 7u } };
-                UI::RichText(S("space_link"), SString_Literal(arena, S("        ")), spaceLink, 1);
+                const UI::RichText::Span spaceLink[] = { { .Start = 0, .Length = 8, .LinkId = 7u } };
+                UI::RichText::Build(S("space_link"), SString_Literal(arena, S("        ")), spaceLink, 1);
                 UI::Text(S("underlined_spaces"), SString_Literal(arena, S("        ")), UI::TextOptions{}.Underline());
 
-                const UI::RichTextSpan twoColors[] = {
+                const UI::RichText::Span twoColors[] = {
                     { .Start = 0, .Length = 6, .TextColor = Color(255, 0, 0), .StyleFlags = Renderer::TextStyle_Underline },
                     { .Start = 6, .Length = 6, .TextColor = Color(0, 0, 255), .StyleFlags = Renderer::TextStyle_Underline },
                 };
-                UI::RichText(S("two_color_underline"), SString_Literal(arena, S("            ")), twoColors, 2);
+                UI::RichText::Build(S("two_color_underline"), SString_Literal(arena, S("            ")), twoColors, 2);
             }
             UI::EndContainer();
         }
@@ -6340,7 +6434,7 @@ namespace
     struct RichTextCullCacheApp
     {
         static inline SArena* StateArena = nullptr;
-        static inline UI::RichTextState* Retained = nullptr;
+        static inline UI::RichText::State* Retained = nullptr;
         static inline bool ShowStateless = true;
         static inline bool ShowRetained = false;
         static inline bool ShowPlainText = false;
@@ -6377,17 +6471,17 @@ namespace
         {
             StateArena = perm;
             InitDoc();
-            Retained = UI::MakeRichTextState(perm);
-            const UI::RichTextSpan spans[] = {
+            Retained = UI::RichText::MakeState();
+            const UI::RichText::Span spans[] = {
                 { .Start = 0, .Length = 5, .StyleFlags = Renderer::TextStyle_Bold },
                 { .Start = MarkerStart, .Length = MarkerLen, .TextColor = Color(0, 220, 40) },
             };
-            UI::SetRichText(Retained, SString_Make(perm, BigDocLen + 1, BigDoc, BigDocLen), spans, 2);
+            UI::RichText::Set(Retained, SString_Make(perm, BigDocLen + 1, BigDoc, BigDocLen), spans, 2);
         }
 
         static void Shutdown()
         {
-            UI::ReleaseRichTextState(Retained);
+            UI::RichText::ReleaseState(Retained);
             Retained = nullptr;
         }
 
@@ -6405,19 +6499,19 @@ namespace
                         .Overflow(UI::Overflow::Auto));
                 {
                     const SString doc = SString_Make(arena, BigDocLen + 1, BigDoc, BigDocLen);
-                    const UI::RichTextSpan spans[] = {
+                    const UI::RichText::Span spans[] = {
                         { .Start = 0, .Length = 5, .StyleFlags = Renderer::TextStyle_Bold },
                         { .Start = MarkerStart, .Length = MarkerLen, .TextColor = Color(0, 220, 40) },
                     };
                     if (ShowStateless)
                     {
-                        UI::RichText(S("rt_scroll"), doc, spans, 2,
-                            UI::RichTextOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
+                        UI::RichText::Build(S("rt_scroll"), doc, spans, 2,
+                            UI::RichText::Options{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
                     }
                     if (ShowRetained && Retained)
                     {
-                        UI::RichText(S("rt_retained"), Retained,
-                            UI::RichTextOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
+                        UI::RichText::Build(S("rt_retained"), Retained,
+                            UI::RichText::Options{}.Width(UI::SizeFill()).Height(UI::SizeFit()));
                     }
                     if (ShowPlainText)
                     {
@@ -6428,9 +6522,9 @@ namespace
 
                 if (ShowTwoLinks)
                 {
-                    const UI::RichTextSpan linkSpans[] = { { .Start = 0, .Length = 8, .LinkId = 9u } };
-                    UI::RichText(S("link_a"), SString_Literal(arena, S("        ")), linkSpans, 1);
-                    UI::RichText(S("link_b"), SString_Literal(arena, S("        ")), linkSpans, 1);
+                    const UI::RichText::Span linkSpans[] = { { .Start = 0, .Length = 8, .LinkId = 9u } };
+                    UI::RichText::Build(S("link_a"), SString_Literal(arena, S("        ")), linkSpans, 1);
+                    UI::RichText::Build(S("link_b"), SString_Literal(arena, S("        ")), linkSpans, 1);
                 }
             }
             UI::EndContainer();
@@ -6522,7 +6616,7 @@ namespace
         DO(engine, "perf draw.instances > 30");
         DO(engine, "perf draw.instances < 1000");
 
-        UI::SetRichText(RichTextCullCacheApp::Retained, SString_Literal(RichTextCullCacheApp::StateArena, S("Short updated text")));
+        UI::RichText::Set(RichTextCullCacheApp::Retained, SString_Literal(RichTextCullCacheApp::StateArena, S("Short updated text")));
         DO(engine, "wait --frames 2");
         DO(engine, "assert rt_retained.lineCount == 1");
         DO(engine, "assert rt_retained.text == 'Short updated text'");
@@ -6832,6 +6926,216 @@ namespace
         Close(app);
     }
 
+    struct SameFrameReleaseApp
+    {
+        enum class Phase : u8 { Steady, ReleaseInBuild, Recreate, ReleaseInEnd };
+        static inline Phase Current = Phase::Steady;
+        static inline UI::TextInput::State* Input = nullptr;
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::RichText::State* Rich = nullptr;
+        static inline UI::TableView::State* Table = nullptr;
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::Toast::State* Toasts = nullptr;
+        static inline UI::TagInput::State* Tags = nullptr;
+        static inline UI::Modal::State* Dialog = nullptr;
+        static inline UI::DropdownMenu::State* Menu = nullptr;
+        static inline UI::Tabs::State* Strip = nullptr;
+        static inline bool MutateAfterBuild = false;
+
+        static void CreateAll()
+        {
+            Input = UI::TextInput::MakeState(64);
+            UI::TextInput::SetText(Input, S("hello"), 5);
+            Editor = UI::TextEditor::MakeState(256);
+            UI::TextEditor::SetText(Editor, S("line 1\nline 2"), 13);
+            Rich = UI::RichText::MakeState();
+            const UI::RichText::Span span = { .Start = 0, .Length = 6, .StyleFlags = Renderer::TextStyle_Bold };
+            SArena tmp = SArena_MakeSmall("rich init");
+            UI::RichText::Set(Rich, SString_Literal(&tmp, S("styled text")), &span, 1);
+            Table = UI::TableView::MakeState();
+            Tree = UI::TreeView::MakeState();
+            Toasts = UI::Toast::MakeState(4);
+            UI::Toast::Params tp = {};
+            tp.Title = SString_Literal(&tmp, S("Notice"));
+            tp.DurationMs = 0;
+            UI::Toast::Show(Toasts, tp);
+            SArena_Release(&tmp);
+            Tags = UI::TagInput::MakeState(8, 32);
+            UI::TagInput::Add(Tags, S("alpha"), 5);
+            Dialog = UI::Modal::MakeState();
+            UI::Modal::Open(Dialog);
+            Menu = UI::DropdownMenu::MakeState();
+            Strip = UI::Tabs::MakeState();
+        }
+
+        static void ReleaseAll()
+        {
+            if (Input) { UI::TextInput::ReleaseState(Input); Input = nullptr; }
+            if (Editor) { UI::TextEditor::ReleaseState(Editor); Editor = nullptr; }
+            if (Rich) { UI::RichText::ReleaseState(Rich); Rich = nullptr; }
+            if (Table) { UI::TableView::ReleaseState(Table); Table = nullptr; }
+            if (Tree) { UI::TreeView::ReleaseState(Tree); Tree = nullptr; }
+            if (Toasts) { UI::Toast::ReleaseState(Toasts); Toasts = nullptr; }
+            if (Tags) { UI::TagInput::ReleaseState(Tags); Tags = nullptr; }
+            if (Dialog) { UI::Modal::ReleaseState(Dialog); Dialog = nullptr; }
+            if (Menu) { UI::DropdownMenu::ReleaseState(Menu); Menu = nullptr; }
+            if (Strip) { UI::Tabs::ReleaseState(Strip); Strip = nullptr; }
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Current = Phase::Steady;
+            MutateAfterBuild = false;
+            CreateAll();
+        }
+
+        static void Shutdown() { ReleaseAll(); }
+
+        static void Build()
+        {
+            if (Current == Phase::Recreate)
+            {
+                CreateAll();
+                Current = Phase::Steady;
+            }
+
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(4));
+            {
+                if (Input) UI::TextInput::Build(S("sf_input"), Input, UI::TextInput::Options{}.Width(UI::SizePixels(180)));
+                if (Editor) UI::TextEditor::Build(S("sf_editor"), Editor, UI::TextEditor::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(60)));
+                if (Rich) UI::RichText::Build(S("sf_rich"), Rich, UI::RichText::Options{}.Width(UI::SizePixels(180)));
+                if (Tags) UI::TagInput::Build(S("sf_tags"), Tags, UI::TagInput::Options{}.Width(UI::SizePixels(180)));
+
+                if (Table)
+                {
+                    static const u64 rowIDs[2] = { 1, 2 };
+                    UI::TableView::Column col = {};
+                    col.Header = S("Col");
+                    UI::TableView::Params params = {};
+                    params.ItemCount = 2;
+                    params.RowIDs = rowIDs;
+                    params.RowHeight = 24;
+                    params.Columns = &col;
+                    params.ColumnCount = 1;
+                    UI::TableView::Begin(S("sf_table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(60)));
+                    for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
+                    {
+                        UI::TableView::BeginRow(Table, rowIDs[row]);
+                        UI::TableView::BeginCell(Table);
+                        UI::Text(S("cell"), SString_Literal(frame, S("Cell")));
+                        UI::TableView::EndCell(Table);
+                        UI::TableView::EndRow(Table);
+                    }
+                    UI::TableView::End(Table);
+                }
+
+                if (Tree)
+                {
+                    static UI::TreeView::Node nodes[2] = { { 1, 0, true }, { 2, 1, false } };
+                    UI::TreeView::Params params = {};
+                    params.Nodes = nodes;
+                    params.NodeCount = 2;
+                    params.NodesRevision = 1;
+                    UI::TreeView::Begin(S("sf_tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(60)));
+                    for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
+                    {
+                        UI::TreeView::BeginRow(Tree);
+                        UI::Text(S("node"), SString_Literal(frame, S("Node")));
+                        UI::TreeView::EndRow(Tree);
+                    }
+                    UI::TreeView::End(Tree);
+                }
+
+                if (Strip)
+                {
+                    UI::Tabs::Item item = {};
+                    item.Label = SString_Literal(frame, S("Tab"));
+                    item.StableID = 1;
+                    UI::Tabs::Begin(S("sf_tabs"), Strip, UI::Tabs::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(50)));
+                    UI::Tabs::BeginBar(Strip, &item, 1, 0);
+                    UI::Tabs::EndBar(Strip);
+                    UI::Tabs::BeginContent(Strip, S("sf_tab_content"));
+                    UI::Tabs::EndContent(Strip);
+                    UI::Tabs::End(Strip);
+                }
+            }
+            UI::EndContainer();
+
+            if (Toasts) UI::Toast::Build(S("sf_toasts"), Toasts);
+            if (Dialog && UI::Modal::IsOpen(Dialog))
+                UI::Modal::Build(S("sf_modal"), Dialog, UI::Modal::Options{}.Title(S("Modal")).Message(S("Body")));
+
+            if (MutateAfterBuild)
+            {
+                MutateAfterBuild = false;
+                if (Input) UI::TextInput::SetText(Input, S("mutated_in"), 10);
+                if (Editor) UI::TextEditor::SetText(Editor, S("mutated_ed"), 10);
+                if (Rich) UI::RichText::Set(Rich, SString_Literal(frame, S("mutated_rt")));
+            }
+
+            if (Current == Phase::ReleaseInBuild)
+            {
+                Current = Phase::Steady;
+                ReleaseAll();
+            }
+        }
+
+        static void End()
+        {
+            if (Current == Phase::ReleaseInEnd)
+            {
+                Current = Phase::Steady;
+                ReleaseAll();
+            }
+        }
+    };
+
+    void SameFrameReleaseAndMutation()
+    {
+        Session* app = OpenFor<SameFrameReleaseApp>({ 640, 600 });
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input.value == hello");
+        DO(engine, "assert sf_editor.value == \"line 1\\nline 2\"");
+        DO(engine, "assert sf_rich.text == \"styled text\"");
+        DO(engine, "assert sf_toasts.count == 1");
+
+        SameFrameReleaseApp::MutateAfterBuild = true;
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input.value == hello");
+        DO(engine, "assert sf_editor.value == \"line 1\\nline 2\"");
+        DO(engine, "assert sf_rich.text == \"styled text\"");
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input.value == mutated_in");
+        DO(engine, "assert sf_editor.value == mutated_ed");
+        DO(engine, "assert sf_rich.text == mutated_rt");
+
+        SameFrameReleaseApp::Current = SameFrameReleaseApp::Phase::ReleaseInBuild;
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input.value == mutated_in");
+        DO(engine, "assert sf_editor.value == mutated_ed");
+        DO(engine, "assert sf_rich.text == mutated_rt");
+        DO(engine, "assert sf_toasts.count == 1");
+
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input missing");
+
+        SameFrameReleaseApp::Current = SameFrameReleaseApp::Phase::Recreate;
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input.value == hello");
+        SameFrameReleaseApp::Current = SameFrameReleaseApp::Phase::ReleaseInEnd;
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input.value == hello");
+        DO(engine, "assert sf_editor.value == \"line 1\\nline 2\"");
+        DO(engine, "assert sf_rich.text == \"styled text\"");
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert sf_input missing");
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -6943,6 +7247,7 @@ namespace
         { "RichTextViewportCullingAndCaching", RichTextViewportCullingAndCaching },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
+        { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },
         { "Options", RunOptionsTests },
     };
 }
