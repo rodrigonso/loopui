@@ -440,9 +440,15 @@ namespace Renderer
 
             const Text::PaintSpan* At(u32 position) const
             {
-                for (u32 i = 0; i < SpanCount; i++)
+                u32 lo = 0;
+                u32 hi = SpanCount;
+                while (lo < hi)
                 {
-                    if (position >= Spans[i].Start && position - Spans[i].Start < Spans[i].Length) return &Spans[i];
+                    const u32 mid = lo + (hi - lo) / 2;
+                    const Text::PaintSpan& span = Spans[mid];
+                    if (position < span.Start) hi = mid;
+                    else if (position - span.Start >= span.Length) lo = mid + 1;
+                    else return &span;
                 }
                 return nullptr;
             }
@@ -450,6 +456,12 @@ namespace Renderer
             {
                 const Text::PaintSpan* span = At(position);
                 return span ? span->TextColor.Or(DefaultColor) : DefaultColor;
+            }
+            Color DecorationColorAt(u32 position) const
+            {
+                const Text::PaintSpan* span = At(position);
+                if (!span) return DefaultColor;
+                return span->DecorationColor.Or(span->TextColor.Or(DefaultColor));
             }
             u16 DecorationsAt(u32 position) const
             {
@@ -516,14 +528,14 @@ namespace Renderer
 
                 f32 start = first->X;
                 f32 end = first->X + first->Advance;
-                const Color color = paint.ColorAt(first->TextStart);
+                const Color color = paint.DecorationColorAt(first->TextStart);
                 u32 next = drawIndex + 1;
                 for (; next < filter.Count; next++)
                 {
                     const Text::ShapedCluster* cluster = filter.At(next);
                     if (!cluster) continue;
                     if (cluster->RunIndex != first->RunIndex || paint.DecorationsAt(cluster->TextStart) != decorations
-                        || paint.ColorAt(cluster->TextStart) != color || cluster->X > end + 0.5f
+                        || paint.DecorationColorAt(cluster->TextStart) != color || cluster->X > end + 0.5f
                         || cluster->X + cluster->Advance < start - 0.5f) break;
                     start = min(start, cluster->X);
                     end = max(end, cluster->X + cluster->Advance);

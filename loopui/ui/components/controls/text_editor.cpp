@@ -108,6 +108,11 @@ namespace UI::TextEditor
         SetText(state, nullptr, 0);
     }
 
+    u64 Revision(const State* state)
+    {
+        return state ? TextCore::GetRevision(state->Edit) : 0;
+    }
+
     SelectionRange Selection(State* state)
     {
         if (!state) return {};
@@ -481,6 +486,12 @@ namespace UI::TextEditor
             renderData->Edit.Frame.ScrollOffsetY = updatedPt.Off;
             state->FrameViewport.FirstVisibleLine = renderData->Edit.Frame.ScrollLine;
             state->FrameViewport.ScrollOffsetY = renderData->Edit.Frame.ScrollOffsetY;
+        }
+
+        if (options._Highlights)
+        {
+            TextCore::CollectEditHighlights(&renderData->Edit, state->Edit, state->ViewportHeight,
+                options._Highlights, options._HighlightsUserData);
         }
 
         state->_FrameOuter = &outer;

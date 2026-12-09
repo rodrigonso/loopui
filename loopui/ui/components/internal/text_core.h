@@ -72,6 +72,7 @@ namespace UI::TextCore
     Config GetConfig(const State* state);
     SString GetText(State* state);
     SString PeekText(const State* state);
+    u64 GetRevision(const State* state);
     void SetText(State* state, const SChar* text, u32 length);
     void Clear(State* state);
 
@@ -155,18 +156,82 @@ namespace UI::TextCore
         Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
     };
 
+    struct BackgroundBand
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        Color Fill = {};
+        u16 CornerRadius = 0;
+        u16 HorizontalPadding = 0;
+    };
+
+    struct LinkMark
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        u32 LinkId = 0;
+        u32 PaintIndex = UINT32_MAX;
+        u16 HorizontalPadding = 0;
+    };
+
+    struct LineBand
+    {
+        u32 ParagraphIndex = 0;
+        Color Fill = {};
+    };
+
+    struct PaintLayers
+    {
+        const Renderer::Text::PaintSpan* Paints = nullptr;
+        u32 PaintCount = 0;
+        const BackgroundBand* Backgrounds = nullptr;
+        u32 BackgroundCount = 0;
+        const LineBand* LineBands = nullptr;
+        u32 LineBandCount = 0;
+        u32 SelectionStart = 0;
+        u32 SelectionEnd = 0;
+        Color SelectionColor = {};
+        bool MarkSelectionNewline = false;
+    };
+
+    struct SpanInput
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        Opt<Color> TextColor = {};
+        Opt<Color> BackgroundColor = {};
+        Opt<Color> DecorationColor = {};
+        Opt<u16> StyleFlags = {};
+        const SChar* FontFamily = nullptr;
+        u16 FontSize = 0;
+        u16 CornerRadius = 0;
+        u16 HorizontalPadding = 0;
+        Opt<u32> LinkId = {};
+    };
+
+    struct FlattenedSpans
+    {
+        Renderer::Text::StyleSpan* Styles = nullptr;
+        u32 StyleCount = 0;
+        Renderer::Text::PaintSpan* Paints = nullptr;
+        u32 PaintCount = 0;
+        BackgroundBand* Backgrounds = nullptr;
+        u32 BackgroundCount = 0;
+        LinkMark* Links = nullptr;
+        u32 LinkCount = 0;
+    };
+
+    void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, u16 baseStyleFlags, Opt<Color> defaultLinkColor,
+        const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
+
     Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
         const Rect32* viewport = nullptr);
     Rect32 LineRect(const Block& block, u32 lineIndex);
     f32 LineLeft(const Block& block, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
-    using LineUnderlay = void (*)(const void* context, const Block& block, u32 lineIndex, const ShapedRange& range);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
-        const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, LineUnderlay underlay = nullptr,
-        const void* context = nullptr, u16 decorations = 0);
-    void FillLineRange(const Block& block, u32 lineIndex, const ShapedRange& range, u32 start, u32 end, Color color,
-        u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false);
+        const PaintLayers& layers = {}, u16 decorations = 0);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
         Constraints constraints);
 
@@ -223,6 +288,7 @@ namespace UI::TextCore
         Palette Palette = {};
         ElementID EditorIdentity = {};
         bool ReadOnly = false;
+        PaintLayers Highlights = {};
     };
     Block FrameBlock(const Frame& frame, const Rect32& content);
     void PaintEdit(const EditRenderData& data, const Rect32& content);
@@ -246,6 +312,8 @@ namespace UI::TextCore
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus);
     void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
         u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline);
+    void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
+        TextHighlightCallback callback, void* userData);
 
     struct EditView
     {

@@ -12,6 +12,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Added
 
+- Added generic per-range and per-line text highlighting (`UI::TextHighlight`, `UI::TextVisibleRange`,
+  `UI::TextHighlightSink`, `UI::TextHighlightCallback`) to `UI::TextEditor::Options::Highlights(...)`
+  and `UI::TextInput::Options::Highlights(...)`, monotonic `Revision(const State*)` on `TextEditor`
+  and `TextInput`, independent `DecorationColor` on `UI::TextHighlight` and `UI::RichText::Span`,
+  and a shared O(K log K) sweep-line span flattener under `UI::TextCore`.
 - Added `UI::Input::ClearDefaultBindings(...)` and `UI::Input::Builtins::TabActions` to reclaim
   unlocked built-in default shortcuts during `App::Initialize`.
 

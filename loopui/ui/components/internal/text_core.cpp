@@ -154,6 +154,7 @@ namespace UI::TextCore
     {
         Config Configuration = {};
         u32 PaintedFrame = 0;
+        u64 Revision = 0;
         SArena ContentArena = {};
         SString Buffer = {};
         FlowCache Flow = {};
@@ -222,9 +223,6 @@ namespace UI::TextCore
         u32 LineStart(const Layout* layout, u32 lineIndex);
         u32 LineEnd(const Layout* layout, u32 lineIndex);
         u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr);
-        void DrawLine(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, Rect32 rect, Color color,
-            Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints = nullptr,
-            u32 paintCount = 0, u16 decorations = 0);
 
         struct LayoutCache
         {
@@ -1130,6 +1128,8 @@ namespace UI::TextCore
 
     SString PeekText(const State* state) { return state ? state->Buffer : SString{}; }
 
+    u64 GetRevision(const State* state) { return state ? state->Revision : 0; }
+
     void SetText(State* state, const SChar* text, u32 length)
     {
         if (!state) return;
@@ -1193,6 +1193,7 @@ namespace UI::TextCore
         state->Sel.Cursor = state->Sel.Mark = length;
         state->Sel.DesiredXValid = false;
         state->Flow.Invalid = true;
+        state->Revision++;
         ClearHistory(state);
     }
 
@@ -2309,26 +2310,40 @@ namespace UI::TextCore
 
     namespace
     {
-        void DrawLine(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, Rect32 rect, Color color,
+        void DrawLineRange(const Layout* layout, u32 lineIndex, const ShapedRange& range, Rect32 rect, Color color,
             Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount,
             u16 decorations)
         {
-            ShapedRange range = {};
-            if (!GetShapedRange(layout, lineIndex, prepared, &range)) return;
             const u16 deco = Renderer::Text::DecorationStyleFlags(decorations);
             if (!paints || paintCount == 0) return DrawShaped(range, rect, color, align, overflow, deco);
 
             const Line& line = layout->Lines[lineIndex];
             const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
             const u32 lineEnd = line.Start + line.Length;
-            SArenaScope scratch = SArena_Scratch();
-            auto* local = SArena_PushArray<Renderer::Text::PaintSpan>(scratch, paintCount);
-            u32 localCount = 0;
-            for (u32 i = 0; i < paintCount; i++)
+            u32 lo = 0;
+            u32 hi = paintCount;
+            while (lo < hi)
             {
+                const u32 mid = lo + (hi - lo) / 2;
+                if (paints[mid].Start + paints[mid].Length <= line.Start) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo >= paintCount || paints[lo].Start >= lineEnd)
+                return DrawShaped(range, rect, color, align, overflow, deco);
+
+            SArenaScope scratch = SArena_Scratch();
+            auto* local = SArena_PushArray<Renderer::Text::PaintSpan>(scratch, paintCount - lo);
+            u32 localCount = 0;
+            for (u32 i = lo; i < paintCount; i++)
+            {
+                if (paints[i].Start >= lineEnd) break;
                 const u32 start = max(paints[i].Start, line.Start);
                 const u32 end = min(paints[i].Start + paints[i].Length, lineEnd);
-                if (end > start) local[localCount++] = { start - paragraphStart, end - start, paints[i].TextColor, paints[i].Decorations };
+                if (end > start)
+                {
+                    local[localCount++] = { start - paragraphStart, end - start, paints[i].TextColor, paints[i].Decorations,
+                        paints[i].DecorationColor };
+                }
             }
             DrawShaped(range, rect, color, align, overflow, deco, local, localCount);
         }
@@ -2477,42 +2492,96 @@ namespace UI::TextCore
         return index;
     }
 
-    void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
-        const Renderer::Text::PaintSpan* paints, u32 paintCount, LineUnderlay underlay, const void* context, u16 decorations)
+    namespace
     {
-        const Layout* layout = block.Layout;
-        if (!layout || prepared.Layout != layout) return;
-        for (u32 i = prepared.FirstLine; i < prepared.FirstLine + prepared.LineCount; i++)
+        void FillLineRange(const Block& block, u32 lineIndex, const ShapedRange& range, u32 start, u32 end, Color color,
+            u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false)
         {
-            if (layout->Lines[i].Length == 0) continue;
-            if (underlay)
-            {
-                ShapedRange range = {};
-                if (GetShapedRange(layout, i, &prepared, &range)) underlay(context, block, i, range);
-            }
-            DrawLine(layout, i, &prepared, LineRect(block, i), color, block.Align, overflow, paints, paintCount, decorations);
+            if (!block.Layout || lineIndex >= block.Layout->LineCount) return;
+            const Line& line = block.Layout->Lines[lineIndex];
+            const u32 lineEnd = line.Start + line.Length;
+            const u32 from = max(start, line.Start);
+            const u32 to = min(end, lineEnd);
+            const bool pastEnd = markNewline && end > lineEnd;
+            if (to < from || (to == from && !pastEnd)) return;
+
+            const f32 left = LineLeft(block, range);
+            const f32 x0 = left + XFromIndex(range, from - line.Start);
+            const f32 x1 = left + XFromIndex(range, to - line.Start);
+            Rect32 rect = LineRect(block, lineIndex);
+            rect.Left = (i32)floorf(min(x0, x1) - (f32)padding);
+            rect.Right = (i32)ceilf(max(x0, x1) + (f32)padding);
+            if (pastEnd) rect.Right = max(rect.Right, rect.Left + (i32)(block.LineHeight * 0.35f));
+            if (rect.Right > rect.Left) Renderer::FillRect(rect, color, cornerRadius, cornerRadius, cornerRadius, cornerRadius);
         }
     }
 
-    void FillLineRange(const Block& block, u32 lineIndex, const ShapedRange& range, u32 start, u32 end, Color color, u16 cornerRadius,
-        u16 padding, bool markNewline)
+    void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
+        const PaintLayers& layers, u16 decorations)
     {
-        if (!block.Layout || lineIndex >= block.Layout->LineCount) return;
-        const Line& line = block.Layout->Lines[lineIndex];
-        const u32 lineEnd = line.Start + line.Length;
-        const u32 from = max(start, line.Start);
-        const u32 to = min(end, lineEnd);
-        const bool pastEnd = markNewline && end > lineEnd;
-        if (to < from || (to == from && !pastEnd)) return;
+        const Layout* layout = block.Layout;
+        if (!layout || prepared.Layout != layout) return;
+        const u32 endLine = prepared.FirstLine + prepared.LineCount;
 
-        const f32 left = LineLeft(block, range);
-        const f32 x0 = left + XFromIndex(range, from - line.Start);
-        const f32 x1 = left + XFromIndex(range, to - line.Start);
-        Rect32 rect = LineRect(block, lineIndex);
-        rect.Left = (i32)floorf(min(x0, x1) - (f32)padding);
-        rect.Right = (i32)ceilf(max(x0, x1) + (f32)padding);
-        if (pastEnd) rect.Right = max(rect.Right, rect.Left + (i32)(block.LineHeight * 0.35f));
-        if (rect.Right > rect.Left) Renderer::FillRect(rect, color, cornerRadius, cornerRadius, cornerRadius, cornerRadius);
+        if (layers.LineBands && layers.LineBandCount > 0)
+        {
+            const i32 sx = (i32)floorf(block.ScrollX);
+            const i32 left = block.Content.Left + sx;
+            const i32 right = block.Content.Right + sx + 1;
+            for (u32 i = prepared.FirstLine; i < endLine; i++)
+            {
+                const u32 paragraph = layout->Lines[i].ParagraphIndex;
+                const Rect32 row = LineRect(block, i);
+                for (u32 b = 0; b < layers.LineBandCount; b++)
+                {
+                    if (layers.LineBands[b].ParagraphIndex == paragraph)
+                        Renderer::FillRect({ left, row.Top, right, row.Bottom }, layers.LineBands[b].Fill);
+                }
+            }
+        }
+
+        const bool hasSelection = layers.SelectionEnd > layers.SelectionStart;
+        u32 bgCursor = 0;
+        for (u32 i = prepared.FirstLine; i < endLine; i++)
+        {
+            const Line& line = layout->Lines[i];
+            const u32 lineEnd = line.Start + line.Length;
+            const bool drawText = line.Length > 0;
+            const bool drawSelection = hasSelection && layers.SelectionStart <= lineEnd
+                && (drawText ? layers.SelectionEnd > line.Start : (layers.MarkSelectionNewline && layers.SelectionEnd > lineEnd));
+            if (!drawText && !drawSelection) continue;
+
+            ShapedRange range = {};
+            if (!GetShapedRange(layout, i, &prepared, &range)) continue;
+
+            if (drawText && layers.Backgrounds && layers.BackgroundCount > 0)
+            {
+                while (bgCursor < layers.BackgroundCount
+                    && layers.Backgrounds[bgCursor].Start + layers.Backgrounds[bgCursor].Length <= line.Start)
+                {
+                    bgCursor++;
+                }
+                for (u32 b = bgCursor; b < layers.BackgroundCount; b++)
+                {
+                    const BackgroundBand& band = layers.Backgrounds[b];
+                    if (band.Start >= lineEnd) break;
+                    FillLineRange(block, i, range, band.Start, band.Start + band.Length, band.Fill,
+                        band.CornerRadius, band.HorizontalPadding);
+                }
+            }
+
+            if (drawSelection)
+            {
+                FillLineRange(block, i, range, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, 0, 0,
+                    layers.MarkSelectionNewline);
+            }
+
+            if (drawText)
+            {
+                DrawLineRange(layout, i, range, LineRect(block, i), color, block.Align, overflow, layers.Paints, layers.PaintCount,
+                    decorations);
+            }
+        }
     }
 
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
@@ -2987,6 +3056,7 @@ namespace UI::TextCore
             state->Sel.Cursor = start + insertLength;
             state->Sel.Mark = state->Sel.Cursor;
             state->Sel.DesiredXValid = false;
+            state->Revision++;
 
             PushRecord(state, start, removed, removedLength, text, insertLength, cursorBefore, markBefore, state->Sel.Cursor, state->Sel.Mark,
                 coalescable);
@@ -3011,6 +3081,7 @@ namespace UI::TextCore
             state->Sel.Cursor = min(redo ? record.CursorAfter : record.CursorBefore, buffer.Data->Length);
             state->Sel.Mark = min(redo ? record.MarkAfter : record.MarkBefore, buffer.Data->Length);
             state->Sel.DesiredXValid = false;
+            state->Revision++;
             record.Coalescable = false;
             if (redo) state->History.RecordPosition++;
             else state->History.RecordPosition--;
@@ -3172,17 +3243,6 @@ namespace UI::TextCore
 
         Renderer::TextAlign LineAlign(bool multiline) { return multiline ? Renderer::TextAlign::TopLeft : Renderer::TextAlign::MiddleLeft; }
 
-        void FillRangeBands(const Block& block, bool multiline, u32 firstLine, u32 lastLine, u32 rangeStart, u32 rangeEnd, Color color,
-            const PreparedLines* prepared)
-        {
-            for (u32 i = firstLine; i < lastLine; i++)
-            {
-                ShapedRange shaped = {};
-                if (GetShapedRange(block.Layout, i, prepared, &shaped))
-                    FillLineRange(block, i, shaped, rangeStart, rangeEnd, color, 0, 0, multiline);
-            }
-        }
-
         bool IsEditorActive(ElementID identity)
         {
             const KeyboardFocusInfo focus = GetKeyboardFocus();
@@ -3203,6 +3263,192 @@ namespace UI::TextCore
         block.ScrollY = frame.ScrollOffsetY;
         block.Align = LineAlign(frame.Multiline);
         return block;
+    }
+
+    namespace
+    {
+        template <typename T>
+        bool OptEqual(Opt<T> a, Opt<T> b)
+        {
+            return (bool)a == (bool)b && (!a || a.Value == b.Value);
+        }
+
+        struct SweepEvent
+        {
+            u32 Pos = 0;
+            u32 SpanIndex = 0;
+            u8 IsStart = 0;
+        };
+
+        void InsertActiveSorted(u32* active, u32* activeCount, u32 spanIndex)
+        {
+            u32 count = *activeCount;
+            u32 pos = count;
+            while (pos > 0 && active[pos - 1] > spanIndex)
+            {
+                active[pos] = active[pos - 1];
+                pos--;
+            }
+            active[pos] = spanIndex;
+            *activeCount = count + 1;
+        }
+
+        void RemoveActiveSorted(u32* active, u32* activeCount, u32 spanIndex)
+        {
+            u32 count = *activeCount;
+            for (u32 i = 0; i < count; i++)
+            {
+                if (active[i] != spanIndex) continue;
+                for (u32 j = i + 1; j < count; j++) active[j - 1] = active[j];
+                *activeCount = count - 1;
+                return;
+            }
+        }
+    }
+
+    void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, u16 baseStyleFlags, Opt<Color> defaultLinkColor,
+        const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out)
+    {
+        if (!out) return;
+        *out = {};
+        if (!arena || !spans || spanCount == 0 || rangeEnd <= rangeStart) return;
+
+        SArenaScope scratch = SArena_Scratch(arena);
+        SweepEvent* events = SArena_PushArray<SweepEvent>(scratch, spanCount * 2);
+        u32 eventCount = 0;
+        for (u32 i = 0; i < spanCount; i++)
+        {
+            const SpanInput& span = spans[i];
+            if (span.Length == 0 || span.Start >= rangeEnd) continue;
+            const u64 rawEnd = (u64)span.Start + span.Length;
+            if (rawEnd <= rangeStart) continue;
+            const u32 start = max(span.Start, rangeStart);
+            const u32 end = rawEnd > rangeEnd ? rangeEnd : (u32)rawEnd;
+            events[eventCount++] = { start, i, 1 };
+            events[eventCount++] = { end, i, 0 };
+        }
+        if (eventCount == 0) return;
+
+        SArray_Sort(events, eventCount, [](const SweepEvent& a, const SweepEvent& b) {
+            if (a.Pos != b.Pos) return a.Pos < b.Pos;
+            if (a.IsStart != b.IsStart) return a.IsStart < b.IsStart;
+            return a.SpanIndex < b.SpanIndex;
+        });
+
+        u32 uniquePositions = 1;
+        for (u32 i = 1; i < eventCount; i++)
+            if (events[i].Pos != events[i - 1].Pos) uniquePositions++;
+        const u32 maxPieces = uniquePositions - 1;
+
+        auto* styles = collectStyles ? SArena_PushArray<Renderer::Text::StyleSpan>(arena, maxPieces) : nullptr;
+        auto* paints = SArena_PushArray<Renderer::Text::PaintSpan>(arena, maxPieces);
+        auto* backgrounds = SArena_PushArray<BackgroundBand>(arena, maxPieces);
+        auto* links = collectStyles ? SArena_PushArray<LinkMark>(arena, maxPieces) : nullptr;
+        u32 styleCount = 0;
+        u32 paintCount = 0;
+        u32 backgroundCount = 0;
+        u32 linkCount = 0;
+        bool lastPaintHadLink = false;
+
+        u32* active = SArena_PushArray<u32>(scratch, spanCount);
+        u32 activeCount = 0;
+
+        u32 e = 0;
+        while (e < eventCount)
+        {
+            const u32 pos = events[e].Pos;
+            while (e < eventCount && events[e].Pos == pos)
+            {
+                if (events[e].IsStart) InsertActiveSorted(active, &activeCount, events[e].SpanIndex);
+                else RemoveActiveSorted(active, &activeCount, events[e].SpanIndex);
+                e++;
+            }
+            if (e >= eventCount || activeCount == 0) continue;
+
+            const u32 start = pos;
+            const u32 end = events[e].Pos;
+
+            Opt<Color> textColor = {};
+            Opt<Color> backgroundColor = {};
+            Opt<Color> decorationColor = {};
+            Opt<u16> styleFlags = {};
+            const SChar* fontFamily = nullptr;
+            u16 fontSize = 0;
+            u16 cornerRadius = 0;
+            u16 horizontalPadding = 0;
+            Opt<u32> linkId = {};
+
+            for (u32 k = 0; k < activeCount; k++)
+            {
+                const SpanInput& span = spans[active[k]];
+                if (span.TextColor) textColor = span.TextColor;
+                if (span.BackgroundColor) backgroundColor = span.BackgroundColor;
+                if (span.DecorationColor) decorationColor = span.DecorationColor;
+                if (span.StyleFlags) styleFlags = (u16)(styleFlags.Or(Renderer::TextStyle_None) | span.StyleFlags.Value);
+                if (collectStyles && span.FontFamily && span.FontFamily[0] != u'\0') fontFamily = span.FontFamily;
+                if (collectStyles && span.FontSize > 0) fontSize = span.FontSize;
+                if (span.CornerRadius > 0) cornerRadius = span.CornerRadius;
+                if (span.HorizontalPadding > 0) horizontalPadding = span.HorizontalPadding;
+                if (collectStyles && span.LinkId) linkId = span.LinkId;
+            }
+
+            const u16 flags = styleFlags.Or(baseStyleFlags);
+            if (linkId && !textColor && defaultLinkColor) textColor = defaultLinkColor;
+
+            if (collectStyles
+                && (Renderer::Text::FontStyleFlags(flags) != Renderer::Text::FontStyleFlags(baseStyleFlags) || fontFamily || fontSize))
+            {
+                styles[styleCount++] = { start, end - start, Renderer::Text::FontStyleFlags(flags),
+                    InternFontFamily(fontFamily), fontSize };
+            }
+
+            u32 paintIndex = UINT32_MAX;
+            if (textColor || styleFlags || decorationColor || linkId)
+            {
+                const Opt<u16> decorations = styleFlags ? Opt<u16>(Renderer::Text::DecorationStyleFlags(flags)) : Opt<u16>{};
+                Renderer::Text::PaintSpan* previous = (!linkId && !lastPaintHadLink && paintCount > 0) ? &paints[paintCount - 1] : nullptr;
+                if (previous && previous->Start + previous->Length == start && OptEqual(previous->TextColor, textColor)
+                    && OptEqual(previous->Decorations, decorations) && OptEqual(previous->DecorationColor, decorationColor))
+                {
+                    previous->Length += end - start;
+                    paintIndex = paintCount - 1;
+                }
+                else
+                {
+                    paintIndex = paintCount;
+                    paints[paintCount++] = { start, end - start, textColor, decorations, decorationColor };
+                    lastPaintHadLink = (bool)linkId;
+                }
+            }
+
+            if (linkId)
+            {
+                links[linkCount++] = { start, end - start, linkId.Value, paintIndex, horizontalPadding };
+            }
+
+            if (backgroundColor)
+            {
+                BackgroundBand* previous = backgroundCount ? &backgrounds[backgroundCount - 1] : nullptr;
+                if (previous && previous->Start + previous->Length == start && previous->Fill == backgroundColor.Value
+                    && previous->CornerRadius == cornerRadius && previous->HorizontalPadding == horizontalPadding)
+                {
+                    previous->Length += end - start;
+                }
+                else
+                {
+                    backgrounds[backgroundCount++] = { start, end - start, backgroundColor.Value, cornerRadius, horizontalPadding };
+                }
+            }
+        }
+
+        out->Styles = styles;
+        out->StyleCount = styleCount;
+        out->Paints = paints;
+        out->PaintCount = paintCount;
+        out->Backgrounds = backgrounds;
+        out->BackgroundCount = backgroundCount;
+        out->Links = links;
+        out->LinkCount = linkCount;
     }
 
     void PaintEdit(const EditRenderData& data, const Rect32& content)
@@ -3231,17 +3477,20 @@ namespace UI::TextCore
         PreparedLines prepared = {};
         PrepareLines(layout, firstLine, lastLine, &prepared, scratch);
 
+        PaintLayers layers = data.Highlights;
         if (frame.Focused && hasText && hasSelection)
         {
-            FillRangeBands(block, frame.Multiline, firstLine, lastLine, min(frame.Cursor, frame.Mark), max(frame.Cursor, frame.Mark),
-                data.Palette.Selection, &prepared);
+            layers.SelectionStart = min(frame.Cursor, frame.Mark);
+            layers.SelectionEnd = max(frame.Cursor, frame.Mark);
+            layers.SelectionColor = data.Palette.Selection;
+            layers.MarkSelectionNewline = frame.Multiline;
         }
 
-        if (hasText)
+        if (hasText || layers.LineBandCount > 0)
         {
-            DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, nullptr, 0, nullptr, nullptr, layout->StyleFlags);
+            DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, layers, layout->StyleFlags);
         }
-        else if (frame.Placeholder)
+        if (!hasText && frame.Placeholder)
         {
             u32 placeholderLength = (u32)SStr_Length(frame.Placeholder);
             Renderer::DrawString(SString_Make(GetArena(), placeholderLength + 1, frame.Placeholder, placeholderLength),
@@ -3390,6 +3639,166 @@ namespace UI::TextCore
         data->Frame.ScrollOffsetY = scrollOffsetY;
         data->Frame.LastActivityTimeUs = session.LastActivityTimeUs;
         data->Frame.Multiline = multiline;
+        data->Highlights = {};
+    }
+
+    namespace
+    {
+        template <typename T, u32 Cap>
+        struct ScratchList
+        {
+            struct Chunk
+            {
+                Chunk* Next = nullptr;
+                u32 Count = 0;
+                T Items[Cap];
+            };
+            Chunk* Head = nullptr;
+            Chunk* Tail = nullptr;
+            u32 Count = 0;
+
+            void Push(SArena* arena, const T& item)
+            {
+                if (!Tail || Tail->Count == Cap)
+                {
+                    Chunk* chunk = SArena_PushArray<Chunk>(arena, 1);
+                    chunk->Next = nullptr;
+                    chunk->Count = 0;
+                    if (Tail) Tail->Next = chunk;
+                    else Head = chunk;
+                    Tail = chunk;
+                }
+                Tail->Items[Tail->Count++] = item;
+                Count++;
+            }
+
+            T* CopyTo(SArena* arena) const
+            {
+                T* out = SArena_PushArray<T>(arena, Count);
+                u32 offset = 0;
+                for (const Chunk* chunk = Head; chunk; chunk = chunk->Next)
+                {
+                    memcpy(out + offset, chunk->Items, (size_t)chunk->Count * sizeof(T));
+                    offset += chunk->Count;
+                }
+                return out;
+            }
+        };
+
+        struct HighlightCollector
+        {
+            SArena* Scratch = nullptr;
+            u32 RangeStart = 0;
+            u32 RangeEnd = 0;
+            u32 FirstLine = 0;
+            u32 LastLine = 0;
+            ScratchList<SpanInput, 64> Spans = {};
+            ScratchList<LineBand, 32> Lines = {};
+
+            static void AddSpan(void* context, const TextHighlight& h)
+            {
+                auto* self = (HighlightCollector*)context;
+                if (h.Length == 0 || self->RangeEnd <= self->RangeStart || h.Start >= self->RangeEnd) return;
+                const u64 rawEnd = (u64)h.Start + h.Length;
+                if (rawEnd <= self->RangeStart) return;
+                const Opt<u16> decorations = h.Decorations ? Opt<u16>(Renderer::Text::DecorationStyleFlags(h.Decorations.Value)) : Opt<u16>{};
+                if (!h.TextColor && !h.BackgroundColor && !decorations && !h.DecorationColor) return;
+
+                SpanInput input = {};
+                input.Start = h.Start;
+                input.Length = h.Length;
+                input.TextColor = h.TextColor;
+                input.BackgroundColor = h.BackgroundColor;
+                input.DecorationColor = h.DecorationColor;
+                input.StyleFlags = decorations;
+                input.CornerRadius = h.CornerRadius;
+                input.HorizontalPadding = h.HorizontalPadding;
+                self->Spans.Push(self->Scratch, input);
+            }
+
+            static void AddLine(void* context, u32 lineIndex, Color color)
+            {
+                auto* self = (HighlightCollector*)context;
+                if (color.A == 0 || lineIndex < self->FirstLine || lineIndex >= self->LastLine) return;
+                self->Lines.Push(self->Scratch, { lineIndex, color });
+            }
+        };
+    }
+
+    void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
+        TextHighlightCallback callback, void* userData)
+    {
+        if (!data) return;
+        data->Highlights = {};
+        const Layout* layout = data->Frame.Layout;
+        if (!edit || !layout || !callback) return;
+
+        Block visBlock = {};
+        visBlock.Layout = layout;
+        visBlock.FirstLine = data->Frame.ScrollLine;
+        visBlock.LineHeight = layout->LineHeight;
+        visBlock.ScrollY = max(0.0f, data->Frame.ScrollOffsetY);
+        const f32 visHeight = viewportHeight > 0.0f
+            ? viewportHeight + layout->LineHeight * 2.0f
+            : max(layout->LineHeight, 1.0f) * 64.0f;
+        visBlock.Viewport = { 0, 0, 1, max(1, (i32)ceilf(visHeight)) };
+
+        u32 firstVis = 0;
+        u32 lastVis = 0;
+        VisibleLines(visBlock, &firstVis, &lastVis);
+
+        u32 rangeStart = 0;
+        u32 rangeEnd = 0;
+        u32 firstLogical = 0;
+        u32 lastLogical = 0;
+        if (firstVis < lastVis)
+        {
+            rangeStart = layout->Lines[firstVis].Start;
+            rangeEnd = layout->Lines[lastVis - 1].Start + layout->Lines[lastVis - 1].Length;
+            firstLogical = layout->Lines[firstVis].ParagraphIndex;
+            lastLogical = layout->Lines[lastVis - 1].ParagraphIndex + 1;
+        }
+
+        SArenaScope scratch = SArena_Scratch();
+        HighlightCollector collector = {};
+        collector.Scratch = scratch;
+        collector.RangeStart = rangeStart;
+        collector.RangeEnd = rangeEnd;
+        collector.FirstLine = firstLogical;
+        collector.LastLine = lastLogical;
+
+        TextHighlightSink sink = {};
+        sink._Context = &collector;
+        sink._Add = HighlightCollector::AddSpan;
+        sink._AddLineBackground = HighlightCollector::AddLine;
+
+        TextVisibleRange visible = {};
+        visible.Text = layout->Text;
+        visible.TextLength = layout->TextLength;
+        visible.Start = rangeStart;
+        visible.Length = rangeEnd - rangeStart;
+        visible.FirstLine = firstLogical;
+        visible.LastLine = lastLogical;
+        visible.Revision = GetRevision(edit);
+
+        callback(userData, visible, &sink);
+
+        if (collector.Spans.Count > 0)
+        {
+            FlattenedSpans flattened = {};
+            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->StyleFlags, {}, collector.Spans.CopyTo(scratch),
+                collector.Spans.Count, false, &flattened);
+            data->Highlights.Paints = flattened.Paints;
+            data->Highlights.PaintCount = flattened.PaintCount;
+            data->Highlights.Backgrounds = flattened.Backgrounds;
+            data->Highlights.BackgroundCount = flattened.BackgroundCount;
+        }
+
+        if (collector.Lines.Count > 0)
+        {
+            data->Highlights.LineBands = collector.Lines.CopyTo(GetArena());
+            data->Highlights.LineBandCount = collector.Lines.Count;
+        }
     }
 
     EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view)

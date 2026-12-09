@@ -69,6 +69,8 @@ namespace UI::TextInput
             const TextCore::Layout* Layout = nullptr;
             const SChar* FontFamily = nullptr;
             const SChar* Placeholder = nullptr;
+            TextHighlightCallback Highlights = nullptr;
+            void* HighlightsUserData = nullptr;
             f32 WrapWidth = 0.0f;
             u16 FontSize = 0;
             u16 StyleFlags = Renderer::TextStyle_None;
@@ -135,6 +137,11 @@ namespace UI::TextInput
     {
         if (!state) return;
         TextCore::Clear(state->Edit);
+    }
+
+    u64 Revision(const State* state)
+    {
+        return state ? TextCore::GetRevision(state->Edit) : 0;
     }
 
     void RequestFocus(State* state, bool selectAll)
@@ -408,6 +415,8 @@ namespace UI::TextInput
         state->_Frame.FontFamily = fontFamily;
         state->_Frame.FontSize = fontSize;
         state->_Frame.StyleFlags = styleFlags;
+        state->_Frame.Highlights = options._Highlights;
+        state->_Frame.HighlightsUserData = options._HighlightsUserData;
 
         return container;
     }
@@ -495,6 +504,10 @@ namespace UI::TextInput
         Result::Data* renderData = &container.DataAs<Result>();
         renderData->Masked = masked;
         TextCore::CommitEditFrame(&renderData->Edit, edit, layout, frame.Placeholder, state->ScrollX, 0, scrollY, state->Session, multiline);
+        if (!masked && frame.Highlights)
+        {
+            TextCore::CollectEditHighlights(&renderData->Edit, edit, contentHeight, frame.Highlights, frame.HighlightsUserData);
+        }
 
         Result result = MakeResult<Result>(containerResult);
         result.Changed = changed;

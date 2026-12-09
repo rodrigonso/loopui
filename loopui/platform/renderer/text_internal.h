@@ -26,6 +26,7 @@ namespace Renderer::Text
         u32 Length;
         Opt<Color> TextColor;
         Opt<u16> Decorations;
+        Opt<Color> DecorationColor = {};
     };
 
     struct ShapeRequest

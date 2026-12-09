@@ -823,6 +823,48 @@ namespace UI
     DropState GetDropState();
     const ::Input::DropPayload* GetDropPayload(ElementID id);
 
+    struct TextHighlight
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        Opt<Color> TextColor = {};
+        Opt<Color> BackgroundColor = {};
+        Opt<u16> Decorations = {};
+        Opt<Color> DecorationColor = {};
+        u16 CornerRadius = 0;
+        u16 HorizontalPadding = 0;
+    };
+
+    struct TextVisibleRange
+    {
+        const SChar* Text = nullptr;
+        u32 TextLength = 0;
+        u32 Start = 0;
+        u32 Length = 0;
+        u32 FirstLine = 0;
+        u32 LastLine = 0;
+        u64 Revision = 0;
+    };
+
+    struct TextHighlightSink
+    {
+        void* _Context = nullptr;
+        void (*_Add)(void* context, const TextHighlight& highlight) = nullptr;
+        void (*_AddLineBackground)(void* context, u32 lineIndex, Color color) = nullptr;
+
+        void Add(const TextHighlight& highlight)
+        {
+            if (_Add) _Add(_Context, highlight);
+        }
+
+        void AddLineBackground(u32 lineIndex, Color color)
+        {
+            if (_AddLineBackground) _AddLineBackground(_Context, lineIndex, color);
+        }
+    };
+
+    using TextHighlightCallback = void (*)(void* userData, const TextVisibleRange& range, TextHighlightSink* sink);
+
     SArena* GetArena();
     SArena* GetPermanentArena();
     Size32 GetWindowSize();

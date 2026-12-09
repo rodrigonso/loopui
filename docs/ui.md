@@ -427,3 +427,32 @@ source rectangles, tint, and linear or nearest-neighbour sampling.
 
 For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
 valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.
+
+## Text highlights
+
+`UI::TextEditor` and `UI::TextInput` accept a paint-only highlight callback via
+`Options::Highlights(fn, userData)`:
+
+```cpp
+void Highlight(void* ctx, const UI::TextVisibleRange& range, UI::TextHighlightSink* sink)
+{
+    sink->AddLineBackground(activeLine, UI::Theme::GetColor(UI::Theme::ColorToken::Hover));
+    sink->Add({
+        .Start = tokenStart,
+        .Length = tokenLen,
+        .TextColor = Color(0x569CD6),
+        .BackgroundColor = Color::Rgba(0xFFD70040),
+        .Decorations = Renderer::TextStyle_Underline,
+        .DecorationColor = Color(0xF14C4C),
+    });
+}
+```
+
+The callback runs synchronously during `Build()` for the visible slice (`range.Start`,
+`range.Length`, logical paragraphs `[range.FirstLine, range.LastLine)`), so stack `userData` is
+safe. Use `range.Revision` or `TextEditor::Revision(state)` / `TextInput::Revision(state)` to
+invalidate cached analysis only when text mutates. Overlapping highlights merge per property in
+submission order (last color wins, decorations combine) and paint underneath the selection and
+caret without re-shaping glyphs. Masked password `TextInput` fields skip the callback.
+`UI::RichText::Span` shares the same flattener and supports `DecorationColor` as well.
+
