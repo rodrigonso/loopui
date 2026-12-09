@@ -61,14 +61,14 @@ namespace UI
                 Set(o, k, CaptureColor(Arena, c));
             }
 
-            void SizeField(Json::Value* o, const SChar* k, Size s) const
+            void SizeField(Json::Value* o, const SChar* k, Size s, bool autoDefault = false) const
             {
-                if (Defaults) { Set(o, k, Json::MakeNumber(0)); return; }
+                if (Defaults) { Set(o, k, autoDefault ? Json::MakeString(Arena, S("fit")) : Json::MakeNumber(0)); return; }
                 Json::Value v;
-                if (s.Kind == SizeKind::Fit) v = Json::MakeString(Arena, S("fit"));
+                if (s.Kind == SizeKind::Fit) { if (autoDefault) return; v = Json::MakeString(Arena, S("fit")); }
                 else if (s.Kind == SizeKind::Fill) v = Json::MakeString(Arena, S("fill"));
                 else if (s.Kind == SizeKind::Percent) { SChar t[8]; SStr_Format(t, S("%u%%"), (u32)s.Value); v = Json::MakeString(Arena, t); }
-                else { if (!s.Value) return; v = Json::MakeNumber(s.Value); }
+                else { if (!autoDefault && !s.Value) return; v = Json::MakeNumber(s.Value); }
                 Set(o, k, v);
             }
 
@@ -94,10 +94,10 @@ namespace UI
             Json::Value Layout(const LayoutSpec& s) const
             {
                 Json::Value l = Json::MakeObject(Arena, 8);
-                struct SizeEntry { const SChar* K; Size V; };
-                for (const SizeEntry& e : { SizeEntry{ S("width"), s.Width }, { S("height"), s.Height },
-                         { S("minWidth"), s.MinWidth }, { S("maxWidth"), s.MaxWidth }, { S("minHeight"), s.MinHeight }, { S("maxHeight"), s.MaxHeight } })
-                    SizeField(&l, e.K, e.V);
+                struct SizeEntry { const SChar* K; Size V; bool AutoDefault; };
+                for (const SizeEntry& e : { SizeEntry{ S("width"), s.Width, false }, { S("height"), s.Height, false },
+                         { S("minWidth"), s.MinWidth, true }, { S("maxWidth"), s.MaxWidth, false }, { S("minHeight"), s.MinHeight, true }, { S("maxHeight"), s.MaxHeight, false } })
+                    SizeField(&l, e.K, e.V, e.AutoDefault);
                 struct EdgeEntry { const SChar* K; Edges V; };
                 for (const EdgeEntry& e : { EdgeEntry{ S("margin"), s.Margin }, { S("padding"), s.Padding }, { S("border"), s.Border } })
                 {

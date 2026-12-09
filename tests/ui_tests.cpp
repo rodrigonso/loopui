@@ -20,6 +20,7 @@
 #include "loopui/ui/components/controls/chip.h"
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/slider.h"
+#include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
@@ -3985,7 +3986,12 @@ namespace
 
     struct CssLayoutApp
     {
-        static void Initialize(SArena*, SArena*, const SChar*) {}
+        static inline UI::SplitView::State* Split = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            Split = UI::SplitView::MakeState(permanentArena, 0.7f);
+        }
 
         static void Build()
         {
@@ -4063,6 +4069,52 @@ namespace
                 UI::BeginContainer(S("nowrap_ac_child"), UI::ElementOptions{}.Width(UI::SizePixels(20)).Height(UI::SizeFit()));
                 UI::EndContainer();
                 UI::EndContainer();
+
+                UI::BeginContainer(S("minh_zero_col"), UI::ElementOptions{}.Column().Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+                UI::BeginContainer(S("minh_zero_body"), UI::ElementOptions{}.Row().FlexGrow(1).MinHeight(UI::SizePixels(0)));
+                UI::SplitView::Begin(S("minh_zero_split"), Split, UI::SplitView::Options{}.Column().MinFirst(40).MinSecond(40));
+                UI::SplitView::BeginItem(Split, 0);
+                UI::BeginContainer(S("minh_zero_top"), UI::ElementOptions{}.Height(UI::SizePixels(400)));
+                UI::EndContainer();
+                UI::SplitView::EndItem(Split);
+                UI::SplitView::BeginItem(Split, 1);
+                UI::BeginContainer(S("minh_zero_bot"), UI::ElementOptions{}.Height(UI::SizePixels(400)));
+                UI::EndContainer();
+                UI::SplitView::EndItem(Split);
+                UI::SplitView::End(Split);
+                UI::EndContainer();
+                UI::BeginContainer(S("minh_zero_footer"), UI::ElementOptions{}.Height(UI::SizePixels(24)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("minh_floor_col"), UI::ElementOptions{}.Column().Width(UI::SizePixels(200)).Height(UI::SizePixels(110)));
+                UI::BeginContainer(S("minh_floor_body"), UI::ElementOptions{}.Row().FlexGrow(1).MinHeight(UI::SizePixels(100)));
+                UI::BeginContainer(S("minh_floor_tall"), UI::ElementOptions{}.Width(UI::SizePixels(50)).Height(UI::SizePixels(300)));
+                UI::EndContainer();
+                UI::EndContainer();
+                UI::BeginContainer(S("minh_floor_footer"), UI::ElementOptions{}.Height(UI::SizePixels(24)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("minh_auto_col"), UI::ElementOptions{}.Column().Width(UI::SizePixels(200)).Height(UI::SizePixels(140)));
+                UI::BeginContainer(S("minh_auto_body"), UI::ElementOptions{}.Row().FlexGrow(1));
+                UI::BeginContainer(S("minh_auto_tall"), UI::ElementOptions{}.Width(UI::SizePixels(50)).Height(UI::SizePixels(300)));
+                UI::EndContainer();
+                UI::EndContainer();
+                UI::BeginContainer(S("minh_auto_footer"), UI::ElementOptions{}.Height(UI::SizePixels(24)));
+                UI::EndContainer();
+                UI::EndContainer();
+
+                UI::BeginContainer(S("minw_zero_row"), UI::ElementOptions{}.Row().Width(UI::SizePixels(200)).Height(UI::SizePixels(40)));
+                UI::BeginContainer(S("minw_zero_body"), UI::ElementOptions{}.Row().FlexGrow(1).MinWidth(UI::SizePixels(0)));
+                UI::BeginContainer(S("minw_zero_clip"), UI::ElementOptions{}.Overflow(UI::Overflow::Hidden));
+                UI::BeginContainer(S("minw_zero_wide"), UI::ElementOptions{}.Width(UI::SizePixels(500)).Height(UI::SizePixels(20)));
+                UI::EndContainer();
+                UI::EndContainer();
+                UI::EndContainer();
+                UI::BeginContainer(S("minw_zero_end"), UI::ElementOptions{}.Width(UI::SizePixels(40)).Height(UI::SizePixels(20)));
+                UI::EndContainer();
+                UI::EndContainer();
             }
             UI::EndContainer();
         }
@@ -4106,6 +4158,13 @@ namespace
         CHECK(Border(S("zero_abs_child"), S("width")) == 40 && Border(S("zero_abs_child"), S("height")) == 25);
         CHECK(Border(S("fixed_cross_stretch"), S("height")) == 40);
         CHECK(Border(S("nowrap_ac_child"), S("height")) == 50);
+
+        CHECK(Border(S("minh_zero_body"), S("height")) == 176);
+        CHECK(Border(S("minh_zero_footer"), S("y")) == Border(S("minh_zero_col"), S("y")) + 176);
+        CHECK(Border(S("minh_floor_body"), S("height")) == 100);
+        CHECK(Border(S("minh_auto_body"), S("height")) == 300);
+        CHECK(Border(S("minw_zero_body"), S("width")) == 160);
+        CHECK(Border(S("minw_zero_end"), S("x")) == Border(S("minw_zero_row"), S("x")) + 160);
         Close(app);
     }
 

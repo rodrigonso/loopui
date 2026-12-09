@@ -34,6 +34,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   tokens during theme registration, since both are painted as translucent foreground overlays.
 - Fixed `UI::TextEditor::SetText` leaving the caret at EOF instead of offset `0` after resetting
   scroll to the top of the document.
+- Fixed explicit `.MinWidth(...)` and `.MinHeight(...)` (including `UI::SizePixels(0)`) to override
+  the automatic min-content floor when shrinking `SizeFit()` flex items, matching CSS Flexbox
+  `min-width: 0` / `min-height: 0`.
 
 ## [0.5.3] - 2026-12-08
 

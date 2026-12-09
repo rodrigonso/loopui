@@ -31,8 +31,12 @@ These follow CSS flexbox:
   width, and a row's children take the row's height. Stretch only reaches a child whose size on
   that axis is `auto`, and stops at its max size. A row is as tall as its tallest child.
 - **Items shrink when their line is too short.** An `auto`-sized item shrinks no further than its
-  min-content size, its longest word for text, unless its `overflow` is not visible, which lets it
-  shrink to nothing. Space an item at its limit cannot give is shared among the rest.
+  min-content size, its longest word for text, unless its `overflow` is not visible or it sets an
+  explicit `.MinWidth(...)` / `.MinHeight(...)` (such as `.MinHeight(UI::SizePixels(0))`, matching
+  CSS `min-height: 0`). Space an item at its limit cannot give is shared among the rest. For a
+  flexible pane that fills remaining space without pushing siblings off-screen, use
+  `.Height(UI::SizeFill())` (`flex: 1`) or add `.MinHeight(UI::SizePixels(0))` /
+  `.Overflow(UI::Overflow::Hidden)`.
 - **Text style is inherited**: `.FontColor`, `.FontSize`, `.FontFamily`, `.Bold`, `.Italic`,
   `.TextAlign` and `.TextWrap` on a container reach the `UI::Text` and `UI::Icon` inside it, a
   nearer container over a further one, and a text's own option over both.

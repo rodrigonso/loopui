@@ -524,8 +524,8 @@ namespace UI::Tabs
                        : collapsed ? SizePixels(m.TabHeight)
                                    : SizeFill())
                 .Height(collapsed ? SizePixels(m.TabHeight) : SizeFit())
-                .MinWidth(isVertical ? Size{} : SizePixels(m.ShrinkTabWidth))
-                .MinHeight(collapsed ? Size{} : SizePixels(m.TabHeight))
+                .MinWidth(isVertical ? SizeFit() : SizePixels(m.ShrinkTabWidth))
+                .MinHeight(collapsed ? SizeFit() : SizePixels(m.TabHeight))
                 .FlexShrink(isVertical ? (u8)0 : (u8)1)
                 .Overflow(isVertical ? Overflow::Visible : Overflow::Hidden)
                 .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::SpaceBetween);

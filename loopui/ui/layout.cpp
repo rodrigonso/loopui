@@ -150,10 +150,25 @@ namespace UI
             return false;
         }
 
+        S_FORCEINLINE bool ResolveMinBound(const Size& spec, u32 basis, const LayoutNode* el, u8 axis, u32* out)
+        {
+            return spec.Kind != SizeKind::Fill && ResolveSpec(spec, el, axis, 0, basis, basis != SizeUnbounded, out);
+        }
+
         S_FORCEINLINE bool ResolveBound(const Size& spec, u32 basis, const LayoutNode* el, u8 axis, u32* out)
         {
-            if (spec.Kind == SizeKind::Fill || (spec.Kind == SizeKind::Pixels && spec.Value == 0)) return false;
-            return ResolveSpec(spec, el, axis, 0, basis, basis != SizeUnbounded, out);
+            return !(spec.Kind == SizeKind::Pixels && spec.Value == 0) && ResolveMinBound(spec, basis, el, axis, out);
+        }
+
+        S_FORCEINLINE u8 ExplicitMinMask(const LayoutNode* node)
+        {
+            u8 mask = 0;
+            for (u8 axis = 0; axis < 2; ++axis)
+            {
+                const SizeKind kind = MinSpec(node, axis).Kind;
+                if (kind == SizeKind::Pixels || kind == SizeKind::Percent) mask |= (u8)(1u << axis);
+            }
+            return mask;
         }
 
         S_FORCEINLINE u32 ResolveAxisOuter(const LayoutNode* el, u8 axis, const AxisOffer& a, u32* outLo, u32* outHi, bool* outLoose)
@@ -453,9 +468,9 @@ namespace UI
 
             auto MinContentFloor = [&](LayoutNode* child) -> u32
             {
-                u32 floor = MarginSum(child->Layout.Margin, mainAxis);
                 u32 bound;
-                if (ResolveBound(MinSpec(child, mainAxis), mainOffer.Basis, child, mainAxis, &bound)) floor = max(floor, bound);
+                if (ResolveMinBound(MinSpec(child, mainAxis), mainOffer.Basis, child, mainAxis, &bound)) return bound;
+                u32 floor = MarginSum(child->Layout.Margin, mainAxis);
                 if (child->Layout.Overflow == Overflow::Visible && SizeSpec(child, mainAxis).Kind == SizeKind::Fit)
                 {
                     const Size32 kept = child->Geometry.DesiredSize;
@@ -1104,7 +1119,7 @@ namespace UI
             node->HasAbsoluteChild = node->HasAutoMarginChild = 0;
             node->Internal.HasBaselineChild = node->Internal.SizeSensitive = 0;
             const u8 selfDef = DependsOnDefiniteSizeMask(node);
-            u8 shrinkable = (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | selfDef;
+            u8 shrinkable = (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | selfDef | ExplicitMinMask(node);
             if (node->Measure)
             {
                 node->MeasureIndex = cachedCount++;
@@ -1122,7 +1137,7 @@ namespace UI
             const u8 mainAxis = MainAxisOf(node);
             const u8 crossAxis = mainAxis ^ 1;
             u8 sensitive = node->Layout.Wrap ? (u8)(1u << mainAxis) : 0;
-            u8 shrinkable = sensitive | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0)
+            u8 shrinkable = sensitive | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | ExplicitMinMask(node)
                             | (node->Measure ? (node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes) : 0);
 
             bool hasAbsolute = false, hasAutoMargin = false, hasBaseline = false;
