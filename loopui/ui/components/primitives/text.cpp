@@ -96,7 +96,7 @@ namespace UI
             data->HasHardBreak = ContainsNewline(frameString);
         }
 
-        const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth, const Internal::TextSpans& spans = {})
+        const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth, const TextCore::FlattenedSpans& spans = {})
         {
             if (data->RetainedLines)
             {
@@ -136,7 +136,7 @@ namespace UI
             return maxWidth == SizeUnbounded || metrics.Natural.Width <= maxWidth;
         }
 
-        u32 LineHeightOf(TextResult::Data* data, const TextCore::Layout* layout, const Internal::TextSpans& spans)
+        u32 LineHeightOf(TextResult::Data* data, const TextCore::Layout* layout, const TextCore::FlattenedSpans& spans)
         {
             const u32 face = FaceMetrics(data, false).LineBox.Height;
             return spans.StyleCount && layout ? max(face, (u32)ceilf(layout->LineHeight)) : face;
@@ -171,7 +171,7 @@ namespace UI
                 DrawPreparedLabel(d, content, LineOverflowOf(d));
                 return;
             }
-            Internal::DrawTextBlock(d, {}, content, Internal::VisibleClipRect(element), nullptr, nullptr);
+            Internal::DrawTextBlock(d, {}, content, Internal::VisibleClipRect(element));
         }
 
         Size32 MeasureText(LayoutNode* node, Constraints constraints)
@@ -267,7 +267,7 @@ namespace UI
     }
 
     bool Internal::TryReuseTextBlockInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options,
-        const InheritedStyle* inherited, const TextSpans& spans)
+        const InheritedStyle* inherited, const TextCore::FlattenedSpans& spans)
     {
         if (!slot->BlockLayout) return false;
         const ResolvedTextProps props = ResolveTextProps(options, inherited);
@@ -304,7 +304,8 @@ namespace UI
         return true;
     }
 
-    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, const Rect32* viewport)
+    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content,
+        const Rect32* viewport)
     {
         const i32 contentWidth = max(0, content.Right - content.Left);
         const f32 wrapWidth = data->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
@@ -313,7 +314,8 @@ namespace UI
         return TextCore::PlaceBlock(layout, content, (f32)LineHeightOf(data, layout, spans), data->Align, viewport);
     }
 
-    Size32 Internal::MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextSpans& spans, Constraints constraints)
+    Size32 Internal::MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextCore::FlattenedSpans& spans,
+        Constraints constraints)
     {
         const Renderer::InlineMetrics& metrics = FaceMetrics(data, false);
         const TextCore::Layout* layout = ResolveLines(data, WrapWidthFor(data, constraints), spans);
@@ -322,8 +324,8 @@ namespace UI
         return TextCore::MeasureBlock(node, layout, lineHeight, baseline, data->Align, constraints);
     }
 
-    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextSpans& spans, const Rect32& content, const Rect32& viewport,
-        TextCore::LineUnderlay underlay, const void* context)
+    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content,
+        const Rect32& viewport, const TextCore::PaintLayers& layers)
     {
         const bool clip = data->Overflow != Renderer::TextOverflow::Visible;
         const Rect32 activeViewport = clip ? RectIntersection(content, viewport) : viewport;
@@ -345,8 +347,7 @@ namespace UI
         SArenaScope scratch = SArena_Scratch();
         TextCore::PreparedLines prepared = {};
         TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch, overflow);
-        TextCore::DrawLines(block, prepared, data->TextColor, overflow, spans.Paints, spans.PaintCount, underlay, context,
-            data->StyleFlags);
+        TextCore::DrawLines(block, prepared, data->TextColor, overflow, layers, data->StyleFlags);
         TextCore::ReleasePreparedLines(&prepared);
         if (clip) Renderer::PopClipRect();
         return layout->LineCount;

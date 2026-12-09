@@ -7136,6 +7136,199 @@ namespace
         Close(app);
     }
 
+    struct TextHighlightsApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::TextInput::State* Input = nullptr;
+        static inline UI::TextInput::State* PasswordInput = nullptr;
+        static inline UI::TextVisibleRange LastEditorRange = {};
+        static inline u32 PasswordCallbackCalls = 0;
+        static inline bool MutateAndRelease = false;
+
+        static void EditorHighlights(void*, const UI::TextVisibleRange& range, UI::TextHighlightSink* sink)
+        {
+            LastEditorRange = range;
+            sink->Add({ .Start = 0, .Length = 5, .TextColor = Color(0, 230, 0, 255) });
+            sink->Add({ .Start = 4, .Length = 6, .BackgroundColor = Color(220, 210, 0, 255) });
+            sink->Add({
+                .Start = 6,
+                .Length = 4,
+                .TextColor = Color(0, 110, 255, 255),
+                .Decorations = Renderer::TextStyle_Underline,
+                .DecorationColor = Color(255, 30, 30, 255),
+            });
+            sink->AddLineBackground(1, Color(140, 20, 160, 255));
+        }
+
+        static void InputHighlights(void*, const UI::TextVisibleRange&, UI::TextHighlightSink* sink)
+        {
+            sink->Add({
+                .Start = 0,
+                .Length = 5,
+                .TextColor = Color(0, 230, 0, 255),
+                .BackgroundColor = Color(0, 180, 200, 255),
+            });
+        }
+
+        static void PasswordHighlights(void*, const UI::TextVisibleRange&, UI::TextHighlightSink*)
+        {
+            PasswordCallbackCalls++;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            LastEditorRange = {};
+            PasswordCallbackCalls = 0;
+            MutateAndRelease = false;
+            Editor = UI::TextEditor::MakeState();
+            const SChar* initial = S("alpha beta\nsecond line");
+            UI::TextEditor::SetText(Editor, initial, SStr_Length(initial));
+            Input = UI::TextInput::MakeState();
+            UI::TextInput::SetText(Input, S("hello world"), 11);
+            PasswordInput = UI::TextInput::MakeState();
+            UI::TextInput::SetText(PasswordInput, S("secret"), 6);
+        }
+
+        static void Shutdown()
+        {
+            if (Editor) { UI::TextEditor::ReleaseState(Editor); Editor = nullptr; }
+            if (Input) { UI::TextInput::ReleaseState(Input); Input = nullptr; }
+            if (PasswordInput) { UI::TextInput::ReleaseState(PasswordInput); PasswordInput = nullptr; }
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(8)).Gap(8));
+            if (Editor)
+            {
+                UI::TextEditor::Build(S("hl_editor"), Editor,
+                    UI::TextEditor::Options{}
+                        .Width(UI::SizePixels(360))
+                        .Height(UI::SizePixels(90))
+                        .Highlights(EditorHighlights));
+            }
+            if (Input)
+            {
+                UI::TextInput::Build(S("hl_input"), Input,
+                    UI::TextInput::Options{}.Width(UI::SizePixels(360)).Highlights(InputHighlights));
+            }
+            if (PasswordInput)
+            {
+                UI::TextInput::Build(S("hl_password"), PasswordInput,
+                    UI::TextInput::Options{}.Width(UI::SizePixels(360)).Password().Highlights(PasswordHighlights));
+            }
+            const UI::RichText::Span richSpans[] = {
+                { .Start = 0, .Length = 10, .TextColor = Color(0, 220, 220, 255) },
+                {
+                    .Start = 2,
+                    .Length = 6,
+                    .DecorationColor = Color(255, 130, 0, 255),
+                    .StyleFlags = Renderer::TextStyle_Underline,
+                },
+            };
+            UI::RichText::Build(S("hl_rich"), SString_Literal(frame, S("underlined")), richSpans, 2,
+                UI::RichText::Options{}.Width(UI::SizePixels(360)));
+            UI::EndContainer();
+
+            if (MutateAndRelease && Editor)
+            {
+                MutateAndRelease = false;
+                UI::TextEditor::SetText(Editor, S("replaced"), 8);
+                UI::TextEditor::ReleaseState(Editor);
+                Editor = nullptr;
+            }
+        }
+    };
+
+    void TextHighlightsAndSharedFlattening()
+    {
+        Session* app = OpenFor<TextHighlightsApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "wait --frames 2");
+        CHECK(TextHighlightsApp::LastEditorRange.TextLength == 22);
+        CHECK(TextHighlightsApp::LastEditorRange.Start == 0);
+        CHECK(TextHighlightsApp::LastEditorRange.Length == 22);
+        CHECK(TextHighlightsApp::LastEditorRange.FirstLine == 0);
+        CHECK(TextHighlightsApp::LastEditorRange.LastLine == 2);
+        CHECK(TextHighlightsApp::LastEditorRange.Revision == UI::TextEditor::Revision(TextHighlightsApp::Editor));
+        CHECK(TextHighlightsApp::PasswordCallbackCalls == 0);
+
+        {
+            SArena readArena = SArena_MakeSmall("highlight readback");
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, &readArena);
+            u32 editorGreen = 0;
+            u32 editorBlue = 0;
+            u32 editorYellowBg = 0;
+            u32 editorRedUnderline = 0;
+            u32 editorMagentaLine = 0;
+            u32 inputCyanBg = 0;
+            u32 richOrangeUnderline = 0;
+            u32 richCyanText = 0;
+
+            for (u32 y = 0; y < frame.Height; y++)
+            {
+                const u8* row = frame.Pixels + y * frame.Stride;
+                for (u32 x = 0; x < frame.Width; x++)
+                {
+                    const u8 b = row[x * 4 + 0];
+                    const u8 g = row[x * 4 + 1];
+                    const u8 r = row[x * 4 + 2];
+                    if (y < 105)
+                    {
+                        if (g > 160 && r < 80 && b < 80) editorGreen++;
+                        if (b > 170 && r < 90 && g < 160) editorBlue++;
+                        if (r > 180 && g > 170 && b < 60) editorYellowBg++;
+                        if (r > 180 && g < 80 && b < 80) editorRedUnderline++;
+                        if (x > 250 && r > 110 && g < 50 && b > 130) editorMagentaLine++;
+                    }
+                    else if (y < 165)
+                    {
+                        if (r < 60 && g > 140 && b > 160) inputCyanBg++;
+                    }
+                    else
+                    {
+                        if (r > 200 && g > 90 && g < 170 && b < 60) richOrangeUnderline++;
+                        if (r < 60 && g > 160 && b > 160) richCyanText++;
+                    }
+                }
+            }
+            CHECK(editorGreen > 10);
+            CHECK(editorBlue > 10);
+            CHECK(editorYellowBg > 50);
+            CHECK(editorRedUnderline > 8);
+            CHECK(editorMagentaLine > 100);
+            CHECK(inputCyanBg > 40);
+            CHECK(richOrangeUnderline > 8);
+            CHECK(richCyanText > 10);
+            SArena_Release(&readArena);
+        }
+
+        const u64 revBefore = UI::TextEditor::Revision(TextHighlightsApp::Editor);
+        DO(engine, "click hl_editor --wait");
+        DO(engine, "type hl_editor X --wait");
+        const u64 revAfterType = UI::TextEditor::Revision(TextHighlightsApp::Editor);
+        CHECK(revAfterType > revBefore);
+        CHECK(TextHighlightsApp::LastEditorRange.Revision == revAfterType);
+
+        DO(engine, "key --action edit.undo --wait");
+        const u64 revAfterUndo = UI::TextEditor::Revision(TextHighlightsApp::Editor);
+        CHECK(revAfterUndo > revAfterType);
+
+        const u64 inputRevBefore = UI::TextInput::Revision(TextHighlightsApp::Input);
+        DO(engine, "type hl_input ! --wait");
+        CHECK(UI::TextInput::Revision(TextHighlightsApp::Input) > inputRevBefore);
+        CHECK(TextHighlightsApp::PasswordCallbackCalls == 0);
+
+        TextHighlightsApp::MutateAndRelease = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert hl_editor missing");
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -7248,6 +7441,7 @@ namespace
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },
+        { "TextHighlightsAndSharedFlattening", TextHighlightsAndSharedFlattening },
         { "Options", RunOptionsTests },
     };
 }

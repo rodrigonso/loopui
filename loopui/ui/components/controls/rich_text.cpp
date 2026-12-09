@@ -11,123 +11,21 @@ namespace UI::RichText
 {
     namespace
     {
-        struct RichTextMark
+        TextCore::SpanInput ToSpanInput(const Span& span)
         {
-            u32 Start = 0;
-            u32 Length = 0;
-            Opt<Color> Background = {};
-            u16 CornerRadius = 0;
-            u16 HorizontalPadding = 0;
-            Opt<u32> LinkId = {};
-            u32 Paint = UINT32_MAX;
-        };
-
-        const SChar* CopyFontToArena(SArena* arena, const SChar* family)
-        {
-            if (!family || family[0] == u'\0') return nullptr;
-            const u32 len = SStr_Length(family);
-            SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
-            memcpy(copy, family, ((size_t)len + 1) * sizeof(SChar));
-            return copy;
-        }
-
-        void FlattenSpansIntoArena(SArena* arena, u32 length, u16 baseStyleFlags, Color linkColor, const Span* spans, u32 spanCount,
-            Internal::TextSpans* outSpans, RichTextMark** outBackgrounds, u32* outBackgroundCount, RichTextMark** outLinks,
-            u32* outLinkCount, bool* outHasLinks)
-        {
-            *outSpans = {};
-            *outBackgrounds = nullptr;
-            *outBackgroundCount = 0;
-            *outLinks = nullptr;
-            *outLinkCount = 0;
-            *outHasLinks = false;
-            if (!spans || spanCount == 0 || length == 0) return;
-
-            SArenaScope scratch = SArena_Scratch();
-            u32* cuts = SArena_PushArray<u32>(scratch, spanCount * 2);
-            u32 cutCount = 0;
-            for (u32 i = 0; i < spanCount; i++)
-            {
-                const u32 start = min(spans[i].Start, length);
-                const u32 end = start + min(spans[i].Length, length - start);
-                if (end <= start) continue;
-                cuts[cutCount++] = start;
-                cuts[cutCount++] = end;
-            }
-            if (cutCount == 0) return;
-            SArray_Sort(cuts, cutCount, [](u32 a, u32 b) { return a < b; });
-            u32 unique = 1;
-            for (u32 i = 1; i < cutCount; i++)
-                if (cuts[i] != cuts[unique - 1]) cuts[unique++] = cuts[i];
-
-            const u32 pieces = unique - 1;
-            auto* styles = SArena_PushArray<Renderer::Text::StyleSpan>(arena, pieces);
-            auto* paints = SArena_PushArray<Renderer::Text::PaintSpan>(arena, pieces);
-            auto* backgrounds = SArena_PushArray<RichTextMark>(arena, pieces);
-            auto* links = SArena_PushArray<RichTextMark>(arena, pieces);
-            u32 styleCount = 0;
-            u32 paintCount = 0;
-            u32 backgroundCount = 0;
-            u32 linkCount = 0;
-            for (u32 piece = 0; piece < pieces; piece++)
-            {
-                const u32 start = cuts[piece];
-                const u32 end = cuts[piece + 1];
-                RichTextMark mark = { start, end - start };
-                Opt<Color> color = {};
-                Opt<u16> styleFlags = {};
-                const SChar* fontFamily = nullptr;
-                u16 fontSize = 0;
-                bool covered = false;
-                for (u32 i = 0; i < spanCount; i++)
-                {
-                    const Span& span = spans[i];
-                    const u32 spanStart = min(span.Start, length);
-                    if (spanStart >= end || spanStart + min(span.Length, length - spanStart) <= start) continue;
-                    covered = true;
-                    if (span.TextColor) color = span.TextColor;
-                    if (span.BackgroundColor) mark.Background = span.BackgroundColor;
-                    if (span.StyleFlags) styleFlags = (u16)(styleFlags.Or(Renderer::TextStyle_None) | span.StyleFlags.Value);
-                    if (span.FontFamily && span.FontFamily[0] != u'\0') fontFamily = span.FontFamily;
-                    if (span.FontSize > 0) fontSize = span.FontSize;
-                    if (span.CornerRadius > 0) mark.CornerRadius = span.CornerRadius;
-                    if (span.HorizontalPadding > 0) mark.HorizontalPadding = span.HorizontalPadding;
-                    if (span.LinkId) mark.LinkId = span.LinkId;
-                }
-                if (!covered) continue;
-
-                const u16 flags = styleFlags.Or(baseStyleFlags);
-                if (mark.LinkId && !color) color = linkColor;
-                if (Renderer::Text::FontStyleFlags(flags) != Renderer::Text::FontStyleFlags(baseStyleFlags) || fontFamily || fontSize)
-                {
-                    styles[styleCount++] = { start, end - start, Renderer::Text::FontStyleFlags(flags),
-                        CopyFontToArena(arena, fontFamily), fontSize };
-                }
-                if (color || styleFlags || mark.LinkId)
-                {
-                    mark.Paint = paintCount;
-                    paints[paintCount++] = { start, end - start, color,
-                        styleFlags ? Opt<u16>(Renderer::Text::DecorationStyleFlags(flags)) : Opt<u16>{} };
-                }
-                if (mark.LinkId) links[linkCount++] = mark;
-                if (mark.Background)
-                {
-                    RichTextMark* previous = backgroundCount ? &backgrounds[backgroundCount - 1] : nullptr;
-                    if (previous && previous->Start + previous->Length == start && previous->Background.Value == mark.Background.Value
-                        && previous->CornerRadius == mark.CornerRadius && previous->HorizontalPadding == mark.HorizontalPadding)
-                    {
-                        previous->Length += end - start;
-                    }
-                    else backgrounds[backgroundCount++] = mark;
-                }
-            }
-
-            *outSpans = { styles, styleCount, paints, paintCount };
-            *outBackgrounds = backgrounds;
-            *outBackgroundCount = backgroundCount;
-            *outLinks = links;
-            *outLinkCount = linkCount;
-            *outHasLinks = linkCount > 0;
+            return {
+                span.Start,
+                span.Length,
+                span.TextColor,
+                span.BackgroundColor,
+                span.DecorationColor,
+                span.StyleFlags,
+                TextCore::InternFontFamily(span.FontFamily),
+                span.FontSize,
+                span.CornerRadius,
+                span.HorizontalPadding,
+                span.LinkId,
+            };
         }
 
         TextCore::Config CoreConfig()
@@ -145,7 +43,7 @@ namespace UI::RichText
     {
         TextCore::State* Core = nullptr;
         SArena SpanArena = {};
-        Span* InputSpans = nullptr;
+        TextCore::SpanInput* InputSpans = nullptr;
         u32 InputSpanCount = 0;
         u32 TextLength = 0;
         u32 SpanRevision = 0;
@@ -155,12 +53,7 @@ namespace UI::RichText
         u32 FlatRevision = 0;
         u16 FlatStyleFlags = 0;
         Color FlatLinkColor = {};
-        Internal::TextSpans Flattened = {};
-        RichTextMark* Backgrounds = nullptr;
-        u32 BackgroundCount = 0;
-        RichTextMark* Links = nullptr;
-        u32 LinkCount = 0;
-        u8 HasLinks : 1 = false;
+        TextCore::FlattenedSpans Flattened = {};
         u8 FlatValid : 1 = false;
     };
 
@@ -195,10 +88,6 @@ namespace UI::RichText
             TextCore::ReleaseState(oldCore);
             UI::Internal::DeferArenaRelease(&state->FlatArena);
             state->Flattened = {};
-            state->Backgrounds = nullptr;
-            state->BackgroundCount = 0;
-            state->Links = nullptr;
-            state->LinkCount = 0;
             state->BuiltFrame = 0;
         }
         const SChar* base = text.Data ? text.Data->Base : nullptr;
@@ -209,21 +98,14 @@ namespace UI::RichText
         if (state->SpanArena.Base) SArena_Reset(&state->SpanArena);
         state->InputSpans = nullptr;
         state->InputSpanCount = 0;
-        bool hasLinks = false;
         if (spans && spanCount > 0)
         {
             if (!state->SpanArena.Base) state->SpanArena = SArena_MakeWithReserve(16ull * 1024ull * 1024ull, "rich text state spans");
-            auto* copied = SArena_PushArray<Span>(&state->SpanArena, spanCount);
-            for (u32 i = 0; i < spanCount; i++)
-            {
-                copied[i] = spans[i];
-                copied[i].FontFamily = CopyFontToArena(&state->SpanArena, spans[i].FontFamily);
-                if (spans[i].LinkId) hasLinks = true;
-            }
+            auto* copied = SArena_PushArray<TextCore::SpanInput>(&state->SpanArena, spanCount);
+            for (u32 i = 0; i < spanCount; i++) copied[i] = ToSpanInput(spans[i]);
             state->InputSpans = copied;
             state->InputSpanCount = spanCount;
         }
-        state->HasLinks = hasLinks ? 1u : 0u;
         state->SpanRevision++;
         state->FlatValid = false;
     }
@@ -231,16 +113,11 @@ namespace UI::RichText
     struct Result::Data
     {
         TextResult::Data Text = {};
-        Internal::TextSpans Spans = {};
-        const RichTextMark* Backgrounds = nullptr;
-        u32 BackgroundCount = 0;
-        const RichTextMark* Links = nullptr;
-        u32 LinkCount = 0;
+        TextCore::FlattenedSpans Spans = {};
         u32 InputSpanCount = 0;
         u32 LineCount = 0;
         Color SelectionColor = {};
         u8 Selectable : 1 = false;
-        u8 HasLinks : 1 = false;
 
         TextCore::Selection Selection = {};
         Opt<u32> HoveredLink = {};
@@ -262,19 +139,12 @@ namespace UI::RichText
             else if (state->FlatArena.Base)
                 SArena_Reset(&state->FlatArena);
             state->Flattened = {};
-            state->Backgrounds = nullptr;
-            state->BackgroundCount = 0;
-            state->Links = nullptr;
-            state->LinkCount = 0;
-            bool hasLinks = false;
             if (state->InputSpans && state->InputSpanCount > 0 && state->TextLength > 0)
             {
                 if (!state->FlatArena.Base) state->FlatArena = SArena_MakeWithReserve(16ull * 1024ull * 1024ull, "rich text flattened");
-                FlattenSpansIntoArena(&state->FlatArena, state->TextLength, baseStyleFlags, linkColor, state->InputSpans,
-                    state->InputSpanCount, &state->Flattened, &state->Backgrounds, &state->BackgroundCount, &state->Links,
-                    &state->LinkCount, &hasLinks);
+                TextCore::FlattenSpans(&state->FlatArena, 0, state->TextLength, baseStyleFlags, linkColor, state->InputSpans,
+                    state->InputSpanCount, true, &state->Flattened);
             }
-            state->HasLinks = hasLinks ? 1u : 0u;
             state->FlatRevision = state->SpanRevision;
             state->FlatStyleFlags = baseStyleFlags;
             state->FlatLinkColor = linkColor;
@@ -289,7 +159,7 @@ namespace UI::RichText
             return len;
         }
 
-        bool MarkBounds(const RichTextMark& mark, const TextCore::Line& line, const TextCore::ShapedRange& range, f32 left,
+        bool LinkBounds(const TextCore::LinkMark& mark, const TextCore::Line& line, const TextCore::ShapedRange& range, f32 left,
             f32* outLeft, f32* outRight)
         {
             const u32 start = max(mark.Start, line.Start);
@@ -305,7 +175,7 @@ namespace UI::RichText
         Opt<u32> LinkAt(const Result::Data& data, const TextCore::Block& block, Point32 point)
         {
             const TextCore::Layout* layout = block.Layout;
-            if (!data.HasLinks || !layout || point.Y < block.Top || block.LineHeight <= 0.0f) return {};
+            if (data.Spans.LinkCount == 0 || !layout || point.Y < block.Top || block.LineHeight <= 0.0f) return {};
             const u32 lineIndex = (u32)((f32)(point.Y - block.Top) / block.LineHeight);
             if (lineIndex >= layout->LineCount) return {};
 
@@ -317,14 +187,14 @@ namespace UI::RichText
             if (TextCore::GetShapedRange(layout, lineIndex, &prepared, &range))
             {
                 const f32 left = TextCore::LineLeft(block, range);
-                for (u32 i = 0; i < data.LinkCount && !hit; i++)
+                for (u32 i = 0; i < data.Spans.LinkCount && !hit; i++)
                 {
                     f32 x0 = 0.0f;
                     f32 x1 = 0.0f;
-                    if (MarkBounds(data.Links[i], layout->Lines[lineIndex], range, left, &x0, &x1)
+                    if (LinkBounds(data.Spans.Links[i], layout->Lines[lineIndex], range, left, &x0, &x1)
                         && (f32)point.X >= x0 && (f32)point.X <= x1)
                     {
-                        hit = data.Links[i].LinkId;
+                        hit = data.Spans.Links[i].LinkId;
                     }
                 }
             }
@@ -345,19 +215,6 @@ namespace UI::RichText
             return text;
         }
 
-        void DrawUnderlay(const void* context, const TextCore::Block& block, u32 lineIndex, const TextCore::ShapedRange& range)
-        {
-            const auto& data = *(const Result::Data*)context;
-            for (u32 i = 0; i < data.BackgroundCount; i++)
-            {
-                const RichTextMark& mark = data.Backgrounds[i];
-                TextCore::FillLineRange(block, lineIndex, range, mark.Start, mark.Start + mark.Length, mark.Background.Value,
-                    mark.CornerRadius, mark.HorizontalPadding);
-            }
-            if (data.Selectable && !data.Selection.IsEmpty())
-                TextCore::FillLineRange(block, lineIndex, range, data.Selection.Low(), data.Selection.High(), data.SelectionColor);
-        }
-
         Size32 MeasureRichText(LayoutNode* node, Constraints constraints)
         {
             auto* data = &AsElement(node)->DataAs<Result>();
@@ -368,8 +225,19 @@ namespace UI::RichText
         {
             DefaultRenderBackground(element);
             auto* data = &element->DataAs<Result>();
+            TextCore::PaintLayers layers = {};
+            layers.Paints = data->Spans.Paints;
+            layers.PaintCount = data->Spans.PaintCount;
+            layers.Backgrounds = data->Spans.Backgrounds;
+            layers.BackgroundCount = data->Spans.BackgroundCount;
+            if (data->Selectable && !data->Selection.IsEmpty())
+            {
+                layers.SelectionStart = data->Selection.Low();
+                layers.SelectionEnd = data->Selection.High();
+                layers.SelectionColor = data->SelectionColor;
+            }
             data->LineCount = Internal::DrawTextBlock(&data->Text, data->Spans, element->Geometry.ContentRect,
-                Internal::VisibleClipRect(element), DrawUnderlay, data);
+                Internal::VisibleClipRect(element), layers);
         }
 
         void ProcessPointer(Element& element, Result::Data* data, Result* result)
@@ -432,11 +300,11 @@ namespace UI::RichText
             {
                 auto* paints = SArena_PushArray<Renderer::Text::PaintSpan>(GetArena(), data.Spans.PaintCount);
                 memcpy(paints, data.Spans.Paints, (size_t)data.Spans.PaintCount * sizeof(Renderer::Text::PaintSpan));
-                for (u32 i = 0; i < data.LinkCount; i++)
+                for (u32 i = 0; i < data.Spans.LinkCount; i++)
                 {
-                    const RichTextMark& mark = data.Links[i];
-                    if (mark.LinkId.Value != data.HoveredLink.Value || mark.Paint == UINT32_MAX) continue;
-                    Renderer::Text::PaintSpan& paint = paints[mark.Paint];
+                    const TextCore::LinkMark& mark = data.Spans.Links[i];
+                    if (mark.LinkId != data.HoveredLink.Value || mark.PaintIndex == UINT32_MAX) continue;
+                    Renderer::Text::PaintSpan& paint = paints[mark.PaintIndex];
                     paint.Decorations = (u16)(paint.Decorations.Or(Renderer::Text::DecorationStyleFlags(data.Text.StyleFlags))
                         | Renderer::TextStyle_Underline);
                 }
@@ -526,14 +394,14 @@ namespace UI::RichText
         const u32 textLen = text.Data ? text.Data->Length : 0;
 
         auto& data = element.DataAs<Result>();
-        RichTextMark* backgrounds = nullptr;
-        RichTextMark* links = nullptr;
-        bool flatHasLinks = false;
-        FlattenSpansIntoArena(GetArena(), textLen, baseStyleFlags, linkColor, spans, spanCount, &data.Spans, &backgrounds,
-            &data.BackgroundCount, &links, &data.LinkCount, &flatHasLinks);
-        data.Backgrounds = backgrounds;
-        data.Links = links;
-        data.HasLinks = flatHasLinks ? 1u : 0u;
+        data.Spans = {};
+        if (spans && spanCount > 0 && textLen > 0)
+        {
+            SArenaScope scratch = SArena_Scratch();
+            auto* input = SArena_PushArray<TextCore::SpanInput>(scratch, spanCount);
+            for (u32 i = 0; i < spanCount; i++) input[i] = ToSpanInput(spans[i]);
+            TextCore::FlattenSpans(GetArena(), 0, textLen, baseStyleFlags, linkColor, input, spanCount, true, &data.Spans);
+        }
         data.InputSpanCount = spanCount;
 
         if (!Internal::TryReuseTextBlockInPlace(&data.Text, text, options, inherited, data.Spans))
@@ -551,15 +419,10 @@ namespace UI::RichText
         EnsureStateFlattened(state, ResolveBaseStyleFlags(options, inherited), Theme::GetColor(Theme::ColorToken::Accent));
 
         bool interactive = false;
-        Element& element = BeginRichTextElement(id, options, state->HasLinks != 0, &interactive);
+        Element& element = BeginRichTextElement(id, options, state->Flattened.LinkCount > 0, &interactive);
 
         auto& data = element.DataAs<Result>();
         data.Spans = state->Flattened;
-        data.Backgrounds = state->Backgrounds;
-        data.BackgroundCount = state->BackgroundCount;
-        data.Links = state->Links;
-        data.LinkCount = state->LinkCount;
-        data.HasLinks = state->HasLinks;
         data.InputSpanCount = state->InputSpanCount;
 
         state->BuiltFrame = UI::GetCurrentFrame();

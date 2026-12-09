@@ -9,6 +9,8 @@ namespace UI::TextEditor
     struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         const SChar* _Placeholder = nullptr;
+        TextHighlightCallback _Highlights = nullptr;
+        void* _HighlightsUserData = nullptr;
 
         u32 _MaxLength = 0;
         u8 _AutoFocus : 1 = false;
@@ -58,6 +60,12 @@ namespace UI::TextEditor
             _ScrollPastEnd = v;
             return *this;
         }
+        Options& Highlights(TextHighlightCallback fn, void* userData = nullptr)
+        {
+            _Highlights = fn;
+            _HighlightsUserData = userData;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -76,6 +84,7 @@ namespace UI::TextEditor
     void ReleaseState(State* state);
 
     SString Text(State* state);
+    u64 Revision(const State* state);
     void SetText(State* state, const SChar* text, u32 length);
     void Clear(State* state);
 

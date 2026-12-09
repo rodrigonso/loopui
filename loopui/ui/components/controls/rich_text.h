@@ -10,6 +10,7 @@ namespace UI::RichText
         u32 Length = 0;
         Opt<Color> TextColor = {};
         Opt<Color> BackgroundColor = {};
+        Opt<Color> DecorationColor = {};
         Opt<u16> StyleFlags = {};
         const SChar* FontFamily = nullptr;
         u16 FontSize = 0;

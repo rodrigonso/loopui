@@ -8,6 +8,8 @@ namespace UI::TextInput
     struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face>
     {
         const SChar* _Placeholder = nullptr;
+        TextHighlightCallback _Highlights = nullptr;
+        void* _HighlightsUserData = nullptr;
         FieldStyle _Style = FieldStyle::Outlined;
         Icons::Icon _LeadingIcon = {};
         Icons::Icon _TrailingIcon = {};
@@ -106,6 +108,12 @@ namespace UI::TextInput
             _Revealable = v;
             return *this;
         }
+        Options& Highlights(TextHighlightCallback fn, void* userData = nullptr)
+        {
+            _Highlights = fn;
+            _HighlightsUserData = userData;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -131,6 +139,7 @@ namespace UI::TextInput
     // The returned string aliases the live buffer: it is valid until the next edit, and never
     // across frames. Copy it if it has to outlive the call.
     SString Text(State* state);
+    u64 Revision(const State* state);
     void SetText(State* state, const SChar* text, u32 length);
     void Clear(State* state);
 
