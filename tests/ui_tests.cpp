@@ -1874,6 +1874,7 @@ namespace
         for (u32 i = 0; i < c_length; ++i) text[i] = i % 64 == 63 ? u'\n' : (SChar)(u'a' + i % 26);
         UI::TextEditor::SetText(document, text, c_length);
         SArena_Release(&arena);
+        CHECK(UI::TextEditor::Selection(document).Start == 0 && UI::TextEditor::Selection(document).End == 0);
         UI::TextEditor::SelectRange(document, c_length, c_length);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "type ! --wait");
@@ -1885,6 +1886,10 @@ namespace
         const Json::Value* value = data ? Json::Get(data, S("value")) : nullptr;
         CHECK(value && Json::IsString(value) && value->StringValue.Length == c_length + 1
             && Json::AsString(value)[c_length - 1] == u'\n' && Json::AsString(value)[c_length] == u'!');
+        UI::TextEditor::SetText(document, S("first\nsecond"), 12);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert document.caret == 0");
+        DO(app->Engine, "assert document.firstVisibleLine == 0");
         Close(app);
     }
 

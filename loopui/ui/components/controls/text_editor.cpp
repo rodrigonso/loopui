@@ -85,6 +85,7 @@ namespace UI::TextEditor
     {
         if (!state) return;
         TextCore::SetText(state->Edit, text, length);
+        TextCore::SetSelection(state->Edit, 0, 0);
         state->Scroll = {};
         state->ScrollX = 0.0f;
         state->SelectionRequested = false;

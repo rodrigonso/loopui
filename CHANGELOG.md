@@ -21,6 +21,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   zero height (`SizePixels(0)`).
 - Rejected app themes with opaque (`alpha == 255`) `UI::Theme::ColorToken::Hover` or `Pressed`
   tokens during theme registration, since both are painted as translucent foreground overlays.
+- Fixed `UI::TextEditor::SetText` leaving the caret at EOF instead of offset `0` after resetting
+  scroll to the top of the document.
 
 ## [0.5.3] - 2026-12-08
 
