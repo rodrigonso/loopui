@@ -56,6 +56,9 @@ namespace UI::Input
     };
 
     ActionHandle RegisterAction(const SChar* id, const ActionOptions& options);
+    void ClearDefaultBindings(ActionHandle handle);
+    void ClearDefaultBindings(SpanView<ActionHandle> handles);
+    template <u32 N> void ClearDefaultBindings(const ActionHandle (&arr)[N]) { ClearDefaultBindings(SpanView<ActionHandle>(arr)); }
     bool Use(ActionHandle handle, bool enabled = true);
 
     struct BindingConflict
@@ -161,6 +164,12 @@ namespace UI::Input
         inline constexpr u32 SelectTabCount = 9;
         inline constexpr ActionHandle SelectTab[SelectTabCount] = {
             { 36 }, { 37 }, { 38 }, { 39 }, { 40 }, { 41 }, { 42 }, { 43 }, { 44 },
+        };
+        inline constexpr u32 TabActionCount = 13;
+        inline constexpr ActionHandle TabActions[TabActionCount] = {
+            NewTab, CloseTab, NextTab, PreviousTab,
+            SelectTab[0], SelectTab[1], SelectTab[2], SelectTab[3], SelectTab[4],
+            SelectTab[5], SelectTab[6], SelectTab[7], SelectTab[8],
         };
     }
 }

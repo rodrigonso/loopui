@@ -124,19 +124,24 @@ new tab and close tab. Their default chords come from the platform backend, so
 the start and end of the document, as Cocoa has them. Either way, `Home` and `End` send a slider,
 a split view or a list to its ends.
 
-They are **locked**: enumerated by `GetActions` and reserving their chords against the rest of the
-catalog, but not rebindable. `SetBindings`, `ClearBindings` and `ResetBindings` on one return
-`BindingChangeStatus::Locked`, and `BeginCapture` refuses. Four are rebindable like an app's own:
-`nav.releaseKeyboardCapture` (F6), `item.reorderPrevious` and `item.reorderNext` (Alt+Up and
-Alt+Down) and `nav.focusMenuBar`.
+Core editing and focus actions are **locked**: enumerated by `GetActions` and reserving their chords
+against the rest of the catalog, but not rebindable. `SetBindings`, `ClearBindings` and
+`ResetBindings` on one return `BindingChangeStatus::Locked`, and `BeginCapture` refuses. The
+remaining built-ins are rebindable like an app's own: `nav.releaseKeyboardCapture` (F6),
+`item.reorderPrevious` and `item.reorderNext` (Alt+Up and Alt+Down), `nav.focusMenuBar`, and all
+`tabs.*` actions (`UI::Input::Builtins::TabActions`).
 
 `UI::Tabs::BeginBar`/`EndBar` consume the tab actions only in the active keyboard-navigation scope,
 and the nearest nested tab set to keyboard focus wins. On Windows that includes `Ctrl+Tab`,
 `Ctrl+Shift+Tab`, `Ctrl+1..9`, `Ctrl+T` and `Ctrl+W`; macOS uses its Command-based conventions.
 Tab 9 means the last tab. New and close fire only when the tab control shows the corresponding
 button, and `Tabs::Options::HotKeys.Enabled(false)` opts a control out. A caller that draws its own
-tab buttons can reach the same index math without a bar through `UI::Tabs::ConsumeHotkeys`. These
-locked chords are reserved in every LoopUI app, including apps that do not currently build Tabs.
+tab buttons can reach the same index math without a bar through `UI::Tabs::ConsumeHotkeys`, or
+consume individual built-ins directly with `UI::Input::Use(UI::Input::Builtins::CloseTab)`. To
+claim an unlocked built-in's default chord for an app action, call
+`UI::Input::ClearDefaultBindings(...)` during `App::Initialize` before `RegisterAction` (for
+example `ClearDefaultBindings(UI::Input::Builtins::CloseTab)` or
+`ClearDefaultBindings(UI::Input::Builtins::TabActions)`).
 
 Attach one to a menu row with `.Action(...)` and the row displays the chord that will actually
 fire:

@@ -10,6 +10,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Added `UI::Input::ClearDefaultBindings(...)` and `UI::Input::Builtins::TabActions` to reclaim
+  unlocked built-in default shortcuts during `App::Initialize`.
+
+### Changed
+
+- Unlocked the `tabs.*` built-in actions (`NewTab`, `CloseTab`, `NextTab`, `PreviousTab`,
+  `SelectTab[0..8]`) for user rebinding and app opt-out, and updated `RegisterAction` conflict
+  diagnostics to name built-in collisions and point to `UI::Input::Use` / `ClearDefaultBindings`.
+
 ### Fixed
 
 - Fixed O(N^2) trapezoid/triangle explosion and multi-second frame stalls in `Renderer::DrawPath`

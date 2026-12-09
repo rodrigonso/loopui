@@ -132,6 +132,16 @@ namespace
         UI::Input::RegisterAction(S("crash.second"), UI::Input::ActionOptions{}.Label(S("Second")).Default(chord));
     }
 
+    S_NOINLINE void RegisterConflictingBuiltin(SArena*, SArena*, const SChar*)
+    {
+        UI::Input::RegisterAction(S("crash.close"), UI::Input::ActionOptions{}.Label(S("Close")).Default(Input::PrimaryChord(Input::Keys::Character(u'w'))));
+    }
+
+    S_NOINLINE void ClearLockedBuiltin(SArena*, SArena*, const SChar*)
+    {
+        UI::Input::ClearDefaultBindings(UI::Input::Builtins::Copy);
+    }
+
     void GuardFrameMemory(SArena*, SArena* frameArena, const SChar*)
     {
         if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Host::Internal::c_frameMemory);
@@ -167,6 +177,8 @@ namespace
     int Die(const char* how, const SChar* directory)
     {
         if (!strcmp(how, "shortcut")) return DieInitializing(RegisterConflicting, directory);
+        if (!strcmp(how, "shortcut_builtin")) return DieInitializing(RegisterConflictingBuiltin, directory);
+        if (!strcmp(how, "shortcut_locked")) return DieInitializing(ClearLockedBuiltin, directory);
         if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
         if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
@@ -227,6 +239,12 @@ namespace
         { .How = "shortcut", .Kind = S("fail"),
             .MessageHas = S("RegisterAction 'crash.second': its default shortcut conflicts: primary+k is already bound to 'crash.first'"),
             .Thread = S("ui"), .Function = S("RegisterConflicting") },
+        { .How = "shortcut_builtin", .Kind = S("fail"),
+            .MessageHas = S("RegisterAction 'crash.close': its default shortcut conflicts: primary+w is already bound to built-in 'tabs.close' (reuse via UI::Input::Use(UI::Input::Builtins::...) or call UI::Input::ClearDefaultBindings(...) first)"),
+            .Thread = S("ui"), .Function = S("RegisterConflictingBuiltin") },
+        { .How = "shortcut_locked", .Kind = S("fail"),
+            .MessageHas = S("ClearDefaultBindings 'edit.copy': locked action defaults cannot be cleared"),
+            .Thread = S("ui"), .Function = S("ClearLockedBuiltin") },
     };
 
     SArena g_arena = {};

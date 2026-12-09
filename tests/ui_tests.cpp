@@ -898,6 +898,9 @@ namespace
               == UI::Input::BindingChangeStatus::InvalidBinding);
         CHECK(UI::Input::SetBinding(UI::Input::Builtins::Copy, Primary(u'l')).Status == UI::Input::BindingChangeStatus::Locked);
         CHECK(!UI::Input::BeginCapture(UI::Input::Builtins::Copy));
+        CHECK(UI::Input::SetBinding(UI::Input::Builtins::CloseTab, Primary(u'q')).Applied());
+        CHECK(BoundTo(UI::Input::Builtins::CloseTab, Primary(u'q')));
+        CHECK(UI::Input::ResetBindings(UI::Input::Builtins::CloseTab).Applied() && BoundTo(UI::Input::Builtins::CloseTab, Primary(u'w')));
 
         CHECK(UI::Input::ClearBindings(HotkeyApp::s_save).Applied() && UI::Input::GetBindings(HotkeyApp::s_save).Count == 0);
         DO(app->Engine, "key Primary+l --wait");
@@ -967,6 +970,16 @@ namespace
         Close(app);
     }
 
+    Json::Value ReadConfigJson(SArena* arena, const SChar* path)
+    {
+        byte* bytes = nullptr;
+        u64 size = 0;
+        if (!FileSystem::ReadEntireFile(path, arena, &bytes, &size, 1 << 20)) return {};
+        SChar* text = (SChar*)SArena_Alloc(arena, (size + 1) * sizeof(SChar), alignof(SChar));
+        const u32 units = SStr_FromUtf8((const char*)bytes, (u32)size, text, (u32)size);
+        return Json::Parse(arena, text, units);
+    }
+
     void HotkeyPersistence()
     {
         SChar directory[FileSystem::MaxPathLength] = {}, config[FileSystem::MaxPathLength] = {};
@@ -1009,19 +1022,90 @@ namespace
         CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'l')).Applied());
         Close(app);
         SArena arena = SArena_MakeSmall();
-        byte* bytes = nullptr;
-        u64 size = 0;
-        Json::Value root = {};
-        if (FileSystem::ReadEntireFile(config, &arena, &bytes, &size, 1 << 20))
-        {
-            SChar* text = (SChar*)SArena_Alloc(&arena, (size + 1) * sizeof(SChar), alignof(SChar));
-            const u32 units = SStr_FromUtf8((const char*)bytes, (u32)size, text, (u32)size);
-            root = Json::Parse(&arena, text, units);
-        }
+        const Json::Value root = ReadConfigJson(&arena, config);
         const Json::Value* hotkeys = Json::Get(&root, S("hotkeys"));
         CHECK(Json::IsArray(Json::Get(hotkeys, S("hk.save"))) && !Json::Get(hotkeys, S("hk.gone")));
         SArena_Release(&arena);
         Harness::Platform::RemoveTree(directory);
+    }
+
+    struct ReclaimedTabsApp
+    {
+        static inline bool s_reclaim = false;
+        static inline UI::Input::ActionHandle s_close = {}, s_symbol = {}, s_group1 = {};
+        static inline u32 s_closes = 0, s_symbols = 0, s_groups = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            s_closes = s_symbols = s_groups = 0;
+            s_close = s_symbol = s_group1 = {};
+            if (!s_reclaim) return;
+            UI::Input::ClearDefaultBindings(UI::Input::Builtins::TabActions);
+            s_close = UI::Input::RegisterAction(S("ide.close"), UI::Input::ActionOptions{}.Label(S("Close editor")).Default(Primary(u'w')));
+            s_symbol = UI::Input::RegisterAction(S("ide.symbol"), UI::Input::ActionOptions{}.Label(S("Go to symbol")).Default(Primary(u't')));
+            s_group1 = UI::Input::RegisterAction(S("ide.group1"), UI::Input::ActionOptions{}.Label(S("Focus group 1")).Default(Primary(u'1')));
+        }
+
+        static void Build()
+        {
+            if (s_reclaim)
+            {
+                if (UI::Input::Use(s_close)) ++s_closes;
+                if (UI::Input::Use(s_symbol)) ++s_symbols;
+                if (UI::Input::Use(s_group1)) ++s_groups;
+            }
+            else if (UI::Input::Use(UI::Input::Builtins::CloseTab)) ++s_closes;
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            HotkeyApp::Count(S("closes"), s_closes);
+            HotkeyApp::Count(S("symbols"), s_symbols);
+            HotkeyApp::Count(S("groups"), s_groups);
+            UI::EndContainer();
+        }
+    };
+
+    void HotkeyBuiltinDefaults()
+    {
+        Host::Config appConfig = {};
+        appConfig.AppName = S("LoopUIUiTests");
+        appConfig.Initialize = ReclaimedTabsApp::Initialize;
+        appConfig.Build = ReclaimedTabsApp::Build;
+
+        ReclaimedTabsApp::s_reclaim = false;
+        Session* app = OpenApp(appConfig);
+        DO(app->Engine, "key Primary+w --wait");
+        DO(app->Engine, "assert closes.text == 1");
+        Close(app);
+
+        SChar directory[FileSystem::MaxPathLength] = {}, config[FileSystem::MaxPathLength] = {};
+        if (!MakeDataDirectory(S("reclaimed-tabs"), directory, config)) return;
+
+        ReclaimedTabsApp::s_reclaim = true;
+        app = OpenApp(appConfig, { 640, 480 }, true, directory);
+        CHECK(UI::Input::GetDefaultBindings(UI::Input::Builtins::CloseTab).Count == 0);
+        CHECK(UI::Input::GetBindings(UI::Input::Builtins::CloseTab).Count == 0);
+        CHECK(UI::Input::GetDefaultBindings(UI::Input::Builtins::NewTab).Count == 0);
+        CHECK(UI::Input::GetDefaultBindings(UI::Input::Builtins::SelectTab[0]).Count == 0);
+
+        DO(app->Engine, "key Primary+w --wait");
+        DO(app->Engine, "key Primary+t --wait");
+        DO(app->Engine, "key Primary+1 --wait");
+        DO(app->Engine, "assert closes.text == 1");
+        DO(app->Engine, "assert symbols.text == 1");
+        DO(app->Engine, "assert groups.text == 1");
+
+        CHECK(UI::Input::SetBinding(ReclaimedTabsApp::s_close, Primary(u'q')).Applied());
+        UI::Input::ResetAllBindings();
+        CHECK(BoundTo(ReclaimedTabsApp::s_close, Primary(u'w')));
+        CHECK(UI::Input::GetBindings(UI::Input::Builtins::CloseTab).Count == 0);
+        Close(app);
+
+        SArena arena = SArena_MakeSmall();
+        const Json::Value root = ReadConfigJson(&arena, config);
+        const Json::Value* hotkeys = Json::Get(&root, S("hotkeys"));
+        CHECK(!hotkeys || !Json::Get(hotkeys, S("tabs.close")));
+        SArena_Release(&arena);
+        Harness::Platform::RemoveTree(directory);
+        ReclaimedTabsApp::s_reclaim = false;
     }
 
     void KeyBursts()
@@ -6714,6 +6798,7 @@ namespace
         { "HotkeyCapture", HotkeyCapture },
         { "HotkeyDispatch", HotkeyDispatch },
         { "HotkeyPersistence", HotkeyPersistence },
+        { "HotkeyBuiltinDefaults", HotkeyBuiltinDefaults },
         { "ManualClock", ManualClock },
         { "AnimationFollowsFrameTime", AnimationFollowsFrameTime },
         { "TaskCompletion", TaskCompletion },
