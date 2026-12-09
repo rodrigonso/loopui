@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed O(N^2) trapezoid/triangle explosion and multi-second frame stalls in `Renderer::DrawPath`
+  on dense oscillating fills and spiky polylines: `ReconcileFillSpans` now matches active spans by
+  `LeftEdge` instead of array index, `TessellateFill` selects the lower-density sweep axis (X vs.
+  Y), and opaque strokes with sharp hairpins stay on the direct linear stroke path.
+
 ## [0.5.3] - 2026-12-08
 
 ### Added

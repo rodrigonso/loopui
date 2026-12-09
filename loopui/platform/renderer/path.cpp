@@ -42,15 +42,13 @@ namespace Renderer
 
         struct Edge
         {
-            f32 MinY;
-            f32 MaxY;
-            f32 XAtMinY;
-            f32 DxDy;
-            i32 Winding;
-            u8 Active : 1 = false;
             f64 MinYDouble;
             f64 XAtMinYDouble;
             f64 DxDyDouble;
+            f32 DxDy;
+            i32 Winding;
+            u32 CurrentSpan = UINT32_MAX;
+            u8 Active : 1 = false;
         };
 
         struct EdgeEvent
@@ -916,7 +914,7 @@ namespace Renderer
                 const Edge& left = edges.Data[active.Data[i]];
                 const Edge& right = edges.Data[active.Data[i + 1]];
                 const f64 slopeDifference = left.DxDyDouble - right.DxDyDouble;
-                if (fabs(slopeDifference) <= (f64)c_arcEpsilon)
+                if (slopeDifference <= (f64)c_arcEpsilon)
                 {
                     continue;
                 }
@@ -943,6 +941,7 @@ namespace Renderer
             u32 Color = 0;
             u32 QuadsPerChunk = 64;
             bool Open = false;
+            bool SwapAxes = false;
 
             bool Flush()
             {
@@ -982,6 +981,11 @@ namespace Renderer
                 }
 
                 if (!EnsureRoom()) return false;
+                if (SwapAxes)
+                {
+                    return CursorAddQuad(&Cursor, { (f32)top, (f32)leftTop }, { (f32)bottom, (f32)leftBottom },
+                        { (f32)bottom, (f32)rightBottom }, { (f32)top, (f32)rightTop }, Color);
+                }
                 return CursorAddQuad(&Cursor, { (f32)leftTop, (f32)top }, { (f32)rightTop, (f32)top }, { (f32)rightBottom, (f32)bottom },
                     { (f32)leftBottom, (f32)bottom }, Color);
             }
@@ -995,7 +999,6 @@ namespace Renderer
             FillSpan* OpenSpans = nullptr;
             FillSpan* CurrentSpans = nullptr;
             u32 OpenCount = 0;
-            u32 CurrentCount = 0;
 
             f64 InlineActiveX[c_inlineEdges + 1];
             FillSpan InlineSpans[(c_inlineEdges / 2 + 2) * 2];
@@ -1028,15 +1031,20 @@ namespace Renderer
             return true;
         }
 
-        void ComputeFillSpans(const SArray<Edge>& edges, const SArray<u32>& active, PathFillRule rule, FillScratch* scratch)
+        bool ReconcileFillSpans(TrapezoidEmitter* emitter, SArray<Edge>* edges, const SArray<u32>& active, PathFillRule rule,
+            FillScratch* scratch, f64 y)
         {
-            scratch->CurrentCount = 0;
+            FillSpan* open = scratch->OpenSpans;
+            FillSpan* current = scratch->CurrentSpans;
+            const u32 openCount = scratch->OpenCount;
+
+            u32 currentCount = 0;
             i32 winding = 0;
             bool parity = false;
             i32 spanStart = -1;
             for (u32 i = 0; i < active.Count; i++)
             {
-                const Edge& edge = edges.Data[active.Data[i]];
+                const Edge& edge = edges->Data[active.Data[i]];
                 const bool wasFilled = rule == PathFillRule::EvenOdd ? parity : winding != 0;
                 if (rule == PathFillRule::EvenOdd)
                 {
@@ -1054,49 +1062,36 @@ namespace Renderer
                 }
                 else if (wasFilled && !isFilled && spanStart >= 0)
                 {
-                    scratch->CurrentSpans[scratch->CurrentCount++] = FillSpan{ active.Data[(u32)spanStart], active.Data[i], 0.0 };
+                    const u32 leftEdge = active.Data[(u32)spanStart];
+                    const u32 rightEdge = active.Data[i];
+                    const u32 spanIndex = currentCount++;
+                    current[spanIndex] = FillSpan{ leftEdge, rightEdge, y };
+                    edges->Data[leftEdge].CurrentSpan = spanIndex;
                     spanStart = -1;
                 }
             }
-        }
 
-        bool ReconcileFillSpans(TrapezoidEmitter* emitter, const SArray<Edge>& edges, FillScratch* scratch, f64 y)
-        {
-            FillSpan* open = scratch->OpenSpans;
-            FillSpan* current = scratch->CurrentSpans;
-            const u32 openCount = scratch->OpenCount;
-            const u32 currentCount = scratch->CurrentCount;
-            const u32 common = openCount < currentCount ? openCount : currentCount;
-
-            for (u32 i = 0; i < common; i++)
+            for (u32 i = 0; i < openCount; i++)
             {
-                if (open[i].LeftEdge == current[i].LeftEdge && open[i].RightEdge == current[i].RightEdge)
+                const u32 match = edges->Data[open[i].LeftEdge].CurrentSpan;
+                if (match != UINT32_MAX && current[match].RightEdge == open[i].RightEdge)
                 {
-                    current[i].TopY = open[i].TopY;
+                    current[match].TopY = open[i].TopY;
                     continue;
                 }
-                if (!emitter->Add(edges.Data[open[i].LeftEdge], edges.Data[open[i].RightEdge], open[i].TopY, y))
-                {
-                    return false;
-                }
-                current[i].TopY = y;
-            }
-            for (u32 i = common; i < openCount; i++)
-            {
-                if (!emitter->Add(edges.Data[open[i].LeftEdge], edges.Data[open[i].RightEdge], open[i].TopY, y))
+                if (!emitter->Add(edges->Data[open[i].LeftEdge], edges->Data[open[i].RightEdge], open[i].TopY, y))
                 {
                     return false;
                 }
             }
-            for (u32 i = common; i < currentCount; i++)
+            for (u32 i = 0; i < currentCount; i++)
             {
-                current[i].TopY = y;
+                edges->Data[current[i].LeftEdge].CurrentSpan = UINT32_MAX;
             }
 
             scratch->OpenSpans = current;
             scratch->CurrentSpans = open;
             scratch->OpenCount = currentCount;
-            scratch->CurrentCount = 0;
             return true;
         }
 
@@ -1193,20 +1188,47 @@ namespace Renderer
         bool TessellateFill(PathInternal::MeshWriter* writer, SArena* arena, const SArray<Contour>& contours, PathFillRule rule, u32 color,
             bool antialias)
         {
-            u32 edgeCapacity = 0;
+            u32 yEdgeCapacity = 0;
+            u32 xEdgeCapacity = 0;
+            f64 minX = DBL_MAX;
+            f64 maxX = -DBL_MAX;
+            f64 minY = DBL_MAX;
+            f64 maxY = -DBL_MAX;
+            f64 sumAbsDx = 0.0;
+            f64 sumAbsDy = 0.0;
             for (u32 contourIndex = 0; contourIndex < contours.Count; contourIndex++)
             {
                 const SArray<Point>& points = contours.Data[contourIndex].Points;
                 if (points.Count < 3) continue;
                 for (u32 i = 0; i < points.Count; i++)
                 {
-                    const u32 next = i + 1 == points.Count ? 0 : i + 1;
-                    if (fabsf(points.Data[i].Y - points.Data[next].Y) > c_arcEpsilon && !CheckedAdd(edgeCapacity, 1, &edgeCapacity))
+                    const Point a = points.Data[i];
+                    const Point b = points.Data[i + 1 == points.Count ? 0 : i + 1];
+                    if ((f64)a.X < minX) minX = (f64)a.X;
+                    if ((f64)a.X > maxX) maxX = (f64)a.X;
+                    if ((f64)a.Y < minY) minY = (f64)a.Y;
+                    if ((f64)a.Y > maxY) maxY = (f64)a.Y;
+
+                    const f32 adx = fabsf(a.X - b.X);
+                    const f32 ady = fabsf(a.Y - b.Y);
+                    sumAbsDx += (f64)adx;
+                    sumAbsDy += (f64)ady;
+                    if (ady > c_arcEpsilon && !CheckedAdd(yEdgeCapacity, 1, &yEdgeCapacity))
+                    {
+                        return false;
+                    }
+                    if (adx > c_arcEpsilon && !CheckedAdd(xEdgeCapacity, 1, &xEdgeCapacity))
                     {
                         return false;
                     }
                 }
             }
+            const f64 spanX = maxX - minX;
+            const f64 spanY = maxY - minY;
+            // Sweep along whichever axis has lower expected active-edge density (sum|dAxis| / spanAxis).
+            const bool swapAxes = xEdgeCapacity > 0 && spanX > (f64)c_arcEpsilon && spanY > (f64)c_arcEpsilon
+                                  && sumAbsDx * spanY < sumAbsDy * spanX;
+            const u32 edgeCapacity = swapAxes ? xEdgeCapacity : yEdgeCapacity;
             if (edgeCapacity == 0) return true;
 
             u32 eventCapacity = 0;
@@ -1219,33 +1241,28 @@ namespace Renderer
                 if (points.Count < 3) continue;
                 for (u32 i = 0; i < points.Count; i++)
                 {
-                    const Point a = points.Data[i];
-                    const Point b = points.Data[i + 1 == points.Count ? 0 : i + 1];
+                    const Point rawA = points.Data[i];
+                    const Point rawB = points.Data[i + 1 == points.Count ? 0 : i + 1];
+                    const Point a = swapAxes ? Point{ rawA.Y, rawA.X } : rawA;
+                    const Point b = swapAxes ? Point{ rawB.Y, rawB.X } : rawB;
                     if (fabsf(a.Y - b.Y) <= c_arcEpsilon) continue;
 
+                    const bool downward = a.Y < b.Y;
+                    const f32 edgeMinY = downward ? a.Y : b.Y;
+                    const f32 edgeMaxY = downward ? b.Y : a.Y;
+                    const f32 edgeXAtMinY = downward ? a.X : b.X;
+                    const f32 dxDy = (b.X - a.X) / (b.Y - a.Y);
+
                     Edge edge = {};
-                    if (a.Y < b.Y)
-                    {
-                        edge.MinY = a.Y;
-                        edge.MaxY = b.Y;
-                        edge.XAtMinY = a.X;
-                        edge.Winding = 1;
-                    }
-                    else
-                    {
-                        edge.MinY = b.Y;
-                        edge.MaxY = a.Y;
-                        edge.XAtMinY = b.X;
-                        edge.Winding = -1;
-                    }
-                    edge.DxDy = (b.X - a.X) / (b.Y - a.Y);
-                    edge.MinYDouble = (f64)edge.MinY;
-                    edge.XAtMinYDouble = (f64)edge.XAtMinY;
-                    edge.DxDyDouble = (f64)edge.DxDy;
+                    edge.MinYDouble = (f64)edgeMinY;
+                    edge.XAtMinYDouble = (f64)edgeXAtMinY;
+                    edge.DxDyDouble = (f64)dxDy;
+                    edge.DxDy = dxDy;
+                    edge.Winding = downward ? 1 : -1;
                     const u32 edgeIndex = edges.Count;
                     SArray_Push(&edges, edge);
-                    SArray_Push(&events, { edge.MinY, edgeIndex, true });
-                    SArray_Push(&events, { edge.MaxY, edgeIndex, false });
+                    SArray_Push(&events, { edgeMinY, edgeIndex, true });
+                    SArray_Push(&events, { edgeMaxY, edgeIndex, false });
                 }
             }
 
@@ -1259,6 +1276,7 @@ namespace Renderer
             emitter.Writer = writer;
             emitter.Color = color;
             emitter.QuadsPerChunk = edges.Count < 32 ? 32 : (edges.Count > 256 ? 256 : edges.Count);
+            emitter.SwapAxes = swapAxes;
 
             u32 eventCursor = 0;
             while (eventCursor < events.Count)
@@ -1342,8 +1360,7 @@ namespace Renderer
 
                 if (active.Count >= 2)
                 {
-                    ComputeFillSpans(edges, active, rule, &scratch);
-                    if (!ReconcileFillSpans(&emitter, edges, &scratch, top)) return false;
+                    if (!ReconcileFillSpans(&emitter, &edges, active, rule, &scratch, top)) return false;
                 }
                 else if (!CloseFillSpans(&emitter, edges, &scratch, top))
                 {
@@ -1368,15 +1385,10 @@ namespace Renderer
 
                     slabTop = slabBottom;
                     SortActiveEdges(&edges, &active, slabTop, scratch.ActiveX);
-                    ComputeFillSpans(edges, active, rule, &scratch);
-                    if (!ReconcileFillSpans(&emitter, edges, &scratch, slabTop)) return false;
+                    if (!ReconcileFillSpans(&emitter, &edges, active, rule, &scratch, slabTop)) return false;
                 }
             }
 
-            if (!CloseFillSpans(&emitter, edges, &scratch, events.Count > 0 ? (f64)events.Data[events.Count - 1].Y : 0.0))
-            {
-                return false;
-            }
             if (!emitter.Flush()) return false;
 
             return !antialias || AddFringe(writer, contours, rule, color);
@@ -1740,16 +1752,25 @@ namespace Renderer
             {
                 return false;
             }
-            u32 perimeterCapacity = 0;
             u32 patchCapacity = 0;
-            if (!CheckedMultiply(boundaryCapacity, 2, &perimeterCapacity) || !CheckedAdd(points.Count, 4, &patchCapacity))
+            if (!CheckedAdd(points.Count, 4, &patchCapacity))
             {
                 return false;
             }
             SArray<Point> leftBoundary = SArray_Make<Point>(arena, boundaryCapacity);
             SArray<Point> rightBoundary = SArray_Make<Point>(arena, boundaryCapacity);
-            SArray<Point> perimeter = SArray_Make<Point>(arena, perimeterCapacity);
+            SArray<Point> perimeter = {};
+            if (!contour.Closed)
+            {
+                u32 perimeterCapacity = 0;
+                if (!CheckedMultiply(boundaryCapacity, 2, &perimeterCapacity))
+                {
+                    return false;
+                }
+                perimeter = SArray_Make<Point>(arena, perimeterCapacity);
+            }
             SArray<CorePatch> patches = SArray_Make<CorePatch>(arena, patchCapacity);
+            const bool translucentStroke = (color & 0xFFu) < 255u;
             bool requiresCoreFallback = false;
             for (u32 i = 0; i < segmentCount; i++)
             {
@@ -1798,7 +1819,7 @@ namespace Renderer
                 const Point nextDirection = directions.Data[nextSegment];
                 const f32 turn = Cross(previousDirection, nextDirection);
                 const f32 directionDot = Dot(previousDirection, nextDirection);
-                if (directionDot < -0.98f)
+                if (translucentStroke && directionDot < -0.98f)
                 {
                     requiresCoreFallback = true;
                 }
