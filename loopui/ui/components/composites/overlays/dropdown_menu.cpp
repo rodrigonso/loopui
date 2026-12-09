@@ -6,6 +6,7 @@
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/type_ahead.h"
 
 namespace UI::DropdownMenu
@@ -50,7 +51,6 @@ namespace UI::DropdownMenu
     struct State
     {
         Overlay::FlyoutState Core = {};
-        SArena* Arena = nullptr;
         State* Parent = nullptr;
 
         State* FirstChild = nullptr;
@@ -245,10 +245,14 @@ namespace UI::DropdownMenu
         }
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Arena = arena;
+        UI::Internal::StatePool<State> g_statePool("UI::DropdownMenu::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
 
         state->TriggerIndex = state->CursorIndex = state->_FrameKeyboardActivatedIndex = state->_FrameKeyboardOpenIndex =
             state->_FrameHoveredIndex = state->_FrameHoveredTrigger = -1;
@@ -260,8 +264,14 @@ namespace UI::DropdownMenu
     void ReleaseState(State* state)
     {
         if (!state) return;
-        for (State* child = state->FirstChild; child; child = child->NextSibling) ReleaseState(child);
+        for (State* child = state->FirstChild; child;)
+        {
+            State* next = child->NextSibling;
+            ReleaseState(child);
+            child = next;
+        }
         Overlay::Reset(&state->Core);
+        g_statePool.Free(state);
     }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
@@ -810,7 +820,7 @@ namespace UI::DropdownMenu
             if (child) ResetInteractionState(child);
             else
             {
-                child = MakeState(menu->Arena);
+                child = MakeState();
                 child->Parent = menu;
                 child->NextSibling = menu->FirstChild;
                 menu->FirstChild = child;

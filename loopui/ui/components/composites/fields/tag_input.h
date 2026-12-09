@@ -39,7 +39,7 @@ namespace UI::TagInput
 
     struct State;
 
-    State* MakeState(SArena* arena, u32 maxTags = 32, u32 maxTagLength = 64);
+    State* MakeState(u32 maxTags = 32, u32 maxTagLength = 64);
     void ReleaseState(State* state);
 
     u32 Count(const State* state);

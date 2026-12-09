@@ -34,11 +34,16 @@ namespace UI::Popover
         u8 Closed : 1 = false;
     };
 
-    struct State : Overlay::FlyoutState
-    {
-    };
+    struct State;
 
-    inline State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+    State* MakeState();
+    void ReleaseState(State* state);
+
+    bool Open(State* state);
+    void Close(State* state);
+    void Toggle(State* state);
+    void Reset(State* state);
+    bool IsOpen(const State* state);
 
     bool Begin(const SChar* id, State* state, const ElementResult& anchor, const Options& options = {});
     bool Begin(const SChar* id, State* state, Rect32 anchorRect, const Options& options = {});

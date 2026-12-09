@@ -116,7 +116,7 @@ namespace UI::GridCore
         }
     };
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     void BeginFrame(State* state, ListCore::State* list, const Params& params, f32 outerWidth);

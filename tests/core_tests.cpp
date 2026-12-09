@@ -784,6 +784,91 @@ namespace
         Expect(fabsf((maxY - minY) - 2.01f) < 0.01f, "allowPixelSnapping=false keeps unsnapped AA fringe even with AlignStrokeToPixelGrid");
     }
 
+    void PathOscillatingTessellation()
+    {
+        auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
+                              SArray<u32>* indices) -> bool
+        {
+            *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(&g_arena, 256);
+            *indices = SArray_Make<u32>(&g_arena, 512);
+            Renderer::PathInternal::MeshWriter writer(verts, indices);
+            return Renderer::PathInternal::Tessellate(&g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 1200, 1200 }, &writer);
+        };
+
+        auto coreSignedArea = [](const SArray<Renderer::PathInternal::MeshVertex>& verts, const SArray<u32>& indices) -> f64
+        {
+            f64 area = 0.0;
+            for (u32 i = 0; i + 2 < indices.Count; i += 3)
+            {
+                const auto& a = verts.Data[indices.Data[i]];
+                const auto& b = verts.Data[indices.Data[i + 1]];
+                const auto& c = verts.Data[indices.Data[i + 2]];
+                if ((a.Color & 0xFFu) == 0 || (b.Color & 0xFFu) == 0 || (c.Color & 0xFFu) == 0) continue;
+                area += 0.5 * ((f64)(b.X - a.X) * (f64)(c.Y - a.Y) - (f64)(b.Y - a.Y) * (f64)(c.X - a.X));
+            }
+            return area;
+        };
+
+        // Horizontal oscillating area (triggers X-sweep): linear triangle count and exact area.
+        constexpr u32 c_points = 512;
+        Renderer::PathBuilder horizArea(&g_arena, c_points + 4);
+        horizArea.MoveTo(10.0f, 310.0f);
+        f64 expectedArea = 0.0;
+        f32 prevX = 10.0f;
+        f32 prevY = 0.0f;
+        for (u32 i = 0; i < c_points; ++i)
+        {
+            const f32 x = 10.0f + (f32)i * 2.0f;
+            const f32 y = (i & 1) ? 100.0f + (f32)(i % 37) : 220.0f - (f32)(i % 29);
+            horizArea.LineTo(x, y);
+            if (i > 0) expectedArea += 0.5 * ((310.0 - (f64)prevY) + (310.0 - (f64)y)) * (f64)(x - prevX);
+            prevX = x;
+            prevY = y;
+        }
+        horizArea.LineTo(prevX, 310.0f).Close();
+
+        SArray<Renderer::PathInternal::MeshVertex> verts = {};
+        SArray<u32> indices = {};
+        Expect(tessellate(horizArea.View(), Renderer::PathStyle{}.Fill(Color(255, 255, 255, 255)), &verts, &indices),
+            "horizontal oscillating area tessellates");
+        Expect(indices.Count / 3 < c_points * 8, "horizontal oscillating area emits linear O(N) triangles");
+        Expect(fabs(coreSignedArea(verts, indices) - expectedArea) < 1.0,
+            "transposed X-sweep fill preserves exact positive CW winding and area");
+
+        // Diagonal 45-degree oscillating sawtooth (dense along BOTH axes, exercises LeftEdge span matching directly).
+        Renderer::PathBuilder diagSaw(&g_arena, c_points + 4);
+        diagSaw.MoveTo(50.0f, 50.0f);
+        for (u32 i = 0; i < c_points; ++i)
+        {
+            const f32 s = (f32)i * 1.5f;
+            const f32 offset = (i & 1) ? 40.0f + (f32)(i % 19) : -40.0f - (f32)(i % 17);
+            const f32 x = 120.0f + s + offset;
+            const f32 y = 120.0f + s - offset;
+            diagSaw.LineTo(x, y);
+        }
+        diagSaw.LineTo(120.0f + (f32)c_points * 1.5f + 100.0f, 120.0f + (f32)c_points * 1.5f + 100.0f).Close();
+        Expect(tessellate(diagSaw.View(), Renderer::PathStyle{}.Fill(Color(255, 255, 255, 255)), &verts, &indices),
+            "diagonal oscillating sawtooth tessellates");
+        Expect(indices.Count / 3 < c_points * 16, "diagonal oscillating sawtooth avoids O(N^2) span splits");
+
+        // Sharp hairpin polyline (directionDot < -0.98f): opaque stroke bypasses fill fallback, translucent stays bounded.
+        Renderer::PathBuilder spiky(&g_arena, c_points + 2);
+        for (u32 i = 0; i < c_points; ++i)
+        {
+            const f32 x = 20.0f + (f32)i * 0.5f;
+            const f32 y = (i & 1) ? 40.0f + (f32)(i % 11) : 240.0f - (f32)(i % 13);
+            if (i == 0) spiky.MoveTo(x, y);
+            else spiky.LineTo(x, y);
+        }
+        Expect(tessellate(spiky.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 2.0f), &verts, &indices),
+            "opaque spiky hairpin stroke tessellates");
+        Expect(indices.Count / 3 < c_points * 16, "opaque hairpin stroke uses direct O(N) core path");
+
+        Expect(tessellate(spiky.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 128), 2.0f), &verts, &indices),
+            "translucent spiky hairpin stroke tessellates");
+        Expect(indices.Count / 3 < c_points * 32, "translucent hairpin stroke avoids O(N^2) trapezoid blowup");
+    }
+
     void Transform32FloatTranslation()
     {
         const Transform32 a = { 1.5f, -2.25f, 2.0f, 0.5f };
@@ -835,6 +920,7 @@ void RunCoreTests()
     LayoutHardening();
     FlyoutPlacementClamping();
     PathStrokeAA();
+    PathOscillatingTessellation();
     Transform32FloatTranslation();
     JsonNumbers();
     FloatingPointKeepsNaN();

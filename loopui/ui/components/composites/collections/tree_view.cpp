@@ -7,6 +7,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 
 #include <string.h>
@@ -244,12 +245,16 @@ namespace UI::TreeView
         state->ToggledExpanded = expanded;
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushStruct(arena, State);
-        *state = {};
-        state->Core = ListCore::MakeState(arena);
-        state->GridState = GridCore::MakeState(arena);
+        UI::Internal::StatePool<State> g_statePool("UI::TreeView::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Core = ListCore::MakeState();
+        state->GridState = GridCore::MakeState();
         return state;
     }
 
@@ -261,14 +266,7 @@ namespace UI::TreeView
         GridCore::ReleaseState(state->GridState);
         ExpandMapRelease(&state->ExpandState);
         SArray_ReleaseOwned(&state->Rows);
-        state->_FrameParams = {};
-        state->_FrameVisibleRows = nullptr;
-        state->_FrameVisibleRowCount = 0;
-        state->FlattenedNodes = nullptr;
-        state->FlattenedNodeCount = 0;
-        state->FlattenedNodesRevision = 0;
-        state->PendingRevealNodeID = 0;
-        state->PendingRevealBuilds = 0;
+        g_statePool.Free(state);
     }
 
     u64 CursorNodeID(const State* state) { return state ? state->Sel.Cursor : 0; }
@@ -641,7 +639,8 @@ namespace UI::TreeView
         state->_FrameChevronModifiers = 0;
 
         f32 indent = (f32)vr.IndentLevel * state->_FrameIndentWidth;
-        if (indent > 0.0f) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels((u16)indent)));
+        const u16 indentPx = (u16)max(0.0f, indent);
+        if (indentPx > 0) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels(indentPx)).Height(SizePixels(0)));
         if (!state->_FrameParams.ShowExpandIcons) return;
 
         f32 chevronWidth = state->_FrameChevronWidth;
@@ -671,11 +670,12 @@ namespace UI::TreeView
         }
         else
         {
-            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels((u16)chevronWidth)));
+            const u16 chevronPx = (u16)max(0.0f, chevronWidth);
+            if (chevronPx > 0) MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronPx)).Height(SizePixels(0)));
         }
 
         u16 gap = ComponentGap(state->_FrameSize);
-        if (gap > 0) MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)));
+        if (gap > 0) MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)).Height(SizePixels(0)));
     }
 
     Element& BeginRow(State* state, const ElementOptions& options)

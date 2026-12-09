@@ -10,6 +10,44 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ## [Unreleased]
 
+### Added
+
+- Added `UI::Input::ClearDefaultBindings(...)` and `UI::Input::Builtins::TabActions` to reclaim
+  unlocked built-in default shortcuts during `App::Initialize`.
+
+### Changed
+
+- Unified all stateful UI components on opaque `struct State;`, arena-free `MakeState(...)`, and
+  paired `ReleaseState(State*)` backed by internal state pools with loud leak detection at shutdown,
+  and normalized retained rich text into `UI::RichText::State`, `MakeState`, `ReleaseState`, `Set`,
+  `Span`, `Options`, `Result`, and `Build`. `Modal`, `Sheet`, and `Popover` now expose their own
+  `Open`/`Close`/`Toggle`/`Reset`/`IsOpen` state methods.
+- Unlocked the `tabs.*` built-in actions (`NewTab`, `CloseTab`, `NextTab`, `PreviousTab`,
+  `SelectTab[0..8]`) for user rebinding and app opt-out, and updated `RegisterAction` conflict
+  diagnostics to name built-in collisions and point to `UI::Input::Use` / `ClearDefaultBindings`.
+
+### Fixed
+
+- Fixed same-frame `ReleaseState(...)` and post-emit text mutations during `App::Build()` or
+  `App::End()` causing use-after-free faults in Layout/Render/`CaptureFrame`: frame-bound layouts,
+  runs, and buffers are now snapshotted or deferred through the frame retirement queue until
+  `EndFrameData()`.
+
+- Fixed O(N^2) trapezoid/triangle explosion and multi-second frame stalls in `Renderer::DrawPath`
+  on dense oscillating fills and spiky polylines: `ReconcileFillSpans` now matches active spans by
+  `LeftEdge` instead of array index, `TessellateFill` selects the lower-density sweep axis (X vs.
+  Y), and opaque strokes with sharp hairpins stay on the direct linear stroke path.
+- Fixed `UI::TreeView` internal indent/spacer elements (`__tv_indent`, `__tv_leaf_spacer`,
+  `__tv_chevron_gap`) triggering false-positive `zeroSize` diagnostics by giving them an explicit
+  zero height (`SizePixels(0)`).
+- Rejected app themes with opaque (`alpha == 255`) `UI::Theme::ColorToken::Hover` or `Pressed`
+  tokens during theme registration, since both are painted as translucent foreground overlays.
+- Fixed `UI::TextEditor::SetText` leaving the caret at EOF instead of offset `0` after resetting
+  scroll to the top of the document.
+- Fixed explicit `.MinWidth(...)` and `.MinHeight(...)` (including `UI::SizePixels(0)`) to override
+  the automatic min-content floor when shrinking `SizeFit()` flex items, matching CSS Flexbox
+  `min-width: 0` / `min-height: 0`.
+
 ## [0.5.3] - 2026-12-08
 
 ### Added

@@ -2,6 +2,7 @@
 #include "loopui/ui/components/composites/overlays/toast.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/icon.h"
@@ -228,13 +229,21 @@ namespace UI::Toast
         }
     }
 
-    State* MakeState(SArena* arena, u32 capacity)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        *state = {};
-        state->Arena = arena;
+        void DestroyState(State* state) { SArena_Release(state->Arena); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::Toast::State");
+    }
+
+    State* MakeState(u32 capacity)
+    {
+        State* state = g_statePool.Alloc();
         state->Capacity = max(1u, capacity);
         state->SlotCapacity = state->Capacity * 2;
+        const size_t needed = (size_t)state->SlotCapacity * (sizeof(State::Entry) + sizeof(u32) + (size_t)(c_titleLimit + c_messageLimit + c_actionLimit) * sizeof(SChar)) + 8 * 1024;
+        SArena* arena = SArena_Create({ .Name = "Toast", .Reserve = needed > 64 * 1024 ? needed : 64 * 1024 });
+        state->Arena = arena;
         state->Slots = (State::Entry*)SArena_Alloc(arena, sizeof(State::Entry) * state->SlotCapacity, alignof(State::Entry));
         state->Order = (u32*)SArena_Alloc(arena, sizeof(u32) * state->SlotCapacity, alignof(u32));
         for (u32 i = 0; i < state->SlotCapacity; ++i)
@@ -244,7 +253,7 @@ namespace UI::Toast
         return state;
     }
 
-    void ReleaseState(State* state) { (void)state; }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     Handle Show(State* state, const Params& params)
     {
@@ -374,15 +383,18 @@ namespace UI::Toast
 
         const ElementOptions resolvedCard =
             FinalizeCardOptions(MergeElementOptions(cardOptions, state->BuildCardOptions), state->BuildCardOptions.Layout.Margin.Or(Margin{}));
+        const SString title = SString_IsEmpty(entry.Title) ? SString{} : CopyFrameString(entry.Title);
+        const SString message = SString_IsEmpty(entry.Message) ? SString{} : CopyFrameString(entry.Message);
+        const SString action = SString_IsEmpty(entry.Action) ? SString{} : CopyFrameString(entry.Action);
         Element& card = BeginContainer<ItemResult>(KeyedID(S("toast"), entry.ID), resolvedCard);
-        card.DataAs<ItemResult>() = { entry.Title, entry.Message, entry.Action, entry.Kind, entry.ID, entry.DurationMs == 0 };
+        card.DataAs<ItemResult>() = { title, message, action, entry.Kind, entry.ID, entry.DurationMs == 0 };
         if (presence < 1.0f)
         {
             card.Style.Opacity *= presence;
             card.VisualTransform.TranslateY = state->BuildBottom ? 0.0f : -(1.0f - presence) * (f32)extent;
         }
 
-        if (outItem) *outItem = { entry.ID, entry.Title, entry.Message, entry.Action, entry.Kind, entry.DurationMs == 0, entry.Leaving != 0 };
+        if (outItem) *outItem = { entry.ID, title, message, action, entry.Kind, entry.DurationMs == 0, entry.Leaving != 0 };
         return true;
     }
 

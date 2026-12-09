@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
@@ -244,17 +245,16 @@ namespace UI::ListCore
         u8 _HorizontalSettled : 1 = false;
     };
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        return state;
+        void DestroyState(State* state) { ExtentRelease(&state->Extents); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ListCore::State");
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        ExtentRelease(&state->Extents);
-    }
+    State* MakeState() { return g_statePool.Alloc(); }
+
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     namespace
     {

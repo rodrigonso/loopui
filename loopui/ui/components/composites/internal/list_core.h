@@ -52,7 +52,7 @@ namespace UI::ListCore
 {
     struct State;
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     struct RowMetrics

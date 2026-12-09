@@ -84,11 +84,16 @@ namespace UI::Modal
         u8 Closed : 1 = false;
     };
 
-    struct State : Overlay::PanelState
-    {
-    };
+    struct State;
 
-    inline State* MakeState(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+    State* MakeState();
+    void ReleaseState(State* state);
+
+    bool Open(State* state);
+    void Close(State* state);
+    void Toggle(State* state);
+    void Reset(State* state);
+    bool IsOpen(const State* state);
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 

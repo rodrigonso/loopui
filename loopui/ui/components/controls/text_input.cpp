@@ -7,6 +7,7 @@
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI::TextInput
@@ -97,18 +98,25 @@ namespace UI::TextInput
         return content;
     }
 
-    State* MakeState(SArena* arena, u32 initialCapacity)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
+        UI::Internal::StatePool<State> g_statePool("UI::TextInput::State");
+    }
+
+    State* MakeState(u32 initialCapacity)
+    {
+        State* state = g_statePool.Alloc();
         state->Edit = TextCore::MakeState(
-            arena, { .Editable = true, .InitialCapacity = initialCapacity,
+            { .Editable = true, .InitialCapacity = initialCapacity,
                 .BufferReserve = TextCore::FieldBufferReserve, .UndoBudgetBytes = TextCore::FieldUndoBudget });
         return state;
     }
 
     void ReleaseState(State* state)
     {
-        if (state) TextCore::ReleaseState(state->Edit);
+        if (!state) return;
+        TextCore::ReleaseState(state->Edit);
+        g_statePool.Free(state);
     }
 
     SString Text(State* state)

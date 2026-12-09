@@ -6,6 +6,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/core/time.h"
 
 namespace UI::TimePicker
@@ -82,9 +83,14 @@ namespace UI::TimePicker
         return value;
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
+        UI::Internal::StatePool<State> g_statePool("UI::TimePicker::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
         state->FocusColumn = -1;
         return state;
     }
@@ -93,6 +99,7 @@ namespace UI::TimePicker
     {
         if (!state) return;
         Overlay::Reset(&state->Core);
+        g_statePool.Free(state);
     }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }

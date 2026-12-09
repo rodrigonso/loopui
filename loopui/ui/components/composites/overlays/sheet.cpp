@@ -9,6 +9,8 @@
 
 namespace UI::Sheet
 {
+    LOOPUI_DEFINE_OVERLAY_STATE(Overlay::PanelState, "UI::Sheet::State")
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);

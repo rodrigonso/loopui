@@ -5,6 +5,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 
 namespace UI::ColorPicker
 {
@@ -170,10 +171,15 @@ namespace UI::ColorPicker
         return value;
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->Hex = TextInput::MakeState(arena, 16);
+        UI::Internal::StatePool<State> g_statePool("UI::ColorPicker::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Hex = TextInput::MakeState(16);
         return state;
     }
 
@@ -182,6 +188,7 @@ namespace UI::ColorPicker
         if (!state) return;
         Overlay::Reset(&state->Core);
         TextInput::ReleaseState(state->Hex);
+        g_statePool.Free(state);
     }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }

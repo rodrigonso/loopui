@@ -8,7 +8,8 @@ namespace UI::Tabs
 {
     struct State;
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
+    void ReleaseState(State* state);
 
     enum class Orientation : u8
     {

@@ -4,18 +4,20 @@
 #include "loopui/ui/components/controls/chip.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 
 namespace UI::TagInput
 {
     struct State
     {
-        SString* Tags;
-        u32* Keys;
-        u32 Count;
-        u32 MaxTags;
-        u32 MaxTagLength;
-        u32 NextKey;
-        TextInput::State* Field;
+        SArena* Arena = nullptr;
+        SString* Tags = nullptr;
+        u32* Keys = nullptr;
+        u32 Count = 0;
+        u32 MaxTags = 0;
+        u32 MaxTagLength = 0;
+        u32 NextKey = 0;
+        TextInput::State* Field = nullptr;
     };
 
     namespace
@@ -123,7 +125,7 @@ namespace UI::TagInput
             i32 removeIndex = -1;
             for (u32 i = 0; i < state->Count; i++)
             {
-                const ChipResult chip = Chip(KeyedID(S("tag"), state->Keys[i]), state->Tags[i], options);
+                const ChipResult chip = Chip(KeyedID(S("tag"), state->Keys[i]), CopyFrameString(state->Tags[i]), options);
                 if (chip.Removed && removeIndex < 0) removeIndex = (i32)i;
             }
             return removeIndex;
@@ -149,10 +151,24 @@ namespace UI::TagInput
         }
     }
 
-    State* MakeState(SArena* arena, u32 maxTags, u32 maxTagLength)
+    namespace
+    {
+        void DestroyState(State* state)
+        {
+            TextInput::ReleaseState(state->Field);
+            SArena_Release(state->Arena);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TagInput::State");
+    }
+
+    State* MakeState(u32 maxTags, u32 maxTagLength)
     {
         S_FAIL_IF(maxTags == 0 || maxTagLength == 0, S("A tag input needs room for at least one tag of one character"));
-        State* state = SArena_PushAndZeroStruct(arena, State);
+        State* state = g_statePool.Alloc();
+        const size_t needed = (size_t)maxTags * (sizeof(SString) + sizeof(u32) + (size_t)(maxTagLength + 1) * sizeof(SChar)) + 4 * 1024;
+        SArena* arena = SArena_Create({ .Name = "TagInput", .Reserve = needed > 64 * 1024 ? needed : 64 * 1024 });
+        state->Arena = arena;
         state->MaxTags = maxTags;
         state->MaxTagLength = maxTagLength;
         state->Tags = (SString*)SArena_Alloc(arena, sizeof(SString) * maxTags, alignof(SString));
@@ -162,15 +178,11 @@ namespace UI::TagInput
             state->Tags[i] = SString_MakeEmpty(arena, maxTagLength + 1);
             state->Keys[i] = 0;
         }
-        state->Field = TextInput::MakeState(arena, maxTagLength + 1);
+        state->Field = TextInput::MakeState(maxTagLength + 1);
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextInput::ReleaseState(state->Field);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     u32 Count(const State* state) { return state ? state->Count : 0; }
 

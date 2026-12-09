@@ -6,6 +6,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI::TableView
@@ -48,12 +49,16 @@ namespace UI::TableView
         u8 _FrameKeyboardFocusable : 1 = true;
     };
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        State* state = SArena_PushStruct(arena, State);
-        *state = {};
-        state->Core = ListCore::MakeState(arena);
-        state->GridState = GridCore::MakeState(arena);
+        UI::Internal::StatePool<State> g_statePool("UI::TableView::State");
+    }
+
+    State* MakeState()
+    {
+        State* state = g_statePool.Alloc();
+        state->Core = ListCore::MakeState();
+        state->GridState = GridCore::MakeState();
         return state;
     }
 
@@ -65,13 +70,7 @@ namespace UI::TableView
         GridCore::ReleaseState(state->GridState);
         SArray_ReleaseOwned(&state->RowIDStore);
         SArray_ReleaseOwned(&state->RowSelectableStore);
-        state->RowIDs = nullptr;
-        state->RowSelectable = nullptr;
-        state->ItemCount = 0;
-        state->RowsChecked = false;
-        state->SyncedRowIDs = nullptr;
-        state->SyncedRowSelectable = nullptr;
-        state->SyncedRowsRevision = 0;
+        g_statePool.Free(state);
     }
 
     static i64 FindRowIndex(const State* state, u64 rowID)

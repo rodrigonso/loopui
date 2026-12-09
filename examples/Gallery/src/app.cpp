@@ -113,7 +113,7 @@ namespace App
                 UI::Button(S("danger"), Label(S("Delete")), UI::ButtonOptions{}.Danger());
                 UI::Button(S("disabled"), Label(S("Disabled")), UI::ButtonOptions{}.Disabled());
                 UI::IconButton(S("icon"), UI::IconId::Search, UI::ButtonOptions{}.Ghost());
-                if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Overlay::Open(g->Dialog);
+                if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 UI::BeginButton(S("custom_button"), UI::ButtonOptions{}.Outline());
                 {
                     UI::Icon(S("icon"), UI::IconId::Add);
@@ -217,15 +217,15 @@ namespace App
         (void)frameArena;
         g = SArena_PushAndZeroStruct(permanentArena, State);
         *g = {};
-        g->Field = UI::TextInput::MakeState(permanentArena, 64);
-        g->Search = UI::TextInput::MakeState(permanentArena, 64);
-        g->ReadOnly = UI::TextInput::MakeState(permanentArena, 64);
+        g->Field = UI::TextInput::MakeState(64);
+        g->Search = UI::TextInput::MakeState(64);
+        g->ReadOnly = UI::TextInput::MakeState(64);
         const SChar* readOnly = S("Read only");
         UI::TextInput::SetText(g->ReadOnly, readOnly, SStr_Length(readOnly));
-        g->Accent = UI::ComboBox::MakeState(permanentArena);
-        g->Picker = UI::ComboBox::MakeState(permanentArena);
-        g->BarePicker = UI::ComboBox::MakeState(permanentArena);
-        g->Dialog = UI::Modal::MakeState(permanentArena);
+        g->Accent = UI::ComboBox::MakeState();
+        g->Picker = UI::ComboBox::MakeState();
+        g->BarePicker = UI::ComboBox::MakeState();
+        g->Dialog = UI::Modal::MakeState();
         Image::LoadResult logo = Image::LoadFromResource(S("assets/logo.png"));
         S_FAIL_IF(!logo.Succeeded(), S("The packaged app logo could not be loaded"));
         g->Logo = logo.Image;
@@ -269,17 +269,28 @@ namespace App
 
         for (u32 i = 1; i < c_pageCount; i++) c_pages[i]->BuildLayers();
 
-        if (UI::Overlay::IsOpen(g->Dialog))
+        if (UI::Modal::IsOpen(g->Dialog))
         {
             UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),
                 UI::Modal::Button{}.Label(S("Delete")).Variant(UI::ButtonVariant::Danger) };
             UI::Modal::Result dialog = UI::Modal::Build(S("dialog"), g->Dialog,
                 UI::Modal::Options{}.Title(S("Delete note?")).Message(S("This cannot be undone.")).Buttons(buttons, 2));
-            if (dialog.ButtonIndex >= 0) UI::Overlay::Close(g->Dialog);
+            if (dialog.ButtonIndex >= 0) UI::Modal::Close(g->Dialog);
         }
     }
 
     void End() {}
 
-    void Shutdown() { Image::Release(&g->Logo); }
+    void Shutdown()
+    {
+        for (u32 i = 1; i < c_pageCount; i++) c_pages[i]->Shutdown();
+        UI::TextInput::ReleaseState(g->Field);
+        UI::TextInput::ReleaseState(g->Search);
+        UI::TextInput::ReleaseState(g->ReadOnly);
+        UI::ComboBox::ReleaseState(g->Accent);
+        UI::ComboBox::ReleaseState(g->Picker);
+        UI::ComboBox::ReleaseState(g->BarePicker);
+        UI::Modal::ReleaseState(g->Dialog);
+        Image::Release(&g->Logo);
+    }
 }

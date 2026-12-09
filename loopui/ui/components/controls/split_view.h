@@ -35,25 +35,9 @@ namespace UI::SplitView
         }
     };
 
-    struct State
-    {
-        f32 Position;
-        f32 Fraction;
-        f32 InitialFraction;
-        f32 Available;
+    struct State;
 
-        Element* Root;
-        Element* First;
-        bool Vertical;
-        bool Proportional;
-        f32 MinFirst;
-        f32 MinSecond;
-        f32 Step;
-        f32 StartPosition;
-        u32 PaneIndex;
-    };
-
-    State* MakeState(SArena* arena, f32 initialFraction = 0.5f);
+    State* MakeState(f32 initialFraction = 0.5f);
     void ReleaseState(State* state);
 
     f32 Position(const State* state);

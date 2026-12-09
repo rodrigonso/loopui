@@ -30,6 +30,35 @@ namespace UI::Internal
     bool ConsumeActionEvent(Input::ActionHandle handle);
     Cursor GetFrameCursor();
     bool IsFrameRendering();
+    bool IsFrameDataActive();
+    void DeferFrameCleanup(void (*fn)(void*), void* ctx);
+    void DeferArenaRelease(SArena* arena);
+
+    struct StatePoolDesc
+    {
+        const char* Name = nullptr;
+        u32 SlotSize = 0;
+        u32 SlotAlignment = 0;
+        void (*Destroy)(void*) = nullptr;
+    };
+
+    struct StatePoolNode
+    {
+        const StatePoolDesc* Desc = nullptr;
+        SPool* Slots = nullptr;
+        StatePoolNode* Next = nullptr;
+    };
+
+    void* AllocState(const StatePoolDesc& desc);
+    void FreeState(const StatePoolDesc& desc, void* ptr);
+
+    struct DeferredCleanup
+    {
+        void (*Fn)(void*) = nullptr;
+        void* Ctx = nullptr;
+        DeferredCleanup* Next = nullptr;
+    };
+
     void CheckBalanced(const SChar* builder);
     const Rect32* GetDragAreas(u32* outCount);
     struct DropAnswer
@@ -227,6 +256,9 @@ namespace UI::Internal
         Element* CurrentLogicalParent = nullptr;
         SSparseSet<Element> ElementPool;
         ElementDataPool* DataPools = nullptr;
+        StatePoolNode* StatePools = nullptr;
+        DeferredCleanup* DeferredCleanups = nullptr;
+        DeferredCleanup* DeferredCleanupsTail = nullptr;
 
         StringTable Strings = {};
         FloatingState Floating = {};

@@ -50,6 +50,7 @@ namespace UI::Input
         SArray<PendingOverride> PendingOverrides = {};
         Internal::Hooks Hooks = {};
         u32 CurrentFrame = 0;
+        u32 BuiltinCount = 0;
         bool CatalogClosed = false;
         CaptureResult Capture = {};
         u32 CaptureSlot = CaptureAllSlots;
@@ -215,9 +216,9 @@ namespace UI::Input
             }
         }
 
-        [[noreturn]] void FailRegistration(const SChar* id, const SChar* problem, const ::Input::KeyChord* chord = nullptr, const SChar* other = nullptr)
+        [[noreturn]] void FailRegistration(const SChar* id, const SChar* problem, const ::Input::KeyChord* chord = nullptr, const BindingConflict* conflict = nullptr)
         {
-            static SChar s_msg[384];
+            static SChar s_msg[512];
             SStr_Format(s_msg, S("RegisterAction '%s': %s"), id && id[0] ? id : S("(no id)"), problem);
             if (chord)
             {
@@ -226,12 +227,25 @@ namespace UI::Input
                 SStr_Append(s_msg, S(": "));
                 SStr_Append(s_msg, described);
             }
-            if (other)
+            if (conflict && conflict->ExistingActionId)
             {
-                SStr_Append(s_msg, S(" is already bound to '"));
-                SStr_Append(s_msg, other);
-                SStr_Append(s_msg, S("'"));
+                const Action* existing = GetAction(conflict->ExistingHandle);
+                const bool isBuiltin = existing && conflict->ExistingHandle.Value <= g_state->BuiltinCount;
+                SStr_Append(s_msg, isBuiltin ? (existing->Locked ? S(" is already bound to locked built-in '") : S(" is already bound to built-in '"))
+                                             : S(" is already bound to '"));
+                SStr_Append(s_msg, conflict->ExistingActionId);
+                SStr_Append(s_msg, isBuiltin ? (existing->Locked ? S("' (reuse via UI::Input::Use(UI::Input::Builtins::...))")
+                                                                 : S("' (reuse via UI::Input::Use(UI::Input::Builtins::...) or call UI::Input::ClearDefaultBindings(...) first)"))
+                                             : S("'"));
             }
+            S_FAIL(s_msg);
+        }
+
+        [[noreturn]] void FailClearDefaults(const SChar* id, const SChar* problem)
+        {
+            static SChar s_msg[384];
+            if (id && id[0]) SStr_Format(s_msg, S("ClearDefaultBindings '%s': %s"), id, problem);
+            else SStr_Format(s_msg, S("ClearDefaultBindings: %s"), problem);
             S_FAIL(s_msg);
         }
 
@@ -462,7 +476,7 @@ namespace UI::Input
         if (const BindingChangeResult conflict = FindConflict(nullptr, defaultItems, defaultCount, options._Locked, true, &conflictIdx);
             !conflict.Applied())
         {
-            FailRegistration(id, S("its default shortcut conflicts"), &defaultItems[conflictIdx].Chord, conflict.Conflict.ExistingActionId);
+            FailRegistration(id, S("its default shortcut conflicts"), &defaultItems[conflictIdx].Chord, &conflict.Conflict);
         }
 
         Action action = {};
@@ -483,6 +497,28 @@ namespace UI::Input
         if (!ApplyPendingOverride(action)) ApplyDefaults(action);
         SArray_Push(&g_state->Actions, action);
         return MakeHandle(g_state->Actions.Count - 1);
+    }
+
+    void ClearDefaultBindings(ActionHandle handle)
+    {
+        if (!g_state) FailClearDefaults(nullptr, S("called before the UI exists; clear defaults in App::Initialize"));
+        if (g_state->CatalogClosed) FailClearDefaults(nullptr, S("called after App::Initialize; clear defaults there"));
+        Action* action = GetAction(handle);
+        if (!action) FailClearDefaults(nullptr, S("unknown action handle"));
+        if (action->Locked) FailClearDefaults(action->Id, S("locked action defaults cannot be cleared"));
+
+        action->Defaults = nullptr;
+        action->DefaultCount = 0;
+        if (!action->HasOverride) SArray_Clear(&action->Bindings);
+        else action->HasOverride = action->Bindings.Count != 0;
+    }
+
+    void ClearDefaultBindings(SpanView<ActionHandle> handles)
+    {
+        if (!g_state) FailClearDefaults(nullptr, S("called before the UI exists; clear defaults in App::Initialize"));
+        if (g_state->CatalogClosed) FailClearDefaults(nullptr, S("called after App::Initialize; clear defaults there"));
+        if (handles.Count > 0 && !handles.Items) FailClearDefaults(nullptr, S("null handle list"));
+        for (u32 i = 0; i < handles.Count; i++) ClearDefaultBindings(handles.Items[i]);
     }
 
     bool Use(ActionHandle handle, bool enabled)
@@ -728,10 +764,10 @@ namespace UI::Input
             reg(Builtins::FocusMenuBar, S("nav.focusMenuBar"), ActionOptions{}.Label(S("Focus the menu bar")).Scope(ActionScope::Global).AllowRepeat()
                 .Default(S_PLATFORM_WINDOWS ? chord(::Input::Key::FromCode(::Input::KeyCode::F10), 0) : chord(::Input::Key::FromCode(::Input::KeyCode::F2), Mod::Control)));
 
-            navAct(Builtins::NewTab, S("tabs.new"), S("New tab"), chord(Keys::Character(u't'), Mod::Primary));
-            navAct(Builtins::CloseTab, S("tabs.close"), S("Close tab"), chord(Keys::Character(u'w'), Mod::Primary));
-            navAct(Builtins::NextTab, S("tabs.next"), S("Next tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary) : chord(Keys::Character(u']'), Mod::Primary | Mod::Shift));
-            navAct(Builtins::PreviousTab, S("tabs.previous"), S("Previous tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary | Mod::Shift) : chord(Keys::Character(u'['), Mod::Primary | Mod::Shift));
+            navAct(Builtins::NewTab, S("tabs.new"), S("New tab"), chord(Keys::Character(u't'), Mod::Primary), false);
+            navAct(Builtins::CloseTab, S("tabs.close"), S("Close tab"), chord(Keys::Character(u'w'), Mod::Primary), false);
+            navAct(Builtins::NextTab, S("tabs.next"), S("Next tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary) : chord(Keys::Character(u']'), Mod::Primary | Mod::Shift), false);
+            navAct(Builtins::PreviousTab, S("tabs.previous"), S("Previous tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary | Mod::Shift) : chord(Keys::Character(u'['), Mod::Primary | Mod::Shift), false);
 
             static constexpr const SChar* c_tabIds[Builtins::SelectTabCount] = { S("tabs.select1"), S("tabs.select2"), S("tabs.select3"), S("tabs.select4"), S("tabs.select5"), S("tabs.select6"), S("tabs.select7"), S("tabs.select8"), S("tabs.select9") };
             static constexpr const SChar* c_tabLabels[Builtins::SelectTabCount] = { S("Select tab 1"), S("Select tab 2"), S("Select tab 3"), S("Select tab 4"), S("Select tab 5"), S("Select tab 6"), S("Select tab 7"), S("Select tab 8"), S("Select last tab") };
@@ -741,8 +777,10 @@ namespace UI::Input
                     chord(Keys::Character((u32)(u'1' + i)), Mod::Primary),
                     chord(::Input::Key::FromCode((::Input::KeyCode)((u16)::Input::KeyCode::Numpad1 + i)), Mod::Primary),
                 };
-                reg(Builtins::SelectTab[i], c_tabIds[i], ActionOptions{}.Label(c_tabLabels[i]).Scope(ActionScope::NavRoot).AllowRepeat().Locked().Defaults(bindings));
+                reg(Builtins::SelectTab[i], c_tabIds[i], ActionOptions{}.Label(c_tabLabels[i]).Scope(ActionScope::NavRoot).AllowRepeat().Defaults(bindings));
             }
+
+            g_state->BuiltinCount = g_state->Actions.Count;
         }
     }
 }

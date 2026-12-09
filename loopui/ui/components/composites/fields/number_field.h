@@ -73,7 +73,7 @@ namespace UI::NumberField
 
     struct State;
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     bool IsFocused(const State* state);

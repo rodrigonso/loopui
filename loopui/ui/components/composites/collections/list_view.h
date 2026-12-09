@@ -29,7 +29,7 @@ namespace UI::ListView
         f32 UniformRowHeight = 0.0f;
     };
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     i64 CursorIndex(const State* state);

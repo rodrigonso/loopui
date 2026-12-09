@@ -154,7 +154,10 @@ one build tree still need a `--session` each.
 **Data directory.** Commands perform real application actions and can save or delete data, so
 the app never uses your normal app-data directory. `start` creates a fresh temporary directory
 unless `--data-dir` is given. The app's log, its captured stdout/stderr (`output.txt`) and
-images (`screenshots/screenshot-N.png`, `screenshots/diff-N.png`) are written there.
+images (`screenshots/screenshot-N.png`, `screenshots/diff-N.png`) are written there. Because
+stdout and stderr are redirected to `output.txt`, Windows apps spawning ConPTY child processes
+must set `STARTF_USESTDHANDLES` with null standard handles so children bind to the pseudoconsole
+rather than inheriting the log file.
 
 **Offscreen.** The app runs offscreen, so it needs no desktop window and never takes OS input.
 To see what it looks like, take a `screenshot`.

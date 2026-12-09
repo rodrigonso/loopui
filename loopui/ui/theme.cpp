@@ -253,6 +253,12 @@ namespace UI::Theme
                 return nullptr;
             }
 
+            if (data->Colors[(u8)ColorToken::Hover].A == 255 || data->Colors[(u8)ColorToken::Pressed].A == 255)
+            {
+                Log::Error(S("Theme: app theme '%s' must use translucent alpha (< 255) for Hover and Pressed overlays"), id);
+                return nullptr;
+            }
+
             if (FindRegisteredEntry(id))
             {
                 Log::Error(S("Theme: duplicate app theme ID '%s'"), id);

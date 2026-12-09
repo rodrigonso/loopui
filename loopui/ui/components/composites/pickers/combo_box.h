@@ -10,7 +10,7 @@ namespace UI::ComboBox
 
     using LabelFn = SString (*)(i64 index, void* context);
 
-    State* MakeState(SArena* arena);
+    State* MakeState();
     void ReleaseState(State* state);
 
     i64 SelectedIndex(const State* state);

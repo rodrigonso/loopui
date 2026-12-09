@@ -142,8 +142,8 @@ namespace UI
         UI::Size Height = {};
         UI::Size MaxWidth = {};
         UI::Size MaxHeight = {};
-        UI::Size MinWidth = {};
-        UI::Size MinHeight = {};
+        UI::Size MinWidth = SizeFit();
+        UI::Size MinHeight = SizeFit();
         u16 Gap = 0;
         u16 CrossGap = 0;
         UI::Inset Inset = {};

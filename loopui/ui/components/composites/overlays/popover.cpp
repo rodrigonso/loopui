@@ -1,9 +1,12 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/popover.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/internal/component.h"
 
 namespace UI::Popover
 {
+    LOOPUI_DEFINE_OVERLAY_STATE(Overlay::FlyoutState, "UI::Popover::State")
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 1);

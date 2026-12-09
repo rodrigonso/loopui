@@ -336,11 +336,11 @@ namespace Gallery
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
             *g = {};
-            g->Notes = UI::ListView::MakeState(permanentArena);
-            g->Tree = UI::TreeView::MakeState(permanentArena);
-            g->Files = UI::TableView::MakeState(permanentArena);
-            g->Countries = UI::FilterableListView::MakeState(permanentArena);
-            g->Palette = UI::CommandPalette::MakeState(permanentArena);
+            g->Notes = UI::ListView::MakeState();
+            g->Tree = UI::TreeView::MakeState();
+            g->Files = UI::TableView::MakeState();
+            g->Countries = UI::FilterableListView::MakeState();
+            g->Palette = UI::CommandPalette::MakeState();
 
             const f32 noteHeight = UI::Sp(48);
             const f32 headerHeight = UI::Sp(28);
@@ -388,7 +388,16 @@ namespace Gallery
         }
 
         void BuildLayers() { BuildPalette(); }
+
+        void Shutdown()
+        {
+            UI::ListView::ReleaseState(g->Notes);
+            UI::TreeView::ReleaseState(g->Tree);
+            UI::TableView::ReleaseState(g->Files);
+            UI::FilterableListView::ReleaseState(g->Countries);
+            UI::CommandPalette::ReleaseState(g->Palette);
+        }
     }
 
-    const Page CollectionsPage = { S("Collections"), Initialize, Build, BuildLayers };
+    const Page CollectionsPage = { S("Collections"), Initialize, Build, BuildLayers, Shutdown };
 }

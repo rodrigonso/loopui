@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/filterable_list_view_internal.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
 
 namespace UI::FilterableListView
@@ -73,11 +74,16 @@ namespace UI::FilterableListView
         return out;
     }
 
-    State* MakeState(SArena* arena, u32 inputCapacity)
+    namespace
     {
-        State* state = SArena_PushAndZeroStruct(arena, State);
-        state->FilterInput = TextInput::MakeState(arena, inputCapacity);
-        state->InnerList = ListView::MakeState(arena);
+        UI::Internal::StatePool<State> g_statePool("UI::FilterableListView::State");
+    }
+
+    State* MakeState(u32 inputCapacity)
+    {
+        State* state = g_statePool.Alloc();
+        state->FilterInput = TextInput::MakeState(inputCapacity);
+        state->InnerList = ListView::MakeState();
         return state;
     }
 
@@ -86,6 +92,7 @@ namespace UI::FilterableListView
         if (!state) return;
         TextInput::ReleaseState(state->FilterInput);
         ListView::ReleaseState(state->InnerList);
+        g_statePool.Free(state);
     }
 
     f32 ComputeHeight(const Options& options, const ListView::Model& rows, f32 dividerThickness)

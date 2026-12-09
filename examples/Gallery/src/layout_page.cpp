@@ -336,11 +336,11 @@ namespace Gallery
         void Initialize(SArena* permanentArena)
         {
             g = SArena_PushAndZeroStruct(permanentArena, State);
-            g->Split = UI::SplitView::MakeState(permanentArena, 0.3f);
-            g->Stack = UI::SplitView::MakeState(permanentArena, 0.5f);
-            g->Faq = UI::Accordion::MakeState(permanentArena);
-            g->Settings = UI::Accordion::MakeState(permanentArena);
-            g->Files = UI::Accordion::MakeState(permanentArena);
+            g->Split = UI::SplitView::MakeState(0.3f);
+            g->Stack = UI::SplitView::MakeState(0.5f);
+            g->Faq = UI::Accordion::MakeState();
+            g->Settings = UI::Accordion::MakeState();
+            g->Files = UI::Accordion::MakeState();
             g->LastCrumb = -1;
             UI::Accordion::SetExpanded(g->Faq, 1, true);
             UI::Accordion::SetExpanded(g->Settings, 1, true);
@@ -359,7 +359,16 @@ namespace Gallery
         }
 
         void BuildLayers() {}
+
+        void Shutdown()
+        {
+            UI::SplitView::ReleaseState(g->Split);
+            UI::SplitView::ReleaseState(g->Stack);
+            UI::Accordion::ReleaseState(g->Faq);
+            UI::Accordion::ReleaseState(g->Settings);
+            UI::Accordion::ReleaseState(g->Files);
+        }
     }
 
-    const Page LayoutPage = { S("Layout"), Initialize, Build, BuildLayers };
+    const Page LayoutPage = { S("Layout"), Initialize, Build, BuildLayers, Shutdown };
 }

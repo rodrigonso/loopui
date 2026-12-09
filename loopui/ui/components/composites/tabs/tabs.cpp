@@ -3,6 +3,7 @@
 #include "loopui/ui/animations.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/reorder_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -524,8 +525,8 @@ namespace UI::Tabs
                        : collapsed ? SizePixels(m.TabHeight)
                                    : SizeFill())
                 .Height(collapsed ? SizePixels(m.TabHeight) : SizeFit())
-                .MinWidth(isVertical ? Size{} : SizePixels(m.ShrinkTabWidth))
-                .MinHeight(collapsed ? Size{} : SizePixels(m.TabHeight))
+                .MinWidth(isVertical ? SizeFit() : SizePixels(m.ShrinkTabWidth))
+                .MinHeight(collapsed ? SizeFit() : SizePixels(m.TabHeight))
                 .FlexShrink(isVertical ? (u8)0 : (u8)1)
                 .Overflow(isVertical ? Overflow::Visible : Overflow::Hidden)
                 .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::SpaceBetween);
@@ -1395,9 +1396,18 @@ namespace UI::Tabs
         return -1;
     }
 
-    State* MakeState(SArena* arena)
+    namespace
     {
-        return SArena_PushAndZeroStruct(arena, State);
+        UI::Internal::StatePool<State> g_statePool("UI::Tabs::State");
+    }
+
+    State* MakeState() { return g_statePool.Alloc(); }
+
+    void ReleaseState(State* state)
+    {
+        if (!state) return;
+        CancelDrag(state->Drag.ElemID);
+        g_statePool.Free(state);
     }
 
     Element& Begin(const SChar* id, State* state, const Options& options)

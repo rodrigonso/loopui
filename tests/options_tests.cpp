@@ -147,14 +147,18 @@ namespace
 
     SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
 
-    SArena* g_permanent = nullptr;
     void* g_state = nullptr;
+    void (*g_releaseState)(void*) = nullptr;
     bool g_created = false;
 
-    template <typename TState> TState* State(TState* (*make)(SArena*))
+    template <typename TState, void (*Release)(TState*)> TState* State(TState* (*make)())
     {
         g_created = !g_state;
-        if (!g_state) g_state = make(g_permanent);
+        if (!g_state)
+        {
+            g_state = make();
+            g_releaseState = [](void* state) { Release((TState*)state); };
+        }
         return (TState*)g_state;
     }
 
@@ -299,27 +303,27 @@ namespace
         { "TextInput",
             []
             {
-                auto* state = State<UI::TextInput::State>([](SArena* arena) { return UI::TextInput::MakeState(arena); });
+                auto* state = State<UI::TextInput::State, UI::TextInput::ReleaseState>([] { return UI::TextInput::MakeState(); });
                 if (g_created) UI::TextInput::SetText(state, S("Some text"), 9);
                 UI::TextInput::Build(S("c"), state, Options<UI::TextInput::Options>());
             } },
         { "TextEditor",
             []
             {
-                auto* state = State<UI::TextEditor::State>([](SArena* arena) { return UI::TextEditor::MakeState(arena, 4096); });
+                auto* state = State<UI::TextEditor::State, UI::TextEditor::ReleaseState>([] { return UI::TextEditor::MakeState(4096); });
                 if (g_created) UI::TextEditor::SetText(state, S("Some text\nin two lines"), 22);
                 UI::TextEditor::Build(S("c"), state, Options<UI::TextEditor::Options>());
             } },
         { "NumberField",
             []
             {
-                auto* state = State<UI::NumberField::State>([](SArena* arena) { return UI::NumberField::MakeState(arena); });
+                auto* state = State<UI::NumberField::State, UI::NumberField::ReleaseState>([] { return UI::NumberField::MakeState(); });
                 UI::NumberField::Build(S("c"), state, 42.0, Options<UI::NumberField::Options>());
             } },
         { "TagInput",
             []
             {
-                auto* state = State<UI::TagInput::State>([](SArena* arena) { return UI::TagInput::MakeState(arena, 8, 16); });
+                auto* state = State<UI::TagInput::State, UI::TagInput::ReleaseState>([] { return UI::TagInput::MakeState(8, 16); });
                 if (g_created)
                 {
                     UI::TagInput::Add(state, S("design"), 6);
@@ -330,31 +334,31 @@ namespace
         { "Calendar",
             []
             {
-                auto* state = State<UI::Calendar::State>([](SArena* arena) { return UI::Calendar::MakeState(arena); });
+                auto* state = State<UI::Calendar::State, UI::Calendar::ReleaseState>([] { return UI::Calendar::MakeState(); });
                 UI::Calendar::Build(S("c"), state, UI::Calendar::Date{ 2024, 5, 17 }, Options<UI::Calendar::Options>());
             } },
         { "DatePicker",
             []
             {
-                auto* state = State<UI::DatePicker::State>([](SArena* arena) { return UI::DatePicker::MakeState(arena); });
+                auto* state = State<UI::DatePicker::State, UI::DatePicker::ReleaseState>([] { return UI::DatePicker::MakeState(); });
                 UI::DatePicker::Build(S("c"), state, UI::Calendar::Date{ 2024, 5, 17 }, Options<UI::DatePicker::Options>());
             } },
         { "TimePicker",
             []
             {
-                auto* state = State<UI::TimePicker::State>([](SArena* arena) { return UI::TimePicker::MakeState(arena); });
+                auto* state = State<UI::TimePicker::State, UI::TimePicker::ReleaseState>([] { return UI::TimePicker::MakeState(); });
                 UI::TimePicker::Build(S("c"), state, UI::TimePicker::TimeOfDay{ 14, 30 }, Options<UI::TimePicker::Options>());
             } },
         { "ColorPicker",
             []
             {
-                auto* state = State<UI::ColorPicker::State>([](SArena* arena) { return UI::ColorPicker::MakeState(arena); });
+                auto* state = State<UI::ColorPicker::State, UI::ColorPicker::ReleaseState>([] { return UI::ColorPicker::MakeState(); });
                 UI::ColorPicker::Build(S("c"), state, Color(0x30A46C), Options<UI::ColorPicker::Options>());
             } },
         { "Accordion",
             []
             {
-                auto* state = State<UI::Accordion::State>([](SArena* arena) { return UI::Accordion::MakeState(arena); });
+                auto* state = State<UI::Accordion::State, UI::Accordion::ReleaseState>([] { return UI::Accordion::MakeState(); });
                 if (g_created) UI::Accordion::SetExpanded(state, 1, true);
                 UI::Accordion::Begin(S("c"), state, Options<UI::Accordion::Options>());
                 if (UI::Accordion::BeginItem(state, 1, Label(S("First")))) UI::Text(S("a"), Label(S("Content")));
@@ -366,7 +370,7 @@ namespace
         { "AccordionItem",
             []
             {
-                auto* state = State<UI::Accordion::State>([](SArena* arena) { return UI::Accordion::MakeState(arena); });
+                auto* state = State<UI::Accordion::State, UI::Accordion::ReleaseState>([] { return UI::Accordion::MakeState(); });
                 UI::Accordion::Begin(S("list"), state);
                 if (UI::Accordion::BeginItem(state, 1, Label(S("A section title")), Options<UI::Accordion::ItemOptions>())) UI::Text(S("a"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
@@ -375,7 +379,7 @@ namespace
         { "SplitView",
             []
             {
-                auto* state = State<UI::SplitView::State>([](SArena* arena) { return UI::SplitView::MakeState(arena, 0.3f); });
+                auto* state = State<UI::SplitView::State, UI::SplitView::ReleaseState>([] { return UI::SplitView::MakeState(0.3f); });
                 UI::SplitView::Begin(S("c"), state, Options<UI::SplitView::Options>());
                 UI::SplitView::BeginItem(state, 0);
                 UI::Text(S("a"), Label(S("One")));
@@ -388,8 +392,8 @@ namespace
         { "Popover",
             []
             {
-                auto* state = State<UI::Popover::State>([](SArena* arena) { return UI::Popover::MakeState(arena); });
-                if (g_created) UI::Overlay::Open(state);
+                auto* state = State<UI::Popover::State, UI::Popover::ReleaseState>([] { return UI::Popover::MakeState(); });
+                if (g_created) UI::Popover::Open(state);
                 if (UI::Popover::Begin(S("c"), state, Rect32{ 200, 100, 300, 130 }, Options<UI::Popover::Options>()))
                 {
                     UI::Text(S("a"), Label(S("One")));
@@ -400,8 +404,8 @@ namespace
         { "Sheet",
             []
             {
-                auto* state = State<UI::Sheet::State>([](SArena* arena) { return UI::Sheet::MakeState(arena); });
-                if (g_created) UI::Overlay::Open(state);
+                auto* state = State<UI::Sheet::State, UI::Sheet::ReleaseState>([] { return UI::Sheet::MakeState(); });
+                if (g_created) UI::Sheet::Open(state);
                 if (UI::Sheet::Begin(S("c"), state, Options<UI::Sheet::Options>().Title(S("A sheet"))))
                 {
                     UI::Text(S("a"), Label(S("One")));
@@ -412,8 +416,8 @@ namespace
         { "Modal",
             []
             {
-                auto* state = State<UI::Modal::State>([](SArena* arena) { return UI::Modal::MakeState(arena); });
-                if (g_created) UI::Overlay::Open(state);
+                auto* state = State<UI::Modal::State, UI::Modal::ReleaseState>([] { return UI::Modal::MakeState(); });
+                if (g_created) UI::Modal::Open(state);
                 if (UI::Modal::Begin(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog"))))
                 {
                     UI::Text(S("a"), Label(S("One")));
@@ -424,7 +428,7 @@ namespace
         { "Toast",
             []
             {
-                auto* state = State<UI::Toast::State>([](SArena* arena) { return UI::Toast::MakeState(arena); });
+                auto* state = State<UI::Toast::State, UI::Toast::ReleaseState>([] { return UI::Toast::MakeState(); });
                 if (g_created)
                 {
                     UI::Toast::Params params = {};
@@ -445,7 +449,7 @@ namespace
         { "ListView",
             []
             {
-                auto* state = State<UI::ListView::State>([](SArena* arena) { return UI::ListView::MakeState(arena); });
+                auto* state = State<UI::ListView::State, UI::ListView::ReleaseState>([] { return UI::ListView::MakeState(); });
                 UI::ListView::RowInfo rows[3] = {};
                 for (u32 i = 0; i < 3; ++i)
                 {
@@ -469,10 +473,17 @@ namespace
 
     const Component* g_component = nullptr;
 
-    void Initialize(SArena* permanentArena, SArena*, const SChar*)
+    void Initialize(SArena*, SArena*, const SChar*)
     {
-        g_permanent = permanentArena;
         g_state = nullptr;
+        g_releaseState = nullptr;
+    }
+
+    void Shutdown()
+    {
+        if (g_releaseState && g_state) g_releaseState(g_state);
+        g_state = nullptr;
+        g_releaseState = nullptr;
     }
 
     struct Exemption
@@ -570,6 +581,7 @@ void RunOptionsTests()
     config.AppName = S("LoopUIOptionsTests");
     config.Initialize = Initialize;
     config.Build = Build;
+    config.Shutdown = Shutdown;
 
     u32 inert = 0;
     u32 stale = 0;
