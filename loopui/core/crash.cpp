@@ -11,7 +11,7 @@ namespace Crash
 
     namespace
     {
-        constexpr u32 c_maxRegions = 64;
+        constexpr u32 c_maxRegions = 256;
 
         struct Region
         {

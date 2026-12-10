@@ -492,13 +492,16 @@ background tasks is not.
 | `elements.live` | Elements in the last frame. |
 | `elements.built` | Elements built, summed over frames: an element built in 10 frames counts 10. |
 | `elements.created`, `elements.retired` | Elements built for the first time, and elements dropped after a frame that didn't build them. |
+| `states.live` | Stateful UI component states currently live (excluding states already passed to `ReleaseState` this frame). |
+| `states.created`, `states.released`, `states.change` | Component states allocated via `MakeState`, released via `ReleaseState`, and their net change (`created - released`) since the reset. |
 | `layout.computed`, `layout.cached` | Elements whose size was worked out, and measurements taken from the frame's cache instead, including a size reused when an element is offered exactly the size it already measured to. |
 | `text.requests`, `text.shaped` | Strings laid out, and those that missed the shaping cache and were shaped. |
 | `text.cacheResets` | Times the shaping cache filled up and was emptied. |
 | `glyphs.rasterized` | Glyphs drawn into the glyph atlas. |
 | `draw.calls`, `draw.instances`, `draw.pathTriangles` | Draw commands, instances and path triangles recorded. |
-| `memory.frameArenaPeak` | The most any frame's scratch memory used, in bytes. |
-| `memory.arenaCommitted`, `memory.arenaCommittedChange` | Memory committed to the app's arenas, in bytes, and its change since the reset, which can be negative. The harness's own memory is left out. |
+| `memory.framePeak` | The most any frame's scratch memory used, in bytes. |
+| `memory.committed`, `memory.committedChange` | Memory committed to the app's arenas and pools, in bytes, and its change since the reset, which can be negative. The harness's own memory is left out. |
+| `memory.pools` | Active internal UI pools (`kind`: `"state"` or `"element"`), each with `name`, `live` slot count, and `committed` bytes, sorted by committed memory descending. |
 
 `busiest` lists the `--top` elements (5 by default, 0 for none) that did the most of one kind of
 work, given by `--by`: `elements.built`, `elements.created`, `layout.computed` (the default),

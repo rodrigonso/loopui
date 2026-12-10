@@ -5,6 +5,7 @@
 #include "harness/protocol.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/core/types/spool.h"
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -111,6 +112,17 @@ namespace
         UI::Text(S("kept"), kept);
     }
 
+    S_NOINLINE void TouchDecommittedPoolSlot()
+    {
+        SPool* pool = SPool_Create({ .Name = "test pool", .SlotSize = 4096, .SlotAlignment = 8 });
+        void* firstSlab[16] = {};
+        for (u32 i = 0; i < 16; ++i) firstSlab[i] = SPool_Alloc(pool);
+        void* secondSlab = SPool_Alloc(pool);
+        for (u32 i = 0; i < 16; ++i) SPool_Free(pool, firstSlab[i]);
+        SPool_Free(pool, secondSlab);
+        *(volatile u8*)secondSlab = 1;
+    }
+
     S_NOINLINE int DieLeakedState(const SChar* directory)
     {
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
@@ -202,6 +214,7 @@ namespace
         else if (!strcmp(how, "arena")) AllocateWrapped();
         else if (!strcmp(how, "push_count")) PushTooMany();
         else if (!strcmp(how, "release_twice")) ReleaseTwice();
+        else if (!strcmp(how, "stale_pool")) TouchDecommittedPoolSlot();
         return 0;
     }
 
@@ -240,6 +253,7 @@ namespace
 #endif
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
+        { .How = "stale_pool", .Kind = S("access_violation"), .MemoryHas = S("test pool"), .Function = S("TouchDecommittedPoolSlot") },
         { .How = "leaked_state", .Kind = S("fail"), .MessageHas = S("Unreleased UI component state detected at shutdown"), .Thread = S("ui"),
             .Function = S("DieLeakedState") },
         { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },

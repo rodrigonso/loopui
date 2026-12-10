@@ -46,11 +46,29 @@ namespace UI::Internal
     {
         const StatePoolDesc* Desc = nullptr;
         SPool* Slots = nullptr;
+        u32 PendingFrees = 0;
         StatePoolNode* Next = nullptr;
+    };
+
+    struct PoolStats
+    {
+        const SChar* Name = nullptr;
+        const SChar* Kind = nullptr;
+        u32 Live = 0;
+        u64 Committed = 0;
+    };
+
+    struct MemorySnapshot
+    {
+        u32 StateLive = 0;
+        PoolStats* Pools = nullptr;
+        u32 PoolCount = 0;
     };
 
     void* AllocState(const StatePoolDesc& desc);
     void FreeState(const StatePoolDesc& desc, void* ptr);
+    MemorySnapshot SnapshotMemory(SArena* arena);
+    void CheckOrphanStatePoolLeaks();
 
     struct DeferredCleanup
     {

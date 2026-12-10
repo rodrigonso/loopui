@@ -9,9 +9,11 @@ wait --frames 30
 perf frames == 30
 perf elements.created == 0
 perf elements.retired == 0
+perf states.created == 0
+perf states.released == 0
 perf text.shaped == 0
 perf glyphs.rasterized == 0
-perf memory.arenaCommittedChange == 0
+perf memory.committedChange == 0
 
 test "opening a page" --reduced-motion
 perf --reset

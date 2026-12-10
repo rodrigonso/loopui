@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/spool.h"
+#include "loopui/core/crash_internal.h"
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/core/memory/memory_internal.h"
 
@@ -184,12 +185,14 @@ SPool* SPool_Create(const SPoolDesc& desc)
     pool->Records = SArena_PushArray<Slab>(meta, pool->RecordCapacity);
     pool->Head = pool->Tail = None;
     pool->EmptyKept = None;
+    Crash::NoteRegion(pool->Slabs, pool->SlabsReserved, pool->Name ? pool->Name : "pool");
     return pool;
 }
 
 void SPool_Release(SPool* pool)
 {
     if (!pool) return;
+    Crash::ForgetRegion(pool->Slabs);
     Memory::Release(pool->Slabs, pool->SlabsReserved);
     SArena_AddCommitted(-(i64)pool->Committed);
     SArena_Release(pool->Meta);
