@@ -101,7 +101,13 @@ namespace Harness::Platform
             return true;
         }
 
-        void AddToTree(const char* directory, const char* skip, Tree* tree)
+        void RecordTreeFile(const char* path, u64 modified, Tree* tree)
+        {
+            if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
+                tree->Newest = modified;
+        }
+
+        void AddToTree(const char* directory, const char* skip, bool (*accept)(const SChar* name), Tree* tree)
         {
             ForEachEntry(directory, [&](const char* path, const char* name, const struct stat& info)
             {
@@ -109,14 +115,16 @@ namespace Harness::Platform
                 if (S_ISDIR(info.st_mode))
                 {
                     if (!strcasecmp(name, "tests")) return;
-                    if (!skip || strcmp(path, skip)) AddToTree(path, skip, tree);
+                    if (!skip || strcmp(path, skip)) AddToTree(path, skip, accept, tree);
                     return;
                 }
-                if (!S_ISREG(info.st_mode) || EndsWith(name, ".test") || EndsWith(name, ".md")) return;
-                const u64 modified = Nanoseconds(info.st_mtimespec);
-                tree->Stamp += (modified ^ ((u64)info.st_size << 20)) * 0x9E3779B97F4A7C15ull + 1;
-                if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
-                    tree->Newest = modified;
+                if (!S_ISREG(info.st_mode)) return;
+                if (accept)
+                {
+                    SChar wideName[NAME_MAX + 1];
+                    if (!FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
+                }
+                RecordTreeFile(path, Nanoseconds(info.st_mtimespec), tree);
             });
         }
 
@@ -758,11 +766,19 @@ namespace Harness::Platform
         return true;
     }
 
-    void ScanTree(const SChar* directory, const SChar* skip, Tree* tree)
+    void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
     {
         char path[PATH_MAX], skipped[PATH_MAX];
         if (!Utf8(directory, path, sizeof(path)) || (skip && !Utf8(skip, skipped, sizeof(skipped)))) return;
-        AddToTree(path, skip ? skipped : nullptr, tree);
+        AddToTree(path, skip ? skipped : nullptr, accept, tree);
+    }
+
+    void ScanFile(const SChar* path, Tree* tree)
+    {
+        char name[PATH_MAX];
+        struct stat info = {};
+        if (!Utf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
+        RecordTreeFile(name, Nanoseconds(info.st_mtimespec), tree);
     }
 
     u64 ModifiedTime(const SChar* path)
@@ -846,60 +862,6 @@ namespace Harness::Platform
         return ok;
     }
 
-    bool OpenTerminal(const SChar* const* arguments, u32 count)
-    {
-        SChar temp[PATH_MAX];
-        char script[PATH_MAX];
-        const char* c_name = "/loopui-watch-XXXXXX.command";
-        if (!TempDirectory(temp, PATH_MAX) || !Utf8(temp, script, sizeof(script))
-            || strlen(script) + strlen(c_name) >= sizeof(script))
-            return false;
-        strcat(script, c_name);
-        const int fd = mkstemps(script, 8);
-        if (fd < 0) return false;
-        const SArenaTemp scratch = SArena_BeginScratch();
-        u32 capacity = 64;
-        for (u32 i = 0; i < count; ++i) capacity += SStr_ToUtf8(arguments[i], SStr_Length(arguments[i]), nullptr, 0) * 4 + 3;
-        auto* text = SArena_PushArrayRaw<char>(scratch.Arena, capacity);
-        u32 length = (u32)snprintf(text, capacity, "#!/bin/sh\nrm -f \"$0\"\nexec");
-        for (u32 i = 0; i < count; ++i)
-        {
-            const u32 units = SStr_Length(arguments[i]);
-            const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
-            auto* argument = SArena_PushArrayRaw<char>(scratch.Arena, (size_t)bytes + 1);
-            SStr_ToUtf8(arguments[i], units, argument, bytes);
-            text[length++] = ' ';
-            text[length++] = '\'';
-            for (u32 j = 0; j < bytes; ++j)
-            {
-                if (argument[j] == '\'')
-                {
-                    memcpy(text + length, "'\\''", 4);
-                    length += 4;
-                }
-                else text[length++] = argument[j];
-            }
-            text[length++] = '\'';
-        }
-        text[length++] = '\n';
-        bool ok = WriteAll(fd, text, length) && fchmod(fd, 0700) == 0;
-        SArena_EndScratch(scratch);
-        close(fd);
-        if (ok)
-        {
-            char program[] = "/usr/bin/open";
-            char* argv[] = { program, script, nullptr };
-            pid_t pid = 0;
-            int status = 0;
-            ok = !posix_spawn(&pid, program, nullptr, nullptr, argv, environ);
-            while (ok && waitpid(pid, &status, 0) < 0)
-                if (errno != EINTR) ok = false;
-            ok = ok && WIFEXITED(status) && !WEXITSTATUS(status);
-        }
-        if (!ok) unlink(script);
-        return ok;
-    }
-
     bool OpenDetached(const SChar* const* arguments, u32 count)
     {
         const SArenaTemp scratch = SArena_BeginScratch();
@@ -973,8 +935,6 @@ namespace Harness::Platform
         if (file->View && file->Size) munmap(file->View, (size_t)file->Size);
         *file = {};
     }
-
-    bool EnableColors() { return isatty(STDOUT_FILENO) != 0; }
 
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols)
     {

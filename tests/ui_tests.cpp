@@ -23,10 +23,12 @@
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/controls/toggle.h"
+#include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
+#include "loopui/ui/components/composites/collections/filterable_list_view.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
@@ -606,9 +608,9 @@ namespace
         const Panel opened = SubmenuPanel(app->Engine);
         CHECK(opened.Open && opened.Opacity == 1.0);
 
-        DO(app->Engine, "pointer move 620 20");
-        DO(app->Engine, "pointer down 620 20");
-        DO(app->Engine, "pointer up 620 20");
+        DO(app->Engine, "pointer move 620,20");
+        DO(app->Engine, "pointer down 620,20");
+        DO(app->Engine, "pointer up 620,20");
         for (u32 frame = 0; frame < 30; ++frame)
         {
             const Panel panel = SubmenuPanel(app->Engine);
@@ -1472,16 +1474,57 @@ namespace
         DO(app->Engine, "key Primary+Alt+`");
         result = Automation::Result(DO(app->Engine, "key Primary+i --wait"));
         const Json::Value* reasons = result ? Json::Get(result, S("reasons")) : nullptr;
-        CHECK(result && !Json::AsBool(Json::Get(result, S("settled"))) && reasons && Json::IsArray(reasons) && reasons->ArrayValue.Count);
+        const Json::Value* requesters = result ? Json::Get(result, S("requesters")) : nullptr;
+        CHECK(result && !Json::AsBool(Json::Get(result, S("settled")))
+            && reasons && Json::IsArray(reasons) && reasons->ArrayValue.Count
+            && requesters && Json::IsArray(requesters) && requesters->ArrayValue.Count
+            && IsText(Json::Get(&requesters->ArrayValue.Items[0], S("id")), S("__debug_overlay")));
         DO(app->Engine, "assert count.text == 2");
-        FAILS(app->Engine, "wait --max-frames 5", "settle_timeout");
+        const Json::Value& timeout = FAILS(app->Engine, "wait --max-frames 5", "settle_timeout");
+        const Json::Value* timeoutRequesters = ErrorDetail(timeout, S("requesters"));
+        CHECK(timeoutRequesters && Json::IsArray(timeoutRequesters) && timeoutRequesters->ArrayValue.Count
+            && IsText(Json::Get(&timeoutRequesters->ArrayValue.Items[0], S("id")), S("__debug_overlay")));
+        Close(app);
+    }
+
+    void LoopingAnimationsDoNotBlockSettle()
+    {
+        static int s_finiteFrames = 0;
+        s_finiteFrames = 0;
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []()
+        {
+            if (UI::Button(S("pulse"), SString_Literal(UI::GetArena(), S("Pulse"))).Activated()) s_finiteFrames = 3;
+            if (s_finiteFrames > 0 && --s_finiteFrames >= 0) UI::RequestNextFrame(UI::FrameReason::Animation);
+            UI::Spinner(S("busy_spinner"));
+            UI::ProgressBar(S("busy_progress"), 0.0f, UI::ProgressOptions{}.Indeterminate());
+        };
+        Session* app = OpenApp(config, { 640, 480 }, false);
+        const Json::Value* result = Automation::Result(DO(app->Engine, "wait"));
+        const Json::Value* looping = result ? Json::Get(result, S("looping")) : nullptr;
+        CHECK(result && Json::Get(result, S("frames")) && looping && Json::IsArray(looping) && looping->ArrayValue.Count == 2);
+        CHECK((IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_spinner"))
+                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_progress")))
+            || (IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_progress"))
+                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_spinner"))));
+
+        DO(app->Engine, "pointer move 500,400 --wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf requested.looping >= 2");
+        DO(app->Engine, "perf requested.animation == 0");
+
+        result = Automation::Result(DO(app->Engine, "click pulse --wait"));
+        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("looping")));
+        DO(app->Engine, "perf requested.animation >= 3");
         Close(app);
     }
 
     void Resize()
     {
         Session* app = Open<0>();
-        const Json::Value& reply = DO(app->Engine, "resize 320 200 --wait");
+        const Json::Value& reply = DO(app->Engine, "resize 320x200 --wait");
         const Json::Value* result = Automation::Result(reply);
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         {
@@ -1502,14 +1545,22 @@ namespace
             return value && Json::IsString(value) && !SStr_Compare(Json::AsString(value), expected);
         };
         const Json::Value* result = Automation::Result(DO(app->Engine, "prefer"));
-        CHECK(text(result, S("theme"), S("dark")) && text(result, S("motion"), S("reduced")) && Json::AsNumber(Json::Get(result, S("scale"))) == 1);
-        CHECK(Json::AsBool(Json::Get(result, S("dark"))));
+        CHECK(text(result, S("systemTheme"), S("dark")) && text(result, S("effectiveTheme"), S("dark"))
+            && !Json::AsBool(Json::Get(result, S("themeOverridden")))
+            && text(result, S("motion"), S("reduced")) && Json::AsNumber(Json::Get(result, S("scale"))) == 1);
 
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
-        CHECK(text(result, S("theme"), S("light")) && !Json::AsBool(Json::Get(result, S("dark"))));
+        CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("light"))
+            && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
         CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
 
-        DO(app->Engine, "resize 320 200");
+        CHECK(UI::Settings::SetThemeId(S("Dark")));
+        result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
+        CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("dark"))
+            && Json::AsBool(Json::Get(result, S("themeOverridden"))) && text(result, S("appTheme"), S("Dark")));
+        CHECK(UI::Settings::SetThemeId(S("System")));
+
+        DO(app->Engine, "resize 320x200");
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         {
@@ -1698,7 +1749,7 @@ namespace
         DO(app->Engine, "wait");
         const f32 viewport = UI::ListCore::ViewportExtent(list, UI::FlexDirection::Column);
         CHECK(viewport == 200.0f);
-        DO(app->Engine, "scroll list --y 5000 --wait");
+        DO(app->Engine, "scroll list --by 0,5000 --wait");
         const f32 end = ListApp::c_rows * ListApp::c_rowHeight - viewport;
         CHECK(UI::ListCore::ScrollPixels(list, UI::FlexDirection::Column) == end);
 
@@ -1783,14 +1834,14 @@ namespace
         {
             switch (next(7))
             {
-            case 0: SStr_Format(line, S("pointer move %u %u"), next(640), next(480)); break;
-            case 1: SStr_Format(line, S("pointer %s %u %u --button %s"), next(2) ? S("down") : S("up"), next(640), next(480),
+            case 0: SStr_Format(line, S("pointer move %u,%u"), next(640), next(480)); break;
+            case 1: SStr_Format(line, S("pointer %s %u,%u --button %s"), next(2) ? S("down") : S("up"), next(640), next(480),
                         next(4) ? S("left") : S("right"));
                 break;
             case 2: SStr_Format(line, S("key %s"), c_keys[next(sizeof(c_keys) / sizeof(c_keys[0]))]); break;
             case 3: SStr_Format(line, S("type \"r%u\""), next(1000)); break;
             case 4: SStr_Format(line, S("click %s"), c_targets[next(sizeof(c_targets) / sizeof(c_targets[0]))]); break;
-            case 5: SStr_Format(line, S("scroll root --y %d"), (i32)next(400) - 200); break;
+            case 5: SStr_Format(line, S("scroll root --by 0,%d"), (i32)next(400) - 200); break;
             default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
             }
             const Json::Value& reply = Automation::Run(app->Engine, line);
@@ -1802,7 +1853,7 @@ namespace
                 Print(reply);
             }
         }
-        DO(app->Engine, "pointer up 1 1");
+        DO(app->Engine, "pointer up 1,1");
         DO(app->Engine, "query --depth 1");
         Close(app);
     }
@@ -2054,7 +2105,7 @@ namespace
 
         UI::TextEditor::SetText(output, S("one\ntwo"), 7);
         DO(app->Engine, "wait --frames 2");
-        const Json::Value* scrolled = ErrorDetail(FAILS(app->Engine, "scroll output --y 300", "blocked_target"), S("blockedBy"));
+        const Json::Value* scrolled = ErrorDetail(FAILS(app->Engine, "scroll output --by 0,300", "blocked_target"), S("blockedBy"));
         const Json::Value* scrolledId = scrolled ? Json::Get(scrolled, S("id")) : nullptr;
         CHECK(scrolledId && Json::IsString(scrolledId) && !SStr_Compare(Json::AsString(scrolledId), S("page")));
 
@@ -2066,7 +2117,7 @@ namespace
             length += SStr_Format(text + length, c_capacity - length, i + 1 < c_lines ? S("line %u\n") : S("line %u"), i);
         UI::TextEditor::SetText(output, text, length);
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "scroll output --y 10000 --wait");
+        DO(app->Engine, "scroll output --by 0,10000 --wait");
         DO(app->Engine, "assert page.scroll.y == 0");
         const UI::TextEditor::ViewportInfo view = UI::TextEditor::Viewport(output);
         const f32 below = (f32)c_lines * view.LineHeight
@@ -2365,8 +2416,8 @@ namespace
         Session* app = OpenApp(config, { 640, 480 });
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
-        DO(engine, "pointer down 100 20");
-        DO(engine, "pointer up 100 20");
+        DO(engine, "pointer down 100,20");
+        DO(engine, "pointer up 100,20");
         CHECK(OutOfViewApp::Clicks == 1);
 
         OutOfViewApp::Pushed = true;
@@ -2374,8 +2425,8 @@ namespace
         DO(engine, "assert badge.geometry.border.width == 40");
         const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 30,30"))), S("color"));
         CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#ff0000ff")) == 0);
-        DO(engine, "pointer down 100 20");
-        DO(engine, "pointer up 100 20");
+        DO(engine, "pointer down 100,20");
+        DO(engine, "pointer up 100,20");
         CHECK(OutOfViewApp::Clicks == 1);
         Close(app);
     }
@@ -2434,18 +2485,10 @@ namespace
     struct ExpandAllApp
     {
         static inline UI::TreeView::State* Tree = nullptr;
-        static inline UI::TreeView::Node Nodes[5] = {};
+        static inline UI::TreeView::Node* Nodes = nullptr;
+        static inline i64 NodeCount = 0;
 
-        static void Initialize(SArena*, SArena*, const SChar*)
-        {
-            Tree = UI::TreeView::MakeState();
-            Nodes[0] = { 1, 0, true };
-            Nodes[1] = { 2, 1, true };
-            Nodes[2] = { 3, 2, false };
-            Nodes[3] = { 4, 0, true };
-            Nodes[4] = { 5, 4, false };
-        }
-
+        static void Initialize(SArena*, SArena*, const SChar*) { Tree = UI::TreeView::MakeState(); }
         static void Shutdown() { UI::TreeView::ReleaseState(Tree); }
 
         static void Build()
@@ -2455,13 +2498,16 @@ namespace
             if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) UI::TreeView::CollapseAll(Tree);
             if (UI::Button(S("close_two"), SString_Literal(frame, S("Close 2"))).Activated()) UI::TreeView::SetExpanded(Tree, 2, false);
             static const u64 s_first = 1;
-            if (UI::Button(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated()) UI::TreeView::SetSubtreesExpanded(Tree, Nodes, 5, &s_first, 1, true);
-            if (UI::Button(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated()) UI::TreeView::SetSubtreesExpanded(Tree, Nodes, 5, &s_first, 1, false);
+            if (UI::Button(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated())
+                UI::TreeView::SetSubtreesExpanded(Tree, Nodes, NodeCount, &s_first, 1, true);
+            if (UI::Button(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated())
+                UI::TreeView::SetSubtreesExpanded(Tree, Nodes, NodeCount, &s_first, 1, false);
+            if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal 3"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
             UI::TreeView::Params params = {};
             params.Nodes = Nodes;
-            params.NodeCount = 5;
+            params.NodeCount = NodeCount;
             params.NodesRevision = 1;
-            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(240)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
                 UI::TreeView::BeginRow(Tree);
@@ -2469,16 +2515,24 @@ namespace
             }
             UI::TreeView::End(Tree);
         }
+
+        static Session* Open(UI::TreeView::Node* nodes, i64 count)
+        {
+            Nodes = nodes;
+            NodeCount = count;
+            Host::Config config = {};
+            config.AppName = S("LoopUIUiTests");
+            config.Initialize = Initialize;
+            config.Build = Build;
+            config.Shutdown = Shutdown;
+            return OpenApp(config, { 640, 480 });
+        }
     };
 
     void TreeExpandAllReachesUnseenNodes()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Initialize = ExpandAllApp::Initialize;
-        config.Build = ExpandAllApp::Build;
-        config.Shutdown = ExpandAllApp::Shutdown;
-        Session* app = OpenApp(config, { 640, 480 });
+        UI::TreeView::Node nodes[5] = { { 1, 0, true }, { 2, 1, true }, { 3, 2, false }, { 4, 0, true }, { 5, 4, false } };
+        Session* app = ExpandAllApp::Open(nodes, 5);
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
         DO(engine, "assert tree.count == 2");
@@ -2495,6 +2549,40 @@ namespace
         DO(engine, "assert tree.count == 4");
         DO(engine, "click close_first --wait");
         DO(engine, "assert tree.count == 2");
+        Close(app);
+    }
+
+    void TreeSupportsArbitraryNodeOrder()
+    {
+        // Grandchild before parent, interleaved siblings, unreachable 2-cycle, and self-parent.
+        UI::TreeView::Node nodes[9] = {
+            { 3, 2, false }, { 5, 4, false }, { 1, 0, true }, { 2, 1, true }, { 6, 1, false },
+            { 4, 0, true }, { 90, 91, true }, { 91, 90, true }, { 92, 92, true },
+        };
+        Session* app = ExpandAllApp::Open(nodes, 9);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "assert tree.count == 2");
+        CHECK(UI::TreeView::Row(ExpandAllApp::Tree, 0).NodeID == 1 && UI::TreeView::Row(ExpandAllApp::Tree, 1).NodeID == 4);
+
+        DO(engine, "click expand --wait");
+        DO(engine, "assert tree.count == 6");
+        const u64 expectedIDs[6] = { 1, 2, 3, 6, 4, 5 };
+        const u8 expectedDepths[6] = { 0, 1, 2, 1, 0, 1 };
+        for (i64 i = 0; i < 6; ++i)
+        {
+            const UI::TreeView::RowInfo row = UI::TreeView::Row(ExpandAllApp::Tree, i);
+            CHECK(row.NodeID == expectedIDs[i] && row.IndentLevel == expectedDepths[i]);
+        }
+
+        DO(engine, "click collapse --wait");
+        DO(engine, "click open_first --wait");
+        DO(engine, "assert tree.count == 5");
+        DO(engine, "click close_first --wait");
+        DO(engine, "assert tree.count == 2");
+        DO(engine, "click reveal --wait");
+        DO(engine, "assert tree.count == 5");
+        CHECK(UI::TreeView::CursorNodeID(ExpandAllApp::Tree) == 3);
         Close(app);
     }
 
@@ -3061,8 +3149,8 @@ namespace
 
         DO(app->Engine, "click open_locked --wait");
         DO(app->Engine, "key escape --wait");
-        DO(app->Engine, "pointer down 20 100");
-        DO(app->Engine, "pointer up 20 100");
+        DO(app->Engine, "pointer down 20,100");
+        DO(app->Engine, "pointer up 20,100");
         DO(app->Engine, "wait");
         DO(app->Engine, "assert locked.open == true");
         DO(app->Engine, "click done --wait");
@@ -3742,8 +3830,8 @@ namespace
         CHECK(x != UINT64_MAX && y != UINT64_MAX && width != UINT64_MAX && height != UINT64_MAX);
         const unsigned long long cx = x + width / 2, cy = y + height / 2;
         SChar down[64], up[64];
-        SStr_Format(down, S("pointer down %llu %llu"), cx, cy);
-        SStr_Format(up, S("pointer up %llu %llu"), cx, cy);
+        SStr_Format(down, S("pointer down %llu,%llu"), cx, cy);
+        SStr_Format(up, S("pointer up %llu,%llu"), cx, cy);
 
         f32 lowest = 1.0f;
         for (const SChar* press : { (const SChar*)down, (const SChar*)up })
@@ -3757,7 +3845,7 @@ namespace
         }
         CHECK(lowest > 0.99f);
 
-        DO(app->Engine, "pointer move 620 460");
+        DO(app->Engine, "pointer move 620,460");
         DO(app->Engine, "wait --frames 2");
         CHECK(App::Engaged > 0.0f && App::Engaged < 1.0f);
         DO(app->Engine, "wait");
@@ -3914,7 +4002,7 @@ namespace
         const SChar* scroll = S("query __text_input_scrollbar --fields data.scrollPixels,data.contentExtent,data.viewportExtent");
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
 
-        DO(engine, "scroll notes --y 40 --wait");
+        DO(engine, "scroll notes --by 0,40 --wait");
         DO(engine, "wait --frames 5");
         const u64 wheeled = QueryNumber(engine, scroll, { S("data"), S("scrollPixels") });
         CHECK(wheeled > 0 && wheeled != UINT64_MAX);
@@ -4073,11 +4161,11 @@ namespace
             DO(engine, "wait --frames 30");
             colorAt(hovered);
             SChar down[48];
-            SStr_Format(down, S("pointer down %llu %llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            SStr_Format(down, S("pointer down %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
             Do(engine, down, __LINE__);
             DO(engine, "wait --frames 30");
             colorAt(pressed);
-            SStr_Format(down, S("pointer up %llu %llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            SStr_Format(down, S("pointer up %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
             Do(engine, down, __LINE__);
             CHECK(!SStr_Compare(rest, hovered) && !SStr_Compare(rest, pressed));
         }
@@ -4464,7 +4552,7 @@ namespace
         auto Pointer = [&](const SChar* action, u64 px, u64 py)
         {
             SChar command[64];
-            SStr_Format(command, S("pointer %s %llu %llu"), action, (unsigned long long)px, (unsigned long long)py);
+            SStr_Format(command, S("pointer %s %llu,%llu"), action, (unsigned long long)px, (unsigned long long)py);
             Do(app->Engine, command, __LINE__);
         };
         Pointer(S("move"), x, y);
@@ -4522,7 +4610,7 @@ namespace
         auto Pointer = [&](const SChar* action, i64 px)
         {
             SChar command[64];
-            SStr_Format(command, S("pointer %s %lld %lld"), action, (long long)px, (long long)y);
+            SStr_Format(command, S("pointer %s %lld,%lld"), action, (long long)px, (long long)y);
             Do(app->Engine, command, __LINE__);
         };
         Pointer(S("move"), 60);
@@ -4707,7 +4795,7 @@ namespace
             return QueryNumber(app->Engine, line, { S("scroll"), axis });
         };
 
-        DO(app->Engine, "pointer move 100 20");
+        DO(app->Engine, "pointer move 100,20");
         DO(app->Engine, "key page-down --wait");
         CHECK(Scroll(S("outer"), S("y")) > 100);
         DO(app->Engine, "key end --wait");
@@ -4715,10 +4803,10 @@ namespace
         DO(app->Engine, "key home --wait");
         CHECK(Scroll(S("outer"), S("y")) == 0);
 
-        DO(app->Engine, "scroll inner --y 2000 --wait");
+        DO(app->Engine, "scroll inner --by 0,2000 --wait");
         const u64 innerEnd = Scroll(S("inner"), S("y"));
         CHECK(innerEnd > 0 && Scroll(S("outer"), S("y")) == 0);
-        DO(app->Engine, "scroll inner --y 120 --wait");
+        DO(app->Engine, "scroll inner --by 0,120 --wait");
         CHECK(Scroll(S("inner"), S("y")) == innerEnd && Scroll(S("outer"), S("y")) > 0);
 
         CHECK(QueryCount(app->Engine, S("query --type scrollbar --in wide")) == 2);
@@ -4738,7 +4826,7 @@ namespace
         Do(app->Engine, drag, __LINE__);
         CHECK(Scroll(S("wide"), S("x")) > 0);
 
-        DO(app->Engine, "scroll strip --y 120 --wait");
+        DO(app->Engine, "scroll strip --by 0,120 --wait");
         CHECK(Scroll(S("strip"), S("y")) > 0 && Scroll(S("strip"), S("x")) == 0);
         Close(app);
     }
@@ -4937,17 +5025,17 @@ namespace
         CHECK(x != UINT64_MAX && y != UINT64_MAX && h != UINT64_MAX);
         const i32 cx = (i32)x + 20, cy = (i32)(y + h / 2);
         SChar line[64];
-        SStr_Format(line, S("pointer down %d %d"), cx, cy);
+        SStr_Format(line, S("pointer down %d,%d"), cx, cy);
         Do(engine, line, __LINE__);
         for (i32 step = 1; step <= 4; ++step)
         {
-            SStr_Format(line, S("pointer move %d %d"), cx, cy + dy * step / 4);
+            SStr_Format(line, S("pointer move %d,%d"), cx, cy + dy * step / 4);
             Do(engine, line, __LINE__);
         }
         DO(engine, "wait --frames 10");
         CHECK(RowTop(engine, key) == (f64)y + dy);
         CHECK(RowTop(engine, passedKey) == (f64)y);
-        SStr_Format(line, S("pointer up %d %d"), cx, cy + dy);
+        SStr_Format(line, S("pointer up %d,%d"), cx, cy + dy);
         Do(engine, line, __LINE__);
         DO(engine, "wait");
     }
@@ -4964,9 +5052,9 @@ namespace
         CHECK(App::IndexOf(2) == 2 && App::IndexOf(3) == 1);
         DO(engine, "assert __row:2.index == 2");
 
-        DO(engine, "scroll list --y 10000");
-        DO(engine, "scroll list --y 10000");
-        DO(engine, "scroll list --y 10000");
+        DO(engine, "scroll list --by 0,10000");
+        DO(engine, "scroll list --by 0,10000");
+        DO(engine, "scroll list --by 0,10000");
         DO(engine, "wait");
         const u64 first = QueryNumber(engine, S("query list --fields data.firstVisibleRow"), { S("data"), S("firstVisibleRow") });
         CHECK(first != UINT64_MAX && first > 500);
@@ -5189,8 +5277,8 @@ namespace
     void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"))
     {
         SChar line[96];
-        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d %d"), at.X, at.Y);
-        else SStr_Format(line, S("pointer %s %d %d --button %s"), action, at.X, at.Y, button);
+        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d,%d"), at.X, at.Y);
+        else SStr_Format(line, S("pointer %s %d,%d --button %s"), action, at.X, at.Y, button);
         Do(engine, line, __LINE__);
     }
 
@@ -5393,6 +5481,9 @@ namespace
 
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
+        // AccessibleName on collection containers does not concatenate interactive child row texts.
+        const Json::Value* listEl = Automation::Result(DO(engine, "query list --depth 0"));
+        CHECK(listEl && listEl->ArrayValue.Count == 1 && !Json::Get(&listEl->ArrayValue.Items[0], S("name")));
         DO(engine, "key b --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 2);
         DO(engine, "key b --wait");
@@ -5646,6 +5737,71 @@ namespace
         Close(app);
     }
 
+    struct AppBarSpacerPerfApp
+    {
+        static inline u32 RightClicks = 0;
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginAppBar(S("bar"), UI::AppBarOptions{}.JustifyContent(UI::JustifyContent::SpaceBetween));
+            {
+                UI::BeginContainer(S("left_group"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center));
+                UI::Text(S("left_label"), SString_Literal(frame, S("Left")));
+                UI::EndContainer();
+
+                UI::BeginContainer(S("right_group"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center));
+                if (UI::Button(S("right_btn"), SString_Literal(frame, S("Action"))).Activated()) ++RightClicks;
+                UI::EndContainer();
+            }
+            UI::AppBarPlatformControls();
+            UI::EndAppBar();
+
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+            {
+                UI::BeginContainer(S("toolbar"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center));
+                {
+                    UI::Text(S("lead"), SString_Literal(frame, S("Lead")));
+                    UI::BeginContainer(S("spacer"), UI::ElementOptions{}.FlexGrow(1));
+                    UI::EndContainer();
+                    UI::IconButton(S("after_spacer"), Icons::Id::Settings);
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("collapsed"));
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void AppBarSpacerAndPerfScope()
+    {
+        AppBarSpacerPerfApp::RightClicks = 0;
+        Session* app = OpenFor<AppBarSpacerPerfApp>({ 800, 400 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+
+        const u64 leftX = QueryNumber(engine, S("query left_group --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        const u64 leftW = QueryNumber(engine, S("query left_group --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 rightX = QueryNumber(engine, S("query right_group --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        CHECK(leftX != UINT64_MAX && rightX != UINT64_MAX && rightX > leftX + leftW + 200);
+
+        DO(engine, "click right_btn --wait");
+        CHECK(AppBarSpacerPerfApp::RightClicks == 1);
+
+        CHECK(QueryCount(engine, S("query spacer --diagnostics")) == 0);
+        CHECK(QueryCount(engine, S("query collapsed --diagnostics")) == 1);
+        CHECK(QueryCount(engine, S("query root --diagnostics")) == 1);
+        CHECK(QueryCount(engine, S("query root --diagnostics --depth 0")) == 0);
+
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf spacer text.requests == 0");
+        Close(app);
+    }
+
     void AgentTrialFixes()
     {
         Host::Config config = {};
@@ -5754,6 +5910,18 @@ namespace
         DO(engine, "assert nan_num.value == 5");
         DO(engine, "assert huge_num.value == 1000000000000000");
 
+        // AccessibleName skips nested interactive descendants (stepper IconButtons).
+        const Json::Value* numField = Automation::Result(DO(engine, "query --id __field --in nan_num --depth 0"));
+        CHECK(numField && numField->ArrayValue.Count == 1 && !Json::Get(&numField->ArrayValue.Items[0], S("name")));
+
+        // Typing into a composite wrapper hints its descendant textInput targets.
+        const Json::Value& numType = FAILS(engine, "type nan_num 12", "not_text_target");
+        const Json::Value* textTargets = ErrorDetail(numType, S("textTargets"));
+        CHECK(textTargets && Json::IsArray(textTargets) && textTargets->ArrayValue.Count == 1
+            && IsText(Json::Get(&textTargets->ArrayValue.Items[0], S("id")), S("__field")));
+        DO(engine, "type --in nan_num __field 12");
+        FAILS(engine, "type --in nan_num 12", "invalid_arguments");
+
         // RevealNode works with frame-arena nodes and terminates on cyclic parent chains.
         DO(engine, "assert __row:3 missing");
         DO(engine, "click reveal --wait");
@@ -5821,6 +5989,20 @@ namespace
                     UI::BeginContainer(S("fit_parent"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
                     UI::MakeElement(S("collapsed"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                     UI::EndContainer();
+
+                    UI::BeginContainer(S("hidden_box"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(40)).Column().Overflow(UI::Overflow::Hidden));
+                    UI::MakeElement(S("hidden_clipped"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(90)));
+                    UI::EndContainer();
+
+                    UI::BeginContainer(S("vscroll_only"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(60)).Column().Overflow(UI::Overflow::Auto));
+                    UI::BeginContainer(S("vscroll_col"), UI::ElementOptions{}.Width(UI::SizePixels(80)).Height(UI::SizePixels(160)).Column());
+                    UI::MakeElement(S("vscroll_zero"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
+                    UI::EndContainer();
+                    UI::MakeElement(S("x_clipped"),
+                        UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(0, UI::InsetAuto, UI::InsetAuto, -40)).Width(UI::SizePixels(80)).Height(UI::SizePixels(20)));
+                    UI::EndContainer();
                 }
             }
             UI::EndContainer();
@@ -5837,14 +6019,18 @@ namespace
         DiagnosticsFilterApp::IncludeBroken = true;
         DO(engine, "wait --frames 2");
         const Json::Value* flagged = Automation::Result(Automation::Run(engine, S("query --diagnostics --fields diagnostics")));
-        CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 1);
-        bool foundCollapsed = false;
+        CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 4);
+        bool foundCollapsed = false, foundHiddenClip = false, foundCrossAxisClip = false, foundScrolledZero = false;
         for (u32 i = 0; flagged && Json::IsArray(flagged) && i < flagged->ArrayValue.Count; ++i)
         {
             const Json::Value* id = Json::Get(&flagged->ArrayValue.Items[i], S("id"));
-            if (id && Json::IsString(id) && !SStr_Compare(Json::AsString(id), S("fit_parent"))) foundCollapsed = true;
+            if (!id || !Json::IsString(id)) continue;
+            if (!SStr_Compare(Json::AsString(id), S("fit_parent"))) foundCollapsed = true;
+            if (!SStr_Compare(Json::AsString(id), S("hidden_clipped"))) foundHiddenClip = true;
+            if (!SStr_Compare(Json::AsString(id), S("x_clipped"))) foundCrossAxisClip = true;
+            if (!SStr_Compare(Json::AsString(id), S("vscroll_zero"))) foundScrolledZero = true;
         }
-        CHECK(foundCollapsed);
+        CHECK(foundCollapsed && foundHiddenClip && foundCrossAxisClip && foundScrolledZero);
         Close(app);
     }
 
@@ -5865,9 +6051,16 @@ namespace
                 UI::Toggle(S("toggle_sw"), On, SString_Literal(frame, S("On")));
 
                 UI::BeginContainer(S("scroller"),
-                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Overflow(UI::Overflow::Auto));
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Padding(UI::Padding(12)).Overflow(UI::Overflow::Auto));
                 {
                     if (UI::Button(S("top_btn"), SString_Literal(frame, S("Top Action"))).Activated()) ++TopClicks;
+                    UI::BeginContainer(S("inner_scroller"),
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).FlexShrink(0.0f).Column().Overflow(UI::Overflow::Auto));
+                    {
+                        UI::BeginContainer(S("inner_spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(300)));
+                        UI::EndContainer();
+                    }
+                    UI::EndContainer();
                     UI::BeginContainer(S("spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(360)));
                     UI::EndContainer();
                     if (UI::Button(S("bottom_btn"), SString_Literal(frame, S("Bottom Action"))).Activated()) ++BottomClicks;
@@ -5900,6 +6093,41 @@ namespace
             for (u32 i = 0; fuzzySug && Json::IsArray(fuzzySug) && i < fuzzySug->ArrayValue.Count; ++i)
                 if (IsText(Json::Get(&fuzzySug->ArrayValue.Items[i], S("id")), S("nav_tab_0"))) foundNav = true;
             CHECK(foundNav);
+
+            // Unmatched --type provides typeSuggestions or mountedTypes on both query and missing_target.
+            const Json::Value& nearType = DO(engine, "query --type butt");
+            const Json::Value* nearResult = Automation::Result(nearType);
+            const Json::Value* nearHint = Json::Get(&nearType, S("hint"));
+            const Json::Value* nearSugs = nearHint ? Json::Get(nearHint, S("typeSuggestions")) : nullptr;
+            CHECK(nearResult && Json::IsArray(nearResult) && nearResult->ArrayValue.Count == 0
+                && nearSugs && Json::IsArray(nearSugs) && nearSugs->ArrayValue.Count >= 1
+                && IsText(&nearSugs->ArrayValue.Items[0], S("button")));
+
+            const Json::Value& unknownType = DO(engine, "query --type nonexistent_widget_xyz");
+            const Json::Value* unknownHint = Json::Get(&unknownType, S("hint"));
+            const Json::Value* mounted = unknownHint ? Json::Get(unknownHint, S("mountedTypes")) : nullptr;
+            bool hasButton = false, hasToggle = false;
+            for (u32 i = 0; mounted && Json::IsArray(mounted) && i < mounted->ArrayValue.Count; ++i)
+            {
+                if (IsText(&mounted->ArrayValue.Items[i], S("button"))) hasButton = true;
+                if (IsText(&mounted->ArrayValue.Items[i], S("toggle"))) hasToggle = true;
+            }
+            CHECK(hasButton && hasToggle);
+
+            const Json::Value& exactType = DO(engine, "query --type button");
+            CHECK(!Json::Get(&exactType, S("hint")));
+
+            const Json::Value& missingType = FAILS(engine, "click --type butt", "missing_target");
+            const Json::Value* missingTypeSug = ErrorDetail(missingType, S("typeSuggestions"));
+            CHECK(missingTypeSug && Json::IsArray(missingTypeSug) && missingTypeSug->ArrayValue.Count >= 1
+                && IsText(&missingTypeSug->ArrayValue.Items[0], S("button")));
+
+            const Json::Value& missingUnknownType = FAILS(engine, "click --type nonexistent_widget_xyz", "missing_target");
+            const Json::Value* missingMounted = ErrorDetail(missingUnknownType, S("mountedTypes"));
+            CHECK(missingMounted && Json::IsArray(missingMounted) && missingMounted->ArrayValue.Count >= 2);
+
+            // Children clipped only along a scrollable ancestor's scroll axis do not trigger diagnostics.
+            CHECK(QueryCount(engine, S("query --diagnostics")) == 0);
         }
 
         {
@@ -5948,7 +6176,7 @@ namespace
             CHECK(dyDown > 0);
 
             SChar scrollCmd[128];
-            SStr_Format(scrollCmd, S("scroll scroller --y %d --unit pixel --wait"), dyDown);
+            SStr_Format(scrollCmd, S("scroll scroller --by 0,%d --unit pixel --wait"), dyDown);
             CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
             DO(engine, "click bottom_btn");
             CHECK(AgentGuidanceApp::BottomClicks == 1);
@@ -5960,11 +6188,254 @@ namespace
             const i32 dyUp = scrollDeltaUp ? (i32)Json::AsNumber(Json::Get(scrollDeltaUp, S("y"))) : 0;
             CHECK(dyUp < 0);
 
-            SStr_Format(scrollCmd, S("scroll scroller --y %d --unit pixel --wait"), dyUp);
+            SStr_Format(scrollCmd, S("scroll scroller --by 0,%d --unit pixel --wait"), dyUp);
             CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
             DO(engine, "click top_btn");
             CHECK(AgentGuidanceApp::TopClicks == 1);
+
+            const Json::Value* intoDown = Automation::Result(DO(engine, "scroll --into-view bottom_btn --wait"));
+            CHECK(intoDown && Json::AsBool(Json::Get(intoDown, S("scrolled")))
+                && Json::AsNumber(Json::Get(Json::Get(intoDown, S("delta")), S("y"))) > 0);
+            DO(engine, "assert inner_scroller.scroll.y == 0");
+            DO(engine, "click bottom_btn");
+            CHECK(AgentGuidanceApp::BottomClicks == 2);
+
+            const Json::Value* alreadyVisible = Automation::Result(DO(engine, "scroll --into-view bottom_btn"));
+            CHECK(alreadyVisible && !Json::AsBool(Json::Get(alreadyVisible, S("scrolled")))
+                && Json::AsNumber(Json::Get(Json::Get(alreadyVisible, S("delta")), S("y"))) == 0);
+
+            const Json::Value* intoUp = Automation::Result(DO(engine, "scroll --into-view top_btn --wait"));
+            CHECK(intoUp && Json::AsBool(Json::Get(intoUp, S("scrolled")))
+                && Json::AsNumber(Json::Get(Json::Get(intoUp, S("delta")), S("y"))) < 0);
+            DO(engine, "click top_btn");
+            CHECK(AgentGuidanceApp::TopClicks == 2);
+
+            DO(engine, "scroll scroller down 300 --wait");
+            DO(engine, "assert scroller.scroll.y >= 300");
+            DO(engine, "scroll scroller up 300 --wait");
+            DO(engine, "assert scroller.scroll.y == 0");
+            DO(engine, "scroll scroller down --wait");
+            DO(engine, "assert scroller.scroll.y > 0");
+            DO(engine, "scroll scroller up 1000 --wait");
+            DO(engine, "assert scroller.scroll.y == 0");
+
+            FAILS(engine, "scroll --into-view bottom_btn --by 0,10", "invalid_arguments");
+            FAILS(engine, "scroll scroller down --by 0,10", "invalid_arguments");
+            FAILS(engine, "scroll scroller sideways", "invalid_arguments");
+            FAILS(engine, "scroll scroller down -5", "invalid_arguments");
+
+            // Canonical verb forms: resize WxH, pointer/touch X,Y, scroll --by DX,DY,
+            // prefer/clock --wait, and screenshot reference error codes.
+            const Json::Value* resized = Automation::Result(DO(engine, "resize 480x360 --wait"));
+            CHECK(resized && Json::AsNumber(Json::Get(resized, S("width"))) == 480
+                && Json::AsNumber(Json::Get(resized, S("height"))) == 360);
+            DO(engine, "pointer move 10,20");
+            DO(engine, "pointer down 10,20");
+            DO(engine, "pointer up 10,20");
+            DO(engine, "touch down 1 20,30");
+            DO(engine, "touch move 1 25,35");
+            DO(engine, "touch up 1 25,35");
+            FAILS(engine, "resize 480", "invalid_arguments");
+            FAILS(engine, "resize 480 360", "invalid_arguments");
+            FAILS(engine, "pointer move 10", "invalid_arguments");
+            FAILS(engine, "pointer move 10 20", "invalid_arguments");
+            FAILS(engine, "touch down 1 20", "invalid_arguments");
+            FAILS(engine, "touch down 1 20 30", "invalid_arguments");
+            FAILS(engine, "scroll scroller --y 10", "invalid_arguments");
+            FAILS(engine, "scroll scroller --x 10", "invalid_arguments");
+
+            const Json::Value* prefWait = Automation::Result(DO(engine, "prefer --wait"));
+            CHECK(prefWait && Json::AsBool(Json::Get(prefWait, S("settled"))));
+            const Json::Value* clockWait = Automation::Result(DO(engine, "clock --wait"));
+            CHECK(clockWait && Json::AsBool(Json::Get(clockWait, S("settled"))));
+
+            LoopTest::TempDir shotDir(S("ref_err"));
+            CHECK(shotDir.Ready);
+            SChar outPng[FileSystem::MaxPathLength];
+            SChar missingPng[FileSystem::MaxPathLength];
+            SChar badPng[FileSystem::MaxPathLength];
+            shotDir.Join(S("out.png"), outPng, FileSystem::MaxPathLength);
+            shotDir.Join(S("missing.png"), missingPng, FileSystem::MaxPathLength);
+            shotDir.Join(S("bad.png"), badPng, FileSystem::MaxPathLength);
+            const u8 garbage[] = { 'n', 'o', 't', 'p', 'n', 'g' };
+            CHECK(FileSystem::WriteEntireFileAtomic(badPng, garbage, sizeof(garbage)));
+
+            SChar shotCmd[FileSystem::MaxPathLength * 3];
+            SStr_Format(shotCmd, S("screenshot --out '%s' --reference '%s'"), outPng, missingPng);
+            const Json::Value& missingRef = Fails(engine, shotCmd, S("unreadable_file"), __LINE__);
+            CHECK(ErrorDetail(missingRef, S("path")) != nullptr);
+
+            SStr_Format(shotCmd, S("screenshot --out '%s' --reference '%s'"), outPng, badPng);
+            const Json::Value& badRef = Fails(engine, shotCmd, S("invalid_image"), __LINE__);
+            CHECK(ErrorDetail(badRef, S("path")) != nullptr);
+
+            // query --fields hints on unknown top-level field names, and stays quiet on valid ones.
+            const Json::Value& badFields = DO(engine, "query scroller --depth 0 --fields id,rect,visible");
+            const Json::Value* fieldHint = Json::Get(&badFields, S("hint"));
+            const Json::Value* unknownFields = fieldHint ? Json::Get(fieldHint, S("unknownFields")) : nullptr;
+            const Json::Value* availFields = fieldHint ? Json::Get(fieldHint, S("availableFields")) : nullptr;
+            CHECK(unknownFields && Json::IsArray(unknownFields) && unknownFields->ArrayValue.Count == 2);
+            CHECK(availFields && Json::IsArray(availFields) && availFields->ArrayValue.Count >= 10);
+            const Json::Value& goodFields = DO(engine, "query scroller --depth 0 --fields id,geometry.border");
+            CHECK(!Json::Get(&goodFields, S("hint")));
+
+            // query --in <id> scopes standalone queries (e.g. --interactive) without requiring --type/--text.
+            const Json::Value* scopedInteractive = Automation::Result(DO(engine, "query --interactive --in scroller"));
+            CHECK(scopedInteractive && Json::IsArray(scopedInteractive) && scopedInteractive->ArrayValue.Count >= 2);
+
+            // --in <container> combines naturally with a bare positional <id> across verbs.
+            const Json::Value& scopedMiss = FAILS(engine, "click --in scroller bottom_b", "missing_target");
+            const Json::Value* scopedSugs = ErrorDetail(scopedMiss, S("suggestions"));
+            CHECK(scopedSugs && Json::IsArray(scopedSugs) && scopedSugs->ArrayValue.Count == 1
+                && IsText(Json::Get(&scopedSugs->ArrayValue.Items[0], S("id")), S("bottom_btn")));
+            DO(engine, "assert --in scroller bottom_btn");
+            DO(engine, "assert --in scroller bottom_btn.type == button");
+            DO(engine, "scroll --in scroller --into-view bottom_btn");
+            DO(engine, "perf --in scroller bottom_btn text.shaped >= 0");
+            FAILS(engine, "assert --in scroller", "invalid_arguments");
+            FAILS(engine, "click --in scroller --id bottom_btn bottom_btn", "invalid_arguments");
+
+            // resize 800 600 explains the canonical WxH format instead of generic arg-count error.
+            const Json::Value& badResize = FAILS(engine, "resize 800 600", "invalid_arguments");
+            const Json::Value* badResizeMsg = ErrorDetail(badResize, S("message"));
+            CHECK(badResizeMsg && Json::IsString(badResizeMsg) && Contains(Json::AsString(badResizeMsg), S("WxH")));
         }
+
+        Close(app);
+    }
+
+    struct BeginInputAndPaletteApp
+    {
+        static constexpr const SChar* c_items[] = { S("Alpha"), S("Beta"), S("Gamma") };
+        static constexpr u32 c_itemCount = 3;
+        static inline UI::Input::ActionHandle s_ping = {};
+        static inline UI::CommandPalette::State* s_palette = nullptr;
+        static inline UI::FilterableListView::State* s_list = nullptr;
+        static inline u32 s_beginPings = 0;
+        static inline i32 s_palettePicked = -1;
+        static inline i32 s_listPicked = -1;
+
+        static u32 FilterRows(SString filter, UI::ListView::RowInfo* rows, u32* shown)
+        {
+            const u32 flen = SString_IsEmpty(filter) ? 0 : SString_Length(filter);
+            const SChar* needle = flen ? SString_Cstr(filter) : nullptr;
+            u32 count = 0;
+            for (u32 i = 0; i < c_itemCount; ++i)
+            {
+                u32 k = 0;
+                while (k < flen && c_items[i][k] && SChar_ToLowerAscii(c_items[i][k]) == SChar_ToLowerAscii(needle[k])) ++k;
+                if (k != flen) continue;
+                shown[count] = i;
+                rows[count++] = { .Key = i + 1, .Height = 28.0f };
+            }
+            return count;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            s_beginPings = 0;
+            s_palettePicked = -1;
+            s_listPicked = -1;
+            s_ping = UI::Input::RegisterAction(S("test.beginPing"), UI::Input::ActionOptions{}.Label(S("Begin ping")).Default(Primary(u'k')));
+            s_palette = UI::CommandPalette::MakeState();
+            s_list = UI::FilterableListView::MakeState();
+        }
+
+        static void Shutdown()
+        {
+            UI::CommandPalette::ReleaseState(s_palette);
+            UI::FilterableListView::ReleaseState(s_list);
+        }
+
+        static void Begin()
+        {
+            if (UI::Input::Use(s_ping)) ++s_beginPings;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
+            {
+                if (UI::Button(S("open_palette"), SString_Literal(frame, S("Open"))).Activated()) UI::CommandPalette::Open(s_palette);
+
+                UI::FilterableListView::Begin(S("flv"), s_list,
+                    UI::FilterableListView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(180)));
+                UI::ListView::RowInfo listRows[c_itemCount] = {};
+                u32 listShown[c_itemCount] = {};
+                const u32 listCount = FilterRows(UI::FilterableListView::FilterText(s_list), listRows, listShown);
+                UI::ListView::State* lv = UI::FilterableListView::BeginList(s_list, { .Rows = { listRows, listCount } });
+                for (i64 i = 0; i < UI::ListView::BuildRowCount(lv); ++i)
+                {
+                    const i64 row = UI::ListView::BuildRowIndex(lv, i);
+                    UI::ListView::BeginRow(lv, row);
+                    UI::Text(S("label"), SString_FromCStr(frame, c_items[listShown[row]]));
+                    UI::ListView::EndRow(lv);
+                }
+                UI::FilterableListView::EndList(s_list);
+                const UI::FilterableListView::Result flvRes = UI::FilterableListView::End(s_list);
+                if (flvRes.ActivatedIndex >= 0 && flvRes.ActivatedIndex < (i64)listCount)
+                    s_listPicked = (i32)listShown[flvRes.ActivatedIndex];
+            }
+            UI::EndContainer();
+
+            UI::ListView::RowInfo palRows[c_itemCount] = {};
+            u32 palShown[c_itemCount] = {};
+            const u32 palCount = FilterRows(UI::CommandPalette::FilterText(s_palette), palRows, palShown);
+            if (UI::ListView::State* palList = UI::CommandPalette::Begin(S("palette"), s_palette, { .Rows = { palRows, palCount } }))
+            {
+                for (i64 row = UI::ListView::FirstVisibleRow(palList); row < UI::ListView::LastVisibleRow(palList) && row < (i64)palCount; ++row)
+                {
+                    UI::ListView::BeginRow(palList);
+                    UI::Text(S("label"), SString_FromCStr(frame, c_items[palShown[row]]));
+                    UI::ListView::EndRow(palList);
+                }
+            }
+            const UI::CommandPalette::Result palRes = UI::CommandPalette::End(s_palette);
+            if (palRes.ActivatedIndex >= 0 && palRes.ActivatedIndex < (i64)palCount)
+                s_palettePicked = (i32)palShown[palRes.ActivatedIndex];
+        }
+    };
+
+    void InputUseInBeginAndPaletteReseed()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = BeginInputAndPaletteApp::Initialize;
+        config.Shutdown = BeginInputAndPaletteApp::Shutdown;
+        config.Begin = BeginInputAndPaletteApp::Begin;
+        config.Build = BeginInputAndPaletteApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        DO(engine, "key Primary+k");
+        CHECK(BeginInputAndPaletteApp::s_beginPings == 1);
+
+        DO(engine, "click open_palette --wait");
+        DO(engine, "assert __cp_content.cursorIndex == 0");
+        DO(engine, "type zzz --wait");
+        DO(engine, "assert __cp_content.count == 0");
+        DO(engine, "assert __cp_content.cursorIndex == -1");
+        DO(engine, "key backspace");
+        DO(engine, "key backspace");
+        DO(engine, "key backspace");
+        DO(engine, "type gam --wait");
+        DO(engine, "assert __cp_content.count == 1");
+        DO(engine, "assert __cp_content.cursorIndex == 0");
+        DO(engine, "key enter --wait");
+        CHECK(BeginInputAndPaletteApp::s_palettePicked == 2);
+        DO(engine, "key escape --wait");
+
+        DO(engine, "type __flv_filter zzz --wait");
+        DO(engine, "assert flv.count == 0");
+        DO(engine, "assert flv.cursorIndex == -1");
+        UI::FilterableListView::ClearFilter(BeginInputAndPaletteApp::s_list);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert flv.count == 3");
+        DO(engine, "assert flv.cursorIndex == 0");
+        DO(engine, "key enter --wait");
+        CHECK(BeginInputAndPaletteApp::s_listPicked == 0);
 
         Close(app);
     }
@@ -6123,34 +6594,34 @@ namespace
         };
 
         // 1. Diagonal scroll chaining: even at inner's bottom Y edge, a diagonal swipe with X room stays on inner.
-        DO(engine, "scroll inner --y 5000 --wait");
+        DO(engine, "scroll inner --by 0,5000 --wait");
         const u64 innerBottom = ScrollPos(S("inner"), S("y"));
         CHECK(innerBottom > 0 && ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --x 60 --y 60 --wait");
+        DO(engine, "scroll inner --by 60,60 --wait");
         CHECK(ScrollPos(S("inner"), S("x")) > 0 && ScrollPos(S("outer"), S("y")) == 0);
 
         // 2. Scroll gesture latching: a touchpad gesture started inside inner stays latched on inner
         //    through Changed, Ended, and macOS-style follow-on Momentum, even after hitting inner's edge.
-        DO(engine, "scroll inner --y -5000 --wait");
+        DO(engine, "scroll inner --by 0,-5000 --wait");
         CHECK(ScrollPos(S("inner"), S("y")) == 0 && ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --phase began --x 0 --y 0");
-        DO(engine, "scroll inner --phase changed --y 40");
-        DO(engine, "scroll inner --phase changed --y 5000");
+        DO(engine, "scroll inner --phase began --by 0,0");
+        DO(engine, "scroll inner --phase changed --by 0,40");
+        DO(engine, "scroll inner --phase changed --by 0,5000");
         CHECK(ScrollPos(S("inner"), S("y")) == innerBottom && ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --phase ended --y 0");
-        DO(engine, "scroll inner --phase momentum --y 120");
+        DO(engine, "scroll inner --phase ended --by 0,0");
+        DO(engine, "scroll inner --phase momentum --by 0,120");
         CHECK(ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --phase ended --y 0");
+        DO(engine, "scroll inner --phase ended --by 0,0");
         // Next distinct gesture at inner's bottom chains to outer.
-        DO(engine, "scroll inner --phase began --y 120");
-        DO(engine, "scroll inner --phase ended --y 0");
+        DO(engine, "scroll inner --phase began --by 0,120");
+        DO(engine, "scroll inner --phase ended --by 0,0");
         CHECK(ScrollPos(S("outer"), S("y")) > 0);
 
         // 3. Custom canvas receives precise vs line scroll, momentum phase, and pinch Magnify events.
-        DO(engine, "scroll canvas --x 15 --y 25 --unit pixel --phase began");
-        DO(engine, "scroll canvas --y 10 --unit pixel --phase momentum");
+        DO(engine, "scroll canvas --by 15,25 --unit pixel --phase began");
+        DO(engine, "scroll canvas --by 0,10 --unit pixel --phase momentum");
         DO(engine, "scroll canvas --unit pixel --phase ended");
-        DO(engine, "scroll canvas --y 3 --unit line");
+        DO(engine, "scroll canvas --by 0,3 --unit line");
         CHECK(TouchpadGesturesApp::SawPreciseScroll && TouchpadGesturesApp::SawLineScroll && TouchpadGesturesApp::SawMomentum);
         CHECK(TouchpadGesturesApp::CanvasScrollX == 15.0f && TouchpadGesturesApp::CanvasScrollY == 38.0f);
 
@@ -6163,7 +6634,7 @@ namespace
         CHECK(TouchpadGesturesApp::LastMagnifyPhase == Input::GesturePhase::Ended);
 
         // 4. TextEditor with RowSnap tracks pixel scrolls directly without snapping to a full row.
-        DO(engine, "scroll editor --y 5 --unit pixel --wait");
+        DO(engine, "scroll editor --by 0,5 --unit pixel --wait");
         const UI::TextEditor::ViewportInfo pixelView = UI::TextEditor::Viewport(TouchpadGesturesApp::Editor);
         CHECK(pixelView.FirstVisibleLine == 0 && pixelView.ScrollOffsetY > 0.0f && pixelView.ScrollOffsetY < pixelView.LineHeight);
 
@@ -6336,7 +6807,7 @@ namespace
         CHECK(!TouchGesturesApp::CanvasHovered);
 
         // 5. Real mouse movement restores hover after touch suppressed it.
-        DO(engine, "pointer move 450 150");
+        DO(engine, "pointer move 450,150");
         DO(engine, "wait --frames 2");
         CHECK(TouchGesturesApp::CanvasHovered);
 
@@ -6761,12 +7232,12 @@ namespace
         DO(engine, "perf draw.instances < 500");
 
         DO(engine, "perf --reset");
-        DO(engine, "resize 240 260");
+        DO(engine, "resize 240x260");
         DO(engine, "wait --frames 1");
         DO(engine, "perf text.shaped == 0");
         DO(engine, "perf draw.instances < 500");
 
-        DO(engine, "resize 360 260");
+        DO(engine, "resize 360x260");
         DO(engine, "wait --frames 1");
         const u64 overflowH = QueryNumber(engine, S("query scroll_box --fields scroll"), { S("scroll"), S("overflowHeight") });
         CHECK(overflowH > 1000 && overflowH != UINT64_MAX);
@@ -6774,7 +7245,7 @@ namespace
             const u64 targetY = ((overflowH + 100) * 100) / 121;
             const u64 scrollDelta = targetY > 30 ? targetY - 30 : 0;
             SChar scrollCmd[96];
-            SStr_Format(scrollCmd, S("scroll scroll_box --y %llu --unit pixel --wait"), (unsigned long long)scrollDelta);
+            SStr_Format(scrollCmd, S("scroll scroll_box --by 0,%llu --unit pixel --wait"), (unsigned long long)scrollDelta);
             Do(engine, scrollCmd, __LINE__);
         }
         DO(engine, "perf --reset");
@@ -6800,7 +7271,7 @@ namespace
 
         RichTextCullCacheApp::ShowStateless = false;
         RichTextCullCacheApp::ShowPlainText = true;
-        DO(engine, "scroll scroll_box --y -10000 --unit pixel --wait");
+        DO(engine, "scroll scroll_box --by 0,-10000 --unit pixel --wait");
         DO(engine, "wait --frames 2");
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 1");
@@ -7538,7 +8009,7 @@ namespace
     void LiveFrameTransport()
     {
         Session* app = Open<0>();
-        DO(app->Engine, "resize 320 240");
+        DO(app->Engine, "resize 320x240");
         DO(app->Engine, "wait --frames 2");
 
         LoopTest::TempDir dir(S("live_frame"));
@@ -7580,7 +8051,7 @@ namespace
         CHECK(sub.Read(&got, subArena));
         CHECK(got.FrameNumber == currentFrame());
 
-        DO(app->Engine, "resize 1600 1000");
+        DO(app->Engine, "resize 1600x1000");
         DO(app->Engine, "wait --frames 1");
         CHECK(pub.Publish(app->Host, true));
         SArena_Reset(subArena);
@@ -7638,6 +8109,7 @@ namespace
         { "GridCellTextDefaults", GridCellTextDefaults },
         { "Enhancements", Enhancements },
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
+        { "AppBarSpacerAndPerfScope", AppBarSpacerAndPerfScope },
         { "AgentTrialFixes", AgentTrialFixes },
         { "IconSizeIgnoresDisplayScale", IconSizeIgnoresDisplayScale },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
@@ -7646,6 +8118,7 @@ namespace
         { "Conditions", Conditions },
         { "TargetErrors", TargetErrors },
         { "WaitReportsSettling", WaitReportsSettling },
+        { "LoopingAnimationsDoNotBlockSettle", LoopingAnimationsDoNotBlockSettle },
         { "Resize", Resize },
         { "Prefer", Prefer },
         { "TimersFollowVirtualTime", TimersFollowVirtualTime },
@@ -7669,6 +8142,7 @@ namespace
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
         { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
+        { "TreeSupportsArbitraryNodeOrder", TreeSupportsArbitraryNodeOrder },
         { "TreeDropsColumns", TreeDropsColumns },
         { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
         { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },
@@ -7707,6 +8181,7 @@ namespace
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "DiagnosticsFilterAndExplicitZero", DiagnosticsFilterAndExplicitZero },
         { "AgentDiagnosticsAndInteractiveQuery", AgentDiagnosticsAndInteractiveQuery },
+        { "InputUseInBeginAndPaletteReseed", InputUseInBeginAndPaletteReseed },
         { "OverflowScrollSinglePassLayout", OverflowScrollSinglePassLayout },
         { "TouchpadGesturesAndMagnify", TouchpadGesturesAndMagnify },
         { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },

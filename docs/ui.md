@@ -64,8 +64,8 @@ own — uniformity is the point, so a caller never has to check:
 Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
 
 For exact `#include` paths, option builders, state methods, and result fields of every component,
-run `loopui docs api <Component> --raw` (generated on demand from `loopui/` public headers). A few
-shared interaction conventions apply across component families:
+run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated locally via
+`loopui_arch`). A few shared interaction conventions apply across component families:
 
 - **Pickers** (`DatePicker`, `TimePicker`, `ColorPicker`, `ComboBox`) report live edits in
   `Result::Changed` as the user interacts, commit and close the flyout with `Result::Committed`,
@@ -251,7 +251,7 @@ Each element has:
 | `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. |
 | `state` | `hot`, `active`, `keyboardFocus` (`"hot"` or `"active"`), and `dropTarget` on the element a drag from another app would drop on ([Dropping from other apps](input.md#dropping-from-other-apps)). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
-| `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
+| `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost outside a scrollable ancestor's scroll axis (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
 | `data` | The component payload, for example current text, checked value, icon name or text style. |
 
 The [harness](harness.md) exposes this state through the `loopui` CLI.

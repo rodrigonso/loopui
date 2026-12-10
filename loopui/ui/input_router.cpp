@@ -722,33 +722,6 @@ namespace UI
             if (nav.FocusState != KeyboardFocusState::Active) HandleKeyboardNavCancel();
         }
 
-        void ResolveKeyEvents()
-        {
-            const bool textFocusActive = GetKeyboardFocus().State == KeyboardFocusState::Active;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (Input::Internal::IsCapturing())
-                {
-                    if (evt->Kind == EventKind::Key)
-                    {
-                        if (evt->KeyPhase == ::Input::KeyPhase::Press) Input::Internal::ApplyCapture(evt->Key, evt->Modifiers, evt->KeyPhase);
-                        ConsumeEvent(evt);
-                    }
-                    else if (evt->Kind == EventKind::Text) ConsumeEvent(evt);
-                    continue;
-                }
-                if (evt->Kind != EventKind::Key || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                const Input::ActionHandle action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
-                if (!action.IsValid()) continue;
-                const Input::ActionScope scope = Input::GetScope(action);
-                if (scope == Input::ActionScope::Global && evt->IsText && textFocusActive) continue;
-                evt->Kind = EventKind::Action;
-                evt->Action = action;
-                evt->ActionScope = scope;
-                evt->Semantics = Input::GetSemantics(action);
-            }
-        }
-
         bool MultiPress(const PointerState& input, u8 button, ElementID id, u32 count)
         {
             constexpr i32 c_multiClickDistanceSq = 10 * 10;
@@ -1380,13 +1353,39 @@ namespace UI
             input.FrameModifiers = 0;
         }
 
+        void ResolveKeyEvents()
+        {
+            const bool textFocusActive = GetKeyboardFocus().State == KeyboardFocusState::Active;
+            for (Event* evt = nullptr; NextEvent(&evt);)
+            {
+                if (Input::Internal::IsCapturing())
+                {
+                    if (evt->Kind == EventKind::Key)
+                    {
+                        if (evt->KeyPhase == ::Input::KeyPhase::Press) Input::Internal::ApplyCapture(evt->Key, evt->Modifiers, evt->KeyPhase);
+                        ConsumeEvent(evt);
+                    }
+                    else if (evt->Kind == EventKind::Text) ConsumeEvent(evt);
+                    continue;
+                }
+                if (evt->Kind != EventKind::Key || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
+                const Input::ActionHandle action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
+                if (!action.IsValid()) continue;
+                const Input::ActionScope scope = Input::GetScope(action);
+                if (scope == Input::ActionScope::Global && evt->IsText && textFocusActive) continue;
+                evt->Kind = EventKind::Action;
+                evt->Action = action;
+                evt->ActionScope = scope;
+                evt->Semantics = Input::GetSemantics(action);
+            }
+        }
+
         void BeginBuildInput()
         {
             auto* ctx = g_Context;
             auto& input = ctx->Input;
             auto& nav = ctx->Nav;
             ResolveTouchEvents();
-            ResolveKeyEvents();
             nav.CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
             RoutePointerInput();
             ResolveDragInput();

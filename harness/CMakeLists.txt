@@ -40,14 +40,13 @@ if(LOOPUI_BUILD_CLI)
         cli/cli.cpp
         cli/activity.cpp
         cli/build.cpp
-        cli/dev.cpp
         cli/doctor.cpp
         cli/new.cpp
         cli/script.cpp
         cli/sdk.cpp
         cli/session.cpp
+        cli/start.cpp
         cli/test.cpp
-        cli/upgrade.cpp
         cli/view.cpp)
     target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
     target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
@@ -78,9 +77,9 @@ if(LOOPUI_BUILD_CLI)
 endif()
 
 # Describes the build tree next to the CLI: every harness app's executable and source
-# directory, so `loopui start Gallery` finds the app, and what `loopui dev` needs to rebuild
-# one and to know when to: the command that builds a target, the framework's source
-# directories, and the build directory, which lies inside a source directory and is not source.
+# directory, so `loopui start Gallery` finds the app, rebuilds it when needed, and knows
+# when to: the command that builds a target, the framework's source directories, and the
+# build directory, which lies inside a source directory and is not source.
 # The framework's root is where `loopui new` finds the app template and the commit to pin.
 function(_loopui_json_escape value out_var)
     string(REPLACE "\\" "\\\\" _escaped "${value}")
@@ -108,8 +107,19 @@ function(_loopui_write_app_manifest)
         if(_hot_mod)
             set(_hot_json ",\"hotModule\":\"${_hot_mod}\",\"hotLibrary\":\"$<TARGET_FILE:${_hot_mod}>\"")
         endif()
+        set(_res_json "")
+        get_target_property(_res_files ${_app} LOOPUI_RESOURCES)
+        if(_res_files)
+            set(_res_escaped "")
+            foreach(_res IN LISTS _res_files)
+                _loopui_json_escape("${_res}" _res)
+                list(APPEND _res_escaped "\"${_res}\"")
+            endforeach()
+            list(JOIN _res_escaped "," _res_list)
+            set(_res_json ",\"resources\":[${_res_list}]")
+        endif()
         string(APPEND _entries
-            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}${_hot_json}}")
+            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}${_hot_json}${_res_json}}")
     endforeach()
 
     set(_env_json "")

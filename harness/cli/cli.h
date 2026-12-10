@@ -12,12 +12,11 @@ namespace Harness::Cli
     using Platform::Result;
 
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
-    constexpr const SChar* c_sizeMessage = S("--size takes WIDTHxHEIGHT in logical pixels from 1 to 16384, such as 1024x768.");
+    constexpr const SChar* c_sizeMessage = S("--size takes WxH in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
-        S("run, watch, view, build, dev, test, new, upgrade, sdk, docs, doctor and version run on their own, not in a script or a test.");
+        S("run, view, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
-    constexpr const SChar* c_repo = S("rodrigonso/loopui");
 
     extern SArena* g_arena;
     extern SArena* g_scriptArena;
@@ -25,6 +24,7 @@ namespace Harness::Cli
     extern const SChar* g_error;
     extern bool g_transport;
     extern Json::Value g_details;
+    extern Json::Value g_hint;
     extern Json::Value g_result;
     extern u32 g_frame;
 
@@ -52,12 +52,13 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        OSession, ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OConsole, OView, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
-        OSdk, OConfig, OArch, OReleaseHarness, OTarget, ORestart, ONoHotReload, ORaw,
+        ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OView, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
+        OSdk, OConfig, OArch, OReleaseHarness, ORestart, ONoHotReload, ORaw,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
     constexpr u32 c_launchOptions = Bit(OSize) | Bit(OScale) | Bit(OTheme) | Bit(OClock) | Bit(OReducedMotion);
+    constexpr u32 c_buildOptions = Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness) | Bit(OSdk);
     constexpr u32 c_maxPositionals = 256;
     extern const SChar* g_values[OptionCount];
     extern const SChar* g_positionals[c_maxPositionals];
@@ -98,6 +99,21 @@ namespace Harness::Cli
     };
     bool ParseLaunchOptions(LaunchOptions* options);
 
+    struct BuildOptions
+    {
+        const SChar* Config = S("Debug");
+        const SChar* Arch = nullptr;
+        const SChar* Sdk = nullptr;
+        bool HasConfig = false;
+        bool HasArch = false;
+        bool IsRelease = false;
+        bool ReleaseHarness = false;
+        bool NoBuild = false;
+        bool NoHotReload = false;
+        bool KeepGoing = false;
+    };
+    bool ParseBuildOptions(BuildOptions* options);
+
     struct Session
     {
         const SChar* Name = S("default");
@@ -108,12 +124,10 @@ namespace Harness::Cli
         const SChar* Endpoint = S("");
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
-        bool Console = false;
         bool View = false;
         LaunchOptions Launch = {};
     };
     extern Session g_session;
-    extern bool g_openConsole;
     extern bool g_openView;
     extern bool g_connected;
 
@@ -126,14 +140,14 @@ namespace Harness::Cli
     void Disconnect();
     void DetailError(const Json::Value* error);
     Json::Value StopApp();
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, bool view, const LaunchOptions& launch);
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool view, const LaunchOptions& launch);
     bool ReloadApp(const SChar* libraryPath);
-    void Start();
+    void StartInScript();
     void Stop();
     void Reload();
     void Status();
     void Logs();
-    void Forward(const Platform::Arguments& arguments, bool script);
+    void Forward(const Platform::Arguments& arguments);
 
     struct Manifest
     {
@@ -145,15 +159,6 @@ namespace Harness::Cli
         const SChar* Root = S("");
     };
 
-    struct Sources
-    {
-        SChar Roots[8][c_maxPath] = {};
-        u32 Count = 0;
-        SChar Skip[c_maxPath] = {};
-        bool HasSkip = false;
-        u64 Built = 0;
-    };
-
     Manifest LoadManifest(const SChar* config = nullptr, const SChar* arch = nullptr);
     Manifest LoadSelfManifest();
     bool HasManifestApp(const Manifest& manifest, const SChar* app);
@@ -162,8 +167,6 @@ namespace Harness::Cli
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
     bool IsPath(const SChar* app);
     bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
-    void FindSources(const Manifest& manifest, const SChar* app, Sources* sources);
-    Platform::Tree Scan(const Sources& sources);
     bool CheckBuilt(const SChar* executable, const Manifest* manifest = nullptr);
     // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
     // warnings, with paths relative to root.
@@ -178,9 +181,7 @@ namespace Harness::Cli
         void (*onLine)(const char* bytes, u32 length, void* user), void* user);
     void PollActivityLog(const SChar* path, SArena* arena, u64* offset,
         void (*onLine)(const char* bytes, u32 length, void* user), void* user);
-    void OpenConsole(const SChar* session);
     void OpenView(const SChar* session);
-    int Watch(const Platform::Arguments& arguments);
     int View(const Platform::Arguments& arguments);
 
     struct ScriptLines
@@ -202,11 +203,7 @@ namespace Harness::Cli
 
     bool MakeDirectories(const SChar* path);
     void ForwardSlashes(SChar* path);
-    const SChar* StripLeadingV(const SChar* version);
     int RunCommand(const SChar* const* arguments, u32 count, const SChar** output, u32 timeoutMs = 10 * 60 * 1000);
-    bool ValidVersionString(const SChar* version);
-    int CompareSemver(const SChar* a, const SChar* b);
-    const SChar* CliUpgradeCommand();
 
     struct Project
     {
@@ -220,23 +217,20 @@ namespace Harness::Cli
     };
 
     const SChar* DefaultArch();
+    Json::Value ListInstalledSdks(SChar* sdkBaseOut = nullptr, u32 capacity = 0);
+    void MaybeWarnCliOlder(Json::Value* result, const SChar* sdkVersion, const SChar* context, const SChar* note = nullptr);
     bool FindProjectAt(const SChar* directory, Project* project);
     bool FindProject(Project* project);
-    bool ProjectBuildDir(const Project& project, const SChar* arch, SChar* out, u32 capacity);
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
-    bool FetchLatestRelease(const SChar** outTag);
-    bool FetchReleaseSha256(const SChar* tag, const SChar* assetName, SChar* hexOut, u32 capacity);
-    bool InstallSdk(const SChar* version, const SChar* expectedSha256, SChar* sdkDirOut, SChar* actualSha256Out, bool* alreadyInstalled);
     bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
-        bool* isLocalOut = nullptr);
+        bool* isLocalOut = nullptr, bool reportError = true);
     bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
         bool hotReload, const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut = nullptr);
 
+    int StartCmd(const Platform::Arguments& arguments);
     int BuildCmd(const Platform::Arguments& arguments);
-    int Dev(const Platform::Arguments& arguments);
     int Test(const Platform::Arguments& arguments);
     int New(const Platform::Arguments& arguments);
-    int Upgrade(const Platform::Arguments& arguments);
     int Sdk(const Platform::Arguments& arguments);
     int Docs(const Platform::Arguments& arguments);
     int Doctor(const Platform::Arguments& arguments);

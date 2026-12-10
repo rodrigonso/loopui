@@ -189,18 +189,17 @@ namespace Harness::Cli
             {
                 const SChar* t = rawTokens[i];
                 if (Is(t, S("--session")) && i + 1 < rawCount) { ++i; continue; }
-                if (Is(t, S("--wait")) || Is(t, S("--view")) || Is(t, S("--console")) || Is(t, S("--raw"))) continue;
+                if (Is(t, S("--wait")) || Is(t, S("--view")) || Is(t, S("--raw"))) continue;
                 if (Is(t, S("--frames")) && i + 1 < rawCount) { framesArg = rawTokens[++i]; continue; }
                 if (Is(t, S("--action")) && i + 1 < rawCount) { actionArg = rawTokens[++i]; continue; }
                 args[argCount++] = t;
             }
 
-            if (Is(verb, S("dev")) || Is(verb, S("start")) || Is(verb, S("stop")) || Is(verb, S("reload")))
+            if (Is(verb, S("start")) || Is(verb, S("stop")) || Is(verb, S("reload")))
                 dst.Category = LogCategory::Lifecycle;
-            else if (Is(verb, S("click")) || Is(verb, S("doubleclick")) || Is(verb, S("rightclick"))
-                || Is(verb, S("type")) || Is(verb, S("key")) || Is(verb, S("hover")) || Is(verb, S("scroll"))
-                || Is(verb, S("drag")) || Is(verb, S("press")) || Is(verb, S("drop")) || Is(verb, S("focus"))
-                || Is(verb, S("select")) || Is(verb, S("touch")))
+            else if (Is(verb, S("click")) || Is(verb, S("hover")) || Is(verb, S("drag")) || Is(verb, S("drop"))
+                || Is(verb, S("type")) || Is(verb, S("key")) || Is(verb, S("scroll")) || Is(verb, S("magnify"))
+                || Is(verb, S("pointer")) || Is(verb, S("touch")))
                 dst.Category = LogCategory::Input;
             else if (Is(verb, S("resize")) || Is(verb, S("prefer")) || Is(verb, S("clock")))
                 dst.Category = LogCategory::State;
@@ -221,12 +220,12 @@ namespace Harness::Cli
                 }
             };
 
-            if (Is(verb, S("dev")) || Is(verb, S("start")))
+            if (Is(verb, S("start")))
             {
                 const SChar* app = hasJson ? StringField(&detailJson, S("app")) : nullptr;
                 if (app && app[0]) SStr_Copy(dst.Headline, app);
                 else if (argCount && args[0][0] != u'-') SStr_Copy(dst.Headline, args[0]);
-                else SStr_Copy(dst.Headline, Is(verb, S("dev")) ? S("Rebuild & run") : S("Start app"));
+                else SStr_Copy(dst.Headline, S("Start app"));
 
                 bool isReloaded = false;
                 if (hasJson && Json::IsObject(&detailJson))
@@ -247,7 +246,7 @@ namespace Harness::Cli
                     {
                         SStr_Format(dst.Subtitle, 160, S("built in %u ms"), Json::AsUInt(buildMs));
                     }
-                    else if (Is(verb, S("start")))
+                    else
                     {
                         SStr_Copy(dst.Subtitle, S("launched"));
                     }
@@ -278,8 +277,7 @@ namespace Harness::Cli
             }
             else if (Is(verb, S("resize")))
             {
-                if (argCount >= 2) SStr_Format(dst.Headline, 160, S("%s x %s"), args[0], args[1]);
-                else if (hasJson && Field(&detailJson, S("width")) && Field(&detailJson, S("height")))
+                if (hasJson && Field(&detailJson, S("width")) && Field(&detailJson, S("height")))
                     SStr_Format(dst.Headline, 160, S("%u x %u"),
                         Json::AsUInt(Field(&detailJson, S("width"))), Json::AsUInt(Field(&detailJson, S("height"))));
                 else joinArgs(0);
@@ -289,7 +287,7 @@ namespace Harness::Cli
                 if (argCount >= 2) SStr_Format(dst.Headline, 160, S("%s = %s"), args[0], args[1]);
                 else if (hasJson && Json::IsObject(&detailJson))
                 {
-                    const SChar* th = StringField(&detailJson, S("theme"));
+                    const SChar* th = StringField(&detailJson, S("effectiveTheme"));
                     const auto* sc = Field(&detailJson, S("scale"));
                     if (th && sc && Json::IsNumber(sc))
                         SStr_Format(dst.Headline, 160, S("%s, %.2gx"), th, Json::AsNumber(sc));
@@ -734,7 +732,7 @@ namespace Harness::Cli
                         SChar heading[128];
                         SStr_Format(heading, S("Waiting for frames in session '%s'"), g_launch.SessionName);
                         UI::Text(S("empty_title"), Label(heading), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Large)));
-                        UI::Text(S("empty_hint"), Label(S("Run `loopui dev` or `loopui start` in this session to view the live screen.")),
+                        UI::Text(S("empty_hint"), Label(S("Run `loopui start` in this session to view the live screen.")),
                             UI::TextOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)));
                     }
                     UI::EndContainer();
@@ -1211,7 +1209,7 @@ namespace Harness::Cli
     {
         Reset();
         i64 tail = 0;
-        if (!Parse(arguments, Bit(OSession) | Bit(OTail), 0, 0)
+        if (!Parse(arguments, Bit(OTail), 0, 0)
             || !OptionInteger(OTail, 0, (i64)c_maxLogEntries, 50, &tail, S("--tail takes an entry count from 0 to 200.")))
             return Usage();
 

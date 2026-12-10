@@ -68,11 +68,11 @@ namespace Harness::Platform
     void CloseLibrary(Library* library);
     struct Tree
     {
-        u64 Stamp = 0;
         u64 Newest = 0;
         SChar NewestPath[1024] = {};
     };
-    void ScanTree(const SChar* directory, const SChar* skip, Tree* tree);
+    void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree);
+    void ScanFile(const SChar* path, Tree* tree);
     u64 ModifiedTime(const SChar* path);
     bool SetModifiedTime(const SChar* path, u64 time);
     u64 FileTimeNow();
@@ -88,9 +88,7 @@ namespace Harness::Platform
     };
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols);
 
-    bool OpenTerminal(const SChar* const* arguments, u32 count);
     bool OpenDetached(const SChar* const* arguments, u32 count);
-    bool EnableColors();
 
     struct MappedFile
     {

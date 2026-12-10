@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -460,6 +461,7 @@ namespace UI
 
         if (floorWidth || floorHeight)
         {
+            const u32 prevScope = Perf::SetScope(element.PerfPlace);
             const Edges pad = element.Layout.Padding;
             const Edges bd = element.Layout.Border;
             Size16 textSize = FaceMetrics(&slot).LineBox;
@@ -471,6 +473,7 @@ namespace UI
             }
             if (floorWidth) element.Layout.MinWidth = SizePixels((u16)(textSize.Width + pad.Left + pad.Right + bd.Left + bd.Right));
             if (floorHeight) element.Layout.MinHeight = SizePixels((u16)(textSize.Height + pad.Top + pad.Bottom + bd.Top + bd.Bottom));
+            Perf::SetScope(prevScope);
         }
 
         if (shrinkWidth)

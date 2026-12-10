@@ -89,6 +89,7 @@ namespace Harness::Automation
         bool HasPoint = false;
         f32 ScrollX = 0;
         f32 ScrollY = 0;
+        bool ScrollIntoView = false;
         Input::ScrollUnit ScrollUnit = Input::ScrollUnit::Pixel;
         Input::GesturePhase GesturePhase = Input::GesturePhase::None;
         f32 MagnifyDelta = 0;

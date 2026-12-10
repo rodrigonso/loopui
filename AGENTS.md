@@ -15,7 +15,7 @@ the user to click through the app, and don't claim a UI change works until you h
 ```powershell
 # 1. Build and start the app offscreen (runs in background until stopped).
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
-& $loopui dev Gallery
+& $loopui start Gallery
 
 # 2. Drive and check it (pipe multi-step sequences to `run -` to reuse one connection).
 & $loopui type field Hello
@@ -23,8 +23,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui click open_dialog --wait
 & $loopui wait dialog
 
-# 3. After any code change, `dev` again (rebuilds only the app target, ~2s, or <1s with -HotReload; keeps dataDir).
-& $loopui dev --script nav.txt
+# 3. After any code change, `start` again (rebuilds only the app target, ~2s, or <1s with -HotReload; keeps dataDir).
+& $loopui start --script nav.txt
 
 # 4. Always stop it when done, including after a failure (a running exe blocks linking on Windows).
 & $loopui stop
@@ -33,17 +33,18 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 - **Full builds** (needed after a fresh checkout or a change under `harness/`):
   `.\tools\build.ps1 -Architecture x64 -Configuration Debug -Test` on Windows, or
   `./tools/build.sh Debug --test` on macOS (`build/cmake/macos-arm64/harness/Debug/loopui`).
-  Add `-HotReload` (`--hot-reload`) in Debug for sub-second in-process `loopui dev` reloads
-  (default for `loopui.json` SDK apps; pass `loopui dev --restart` for a full restart).
-- **Compiler diagnostics:** `dev` and `test` return structured `compilerErrors` on `build_failed`
-  and `compilerWarnings` on success. Treat every compiler warning as a bug.
-- **Never run `--watch` or `loopui watch`:** they never return.
+  Add `-HotReload` (`--hot-reload`) in Debug for sub-second in-process `loopui start` reloads
+  (default for `loopui.json` SDK apps; pass `loopui start --restart` for a full restart, or
+  `--no-build` to launch an existing binary without building).
+- **Compiler diagnostics:** `start`, `build`, and `test` return structured `compilerErrors` on
+  `build_failed` and `compilerWarnings` on success. Treat every compiler warning as a bug.
+- **Never run `loopui view`:** it opens a blocking viewer window for a person and never returns.
 - **Release builds strip the harness** (`harness_disabled`) unless opted in with
   `tools/build.ps1 -Configuration Release -ReleaseHarness` (`build.sh Release --release-harness`).
-- **Sessions & settings:** `--session NAME` isolates parallel instances (required when multiple
-  agents share one build tree). Check layouts across sizes (`--size`, `resize`), themes
-  (`--theme light|dark`, `prefer theme`), scales (`--scale 1.5`, `prefer scale 2`), and reduced
-  motion (`--reduced-motion`, `prefer motion reduced`).
+- **Sessions & settings:** `--session NAME` (before or after the command) isolates parallel
+  instances (required when multiple agents share one build tree). Check layouts across sizes
+  (`--size`, `resize`), themes (`--theme light|dark`, `prefer theme`), scales (`--scale 1.5`,
+  `prefer scale 2`), and reduced motion (`--reduced-motion`, `prefer motion reduced`).
 
 ## Tests & SDK
 
@@ -55,8 +56,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `edit.deleteWordPrevious`, `edit.moveDocumentEnd`) instead of Ctrl-style chords for editing
   shortcuts that differ between Windows and macOS.
 - **SDK & template:** `loopui new Name [--path DIR] [--sdk VER|PATH]` scaffolds a minimal app
-  with `loopui.json` (no git submodule). `loopui build`, `loopui sdk`, `loopui docs`,
-  `loopui doctor`, and `loopui upgrade [version]` manage builds and SDKs under `LOOPUI_HOME`.
+  with `loopui.json` (no git submodule). `loopui build`, `loopui sdk` (`list|install|upgrade|remove`),
+  `loopui docs`, and `loopui doctor` manage builds and SDKs under `LOOPUI_HOME`.
   When editing `templates/app`, run `loopui test LoopUITemplateApp templates/app/tests`.
 - **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - **Architecture queries (`loopui_arch`):** Extract compiler-verified dependencies and APIs into a
@@ -71,9 +72,10 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `--in ID`, `--path a/b/c`, or `--element 0x...`. Avoid bare `query` without `--depth` and
   `--fields` (it dumps the entire tree).
 - **Virtual time:** The app only advances when the CLI steps it. Pass `--wait` after actions that
-  animate; use conditional `wait <condition>` on pages with endless animations (spinners/progress
-  bars never settle); use `wait --frames N` (60 ≈ 1s) to step past hover/tooltip timers; use
-  `clock` / `clock set` to test dates.
+  animate (built-in looping controls like `Spinner` and indeterminate progress bars use
+  `FrameReason::Looping` and do not block settle; any custom continuous `FrameReason::Animation`
+  requester is reported in `requesters` on timeout); use `wait --frames N` (60 ≈ 1s) to step past
+  hover/tooltip timers; use `clock` / `clock set` to test dates.
 - **Exit codes:** `0` ok; `1` app rejected command or assertion failed (app still running);
   `2` CLI/transport/build/crash error (`app_exited`, `build_failed`, `stale_build`,
   `unknown_property` with `suggestion`, `unknown_action`, `timeout`). A rejected action
@@ -95,4 +97,4 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   before the renderer read it (`ReleaseState`, `SArena_Release`). Inspect `phase`, `element`, and
   `after`.
 
-The app is stopped after a crash. Fix the cause and run `dev` again.
+The app is stopped after a crash. Fix the cause and run `start` again.

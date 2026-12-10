@@ -88,6 +88,20 @@ namespace UI::GridCore
         return params;
     }
 
+    template <typename ViewParams>
+    ListCore::Params ListParamsOf(const ViewParams& view, i64 itemCount)
+    {
+        return {
+            .ItemCount = itemCount,
+            .RowHeight = view.RowHeight,
+            .DividerSpacing = view.DividerSpacing,
+            .DividerThickness = view.DividerThickness,
+            .DividerColor = view.DividerColor,
+            .AlternatingRows = view.AlternatingRows,
+            .RowSnap = view.RowSnap,
+        };
+    }
+
     struct State;
 
     struct OverlayResult : ElementResult

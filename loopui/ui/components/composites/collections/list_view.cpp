@@ -380,10 +380,11 @@ namespace UI::ListView
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
-    void SelectFirstRow(State* state, const Model& model)
+    bool SelectFirstRow(State* state, const Model& model)
     {
         i64 index = FirstSelectable(model);
         SetCursorKey(state, index >= 0 ? RowKeyAt(model, index) : InvalidRowKey);
+        return index >= 0;
     }
 
     f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }

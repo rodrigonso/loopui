@@ -34,6 +34,11 @@ namespace UI
         }
     };
 
+    struct SegmentedButtonItemResult : ElementResult
+    {
+        static constexpr const SChar* TypeName = LOOPUI_S("segmentedItem");
+    };
+
     struct SegmentedButtonResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("segmentedButton");

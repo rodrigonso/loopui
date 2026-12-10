@@ -272,6 +272,7 @@ namespace UI::Internal
         Element* RootElement = nullptr;
         Element* CurrentParent = nullptr;
         Element* CurrentLogicalParent = nullptr;
+        Element* RenderingElement = nullptr;
         SSparseSet<Element> ElementPool;
         ElementDataPool* DataPools = nullptr;
         StatePoolNode* StatePools = nullptr;
@@ -337,6 +338,8 @@ namespace UI::Internal
     void InitInput(SArena* permanentArena);
     void DestroyInput(Context* ctx);
     void BeginFrameInput(u32 doubleClickTimeMs);
+    void ResolveKeyEvents();
+    u64 CurrentFrameElementID();
     void BeginBuildInput();
     void SyncElementInput(Element* element);
     void FinishBuildInput();

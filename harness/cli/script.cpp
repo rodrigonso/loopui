@@ -73,8 +73,9 @@ namespace Harness::Cli
         if (!ReadScript(source, &lines.Chars, &lines.Length))
         {
             Reset();
-            Detail(S("script"), Text(source));
-            FailTransport(S("script_unreadable"));
+            Detail(S("file"), Text(source));
+            Detail(S("message"), Text(S("Could not read script file.")));
+            FailTransport(S("io_failed"));
             return Emit(0);
         }
         int worst = 0;
@@ -98,7 +99,7 @@ namespace Harness::Cli
     int RunScript(const Platform::Arguments& arguments)
     {
         Reset();
-        if (!Parse(arguments, Bit(OSession) | Bit(OKeepGoing), 1, 1)) return Usage();
+        if (!Parse(arguments, Bit(OKeepGoing), 1, 1)) return Usage();
         const int worst = RunLines(g_positionals[0], Has(OKeepGoing));
         Disconnect();
         return worst;

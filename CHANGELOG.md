@@ -5,7 +5,7 @@ Notable changes to LoopUI, by release. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor release (0.x.0) can change APIs;
 a patch release (0.x.y) only fixes bugs.
 
-Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`; see
+Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgrade`; see
 [Upgrading LoopUI](docs/harness.md#upgrading-loopui).
 
 ## [Unreleased]
@@ -23,15 +23,57 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `states.change`), per-pool breakdown (`memory.pools`), `SPool` crash-region attribution, and
   hot-reload orphan state leak checks to the harness and runtime.
 - Added `loopui query --interactive` to return compact summaries of visible interactive elements
-  (with `disabled`, `selected`, `clipped`, `scrollable`, `focused`, and scalar state fields), plus
-  richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`) and `id`/`name`
-  cross-suggestions on `missing_target`.
-- Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` / `loopui dev` to
+  (with `disabled`, `selected`, `clipped`, `scrollable`, `focused`, and scalar state fields),
+  `loopui scroll --into-view <target>` and directional scroll aliases (`up`/`down`/`left`/`right [N]`),
+  clearer `prefer` theme output (`systemTheme`, `effectiveTheme`, `themeOverridden`, `appTheme`),
+  session-scope diagnostics (`scope`, `scopeKind`, `activeSessions`, `hint`) on `not_running`, plus
+  richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`), `id`/`name`
+  cross-suggestions on `missing_target`, `typeSuggestions`/`mountedTypes` hints when `--type`
+  matches no mounted element, and scroll-axis clipping exclusion in `query --diagnostics`.
+- Added `UI::FrameReason::Looping` for indeterminate/continuous animations (`UI::Spinner` and
+  indeterminate `UI::ProgressBar`/`UI::ProgressRing`), `requested.looping` in `perf`, and per-frame
+  requester attribution in the
+  automation harness: `wait` / `--wait` now settles once finite animations finish (reporting active
+  looping controls in `looping`) and includes `requesters` (`id`, `type`, `path`, `reasons`) on
+  unsettled results and `settle_timeout` / `condition_timeout`.
+- Changed `loopui` `stale_build` source scanning from an ad-hoc blacklist to a source/build-file
+  allowlist plus explicit `RESOURCES` declared in `loopui_add_app(...)`, eliminating false
+  positives from PNG screenshots and scratch files saved inside the project directory.
+- Updated `UI::TreeView` flattening and `SetSubtreesExpanded` to build a scratch-arena adjacency
+  graph so nodes may be supplied in any order (BFS, child-before-parent, interleaved) while
+  preserving sibling order and guarding against `ParentID` cycles.
+- Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` to
   open a live LoopUI window showing the offscreen screen an agent is driving alongside the session's
   activity log, backed by a zero-overhead-when-unattached double-buffered memory-mapped frame
   transport (`Harness::LiveFrame`).
 
 ### Changed
+
+- Simplified and unified the `loopui` CLI lifecycle and dispatch:
+  - Merged `loopui dev` into `loopui start [app|path]`, which now builds or hot-reloads by default
+    and accepts `--no-build`, `--restart`, `--config`, `--arch`, `--release-harness`, `--sdk`,
+    and `--script` alongside launch options; `loopui build [app]` now takes an optional
+    positional app target (removing `--target`), and `loopui test` accepts `--sdk`.
+  - Removed `loopui watch`, `--watch`, and `--console` (superseded by `loopui view` / `--view`),
+    along with `Platform::OpenTerminal` and `Platform::EnableColors`.
+  - Unified CLI command dispatch and global `--session NAME` extraction so `--session` works
+    consistently before or after any session-scoped command and is rejected on non-session commands.
+  - Consolidated 18 single-use harness error codes into consistent families (`download_failed`,
+    `checksum_failed`, `sdk_install_failed`, `sdk_missing`, `docs_missing`, `io_failed`,
+    `protocol_error`, `unreadable_file`, `invalid_image`), folded `loopui upgrade [version]` into
+    `loopui sdk upgrade [version]` and active SDK `path`/`docs` into `loopui sdk` (dropping `upgrade`
+    and `sdk path`), and enforced canonical 2D formats across automation verbs
+    (`resize WxH`, `pointer`/`touch` `X,Y`, `scroll --by DX,DY` replacing `--x`/`--y`,
+    `query <target> --diagnostics` traversing subtrees, and `--wait` working on read-only `prefer`/`clock`).
+  - Improved CLI & automation feedback: `invalid_arguments` now prints a one-line `--help` pointer
+    instead of dumping the full usage wall, `loopui docs <Symbol>` emits the missing-`api.md` hint
+    on raw checkouts, `loopui new` reports `"tested": true`, `query --fields` hints on unknown
+    top-level field names, `--in <id>` works both with bare positional ids (e.g. `click --in panel ok`)
+    and standalone on `query` (`query --interactive --in <id>`),
+    `query --interactive` exposes `draggable`/`droppable` flags, `SegmentedButton` segments now
+    report `type: "segmentedItem"`, `missing_target` suggestions scope to `--in`, `not_text_target`
+    lists descendant `textTargets`, and `AccessibleName` skips nested interactive descendants so
+    inputs and collection containers don't inherit child icons or row text.
 
 - Rewrote `SArena` as a pointer-only, non-copyable, non-movable allocator (`SArena_Create` / `SArena_Release`)
   with a minimal zero-macro API: `SArena_Push<T>` and `SArena_PushArray<T>` zero-back and
@@ -56,6 +98,18 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Fixed `AppBarOptions::JustifyContent(SpaceBetween|SpaceAround|SpaceEvenly)` so `__content` fills
+  the available bar width, distributes child groups, and registers inter-group gaps as window drag
+  areas.
+- Fixed `Perf` scope tracking during `UI` build so text measurements before an element's
+  `MakeElement` are no longer attributed to a closed sibling container (such as an empty flex
+  spacer), and exempted empty unpainted `FlexGrow > 0` spacers from false-positive `zeroSize`
+  snapshot diagnostics.
+- Fixed `UI::Input::Use()` silently returning `false` when called in `App::Begin()` by resolving
+  key-to-action events before `App::Begin()` runs.
+- Fixed `UI::CommandPalette` and `UI::FilterableListView` leaving the active cursor at `-1` after
+  filtering to 0 matches and refining back to matching rows (or calling `SetFilterText` /
+  `ClearFilter`).
 - Fixed same-frame `ReleaseState(...)` and post-emit text mutations during `App::Build()` or
   `App::End()` causing use-after-free faults in Layout/Render/`CaptureFrame`: frame-bound layouts,
   runs, and buffers are now snapshotted or deferred through the frame retirement queue until

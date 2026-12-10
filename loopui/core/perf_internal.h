@@ -12,6 +12,7 @@ namespace Perf
         Requested,
         RequestedInput,
         RequestedAnimation,
+        RequestedLooping,
         RequestedLayout,
         RequestedWindow,
         ElementsBuilt,
@@ -77,7 +78,7 @@ namespace Perf
 
     void ElementBuilt(u32* place, u64 key, const SChar* id, bool created);
     u32 EnterLayout(u32 place);
-    void SetScope(u32 place);
+    u32 SetScope(u32 place);
 
     ElementTable GetElements();
     const ElementCounts* FindElement(u64 key);

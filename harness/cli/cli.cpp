@@ -7,11 +7,11 @@ namespace Harness::Cli
     namespace
     {
         constexpr Automation::OptionInfo c_options[OptionCount] = {
-            { S("--session"), true }, { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
+            { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
             { S("--theme"), true }, { S("--clock"), true },
-            { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--view"), false }, { S("--reduced-motion"), false },
-            { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
-            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false }, { S("--target"), true },
+            { S("--tail"), true }, { S("--keep-going"), false }, { S("--view"), false }, { S("--reduced-motion"), false },
+            { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
+            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
         };
 
@@ -22,15 +22,31 @@ namespace Harness::Cli
             return Automation::TakesValue(name);
         }
 
-        bool ParseArguments(const Platform::Arguments& arguments, u32 allowed, u32 minPositionals, u32 maxPositionals)
+        struct TopCommand
         {
-            Automation::ArgumentSlots slots = { g_values, g_positionals, c_maxPositionals };
-            const bool read = Automation::ReadArguments(arguments.Values + 2, arguments.Count - 2, c_options, OptionCount, allowed,
-                minPositionals, maxPositionals, &slots);
-            g_positionalCount = slots.PositionalCount;
-            if (read) return true;
-            if (slots.Option) Detail(S("option"), Text(slots.Option));
-            return Invalid(slots.Problem);
+            const SChar* Name;
+            int (*Run)(const Platform::Arguments&);
+            bool TakesSession;
+            const SChar* DefaultSession;
+        };
+        constexpr TopCommand c_topCommands[] = {
+            { S("start"), StartCmd, true, S("default") },
+            { S("run"), RunScript, true, S("default") },
+            { S("test"), Test, true, S("test") },
+            { S("view"), View, true, S("default") },
+            { S("build"), BuildCmd, false, S("default") },
+            { S("new"), New, false, S("default") },
+            { S("sdk"), Sdk, false, S("default") },
+            { S("docs"), Docs, false, S("default") },
+            { S("doctor"), Doctor, false, S("default") },
+            { S("version"), Version, false, S("default") },
+            { S("--version"), Version, false, S("default") },
+        };
+        const TopCommand* FindTopCommand(const SChar* name)
+        {
+            for (const auto& command : c_topCommands)
+                if (Is(name, command.Name)) return &command;
+            return nullptr;
         }
 
         struct Command
@@ -42,11 +58,11 @@ namespace Harness::Cli
             u32 MaxPositionals;
         };
         constexpr Command c_commands[] = {
-            { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | Bit(OView) | c_launchOptions, 0, 1 },
-            { S("stop"), Stop, Bit(OSession), 0, 0 },
-            { S("reload"), Reload, Bit(OSession), 0, 0 },
-            { S("status"), Status, Bit(OSession), 0, 0 },
-            { S("logs"), Logs, Bit(OSession) | Bit(OTail), 0, 0 },
+            { S("start"), StartInScript, Bit(ONoBuild) | Bit(ORestart) | Bit(ODataDir) | Bit(OView) | c_buildOptions | c_launchOptions, 0, 1 },
+            { S("stop"), Stop, 0, 0, 0 },
+            { S("reload"), Reload, 0, 0, 0 },
+            { S("status"), Status, 0, 0, 0 },
+            { S("logs"), Logs, Bit(OTail), 0, 0 },
         };
         const Command* FindCommand(const SChar* name)
         {
@@ -56,44 +72,42 @@ namespace Harness::Cli
         }
 
         constexpr const char* c_usage =
-            "usage: loopui <command> [arguments] [--session NAME]\n"
+            "usage: loopui [--session NAME] <command> [arguments]\n"
             "\n"
-            "Session\n"
-            "  start <app|path> [--console] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light|dark]\n"
-            "        [--clock TIME] [--reduced-motion]       Launch an app under the harness, offscreen at WxH\n"
-            "                                                logical pixels (1280x800 by default). --console opens\n"
-            "                                                a terminal showing each command; --view opens a live\n"
-            "                                                window showing the screen the agent sees.\n"
+            "Session (--session NAME may appear before or after the command)\n"
+            "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
+            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--view] [--data-dir DIR]\n"
+            "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
+            "                                                Build (or hot-reload if running) and launch the app\n"
+            "                                                offscreen at WxH logical pixels (1280x800 by default).\n"
+            "                                                Re-running start on the same app keeps its dataDir and\n"
+            "                                                launch options and hot-reloads in place when only app\n"
+            "                                                sources changed. --restart forces a full rebuild and\n"
+            "                                                fresh process; --no-build launches an existing binary\n"
+            "                                                without building (failing with stale_build if sources\n"
+            "                                                are newer). --view opens a live viewer window.\n"
             "                                                --scale, --theme and --reduced-motion set the display\n"
-            "                                                scale (1 by default), the system theme (dark) and\n"
-            "                                                motion the app sees, as prefer does while it runs.\n"
-            "                                                --clock sets its local time, 2026-01-15T09:30, which\n"
-            "                                                then moves with frame time.\n"
-            "                                                An app older than its sources fails with stale_build.\n"
+            "                                                scale (1 by default), system theme (dark) and motion;\n"
+            "                                                --clock sets local time (e.g. 2026-01-15T09:30).\n"
             "  stop                                          Quit the app.\n"
             "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
             "                                                keeping the same process and data directory; unloads and\n"
             "                                                reloads the module in hot-reload builds).\n"
-            "  dev [app] [--restart] [--script FILE] [--watch] [--console] [--view] [--data-dir DIR] [--size WxH]\n"
-            "      [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
-            "                                                Build the app and hot-reload it if running (or start it\n"
-            "                                                with the data and options it had). --restart forces a\n"
-            "                                                full rebuild and fresh process. --watch repeats whenever\n"
-            "                                                a source file changes, for a person: it never returns.\n"
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
-            "  watch [--tail N]                              Follow the commands run in the session, for a person.\n"
             "  view [--tail N]                               Open a live window showing the session's screen and activity.\n"
-            "  resize W H [--wait]                           Resize the app's viewport, in logical pixels.\n"
+            "  resize WxH [--wait]                           Resize the app's viewport, in logical pixels.\n"
             "  prefer [theme light|dark | scale N | motion full|reduced] [--wait]\n"
             "                                                Change a system setting while the app runs, or\n"
-            "                                                report them all; dark is the theme the app shows.\n"
-            "                                                Pass --wait to settle theme crossfades.\n"
+            "                                                report them all (systemTheme vs effectiveTheme,\n"
+            "                                                themeOverridden, scale, motion). Pass --wait to\n"
+            "                                                settle theme crossfades.\n"
             "  clock [set TIME] [--wait]                     The app's local time, or set it: clock set\n"
             "                                                2026-01-15T09:30. It moves with frame time.\n"
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
             "Test\n"
-            "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64] [--release-harness]\n"
+            "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64]\n"
+            "       [--release-harness] [--sdk VER|PATH]\n"
             "                                                Build the app and run its .test files, from its\n"
             "                                                tests directory unless named, each test in a fresh\n"
             "                                                app with fresh data. In an SDK app with loopui.json,\n"
@@ -102,12 +116,12 @@ namespace Harness::Cli
             "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
             "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
             "                                                pinned to the SDK in loopui.json, then build and test it.\n"
-            "  build [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER|PATH]\n"
-            "                                                Ensure the app's pinned SDK is installed and build the app.\n"
-            "  upgrade [version]                             Install a LoopUI SDK release (newest unless named) and\n"
-            "                                                update loopui.json with its version and SHA-256.\n"
-            "  sdk [list | install [ver] | remove <ver> | path [ver]]\n"
-            "                                                Manage installed LoopUI SDKs under LOOPUI_HOME.\n"
+            "  build [app] [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload]\n"
+            "        [--keep-going] [--sdk VER|PATH]\n"
+            "                                                Ensure the pinned SDK is installed and build the app.\n"
+            "  sdk [list | install [ver] | upgrade [ver] | remove <ver>]\n"
+            "                                                List installed SDKs (and active SDK path/docs), install,\n"
+            "                                                upgrade loopui.json to a release, or remove an SDK.\n"
             "  docs [topic|symbol [query]] [--raw] [--sdk VER|PATH]\n"
             "                                                List guides, read a guide or API symbol, or filter sections\n"
             "                                                by query (--raw prints plain text instead of JSON).\n"
@@ -116,8 +130,9 @@ namespace Harness::Cli
             "Observe\n"
             "  query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]\n"
             "                                                The UI tree, or the elements a target matches and their\n"
-            "                                                descendants to --depth (0 by default). --diagnostics\n"
-            "                                                returns only elements with layout diagnostics. --interactive\n"
+            "                                                descendants to --depth (0 by default; unlimited with\n"
+            "                                                --interactive or --diagnostics). --diagnostics returns\n"
+            "                                                only elements with layout diagnostics. --interactive\n"
             "                                                returns compact summaries of interactive elements.\n"
             "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
             "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
@@ -137,14 +152,16 @@ namespace Harness::Cli
             "                                                the drag over it; drop --leave carries it away.\n"
             "  click, hover, drag and drop take --offset X,Y: where in the target to aim, from its top-left,\n"
             "  rather than its centre.\n"
-            "  type [id] <text>                              Types into the id, or the focused input.\n"
+            "  type [target] <text>                          Types into the target, or the focused input.\n"
             "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
             "  key --action <id> [--modifiers Shift]         Press what the action is bound to here, e.g. edit.deleteWordPrevious.\n"
-            "  scroll <target> [--x N] [--y N] [--unit pixel|line] [--phase P] [--modifiers A+B]\n"
+            "  scroll <target> [up|down|left|right [N]] [--by DX,DY] [--unit pixel|line] [--phase P] [--modifiers A+B]\n"
+            "                                                --unit defaults to pixel (direction default: 300px or 3 lines).\n"
+            "  scroll --into-view <target>                   Scroll scrollable ancestors so the target is in view.\n"
             "  magnify <target> [--delta F] [--phase P] [--modifiers A+B]\n"
-            "  pointer <move|down|up> X Y [--button left|right|middle] [--modifiers A+B]\n"
+            "  pointer <move|down|up> X,Y [--button left|right|middle] [--modifiers A+B]\n"
             "                                                Raw pointer input at a position, for any other gesture.\n"
-            "  touch <down|move|up|cancel> <id> X Y [--modifiers A+B]\n"
+            "  touch <down|move|up|cancel> <id> X,Y [--modifiers A+B]\n"
             "                                                Raw touch contact input (multi-touch via contact id).\n"
             "Time and checks\n"
             "  wait [condition] [--max-frames N] [--timeout-ms N]\n"
@@ -157,24 +174,64 @@ namespace Harness::Cli
             "  perf [target] <count> <op> <number>           Check a count: perf text.shaped == 0.\n"
             "  perf --reset                                  Start counting again from zero.\n"
             "\n"
-            "A target is an element id, or --id, --type, --name, --text, --element 0x..., --path a/b/c,\n"
-            "and --in ID to keep to the elements inside one with that id.\n"
+            "A target is an element id, or target options (--id, --type, --name, --text, --element 0x...,\n"
+            "or standalone root-to-leaf --path a/b/c). Add --in ID to restrict to elements inside that id\n"
+            "(works with an id or target options, and standalone on query).\n"
             "A condition is a target, then missing, or a property, an operator and a value: field missing,\n"
             "field.value == Hello, count.text >= 3. Operators: == != < <= > >= contains. A property is read\n"
             "from data unless it is one of the element's own fields: value is data.value. With target\n"
-            "options, write the property as .path: --type dialog .open == true.\n"
+            "options, write the property as .path: --type modal .open == true.\n"
             "App commands accept --frame N, which fails with stale_frame if the UI has moved on.\n";
+        constexpr const char* c_helpHint = "Run 'loopui --help' for usage.\n";
 
-        const SChar* SessionArgument(const Platform::Arguments& arguments)
+        bool ExtractSession(SArena* arena, const Platform::Arguments& input, Platform::Arguments* stripped,
+            const SChar** sessionOut, bool* hasSessionOut)
         {
-            for (u32 i = 2; i + 1 < arguments.Count; ++i)
+            auto** values = SArena_PushArrayRaw<const SChar*>(arena, input.Count ? input.Count : 1);
+            u32 count = 0;
+            if (input.Count) values[count++] = input.Values[0];
+            bool seen = false;
+            const SChar* session = nullptr;
+            bool literal = false;
+            for (u32 i = 1; i < input.Count; ++i)
             {
-                if (Is(arguments.Values[i], S("--"))) break;
-                if (Is(arguments.Values[i], S("--session")))
-                    return ValidSessionName(arguments.Values[i + 1]) ? arguments.Values[i + 1] : nullptr;
-                if (TakesValue(arguments.Values[i])) ++i;
+                const SChar* word = input.Values[i];
+                if (!literal && Is(word, S("--")))
+                {
+                    literal = true;
+                    values[count++] = word;
+                    continue;
+                }
+                if (!literal && Is(word, S("--session")))
+                {
+                    if (seen)
+                    {
+                        Detail(S("option"), Text(word));
+                        return Invalid(S("An option was given twice."));
+                    }
+                    if (++i == input.Count || !input.Values[i][0])
+                    {
+                        Detail(S("option"), Text(word));
+                        return Invalid(S("The option needs a value."));
+                    }
+                    if (!ValidSessionName(input.Values[i]))
+                    {
+                        Detail(S("option"), Text(word));
+                        return Invalid(S("A session name has up to 32 letters, digits, '-' or '_'."));
+                    }
+                    seen = true;
+                    session = input.Values[i];
+                    continue;
+                }
+                values[count++] = word;
+                if (!literal && TakesValue(word) && i + 1 < input.Count)
+                    values[count++] = input.Values[++i];
             }
-            return S("default");
+            stripped->Count = count;
+            stripped->Values = values;
+            *sessionOut = session;
+            *hasSessionOut = seen;
+            return true;
         }
     }
 
@@ -184,6 +241,7 @@ namespace Harness::Cli
     const SChar* g_error = nullptr;
     bool g_transport = false;
     Json::Value g_details = {};
+    Json::Value g_hint = {};
     Json::Value g_result = {};
     u32 g_frame = 0;
 
@@ -319,12 +377,7 @@ namespace Harness::Cli
         return Platform::TempDirectory(temp, c_maxPath) && FileSystem::JoinPath(temp, name, path, c_maxPath);
     }
 
-    bool Standalone(const SChar* name)
-    {
-        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("view")) || Is(name, S("build")) || Is(name, S("dev"))
-            || Is(name, S("test")) || Is(name, S("new")) || Is(name, S("upgrade")) || Is(name, S("sdk")) || Is(name, S("docs"))
-            || Is(name, S("doctor")) || Is(name, S("version")) || Is(name, S("--version"));
-    }
+    bool Standalone(const SChar* name) { return !Is(name, S("start")) && FindTopCommand(name) != nullptr; }
     bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
 
     int ExitCode() { return g_error ? (g_transport ? 2 : 1) : 0; }
@@ -345,7 +398,11 @@ namespace Harness::Cli
         Set(&output, S("ok"), Json::MakeBool(!g_error));
         if (g_frame) Set(&output, S("frame"), Json::MakeNumber(g_frame));
         if (g_error) Set(&output, S("error"), ErrorObject());
-        else Set(&output, S("result"), g_result);
+        else
+        {
+            Set(&output, S("result"), g_result);
+            if (!Json::IsNull(&g_hint)) Set(&output, S("hint"), g_hint);
+        }
         u32 length = 0;
         const char* text = Protocol::Encode(g_arena, output, &length);
         Platform::WriteOutput(text, length);
@@ -355,7 +412,7 @@ namespace Harness::Cli
     int Usage()
     {
         const int code = Emit(0);
-        Platform::WriteError(c_usage);
+        Platform::WriteError(c_helpHint);
         return code;
     }
 
@@ -365,9 +422,9 @@ namespace Harness::Cli
         g_error = nullptr;
         g_transport = false;
         g_details = Json::MakeNull();
+        g_hint = Json::MakeNull();
         g_result = Json::MakeNull();
         g_positionalCount = 0;
-        g_openConsole = false;
         g_openView = false;
         for (auto& value : g_values) value = nullptr;
         const SChar* name = g_session.Name;
@@ -378,28 +435,27 @@ namespace Harness::Cli
 
     bool Parse(const Platform::Arguments& arguments, u32 options, u32 minPositionals, u32 maxPositionals)
     {
-        if (!ParseArguments(arguments, options, minPositionals, maxPositionals)) return false;
-        if (!Has(OSession)) return true;
-        if (!ValidSessionName(g_values[OSession])) return Invalid(S("A session name has up to 32 letters, digits, '-' or '_'."));
-        g_session.Name = g_values[OSession];
-        return true;
+        Automation::ArgumentSlots slots = { g_values, g_positionals, c_maxPositionals };
+        const bool read = Automation::ReadArguments(arguments.Values + 2, arguments.Count - 2, c_options, OptionCount, options,
+            minPositionals, maxPositionals, &slots);
+        g_positionalCount = slots.PositionalCount;
+        if (read) return true;
+        if (slots.Option) Detail(S("option"), Text(slots.Option));
+        return Invalid(slots.Problem);
     }
 
     void Perform(const Platform::Arguments& arguments, bool script)
     {
         Reset();
-        const SChar* session = script ? g_session.Name : SessionArgument(arguments);
         const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
         const Command* command = FindCommand(name);
         if (script && Standalone(name)) Invalid(c_standaloneMessage);
-        else if (Automation::IsCommand(name)) Forward(arguments, script);
+        else if (Automation::IsCommand(name)) Forward(arguments);
         else if (!command) Invalid(arguments.Count > 1 ? S("Unknown command.") : S("No command given."));
-        else if (Parse(arguments, script ? command->Options & ~Bit(OSession) : command->Options, command->MinPositionals,
-                     command->MaxPositionals))
+        else if (Parse(arguments, command->Options, command->MinPositionals, command->MaxPositionals))
             command->Run();
-        Record(arguments, session);
-        if (g_openConsole) OpenConsole(session);
-        if (g_openView) OpenView(session);
+        Record(arguments, g_session.Name);
+        if (g_openView) OpenView(g_session.Name);
     }
 
     int Execute(const Platform::Arguments& arguments, u32 line)
@@ -426,6 +482,38 @@ namespace Harness::Cli
         }
         return Emit(0);
     }
+
+    int Dispatch(SArena* input, const Platform::Arguments& arguments)
+    {
+        const SChar* first = arguments.Count > 1 ? arguments.Values[1] : S("");
+        if (Is(first, S("help")) || Is(first, S("--help")) || Is(first, S("-h")))
+        {
+            Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
+            return 0;
+        }
+        Reset();
+        Platform::Arguments stripped;
+        const SChar* session = nullptr;
+        bool hasSession = false;
+        if (!ExtractSession(input, arguments, &stripped, &session, &hasSession)) return Usage();
+        const SChar* name = stripped.Count > 1 ? stripped.Values[1] : S("");
+        if (const TopCommand* top = FindTopCommand(name))
+        {
+            if (hasSession && !top->TakesSession)
+            {
+                Detail(S("option"), Text(S("--session")));
+                Invalid(S("This command does not take that option."));
+                return Usage();
+            }
+            g_session.Name = hasSession ? session : top->DefaultSession;
+            return top->Run(stripped);
+        }
+        g_session.Name = hasSession ? session : S("default");
+        const int code = Execute(stripped, 0);
+        Disconnect();
+        if (Is(g_error, S("invalid_arguments"))) Platform::WriteError(c_helpHint);
+        return code;
+    }
 }
 
 int main(int argc, char** argv)
@@ -436,26 +524,5 @@ int main(int argc, char** argv)
     g_scriptArena = SArena_Create();
     SArena* input = SArena_Create();
     const auto arguments = Platform::ReadArguments(input, argc, argv);
-    const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
-    if (Is(name, S("help")) || Is(name, S("--help")) || Is(name, S("-h")))
-    {
-        Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
-        return 0;
-    }
-    if (Is(name, S("run"))) return RunScript(arguments);
-    if (Is(name, S("build"))) return BuildCmd(arguments);
-    if (Is(name, S("dev"))) return Dev(arguments);
-    if (Is(name, S("test"))) return Test(arguments);
-    if (Is(name, S("new"))) return New(arguments);
-    if (Is(name, S("upgrade"))) return Upgrade(arguments);
-    if (Is(name, S("sdk"))) return Sdk(arguments);
-    if (Is(name, S("docs"))) return Docs(arguments);
-    if (Is(name, S("doctor"))) return Doctor(arguments);
-    if (Is(name, S("version")) || Is(name, S("--version"))) return Version(arguments);
-    if (Is(name, S("watch"))) return Watch(arguments);
-    if (Is(name, S("view"))) return View(arguments);
-    const int code = Execute(arguments, 0);
-    Disconnect();
-    if (Is(g_error, S("invalid_arguments"))) Platform::WriteError(c_usage);
-    return code;
+    return Dispatch(input, arguments);
 }

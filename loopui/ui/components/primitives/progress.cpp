@@ -27,6 +27,7 @@ namespace UI
         f32 LoopPhase(f32 periodMs, f32 heldPhase)
         {
             if (Settings::IsMotionReduced()) return heldPhase;
+            RequestNextFrame(FrameReason::Looping);
             const u64 periodUs = (u64)(periodMs * 1000.0f);
             return (f32)(UI::GetFrameTimeUs() % periodUs) / (f32)periodUs;
         }
@@ -124,8 +125,6 @@ namespace UI
             d->Kind = options._Kind;
             d->Indeterminate = options._Indeterminate;
             d->Thickness = thickness;
-
-            if (options._Indeterminate && !Settings::IsMotionReduced()) UI::RequestNextFrame(UI::FrameReason::Animation);
             return MakeResult<TResult>(ResultFromElement(&element));
         }
     }

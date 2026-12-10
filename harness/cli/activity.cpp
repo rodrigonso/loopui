@@ -8,7 +8,6 @@ namespace Harness::Cli
     {
         constexpr u64 c_maxActivityBytes = 4 << 20;
         constexpr u32 c_activityChunkBytes = 1u << 20;
-        constexpr u32 c_maxSummary = 240;
         constexpr u32 c_maxDetail = 16384;
 
         const SChar* CommandText(const Platform::Arguments& arguments)
@@ -52,67 +51,6 @@ namespace Harness::Cli
             if (!SessionFile(session, extension, path) || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 64)) return 0;
             for (u64 i = 0; i < size && data[i] >= '0' && data[i] <= '9'; ++i) pid = pid * 10 + (data[i] - '0');
             return pid;
-        }
-
-        bool g_colors = false;
-        bool g_watching = true;
-
-        void Print(const char* text)
-        {
-            if (g_watching && !Platform::WriteOutput(text, (u32)strlen(text))) g_watching = false;
-        }
-        void Print(const SChar* text)
-        {
-            u32 length = 0;
-            const char* bytes = Utf8(g_arena, text, &length);
-            if (g_watching && !Platform::WriteOutput(bytes, length)) g_watching = false;
-        }
-        void Color(const char* escape)
-        {
-            if (g_colors) Print(escape);
-        }
-
-        void PrintEntry(const char* bytes, u32 length)
-        {
-            Json::Value entry;
-            const auto* command = Protocol::Decode(g_arena, bytes, length, &entry) ? Field(&entry, S("command")) : nullptr;
-            if (!String(command)) return;
-            const auto* exit = Field(&entry, S("exit"));
-            const u32 code = exit ? Json::AsUInt(exit) : 0;
-            const auto* error = Field(&entry, S("error"));
-            const auto* detail = Field(&entry, String(error) ? S("details") : S("result"));
-            Color("\x1b[2m");
-            Print(StringField(&entry, S("time")));
-            Color("\x1b[0m");
-            Print("  ");
-            Color(code ? "\x1b[31m" : "\x1b[32m");
-            Print(code == 0 ? "ok   " : code == 1 ? "fail " : "error");
-            Color("\x1b[0m");
-            Print("  ");
-            Print(Json::AsString(command));
-            Print("\n");
-            if (!String(error) && !String(detail)) return;
-            Print("                 ");
-            if (String(error))
-            {
-                Color("\x1b[31m");
-                Print(Json::AsString(error));
-                Color("\x1b[0m");
-                if (String(detail)) Print(" ");
-            }
-            if (String(detail))
-            {
-                const Json::Value compact = Shorten(Json::AsString(detail), c_maxSummary);
-                Color("\x1b[2m");
-                Print(Json::AsString(&compact));
-                Color("\x1b[0m");
-            }
-            Print("\n");
-        }
-
-        void PrintLine(const char* bytes, u32 length, void*)
-        {
-            if (g_watching) PrintEntry(bytes, length);
         }
 
         u32 CompleteLines(const char* bytes, u32 length)
@@ -201,15 +139,6 @@ namespace Harness::Cli
         Platform::AppendFile(path, text, length);
     }
 
-    void OpenConsole(const SChar* session)
-    {
-        if (!session || ProcessAlive(SessionPid(session, S(".watch")))) return;
-        SChar self[c_maxPath];
-        const SChar* arguments[] = { self, S("watch"), S("--session"), session, S("--tail"), S("1") };
-        if (Platform::ExecutablePath(self, c_maxPath) && Platform::OpenTerminal(arguments, 6)) return;
-        if (Json::IsObject(&g_result)) Set(&g_result, S("console"), Json::MakeBool(false));
-    }
-
     void OpenView(const SChar* session)
     {
         if (!session || ProcessAlive(SessionPid(session, S(".view")))) return;
@@ -217,44 +146,5 @@ namespace Harness::Cli
         const SChar* arguments[] = { self, S("view"), S("--session"), session };
         if (Platform::ExecutablePath(self, c_maxPath) && Platform::OpenDetached(arguments, 4)) return;
         if (Json::IsObject(&g_result)) Set(&g_result, S("view"), Json::MakeBool(false));
-    }
-
-    int Watch(const Platform::Arguments& arguments)
-    {
-        Reset();
-        i64 tail = 0;
-        if (!Parse(arguments, Bit(OSession) | Bit(OTail), 0, 0)
-            || !OptionInteger(OTail, 0, 10000, 10, &tail, S("--tail takes an entry count from 0 to 10000.")))
-            return Usage();
-        SChar log[c_maxPath], watcher[c_maxPath];
-        if (!SessionFile(g_session.Name, S(".log"), log) || !SessionFile(g_session.Name, S(".watch"), watcher))
-        {
-            FailTransport(S("session_failed"));
-            return Emit(0);
-        }
-        WriteSessionPid(watcher);
-
-        g_colors = Platform::EnableColors();
-        if (g_colors)
-        {
-            SChar title[64];
-            SStr_Format(title, S("\x1b]0;loopui watch: %s\x07"), g_session.Name);
-            Print(title);
-        }
-        Color("\x1b[2m");
-        Print("Following session '");
-        Print(g_session.Name);
-        Print("'. Each command run in it appears here. Close the window or press Ctrl+C to stop.\n");
-        Color("\x1b[0m");
-
-        u64 offset = 0;
-        ReadActivityTail(log, (u32)tail, g_arena, &offset, PrintLine, nullptr);
-        while (g_watching)
-        {
-            SArena_Reset(g_arena);
-            Platform::Pause(100);
-            PollActivityLog(log, g_arena, &offset, PrintLine, nullptr);
-        }
-        return 0;
     }
 }

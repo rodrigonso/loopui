@@ -34,9 +34,9 @@ test "a required dialog ignores Escape and the scrim" --reduced-motion
 click open_strict --wait
 key escape --wait
 assert dlg.open == true
-pointer move 100 700
-pointer down 100 700
-pointer up 100 700
+pointer move 100,700
+pointer down 100,700
+pointer up 100,700
 wait
 assert dlg.open == true
 assert dlg_name.state.keyboardFocus != none

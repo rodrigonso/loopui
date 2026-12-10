@@ -61,7 +61,7 @@ irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1
 loopui doctor
 loopui new MyApp
 cd MyApp
-loopui dev
+loopui start
 ```
 
 ```sh
@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/inst
 loopui doctor
 loopui new MyApp
 cd MyApp
-loopui dev
+loopui start
 ```
 
 `loopui new` creates a minimal app repository with `loopui.json` pinning the SDK version and

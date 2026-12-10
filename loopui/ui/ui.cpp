@@ -322,10 +322,13 @@ namespace UI
             }
 
             if (hasOpacity) Renderer::PushOpacity(opacity);
+            Element* const prevRendering = g_Context->RenderingElement;
             if (paintsSelf && element->Style.RenderBackground)
             {
                 Perf::SetScope(element->PerfPlace);
+                g_Context->RenderingElement = element;
                 element->Style.RenderBackground(element);
+                g_Context->RenderingElement = prevRendering;
             }
             if (clipChildren)
             {
@@ -339,7 +342,9 @@ namespace UI
             if (paintsSelf && element->Style.RenderForeground)
             {
                 Perf::SetScope(element->PerfPlace);
+                g_Context->RenderingElement = element;
                 element->Style.RenderForeground(element);
+                g_Context->RenderingElement = prevRendering;
             }
             if (hasOpacity) Renderer::PopOpacity();
             if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
@@ -592,6 +597,7 @@ namespace UI
                 ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
                 ctx->ChildCursor.Next[0] = oldFirst;
                 ctx->ChildCursor.Depth = 1;
+                Perf::SetScope(element->PerfPlace);
             }
             else
             {
@@ -1008,6 +1014,15 @@ namespace UI
 
     void Internal::RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
 
+    u64 Internal::CurrentFrameElementID()
+    {
+        const Context* ctx = g_Context;
+        if (!ctx) return 0;
+        if (ctx->RenderingElement) return ctx->RenderingElement->ID.Value;
+        if (ctx->CurrentParent && ctx->CurrentParent != ctx->RootElement) return ctx->CurrentParent->ID.Value;
+        return 0;
+    }
+
     const Element* GetRootElement()
     {
         const Element* root = g_Context ? g_Context->RootElement : nullptr;
@@ -1035,10 +1050,16 @@ namespace UI
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(builder);
     }
 
+    static void SyncParentPerfScope(const Context* ctx)
+    {
+        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->PerfPlace : Perf::NoElement);
+    }
+
     void BeginParent(Element* element)
     {
         auto* ctx = g_Context;
         ctx->CurrentParent = ctx->CurrentLogicalParent = element;
+        SyncParentPerfScope(ctx);
         auto& cc = ctx->ChildCursor;
         if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH)
         {
@@ -1055,6 +1076,7 @@ namespace UI
             S("An End call has no matching Begin: no element is open. Look for an End called twice, or a Begin that was skipped."));
         ctx->CurrentParent = VisualParentOf(ctx->CurrentParent);
         if (ctx->CurrentLogicalParent) ctx->CurrentLogicalParent = LogicalParentOf(ctx->CurrentLogicalParent);
+        SyncParentPerfScope(ctx);
         if (ctx->ChildCursor.Depth > 1) ctx->ChildCursor.Depth--;
     }
 
@@ -1068,6 +1090,7 @@ namespace UI
         auto& cc = ctx->ChildCursor;
         f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer, cc.Depth };
         ctx->CurrentParent = ctx->RootElement;
+        SyncParentPerfScope(ctx);
         f.CurrentLayer = layer;
         f.RootClaimID = UINT64_MAX;
         if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH) cc.Next[cc.Depth] = nullptr;
@@ -1086,6 +1109,7 @@ namespace UI
         f.CurrentLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
         ctx->CurrentLogicalParent = saved.LogicalParent;
+        SyncParentPerfScope(ctx);
         ctx->ChildCursor.Depth = saved.CursorDepth;
     }
 

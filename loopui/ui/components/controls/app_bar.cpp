@@ -48,6 +48,27 @@ namespace UI
             return nullptr;
         }
 
+        bool IsDistributedJustify(JustifyContent justify)
+        {
+            return justify == JustifyContent::SpaceBetween || justify == JustifyContent::SpaceAround || justify == JustifyContent::SpaceEvenly;
+        }
+
+        void AddGapDragAreas(const Element* content)
+        {
+            const Rect32 bounds = content->Geometry.BorderRect;
+            if (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top) return;
+            i32 cursor = bounds.Left;
+            for (const Element* child = FirstChildOf(content); child; child = NextSiblingOf(child))
+            {
+                if (child->Layout.Position == Position::Absolute) continue;
+                const Rect32 r = child->Geometry.BorderRect;
+                if (r.Right <= r.Left) continue;
+                if (r.Left > cursor) AddAppBarDragArea({ cursor, bounds.Top, min(r.Left, bounds.Right), bounds.Bottom });
+                cursor = max(cursor, r.Right);
+            }
+            if (cursor < bounds.Right) AddAppBarDragArea({ cursor, bounds.Top, bounds.Right, bounds.Bottom });
+        }
+
         u16 AddInset(u16 value, u16 inset)
         {
             u32 sum = (u32)value + inset;
@@ -161,8 +182,12 @@ namespace UI
             outerElement.DataAs<AppBarResult>().LeadingDragArea = lead.ID;
         }
 
-        ElementOptions contentDefaults =
-            ElementOptions{}.Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left)).Width(SizeFit()).Height(SizeFill());
+        const bool distributed = IsDistributedJustify(justify);
+        ElementOptions contentDefaults = ElementOptions{}
+                                             .Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left))
+                                             .Width(distributed ? SizeFill() : SizeFit())
+                                             .Height(SizeFill());
+        if (distributed) contentDefaults.JustifyContent(justify);
         ElementOptions content = MergeElementOptions(options.Content, contentDefaults);
         content.Layout.Direction = FlexDirection::Row;
         content.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
@@ -188,16 +213,23 @@ namespace UI
 
         if (!data.DefaultDragAreaReplaced)
         {
-            if (const Element* lead = data.LeadingDragArea.IsValid() ? GetElement(data.LeadingDragArea) : nullptr)
+            if (IsDistributedJustify(data.Justify) && !data.ContentWidthSet)
             {
-                AddAppBarDragArea(lead->Geometry.BorderRect);
+                AddGapDragAreas(content.Box);
             }
-            ElementOptions trailing = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
-            if (data.Justify == JustifyContent::End) trailing.Width(SizePixels(0));
-            if (data.Justify == JustifyContent::Center) trailing.Width(SizePixels(0)).FlexGrow(1);
-            Element& dragArea = BeginContainer(S("__drag_area"), trailing);
-            EndContainer();
-            AddAppBarDragArea(dragArea.Geometry.BorderRect);
+            else
+            {
+                if (const Element* lead = data.LeadingDragArea.IsValid() ? GetElement(data.LeadingDragArea) : nullptr)
+                {
+                    AddAppBarDragArea(lead->Geometry.BorderRect);
+                }
+                ElementOptions trailing = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
+                if (data.Justify == JustifyContent::End) trailing.Width(SizePixels(0));
+                if (data.Justify == JustifyContent::Center) trailing.Width(SizePixels(0)).FlexGrow(1);
+                Element& dragArea = BeginContainer(S("__drag_area"), trailing);
+                EndContainer();
+                AddAppBarDragArea(dragArea.Geometry.BorderRect);
+            }
         }
 
         if (data.PlatformControlsRequested && !data.Metrics.ControlsAreNative)

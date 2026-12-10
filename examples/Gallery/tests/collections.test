@@ -2,6 +2,12 @@ click --name Collections --wait
 
 test "palette, filterable list, reorderable notes and sortable table" --reduced-motion --size 1280x1000
 click open_palette --wait
+type "zzz" --wait
+assert __cp_content.count == 0
+assert __cp_content.cursorIndex == -1
+key backspace
+key backspace
+key backspace
 type "the"
 key enter --wait
 assert __cp_content.page == 1

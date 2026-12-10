@@ -10,7 +10,7 @@
 The wrappers configure a build tree once; afterwards the build regenerates it when a CMake
 file changes, and `-ConfigureOnly` (`--configure-only`) configures again on request. A build
 with nothing to do takes under a second. `-Target Gallery` builds one target and what it needs
-instead of everything, which is what [`loopui dev`](harness.md#edit-build-look) does after a
+instead of everything, which is what [`loopui start`](harness.md#edit-build-look) does after a
 change to an app. `-KeepGoing` builds everything it can after an error, so that one run shows
 every error: for a change that touches many files. A step that fails ends the script with that
 step's exit code.
@@ -22,7 +22,7 @@ the harness back out.
 
 In Debug builds, `-HotReload` (`--hot-reload`) sets `LOOPUI_HOT_RELOAD=ON`, building `LoopUI` as
 a shared library and splitting `HARNESS` apps into a thin host executable and a reloadable
-`<App>_module` library for sub-second [`loopui dev`](harness.md#hot-reload) reloads. `loopui.json`
+`<App>_module` library for sub-second [`loopui start`](harness.md#hot-reload) reloads. `loopui.json`
 SDK apps enable Debug hot reload by default (`loopui build --no-hot-reload` opts out); Release
 builds always stay static with full LTO.
 
@@ -91,5 +91,5 @@ it. Once both platform builds succeed, it publishes a GitHub Release with:
 - `SHA256SUMS.txt` covering every release archive
 
 A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease. Apps pin the SDK version and
-SHA-256 in `loopui.json` and update with `loopui upgrade`; see
+SHA-256 in `loopui.json` and update with `loopui sdk upgrade`; see
 [Upgrading LoopUI](harness.md#upgrading-loopui).

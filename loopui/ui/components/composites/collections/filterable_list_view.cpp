@@ -23,7 +23,6 @@ namespace UI::FilterableListView
         ListView::State* InnerList = nullptr;
         Internal::FilterSession FilterSession = {};
         u8 _FrameListStarted : 1 = false;
-        u8 _FrameReseedCursor : 1 = false;
 
         Element* _FrameOuter = nullptr;
         Opt<ComponentSize> _FrameSize = {};
@@ -69,9 +68,20 @@ namespace UI::FilterableListView
             SetKeyboardFocus(out.Input.Box->ID, KeyboardFocusState::Active);
         }
 
-        out.ReseedCursor = firstAppearance || out.Input.Changed;
+        if (firstAppearance || out.Input.Changed) session->ReseedPending = true;
         out.Navigate = out.Input.Navigate.DeltaY != 0 ? out.Input.Navigate : Input::NavigateInfo{};
         return out;
+    }
+
+    bool Internal::ApplyPendingCursorReseed(FilterSession* session, ListView::State* list, const ListView::Model& rows, bool defer)
+    {
+        if (!session->ReseedPending || defer) return false;
+        if (ListView::SelectFirstRow(list, rows))
+        {
+            session->ReseedPending = false;
+            return true;
+        }
+        return false;
     }
 
     namespace
@@ -107,7 +117,9 @@ namespace UI::FilterableListView
 
     void ClearFilter(State* state)
     {
-        if (state) TextInput::Clear(state->FilterInput);
+        if (!state) return;
+        TextInput::Clear(state->FilterInput);
+        state->FilterSession.ReseedPending = true;
     }
 
     void RequestFocus(State* state)
@@ -122,7 +134,6 @@ namespace UI::FilterableListView
         state->_FrameSize = options._Size;
         state->_FrameListPadding = options._ListPadding;
         state->_FrameListStarted = false;
-        state->_FrameReseedCursor = false;
         state->_FrameInputNavigate = {};
         state->_FrameResult = {};
 
@@ -148,7 +159,6 @@ namespace UI::FilterableListView
                 .SuppressKeyboardFocusRing = suppressKeyboardFocusRing,
             });
         state->_FrameResult.CloseClicked = bar.Input.TrailingButtonClicked;
-        state->_FrameReseedCursor = bar.ReseedCursor;
         state->_FrameInputNavigate = bar.Navigate;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
@@ -161,10 +171,7 @@ namespace UI::FilterableListView
     {
         S_FAIL_IF(state->_FrameListStarted);
 
-        if (state->_FrameReseedCursor)
-        {
-            ListView::SelectFirstRow(state->InnerList, params.Rows);
-        }
+        const bool reseeded = Internal::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
 
         const bool fitHeight = state->_FrameOuter->Layout.Height.Kind == SizeKind::Fit;
         const ComponentSize listSize = EffectiveComponentSize(state->_FrameSize);
@@ -187,7 +194,7 @@ namespace UI::FilterableListView
 
         ListView::Params listParams = params;
         listParams.InitialNavigation = state->_FrameInputNavigate;
-        listParams.RevealCursor = state->_FrameReseedCursor;
+        listParams.RevealCursor = reseeded;
         listParams.Submit = state->_FrameResult.Submitted;
         ListView::Begin(S("__flv_list"), state->InnerList, listParams, listOpts);
         state->_FrameOuter->DataAs<Result>().Count = params.Rows.Count;

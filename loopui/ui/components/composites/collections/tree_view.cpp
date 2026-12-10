@@ -58,29 +58,131 @@ namespace UI::TreeView
             if (map) IdTableRelease(&map->Table);
         }
 
+        struct TreeAdjacency
+        {
+            struct Slot
+            {
+                u64 ID;
+                i32 Index;
+            };
+
+            Slot* Table = nullptr;
+            u32 TableMask = 0;
+            i32* FirstChild = nullptr;
+            i32* NextSibling = nullptr;
+            i32 FirstRoot = -1;
+
+            Slot* Probe(u64 id) const
+            {
+                u32 slot = UI::Internal::IdTableHome(id, TableMask);
+                while (Table[slot].ID != 0 && Table[slot].ID != id) slot = (slot + 1) & TableMask;
+                return &Table[slot];
+            }
+
+            i32 FindIndex(u64 id) const
+            {
+                if (id == 0 || !Table) return -1;
+                const Slot* slot = Probe(id);
+                return slot->ID == id ? slot->Index : -1;
+            }
+        };
+
+        TreeAdjacency BuildTreeAdjacency(SArena* scratch, const Node* nodes, i64 nodeCount)
+        {
+            TreeAdjacency adj = {};
+            if (!nodes || nodeCount <= 0) return adj;
+            S_FAIL_IF(nodeCount > (1 << 30), S("UI::TreeView: node count exceeds maximum supported size"));
+            const i32 count = (i32)nodeCount;
+
+            u32 capacity = 16;
+            while ((u64)capacity < (u64)count * 2) capacity <<= 1;
+            adj.TableMask = capacity - 1;
+            adj.Table = SArena_PushArray<TreeAdjacency::Slot>(scratch, capacity);
+            adj.FirstChild = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
+            adj.NextSibling = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
+            i32* lastChild = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
+            memset(adj.FirstChild, 0xFF, sizeof(i32) * (size_t)count);
+            memset(adj.NextSibling, 0xFF, sizeof(i32) * (size_t)count);
+            memset(lastChild, 0xFF, sizeof(i32) * (size_t)count);
+
+            for (i32 i = 0; i < count; ++i)
+            {
+                const u64 id = nodes[i].ID;
+                if (id == 0) continue;
+                TreeAdjacency::Slot* slot = adj.Probe(id);
+                if (slot->ID == 0) *slot = { id, i };
+            }
+
+            i32 lastRoot = -1;
+            for (i32 i = 0; i < count; ++i)
+            {
+                const u64 parentID = nodes[i].ParentID;
+                if (parentID == 0)
+                {
+                    (lastRoot < 0 ? adj.FirstRoot : adj.NextSibling[lastRoot]) = i;
+                    lastRoot = i;
+                    continue;
+                }
+                const i32 parentIdx = adj.FindIndex(parentID);
+                if (parentIdx < 0 || parentIdx == i) continue;
+                (lastChild[parentIdx] < 0 ? adj.FirstChild[parentIdx] : adj.NextSibling[lastChild[parentIdx]]) = i;
+                lastChild[parentIdx] = i;
+            }
+            return adj;
+        }
+
+        struct ScopedTreeArena
+        {
+            SArenaTemp Scratch = {};
+            SArena* Owned = nullptr;
+            SArena* Arena = nullptr;
+
+            explicit ScopedTreeArena(i64 nodeCount)
+            {
+                if (nodeCount <= 4096)
+                {
+                    Scratch = SArena_BeginScratch();
+                    Arena = Scratch.Arena;
+                }
+                else
+                {
+                    Owned = SArena_Create({ .Name = "tree adjacency", .Reserve = (size_t)nodeCount * 96 + 65536 });
+                    Arena = Owned;
+                }
+            }
+
+            ~ScopedTreeArena()
+            {
+                if (Owned) SArena_Release(Owned);
+                else SArena_EndScratch(Scratch);
+            }
+        };
+
         void ExpandMapSetSubtrees(ExpandMap* expandState, const Node* nodes, i64 nodeCount, const u64* rootIDs, i64 rootCount, bool expanded)
         {
             if (!expandState || !nodes || nodeCount <= 0 || !rootIDs || rootCount <= 0) return;
 
-            const SArenaTemp scratch = SArena_BeginScratch();
-            IdTable roots = IdTableIn(scratch.Arena, "tree subtree roots");
-            IdTable descendants = IdTableIn(scratch.Arena, "tree subtree nodes");
-            for (i64 i = 0; i < rootCount; ++i)
-            {
-                if (rootIDs[i] != 0) IdTableSet(&roots, rootIDs[i], 1);
-            }
+            ScopedTreeArena temp(nodeCount);
+            const TreeAdjacency adj = BuildTreeAdjacency(temp.Arena, nodes, nodeCount);
+            u8* visited = SArena_PushArray<u8>(temp.Arena, (size_t)nodeCount);
+            i32* stack = SArena_PushArrayRaw<i32>(temp.Arena, (size_t)nodeCount);
+            i32 stackDepth = 0;
 
-            for (i64 i = 0; i < nodeCount; ++i)
+            auto push = [&](i32 idx)
             {
-                const Node& node = nodes[i];
-                const bool selectedRoot = IdTableGet(&roots, node.ID) != 0;
-                const bool selectedDescendant = node.ParentID != 0 && IdTableGet(&descendants, node.ParentID) != 0;
-                if (!selectedRoot && !selectedDescendant) continue;
-
-                IdTableSet(&descendants, node.ID, 1);
-                if (node.HasChildren) ExpandMapSet(expandState, node.ID, expanded);
+                if (idx >= 0 && !visited[idx])
+                {
+                    visited[idx] = 1;
+                    stack[stackDepth++] = idx;
+                }
+            };
+            for (i64 r = 0; r < rootCount; ++r) push(adj.FindIndex(rootIDs[r]));
+            while (stackDepth > 0)
+            {
+                const i32 idx = stack[--stackDepth];
+                if (nodes[idx].HasChildren) ExpandMapSet(expandState, nodes[idx].ID, expanded);
+                for (i32 child = adj.FirstChild[idx]; child >= 0; child = adj.NextSibling[child]) push(child);
             }
-            SArena_EndScratch(scratch);
         }
 
         struct VisibleRow
@@ -92,23 +194,31 @@ namespace UI::TreeView
             u8 IsExpanded : 1;
         };
 
-        i64 FlattenTree(SArray<VisibleRow>* rows, SArena* scratch, const Node* nodes, i64 nodeCount, const ExpandMap* expandState,
-            VisibleRow** outRows, bool forceExpanded = false)
+        void PushVisibleRow(SArray<VisibleRow>* rows, i64 originalIndex, const Node& node, u16 depth, bool expanded)
         {
-            *outRows = nullptr;
-            if (nodeCount <= 0) return 0;
+            SArray_Push(rows, VisibleRow{
+                originalIndex,
+                node.ID,
+                depth > 0xFF ? (u8)0xFF : (u8)depth,
+                node.HasChildren,
+                (u8)expanded,
+            });
+        }
 
-            SArray_Clear(rows);
-
+        // Zero-allocation single-pass flatten for DFS pre-order inputs; returns false if any node's
+        // parent is not on the active ancestor stack (out-of-order, orphan, cycle, or depth >= 256).
+        bool TryFlattenTreePreOrder(SArray<VisibleRow>* rows, const Node* nodes, i64 nodeCount,
+            const ExpandMap* expandState, bool forceExpanded)
+        {
             struct AncestorEntry
             {
                 u64 ID;
                 u16 Depth;
                 bool ChildrenVisible;
             };
-            i64 stackCapacity = 64;
-            AncestorEntry* ancestorStack = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity);
-            i64 stackDepth = 0;
+            constexpr i32 c_maxFastDepth = 256;
+            AncestorEntry stack[c_maxFastDepth];
+            i32 stackDepth = 0;
 
             for (i64 i = 0; i < nodeCount; ++i)
             {
@@ -122,52 +232,75 @@ namespace UI::TreeView
                 }
                 else
                 {
-                    i64 parentSlot = 0;
-                    for (i64 s = stackDepth; s > 0; --s)
+                    i32 parentSlot = 0;
+                    for (i32 s = stackDepth; s > 0; --s)
                     {
-                        if (ancestorStack[s - 1].ID == node.ParentID)
+                        if (stack[s - 1].ID == node.ParentID)
                         {
                             parentSlot = s;
                             break;
                         }
                     }
-
-                    if (parentSlot == 0) continue;
-
+                    if (parentSlot == 0) return false;
                     stackDepth = parentSlot;
-
-                    const AncestorEntry& parent = ancestorStack[parentSlot - 1];
-                    depth = parent.Depth < 0xFFFF ? (u16)(parent.Depth + 1) : parent.Depth;
+                    const AncestorEntry& parent = stack[parentSlot - 1];
+                    depth = (u16)(parent.Depth + 1);
                     visible = parent.ChildrenVisible;
                 }
 
                 const bool expanded = visible && node.HasChildren && (forceExpanded || ExpandMapGet(expandState, node.ID));
-                if (visible)
-                {
-                    SArray_Push(rows, VisibleRow{
-                        i,
-                        node.ID,
-                        depth > 0xFF ? (u8)0xFF : (u8)depth,
-                        node.HasChildren,
-                        (u8)expanded,
-                    });
-                }
-
+                if (visible) PushVisibleRow(rows, i, node, depth, expanded);
                 if (node.HasChildren)
                 {
-                    if (stackDepth == stackCapacity)
-                    {
-                        AncestorEntry* grown = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity * 2);
-                        memcpy(grown, ancestorStack, sizeof(AncestorEntry) * stackCapacity);
-                        ancestorStack = grown;
-                        stackCapacity *= 2;
-                    }
-                    ancestorStack[stackDepth++] = { node.ID, depth, expanded };
+                    if (stackDepth >= c_maxFastDepth) return false;
+                    stack[stackDepth++] = { node.ID, depth, expanded };
                 }
             }
+            return true;
+        }
 
-            *outRows = rows->Data;
-            return rows->Count;
+        void FlattenTree(SArray<VisibleRow>* rows, const Node* nodes, i64 nodeCount, const ExpandMap* expandState,
+            bool forceExpanded = false)
+        {
+            SArray_Clear(rows);
+            if (!nodes || nodeCount <= 0) return;
+            if (TryFlattenTreePreOrder(rows, nodes, nodeCount, expandState, forceExpanded)) return;
+
+            SArray_Clear(rows);
+            ScopedTreeArena temp(nodeCount);
+            const TreeAdjacency adj = BuildTreeAdjacency(temp.Arena, nodes, nodeCount);
+
+            // Nodes reachable from roots (ParentID == 0, in-degree 0) form a strict forest because
+            // every node has a single ParentID (in-degree <= 1), so cycles cannot be reached here.
+            struct Frame
+            {
+                i32 NextChild;
+                u16 Depth;
+            };
+            Frame* stack = SArena_PushArrayRaw<Frame>(temp.Arena, (size_t)nodeCount);
+            i32 stackDepth = 0;
+            if (adj.FirstRoot >= 0) stack[stackDepth++] = { adj.FirstRoot, 0 };
+
+            while (stackDepth > 0)
+            {
+                Frame& top = stack[stackDepth - 1];
+                if (top.NextChild < 0)
+                {
+                    --stackDepth;
+                    continue;
+                }
+
+                const i32 i = top.NextChild;
+                top.NextChild = adj.NextSibling[i];
+
+                const Node& node = nodes[i];
+                const u16 depth = top.Depth;
+                const bool expanded = node.HasChildren && (forceExpanded || ExpandMapGet(expandState, node.ID));
+                PushVisibleRow(rows, i, node, depth, expanded);
+
+                if (expanded && adj.FirstChild[i] >= 0)
+                    stack[stackDepth++] = { adj.FirstChild[i], depth < 0xFFFF ? (u16)(depth + 1) : depth };
+            }
         }
     }
 
@@ -192,7 +325,6 @@ namespace UI::TreeView
         i32 _FrameCurrentColumn = -1;
         bool _FocusRequested = false;
         u8 _FrameBodyStarted : 1 = false;
-        u8 _FrameBodyWrapped : 1 = false;
         Padding _FrameTreePadding = {};
         ComponentSize _FrameSize = ComponentSize::Medium;
         u8 _FrameKeyboardFocusable : 1 = true;
@@ -201,8 +333,6 @@ namespace UI::TreeView
 
         // Holds only the flattened rows, which stay valid until the next build (SelectAll reads them between builds).
         SArray<VisibleRow> Rows = {};
-        VisibleRow* _FrameVisibleRows = nullptr;
-        i64 _FrameVisibleRowCount = 0;
         // What the rows were flattened from, when the caller gave a NodesRevision.
         const Node* FlattenedNodes = nullptr;
         i64 FlattenedNodeCount = 0;
@@ -210,20 +340,19 @@ namespace UI::TreeView
         u32 FlattenedExpansion = 0;
         u8 FlattenedForceExpanded : 1 = false;
         f32 _FrameIndentWidth = 0.0f;
-        f32 _FrameChevronWidth = 0.0f;
     };
 
     static const VisibleRow* VisibleRowAt(const State* state, i64 index)
     {
-        if (!state || index < 0 || index >= state->_FrameVisibleRowCount) return nullptr;
-        return &state->_FrameVisibleRows[index];
+        if (!state || index < 0 || index >= (i64)state->Rows.Count) return nullptr;
+        return &state->Rows.Data[index];
     }
 
     static i64 FindVisibleIndexForNodeID(const State* state, u64 nodeID)
     {
-        for (i64 i = 0; i < state->_FrameVisibleRowCount; ++i)
+        for (i64 i = 0; i < (i64)state->Rows.Count; ++i)
         {
-            if (state->_FrameVisibleRows[i].NodeID == nodeID) return i;
+            if (state->Rows.Data[i].NodeID == nodeID) return i;
         }
         return -1;
     }
@@ -231,8 +360,8 @@ namespace UI::TreeView
     static SelectionCore::Rows RowsOf(const State* state)
     {
         SelectionCore::Rows rows = {};
-        rows.Count = state->_FrameVisibleRowCount;
-        rows.IDAt = [](const void* context, i64 index) { return ((const State*)context)->_FrameVisibleRows[index].NodeID; };
+        rows.Count = (i64)state->Rows.Count;
+        rows.IDAt = [](const void* context, i64 index) { return ((const State*)context)->Rows.Data[index].NodeID; };
         rows.IndexOf = [](const void* context, u64 id) { return FindVisibleIndexForNodeID((const State*)context, id); };
         rows.Context = state;
         return rows;
@@ -356,92 +485,77 @@ namespace UI::TreeView
             return -1;
         }
 
+        template <typename Fn>
+        bool WalkAncestors(const Params& params, u64 nodeID, Fn&& visit)
+        {
+            if (!params.Nodes || params.NodeCount <= 0 || nodeID == 0) return false;
+            i64 index = FindNodeIndexForID(params, nodeID);
+            if (index < 0) return false;
+            for (i64 hops = 0; hops < params.NodeCount; ++hops)
+            {
+                const u64 parentID = params.Nodes[index].ParentID;
+                if (parentID == 0 || parentID == nodeID) break;
+                if (!visit(parentID)) break;
+                index = FindNodeIndexForID(params, parentID);
+                if (index < 0 || params.Nodes[index].ParentID == parentID) break;
+            }
+            return true;
+        }
+
         i64 ResolveCursorIndex(const State* state, const Params& params)
         {
             i64 cursor = FindVisibleIndexForNodeID(state, state->Sel.Cursor);
             if (cursor >= 0) return cursor;
-
-            i64 nodeIndex = FindNodeIndexForID(params, state->Sel.Cursor);
-            for (i64 hops = 0; nodeIndex >= 0 && hops < params.NodeCount; ++hops)
-            {
-                const u64 parentID = params.Nodes[nodeIndex].ParentID;
-                if (parentID == 0) break;
-
+            WalkAncestors(params, state->Sel.Cursor, [&](u64 parentID) {
                 cursor = FindVisibleIndexForNodeID(state, parentID);
-                if (cursor >= 0) return cursor;
-                nodeIndex = FindNodeIndexForID(params, parentID);
-            }
-            return -1;
+                return cursor < 0;
+            });
+            return cursor;
         }
 
         void TreeViewNavigate(State* state, const Input::NavigateInfo& nav)
         {
-            if (!state || state->_FrameVisibleRowCount <= 0) return;
-            if (!nav.Valid) return;
+            if (!state || state->Rows.Count == 0 || !nav.Valid) return;
 
             const Params& params = state->_FrameParams;
-            i64 visibleCount = state->_FrameVisibleRowCount;
+            const i64 visibleCount = (i64)state->Rows.Count;
             i64 cursor = ResolveCursorIndex(state, params);
-            bool moved = false;
 
-            if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
+            if (nav.DeltaX == 0 || nav.DeltaUnit != Input::Unit::Char)
             {
-                if (cursor >= 0 && cursor < visibleCount)
-                {
-                    const VisibleRow& row = state->_FrameVisibleRows[cursor];
-                    if (nav.DeltaX > 0)
-                    {
-                        if (row.HasChildren && !row.IsExpanded)
-                        {
-                            Toggle(state, row.NodeID, true);
-                        }
-                        else if (row.HasChildren && row.IsExpanded)
-                        {
-                            if (cursor + 1 < visibleCount)
-                            {
-                                cursor = cursor + 1;
-                                moved = true;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if (row.HasChildren && row.IsExpanded)
-                        {
-                            Toggle(state, row.NodeID, false);
-                        }
-                        else
-                        {
-                            i64 nodeOrigIdx = row.OriginalIndex;
-                            u64 parentID = params.Nodes[nodeOrigIdx].ParentID;
-                            if (parentID != 0)
-                            {
-                                i64 parentVisIdx = FindVisibleIndexForNodeID(state, parentID);
-                                if (parentVisIdx >= 0)
-                                {
-                                    cursor = parentVisIdx;
-                                    moved = true;
-                                }
-                            }
-                        }
-                    }
-                }
+                if (!ListCore::Navigate(state->Core, nav, &cursor) || cursor < 0) return;
+                state->Sel.Cursor = state->Rows.Data[cursor].NodeID;
+                ListCore::EnsureRowVisible(state->Core, cursor);
+                return;
+            }
+
+            if (cursor < 0 || cursor >= visibleCount) return;
+            const VisibleRow& row = state->Rows.Data[cursor];
+
+            if (nav.DeltaX > 0)
+            {
+                if (!row.HasChildren) return;
+                if (!row.IsExpanded) { Toggle(state, row.NodeID, true); return; }
+                if (cursor + 1 >= visibleCount) return;
+                cursor += 1;
             }
             else
             {
-                moved = ListCore::Navigate(state->Core, nav, &cursor) && cursor >= 0;
+                if (row.HasChildren && row.IsExpanded) { Toggle(state, row.NodeID, false); return; }
+                const u64 parentID = params.Nodes ? params.Nodes[row.OriginalIndex].ParentID : 0;
+                const i64 parentVisIdx = parentID != 0 ? FindVisibleIndexForNodeID(state, parentID) : -1;
+                if (parentVisIdx < 0) return;
+                cursor = parentVisIdx;
             }
 
-            if (!moved) return;
-            state->Sel.Cursor = state->_FrameVisibleRows[cursor].NodeID;
+            state->Sel.Cursor = state->Rows.Data[cursor].NodeID;
             ListCore::EnsureRowVisible(state->Core, cursor);
         }
-
 
         void HandleCoreKeyboard(ListCore::State*, Element* scroll, void* context)
         {
             State* state = (State*)context;
-            if (!scroll || !scroll->State.IsKeyboardActive() || state->_FrameVisibleRowCount <= 0) return;
+            if (!scroll || !scroll->State.IsKeyboardActive() || state->Rows.Count == 0) return;
 
             for (Event* event = nullptr; NextEvent(&event);)
             {
@@ -449,11 +563,9 @@ namespace UI::TreeView
                 if (event->Key != ::Input::Keys::ArrowRight && event->Key != ::Input::Keys::ArrowLeft) continue;
                 if (event->KeyPhase != ::Input::KeyPhase::Release)
                 {
-                    const i64 cursor = ResolveCursorIndex(state, state->_FrameParams);
-                    if (cursor >= 0 && cursor < state->_FrameVisibleRowCount)
+                    if (const VisibleRow* row = VisibleRowAt(state, ResolveCursorIndex(state, state->_FrameParams)))
                     {
-                        const VisibleRow& row = state->_FrameVisibleRows[cursor];
-                        ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &row.NodeID, 1,
+                        ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &row->NodeID, 1,
                             event->Key == ::Input::Keys::ArrowRight);
                     }
                 }
@@ -473,23 +585,13 @@ namespace UI::TreeView
                 SelectAll(state);
             }
         }
+
         bool ExpandAncestors(State* state, const Params& params, u64 nodeID)
         {
-            if (!params.Nodes || params.NodeCount <= 0 || nodeID == 0) return false;
-            const i64 index = FindNodeIndexForID(params, nodeID);
-            if (index < 0) return false;
-            u64 parentID = params.Nodes[index].ParentID;
-            for (i64 hops = 0; parentID != 0 && hops < params.NodeCount; ++hops)
-            {
-                if (parentID == nodeID) break;
+            return WalkAncestors(params, nodeID, [&](u64 parentID) {
                 ExpandMapSet(&state->ExpandState, parentID, true);
-                const i64 parent = FindNodeIndexForID(params, parentID);
-                if (parent < 0) break;
-                const u64 nextParent = params.Nodes[parent].ParentID;
-                if (nextParent == parentID) break;
-                parentID = nextParent;
-            }
-            return true;
+                return true;
+            });
         }
     }
 
@@ -519,18 +621,9 @@ namespace UI::TreeView
         if (state->_FrameBodyStarted) return;
         const Params& params = state->_FrameParams;
         const bool hasColumns = params.ColumnCount > 0;
-        state->_FrameBodyWrapped = hasColumns;
 
         GridCore::BodyParams body = {};
-        body.ListParams = {
-            .ItemCount = state->_FrameVisibleRowCount,
-            .RowHeight = params.RowHeight,
-            .DividerSpacing = params.DividerSpacing,
-            .DividerThickness = params.DividerThickness,
-            .DividerColor = params.DividerColor,
-            .AlternatingRows = params.AlternatingRows,
-            .RowSnap = params.RowSnap,
-        };
+        body.ListParams = GridCore::ListParamsOf(params, (i64)state->Rows.Count);
         body.Rows = RowsOf(state);
         body.BodyPadding = params.BodyPadding ? params.BodyPadding : (!hasColumns ? Opt<Padding>(state->_FrameTreePadding) : Opt<Padding>{});
         body.HandleKeyboard = HandleCoreKeyboard;
@@ -548,17 +641,17 @@ namespace UI::TreeView
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
-        bool hasColumns = params.ColumnCount > 0;
-        ComponentSize treeSize = EffectiveComponentSize(options._Size);
-        Padding treePadding = options.Layout.Padding.Or(Padding(CollectionSurfaceInset(treeSize)));
+        const bool hasColumns = params.ColumnCount > 0;
+        const ComponentSize treeSize = EffectiveComponentSize(options._Size);
+        const Padding treePadding = options.Layout.Padding.Or(Padding(CollectionSurfaceInset(treeSize)));
 
         ElementOptions outerOpts = MergeElementOptions(options,
             ListCore::SurfaceDefaults(hasColumns ? FlexDirection::Column : FlexDirection::Row));
+        outerOpts.Layout.Padding = hasColumns ? treePadding : Padding{};
         if (hasColumns)
         {
             outerOpts.Layout.Direction = FlexDirection::Column;
             outerOpts.Layout.Overflow = Overflow::Hidden;
-            outerOpts.Layout.Padding = treePadding;
         }
         outerOpts.Behavior.MouseClickable = true;
 
@@ -569,7 +662,6 @@ namespace UI::TreeView
         if (state->_FrameParams.RowHeight <= 0.0f) state->_FrameParams.RowHeight = DefaultRowHeight(treeSize);
         state->_FrameOuter = &outer;
         state->_FrameBodyStarted = false;
-        state->_FrameBodyWrapped = false;
 
         if (state->PendingRevealNodeID != 0)
         {
@@ -584,28 +676,22 @@ namespace UI::TreeView
             }
         }
 
-        f32 indentWidth = params.IndentWidth;
-        if (indentWidth <= 0.0f) indentWidth = (f32)Sp(Theme::Spacing::S);
-        state->_FrameIndentWidth = indentWidth;
-        state->_FrameChevronWidth = (f32)Sp(Theme::Spacing::L);
+        state->_FrameIndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S);
 
-        SArena* frameArena = GetArena();
         const bool unchanged = params.NodesRevision != 0 && params.NodesRevision == state->FlattenedNodesRevision
             && params.Nodes == state->FlattenedNodes && params.NodeCount == state->FlattenedNodeCount
             && state->ExpandState.Revision == state->FlattenedExpansion && params.ForceExpanded == state->FlattenedForceExpanded;
         if (!unchanged)
         {
-            if (!state->Rows.OwnedArena) state->Rows = SArray_MakeOwned<VisibleRow>(1024, "tree rows");
-            state->_FrameVisibleRowCount = FlattenTree(
-                &state->Rows, frameArena, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
+            if (!state->Rows.OwnedArena && params.Nodes && params.NodeCount > 0)
+                state->Rows = SArray_MakeOwned<VisibleRow>(1024, "tree rows");
+            FlattenTree(&state->Rows, params.Nodes, params.NodeCount, &state->ExpandState, params.ForceExpanded);
             state->FlattenedNodes = params.Nodes;
             state->FlattenedNodeCount = params.NodeCount;
             state->FlattenedNodesRevision = params.NodesRevision;
             state->FlattenedExpansion = state->ExpandState.Revision;
             state->FlattenedForceExpanded = params.ForceExpanded;
         }
-
-        if (!hasColumns) outer.Layout.Padding = Padding{};
 
         state->_FrameTreePadding = hasColumns ? Padding{} : treePadding;
         state->_FrameSize = treeSize;
@@ -615,14 +701,8 @@ namespace UI::TreeView
             f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
             GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, treeSize, Theme::GetColor(Theme::ColorToken::Background)), outerWidth);
 
-            if (params.CustomHeader)
-            {
-                return outer;
-            }
-            if (params.ShowHeader)
-            {
-                GridCore::EmitDefaultHeader(state->GridState);
-            }
+            if (params.CustomHeader) return outer;
+            if (params.ShowHeader) GridCore::EmitDefaultHeader(state->GridState);
         }
         else
         {
@@ -630,27 +710,27 @@ namespace UI::TreeView
         }
 
         EmitTreeBody(state);
-
         return outer;
     }
 
-    static void EmitIndentAndChevron(State* state, const VisibleRow& vr, f32 rowHeight, u16 rowCR)
+    static void EmitIndentAndChevron(State* state)
     {
+        const VisibleRow* vr = VisibleRowAt(state, state->_FrameCurrentRow);
+        if (!vr) return;
+
         state->_FrameChevronClicked = false;
         state->_FrameChevronModifiers = 0;
 
-        f32 indent = (f32)vr.IndentLevel * state->_FrameIndentWidth;
-        const u16 indentPx = (u16)max(0.0f, indent);
+        const u16 indentPx = (u16)max(0.0f, (f32)vr->IndentLevel * state->_FrameIndentWidth);
         if (indentPx > 0) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels(indentPx)).Height(SizePixels(0)));
         if (!state->_FrameParams.ShowExpandIcons) return;
 
-        f32 chevronWidth = state->_FrameChevronWidth;
-
-        if (vr.HasChildren)
+        const f32 chevronWidth = (f32)Sp(Theme::Spacing::L);
+        if (vr->HasChildren)
         {
-            IconId chevronIcon = vr.IsExpanded ? IconId::ChevronDown : IconId::ChevronRight;
-
-            ElementResult chevron = IconButton(S("__tv_chevron"), chevronIcon,
+            const f32 rowHeight = ListCore::RowHeight(state->Core);
+            const u16 rowCR = CornerRadiusForHeight(rowHeight);
+            const ElementResult chevron = IconButton(S("__tv_chevron"), vr->IsExpanded ? IconId::ChevronDown : IconId::ChevronRight,
                 ButtonOptions{}
                     .Ghost()
                     .SuppressInteractionOverlays()
@@ -664,33 +744,28 @@ namespace UI::TreeView
                     .FontSize(Em(Theme::Type::Caption)));
 
             state->_FrameChevronClicked = chevron.Activated();
-            if (state->_FrameChevronClicked)
-            {
-                state->_FrameChevronModifiers = chevron.Modifiers;
-            }
+            if (state->_FrameChevronClicked) state->_FrameChevronModifiers = chevron.Modifiers;
         }
-        else
+        else if (const u16 chevronPx = (u16)max(0.0f, chevronWidth); chevronPx > 0)
         {
-            const u16 chevronPx = (u16)max(0.0f, chevronWidth);
-            if (chevronPx > 0) MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronPx)).Height(SizePixels(0)));
+            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronPx)).Height(SizePixels(0)));
         }
 
-        u16 gap = ComponentGap(state->_FrameSize);
-        if (gap > 0) MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)).Height(SizePixels(0)));
+        if (const u16 gap = ComponentGap(state->_FrameSize); gap > 0)
+            MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)).Height(SizePixels(0)));
     }
 
     Element& BeginRow(State* state, const ElementOptions& options)
     {
-        i64 visibleIndex = state->_FrameCurrentRow;
-        const VisibleRow* visibleRow = VisibleRowAt(state, visibleIndex);
-        const bool isCursor = visibleRow && visibleRow->NodeID == state->Sel.Cursor;
-        const bool isSelected = visibleRow && SelectionCore::Contains(&state->Sel, visibleRow->NodeID);
+        const VisibleRow* visibleRow = VisibleRowAt(state, state->_FrameCurrentRow);
+        S_FAIL_IF(!visibleRow, S("Tree row must have a model key"));
 
+        const bool isSelected = visibleRow->NodeID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, visibleRow->NodeID);
         state->_FrameChevronClicked = false;
         state->_FrameChevronModifiers = 0;
 
-        f32 rowHeight = ListCore::RowHeight(state->Core);
-        u16 rowCR = CornerRadiusForHeight(rowHeight);
+        const f32 rowHeight = ListCore::RowHeight(state->Core);
+        const u16 rowCR = CornerRadiusForHeight(rowHeight);
 
         ElementOptions defaults = {};
         defaults.Layout.Width = SizeFill();
@@ -698,15 +773,13 @@ namespace UI::TreeView
         defaults.Layout.Direction = FlexDirection::Row;
         defaults.Layout.AlignItems = AlignItems::Center;
         defaults.Style.BorderRadius = state->_FrameOuter ? state->_FrameOuter->Style.BorderRadius : BorderRadius(rowCR);
-
-        if (isCursor || isSelected)
+        if (isSelected)
         {
             defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
             defaults.Behavior.Selected = true;
         }
 
         ElementOptions merged = MergeElementOptions(options, defaults);
-
         merged.Layout.Height = SizePixels((u16)max(0.0f, rowHeight));
         if (state->_FrameParams.ColumnCount > 0)
         {
@@ -716,13 +789,11 @@ namespace UI::TreeView
             merged.Layout.Direction = FlexDirection::Row;
             merged.Layout.AlignItems = AlignItems::Stretch;
         }
-
         merged.Behavior.Hoverable = true;
         merged.Behavior.MouseClickable = true;
 
-        S_FAIL_IF(!visibleRow, S("Tree row must have a model key"));
         Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), visibleRow->NodeID), merged);
-        row.DataAs<Collections::RowResult>() = { visibleRow->NodeID, state->_FrameCurrentRow, isCursor || isSelected,
+        row.DataAs<Collections::RowResult>() = { visibleRow->NodeID, state->_FrameCurrentRow, isSelected,
             visibleRow->IsExpanded != 0, visibleRow->IndentLevel };
         BeginParent(&row);
         state->_FrameCurrentColumn = state->_FrameParams.ColumnCount > 0 ? 0 : -1;
@@ -733,15 +804,14 @@ namespace UI::TreeView
             return row;
         }
 
-        if (visibleRow) EmitIndentAndChevron(state, *visibleRow, rowHeight, rowCR);
-
+        EmitIndentAndChevron(state);
         return row;
     }
 
     ElementResult EndRow(State* state)
     {
         Element* row = GetCurrentParent();
-        i64 visibleIndex = state->_FrameCurrentRow;
+        const i64 visibleIndex = state->_FrameCurrentRow;
         const VisibleRow* visibleRow = VisibleRowAt(state, visibleIndex);
         state->_FrameCurrentRow++;
         state->_FrameCurrentColumn = -1;
@@ -753,16 +823,8 @@ namespace UI::TreeView
         {
             const bool expanded = !visibleRow->IsExpanded;
             if ((state->_FrameChevronModifiers & ::Input::Modifier::Alt) != 0)
-            {
-                ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &visibleRow->NodeID, 1,
-                    expanded);
-                state->ToggledNodeID = visibleRow->NodeID;
-                state->ToggledExpanded = expanded;
-            }
-            else
-            {
-                Toggle(state, visibleRow->NodeID, expanded);
-            }
+                ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &visibleRow->NodeID, 1, expanded);
+            Toggle(state, visibleRow->NodeID, expanded);
             return result;
         }
 
@@ -774,22 +836,13 @@ namespace UI::TreeView
         return result;
     }
 
-    static void EmitIndentAndChevronForCurrentRow(State* state)
-    {
-        i64 visibleIndex = state->_FrameCurrentRow;
-        if (visibleIndex < 0 || visibleIndex >= state->_FrameVisibleRowCount) return;
-
-        f32 rowHeight = ListCore::RowHeight(state->Core);
-        EmitIndentAndChevron(state, state->_FrameVisibleRows[visibleIndex], rowHeight, CornerRadiusForHeight(rowHeight));
-    }
-
     Element& BeginCell(State* state, const ElementOptions& options)
     {
-        i32 col = state->_FrameCurrentColumn;
-        Color rowBase = ListCore::OpaqueRowColor(state->_FrameOuter ? state->_FrameOuter->Style.BackgroundColor : Color{},
+        const i32 col = state->_FrameCurrentColumn;
+        const Color rowBase = ListCore::OpaqueRowColor(state->_FrameOuter ? state->_FrameOuter->Style.BackgroundColor : Color{},
             state->_FrameParams.AlternatingRows, state->_FrameCurrentRow);
         Element& cell = GridCore::BeginCell(state->GridState, col, rowBase, options, col == 0);
-        if (col == 0) EmitIndentAndChevronForCurrentRow(state);
+        if (col == 0) EmitIndentAndChevron(state);
         state->_FrameCurrentColumn = col + 1;
         return cell;
     }
@@ -817,16 +870,16 @@ namespace UI::TreeView
         SString VisibleLabelAt(i64 visibleRow, void* context)
         {
             const State* state = static_cast<const State*>(context);
-            return state->_FrameParams.LabelAt(state->_FrameVisibleRows[visibleRow].OriginalIndex, state->_FrameParams.LabelContext);
+            return state->_FrameParams.LabelAt(state->Rows.Data[visibleRow].OriginalIndex, state->_FrameParams.LabelContext);
         }
 
         void ApplyTypeAhead(State* state, SString typed)
         {
             if (!state->_FrameParams.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
             const u64 previous = state->Sel.Cursor;
-            const i64 found = TypeAhead::Find(state->TypeAhead, state->_FrameVisibleRowCount, FindVisibleIndexForNodeID(state, previous), VisibleLabelAt, state);
+            const i64 found = TypeAhead::Find(state->TypeAhead, (i64)state->Rows.Count, FindVisibleIndexForNodeID(state, previous), VisibleLabelAt, state);
             if (found < 0) return;
-            state->Sel.Cursor = state->_FrameVisibleRows[found].NodeID;
+            state->Sel.Cursor = state->Rows.Data[found].NodeID;
             SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, 0, state->_FrameParams.MultiSelect);
             ListCore::EnsureRowVisible(state->Core, found);
             UI::RequestNextFrame(UI::FrameReason::Input);
@@ -835,23 +888,18 @@ namespace UI::TreeView
 
     Result End(State* state)
     {
-        ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->_FrameBodyWrapped, S("__tree_hscrollbar"));
+        ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->_FrameParams.ColumnCount > 0, S("__tree_hscrollbar"));
         ApplyTypeAhead(state, coreResult.Text);
 
         EndParent();
         ResultFromElement(state->_FrameOuter);
 
-        state->_FrameOuter->DataAs<Result>() = { state->_FrameVisibleRowCount, FirstVisibleRow(state), LastVisibleRow(state),
+        state->_FrameOuter->DataAs<Result>() = { (i64)state->Rows.Count, FirstVisibleRow(state), LastVisibleRow(state),
             state->Sel.Cursor, SelectionCount(state) };
         Result result = MakeResult<Result>(coreResult, state->_FrameOuter);
         GridCore::ApplyHeaderEvent(state->GridState, &result);
         state->_FrameOuter = nullptr;
-        state->_FrameParams.Nodes = nullptr;
-        state->_FrameParams.NodeCount = 0;
-        state->_FrameParams.Columns = nullptr;
-        state->_FrameParams.ColumnCount = 0;
-        state->_FrameParams.LabelAt = nullptr;
-        state->_FrameParams.LabelContext = nullptr;
+        state->_FrameParams = {};
         if (state->ToggledNodeID != 0)
         {
             result.Toggled = true;

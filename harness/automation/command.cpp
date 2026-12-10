@@ -9,15 +9,15 @@ namespace Harness::Automation
     {
         enum Option : u32
         {
-            OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
+            OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
-            OUnit, OPhase, ODelta,
+            OUnit, OPhase, ODelta, OIntoView,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
             { S("--frame"), true }, { S("--wait"), false }, { S("--id"), true }, { S("--type"), true }, { S("--name"), true },
-            { S("--path"), true }, { S("--element"), true }, { S("--x"), true }, { S("--y"), true }, { S("--button"), true },
+            { S("--path"), true }, { S("--element"), true }, { S("--button"), true },
             { S("--modifiers"), true }, { S("--delta-us"), true }, { S("--max-frames"), true }, { S("--timeout-ms"), true },
             { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
             { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
@@ -25,13 +25,14 @@ namespace Harness::Automation
             { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true }, { S("--files"), true },
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false }, { S("--interactive"), false },
-            { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true },
+            { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true }, { S("--into-view"), false },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
         constexpr u64 c_frame = Bit(OFrame);
         constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
-        constexpr u64 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText) | Bit(OIn);
+        constexpr u64 c_targetIdentity = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText);
+        constexpr u64 c_target = c_targetIdentity | Bit(OIn);
         constexpr const SChar* c_operators[] = { S("=="), S("!="), S("<"), S("<="), S(">"), S(">="), S("contains") };
         bool IsOperator(const SChar* word)
         {
@@ -109,11 +110,19 @@ namespace Harness::Automation
             bool Target(const SChar* positional)
             {
                 Json::Value* selector = &Out->Target;
+                const bool identityOptions = HasAny(c_targetIdentity);
                 const bool options = HasAny(c_target);
-                if (positional && options) return Invalid(S("Give the target as an id or as options, not both."));
+                if (positional && identityOptions) return Invalid(S("Give the target as an id or as options, not both."));
                 if (positional)
                 {
-                    *selector = Text(positional);
+                    if (!Has(OIn))
+                    {
+                        *selector = Text(positional);
+                        return true;
+                    }
+                    *selector = Object();
+                    Set(selector, S("id"), Text(positional));
+                    Set(selector, S("in"), Text(Value(OIn)));
                     return true;
                 }
                 if (!options) return true;
@@ -127,8 +136,8 @@ namespace Harness::Automation
                     Set(selector, S("path"), path);
                     return true;
                 }
-                if (Has(OIn) && !Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText))
-                    return Invalid(S("--in narrows another target option, such as --text or --type."), S("--in"));
+                if (Has(OIn) && Out->Verb != Verb::Query && !identityOptions)
+                    return Invalid(S("--in narrows a target, such as an id, --text or --type."), S("--in"));
                 if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText) && !Has(OIn))
                 {
                     *selector = Text(Value(OId));
@@ -215,7 +224,7 @@ namespace Harness::Automation
 
             bool Condition()
             {
-                const bool options = HasAny(c_target);
+                const bool options = HasAny(c_targetIdentity);
                 const SChar* subject = PositionalCount ? Positionals[0] : nullptr;
                 const SChar *id = nullptr, *path = nullptr;
                 u32 next = 0;
@@ -284,13 +293,13 @@ namespace Harness::Automation
                 return true;
             }
 
-            bool Pair(const SChar* text, i64 high, Point32* point)
+            bool Pair(const SChar* text, i64 low, i64 high, Point32* point)
             {
                 Json::Value parts;
                 i64 x = 0, y = 0;
                 if (!SplitText(text, u',', &parts) || parts.ArrayValue.Count != 2
-                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[0]), 0, high, &x)
-                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[1]), 0, high, &y))
+                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[0]), low, high, &x)
+                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[1]), low, high, &y))
                     return false;
                 *point = { (i32)x, (i32)y };
                 return true;
@@ -298,11 +307,8 @@ namespace Harness::Automation
 
             bool Resize()
             {
-                i64 width = 0, height = 0;
-                if (!ParseInteger(Positionals[0], 1, 16384, &width) || !ParseInteger(Positionals[1], 1, 16384, &height))
-                    return Invalid(S("resize takes a width and height in logical pixels from 1 to 16384."));
-                Out->Size = { (u32)width, (u32)height };
-                return true;
+                return (PositionalCount == 1 && ParseSize(Positionals[0], &Out->Size))
+                    || Invalid(S("resize takes WxH in logical pixels from 1 to 16384."));
             }
 
             bool Prefer()
@@ -346,7 +352,7 @@ namespace Harness::Automation
             {
                 if (!OptionalTarget()) return false;
                 i64 depth = 0;
-                const i64 fallback = Json::IsNull(&Out->Target) || Has(OInteractive) ? UINT32_MAX : 0;
+                const i64 fallback = Json::IsNull(&Out->Target) || Has(OInteractive) || Has(ODiagnostics) ? UINT32_MAX : 0;
                 if (!OptionInteger(ODepth, 0, 1000, fallback, &depth, S("--depth takes a level count from 0 to 1000."))) return false;
                 Out->Depth = (u32)depth;
                 Out->OnlyDiagnostics = Has(ODiagnostics);
@@ -361,7 +367,7 @@ namespace Harness::Automation
                 Out->Reference = Value(OReference);
                 if (!Has(OReference) && HasAny(Bit(OOrigin) | Bit(OTolerance))) return Invalid(S("--origin and --tolerance go with --reference."));
                 Out->HasOrigin = Has(OOrigin);
-                return !Has(OOrigin) || Pair(Value(OOrigin), 1 << 20, &Out->Origin) || Invalid(S("--origin takes X,Y in the reference's pixels."));
+                return !Has(OOrigin) || Pair(Value(OOrigin), 0, 1 << 20, &Out->Origin) || Invalid(S("--origin takes X,Y in the reference's pixels."));
             }
 
             bool Ink()
@@ -370,7 +376,7 @@ namespace Harness::Automation
                 Out->HasPoint = Has(OAt);
                 if (!Has(OAt)) return true;
                 if (!Json::IsNull(&Out->Target) || Has(OTolerance)) return Invalid(S("--at reads one pixel, so it takes no target or --tolerance."));
-                return Pair(Value(OAt), 32767, &Out->Point) || Invalid(S("--at takes X,Y in logical pixels from 0 to 32767."));
+                return Pair(Value(OAt), 0, 32767, &Out->Point) || Invalid(S("--at takes X,Y in logical pixels from 0 to 32767."));
             }
 
             bool PointerButton()
@@ -392,7 +398,7 @@ namespace Harness::Automation
             bool AimOffset()
             {
                 Out->HasAimOffset = Has(OOffset);
-                return !Has(OOffset) || Pair(Value(OOffset), 32767, &Out->AimOffset)
+                return !Has(OOffset) || Pair(Value(OOffset), 0, 32767, &Out->AimOffset)
                     || Invalid(S("--offset takes X,Y in logical pixels from the target's top-left."));
             }
 
@@ -417,14 +423,9 @@ namespace Harness::Automation
                     Out->Destination = Text(Value(OTo));
                     return true;
                 }
-                Json::Value parts;
-                i64 x = 0, y = 0;
-                if (!SplitText(Value(OBy), u',', &parts) || parts.ArrayValue.Count != 2
-                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[0]), -32767, 32767, &x)
-                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[1]), -32767, 32767, &y))
+                if (!Pair(Value(OBy), -32767, 32767, &Out->Offset))
                     return Invalid(S("--by takes DX,DY in logical pixels, such as 0,-40."));
-                if (!x && !y) return Invalid(S("--by 0,0 drags nowhere."));
-                Out->Offset = { (i32)x, (i32)y };
+                if (!Out->Offset.X && !Out->Offset.Y) return Invalid(S("--by 0,0 drags nowhere."));
                 return true;
             }
 
@@ -514,13 +515,29 @@ namespace Harness::Automation
                 return true;
             }
 
+            bool ZeroDeltaPhase() const
+            {
+                return Out->GesturePhase == Input::GesturePhase::Began
+                    || Out->GesturePhase == Input::GesturePhase::Ended
+                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
+            }
+
             bool Scroll()
             {
-                i64 x = 0, y = 0;
-                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()
-                    || !OptionInteger(OX, -10000, 10000, 0, &x, S("--x takes pixels from -10000 to 10000."))
-                    || !OptionInteger(OY, -10000, 10000, 0, &y, S("--y takes pixels from -10000 to 10000.")))
-                    return false;
+                const u32 argIndex = HasAny(c_targetIdentity) ? 0 : 1;
+                if (argIndex && !PositionalCount) return Invalid(S("This command needs a target: an element id or target options."));
+                if (!Target(argIndex ? Positionals[0] : nullptr)) return false;
+
+                const u32 extra = PositionalCount - argIndex;
+                if (Has(OIntoView))
+                {
+                    if (extra || HasAny(Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers)))
+                        return Invalid(S("scroll --into-view takes only a target and optional --wait."));
+                    Out->ScrollIntoView = true;
+                    return true;
+                }
+
+                if (!PointerModifiers() || !ParseGesturePhase()) return false;
                 if (Has(OUnit))
                 {
                     const SChar* unit = Value(OUnit);
@@ -528,24 +545,42 @@ namespace Harness::Automation
                     else if (Is(unit, S("line"))) Out->ScrollUnit = Input::ScrollUnit::Line;
                     else return Invalid(S("--unit takes pixel or line."));
                 }
-                const bool zeroDeltaAllowed = Out->GesturePhase == Input::GesturePhase::Began
-                    || Out->GesturePhase == Input::GesturePhase::Ended
-                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
-                if (!Has(OX) && !Has(OY) && !zeroDeltaAllowed) return Invalid(S("scroll needs --x or --y."));
-                Out->ScrollX = (f32)x;
-                Out->ScrollY = (f32)y;
+
+                if (extra > 0)
+                {
+                    if (extra > 2) return Invalid(S("scroll takes an optional direction (up, down, left or right) and amount."));
+                    if (Has(OBy)) return Invalid(S("Use either a direction (up, down, left, right) or --by, not both."));
+                    i64 amount = Out->ScrollUnit == Input::ScrollUnit::Line ? 3 : 300;
+                    if (extra == 2 && !ParseInteger(Positionals[argIndex + 1], 1, 10000, &amount))
+                        return Invalid(S("scroll distance takes a positive integer from 1 to 10000."));
+                    struct Direction { const SChar* Name; i32 X, Y; };
+                    constexpr Direction c_dirs[] = { { S("down"), 0, 1 }, { S("up"), 0, -1 }, { S("right"), 1, 0 }, { S("left"), -1, 0 } };
+                    for (const Direction& d : c_dirs)
+                    {
+                        if (!Is(Positionals[argIndex], d.Name)) continue;
+                        Out->ScrollX = (f32)(d.X * amount);
+                        Out->ScrollY = (f32)(d.Y * amount);
+                        return true;
+                    }
+                    return Invalid(S("scroll direction takes up, down, left or right."));
+                }
+
+                Point32 delta = {};
+                if (Has(OBy) && !Pair(Value(OBy), -10000, 10000, &delta))
+                    return Invalid(S("--by takes DX,DY scroll deltas from -10000 to 10000."));
+                if (!Has(OBy) && !ZeroDeltaPhase())
+                    return Invalid(S("scroll needs --by DX,DY, a direction (up/down/left/right), or --into-view."));
+                Out->ScrollX = (f32)delta.X;
+                Out->ScrollY = (f32)delta.Y;
                 return true;
             }
 
             bool Magnify()
             {
                 if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()) return false;
-                const bool zeroDeltaAllowed = Out->GesturePhase == Input::GesturePhase::Began
-                    || Out->GesturePhase == Input::GesturePhase::Ended
-                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
                 if (!Has(ODelta))
                 {
-                    if (!zeroDeltaAllowed) return Invalid(S("magnify needs --delta, such as --delta 0.25."));
+                    if (!ZeroDeltaPhase()) return Invalid(S("magnify needs --delta, such as --delta 0.25."));
                     Out->MagnifyDelta = 0.0f;
                     return true;
                 }
@@ -561,10 +596,8 @@ namespace Harness::Automation
                 else if (Is(action, S("down"))) Out->Action = PointerAction::Down;
                 else if (Is(action, S("up"))) Out->Action = PointerAction::Up;
                 else return Invalid(S("pointer takes move, down or up."));
-                i64 x = 0, y = 0;
-                if (!ParseInteger(Positionals[1], 0, 32767, &x) || !ParseInteger(Positionals[2], 0, 32767, &y))
-                    return Invalid(S("pointer takes X and Y in logical pixels from 0 to 32767."));
-                Out->Point = { (i32)x, (i32)y };
+                if (!Pair(Positionals[1], 0, 32767, &Out->Point))
+                    return Invalid(S("pointer takes X,Y in logical pixels from 0 to 32767."));
                 Out->HasPoint = true;
                 if (Out->Action == PointerAction::Move && (Has(OButton) || Has(OModifiers)))
                     return Invalid(S("pointer move takes no --button or --modifiers."));
@@ -579,13 +612,12 @@ namespace Harness::Automation
                 else if (Is(action, S("up"))) Out->TouchKind = Input::EventKind::TouchUp;
                 else if (Is(action, S("cancel"))) Out->TouchKind = Input::EventKind::TouchCancel;
                 else return Invalid(S("touch takes down, move, up or cancel."));
-                i64 id = 0, x = 0, y = 0;
+                i64 id = 0;
                 if (!ParseInteger(Positionals[1], 1, 65535, &id))
                     return Invalid(S("touch takes a contact id from 1 to 65535."));
-                if (!ParseInteger(Positionals[2], 0, 32767, &x) || !ParseInteger(Positionals[3], 0, 32767, &y))
-                    return Invalid(S("touch takes X and Y in logical pixels from 0 to 32767."));
+                if (!Pair(Positionals[2], 0, 32767, &Out->Point))
+                    return Invalid(S("touch takes X,Y in logical pixels from 0 to 32767."));
                 Out->TouchId = (u32)id;
-                Out->Point = { (i32)x, (i32)y };
                 Out->HasPoint = true;
                 return PointerModifiers();
             }
@@ -633,7 +665,7 @@ namespace Harness::Automation
                 if (PositionalCount <= 1) return OptionalTarget();
 
                 const u32 first = PositionalCount == 4 ? 1 : 0;
-                if (PositionalCount == 2 || (first && HasAny(c_target)))
+                if (PositionalCount == 2 || (first && HasAny(c_targetIdentity)))
                     return Invalid(S("A perf assertion is [id] counter operator number, such as perf layout.computed < 500."));
                 if (HasAny(Bit(OTop) | Bit(OBy))) return Invalid(S("--top and --by shape a report, not an assertion."));
                 if (!Target(first ? Positionals[0] : nullptr)) return false;
@@ -678,7 +710,7 @@ namespace Harness::Automation
             u32 MaxPositionals;
         };
         constexpr VerbInfo c_verbs[] = {
-            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 2, 2 },
+            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 0, 2 },
             { S("query"), Verb::Query, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
             { S("screenshot"), Verb::Screenshot, &Parser::Screenshot,
@@ -692,11 +724,11 @@ namespace Harness::Automation
             { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
             { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
             { S("scroll"), Verb::Scroll, &Parser::Scroll,
-                c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
+                c_frame | c_target | Bit(OWait) | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
             { S("magnify"), Verb::Magnify, &Parser::Magnify,
                 c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
-            { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 3, 3 },
-            { S("touch"), Verb::Touch, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 4, 4 },
+            { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
+            { S("touch"), Verb::Touch, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
             { S("wait"), Verb::Wait, &Parser::Wait,
                 c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
             { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },

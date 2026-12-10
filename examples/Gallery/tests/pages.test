@@ -165,10 +165,10 @@ assert above_tip.text == "Opens above"
 key escape
 wait
 assert above_tip.open == false
-pointer move 700 650
+pointer move 700,650
 wait
 click tip_start
-pointer move 700 650
+pointer move 700,650
 key tab
 wait --frames 40
 assert end_tip.open == true
@@ -184,8 +184,8 @@ key escape --wait
 assert filters_popover.open == false
 click popover_trigger --wait
 assert filters_popover.open == true
-pointer down 700 600
-pointer up 700 600
+pointer down 700,600
+pointer up 700,600
 wait
 assert filters_popover.open == false
 # Toasts: close button, action, and auto-dismiss after the duration.
@@ -214,8 +214,8 @@ key escape --wait
 assert sheet missing
 click open_sheet_left --wait
 assert sheet.side == left
-pointer down 1000 400
-pointer up 1000 400
+pointer down 1000,400
+pointer up 1000,400
 wait
 assert sheet missing
 click open_sheet_bottom --wait
@@ -245,12 +245,12 @@ assert --type accordionHeader --name "Getting started" .expanded == false
 click --path page/accordion_section/accordion_row/accordion_custom/__item:2/__header --wait
 assert --path page/accordion_section/accordion_row/accordion_custom/__item:2 .expanded == true
 assert --path page/accordion_section/accordion_row/accordion_custom/__item:3/__header .behavior.clickable == false
-scroll page --y 600 --wait
+scroll page --by 0,600 --wait
 click card_clickable --wait
 assert card_clicks.text == "Times opened: 1"
 click --name Bold --wait
 assert status_text.text == "Actions: 1"
-scroll page --y 600 --wait
+scroll page --by 0,600 --wait
 click --type breadcrumbItem --name Projects --wait
 assert crumb_clicks.text == "Breadcrumb clicks: 1"
 click link_docs --wait
@@ -281,7 +281,7 @@ assert banner
 assert avatar_large.initials == AT
 assert avatar_single.initials == L
 assert avatar_online.presence == online
-scroll page --y 10000 --wait
+scroll page --by 0,10000 --wait
 assert empty_state.title == "No projects yet"
 click chip_unselected --wait
 assert chip_unselected.selected == true

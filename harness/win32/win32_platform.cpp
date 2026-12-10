@@ -178,7 +178,16 @@ namespace Harness::Platform
             return true;
         }
 
-        void AddToTree(const SChar* directory, const SChar* skip, Tree* tree)
+        void RecordTreeFile(const SChar* path, u64 modified, Tree* tree)
+        {
+            if (modified > tree->Newest)
+            {
+                tree->Newest = modified;
+                SStr_Copy(tree->NewestPath, path);
+            }
+        }
+
+        void AddToTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
         {
             ForEachEntry(directory, [&](const SChar* path, const WIN32_FIND_DATAW& entry)
             {
@@ -186,18 +195,12 @@ namespace Harness::Platform
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
                     if (!SStr_CompareIgnoreCaseAscii((const SChar*)entry.cFileName, S("tests"))) return;
-                    if (!skip || SStr_CompareIgnoreCaseAscii(path, skip)) AddToTree(path, skip, tree);
+                    if (!skip || SStr_CompareIgnoreCaseAscii(path, skip)) AddToTree(path, skip, accept, tree);
                     return;
                 }
-                if (EndsWith(entry.cFileName, S(".test")) || EndsWith(entry.cFileName, S(".md"))) return;
+                if (accept && !accept((const SChar*)entry.cFileName)) return;
                 const u64 modified = ((u64)entry.ftLastWriteTime.dwHighDateTime << 32) | entry.ftLastWriteTime.dwLowDateTime;
-                const u64 size = ((u64)entry.nFileSizeHigh << 32) | entry.nFileSizeLow;
-                tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
-                if (modified > tree->Newest)
-                {
-                    tree->Newest = modified;
-                    SStr_Copy(tree->NewestPath, path);
-                }
+                RecordTreeFile(path, modified, tree);
             });
         }
 
@@ -752,7 +755,19 @@ namespace Harness::Platform
         return ok;
     }
 
-    void ScanTree(const SChar* directory, const SChar* skip, Tree* tree) { AddToTree(directory, skip, tree); }
+    void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
+    {
+        AddToTree(directory, skip, accept, tree);
+    }
+
+    void ScanFile(const SChar* path, Tree* tree)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA info;
+        if (!GetFileAttributesExW((LPCWSTR)path, GetFileExInfoStandard, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            return;
+        const u64 modified = ((u64)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
+        RecordTreeFile(path, modified, tree);
+    }
 
     u64 ModifiedTime(const SChar* path)
     {
@@ -841,31 +856,6 @@ namespace Harness::Platform
         return ok;
     }
 
-    bool OpenTerminal(const SChar* const* arguments, u32 count)
-    {
-        constexpr u32 c_lineCapacity = 32768;
-        const SArenaTemp scratch = SArena_BeginScratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
-        u32 length = 0;
-        line[0] = 0;
-        for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
-        STARTUPINFOW startup = {};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION information = {};
-        bool launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_BREAKAWAY_FROM_JOB,
-            nullptr, nullptr, &startup, &information) != FALSE;
-        if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
-            launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &startup,
-                &information) != FALSE;
-        if (launched)
-        {
-            CloseHandle(information.hThread);
-            CloseHandle(information.hProcess);
-        }
-        SArena_EndScratch(scratch);
-        return launched;
-    }
-
     bool OpenDetached(const SChar* const* arguments, u32 count)
     {
         constexpr u32 c_lineCapacity = 32768;
@@ -947,13 +937,6 @@ namespace Harness::Platform
         if (file->MapHandle) CloseHandle((HANDLE)file->MapHandle);
         if (file->FileHandle) CloseHandle((HANDLE)file->FileHandle);
         *file = {};
-    }
-
-    bool EnableColors()
-    {
-        const HANDLE output = ::GetStdHandle(STD_OUTPUT_HANDLE);
-        DWORD mode = 0;
-        return GetConsoleMode(output, &mode) && SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols)

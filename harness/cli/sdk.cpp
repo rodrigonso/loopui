@@ -5,8 +5,27 @@ namespace Harness::Cli
 {
     namespace
     {
+        constexpr const SChar* c_repo = S("rodrigonso/loopui");
         constexpr int c_cmdNotRun = -1;
         constexpr int c_cmdTimedOut = -2;
+
+        const SChar* StripLeadingV(const SChar* version)
+        {
+            return (version && (version[0] == u'v' || version[0] == u'V')) ? version + 1 : version;
+        }
+
+        bool ValidVersionString(const SChar* version)
+        {
+            const u32 length = SStr_Length(version);
+            if (!length || length > 64) return false;
+            for (u32 i = 0; i < length; ++i)
+            {
+                const SChar c = version[i];
+                const bool allowed = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'.' || c == u'-';
+                if (!allowed || (!i && c == u'-')) return false;
+            }
+            return true;
+        }
 
         bool IsHex64(const SChar* text)
         {
@@ -28,13 +47,17 @@ namespace Harness::Cli
                 && FileSystem::JoinPath(directory, S("loopui"), loopuiDir, c_maxPath) && FileSystem::Exists(loopuiDir);
         }
 
-        bool SdkBaseDir(SChar* out, u32 capacity)
+        bool SdkBaseDir(SChar* out, u32 capacity, bool reportError = true)
         {
             SChar home[c_maxPath];
             if (!Platform::HomeDirectory(home, c_maxPath))
             {
-                Detail(S("message"), Text(S("Could not resolve LoopUI home directory. Set LOOPUI_HOME.")));
-                return FailTransport(S("home_missing"));
+                if (reportError)
+                {
+                    Detail(S("message"), Text(S("Could not resolve LoopUI home directory. Set LOOPUI_HOME.")));
+                    FailTransport(S("sdk_install_failed"));
+                }
+                return false;
             }
             return FileSystem::JoinPath(home, S("sdk"), out, capacity);
         }
@@ -231,11 +254,6 @@ namespace Harness::Cli
             if (*path == u'\\') *path = u'/';
     }
 
-    const SChar* StripLeadingV(const SChar* version)
-    {
-        return (version && (version[0] == u'v' || version[0] == u'V')) ? version + 1 : version;
-    }
-
     bool MakeDirectories(const SChar* path)
     {
         SChar directory[c_maxPath];
@@ -276,57 +294,47 @@ namespace Harness::Cli
         return code;
     }
 
-    bool ValidVersionString(const SChar* version)
+    namespace
     {
-        const u32 length = SStr_Length(version);
-        if (!length || length > 64) return false;
-        for (u32 i = 0; i < length; ++i)
+        int CompareSemver(const SChar* a, const SChar* b)
         {
-            const SChar c = version[i];
-            const bool allowed = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'.' || c == u'-';
-            if (!allowed || (!i && c == u'-')) return false;
-        }
-        return true;
-    }
-
-    int CompareSemver(const SChar* a, const SChar* b)
-    {
-        auto parse = [](const SChar* text, u32 parts[3]) -> bool
-        {
-            const SChar* p = StripLeadingV(text);
-            if (!p || !p[0]) return false;
-            for (u32 i = 0; i < 3; ++i)
+            auto parse = [](const SChar* text, u32 parts[3]) -> bool
             {
-                if (*p < u'0' || *p > u'9') return false;
-                u32 v = 0;
-                while (*p >= u'0' && *p <= u'9')
+                const SChar* p = StripLeadingV(text);
+                if (!p || !p[0]) return false;
+                for (u32 i = 0; i < 3; ++i)
                 {
-                    v = v * 10 + (u32)(*p - u'0');
-                    ++p;
+                    if (*p < u'0' || *p > u'9') return false;
+                    u32 v = 0;
+                    while (*p >= u'0' && *p <= u'9')
+                    {
+                        v = v * 10 + (u32)(*p - u'0');
+                        ++p;
+                    }
+                    parts[i] = v;
+                    if (i < 2)
+                    {
+                        if (*p != u'.') return false;
+                        ++p;
+                    }
                 }
-                parts[i] = v;
-                if (i < 2)
-                {
-                    if (*p != u'.') return false;
-                    ++p;
-                }
-            }
-            return *p == 0 || *p == u'-' || *p == u'+';
-        };
-        u32 av[3] = {}, bv[3] = {};
-        if (!parse(a, av) || !parse(b, bv)) return 0;
-        for (u32 i = 0; i < 3; ++i)
-            if (av[i] != bv[i]) return av[i] < bv[i] ? -1 : 1;
-        return 0;
-    }
+                return *p == 0 || *p == u'-' || *p == u'+';
+            };
+            u32 av[3] = {}, bv[3] = {};
+            if (!parse(a, av) || !parse(b, bv)) return 0;
+            for (u32 i = 0; i < 3; ++i)
+                if (av[i] != bv[i]) return av[i] < bv[i] ? -1 : 1;
+            return 0;
+        }
 
-    const SChar* CliUpgradeCommand()
-    {
+        const SChar* CliUpgradeCommand()
+        {
 #if defined(_WIN32)
-        return S("irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex");
+            return S("irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex");
 #else
-        return S("curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh");
+            return S("curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh");
 #endif
+        }
     }
 
     const SChar* DefaultArch()
@@ -336,6 +344,40 @@ namespace Harness::Cli
 #else
         return S("x64");
 #endif
+    }
+
+    Json::Value ListInstalledSdks(SChar* sdkBaseOut, u32 capacity)
+    {
+        SChar base[c_maxPath] = {};
+        if (sdkBaseOut && capacity) sdkBaseOut[0] = 0;
+        auto installed = Json::MakeArray(g_arena, 8);
+        if (!SdkBaseDir(base, c_maxPath, false)) return installed;
+        if (sdkBaseOut && capacity) SStr_Copy(sdkBaseOut, capacity, base);
+        const SChar** dirs = nullptr;
+        u32 count = 0;
+        if (Platform::ListSubdirectories(base, g_arena, &dirs, &count))
+        {
+            SortNames(dirs, count);
+            for (u32 i = 0; i < count; ++i)
+            {
+                if (dirs[i][0] == u'.') continue;
+                SChar full[c_maxPath];
+                if (FileSystem::JoinPath(base, dirs[i], full, c_maxPath) && IsSdkDirectory(full))
+                    Json::ArrayPush(g_arena, &installed, Text(dirs[i]));
+            }
+        }
+        return installed;
+    }
+
+    void MaybeWarnCliOlder(Json::Value* result, const SChar* sdkVersion, const SChar* context, const SChar* note)
+    {
+        if (!sdkVersion || !sdkVersion[0] || CompareSemver(c_version, sdkVersion) >= 0) return;
+        auto warnings = Json::MakeArray(g_arena, 1);
+        SChar msg[512];
+        SStr_Format(msg, S("The installed loopui CLI is v%s, which is older than %s v%s%s. Update the CLI with: %s"),
+            c_version, context, sdkVersion, note ? note : S(""), CliUpgradeCommand());
+        Json::ArrayPush(g_arena, &warnings, Text(msg));
+        Set(result, S("warnings"), warnings);
     }
 
     bool FindProjectAt(const SChar* directory, Project* project)
@@ -380,21 +422,24 @@ namespace Harness::Cli
         }
     }
 
-    bool ProjectBuildDir(const Project& project, const SChar* arch, SChar* out, u32 capacity)
+    namespace
     {
-        SChar relative[128];
+        bool ProjectBuildDir(const Project& project, const SChar* arch, SChar* out, u32 capacity)
+        {
+            SChar relative[128];
 #if defined(_WIN32)
-        const SChar* a = (arch && arch[0]) ? arch : DefaultArch();
-        SChar lower[32];
-        SStr_Copy(lower, a);
-        SStr_ToLowerAscii(lower);
-        if (!SStr_Compare(lower, S("amd64"))) SStr_Copy(lower, S("x64"));
-        SStr_Format(relative, S("build\\cmake\\windows-%s"), lower);
+            const SChar* a = (arch && arch[0]) ? arch : DefaultArch();
+            SChar lower[32];
+            SStr_Copy(lower, a);
+            SStr_ToLowerAscii(lower);
+            if (!SStr_Compare(lower, S("amd64"))) SStr_Copy(lower, S("x64"));
+            SStr_Format(relative, S("build\\cmake\\windows-%s"), lower);
 #else
-        (void)arch;
-        SStr_Copy(relative, S("build/cmake/macos-arm64"));
+            (void)arch;
+            SStr_Copy(relative, S("build/cmake/macos-arm64"));
 #endif
-        return FileSystem::JoinPath(project.Root, relative, out, capacity);
+            return FileSystem::JoinPath(project.Root, relative, out, capacity);
+        }
     }
 
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity)
@@ -406,7 +451,9 @@ namespace Harness::Cli
         return FileSystem::JoinPath(buildDir, relative, out, capacity);
     }
 
-    bool FetchLatestRelease(const SChar** outTag)
+    namespace
+    {
+        bool FetchLatestRelease(const SChar** outTag)
     {
         *outTag = S("");
         SChar path[c_maxPath];
@@ -422,14 +469,18 @@ namespace Harness::Cli
         FileSystem::RemoveFile(path);
         if (!ok)
         {
-            if (!g_error) FailTransport(S("release_lookup_failed"));
+            if (!g_error)
+            {
+                Detail(S("message"), Text(S("Could not read GitHub release metadata.")));
+                FailTransport(S("download_failed"));
+            }
             return false;
         }
         const SChar* tag = StringField(&json, S("tag_name"));
         if (!tag[0])
         {
             Detail(S("message"), Text(S("GitHub release metadata had no tag_name.")));
-            return FailTransport(S("no_release"));
+            return FailTransport(S("download_failed"));
         }
         *outTag = tag;
         return true;
@@ -482,7 +533,7 @@ namespace Harness::Cli
         Detail(S("asset"), Text(assetName));
         Detail(S("release"), Text(tag));
         Detail(S("message"), Text(S("SHA256SUMS.txt for this release does not list the source SDK archive.")));
-        return FailTransport(S("checksum_missing"));
+        return FailTransport(S("checksum_failed"));
     }
 
     bool InstallSdk(const SChar* version, const SChar* expectedSha256, SChar* sdkDirOut, SChar* actualSha256Out, bool* alreadyInstalled)
@@ -499,7 +550,11 @@ namespace Harness::Cli
         SChar base[c_maxPath], tag[96], dest[c_maxPath];
         if (!SdkBaseDir(base, c_maxPath)) return false;
         SStr_Format(tag, S("v%s"), clean);
-        if (!FileSystem::JoinPath(base, tag, dest, c_maxPath)) return FailTransport(S("path_too_long"));
+        if (!FileSystem::JoinPath(base, tag, dest, c_maxPath))
+        {
+            Detail(S("message"), Text(S("The SDK destination path is too long.")));
+            return FailTransport(S("sdk_install_failed"));
+        }
 
         if (IsSdkDirectory(dest))
         {
@@ -520,7 +575,8 @@ namespace Harness::Cli
             if (!IsHex64(expectedSha256))
             {
                 Detail(S("sha256"), Text(expectedSha256));
-                return FailTransport(S("invalid_checksum"));
+                Detail(S("message"), Text(S("Expected SHA-256 must be 64 hexadecimal characters.")));
+                return FailTransport(S("checksum_failed"));
             }
             SStr_Copy(expected, 65, expectedSha256);
             SStr_ToLowerAscii(expected);
@@ -544,7 +600,7 @@ namespace Harness::Cli
             Detail(S("expected"), Text(expected));
             Detail(S("actual"), Text(actual));
             Detail(S("message"), Text(S("Downloaded SDK archive failed SHA-256 verification.")));
-            return FailTransport(S("checksum_mismatch"));
+            return FailTransport(S("checksum_failed"));
         }
 
         if (!MakeDirectories(base))
@@ -570,7 +626,7 @@ namespace Harness::Cli
             Platform::RemoveTree(staging);
             if (tarOutput[0]) Detail(S("output"), Shorten(tarOutput, 400));
             Detail(S("message"), Text(S("Failed to extract the downloaded SDK archive.")));
-            return FailTransport(S("extract_failed"));
+            return FailTransport(S("sdk_install_failed"));
         }
 
         WriteSha256Marker(staging, actual);
@@ -587,9 +643,10 @@ namespace Harness::Cli
         if (actualSha256Out) SStr_Copy(actualSha256Out, 65, actual);
         return true;
     }
+    }
 
     bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
-        bool* isLocalOut)
+        bool* isLocalOut, bool reportError)
     {
         if (sdkDirOut) sdkDirOut[0] = 0;
         if (versionOut) versionOut[0] = 0;
@@ -601,9 +658,13 @@ namespace Harness::Cli
             SChar full[c_maxPath];
             if (!FullDirectoryPath(dir, full) || !IsSdkDirectory(full))
             {
-                Detail(S("path"), Text(dir));
-                Detail(S("message"), Text(S("Directory is not a LoopUI SDK or checkout.")));
-                return FailTransport(S("sdk_missing"));
+                if (reportError)
+                {
+                    Detail(S("path"), Text(dir));
+                    Detail(S("message"), Text(S("Directory is not a LoopUI SDK or checkout.")));
+                    FailTransport(S("sdk_missing"));
+                }
+                return false;
             }
             if (sdkDirOut) SStr_Copy(sdkDirOut, c_maxPath, full);
             if (isLocalOut) *isLocalOut = true;
@@ -615,9 +676,17 @@ namespace Harness::Cli
             const SChar* clean = StripLeadingV(ver);
             if (versionOut) SStr_Copy(versionOut, 64, clean);
             SChar base[c_maxPath], tag[96], dest[c_maxPath];
-            if (!SdkBaseDir(base, c_maxPath)) return false;
+            if (!SdkBaseDir(base, c_maxPath, reportError)) return false;
             SStr_Format(tag, S("v%s"), clean);
-            if (!FileSystem::JoinPath(base, tag, dest, c_maxPath)) return FailTransport(S("path_too_long"));
+            if (!FileSystem::JoinPath(base, tag, dest, c_maxPath))
+            {
+                if (reportError)
+                {
+                    Detail(S("message"), Text(S("The SDK path is too long.")));
+                    FailTransport(S("sdk_install_failed"));
+                }
+                return false;
+            }
             if (IsSdkDirectory(dest))
             {
                 if (sdkDirOut) SStr_Copy(sdkDirOut, c_maxPath, dest);
@@ -629,9 +698,13 @@ namespace Harness::Cli
             }
             if (!allowDownload)
             {
-                Detail(S("version"), Text(clean));
-                Detail(S("message"), Text(S("LoopUI SDK is not installed. Run `loopui sdk install` first.")));
-                return FailTransport(S("sdk_missing"));
+                if (reportError)
+                {
+                    Detail(S("version"), Text(clean));
+                    Detail(S("message"), Text(S("LoopUI SDK is not installed. Run `loopui sdk install` first.")));
+                    FailTransport(S("sdk_missing"));
+                }
+                return false;
             }
             return InstallSdk(clean, sha, sdkDirOut, sha256Out, nullptr);
         };
@@ -751,45 +824,50 @@ namespace Harness::Cli
     int BuildCmd(const Platform::Arguments& arguments)
     {
         Reset();
-        const u32 allowed = Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness) | Bit(ONoHotReload) | Bit(OTarget) | Bit(OKeepGoing) | Bit(OSdk);
-        if (!Parse(arguments, allowed, 0, 0)) return Usage();
-
-        const SChar* config = Has(OConfig) ? g_values[OConfig] : S("Debug");
-        if (SStr_CompareIgnoreCaseAscii(config, S("Debug")) && SStr_CompareIgnoreCaseAscii(config, S("Release")))
-        {
-            Invalid(S("--config must be Debug or Release."));
-            return Usage();
-        }
-        const bool isRelease = !SStr_CompareIgnoreCaseAscii(config, S("Release"));
-        const SChar* canonicalConfig = isRelease ? S("Release") : S("Debug");
-
-        const SChar* arch = Has(OArch) ? g_values[OArch] : DefaultArch();
-        if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
-            && SStr_CompareIgnoreCaseAscii(arch, S("arm64")))
-        {
-            Invalid(S("--arch must be x64 or arm64."));
-            return Usage();
-        }
+        const u32 allowed = c_buildOptions | Bit(ONoHotReload) | Bit(OKeepGoing);
+        BuildOptions build;
+        if (!Parse(arguments, allowed, 0, 1) || !ParseBuildOptions(&build)) return Usage();
+        const SChar* target = g_positionalCount ? g_positionals[0] : nullptr;
 
         Project project;
-        if (!FindProject(&project))
+        if (FindProject(&project))
         {
-            Detail(S("message"), Text(S("No loopui.json found in this directory or any parent. Run `loopui new <Name>` to create an app.")));
+            u32 elapsedMs = 0;
+            SChar sdkDir[c_maxPath] = {};
+            const bool hotReload = !build.IsRelease && !build.NoHotReload;
+            if (BuildProject(project, build.Sdk, build.Config, build.Arch, build.ReleaseHarness, hotReload, target, build.KeepGoing,
+                    false, &elapsedMs, sdkDir))
+            {
+                g_result = Object();
+                if (target && target[0]) Set(&g_result, S("app"), Text(target));
+                else if (project.App[0]) Set(&g_result, S("app"), Text(project.App));
+                Set(&g_result, S("root"), Text(project.Root));
+                Set(&g_result, S("config"), Text(build.Config));
+                Set(&g_result, S("arch"), Text(build.Arch));
+                Set(&g_result, S("sdk"), Text(sdkDir));
+                Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+                AddCompilerWarnings(&g_result);
+            }
+            return Emit(0);
+        }
+
+        if (!target)
+        {
+            Detail(S("message"), Text(S("No loopui.json found in this directory or any parent. Name an app to build, or run `loopui new <Name>` to create a project.")));
             FailTransport(S("no_project"));
             return Emit(0);
         }
 
+        const Manifest manifest = LoadManifest(build.HasConfig ? build.Config : nullptr, build.HasArch ? build.Arch : nullptr);
+        SChar executable[c_maxPath];
+        const SChar* name = nullptr;
         u32 elapsedMs = 0;
-        SChar sdkDir[c_maxPath] = {};
-        const bool hotReload = !isRelease && !Has(ONoHotReload);
-        if (BuildProject(project, g_values[OSdk], canonicalConfig, arch, Has(OReleaseHarness), hotReload, g_values[OTarget], Has(OKeepGoing), false, &elapsedMs, sdkDir))
+        if (FindApp(manifest, target, false, executable, &name, nullptr) && Build(manifest, name, executable, &elapsedMs))
         {
             g_result = Object();
-            if (project.App[0]) Set(&g_result, S("app"), Text(project.App));
-            Set(&g_result, S("root"), Text(project.Root));
-            Set(&g_result, S("config"), Text(canonicalConfig));
-            Set(&g_result, S("arch"), Text(arch));
-            Set(&g_result, S("sdk"), Text(sdkDir));
+            Set(&g_result, S("app"), Text(name));
+            Set(&g_result, S("executable"), Text(executable));
+            if (build.HasConfig) Set(&g_result, S("config"), Text(build.Config));
             Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
             AddCompilerWarnings(&g_result);
         }
@@ -800,37 +878,43 @@ namespace Harness::Cli
     {
         Reset();
         if (!Parse(arguments, 0, 0, 2)) return Usage();
+        constexpr const SChar* c_sdkUsage = S("Usage: loopui sdk [list | install [version] | upgrade [version] | remove <version>]");
         const SChar* action = g_positionalCount ? g_positionals[0] : S("list");
         const SChar* versionArg = g_positionalCount > 1 ? g_positionals[1] : nullptr;
 
         if (Is(action, S("list")))
         {
+            if (versionArg)
+            {
+                Invalid(c_sdkUsage);
+                return Usage();
+            }
             SChar home[c_maxPath] = {}, base[c_maxPath] = {};
             Platform::HomeDirectory(home, c_maxPath);
-            SdkBaseDir(base, c_maxPath);
-            auto installed = Json::MakeArray(g_arena, 8);
-            const SChar** dirs = nullptr;
-            u32 count = 0;
-            if (base[0] && Platform::ListSubdirectories(base, g_arena, &dirs, &count))
-            {
-                SortNames(dirs, count);
-                for (u32 i = 0; i < count; ++i)
-                {
-                    if (dirs[i][0] == u'.') continue;
-                    SChar full[c_maxPath];
-                    if (FileSystem::JoinPath(base, dirs[i], full, c_maxPath) && IsSdkDirectory(full))
-                        Json::ArrayPush(g_arena, &installed, Text(dirs[i]));
-                }
-            }
+            auto installed = ListInstalledSdks(base, c_maxPath);
             g_result = Object();
             Set(&g_result, S("home"), Text(home));
             Set(&g_result, S("sdkDir"), Text(base));
             Set(&g_result, S("installed"), installed);
             Project project;
-            if (FindProject(&project))
+            FindProject(&project);
+            SChar sdkDir[c_maxPath] = {}, ver[64] = {}, sha[65] = {};
+            if (ResolveSdk(&project, nullptr, false, sdkDir, ver, sha, nullptr, false))
             {
-                if (project.SdkVersion[0]) Set(&g_result, S("activeVersion"), Text(project.SdkVersion));
-                if (project.SdkPath[0]) Set(&g_result, S("activePath"), Text(project.SdkPath));
+                auto active = Object();
+                if (ver[0]) Set(&active, S("version"), Text(ver));
+                Set(&active, S("path"), Text(sdkDir));
+                SChar docsDir[c_maxPath];
+                if (FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath)) Set(&active, S("docs"), Text(docsDir));
+                Set(&g_result, S("active"), active);
+            }
+            else if (project.Found)
+            {
+                auto active = Object();
+                if (project.SdkVersion[0]) Set(&active, S("version"), Text(project.SdkVersion));
+                if (project.SdkPath[0]) Set(&active, S("path"), Text(project.SdkPath));
+                Set(&active, S("installed"), Json::MakeBool(false));
+                Set(&g_result, S("active"), active);
             }
             return Emit(0);
         }
@@ -855,6 +939,84 @@ namespace Harness::Cli
             return Emit(0);
         }
 
+        if (Is(action, S("upgrade")))
+        {
+            if (versionArg && !ValidVersionString(versionArg))
+            {
+                Detail(S("version"), Text(versionArg));
+                Invalid(S("A version is a release's number, such as 0.2.0 or v0.2.0."));
+                return Usage();
+            }
+            Project project;
+            if (!FindProject(&project))
+            {
+                Detail(S("message"), Text(S("No loopui.json found in this directory or any parent. Run 'loopui sdk upgrade' inside a LoopUI app.")));
+                FailTransport(S("no_project"));
+                return Emit(0);
+            }
+            SChar tagBuf[96] = {};
+            const SChar* tag = nullptr;
+            if (versionArg)
+            {
+                SStr_Format(tagBuf, S("v%s"), StripLeadingV(versionArg));
+                tag = tagBuf;
+            }
+            else if (!FetchLatestRelease(&tag))
+            {
+                return Emit(0);
+            }
+            const SChar* targetVersion = StripLeadingV(tag);
+            SChar sdkDir[c_maxPath] = {}, sha256[65] = {};
+            bool alreadyInstalled = false;
+            if (!InstallSdk(targetVersion, nullptr, sdkDir, sha256, &alreadyInstalled)) return Emit(0);
+
+            const bool changed = SStr_Compare(project.SdkVersion, targetVersion) != 0
+                || SStr_CompareIgnoreCaseAscii(project.SdkSha256, sha256) != 0 || project.SdkPath[0] != 0;
+            if (changed)
+            {
+                auto root = Object();
+                Set(&root, S("app"), Text(project.App));
+                auto sdk = Object();
+                Set(&sdk, S("version"), Text(targetVersion));
+                if (sha256[0]) Set(&sdk, S("sha256"), Text(sha256));
+                Set(&root, S("sdk"), sdk);
+                u32 length = 0;
+                const char* bytes = Protocol::Encode(g_arena, root, &length, true);
+                if (!FileSystem::WriteEntireFileAtomic(project.File, bytes, length))
+                {
+                    Detail(S("file"), Text(project.File));
+                    Detail(S("message"), Text(S("Could not write loopui.json.")));
+                    FailTransport(S("io_failed"));
+                    return Emit(0);
+                }
+            }
+
+            auto from = Object();
+            if (project.SdkVersion[0]) Set(&from, S("version"), Text(project.SdkVersion));
+            if (project.SdkSha256[0]) Set(&from, S("sha256"), Text(project.SdkSha256));
+            if (project.SdkPath[0]) Set(&from, S("path"), Text(project.SdkPath));
+
+            auto to = Object();
+            Set(&to, S("version"), Text(targetVersion));
+            if (sha256[0]) Set(&to, S("sha256"), Text(sha256));
+            Set(&to, S("path"), Text(sdkDir));
+
+            g_result = Object();
+            Set(&g_result, S("app"), Text(project.App));
+            Set(&g_result, S("root"), Text(project.Root));
+            Set(&g_result, S("cliVersion"), Text(c_version));
+            Set(&g_result, S("from"), from);
+            Set(&g_result, S("to"), to);
+            Set(&g_result, S("changed"), Json::MakeBool(changed));
+            SChar link[512];
+            SStr_Format(link, S("https://github.com/%s/blob/%s/CHANGELOG.md"), c_repo, tag);
+            Set(&g_result, S("changelog"), Text(link));
+            MaybeWarnCliOlder(&g_result, targetVersion, S("SDK"), S(" (`sdk upgrade` updates the project SDK only)"));
+            if (changed)
+                Set(&g_result, S("next"), Text(S("Run `loopui test` to rebuild with the new SDK and verify your tests. Commit loopui.json when they pass.")));
+            return Emit(0);
+        }
+
         if (Is(action, S("remove")))
         {
             if (!versionArg || !ValidVersionString(StripLeadingV(versionArg)))
@@ -874,7 +1036,8 @@ namespace Harness::Cli
             if (!Platform::RemoveTree(dir))
             {
                 Detail(S("path"), Text(dir));
-                FailTransport(S("remove_failed"));
+                Detail(S("message"), Text(S("Could not remove the SDK directory.")));
+                FailTransport(S("sdk_install_failed"));
                 return Emit(0);
             }
             g_result = Object();
@@ -883,24 +1046,7 @@ namespace Harness::Cli
             return Emit(0);
         }
 
-        if (Is(action, S("path")))
-        {
-            Project project;
-            FindProject(&project);
-            SChar sdkDir[c_maxPath], ver[64], sha[65];
-            if (ResolveSdk(&project, versionArg, false, sdkDir, ver, sha))
-            {
-                SChar docsDir[c_maxPath];
-                FileSystem::JoinPath(sdkDir, S("docs"), docsDir, c_maxPath);
-                g_result = Object();
-                if (ver[0]) Set(&g_result, S("version"), Text(ver));
-                Set(&g_result, S("path"), Text(sdkDir));
-                Set(&g_result, S("docs"), Text(docsDir));
-            }
-            return Emit(0);
-        }
-
-        Invalid(S("Usage: loopui sdk [list | install [version] | remove <version> | path [version]]"));
+        Invalid(c_sdkUsage);
         return Usage();
     }
 
@@ -995,6 +1141,9 @@ namespace Harness::Cli
         const SChar* query = g_positionalCount > 1 ? g_positionals[1] : nullptr;
         bool alreadyFiltered = false;
 
+        constexpr const SChar* c_apiDocHint =
+            S("Generate build/docs/api.md with 'loopui_arch extract --skip-bodies --scope framework && loopui_arch render api', or use a packaged LoopUI SDK.");
+
         if (isApi)
         {
             byte* data = nullptr;
@@ -1008,7 +1157,7 @@ namespace Harness::Cli
                 FileSystem::JoinPath(expectedDocs, S("api.md"), expected, c_maxPath);
                 Detail(S("topic"), Text(topic));
                 Detail(S("path"), Text(expected));
-                Detail(S("hint"), Text(S("Generate build/docs/api.md with 'loopui_arch extract --skip-bodies --scope framework && loopui_arch render api', or use a packaged LoopUI SDK.")));
+                Detail(S("hint"), Text(c_apiDocHint));
                 FailTransport(S("docs_missing"));
                 return Emit(0);
             }
@@ -1030,13 +1179,15 @@ namespace Harness::Cli
             else
             {
                 bool matchedApi = false;
+                bool hasApi = false;
                 if (!query)
                 {
                     SChar apiPath[c_maxPath] = {};
                     byte* apiData = nullptr;
                     u64 apiSize = 0;
-                    if (FindApiDoc(sdkDir, apiPath, c_maxPath)
-                        && FileSystem::ReadEntireFile(apiPath, g_arena, &apiData, &apiSize, 4 << 20)
+                    hasApi = FindApiDoc(sdkDir, apiPath, c_maxPath)
+                        && FileSystem::ReadEntireFile(apiPath, g_arena, &apiData, &apiSize, 4 << 20);
+                    if (hasApi
                         && FilterMarkdownSections(g_arena, (const char*)apiData, (u32)apiSize, topic, &content, &contentLen))
                     {
                         SStr_Copy(filePath, c_maxPath, apiPath);
@@ -1050,7 +1201,16 @@ namespace Harness::Cli
                 {
                     Detail(S("topic"), Text(topic));
                     Detail(S("docsDir"), Text(docsDir));
-                    FailTransport(S("unknown_topic"));
+                    if (!query && !hasApi)
+                    {
+                        Detail(S("message"), Text(S("No guide matches that topic, and the API reference (api.md) is not present in this SDK.")));
+                        Detail(S("hint"), Text(c_apiDocHint));
+                    }
+                    else
+                    {
+                        Detail(S("message"), Text(S("No guide or API section matches that topic.")));
+                    }
+                    FailTransport(S("docs_missing"));
                     return Emit(0);
                 }
             }
@@ -1062,7 +1222,8 @@ namespace Harness::Cli
             {
                 Detail(S("topic"), Text(effectiveTopic));
                 Detail(S("query"), Text(query));
-                FailTransport(S("unknown_section"));
+                Detail(S("message"), Text(S("No section in that guide matches the query.")));
+                FailTransport(S("docs_missing"));
                 return Emit(0);
             }
         }

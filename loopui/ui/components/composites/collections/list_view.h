@@ -36,7 +36,7 @@ namespace UI::ListView
     void SetCursorKey(State* state, u64 key);
     // Puts the cursor on the row with this key and scrolls it into view on the next build.
     void RevealKey(State* state, u64 key);
-    void SelectFirstRow(State* state, const Model& model);
+    bool SelectFirstRow(State* state, const Model& model);
 
     f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     f32 MeasureContentHeight(const Model& rows, f32 dividerThickness);

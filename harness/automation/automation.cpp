@@ -17,6 +17,7 @@
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
 #include <algorithm>
@@ -46,6 +47,7 @@ namespace Harness::Automation
         const SChar* Error = nullptr;
         bool Fatal = false;
         Json::Value Details = {};
+        Json::Value Hint = {};
         Json::Value Result = {};
         Json::Value Reply = {};
 
@@ -103,7 +105,7 @@ namespace Harness::Automation
 
         struct Report
         {
-            u32 Reasons = 0;
+            Host::FrameOutput Output = {};
             bool Events = false;
             u32 Tasks = 0;
             u32 Requests = 0;
@@ -114,7 +116,7 @@ namespace Harness::Automation
         {
             Report report;
             EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
-            report.Reasons = Host::Offscreen::GetLastOutput(g->Host).Reasons;
+            report.Output = Host::Offscreen::GetLastOutput(g->Host);
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
             report.Requests = Http::InFlight(events);
@@ -245,7 +247,7 @@ namespace Harness::Automation
             const auto* name = Field(selector, S("name"));
             const auto* text = Field(selector, S("text"));
             const auto* in = Field(selector, S("in"));
-            return (id || type || identity || name || text) && (!id || Equal(Field(element, S("id")), id))
+            return (id || type || identity || name || text || in) && (!id || Equal(Field(element, S("id")), id))
                 && (!type || Equal(Field(element, S("type")), type))
                 && (!identity || Equal(Field(element, S("elementId")), identity))
                 && (!name || Equal(Field(element, S("name")), name))
@@ -349,14 +351,72 @@ namespace Harness::Automation
             return *count == 1 ? result : nullptr;
         }
 
+        template <typename T, typename Better>
+        void InsertTop(T* best, u32* found, u32 limit, const T& item, Better better)
+        {
+            u32 at = *found;
+            while (at > 0 && better(item, best[at - 1])) --at;
+            if (at >= limit) return;
+            for (u32 j = min(*found, limit - 1); j > at; --j) best[j] = best[j - 1];
+            best[at] = item;
+            *found = min(*found + 1, limit);
+        }
+
+        // Populates typeSuggestions (close mounted types) or mountedTypes (all unique mounted types)
+        // when the requested --type does not match any mounted element.
+        void AddTypeHint(const Json::Value* selector, Json::Value* dest)
+        {
+            if (!selector || !Json::IsObject(selector)) return;
+            const auto* typeValue = Field(selector, S("type"));
+            if (!String(typeValue)) return;
+            const SChar* wanted = Json::AsString(typeValue);
+            const auto* elements = Elements();
+            constexpr u32 c_maxTypes = 128;
+            const SChar* unique[c_maxTypes];
+            u32 count = 0;
+            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+            {
+                const auto* t = Field(&elements->ArrayValue.Items[i], S("type"));
+                if (!String(t)) continue;
+                const SChar* name = Json::AsString(t);
+                if (Is(name, wanted)) return;
+                bool seen = false;
+                for (u32 j = 0; j < count; ++j)
+                    if (Is(unique[j], name)) { seen = true; break; }
+                if (!seen && count < c_maxTypes) unique[count++] = name;
+            }
+            if (!count) return;
+            std::sort(unique, unique + count, [](const SChar* a, const SChar* b) { return SStr_Compare(a, b) < 0; });
+
+            if (Json::IsNull(dest)) *dest = Object();
+            constexpr u32 c_maxSuggestions = 5;
+            struct Match { const SChar* Name; u32 Distance; } best[c_maxSuggestions];
+            u32 found = 0;
+            for (u32 i = 0; i < count; ++i)
+            {
+                const u32 d = Distance(wanted, unique[i]);
+                if (!Near(wanted, unique[i], d)) continue;
+                InsertTop(best, &found, c_maxSuggestions, Match{ unique[i], d },
+                    [](const Match& a, const Match& b) { return a.Distance < b.Distance; });
+            }
+            auto arr = Json::MakeArray(g->Arena, found ? found : count);
+            if (found)
+                for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &arr, Text(best[i].Name));
+            else
+                for (u32 i = 0; i < count; ++i) Json::ArrayPush(g->Arena, &arr, Text(unique[i]));
+            Set(dest, found ? S("typeSuggestions") : S("mountedTypes"), arr);
+        }
+
         void Suggest(const Json::Value* selector)
         {
             const SChar* wanted[3] = {};
             constexpr const SChar* c_keys[3] = { S("id"), S("type"), S("name") };
+            const Json::Value* in = nullptr;
             if (String(selector)) wanted[0] = Json::AsString(selector);
             else if (selector && Json::IsObject(selector))
             {
                 if (Field(selector, S("elementId"))) return;
+                in = Field(selector, S("in"));
                 const auto* path = Field(selector, S("path"));
                 if (path && Json::IsArray(path) && path->ArrayValue.Count)
                     wanted[0] = Json::AsString(&path->ArrayValue.Items[path->ArrayValue.Count - 1]);
@@ -390,60 +450,65 @@ namespace Harness::Automation
                 return Near(query, actual, *distance);
             };
             const auto* elements = Elements();
-            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+            auto scan = [&](bool scoped)
             {
-                const auto* element = &elements->ArrayValue.Items[i];
-                Candidate candidate = { element, 0, 0 };
-                bool allNear = true, anyEqual = false;
-                for (u32 k = 0; k < 3; ++k)
+                for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
                 {
-                    if (!wanted[k]) continue;
-                    const auto* value = Field(element, c_keys[k]);
-                    const SChar* actual = String(value) ? Json::AsString(value) : S("");
-                    u32 distance = UINT32_MAX;
-                    bool exact = false;
-                    if (matchField(wanted[k], actual, &distance, &exact))
+                    const auto* element = &elements->ArrayValue.Items[i];
+                    if (scoped && !Inside(element, in)) continue;
+                    Candidate candidate = { element, 0, 0 };
+                    bool allNear = true, anyEqual = false;
+                    for (u32 k = 0; k < 3; ++k)
                     {
-                        if (exact) anyEqual = true;
-                        else
+                        if (!wanted[k]) continue;
+                        const auto* value = Field(element, c_keys[k]);
+                        const SChar* actual = String(value) ? Json::AsString(value) : S("");
+                        u32 distance = UINT32_MAX;
+                        bool exact = false;
+                        if (matchField(wanted[k], actual, &distance, &exact))
                         {
-                            ++candidate.Inexact;
-                            candidate.Distance += distance;
-                        }
-                        continue;
-                    }
-                    const u32 altKey = k == 0 && !wanted[2] ? 2u : (k == 2 && !wanted[0] ? 0u : 3u);
-                    if (altKey < 3)
-                    {
-                        const auto* altValue = Field(element, c_keys[altKey]);
-                        const SChar* altActual = String(altValue) ? Json::AsString(altValue) : S("");
-                        u32 altDistance = UINT32_MAX;
-                        bool altExact = false;
-                        if (matchField(wanted[k], altActual, &altDistance, &altExact))
-                        {
-                            candidate.Inexact += altExact ? 1u : 2u;
-                            candidate.Distance += altDistance;
+                            if (exact) anyEqual = true;
+                            else
+                            {
+                                ++candidate.Inexact;
+                                candidate.Distance += distance;
+                            }
                             continue;
                         }
+                        const u32 altKey = k == 0 && !wanted[2] ? 2u : (k == 2 && !wanted[0] ? 0u : 3u);
+                        if (altKey < 3)
+                        {
+                            const auto* altValue = Field(element, c_keys[altKey]);
+                            const SChar* altActual = String(altValue) ? Json::AsString(altValue) : S("");
+                            u32 altDistance = UINT32_MAX;
+                            bool altExact = false;
+                            if (matchField(wanted[k], altActual, &altDistance, &altExact))
+                            {
+                                candidate.Inexact += altExact ? 1u : 2u;
+                                candidate.Distance += altDistance;
+                                continue;
+                            }
+                        }
+                        allNear = false;
+                        ++candidate.Inexact;
+                        candidate.Distance += distance;
                     }
-                    allNear = false;
-                    ++candidate.Inexact;
-                    candidate.Distance += distance;
+                    if (!allNear && !anyEqual) continue;
+                    InsertTop(best, &found, c_maxSuggestions, candidate, [](const Candidate& a, const Candidate& b)
+                    {
+                        return a.Inexact < b.Inexact || (a.Inexact == b.Inexact && a.Distance < b.Distance);
+                    });
                 }
-                if (!allNear && !anyEqual) continue;
-                u32 at = found;
-                while (at > 0 && (best[at - 1].Inexact > candidate.Inexact
-                                     || (best[at - 1].Inexact == candidate.Inexact && best[at - 1].Distance > candidate.Distance)))
-                    --at;
-                if (at >= c_maxSuggestions) continue;
-                for (u32 j = min(found, c_maxSuggestions - 1); j > at; --j) best[j] = best[j - 1];
-                best[at] = candidate;
-                found = min(found + 1, c_maxSuggestions);
+            };
+            if (in) scan(true);
+            if (!found) scan(false);
+            if (found)
+            {
+                auto suggestions = Json::MakeArray(g->Arena, found);
+                for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &suggestions, Describe(best[i].Element));
+                Detail(S("suggestions"), suggestions);
             }
-            if (!found) return;
-            auto suggestions = Json::MakeArray(g->Arena, found);
-            for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &suggestions, Describe(best[i].Element));
-            Detail(S("suggestions"), suggestions);
+            AddTypeHint(selector, &g->Details);
         }
 
         const Json::Value* Resolve(const Json::Value* selector)
@@ -551,7 +616,7 @@ namespace Harness::Automation
         }
         bool Follow()
         {
-            for (u32 i = 0; i < 8 && (Current().Reasons & FrameReason::Input); ++i)
+            for (u32 i = 0; i < 8 && (Current().Output.Reasons & FrameReason::Input); ++i)
                 if (!Step()) return false;
             return true;
         }
@@ -591,14 +656,20 @@ namespace Harness::Automation
             }
             return 0;
         }
-        void DescribeClipped(const Json::Value* element)
+        struct ScrollAdjustment
+        {
+            const Json::Value* Ancestor = nullptr;
+            i32 DeltaX = 0;
+            i32 DeltaY = 0;
+        };
+
+        bool FindScrollAdjustment(const Json::Value* element, ScrollAdjustment* out)
         {
             const auto* border = Field(Field(element, S("geometry")), S("border"));
-            if (!border) return;
-            Detail(S("border"), Copy(border));
+            if (!border) return false;
             const f64 elW = Number(border, S("width"));
             const f64 elH = Number(border, S("height"));
-            if (elW <= 0 || elH <= 0) return;
+            if (elW <= 0 || elH <= 0) return false;
             const f64 elL = Number(border, S("x"));
             const f64 elT = Number(border, S("y"));
             const f64 elR = elL + elW;
@@ -628,13 +699,20 @@ namespace Harness::Automation
                 const i32 dx = ScrollDeltaAxis(elL, elR, clipL, clipR, posX, Number(scroll, S("overflowWidth")));
                 const i32 dy = ScrollDeltaAxis(elT, elB, clipT, clipB, posY, Number(scroll, S("overflowHeight")));
                 if (dx == 0 && dy == 0) continue;
-                Detail(S("scrollTarget"), Describe(ancestor));
-                auto delta = Object();
-                Set(&delta, S("x"), Json::MakeNumber(dx));
-                Set(&delta, S("y"), Json::MakeNumber(dy));
-                Detail(S("scrollDelta"), delta);
-                return;
+                *out = { ancestor, dx, dy };
+                return true;
             }
+            return false;
+        }
+        void DescribeClipped(const Json::Value* element)
+        {
+            const auto* border = Field(Field(element, S("geometry")), S("border"));
+            if (!border) return;
+            Detail(S("border"), Copy(border));
+            ScrollAdjustment adj;
+            if (!FindScrollAdjustment(element, &adj)) return;
+            Detail(S("scrollTarget"), Describe(adj.Ancestor));
+            Detail(S("scrollDelta"), Point({ adj.DeltaX, adj.DeltaY }));
         }
         const SChar* AimPoint(const Json::Value* element, Point32* point, const Point32* offset = nullptr)
         {
@@ -711,6 +789,11 @@ namespace Harness::Automation
             const auto* geometry = Field(element, S("geometry"));
             const auto* hit = Field(geometry, S("hit"));
             return hit ? hit : Field(geometry, S("border"));
+        }
+        bool IsClipped(const Json::Value* element)
+        {
+            const auto* hit = HitBox(element);
+            return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
         }
         bool PointIn(Point32 point, const Json::Value* box)
         {
@@ -983,7 +1066,23 @@ namespace Harness::Automation
             {
                 const auto* target = Resolve(selector);
                 if (!target) return false;
-                if (!IsTextEditor(target)) return Fail(S("not_text_target"));
+                if (!IsTextEditor(target))
+                {
+                    const auto* targetId = Field(target, S("elementId"));
+                    if (String(targetId))
+                    {
+                        const auto* elements = Elements();
+                        auto editors = Json::MakeArray(g->Arena, 4);
+                        for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+                        {
+                            const auto* candidate = &elements->ArrayValue.Items[i];
+                            if (candidate != target && IsTextEditor(candidate) && Within(candidate, *targetId))
+                                Json::ArrayPush(g->Arena, &editors, Describe(candidate));
+                        }
+                        if (editors.ArrayValue.Count) Detail(S("textTargets"), editors);
+                    }
+                    return Fail(S("not_text_target"));
+                }
                 if (Flag(Field(target, S("data")), S("readOnly"))) return Fail(S("read_only_target"));
                 const Json::Value identity = Keep(Field(target, S("elementId")));
                 if (!PointerReleased() || !Press(identity)) return false;
@@ -1031,11 +1130,38 @@ namespace Harness::Automation
             }
             return (!pending || Step()) && Step() && Follow();
         }
-        bool Scroll(const Json::Value* selector, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        bool AimScroll(const Json::Value& identity)
         {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            if (!target || !Aim(Keep(Field(target, S("elementId"))), S("scroll"))) return false;
+            if (!Aim(identity, S("scroll"))) return false;
+            const auto* target = ByIdentity(&identity);
+            const auto* routed = Field(Pointer(), S("scroll"));
+            if (!target || !Field(target, S("scroll")) || Equal(routed, &identity)) return true;
+
+            // The container's centre landed on a nested scrollable descendant; aim at an
+            // unobstructed margin point on the container so wheel events scroll it directly.
+            const auto* hit = HitBox(target);
+            const i32 w = hit ? (i32)Number(hit, S("width")) : 0;
+            const i32 h = hit ? (i32)Number(hit, S("height")) : 0;
+            if (w <= 0 || h <= 0) return true;
+            const i32 mx = w > 8 ? 4 : w / 4;
+            const i32 my = h > 8 ? 4 : h / 4;
+            const Point32 margins[] = {
+                { mx, my }, { mx, h / 2 }, { w / 2, my }, { mx, h - 1 - my },
+                { w / 2, h - 1 - my }, { w - 1 - mx, my }, { w - 1 - mx, h / 2 }, { w - 1 - mx, h - 1 - my },
+            };
+            for (const Point32& offset : margins)
+            {
+                if (Aim(identity, S("scroll"), nullptr, &offset) && Equal(Field(Pointer(), S("scroll")), &identity))
+                    return true;
+                if (g->Fatal) return false;
+                g->Error = nullptr;
+                g->Details = {};
+            }
+            return Aim(identity, S("scroll"));
+        }
+        bool ScrollIdentity(const Json::Value& identity, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        {
+            if (!AimScroll(identity)) return false;
             Event event = {};
             event.Kind = EventKind::Scroll;
             event.ScrollUnit = unit;
@@ -1044,6 +1170,71 @@ namespace Harness::Automation
             event.ScrollDeltaY = y;
             event.Modifiers = modifiers;
             return Push(event) && Step() && Follow();
+        }
+        bool Scroll(const Json::Value* selector, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        {
+            if (!PointerReleased()) return false;
+            const auto* target = Resolve(selector);
+            return target && ScrollIdentity(Keep(Field(target, S("elementId"))), x, y, unit, phase, modifiers);
+        }
+        bool ScrollIntoView(const Json::Value* selector)
+        {
+            if (!PointerReleased()) return false;
+            const auto* target = Resolve(selector);
+            if (!target) return false;
+            const Json::Value identity = Keep(Field(target, S("elementId")));
+            bool scrolled = false;
+            i32 totalX = 0, totalY = 0;
+            for (u32 pass = 0; pass < 16; ++pass)
+            {
+                const auto* el = ByIdentity(&identity);
+                if (!el) return Fail(S("missing_target"));
+                ScrollAdjustment adj;
+                if (!FindScrollAdjustment(el, &adj)) break;
+
+                // If the scrollable ancestor itself is clipped inside an outer scrollable container,
+                // scroll the outer container first so Aim() can reach the inner scroller.
+                for (u32 depth = 0; depth < 8 && IsClipped(adj.Ancestor); ++depth)
+                {
+                    ScrollAdjustment outer;
+                    if (!FindScrollAdjustment(adj.Ancestor, &outer)) break;
+                    adj = outer;
+                }
+
+                const Json::Value ancestorId = Keep(Field(adj.Ancestor, S("elementId")));
+                const auto* beforeScroll = Field(adj.Ancestor, S("scroll"));
+                const f64 beforeX = Number(beforeScroll, S("x"));
+                const f64 beforeY = Number(beforeScroll, S("y"));
+                if (!ScrollIdentity(ancestorId, (f32)adj.DeltaX, (f32)adj.DeltaY, Input::ScrollUnit::Pixel, Input::GesturePhase::None, 0))
+                    return false;
+                const Json::Value* afterScroll = nullptr;
+                for (u32 settle = 0; settle <= 60; ++settle)
+                {
+                    const auto* anc = ByIdentity(&ancestorId);
+                    afterScroll = anc ? Field(anc, S("scroll")) : nullptr;
+                    if (settle == 60 || (!Field(afterScroll, S("targetX")) && !Field(afterScroll, S("targetY")))) break;
+                    if (!Step()) return false;
+                }
+                const f64 afterX = Number(afterScroll, S("x"));
+                const f64 afterY = Number(afterScroll, S("y"));
+                if (fabs(afterX - beforeX) < 0.5 && fabs(afterY - beforeY) < 0.5) break;
+                scrolled = true;
+                totalX += (i32)llround(afterX - beforeX);
+                totalY += (i32)llround(afterY - beforeY);
+            }
+
+            const auto* finalEl = ByIdentity(&identity);
+            if (!finalEl) return Fail(S("missing_target"));
+            if (IsClipped(finalEl))
+            {
+                DescribeClipped(finalEl);
+                return Fail(S("clipped_target"));
+            }
+
+            g->Result = Object();
+            Set(&g->Result, S("scrolled"), Json::MakeBool(scrolled));
+            Set(&g->Result, S("delta"), Point({ totalX, totalY }));
+            return true;
         }
         bool Magnify(const Json::Value* selector, f32 delta, Input::GesturePhase phase, u16 modifiers)
         {
@@ -1191,22 +1382,56 @@ namespace Harness::Automation
             Failed,
         };
 
+        Json::Value ReasonNames(u32 reasons)
+        {
+            auto list = Json::MakeArray(g->Arena, 5);
+            auto add = [&](bool present, const SChar* name)
+            {
+                if (present) Json::ArrayPush(g->Arena, &list, Text(name));
+            };
+            add(reasons & FrameReason::Input, S("input"));
+            add(reasons & FrameReason::Animation, S("animation"));
+            add(reasons & FrameReason::Layout, S("layout"));
+            add(reasons & FrameReason::Window, S("window"));
+            add(reasons & FrameReason::Looping, S("looping"));
+            return list;
+        }
+
         Json::Value Busy(const Report& report)
         {
-            auto reasons = Json::MakeArray(g->Arena, 8);
+            auto reasons = ReasonNames(report.Output.Reasons);
             auto reason = [&](bool present, const SChar* name)
             {
                 if (present) Json::ArrayPush(g->Arena, &reasons, Text(name));
             };
-            reason(report.Reasons & FrameReason::Input, S("input"));
-            reason(report.Reasons & FrameReason::Animation, S("animation"));
-            reason(report.Reasons & FrameReason::Layout, S("layout"));
-            reason(report.Reasons & FrameReason::Window, S("window"));
             reason(report.Events, S("events"));
             reason(report.Tasks, S("tasks"));
             reason(report.Requests, S("requests"));
             reason(report.Timers, S("timers"));
             return reasons;
+        }
+
+        Json::Value DescribeRequesters(const Host::FrameOutput& output, u32 mask, bool includeReasons)
+        {
+            auto list = Json::MakeArray(g->Arena, output.RequesterCount);
+            for (u32 i = 0; i < output.RequesterCount; ++i)
+            {
+                const u32 reasons = output.Requesters[i].Reasons & mask;
+                if (!reasons) continue;
+                Json::Value entry = Object();
+                if (output.Requesters[i].ElementID)
+                {
+                    SChar idText[19];
+                    SStr_Format(idText, S("0x%016llx"), (unsigned long long)output.Requesters[i].ElementID);
+                    const Json::Value key = Text(idText);
+                    if (const auto* element = ByIdentity(&key)) entry = Describe(element);
+                    else Set(&entry, S("elementId"), key);
+                }
+                else Set(&entry, S("source"), Text(S("app")));
+                if (includeReasons) Set(&entry, S("reasons"), ReasonNames(reasons));
+                Json::ArrayPush(g->Arena, &list, entry);
+            }
+            return list;
         }
 
         Waited Until(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames, Report* busy)
@@ -1215,21 +1440,26 @@ namespace Harness::Automation
             for (u32 i = 0;;)
             {
                 const Report report = Current();
+                const u32 blocking = report.Output.Reasons & ~FrameReason::Looping;
                 const bool background = report.Tasks || report.Requests;
                 bool matches = false;
                 if (condition)
                 {
                     if (!Condition(condition, &matches)) return Waited::Failed;
                 }
-                else matches = !report.Reasons && !report.Events && !background && !report.Timers;
+                else matches = !blocking && !report.Events && !background && !report.Timers;
                 *frames = i;
-                if (matches) return Waited::Done;
+                if (matches)
+                {
+                    *busy = report;
+                    return Waited::Done;
+                }
                 if (i == maxFrames || Time::GetTickCountUs() >= deadline)
                 {
                     *busy = report;
                     return Waited::TimedOut;
                 }
-                const bool idle = !report.Reasons && !report.Events;
+                const bool idle = !blocking && !report.Events;
                 if (idle && background)
                 {
                     Platform::Pause(1);
@@ -1245,25 +1475,12 @@ namespace Harness::Automation
             }
         }
 
-        bool Wait(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames)
-        {
-            Report busy;
-            switch (Until(condition, maxFrames, timeoutMs, frames, &busy))
-            {
-            case Waited::Done: return true;
-            case Waited::Failed: return false;
-            default: break;
-            }
-            Detail(S("reasons"), Busy(busy));
-            return Fail(condition ? S("condition_timeout") : S("settle_timeout"));
-        }
-
         bool SettleWindow()
         {
             for (u32 i = 0; i < 8; ++i)
             {
                 const Report report = Current();
-                if (!report.Events && !(report.Reasons & FrameReason::Window)) break;
+                if (!report.Events && !(report.Output.Reasons & FrameReason::Window)) break;
                 if (!Step()) return false;
             }
             return true;
@@ -1433,16 +1650,14 @@ namespace Harness::Automation
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (waited == Waited::TimedOut) Set(&g->Result, S("reasons"), Busy(busy));
+            if (waited == Waited::Done && (busy.Output.Reasons & FrameReason::Looping))
+                Set(&g->Result, S("looping"), DescribeRequesters(busy.Output, FrameReason::Looping, false));
+            if (waited == Waited::TimedOut)
+            {
+                Set(&g->Result, S("reasons"), Busy(busy));
+                if (busy.Output.RequesterCount) Set(&g->Result, S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
+            }
             return true;
-        }
-
-        bool IsClipped(const Json::Value* element)
-        {
-            const auto* geometry = Field(element, S("geometry"));
-            const auto* hit = Field(geometry, S("hit"));
-            if (!hit) hit = Field(geometry, S("border"));
-            return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
         }
 
         bool HasScrollOverflow(const Json::Value* element)
@@ -1471,6 +1686,8 @@ namespace Harness::Automation
             if (Flag(behavior, S("selected"))) Set(&result, S("selected"), Json::MakeBool(true));
             if (IsClipped(element)) Set(&result, S("clipped"), Json::MakeBool(true));
             if (HasScrollOverflow(element)) Set(&result, S("scrollable"), Json::MakeBool(true));
+            if (Flag(behavior, S("draggable"))) Set(&result, S("draggable"), Json::MakeBool(true));
+            if (Flag(behavior, S("droppable"))) Set(&result, S("droppable"), Json::MakeBool(true));
             if (const auto* focus = Field(Field(element, S("state")), S("keyboardFocus"));
                 String(focus) && !Is(Json::AsString(focus), S("none")))
                 Set(&result, S("focused"), Json::MakeBool(true));
@@ -1503,12 +1720,38 @@ namespace Harness::Automation
             return result;
         }
 
+        void AddFieldHint(const Json::Value& fields, Json::Value* dest)
+        {
+            const Json::Value* own = &g->Snapshot.ElementDefaults;
+            if (!Json::IsObject(own)) return;
+            auto unknown = Json::MakeArray(g->Arena, 4);
+            for (u32 i = 0; i < fields.ArrayValue.Count; ++i)
+            {
+                const auto& path = fields.ArrayValue.Items[i];
+                if (!Json::IsArray(&path) || !path.ArrayValue.Count) continue;
+                const SChar* top = Json::AsString(&path.ArrayValue.Items[0]);
+                if (Field(own, top)) continue;
+                bool dup = false;
+                for (u32 j = 0; j < unknown.ArrayValue.Count; ++j)
+                    if (Is(Json::AsString(&unknown.ArrayValue.Items[j]), top)) { dup = true; break; }
+                if (!dup) Json::ArrayPush(g->Arena, &unknown, Text(top));
+            }
+            if (!unknown.ArrayValue.Count) return;
+            if (Json::IsNull(dest)) *dest = Object();
+            Set(dest, S("unknownFields"), unknown);
+            auto valid = Json::MakeArray(g->Arena, own->ObjectValue.Count);
+            for (u32 i = 0; i < own->ObjectValue.Count; ++i)
+                Json::ArrayPush(g->Arena, &valid, Text(own->ObjectValue.Members[i].Key));
+            Set(dest, S("availableFields"), valid);
+        }
+
         void QueryCommand(const Command& c)
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
             if (!Target(c) && !c.OnlyDiagnostics && !c.OnlyInteractive)
             {
                 g->Result = View(c.Depth, fields);
+                if (fields) AddFieldHint(*fields, &g->Hint);
                 return;
             }
             g->Result = Json::MakeArray(g->Arena, 4);
@@ -1529,6 +1772,8 @@ namespace Harness::Automation
                     : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
                 Json::ArrayPush(g->Arena, &g->Result, entry);
             }
+            if (!g->Result.ArrayValue.Count && hasTarget) AddTypeHint(&c.Target, &g->Hint);
+            if (fields) AddFieldHint(*fields, &g->Hint);
         }
 
         void ClickCommand(const Command& c)
@@ -1596,7 +1841,10 @@ namespace Harness::Automation
 
         void ScrollCommand(const Command& c)
         {
-            if (Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers)) Settle(c);
+            const bool ok = c.ScrollIntoView
+                ? ScrollIntoView(&c.Target)
+                : Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers);
+            if (ok) Settle(c);
         }
 
         void MagnifyCommand(const Command& c)
@@ -1644,14 +1892,29 @@ namespace Harness::Automation
         void WaitCommand(const Command& c)
         {
             u32 frames = 0;
+            Report report;
             if (c.Frames)
             {
                 while (frames < c.Frames && Step(c.DeltaUs)) ++frames;
                 if (frames < c.Frames) return;
             }
-            else if (!Wait(Target(c) ? &c.Condition : nullptr, c.MaxFrames, c.TimeoutMs, &frames)) return;
+            else
+            {
+                const Json::Value* condition = Target(c) ? &c.Condition : nullptr;
+                const Waited waited = Until(condition, c.MaxFrames, c.TimeoutMs, &frames, &report);
+                if (waited == Waited::Failed) return;
+                if (waited == Waited::TimedOut)
+                {
+                    Detail(S("reasons"), Busy(report));
+                    if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
+                    Fail(condition ? S("condition_timeout") : S("settle_timeout"));
+                    return;
+                }
+            }
             g->Result = Object();
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
+            if (!c.Frames && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
+                Set(&g->Result, S("looping"), DescribeRequesters(report.Output, FrameReason::Looping, false));
         }
 
         void ResizeCommand(const Command& c)
@@ -1674,15 +1937,22 @@ namespace Harness::Automation
                 case Preference::Motion: Host::Offscreen::SetReducedMotion(host, c.Reduced); break;
                 default: break;
                 }
-                if (!Step() || !SettleWindow() || !Settle(c)) return;
+                if (!Step() || !SettleWindow()) return;
             }
+            if (!Settle(c)) return;
             const UI::Environment& environment = Host::Offscreen::GetEnvironment(host);
+            const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
             if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("theme"), Text(environment.SystemDark ? S("dark") : S("light")));
+            Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
+            Set(&g->Result, S("effectiveTheme"), Text(Host::Offscreen::GetLastOutput(host).Dark ? S("dark") : S("light")));
+            Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
+            if (!followsSystem)
+            {
+                const SChar* appTheme = UI::Settings::GetThemeId();
+                if (appTheme && appTheme[0]) Set(&g->Result, S("appTheme"), Text(appTheme));
+            }
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
             Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
-            // The theme the app shows, which differs from the system's when the app picks its own.
-            Set(&g->Result, S("dark"), Json::MakeBool(Host::Offscreen::GetLastOutput(host).Dark));
         }
 
         void ClockCommand(const Command& c)
@@ -1690,8 +1960,9 @@ namespace Harness::Automation
             if (c.SetClock)
             {
                 Host::Offscreen::SetClock(g->Host, c.Clock);
-                if (!Step() || !Settle(c)) return;
+                if (!Step()) return;
             }
+            if (!Settle(c)) return;
             const Time::DateTime now = Host::Offscreen::GetClock(g->Host);
             SChar text[32];
             SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
@@ -1787,12 +2058,14 @@ namespace Harness::Automation
             Image::Pixels expected;
             if (!FileSystem::ReadEntireFile(c.Reference, g->PixelArena, &encoded, &size, 256u << 20))
             {
-                Fail(S("reference_unreadable"));
+                Detail(S("path"), Text(c.Reference));
+                Fail(S("unreadable_file"));
                 return;
             }
             if (!Image::DecodePixels(g->PixelArena, encoded, (u32)size, &expected))
             {
-                Fail(S("reference_invalid"));
+                Detail(S("path"), Text(c.Reference));
+                Fail(S("invalid_image"));
                 return;
             }
             const bool cropped = expected.Width == frame.Width && expected.Height == frame.Height;
@@ -1800,6 +2073,14 @@ namespace Harness::Automation
             const i64 y = c.HasOrigin ? c.Origin.Y : cropped ? 0 : region.Top;
             if ((u64)x + frame.Width > expected.Width || (u64)y + frame.Height > expected.Height)
             {
+                auto expectedSize = Object();
+                Set(&expectedSize, S("width"), Json::MakeNumber(expected.Width));
+                Set(&expectedSize, S("height"), Json::MakeNumber(expected.Height));
+                auto actualSize = Object();
+                Set(&actualSize, S("width"), Json::MakeNumber(frame.Width));
+                Set(&actualSize, S("height"), Json::MakeNumber(frame.Height));
+                Detail(S("expected"), expectedSize);
+                Detail(S("actual"), actualSize);
                 Fail(S("size_mismatch"));
                 return;
             }
@@ -2037,6 +2318,7 @@ namespace Harness::Automation
             Set(&requested, S("any"), count(Counter::Requested));
             Set(&requested, S("input"), count(Counter::RequestedInput));
             Set(&requested, S("animation"), count(Counter::RequestedAnimation));
+            Set(&requested, S("looping"), count(Counter::RequestedLooping));
             Set(&requested, S("layout"), count(Counter::RequestedLayout));
             Set(&requested, S("window"), count(Counter::RequestedWindow));
             Set(&report, S("requested"), requested);
@@ -2341,8 +2623,23 @@ namespace Harness::Automation
                     Set(&error, g->Details.ObjectValue.Members[i].Key, g->Details.ObjectValue.Members[i].Value);
                 Set(&reply, S("error"), error);
             }
-            else Set(&reply, S("result"), g->Result);
+            else
+            {
+                Set(&reply, S("result"), g->Result);
+                if (!Json::IsNull(&g->Hint)) Set(&reply, S("hint"), g->Hint);
+            }
             return reply;
+        }
+        void BeginExecution(Engine* engine)
+        {
+            g = engine;
+            SArena_Reset(engine->Arena);
+            engine->Error = nullptr;
+            engine->Fatal = false;
+            engine->Details = Json::MakeNull();
+            engine->Hint = Json::MakeNull();
+            engine->Result = Json::MakeNull();
+            engine->HasRoot = false;
         }
     }
 
@@ -2393,13 +2690,7 @@ namespace Harness::Automation
 
     const Json::Value& Execute(Engine* engine, const SChar* const* words, u32 count)
     {
-        g = engine;
-        SArena_Reset(engine->Arena);
-        engine->Error = nullptr;
-        engine->Fatal = false;
-        engine->Details = Json::MakeNull();
-        engine->Result = Json::MakeNull();
-        engine->HasRoot = false;
+        BeginExecution(engine);
         if (Host::Offscreen::GetLastOutput(engine->Host).Frame) engine->Frame = Host::Offscreen::GetLastOutput(engine->Host).Frame;
 
         Command command;
@@ -2424,11 +2715,7 @@ namespace Harness::Automation
         u32 count = 0;
         if (Split(engine->LineArena, line, SStr_Length(line), &words, &count)) return Execute(engine, words, count);
 
-        g = engine;
-        SArena_Reset(engine->Arena);
-        engine->Error = nullptr;
-        engine->Fatal = false;
-        engine->Details = Json::MakeNull();
+        BeginExecution(engine);
         Invalid(S("A quote is not closed."));
         engine->Reply = MakeReply();
         g = nullptr;

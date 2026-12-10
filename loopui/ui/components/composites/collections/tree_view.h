@@ -63,6 +63,7 @@ namespace UI::TreeView
 
     struct Params
     {
+        // Nodes may appear in any order; parent-child links come from ParentID and siblings keep array order.
         Node* Nodes = nullptr;
         i64 NodeCount = 0;
         // Non-zero: change it whenever the nodes change, and the view reuses its rows while it, the
