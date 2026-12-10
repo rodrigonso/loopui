@@ -775,7 +775,7 @@ namespace Renderer
         {
             UINT32 count = 0;
             if (layout->GetClusterMetrics(nullptr, 0, &count) != E_NOT_SUFFICIENT_BUFFER || count == 0) return false;
-            SArenaScope temporary(scratch);
+            const SArenaTemp temp = SArena_BeginTemp(scratch);
             auto* clusters = SArena_PushArrayRaw<DWRITE_CLUSTER_METRICS>(scratch, count);
             bool measured = SUCCEEDED(layout->GetClusterMetrics(clusters, count, &count));
             f32 x = 0.0f;
@@ -792,6 +792,7 @@ namespace Renderer
                 position += units;
                 x += clusters[i].width;
             }
+            SArena_EndTemp(temp);
             if (!measured || position != length) return false;
             carets[length] = x;
             return true;
@@ -801,7 +802,7 @@ namespace Renderer
         {
             if (!g_rendererState || !arena || !outText) return false;
             // The shaped text stays in the arena; a failure gives back what it took.
-            const SArenaMark start = SArena_Mark(arena);
+            const SArenaTemp start = SArena_BeginTemp(arena);
             Text::ShapedText shaped = {};
 
             IDWriteTextLayout* layout = CreateShapingLayout(request);
@@ -823,13 +824,13 @@ namespace Renderer
             if (FAILED(layout->Draw(nullptr, &counter, 0.0f, 0.0f)))
             {
                 layout->Release();
-                SArena_PopTo(start);
+                SArena_EndTemp(start);
                 return false;
             }
             if (counter.RunCount > UINT16_MAX)
             {
                 layout->Release();
-                SArena_PopTo(start);
+                SArena_EndTemp(start);
                 return false;
             }
 
@@ -840,7 +841,7 @@ namespace Renderer
             if (!owner)
             {
                 layout->Release();
-                SArena_PopTo(start);
+                SArena_EndTemp(start);
                 return false;
             }
             owner->RefCount = 1;
@@ -851,7 +852,7 @@ namespace Renderer
             {
                 layout->Release();
                 ReleaseShapedTextOwner(owner);
-                SArena_PopTo(start);
+                SArena_EndTemp(start);
                 return false;
             }
 

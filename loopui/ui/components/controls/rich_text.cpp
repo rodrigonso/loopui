@@ -181,9 +181,9 @@ namespace UI::RichText
             const u32 lineIndex = (u32)((f32)(point.Y - block.Top) / block.LineHeight);
             if (lineIndex >= layout->LineCount) return {};
 
-            SArenaScope scratch = SArena_Scratch();
+            const SArenaTemp scratch = SArena_BeginScratch();
             TextCore::PreparedLines prepared = {};
-            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch);
+            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch.Arena);
             TextCore::ShapedRange range = {};
             Opt<u32> hit = {};
             if (TextCore::GetShapedRange(layout, lineIndex, &prepared, &range))
@@ -201,6 +201,7 @@ namespace UI::RichText
                 }
             }
             TextCore::ReleasePreparedLines(&prepared);
+            SArena_EndScratch(scratch);
             return hit;
         }
 
@@ -399,10 +400,11 @@ namespace UI::RichText
         data.Spans = {};
         if (spans && spanCount > 0 && textLen > 0)
         {
-            SArenaScope scratch = SArena_Scratch();
-            auto* input = SArena_PushArray<TextCore::SpanInput>(scratch, spanCount);
+            const SArenaTemp scratch = SArena_BeginScratch();
+            auto* input = SArena_PushArray<TextCore::SpanInput>(scratch.Arena, spanCount);
             for (u32 i = 0; i < spanCount; i++) input[i] = ToSpanInput(spans[i]);
             TextCore::FlattenSpans(GetArena(), 0, textLen, baseStyleFlags, linkColor, input, spanCount, true, &data.Spans);
+            SArena_EndScratch(scratch);
         }
         data.InputSpanCount = spanCount;
 

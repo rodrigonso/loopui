@@ -134,10 +134,10 @@ namespace SSparseSetInternal
         // The index moves through scratch when it is rebuilt from the start of its own arena.
         if (set->IndexArena)
         {
-            SArenaScope scratch = SArena_Scratch(set->IndexArena);
-            ids = SArena_PushCopy<u64>(scratch, ids, high);
-            alive = SArena_PushCopy<u8>(scratch, alive, high);
-            freeStack = SArena_PushCopy<u32>(scratch, freeStack, freeCount);
+            const SArenaTemp scratch = SArena_BeginScratch(set->IndexArena);
+            ids = SArena_PushCopy<u64>(scratch.Arena, ids, high);
+            alive = SArena_PushCopy<u8>(scratch.Arena, alive, high);
+            freeStack = SArena_PushCopy<u32>(scratch.Arena, freeStack, freeCount);
             SArena_Reset(set->IndexArena);
             set->DenseCapacity = newDenseCapacity;
             set->SparseCapacity = NextPow2(newDenseCapacity * 2);
@@ -145,6 +145,7 @@ namespace SSparseSetInternal
             memcpy(set->IDs, ids, sizeof(u64) * high);
             memcpy(set->Alive, alive, high);
             memcpy(set->FreeStack, freeStack, sizeof(u32) * freeCount);
+            SArena_EndScratch(scratch);
         }
         else
         {

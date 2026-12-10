@@ -1100,11 +1100,12 @@ namespace
             if (payload) payload->Truncated = true;
             return;
         }
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         const u32 length = (u32)string.length;
-        SChar* characters = SArena_PushArrayRaw<SChar>(scratch, length);
+        SChar* characters = SArena_PushArrayRaw<SChar>(scratch.Arena, length);
         [string getCharacters:(unichar*)characters range:NSMakeRange(0, length)];
         use(characters, length);
+        SArena_EndScratch(scratch);
     }
 
     Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds)

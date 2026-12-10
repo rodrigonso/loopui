@@ -62,9 +62,9 @@ namespace UI::TreeView
         {
             if (!expandState || !nodes || nodeCount <= 0 || !rootIDs || rootCount <= 0) return;
 
-            SArenaScope scratch = SArena_Scratch();
-            IdTable roots = IdTableIn(scratch, "tree subtree roots");
-            IdTable descendants = IdTableIn(scratch, "tree subtree nodes");
+            const SArenaTemp scratch = SArena_BeginScratch();
+            IdTable roots = IdTableIn(scratch.Arena, "tree subtree roots");
+            IdTable descendants = IdTableIn(scratch.Arena, "tree subtree nodes");
             for (i64 i = 0; i < rootCount; ++i)
             {
                 if (rootIDs[i] != 0) IdTableSet(&roots, rootIDs[i], 1);
@@ -80,6 +80,7 @@ namespace UI::TreeView
                 IdTableSet(&descendants, node.ID, 1);
                 if (node.HasChildren) ExpandMapSet(expandState, node.ID, expanded);
             }
+            SArena_EndScratch(scratch);
         }
 
         struct VisibleRow

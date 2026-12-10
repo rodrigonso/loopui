@@ -98,8 +98,9 @@ namespace
     {
         UI::TextCore::State* state = UI::TextCore::MakeState();
         UI::TextCore::SetText(state, S("elsewhere"), 9);
-        SArenaScope scratch = SArena_Scratch();
-        UI::TextCore::ResolveLayout(state, scratch, 0.0f, nullptr, 14, 0);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        UI::TextCore::ResolveLayout(state, scratch.Arena, 0.0f, nullptr, 14, 0);
+        SArena_EndScratch(scratch);
         UI::TextCore::ReleaseState(state);
     }
 

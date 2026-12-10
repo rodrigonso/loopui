@@ -506,26 +506,26 @@ bool SArena_Extend(SArena* a, void* block, size_t oldSize, size_t newSize)
     return true;
 }
 
-void SArena_PopTo(SArenaMark mark)
+void SArena_EndTemp(SArenaTemp temp)
 {
-    SArena* a = mark.Arena;
+    SArena* a = temp.Arena;
     Use use(a);
 #if defined(_DEBUG)
-    if (mark.Used > a->Used) FailArena(a, S("SArena_PopTo was given a mark above what the arena holds: it was emptied below the mark since"));
+    if (temp.Used > a->Used) FailArena(a, S("SArena_EndTemp was given a mark above what the arena holds: it was emptied below the mark since"));
 #endif
-    if (mark.Used >= a->Used) return;
+    if (temp.Used >= a->Used) return;
     RecordPeak(a);
-    Poison(a, mark.Used, a->Used);
-    a->Used = mark.Used;
+    Poison(a, temp.Used, a->Used);
+    a->Used = temp.Used;
     if (a->Used == 0) ApplyTrim(a, a->PeakUsed);
 }
 
-SArenaScope SArena_Scratch(const SArena* avoid)
+SArenaTemp SArena_BeginScratch(const SArena* avoid)
 {
     const u32 index = t_scratch.Arenas[0] && t_scratch.Arenas[0] == avoid ? 1 : 0;
     SArena*& arena = t_scratch.Arenas[index];
     if (!arena) arena = SArena_Create({ .Name = "thread scratch", .Reserve = 16ULL << 30, .Trim = SArenaTrim::Adaptive, .Flags = SArenaFlag::Untracked });
-    return SArenaScope(arena);
+    return SArena_BeginTemp(arena);
 }
 
 SArenaTail SArena_BeginWrite(SArena* a, size_t minBytes)
@@ -600,12 +600,25 @@ void SArena_CheckNoneLive()
             report->Total++;
         },
         &s_report);
-    if (!s_report.Total) return;
+    if (s_report.Total)
+    {
+        static SChar s_message[800];
+        SStr_Format(s_message, S("%u arenas are still live: %s%s. Release each with SArena_Release."), s_report.Total, s_report.Text,
+            s_report.Total > 8 ? S(", ...") : S(""));
+        S_FAIL(s_message);
+    }
 
-    static SChar s_message[800];
-    SStr_Format(s_message, S("%u arenas are still live: %s%s. Release each with SArena_Release."), s_report.Total, s_report.Text,
-        s_report.Total > 8 ? S(", ...") : S(""));
-    S_FAIL(s_message);
+    for (const SArena* arena : t_scratch.Arenas)
+    {
+        if (arena && arena->Used > 0)
+        {
+            static SChar s_scratchMessage[256];
+            SStr_Format(s_scratchMessage,
+                S("Thread scratch arena still holds %llu bytes. Pair every SArena_BeginScratch with SArena_EndScratch."),
+                (unsigned long long)arena->Used);
+            S_FAIL(s_scratchMessage);
+        }
+    }
 }
 
 u32 SArena_LastCreatedId() { return SAtomicLoad(&g_nextArenaId); }

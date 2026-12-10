@@ -328,13 +328,14 @@ namespace
         Expect(UI::IdTableGet(&table, 42) == 1 && !strcmp(table.Name, "test ids"), "and can be used again");
         UI::IdTableRelease(&table);
 
-        SArenaScope scratch = SArena_Scratch();
-        const size_t before = scratch.Arena()->Used;
-        UI::IdTable borrowed = UI::IdTableIn(scratch);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const size_t before = scratch.Arena->Used;
+        UI::IdTable borrowed = UI::IdTableIn(scratch.Arena);
         for (u64 id = 1; id <= 3000; id++) UI::IdTableSet(&borrowed, id * 7919, 1);
-        found = borrowed.Count == 3000 && borrowed.Capacity >= 4000 && scratch.Arena()->Used > before;
+        found = borrowed.Count == 3000 && borrowed.Capacity >= 4000 && scratch.Arena->Used > before;
         for (u64 id = 1; id <= 3000; id++) found = found && UI::IdTableGet(&borrowed, id * 7919) == 1;
         Expect(found && UI::IdTableGet(&borrowed, 7) == 0, "a table in the caller's arena grows there");
+        SArena_EndScratch(scratch);
     }
 
     bool Filled(const void* data, size_t bytes, u8 value)
@@ -357,16 +358,16 @@ namespace
         void* page = SArena_AllocRaw(a, 8, 4096);
         Expect(((uintptr_t)page & 4095) == 0, "alignment applies to the address");
 
-        const SArenaMark mark = SArena_Mark(a);
+        const SArenaTemp temp = SArena_BeginTemp(a);
         u8* bytes = SArena_PushArrayRaw<u8>(a, 100);
 #if defined(_DEBUG)
         Expect(Filled(bytes, 100, 0xCD), "debug builds poison raw allocations");
 #endif
         memset(bytes, 0xFF, 100);
-        SArena_PopTo(mark);
-        Expect(a->Used == mark.Used && SArena_Peak(a) >= mark.Used + 100, "PopTo frees back to the mark and keeps the peak");
+        SArena_EndTemp(temp);
+        Expect(a->Used == temp.Used && SArena_Peak(a) >= temp.Used + 100, "EndTemp frees back to BeginTemp and keeps the peak");
 #if defined(_DEBUG)
-        Expect(Filled(bytes, 100, 0xCD), "debug builds fill what PopTo frees");
+        Expect(Filled(bytes, 100, 0xCD), "debug builds fill what EndTemp frees");
 #endif
         u32* zeroed = SArena_PushArray<u32>(a, 25);
         Expect(Filled(zeroed, 100, 0), "PushArray zeroes reused memory");
@@ -374,11 +375,10 @@ namespace
         u32* copy = SArena_PushCopy(a, source, 3);
         Expect(copy[0] == 7 && copy[2] == 9, "PushCopy copies");
 
-        {
-            SArenaScope scope(a);
-            SArena_PushArray<u8>(a, 500);
-        }
-        Expect(a->Used == (size_t)((u8*)(copy + 3) - (u8*)a->Base), "a scope pops on its way out");
+        const SArenaTemp nested = SArena_BeginTemp(a);
+        SArena_PushArray<u8>(a, 500);
+        SArena_EndTemp(nested);
+        Expect(a->Used == (size_t)((u8*)(copy + 3) - (u8*)a->Base), "EndTemp restores the previous offset");
 
         bool counted = false;
         SArena_ForEachLive(
@@ -411,10 +411,10 @@ namespace
         };
 
         SArena* a = SArena_Create({ .Name = "push" });
-        const SArenaMark mark = SArena_Mark(a);
+        const SArenaTemp temp = SArena_BeginTemp(a);
         u8* dirty = SArena_PushArrayRaw<u8>(a, sizeof(WithDefaults) * 4);
         memset(dirty, 0xAA, sizeof(WithDefaults) * 4);
-        SArena_PopTo(mark);
+        SArena_EndTemp(temp);
 
         WithDefaults* item = SArena_Push<WithDefaults>(a);
         Expect(item->Magic == 0x12345678u && item->Uninit == 0 && item->Tail == 42,
@@ -488,12 +488,15 @@ namespace
     void ArenaScratch()
     {
         const u32 live = SArena_LiveCount();
-        SArenaScope outer = SArena_Scratch();
-        SArenaScope inner = SArena_Scratch(outer);
-        Expect(outer.Arena() != inner.Arena(), "scratch avoids the arena it is given");
+        const SArenaTemp outer = SArena_BeginScratch();
+        const SArenaTemp inner = SArena_BeginScratch(outer.Arena);
+        Expect(outer.Arena != inner.Arena, "scratch avoids the arena it is given");
         Expect(SArena_LiveCount() == live, "a thread's scratch isn't counted as live");
-        SArena_PushArray<u8>(inner, 64);
-        Expect(inner.Arena()->Used >= 64, "scratch allocates");
+        SArena_PushArray<u8>(inner.Arena, 64);
+        Expect(inner.Arena->Used >= 64, "scratch allocates");
+        SArena_EndScratch(inner);
+        Expect(inner.Arena->Used == 0, "EndScratch releases scratch allocations");
+        SArena_EndScratch(outer);
     }
 
     void Pools()
@@ -695,9 +698,10 @@ namespace
         second.Hierarchy.Parent = &root;
         second.Hierarchy.Prev = &first;
 
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         UI::Constraints constraints = { 1000, 1000, 100, 100, 1000, 100 };
-        UI::LayoutMeasure(&root, constraints, scratch);
+        UI::LayoutMeasure(&root, constraints, scratch.Arena);
+        SArena_EndScratch(scratch);
         Expect(first.Geometry.DesiredSize.Width == 500 && second.Geometry.DesiredSize.Width == 500,
             "flex shrink does not wrap u32 child-size totals");
     }
@@ -905,7 +909,7 @@ namespace
         Expect(r.Left == 10 && r.Top == 19 && r.Right == 31 && r.Bottom == 40,
             "TransformRect expands conservatively to cover fractional translations");
 
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         UI::LayoutNode root = {};
         root.Layout.Width = UI::SizePixels(100);
         root.Layout.Height = UI::SizePixels(100);
@@ -919,8 +923,9 @@ namespace
         root.Hierarchy.First = root.Hierarchy.Last = &child;
         root.Hierarchy.ChildCount = 1;
 
-        UI::LayoutMeasure(&root, { .MaxWidth = 100, .MaxHeight = 100, .TightWidth = true, .TightHeight = true }, scratch);
-        UI::LayoutArrange(&root, scratch, 1.0f);
+        UI::LayoutMeasure(&root, { .MaxWidth = 100, .MaxHeight = 100, .TightWidth = true, .TightHeight = true }, scratch.Arena);
+        UI::LayoutArrange(&root, scratch.Arena, 1.0f);
+        SArena_EndScratch(scratch);
         Expect(fabsf(child.Geometry.CumulativeVisualTransform.TranslateX - (-19.5f)) < 0.001f
                    && fabsf(child.Geometry.CumulativeVisualTransform.TranslateY - 0.25f) < 0.001f,
             "LayoutArrange preserves fractional CumulativeVisualTransform");

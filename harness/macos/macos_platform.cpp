@@ -409,18 +409,18 @@ namespace Harness::Platform
     bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
         const EnvVar* env, u32 envCount)
     {
-        SArenaScope scratch = SArena_Scratch();
-        auto** argv = SArena_PushArrayRaw<char*>(scratch, (size_t)count + 1);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        auto** argv = SArena_PushArrayRaw<char*>(scratch.Arena, (size_t)count + 1);
         for (u32 i = 0; i < count; ++i)
         {
             const u32 units = SStr_Length(arguments[i]);
             const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
-            argv[i] = SArena_PushArrayRaw<char>(scratch, (size_t)bytes + 1);
+            argv[i] = SArena_PushArrayRaw<char>(scratch.Arena, (size_t)bytes + 1);
             SStr_ToUtf8(arguments[i], units, argv[i], bytes);
             argv[i][bytes] = 0;
         }
         argv[count] = nullptr;
-        char** envp = BuildEnvironment(scratch, env, envCount);
+        char** envp = BuildEnvironment(scratch.Arena, env, envCount);
 
         char output[PATH_MAX];
         bool launched = false;
@@ -449,6 +449,7 @@ namespace Harness::Platform
             }
             posix_spawn_file_actions_destroy(&actions);
         }
+        SArena_EndScratch(scratch);
         return launched;
     }
 
@@ -856,16 +857,16 @@ namespace Harness::Platform
         strcat(script, c_name);
         const int fd = mkstemps(script, 8);
         if (fd < 0) return false;
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         u32 capacity = 64;
         for (u32 i = 0; i < count; ++i) capacity += SStr_ToUtf8(arguments[i], SStr_Length(arguments[i]), nullptr, 0) * 4 + 3;
-        auto* text = SArena_PushArrayRaw<char>(scratch, capacity);
+        auto* text = SArena_PushArrayRaw<char>(scratch.Arena, capacity);
         u32 length = (u32)snprintf(text, capacity, "#!/bin/sh\nrm -f \"$0\"\nexec");
         for (u32 i = 0; i < count; ++i)
         {
             const u32 units = SStr_Length(arguments[i]);
             const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
-            auto* argument = SArena_PushArrayRaw<char>(scratch, (size_t)bytes + 1);
+            auto* argument = SArena_PushArrayRaw<char>(scratch.Arena, (size_t)bytes + 1);
             SStr_ToUtf8(arguments[i], units, argument, bytes);
             text[length++] = ' ';
             text[length++] = '\'';
@@ -882,6 +883,7 @@ namespace Harness::Platform
         }
         text[length++] = '\n';
         bool ok = WriteAll(fd, text, length) && fchmod(fd, 0700) == 0;
+        SArena_EndScratch(scratch);
         close(fd);
         if (ok)
         {
@@ -900,13 +902,13 @@ namespace Harness::Platform
 
     bool OpenDetached(const SChar* const* arguments, u32 count)
     {
-        SArenaScope scratch = SArena_Scratch();
-        auto** argv = SArena_PushArrayRaw<char*>(scratch, (size_t)count + 1);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        auto** argv = SArena_PushArrayRaw<char*>(scratch.Arena, (size_t)count + 1);
         for (u32 i = 0; i < count; ++i)
         {
             const u32 units = SStr_Length(arguments[i]);
             const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
-            argv[i] = SArena_PushArrayRaw<char>(scratch, (size_t)bytes + 1);
+            argv[i] = SArena_PushArrayRaw<char>(scratch.Arena, (size_t)bytes + 1);
             SStr_ToUtf8(arguments[i], units, argv[i], bytes);
             argv[i][bytes] = 0;
         }
@@ -933,6 +935,7 @@ namespace Harness::Platform
             }
             posix_spawn_file_actions_destroy(&actions);
         }
+        SArena_EndScratch(scratch);
         return launched;
     }
 

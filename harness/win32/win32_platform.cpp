@@ -19,11 +19,13 @@ namespace Harness::Platform
             DWORD mode;
             if (GetConsoleMode(output, &mode))
             {
-                SArenaScope scratch = SArena_Scratch();
-                auto* text = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
+                const SArenaTemp scratch = SArena_BeginScratch();
+                auto* text = SArena_PushArrayRaw<SChar>(scratch.Arena, (size_t)length + 1);
                 const u32 units = SStr_FromUtf8(bytes, length, text, length);
                 DWORD written = 0;
-                return WriteConsoleW(output, text, units, &written, nullptr) != FALSE;
+                const bool ok = WriteConsoleW(output, text, units, &written, nullptr) != FALSE;
+                SArena_EndScratch(scratch);
+                return ok;
             }
             while (length)
             {
@@ -456,12 +458,12 @@ namespace Harness::Platform
         const EnvVar* env, u32 envCount)
     {
         constexpr u32 c_lineCapacity = 32768;
-        SArenaScope scratch = SArena_Scratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch, c_lineCapacity);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
-        wchar_t* environmentBlock = BuildEnvironmentBlock(scratch, env, envCount);
+        wchar_t* environmentBlock = BuildEnvironmentBlock(scratch.Arena, env, envCount);
 
         SECURITY_ATTRIBUTES inherit = { sizeof(inherit), nullptr, TRUE };
         HANDLE output = CreateFileW(reinterpret_cast<const wchar_t*>(outputPath), FILE_APPEND_DATA | SYNCHRONIZE,
@@ -474,7 +476,7 @@ namespace Harness::Platform
             HANDLE handles[2] = { output, input };
             SIZE_T size = 0;
             InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-            auto* attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)SArena_AllocRaw(scratch, size, 16);
+            auto* attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)SArena_AllocRaw(scratch.Arena, size, 16);
             if (InitializeProcThreadAttributeList(attributes, 1, 0, &size))
             {
                 if (UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles),
@@ -509,6 +511,7 @@ namespace Harness::Platform
         }
         if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
         if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
+        SArena_EndScratch(scratch);
         return launched;
     }
 
@@ -841,8 +844,8 @@ namespace Harness::Platform
     bool OpenTerminal(const SChar* const* arguments, u32 count)
     {
         constexpr u32 c_lineCapacity = 32768;
-        SArenaScope scratch = SArena_Scratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch, c_lineCapacity);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
@@ -859,14 +862,15 @@ namespace Harness::Platform
             CloseHandle(information.hThread);
             CloseHandle(information.hProcess);
         }
+        SArena_EndScratch(scratch);
         return launched;
     }
 
     bool OpenDetached(const SChar* const* arguments, u32 count)
     {
         constexpr u32 c_lineCapacity = 32768;
-        SArenaScope scratch = SArena_Scratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch, c_lineCapacity);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
@@ -884,6 +888,7 @@ namespace Harness::Platform
             CloseHandle(information.hThread);
             CloseHandle(information.hProcess);
         }
+        SArena_EndScratch(scratch);
         return launched;
     }
 

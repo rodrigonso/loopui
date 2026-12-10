@@ -118,10 +118,10 @@ namespace Harness::LiveFrame
         if (SStr_Format(matchPrefix, 300, S("%s."), stem) >= 300) return;
         const u32 matchLen = SStr_Length(matchPrefix);
 
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         const SChar** files = nullptr;
         u32 count = 0;
-        if (Platform::ListFiles(directory, S(".frame"), false, scratch, &files, &count))
+        if (Platform::ListFiles(directory, S(".frame"), false, scratch.Arena, &files, &count))
         {
             for (u32 i = 0; i < count; ++i)
             {
@@ -140,6 +140,7 @@ namespace Harness::LiveFrame
                 if (matches) FileSystem::RemoveFile(files[i]);
             }
         }
+        SArena_EndScratch(scratch);
     }
 
     void Publisher::Close()

@@ -1038,8 +1038,10 @@ namespace Host
             FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
             {
                 if (!FileSystem::Exists(path)) return FileState::Missing;
-                SArenaScope scratch = SArena_Scratch(arena);
-                return ParseSettingsFile(arena, scratch, path, out);
+                const SArenaTemp scratch = SArena_BeginScratch(arena);
+                const FileState state = ParseSettingsFile(arena, scratch.Arena, path, out);
+                SArena_EndScratch(scratch);
+                return state;
             }
 
             bool WriteJsonFile(SArena* arena, const SChar* path, const Json::Value& root)
@@ -1172,14 +1174,14 @@ namespace Host
         {
             if (SavesSuppressed() || g_settings->Path[0] == u'\0') return;
 
-            SArenaScope scratch = SArena_Scratch();
-            Json::Value root = Json::MakeObject(scratch, g_settings->SectionCount);
+            const SArenaTemp scratch = SArena_BeginScratch();
+            Json::Value root = Json::MakeObject(scratch.Arena, g_settings->SectionCount);
 
             for (u32 i = 0; i < g_settings->SectionCount; i++)
             {
                 Section& section = g_settings->Sections[i];
                 if (!section.Name || !section.Save) continue;
-                Json::ObjectSet(scratch, &root, section.Name, section.Save(scratch, section.UserData));
+                Json::ObjectSet(scratch.Arena, &root, section.Name, section.Save(scratch.Arena, section.UserData));
             }
 
             const Json::Value* loaded = g_settings->HasLoadedRoot ? &g_settings->LoadedRoot : nullptr;
@@ -1187,13 +1189,14 @@ namespace Host
             {
                 const Json::Member& member = loaded->ObjectValue.Members[i];
                 if (IsRegistered(member.Key)) continue;
-                Json::ObjectSet(scratch, &root, member.Key, member.Value);
+                Json::ObjectSet(scratch.Arena, &root, member.Key, member.Value);
             }
 
-            if (!WriteJsonFile(scratch, g_settings->Path, root))
+            if (!WriteJsonFile(scratch.Arena, g_settings->Path, root))
             {
                 Log::Warn(S("Settings: failed to save '%s'"), g_settings->Path);
             }
+            SArena_EndScratch(scratch);
         }
     }
 }

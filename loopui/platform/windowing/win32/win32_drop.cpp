@@ -170,10 +170,11 @@ namespace
         const u32 count = ::DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
         for (u32 i = 0; i < count && !payload->Truncated; ++i)
         {
-            SArenaScope scope(scratch);
+            const SArenaTemp temp = SArena_BeginTemp(scratch);
             const u32 length = ::DragQueryFileW(drop, i, nullptr, 0);
             SChar* path = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
             if (::DragQueryFileW(drop, i, ToWide(path), length + 1) == length) Drop::AddFile(payload, path, length);
+            SArena_EndTemp(temp);
         }
     }
 
@@ -239,7 +240,7 @@ namespace
         const char* bytes = (const char*)html.Bytes;
         Drop::HtmlClip clip;
         if (!Drop::ParseHtmlClip(bytes, (u32)html.Size, &clip)) return;
-        SArenaScope scope(scratch);
+        const SArenaTemp temp = SArena_BeginTemp(scratch);
         auto utf16 = [&](u32 start, u32 end, u32* outLength)
         {
             const u32 length = SStr_FromUtf8(bytes + start, end - start, nullptr, 0);
@@ -252,6 +253,7 @@ namespace
         const SChar* fragment = utf16(clip.FragmentStart, clip.FragmentEnd, &fragmentLength);
         const SChar* source = utf16(clip.SourceUrlStart, clip.SourceUrlEnd, &sourceLength);
         Drop::SetHtml(payload, fragment, fragmentLength, source, sourceLength);
+        SArena_EndTemp(temp);
     }
 
     void ReadImage(IDataObject* data, Input::DropPayload* payload, SArena* scratch)

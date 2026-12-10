@@ -161,28 +161,18 @@ T* SArena_PushCopy(SArena* a, const T* source, size_t count)
     return result;
 }
 
-struct SArenaMark
+struct SArenaTemp
 {
     SArena* Arena;
     size_t Used;
 };
 
-inline SArenaMark SArena_Mark(SArena* a) { return { a, a->Used }; }
-void SArena_PopTo(SArenaMark mark);
-
-struct SArenaScope
-{
-    SArenaMark Mark;
-    explicit SArenaScope(SArena* a) : Mark(SArena_Mark(a)) {}
-    ~SArenaScope() { SArena_PopTo(Mark); }
-    SArenaScope(const SArenaScope&) = delete;
-    SArenaScope& operator=(const SArenaScope&) = delete;
-    SArena* Arena() const { return Mark.Arena; }
-    operator SArena*() const { return Mark.Arena; }
-};
+inline SArenaTemp SArena_BeginTemp(SArena* a) { return { a, a->Used }; }
+void SArena_EndTemp(SArenaTemp temp);
 
 // Pass the output arena so scratch never aliases it.
-SArenaScope SArena_Scratch(const SArena* avoid = nullptr);
+SArenaTemp SArena_BeginScratch(const SArena* avoid = nullptr);
+inline void SArena_EndScratch(SArenaTemp scratch) { SArena_EndTemp(scratch); }
 
 struct SArenaTail
 {

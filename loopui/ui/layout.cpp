@@ -1307,7 +1307,7 @@ namespace UI
     {
         if (!root) return;
 
-        SArenaScope scratchScope(scratch);
+        const SArenaTemp scratchTemp = SArena_BeginTemp(scratch);
         u32 cachedCount = 0;
         PrepareSubtree(root, cachedCount);
         MeasureCache* caches = cachedCount ? SArena_PushArrayRaw<MeasureCache>(scratch, cachedCount) : nullptr;
@@ -1326,6 +1326,7 @@ namespace UI
         root->NeedsBaseline = 0;
         MeasureElement(pass, root, rootOffer);
         if (pass.HasUnsettled) SettleSubtree(pass, root);
+        SArena_EndTemp(scratchTemp);
     }
 
     LayoutResult LayoutArrange(LayoutNode* root, SArena* scratch, f32 animationRate)

@@ -78,8 +78,8 @@ pointer (`SArena*`).
 | `SArena_Create({ .Name = "...", .Trim = ... })` | Make an arena, which is a pointer: its header leads its own reservation, 1 GB unless `.Reserve` says otherwise, and `SArena_Release` frees all of it. Reserving takes time with its size, about 5 µs a gigabyte on Windows, so reserve more only for an arena that can grow that far. The name appears in failures and leak reports. |
 | `SArena_Push<T>(a, args...)`, `SArena_PushArray<T>(a, n)` | Allocate zero-backed, value-constructed memory in place (no stack temporary, runs default member initializers, checks `trivially_destructible`). A count that would overflow fails, naming the arena. `SArena_PushCopy<T>(a, src, n)` copies `n` trivially copyable items. |
 | `SArena_PushArrayRaw<T>(a, n)`, `SArena_AllocRaw(a, bytes, align)` | Allocate uninitialized memory for immediately-overwritten buffers (poisoned with `0xCD` in Debug builds unless `SArenaFlag::NoPoison` is set). |
-| `SArena_Mark`, `SArena_PopTo`, `SArenaScope` | Free everything allocated since a point. A scope pops on every way out. Debug builds fill what is freed. |
-| `SArena_Scratch(outArena)` | Borrow one of the thread's two scratch arenas for a scope; it is never the arena you pass, which is where results go. |
+| `SArena_BeginTemp`, `SArena_EndTemp` | Free everything allocated since `BeginTemp` (`SArenaTemp`). Debug builds fill what is freed. |
+| `SArena_BeginScratch(outArena)`, `SArena_EndScratch` | Borrow one of the thread's two scratch arenas; it is never the arena you pass, which is where results go. |
 | `SArena_Extend(a, block, old, new)` | Grow or shrink the most recent allocation in place. |
 | `SArena_BeginWrite`, `SArena_EndWrite`, `SArena_IsWriting` | Write a stream of unknown length into the end of an arena, contiguously. |
 | `SArena_Reset`, `SArena_Trim` | Empty an arena, keeping commit as its `.Trim` says (`Keep`, `Adaptive` or `Decommit`); give back commit above a size. |

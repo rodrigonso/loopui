@@ -734,11 +734,11 @@ namespace Renderer
             }
 
             // A shape that can't be cached gives back what it took from the cache.
-            const SArenaMark cacheStart = SArena_Mark(g_shapeCache.Arena);
+            const SArenaTemp cacheStart = SArena_BeginTemp(g_shapeCache.Arena);
             ShapedText shaped = {};
             if (!ShapeUncached(normalized, g_shapeCache.Arena, &shaped))
             {
-                SArena_PopTo(cacheStart);
+                SArena_EndTemp(cacheStart);
                 return false;
             }
 
@@ -748,7 +748,7 @@ namespace Renderer
             {
                 CopyShape(shaped, arena, outText);
                 Backend::ReleaseOwner(shaped.BackendOwner);
-                SArena_PopTo(cacheStart);
+                SArena_EndTemp(cacheStart);
                 return true;
             }
 
@@ -1046,14 +1046,18 @@ namespace Renderer
                 return;
             }
 
-            SArenaScope arena(g_frameState->FrameArena);
+            const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
             Text::ShapeRequest markerRequest = request;
             markerRequest.Text = &c_ellipsis;
             markerRequest.Length = 1;
             markerRequest.Spans = nullptr;
             markerRequest.SpanCount = 0;
             Text::ShapedText marker = {};
-            if (!Text::Shape(markerRequest, arena, &marker)) return;
+            if (!Text::Shape(markerRequest, temp.Arena, &marker))
+            {
+                SArena_EndTemp(temp);
+                return;
+            }
 
             const f32 budget = available - marker.Width;
             if (budget >= 0.0f)
@@ -1082,6 +1086,7 @@ namespace Renderer
                 PopClipRect();
             }
             Text::Release(&marker);
+            SArena_EndTemp(temp);
         }
     }
 
@@ -1096,10 +1101,10 @@ namespace Renderer
     {
         if (!text.Data || text.Data->Length == 0 || !g_frameState) return;
         const u32 length = min(text.Data->Length, c_maxDrawnTextLength);
-        SArenaScope arena(g_frameState->FrameArena);
+        const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
 
-        Text::StyleSpan* styles = spans && spanCount ? SArena_PushArray<Text::StyleSpan>(arena, spanCount) : nullptr;
-        Text::PaintSpan* paints = spans && spanCount ? SArena_PushArray<Text::PaintSpan>(arena, spanCount) : nullptr;
+        Text::StyleSpan* styles = spans && spanCount ? SArena_PushArray<Text::StyleSpan>(temp.Arena, spanCount) : nullptr;
+        Text::PaintSpan* paints = spans && spanCount ? SArena_PushArray<Text::PaintSpan>(temp.Arena, spanCount) : nullptr;
         u32 styleCount = 0;
         u32 paintCount = 0;
         u32 cursor = 0;
@@ -1121,29 +1126,39 @@ namespace Renderer
                     span.StyleFlags ? Opt<u16>(Text::DecorationStyleFlags(flags)) : Opt<u16>{} };
             }
         }
-        if (defaultColor.A == 0 && paintCount == 0) return;
+        if (defaultColor.A == 0 && paintCount == 0)
+        {
+            SArena_EndTemp(temp);
+            return;
+        }
 
         const Text::ShapeRequest request = { text.Data->Base, length, fontFamily, fontSize, styleFlags, styles, styleCount };
         Text::ShapedText shaped = {};
-        if (!Text::Shape(request, arena, &shaped)) return;
+        if (!Text::Shape(request, temp.Arena, &shaped))
+        {
+            SArena_EndTemp(temp);
+            return;
+        }
         if (overflow == TextOverflow::Ellipsis)
             DrawEllipsized(&shaped, text.Data->Base, rect, defaultColor, styleFlags, paints, paintCount, request, align);
         else Text::DrawShaped(&shaped, text.Data->Base, 0, length, rect, defaultColor, styleFlags, paints, paintCount, align, overflow);
         Text::Release(&shaped);
+        SArena_EndTemp(temp);
     }
 
     Size16 MeasureString(const SChar* characters, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags)
     {
         if (!characters || length == 0 || !g_frameState) return {};
-        SArenaScope arena(g_frameState->FrameArena);
+        const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
         const Text::ShapeRequest request = { characters, min(length, c_maxDrawnTextLength), fontFamily, fontSize, styleFlags, nullptr, 0 };
         Text::ShapedText shaped = {};
         Size16 result = {};
-        if (Text::Shape(request, arena, &shaped))
+        if (Text::Shape(request, temp.Arena, &shaped))
         {
             result = { Text::SaturateDimension(shaped.Width), Text::SaturateDimension(shaped.PrimaryMetrics.LineHeight) };
             Text::Release(&shaped);
         }
+        SArena_EndTemp(temp);
         return result;
     }
 
@@ -1173,11 +1188,15 @@ namespace Renderer
         }
         if (symbol.Kind != Icons::SymbolKind::GlyphInFamily) return;
 
-        SArenaScope arena(g_frameState->FrameArena);
+        const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
         SChar characters[2] = {};
         u32 characterCount = 0;
         Text::ShapedText shaped = {};
-        if (!ShapeGlyphIcon(symbol.Glyph, size, arena, characters, &characterCount, &shaped)) return;
+        if (!ShapeGlyphIcon(symbol.Glyph, size, temp.Arena, characters, &characterCount, &shaped))
+        {
+            SArena_EndTemp(temp);
+            return;
+        }
 
         f32 originX = (f32)rect.Left;
         const f32 baselineY = ResolveIconBaselineY(rect, shaped.PrimaryMetrics, vAlign);
@@ -1198,6 +1217,7 @@ namespace Renderer
 
         Text::Draw(&shaped, characters, originX, baselineY, color);
         Text::Release(&shaped);
+        SArena_EndTemp(temp);
     }
 
     InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
@@ -1220,11 +1240,15 @@ namespace Renderer
         }
         if (symbol.Kind != Icons::SymbolKind::GlyphInFamily) return {};
 
-        SArenaScope arena(g_frameState->FrameArena);
+        const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
         SChar characters[2] = {};
         u32 characterCount = 0;
         Text::ShapedText shaped = {};
-        if (!ShapeGlyphIcon(symbol.Glyph, size, arena, characters, &characterCount, &shaped)) return {};
+        if (!ShapeGlyphIcon(symbol.Glyph, size, temp.Arena, characters, &characterCount, &shaped))
+        {
+            SArena_EndTemp(temp);
+            return {};
+        }
 
         const Size16 natural = {
             Text::SaturateDimension(shaped.Width),
@@ -1232,6 +1256,7 @@ namespace Renderer
         };
         const InlineMetrics result = ResolveIconBox(natural, shaped.PrimaryMetrics, strut);
         Text::Release(&shaped);
+        SArena_EndTemp(temp);
         return result;
     }
 

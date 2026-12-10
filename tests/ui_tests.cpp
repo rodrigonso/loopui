@@ -64,14 +64,15 @@ namespace
 
     void Print(const Json::Value& value)
     {
-        SArenaScope arena = SArena_Scratch();
-        const SChar* text = Json::Serialize(arena, value, false);
+        const SArenaTemp arena = SArena_BeginScratch();
+        const SChar* text = Json::Serialize(arena.Arena, value, false);
         const u32 units = SStr_Length(text);
         const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-        auto* utf8 = SArena_PushArrayRaw<char>(arena, (size_t)bytes + 1);
+        auto* utf8 = SArena_PushArrayRaw<char>(arena.Arena, (size_t)bytes + 1);
         SStr_ToUtf8(text, units, utf8, bytes);
         utf8[bytes] = 0;
         printf("%s\n", utf8);
+        SArena_EndScratch(arena);
     }
 
     bool Expect(bool ok, const char* what, int line)
@@ -1035,10 +1036,11 @@ namespace
         CHECK(UI::Input::SetBinding(HotkeyApp::s_save, Primary(u'l')).Applied());
         Close(app);
         {
-            SArenaScope arena = SArena_Scratch();
-            const Json::Value root = ReadConfigJson(arena, config);
+            const SArenaTemp arena = SArena_BeginScratch();
+            const Json::Value root = ReadConfigJson(arena.Arena, config);
             const Json::Value* hotkeys = Json::Get(&root, S("hotkeys"));
             CHECK(Json::IsArray(Json::Get(hotkeys, S("hk.save"))) && !Json::Get(hotkeys, S("hk.gone")));
+            SArena_EndScratch(arena);
         }
         Harness::Platform::RemoveTree(directory);
     }
@@ -1114,10 +1116,11 @@ namespace
         Close(app);
 
         {
-            SArenaScope arena = SArena_Scratch();
-            const Json::Value root = ReadConfigJson(arena, config);
+            const SArenaTemp arena = SArena_BeginScratch();
+            const Json::Value root = ReadConfigJson(arena.Arena, config);
             const Json::Value* hotkeys = Json::Get(&root, S("hotkeys"));
             CHECK(!hotkeys || !Json::Get(hotkeys, S("tabs.close")));
+            SArena_EndScratch(arena);
         }
         Harness::Platform::RemoveTree(directory);
         ReclaimedTabsApp::s_reclaim = false;
@@ -1482,9 +1485,10 @@ namespace
         const Json::Value* result = Automation::Result(reply);
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         {
-            SArenaScope pixels = SArena_Scratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels);
+            const SArenaTemp pixels = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 320 && frame.Height == 200);
+            SArena_EndScratch(pixels);
         }
         Close(app);
     }
@@ -1509,9 +1513,10 @@ namespace
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         {
-            SArenaScope pixels = SArena_Scratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels);
+            const SArenaTemp pixels = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 480 && frame.Height == 300);
+            SArena_EndScratch(pixels);
         }
 
         result = Automation::Result(DO(app->Engine, "prefer motion full"));
@@ -1620,9 +1625,9 @@ namespace
                              "\n"
                              "-- Generating done\n"
                              "ninja: build stopped: subcommand failed.\n";
-        SArenaScope arena = SArena_Scratch();
+        const SArenaTemp arena = SArena_BeginScratch();
         const u32 length = (u32)strlen(output);
-        const Harness::BuildDiagnostics all = Harness::ReadDiagnostics(arena, output, length, S("C:\\repo"), 20);
+        const Harness::BuildDiagnostics all = Harness::ReadDiagnostics(arena.Arena, output, length, S("C:\\repo"), 20);
         CHECK(all.ErrorCount == 7 && all.Errors.ArrayValue.Count == 7);
         CHECK(all.WarningCount == 1 && all.Warnings.ArrayValue.Count == 1);
 
@@ -1656,10 +1661,11 @@ namespace
         CHECK(!SStr_Compare(Member(cmake, S("file")), S("src/CMakeLists.txt")) && MemberNumber(cmake, S("line")) == 5);
         CHECK(!SStr_Compare(Member(cmake, S("message")), S("Cannot find source file: missing.cpp")));
 
-        const Harness::BuildDiagnostics few = Harness::ReadDiagnostics(arena, output, length, S("C:\\repo"), 2);
+        const Harness::BuildDiagnostics few = Harness::ReadDiagnostics(arena.Arena, output, length, S("C:\\repo"), 2);
         CHECK(few.ErrorCount == 7 && few.Errors.ArrayValue.Count == 2);
-        const Harness::BuildDiagnostics none = Harness::ReadDiagnostics(arena, "ninja: no work to do.\n", 22, nullptr, 20);
+        const Harness::BuildDiagnostics none = Harness::ReadDiagnostics(arena.Arena, "ninja: no work to do.\n", 22, nullptr, 20);
         CHECK(!none.ErrorCount && !none.WarningCount);
+        SArena_EndScratch(arena);
     }
 
     void ClockMovesWithFrameTime()
@@ -1803,11 +1809,11 @@ namespace
 
     void FeedbackHelpers()
     {
-        SArenaScope arena = SArena_Scratch();
+        const SArenaTemp arena = SArena_BeginScratch();
         auto initials = [&](const SChar* name, const SChar* expected)
         {
             SChar out[5];
-            const u32 count = UI::AvatarInitials(SString_FromCStr(arena, name), out);
+            const u32 count = UI::AvatarInitials(SString_FromCStr(arena.Arena, name), out);
             return count == SStr_Length(expected) && !SStr_Compare(out, expected);
         };
         CHECK(initials(S("Ada Lovelace"), S("AL")));
@@ -1816,6 +1822,7 @@ namespace
         CHECK(initials(S("   "), S("")));
         CHECK(initials(S("\u00e9mile zola"), S("\u00c9Z")));
         CHECK(initials(S("\U0001F600 smile"), S("\U0001F600S")));
+        SArena_EndScratch(arena);
 
         auto add = [](UI::TagInput::State* state, const SChar* text) { return UI::TagInput::Add(state, text, SStr_Length(text)); };
         auto is = [](UI::TagInput::State* state, u32 index, const SChar* text) { return !SStr_Compare(SString_Cstr(UI::TagInput::Get(state, index)), text); };
@@ -1882,8 +1889,9 @@ namespace
         DO(app->Engine, "assert secret.masked == true");
         if (const Json::Value* tree = Automation::Result(DO(app->Engine, "query")))
         {
-            SArenaScope arena = SArena_Scratch();
-            CHECK(!Contains(Json::Serialize(arena, *tree, false), S("hunter2")));
+            const SArenaTemp arena = SArena_BeginScratch();
+            CHECK(!Contains(Json::Serialize(arena.Arena, *tree, false), S("hunter2")));
+            SArena_EndScratch(arena);
         }
         DO(app->Engine, "key Primary+arrow-left --wait");
         DO(app->Engine, "assert secret.caret == 0");
@@ -1982,10 +1990,11 @@ namespace
 
         constexpr u32 c_length = 256 * 1024;
         {
-            SArenaScope arena = SArena_Scratch();
-            auto* text = SArena_PushArrayRaw<SChar>(arena, c_length);
+            const SArenaTemp arena = SArena_BeginScratch();
+            auto* text = SArena_PushArrayRaw<SChar>(arena.Arena, c_length);
             for (u32 i = 0; i < c_length; ++i) text[i] = i % 64 == 63 ? u'\n' : (SChar)(u'a' + i % 26);
             UI::TextEditor::SetText(document, text, c_length);
+            SArena_EndScratch(arena);
         }
         CHECK(UI::TextEditor::Selection(document).Start == 0 && UI::TextEditor::Selection(document).End == 0);
         UI::TextEditor::SelectRange(document, c_length, c_length);
@@ -2717,7 +2726,7 @@ namespace
         {
             if (Done) return;
             Done = true;
-            SArenaScope scratch = SArena_Scratch();
+            const SArenaTemp scratch = SArena_BeginScratch();
             UI::TextCore::State* kept = UI::TextCore::MakeState();
             const SChar* texts[] = {
                 S("first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
@@ -2731,10 +2740,10 @@ namespace
             {
                 // The kept state rebuilds from its previous layout, reusing unchanged paragraphs' lines.
                 UI::TextCore::SetText(kept, text, SStr_Length(text));
-                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch, 90.0f, nullptr, 14, 0);
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, nullptr, 14, 0);
                 UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
-                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch, 90.0f, nullptr, 14, 0);
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, nullptr, 14, 0);
                 Matched = Matched && expected->LineCount > 3 && SameLines(reused, expected);
                 UI::TextCore::ReleaseState(fresh);
             }
@@ -2743,10 +2752,10 @@ namespace
             for (const SChar* text : texts)
             {
                 UI::TextCore::SetText(kept, text, SStr_Length(text));
-                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch, 90.0f, nullptr, 14, 0, spans, 1);
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, nullptr, 14, 0, spans, 1);
                 UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
-                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch, 90.0f, nullptr, 14, 0, spans, 1);
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, nullptr, 14, 0, spans, 1);
                 bool sameWidths = SameLines(reused, expected);
                 for (u32 i = 0; sameWidths && i < expected->LineCount; i++)
                     sameWidths = fabsf(reused->Lines[i].Width - expected->Lines[i].Width) < 0.01f;
@@ -2754,6 +2763,7 @@ namespace
                 UI::TextCore::ReleaseState(fresh);
             }
             UI::TextCore::ReleaseState(kept);
+            SArena_EndScratch(scratch);
         }
     };
 
@@ -2780,20 +2790,22 @@ namespace
             if (Done) return;
             Done = true;
             constexpr u32 c_lines = 800000;
-            SArenaScope arena = SArena_Scratch();
-            SArenaScope scratch = SArena_Scratch(arena);
-            SChar* breaks = SArena_PushArrayRaw<SChar>(arena, c_lines);
+            const SArenaTemp arena = SArena_BeginScratch();
+            const SArenaTemp scratch = SArena_BeginScratch(arena.Arena);
+            SChar* breaks = SArena_PushArrayRaw<SChar>(arena.Arena, c_lines);
             for (u32 i = 0; i < c_lines; i++) breaks[i] = '\n';
             UI::TextCore::State* state = UI::TextCore::MakeState();
             UI::TextCore::SetText(state, S("a"), 1);
-            const u32 small = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
+            const u32 small = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, nullptr, 14, 0)->LineCount;
             // Its layout now needs more than a small state reserves, so the next half is made bigger.
             UI::TextCore::SetText(state, breaks, c_lines);
-            const u32 large = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
+            const u32 large = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, nullptr, 14, 0)->LineCount;
             UI::TextCore::SetText(state, S("b"), 1);
-            const u32 again = UI::TextCore::ResolveLayout(state, scratch, 400.0f, nullptr, 14, 0)->LineCount;
+            const u32 again = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, nullptr, 14, 0)->LineCount;
             Grew = small == 1 && large == c_lines + 1 && again == 1;
             UI::TextCore::ReleaseState(state);
+            SArena_EndScratch(scratch);
+            SArena_EndScratch(arena);
         }
     };
 
@@ -6771,8 +6783,8 @@ namespace
         DO(engine, "perf draw.instances > 30");
         DO(engine, "perf draw.instances < 500");
         {
-            SArenaScope readArena = SArena_Scratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena);
+            const SArenaTemp readArena = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
             u32 greenPixels = 0;
             for (u32 y = 0; y < frame.Height; y++)
             {
@@ -6783,6 +6795,7 @@ namespace
                 }
             }
             CHECK(greenPixels > 20);
+            SArena_EndScratch(readArena);
         }
 
         RichTextCullCacheApp::ShowStateless = false;
@@ -6827,13 +6840,14 @@ namespace
             Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
             Renderer::PushClipRect({ 0, 50, 200, 100 });
             const u32 before = Renderer::g_frameState->DrawList.Instances.Count;
-            SArenaScope scratch = SArena_Scratch();
-            const SString sample = SString_Literal(scratch, S("Vertically culled line of text"));
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const SString sample = SString_Literal(scratch.Arena, S("Vertically culled line of text"));
             Renderer::DrawString(sample, { 0, 0, 200, 20 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
             Renderer::DrawString(sample, { 0, 140, 200, 160 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
             CHECK(Renderer::g_frameState->DrawList.Instances.Count == before);
             Renderer::DrawString(sample, { 0, 60, 200, 80 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
             CHECK(Renderer::g_frameState->DrawList.Instances.Count > before);
+            SArena_EndScratch(scratch);
             Renderer::PopClipRect();
             Renderer::EndFrame();
             Renderer::DestroyTarget(target);
@@ -6987,8 +7001,8 @@ namespace
         };
 
         {
-            SArenaScope readArena = SArena_Scratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena);
+            const SArenaTemp readArena = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
             CHECK(frame.Width == 200 && frame.Height == 200);
 
             const u8 aaLeft = pixelR(frame, 10, 15);
@@ -7007,6 +7021,7 @@ namespace
                 CHECK(v == 0 || v == 255);
             }
             CHECK(pixelR(frame, 15, 45) == 255);
+            SArena_EndScratch(readArena);
         }
 
         const u32 pixels[4] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
@@ -7064,8 +7079,8 @@ namespace
         CHECK((instances.Data[beforeBorder].Flags & LoopUIDrawFlagExpandAA) != 0);
         Renderer::PopMatrix();
 
-        SArenaScope pathArena = SArena_Scratch();
-        Renderer::PathBuilder horiz(pathArena, 4);
+        const SArenaTemp pathArena = SArena_BeginScratch();
+        Renderer::PathBuilder horiz(pathArena.Arena, 4);
         horiz.MoveTo(10.0f, 50.0f).LineTo(90.0f, 50.0f);
         const Renderer::PathStyle alignedStroke = Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f).AlignStrokeToPixelGrid();
         auto pathSpanY = [&]()
@@ -7098,14 +7113,16 @@ namespace
         Renderer::FillEllipse(100.0f, 100.0f, 10.0f, 10.0f, Color{ 255, 255, 255, 255 });
         Renderer::EndFrame();
         {
-            SArenaScope readArena = SArena_Scratch(pathArena);
-            const Renderer::FramePixels frame = Renderer::ReadTarget(target, { 0, 0, 200, 200 }, readArena);
+            const SArenaTemp readArena = SArena_BeginScratch(pathArena.Arena);
+            const Renderer::FramePixels frame = Renderer::ReadTarget(target, { 0, 0, 200, 200 }, readArena.Arena);
             const u8 poleOutTop = pixelR(frame, 100, 89);
             const u8 poleOutBot = pixelR(frame, 100, 110);
             CHECK(poleOutTop > 0 && poleOutTop < 255);
             CHECK(poleOutBot > 0 && poleOutBot < 255);
             CHECK(abs((i32)poleOutTop - (i32)poleOutBot) <= 4);
+            SArena_EndScratch(readArena);
         }
+        SArena_EndScratch(pathArena);
 
         Renderer::DestroyTarget(target);
         Image::Handle imageHandle = img.Image;
@@ -7138,15 +7155,16 @@ namespace
             Rich = UI::RichText::MakeState();
             const UI::RichText::Span span = { .Start = 0, .Length = 6, .StyleFlags = Renderer::TextStyle_Bold };
             {
-                SArenaScope tmp = SArena_Scratch();
-                UI::RichText::Set(Rich, SString_Literal(tmp, S("styled text")), &span, 1);
+                const SArenaTemp tmp = SArena_BeginScratch();
+                UI::RichText::Set(Rich, SString_Literal(tmp.Arena, S("styled text")), &span, 1);
                 Table = UI::TableView::MakeState();
                 Tree = UI::TreeView::MakeState();
                 Toasts = UI::Toast::MakeState(4);
                 UI::Toast::Params tp = {};
-                tp.Title = SString_Literal(tmp, S("Notice"));
+                tp.Title = SString_Literal(tmp.Arena, S("Notice"));
                 tp.DurationMs = 0;
                 UI::Toast::Show(Toasts, tp);
+                SArena_EndScratch(tmp);
             }
             Tags = UI::TagInput::MakeState(8, 32);
             UI::TagInput::Add(Tags, S("alpha"), 5);
@@ -7445,8 +7463,8 @@ namespace
         CHECK(TextHighlightsApp::PasswordCallbackCalls == 0);
 
         {
-            SArenaScope readArena = SArena_Scratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena);
+            const SArenaTemp readArena = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
             u32 editorGreen = 0;
             u32 editorBlue = 0;
             u32 editorYellowBg = 0;
@@ -7491,6 +7509,7 @@ namespace
             CHECK(inputCyanBg > 40);
             CHECK(richOrangeUnderline > 8);
             CHECK(richCyanText > 10);
+            SArena_EndScratch(readArena);
         }
 
         const u64 revBefore = UI::TextEditor::Revision(TextHighlightsApp::Editor);
