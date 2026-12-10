@@ -107,6 +107,7 @@
         0xE71F, // ZoomOut
         0xE740, // FullScreen
         0xE73F, // BackToWindow
+        0xE9A6, // FitPage
         0xEA37, // List
         0xF0E2, // Grid -> GridView
         0xE890, // View

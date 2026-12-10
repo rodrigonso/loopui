@@ -114,6 +114,7 @@ namespace Icons
         LOOPUI_S("minus.magnifyingglass"),                      // ZoomOut
         LOOPUI_S("arrow.up.left.and.arrow.down.right"),         // FullScreen
         LOOPUI_S("arrow.down.right.and.arrow.up.left"),         // BackToWindow
+        LOOPUI_S("viewfinder"),                                 // FitPage
         LOOPUI_S("list.bullet"),                                // List
         LOOPUI_S("square.grid.2x2"),                            // Grid
         LOOPUI_S("eye"),                                        // View

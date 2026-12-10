@@ -2,6 +2,7 @@
 #include "loopui/core/types/arena_internal.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
+#include "harness/live_frame.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
@@ -21,6 +22,7 @@
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
+#include "loopui/ui/components/controls/toggle.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
@@ -5841,6 +5843,127 @@ namespace
         Close(app);
     }
 
+    struct AgentGuidanceApp
+    {
+        static inline bool On = true;
+        static inline u32 TopClicks = 0;
+        static inline u32 BottomClicks = 0;
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8).Padding(UI::Padding(8)));
+            {
+                UI::Text(S("plain_label"), SString_Literal(frame, S("Non-interactive heading")));
+                UI::Button(S("nav_tab_0"), SString_Literal(frame, S("Controls")));
+                UI::Button(S("disabled_btn"), SString_Literal(frame, S("Disabled")), UI::ButtonOptions{}.Disabled(true));
+                UI::Button(S("hidden_btn"), SString_Literal(frame, S("Hidden")), UI::ButtonOptions{}.Opacity(0.0f));
+                UI::Toggle(S("toggle_sw"), On, SString_Literal(frame, S("On")));
+
+                UI::BeginContainer(S("scroller"),
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Overflow(UI::Overflow::Auto));
+                {
+                    if (UI::Button(S("top_btn"), SString_Literal(frame, S("Top Action"))).Activated()) ++TopClicks;
+                    UI::BeginContainer(S("spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(360)));
+                    UI::EndContainer();
+                    if (UI::Button(S("bottom_btn"), SString_Literal(frame, S("Bottom Action"))).Activated()) ++BottomClicks;
+                }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void AgentDiagnosticsAndInteractiveQuery()
+    {
+        AgentGuidanceApp::On = true;
+        AgentGuidanceApp::TopClicks = 0;
+        AgentGuidanceApp::BottomClicks = 0;
+        Session* app = OpenFor<AgentGuidanceApp>({ 480, 360 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        {
+            const Json::Value& exactName = FAILS(engine, "click Controls", "missing_target");
+            const Json::Value* sug = ErrorDetail(exactName, S("suggestions"));
+            CHECK(sug && Json::IsArray(sug) && sug->ArrayValue.Count >= 1
+                && IsText(Json::Get(&sug->ArrayValue.Items[0], S("id")), S("nav_tab_0"))
+                && IsText(Json::Get(&sug->ArrayValue.Items[0], S("name")), S("Controls")));
+
+            const Json::Value& fuzzyName = FAILS(engine, "click nav_controls", "missing_target");
+            const Json::Value* fuzzySug = ErrorDetail(fuzzyName, S("suggestions"));
+            bool foundNav = false;
+            for (u32 i = 0; fuzzySug && Json::IsArray(fuzzySug) && i < fuzzySug->ArrayValue.Count; ++i)
+                if (IsText(Json::Get(&fuzzySug->ArrayValue.Items[i], S("id")), S("nav_tab_0"))) foundNav = true;
+            CHECK(foundNav);
+        }
+
+        {
+            const Json::Value* items = Automation::Result(DO(engine, "query --interactive"));
+            CHECK(items && Json::IsArray(items) && items->ArrayValue.Count >= 5);
+            bool foundPlain = false, foundHidden = false, foundNav = false, foundDisabled = false;
+            bool foundClipped = false, foundScroller = false, foundToggle = false;
+            for (u32 i = 0; i < items->ArrayValue.Count; ++i)
+            {
+                const Json::Value& item = items->ArrayValue.Items[i];
+                const Json::Value* id = Json::Get(&item, S("id"));
+                if (IsText(id, S("plain_label"))) foundPlain = true;
+                if (IsText(id, S("hidden_btn"))) foundHidden = true;
+                if (IsText(id, S("nav_tab_0"))) foundNav = IsText(Json::Get(&item, S("name")), S("Controls"));
+                if (IsText(id, S("disabled_btn"))) foundDisabled = Json::AsBool(Json::Get(&item, S("disabled")));
+                if (IsText(id, S("bottom_btn"))) foundClipped = Json::AsBool(Json::Get(&item, S("clipped")));
+                if (IsText(id, S("scroller"))) foundScroller = Json::AsBool(Json::Get(&item, S("scrollable")));
+                if (IsText(id, S("toggle_sw"))) foundToggle = Json::AsBool(Json::Get(&item, S("on")));
+            }
+            CHECK(!foundPlain && !foundHidden && foundNav && foundDisabled && foundClipped && foundScroller && foundToggle);
+
+            const Json::Value* scoped = Automation::Result(DO(engine, "query scroller --interactive"));
+            bool scopedHasBottom = false, scopedHasNav = false;
+            for (u32 i = 0; scoped && Json::IsArray(scoped) && i < scoped->ArrayValue.Count; ++i)
+            {
+                const Json::Value* id = Json::Get(&scoped->ArrayValue.Items[i], S("id"));
+                if (IsText(id, S("bottom_btn"))) scopedHasBottom = true;
+                if (IsText(id, S("nav_tab_0"))) scopedHasNav = true;
+            }
+            CHECK(scopedHasBottom && !scopedHasNav);
+
+            const Json::Value* projected = Automation::Result(DO(engine, "query scroller --interactive --fields type"));
+            CHECK(projected && Json::IsArray(projected) && projected->ArrayValue.Count >= 2
+                && Json::Get(&projected->ArrayValue.Items[0], S("type"))
+                && !Json::Get(&projected->ArrayValue.Items[0], S("path")));
+        }
+
+        {
+            const Json::Value& clippedDown = FAILS(engine, "click bottom_btn", "clipped_target");
+            const Json::Value* border = ErrorDetail(clippedDown, S("border"));
+            const Json::Value* scrollTarget = ErrorDetail(clippedDown, S("scrollTarget"));
+            const Json::Value* scrollDelta = ErrorDetail(clippedDown, S("scrollDelta"));
+            CHECK(border && Json::IsObject(border) && Json::AsNumber(Json::Get(border, S("height"))) > 0);
+            CHECK(scrollTarget && IsText(Json::Get(scrollTarget, S("id")), S("scroller")));
+            const i32 dyDown = scrollDelta ? (i32)Json::AsNumber(Json::Get(scrollDelta, S("y"))) : 0;
+            CHECK(dyDown > 0);
+
+            SChar scrollCmd[128];
+            SStr_Format(scrollCmd, S("scroll scroller --y %d --unit pixel --wait"), dyDown);
+            CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
+            DO(engine, "click bottom_btn");
+            CHECK(AgentGuidanceApp::BottomClicks == 1);
+
+            const Json::Value& clippedUp = FAILS(engine, "click top_btn", "clipped_target");
+            const Json::Value* scrollTargetUp = ErrorDetail(clippedUp, S("scrollTarget"));
+            const Json::Value* scrollDeltaUp = ErrorDetail(clippedUp, S("scrollDelta"));
+            CHECK(scrollTargetUp && IsText(Json::Get(scrollTargetUp, S("id")), S("scroller")));
+            const i32 dyUp = scrollDeltaUp ? (i32)Json::AsNumber(Json::Get(scrollDeltaUp, S("y"))) : 0;
+            CHECK(dyUp < 0);
+
+            SStr_Format(scrollCmd, S("scroll scroller --y %d --unit pixel --wait"), dyUp);
+            CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
+            DO(engine, "click top_btn");
+            CHECK(AgentGuidanceApp::TopClicks == 1);
+        }
+
+        Close(app);
+    }
+
     struct OverflowScrollLayoutApp
     {
         static void Build()
@@ -7405,6 +7528,75 @@ namespace
         Close(app);
     }
 
+    void LiveFrameTransport()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "resize 320 240");
+        DO(app->Engine, "wait --frames 2");
+
+        LoopTest::TempDir dir(S("live_frame"));
+        CHECK(dir.Ready);
+        SChar prefix[FileSystem::MaxPathLength];
+        dir.Join(S("sess"), prefix, FileSystem::MaxPathLength);
+
+        Harness::LiveFrame::Publisher pub = {};
+        CHECK(pub.Open(prefix));
+
+        const u64 nowUs = Time::GetTickCountUs();
+
+        CHECK(!pub.ViewerActive(nowUs));
+        CHECK(!pub.Publish(app->Host, true));
+
+        Harness::LiveFrame::Subscriber sub = {};
+        CHECK(sub.Open(prefix));
+        CHECK(sub.LatestSeq() == 0);
+        CHECK(pub.ViewerActive(Time::GetTickCountUs()));
+        DO(app->Engine, "perf --reset");
+        CHECK(pub.Publish(app->Host, true));
+        DO(app->Engine, "perf frames == 0");
+
+        SArena subArena = SArena_MakeSmall("live_frame_sub");
+        SArena refArena = SArena_MakeSmall("live_frame_ref");
+        Harness::LiveFrame::Frame got = {};
+        CHECK(sub.Read(&got, &subArena));
+        CHECK(got.Width == 320 && got.Height == 240);
+        const auto currentFrame = [&]() { return Host::Offscreen::GetLastOutput(app->Host).Frame; };
+        CHECK(got.FrameNumber == currentFrame() && got.Pid == Harness::Platform::CurrentProcessID() && got.Dark);
+        const Renderer::FramePixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, &refArena);
+        CHECK(ref.Width == got.Width && ref.Height == got.Height && ref.Stride == got.Stride);
+        CHECK(memcmp(ref.Pixels, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
+
+        CHECK(!sub.Read(&got, &subArena));
+        DO(app->Engine, "wait --frames 1");
+        CHECK(pub.Publish(app->Host, true));
+        SArena_Reset(&subArena);
+        CHECK(sub.Read(&got, &subArena));
+        CHECK(got.FrameNumber == currentFrame());
+
+        DO(app->Engine, "resize 1600 1000");
+        DO(app->Engine, "wait --frames 1");
+        CHECK(pub.Publish(app->Host, true));
+        SArena_Reset(&subArena);
+        CHECK(sub.Read(&got, &subArena));
+        CHECK(got.Width == 1600 && got.Height == 1000 && got.FrameNumber == currentFrame());
+
+        pub.Close();
+        Harness::LiveFrame::Publisher pub2 = {};
+        CHECK(pub2.Open(prefix));
+        sub.TouchHeartbeat(Time::GetTickCountUs());
+        DO(app->Engine, "wait --frames 1");
+        CHECK(pub2.Publish(app->Host, true));
+        SArena_Reset(&subArena);
+        CHECK(sub.Read(&got, &subArena));
+        CHECK(got.FrameNumber == currentFrame() && got.Width == 1600 && got.Height == 1000);
+
+        pub2.Close();
+        sub.Close();
+        SArena_Release(&subArena);
+        SArena_Release(&refArena);
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -7507,6 +7699,7 @@ namespace
         { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "DiagnosticsFilterAndExplicitZero", DiagnosticsFilterAndExplicitZero },
+        { "AgentDiagnosticsAndInteractiveQuery", AgentDiagnosticsAndInteractiveQuery },
         { "OverflowScrollSinglePassLayout", OverflowScrollSinglePassLayout },
         { "TouchpadGesturesAndMagnify", TouchpadGesturesAndMagnify },
         { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },
@@ -7515,6 +7708,7 @@ namespace
         { "CustomComponentHelpers", CustomComponentHelpers },
         { "RichTextComponent", RichTextComponent },
         { "RichTextViewportCullingAndCaching", RichTextViewportCullingAndCaching },
+        { "LiveFrameTransport", LiveFrameTransport },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },

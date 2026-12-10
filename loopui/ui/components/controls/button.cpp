@@ -94,7 +94,7 @@ namespace UI
             co.Style.BackgroundColor = paint.Fill;
             co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
             co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
-            co.Style.Cursor = Cursor::Hand;
+            co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
 
             Element& element = BeginContainer(id, co, type);
             if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { {}, options._Variant, {} };

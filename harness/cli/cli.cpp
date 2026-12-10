@@ -9,7 +9,7 @@ namespace Harness::Cli
         constexpr Automation::OptionInfo c_options[OptionCount] = {
             { S("--session"), true }, { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
             { S("--theme"), true }, { S("--clock"), true },
-            { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--reduced-motion"), false },
+            { S("--tail"), true }, { S("--keep-going"), false }, { S("--console"), false }, { S("--view"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false }, { S("--target"), true },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
@@ -42,7 +42,7 @@ namespace Harness::Cli
             u32 MaxPositionals;
         };
         constexpr Command c_commands[] = {
-            { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1 },
+            { S("start"), Start, Bit(OSession) | Bit(ODataDir) | Bit(OConsole) | Bit(OView) | c_launchOptions, 0, 1 },
             { S("stop"), Stop, Bit(OSession), 0, 0 },
             { S("reload"), Reload, Bit(OSession), 0, 0 },
             { S("status"), Status, Bit(OSession), 0, 0 },
@@ -59,10 +59,11 @@ namespace Harness::Cli
             "usage: loopui <command> [arguments] [--session NAME]\n"
             "\n"
             "Session\n"
-            "  start <app|path> [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light|dark] [--clock TIME]\n"
-            "        [--reduced-motion]                      Launch an app under the harness, offscreen at WxH\n"
+            "  start <app|path> [--console] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light|dark]\n"
+            "        [--clock TIME] [--reduced-motion]       Launch an app under the harness, offscreen at WxH\n"
             "                                                logical pixels (1280x800 by default). --console opens\n"
-            "                                                a window that shows each command as it runs.\n"
+            "                                                a terminal showing each command; --view opens a live\n"
+            "                                                window showing the screen the agent sees.\n"
             "                                                --scale, --theme and --reduced-motion set the display\n"
             "                                                scale (1 by default), the system theme (dark) and\n"
             "                                                motion the app sees, as prefer does while it runs.\n"
@@ -73,8 +74,8 @@ namespace Harness::Cli
             "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
             "                                                keeping the same process and data directory; unloads and\n"
             "                                                reloads the module in hot-reload builds).\n"
-            "  dev [app] [--restart] [--script FILE] [--watch] [--console] [--data-dir DIR] [--size WxH] [--scale N]\n"
-            "      [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
+            "  dev [app] [--restart] [--script FILE] [--watch] [--console] [--view] [--data-dir DIR] [--size WxH]\n"
+            "      [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
             "                                                Build the app and hot-reload it if running (or start it\n"
             "                                                with the data and options it had). --restart forces a\n"
             "                                                full rebuild and fresh process. --watch repeats whenever\n"
@@ -82,6 +83,7 @@ namespace Harness::Cli
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
             "  watch [--tail N]                              Follow the commands run in the session, for a person.\n"
+            "  view [--tail N]                               Open a live window showing the session's screen and activity.\n"
             "  resize W H [--wait]                           Resize the app's viewport, in logical pixels.\n"
             "  prefer [theme light|dark | scale N | motion full|reduced] [--wait]\n"
             "                                                Change a system setting while the app runs, or\n"
@@ -112,10 +114,11 @@ namespace Harness::Cli
             "  doctor                                        Check the local toolchain and installed SDKs.\n"
             "  version                                       Report the CLI version, home directory and active SDK.\n"
             "Observe\n"
-            "  query [target] [--depth N] [--fields a,b.c] [--diagnostics]\n"
+            "  query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]\n"
             "                                                The UI tree, or the elements a target matches and their\n"
             "                                                descendants to --depth (0 by default). --diagnostics\n"
-            "                                                returns only elements with layout diagnostics.\n"
+            "                                                returns only elements with layout diagnostics. --interactive\n"
+            "                                                returns compact summaries of interactive elements.\n"
             "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
             "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
             "                                                Count the pixels that differ from a reference image.\n"
@@ -318,9 +321,9 @@ namespace Harness::Cli
 
     bool Standalone(const SChar* name)
     {
-        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("build")) || Is(name, S("dev")) || Is(name, S("test"))
-            || Is(name, S("new")) || Is(name, S("upgrade")) || Is(name, S("sdk")) || Is(name, S("docs")) || Is(name, S("doctor"))
-            || Is(name, S("version")) || Is(name, S("--version"));
+        return Is(name, S("run")) || Is(name, S("watch")) || Is(name, S("view")) || Is(name, S("build")) || Is(name, S("dev"))
+            || Is(name, S("test")) || Is(name, S("new")) || Is(name, S("upgrade")) || Is(name, S("sdk")) || Is(name, S("docs"))
+            || Is(name, S("doctor")) || Is(name, S("version")) || Is(name, S("--version"));
     }
     bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
 
@@ -365,6 +368,7 @@ namespace Harness::Cli
         g_result = Json::MakeNull();
         g_positionalCount = 0;
         g_openConsole = false;
+        g_openView = false;
         for (auto& value : g_values) value = nullptr;
         const SChar* name = g_session.Name;
         g_session = Session();
@@ -395,6 +399,7 @@ namespace Harness::Cli
             command->Run();
         Record(arguments, session);
         if (g_openConsole) OpenConsole(session);
+        if (g_openView) OpenView(session);
     }
 
     int Execute(const Platform::Arguments& arguments, u32 line)
@@ -446,6 +451,7 @@ int main(int argc, char** argv)
     if (Is(name, S("doctor"))) return Doctor(arguments);
     if (Is(name, S("version")) || Is(name, S("--version"))) return Version(arguments);
     if (Is(name, S("watch"))) return Watch(arguments);
+    if (Is(name, S("view"))) return View(arguments);
     const int code = Execute(arguments, 0);
     Disconnect();
     if (Is(g_error, S("invalid_arguments"))) Platform::WriteError(c_usage);

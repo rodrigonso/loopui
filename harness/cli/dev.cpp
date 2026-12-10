@@ -28,6 +28,7 @@ namespace Harness::Cli
             const SChar* Script = nullptr;
             const SChar* DataDirectory = nullptr;
             bool Console = false;
+            bool View = false;
             bool Restart = false;
             LaunchOptions Launch = {};
         };
@@ -167,7 +168,9 @@ namespace Harness::Cli
                     launch.ReducedMotion = launch.ReducedMotion || kept.ReducedMotion;
                 }
                 const bool console = options.Console || (same && g_session.Console);
+                const bool view = options.View || (same && g_session.View);
                 g_openConsole = console;
+                g_openView = view;
 
                 const bool canHotReload = !prebuilt && !options.Restart && same
                     && hotModule && hotModule[0] && hotLibrary && hotLibrary[0]
@@ -190,7 +193,7 @@ namespace Harness::Cli
                             g_details = {};
                             StopApp();
                             g_frame = 0;
-                            ready = StartApp(name, executable, dataDirectory, console, launch);
+                            ready = StartApp(name, executable, dataDirectory, console, view, launch);
                         }
                     }
                 }
@@ -202,7 +205,7 @@ namespace Harness::Cli
                         g_frame = 0;
                     }
                     const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);
-                    if (built) ready = StartApp(name, executable, dataDirectory, console, launch);
+                    if (built) ready = StartApp(name, executable, dataDirectory, console, view, launch);
                 }
 
                 if (ready)
@@ -213,6 +216,7 @@ namespace Harness::Cli
             }
             Record(arguments, g_session.Name);
             if (g_openConsole) OpenConsole(g_session.Name);
+            if (g_openView) OpenView(g_session.Name);
             int code = Emit(0);
             if (!code && options.Script) code = RunLines(options.Script, false);
             return code;
@@ -223,7 +227,7 @@ namespace Harness::Cli
     {
         Reset();
         DevOptions options;
-        bool valid = Parse(arguments, Bit(OSession) | Bit(ORestart) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OConsole) | c_launchOptions, 0, 1);
+        bool valid = Parse(arguments, Bit(OSession) | Bit(ORestart) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OConsole) | Bit(OView) | c_launchOptions, 0, 1);
         if (valid) valid = ParseLaunchOptions(&options.Launch);
         if (valid && Has(OScript) && Is(g_values[OScript], S("-")))
             valid = Invalid(S("--script takes a file: dev runs the script after every build."));
@@ -233,6 +237,7 @@ namespace Harness::Cli
         options.Script = g_values[OScript];
         options.DataDirectory = g_values[ODataDir];
         options.Console = Has(OConsole);
+        options.View = Has(OView);
         options.Restart = Has(ORestart);
         const bool watch = Has(OWatch);
         static Sources s_sources;

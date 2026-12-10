@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "harness/automation/automation.h"
 #include "harness/common.h"
+#include "harness/live_frame.h"
 #include "harness/platform.h"
 #include "harness/protocol.h"
 #include "loopui/core/crash_internal.h"
@@ -48,9 +49,24 @@ namespace Harness
 
             Host::Offscreen::Instance* Host = nullptr;
             Automation::Engine* Engine = nullptr;
+            LiveFrame::Publisher Live = {};
+            const SChar* LivePrefix = nullptr;
             SArena ReplyArena = {};
             char Line[65536] = {};
         };
+
+        void OnAutomationFrame(void* user)
+        {
+            auto* server = static_cast<Server*>(user);
+            if (server->Live.IsOpen()) server->Live.Publish(server->Host, false);
+        }
+
+        void PublishLatestFrame(Server* server)
+        {
+            if (!server->Live.IsOpen() || !server->Host) return;
+            const u32 current = Host::Offscreen::GetLastOutput(server->Host).Frame;
+            if (current && current != server->Live.LastPublishedFrame()) server->Live.Publish(server->Host, true);
+        }
 
 #if defined(LOOPUI_HOT_RELOAD)
         using GetAppConfigFn = void (*)(Host::Config* out);
@@ -192,7 +208,8 @@ namespace Harness
                 constexpr bool moduleReloaded = false;
 #endif
                 Host::Offscreen::CreateApp(server->Host, &server->App, server->DataDirectory);
-                server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
+                server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
+                if (server->Live.IsOpen()) server->Live.Publish(server->Host, true);
 
                 auto result = Json::MakeObject(arena, 2);
                 Json::ObjectSet(arena, &result, S("reloaded"), Json::MakeBool(true));
@@ -213,7 +230,9 @@ namespace Harness
                 words[i] = Json::AsString(word);
             }
             Crash::NoteCommand(words, count);
-            return Automation::Execute(server->Engine, words, count);
+            const Json::Value& reply = Automation::Execute(server->Engine, words, count);
+            PublishLatestFrame(server);
+            return reply;
         }
 
         bool Send(Server* server, Platform::Connection connection, const Json::Value& value)
@@ -279,18 +298,24 @@ namespace Harness
             desc.SystemDark = !server->Launch.Light;
             desc.ReducedMotion = server->Launch.ReducedMotion;
             desc.Clock = server->Launch.Clock;
+            if (server->LivePrefix && server->LivePrefix[0]) server->Live.Open(server->LivePrefix);
 #if defined(LOOPUI_HOT_RELOAD)
             server->HotArenaWatermark = SArena_LastCreatedId();
 #endif
             server->Host = Host::Offscreen::Create(desc);
 
-            server->Engine = Automation::Create({ server->Host, server->ImageDirectory });
+            server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
+            PublishLatestFrame(server);
 
             while (!Closing(server))
             {
                 Platform::Connection connection;
                 const auto accepted = Platform::Accept(&connection, 10);
-                if (accepted == Result::Waiting) continue;
+                if (accepted == Result::Waiting)
+                {
+                    PublishLatestFrame(server);
+                    continue;
+                }
                 if (accepted != Result::Success)
                 {
                     Platform::WriteError("The harness endpoint failed.\n");
@@ -302,17 +327,19 @@ namespace Harness
             }
 
             Host::BeginProcessShutdown();
+            server->Live.Close();
             if (server->Engine) Automation::Destroy(server->Engine);
             if (server->Host) Host::Offscreen::Destroy(server->Host);
             return server->ExitCode;
         }
 
-        int RunHarness(const SChar* endpoint, const SChar* dataDirectory, const LaunchOptions& launch)
+        int RunHarness(const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix, const LaunchOptions& launch)
         {
             SArena arena = SArena_Make();
             Server* server = SArena_PushAndZeroStruct(&arena, Server);
             *server = {};
             server->Launch = launch;
+            server->LivePrefix = livePrefix;
             if (!Platform::FullPath(dataDirectory, server->DataDirectory, FileSystem::MaxPathLength)
                 || !FileSystem::MakeDirectory(server->DataDirectory)
                 || !FileSystem::JoinPath(server->DataDirectory, S("screenshots"), server->ImageDirectory, FileSystem::MaxPathLength))
@@ -405,6 +432,7 @@ namespace Harness
         {
             const SChar* endpoint = nullptr;
             const SChar* directory = nullptr;
+            const SChar* livePrefix = nullptr;
             LaunchOptions launch = {};
             bool theme = false;
             bool valid = arguments.Count > 2;
@@ -415,6 +443,8 @@ namespace Harness
                 const bool hasValue = i + 1 < arguments.Count;
                 if (Is(argument, S("--data-dir")) && !directory && hasValue)
                     directory = arguments.Values[++i];
+                else if (Is(argument, S("--live-frame")) && !livePrefix && hasValue)
+                    livePrefix = arguments.Values[++i];
                 else if (Is(argument, S("--size")) && !launch.Size.Width && hasValue)
                     valid = Automation::ParseSize(arguments.Values[++i], &launch.Size);
                 else if (Is(argument, S("--scale")) && !launch.Scale && hasValue)
@@ -427,11 +457,11 @@ namespace Harness
                     launch.ReducedMotion = true;
                 else valid = false;
             }
-            if (valid && directory && directory[0]) result = RunHarness(endpoint, directory, launch);
+            if (valid && directory && directory[0]) result = RunHarness(endpoint, directory, livePrefix, launch);
             else
             {
-                Platform::WriteError("usage: App --harness ENDPOINT --data-dir DIRECTORY [--size WxH] [--scale N] [--theme light|dark] "
-                                     "[--clock YYYY-MM-DDTHH:MM] [--reduced-motion]\n");
+                Platform::WriteError("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
+                                     "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion]\n");
                 result = 2;
             }
         }

@@ -7,7 +7,9 @@ namespace Harness::Cli
     namespace
     {
         constexpr u64 c_maxActivityBytes = 4 << 20;
+        constexpr u32 c_activityChunkBytes = 1u << 20;
         constexpr u32 c_maxSummary = 240;
+        constexpr u32 c_maxDetail = 16384;
 
         const SChar* CommandText(const Platform::Arguments& arguments)
         {
@@ -40,14 +42,14 @@ namespace Harness::Cli
             return text;
         }
 
-        Json::Value Summary(const Json::Value& value) { return Shorten(Json::Serialize(&g_arena, value, false), c_maxSummary); }
+        Json::Value DetailJson(const Json::Value& value) { return Shorten(Json::Serialize(&g_arena, value, false), c_maxDetail); }
 
-        u64 WatcherPid(const SChar* session)
+        u64 SessionPid(const SChar* session, const SChar* extension)
         {
             SChar path[c_maxPath];
             byte* data = nullptr;
             u64 size = 0, pid = 0;
-            if (!SessionFile(session, S(".watch"), path) || !FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 64)) return 0;
+            if (!SessionFile(session, extension, path) || !FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 64)) return 0;
             for (u64 i = 0; i < size && data[i] >= '0' && data[i] <= '9'; ++i) pid = pid * 10 + (data[i] - '0');
             return pid;
         }
@@ -100,22 +102,17 @@ namespace Harness::Cli
             }
             if (String(detail))
             {
+                const Json::Value compact = Shorten(Json::AsString(detail), c_maxSummary);
                 Color("\x1b[2m");
-                Print(Json::AsString(detail));
+                Print(Json::AsString(&compact));
                 Color("\x1b[0m");
             }
             Print("\n");
         }
 
-        void PrintEntries(const char* bytes, u32 length)
+        void PrintLine(const char* bytes, u32 length, void*)
         {
-            for (u32 start = 0; start < length && g_watching;)
-            {
-                u32 stop = start;
-                while (stop < length && bytes[stop] != '\n') ++stop;
-                PrintEntry(bytes + start, stop - start);
-                start = stop + 1;
-            }
+            if (g_watching) PrintEntry(bytes, length);
         }
 
         u32 CompleteLines(const char* bytes, u32 length)
@@ -123,6 +120,62 @@ namespace Harness::Cli
             while (length && bytes[length - 1] != '\n') --length;
             return length;
         }
+
+        void DispatchLines(const char* bytes, u32 length, void (*onLine)(const char* bytes, u32 length, void* user), void* user)
+        {
+            for (u32 start = 0; start < length;)
+            {
+                u32 stop = start;
+                while (stop < length && bytes[stop] != '\n') ++stop;
+                u32 trimmed = stop;
+                if (trimmed > start && bytes[trimmed - 1] == '\r') --trimmed;
+                onLine(bytes + start, trimmed - start, user);
+                start = stop + 1;
+            }
+        }
+    }
+
+    void WriteSessionPid(const SChar* path)
+    {
+        SChar pid[32];
+        u32 pidLength = 0;
+        SStr_Format(pid, S("%llu"), (unsigned long long)Platform::CurrentProcessID());
+        const char* pidBytes = Utf8(&g_arena, pid, &pidLength);
+        FileSystem::WriteEntireFileAtomic(path, pidBytes, pidLength);
+    }
+
+    void ReadActivityTail(const SChar* path, u32 tailLines, SArena* arena, u64* offset,
+        void (*onLine)(const char* bytes, u32 length, void* user), void* user)
+    {
+        char* bytes = nullptr;
+        u32 length = 0;
+        u64 size = 0;
+        if (!Platform::ReadAt(path, 0, 0, arena, &bytes, &length, &size)) return;
+        const u64 start = size > c_activityChunkBytes ? size - c_activityChunkBytes : 0;
+        if (!Platform::ReadAt(path, start, c_activityChunkBytes, arena, &bytes, &length, &size)) return;
+        const u32 end = CompleteLines(bytes, length);
+        u32 first = end, seen = 0;
+        while (first > 0 && !(bytes[first - 1] == '\n' && seen++ == tailLines)) --first;
+        DispatchLines(bytes + first, end - first, onLine, user);
+        *offset = start + end;
+    }
+
+    void PollActivityLog(const SChar* path, SArena* arena, u64* offset,
+        void (*onLine)(const char* bytes, u32 length, void* user), void* user)
+    {
+        char* bytes = nullptr;
+        u32 length = 0;
+        u64 size = 0;
+        if (!Platform::ReadAt(path, *offset, c_activityChunkBytes, arena, &bytes, &length, &size)) return;
+        if (size < *offset)
+        {
+            *offset = 0;
+            if (!Platform::ReadAt(path, 0, c_activityChunkBytes, arena, &bytes, &length, &size)) return;
+        }
+        const u32 end = CompleteLines(bytes, length);
+        if (!end) return;
+        DispatchLines(bytes, end, onLine, user);
+        *offset += end;
     }
 
     void Record(const Platform::Arguments& arguments, const SChar* session)
@@ -136,12 +189,13 @@ namespace Harness::Cli
         Set(&entry, S("time"), Text(time));
         Set(&entry, S("command"), Text(CommandText(arguments)));
         Set(&entry, S("exit"), Json::MakeNumber(ExitCode()));
+        if (g_frame) Set(&entry, S("frame"), Json::MakeNumber(g_frame));
         if (g_error)
         {
             Set(&entry, S("error"), Text(g_error));
-            if (!Json::IsNull(&g_details)) Set(&entry, S("details"), Summary(g_details));
+            if (!Json::IsNull(&g_details)) Set(&entry, S("details"), DetailJson(g_details));
         }
-        else if (!Json::IsNull(&g_result)) Set(&entry, S("result"), Summary(g_result));
+        else if (!Json::IsNull(&g_result)) Set(&entry, S("result"), DetailJson(g_result));
         u32 length = 0;
         const char* text = Protocol::Encode(&g_arena, entry, &length);
         Platform::AppendFile(path, text, length);
@@ -149,31 +203,36 @@ namespace Harness::Cli
 
     void OpenConsole(const SChar* session)
     {
-        if (!session || ProcessAlive(WatcherPid(session))) return;
+        if (!session || ProcessAlive(SessionPid(session, S(".watch")))) return;
         SChar self[c_maxPath];
         const SChar* arguments[] = { self, S("watch"), S("--session"), session, S("--tail"), S("1") };
         if (Platform::ExecutablePath(self, c_maxPath) && Platform::OpenTerminal(arguments, 6)) return;
         if (Json::IsObject(&g_result)) Set(&g_result, S("console"), Json::MakeBool(false));
     }
 
+    void OpenView(const SChar* session)
+    {
+        if (!session || ProcessAlive(SessionPid(session, S(".view")))) return;
+        SChar self[c_maxPath];
+        const SChar* arguments[] = { self, S("view"), S("--session"), session };
+        if (Platform::ExecutablePath(self, c_maxPath) && Platform::OpenDetached(arguments, 4)) return;
+        if (Json::IsObject(&g_result)) Set(&g_result, S("view"), Json::MakeBool(false));
+    }
+
     int Watch(const Platform::Arguments& arguments)
     {
-        constexpr u32 c_chunk = 1 << 20;
         Reset();
         i64 tail = 0;
         if (!Parse(arguments, Bit(OSession) | Bit(OTail), 0, 0)
             || !OptionInteger(OTail, 0, 10000, 10, &tail, S("--tail takes an entry count from 0 to 10000.")))
             return Usage();
-        SChar log[c_maxPath], watcher[c_maxPath], pid[32];
+        SChar log[c_maxPath], watcher[c_maxPath];
         if (!SessionFile(g_session.Name, S(".log"), log) || !SessionFile(g_session.Name, S(".watch"), watcher))
         {
             FailTransport(S("session_failed"));
             return Emit(0);
         }
-        u32 pidLength = 0;
-        SStr_Format(pid, S("%llu"), (unsigned long long)Platform::CurrentProcessID());
-        const char* pidBytes = Utf8(&g_arena, pid, &pidLength);
-        FileSystem::WriteEntireFileAtomic(watcher, pidBytes, pidLength);
+        WriteSessionPid(watcher);
 
         g_colors = Platform::EnableColors();
         if (g_colors)
@@ -188,33 +247,13 @@ namespace Harness::Cli
         Print("'. Each command run in it appears here. Close the window or press Ctrl+C to stop.\n");
         Color("\x1b[0m");
 
-        char* bytes = nullptr;
-        u32 length = 0;
-        u64 size = 0, offset = 0;
-        if (Platform::ReadAt(log, 0, 0, &g_arena, &bytes, &length, &size))
-        {
-            const u64 start = size > c_chunk ? size - c_chunk : 0;
-            if (Platform::ReadAt(log, start, c_chunk, &g_arena, &bytes, &length, &size))
-            {
-                const u32 end = CompleteLines(bytes, length);
-                u32 first = end, seen = 0;
-                while (first > 0 && !(bytes[first - 1] == '\n' && seen++ == (u32)tail)) --first;
-                PrintEntries(bytes + first, end - first);
-                offset = start + end;
-            }
-        }
+        u64 offset = 0;
+        ReadActivityTail(log, (u32)tail, &g_arena, &offset, PrintLine, nullptr);
         while (g_watching)
         {
             SArena_Reset(&g_arena);
             Platform::Pause(100);
-            if (!Platform::ReadAt(log, offset, c_chunk, &g_arena, &bytes, &length, &size) || size < offset)
-            {
-                offset = 0;
-                continue;
-            }
-            const u32 end = CompleteLines(bytes, length);
-            PrintEntries(bytes, end);
-            offset += end;
+            PollActivityLog(log, &g_arena, &offset, PrintLine, nullptr);
         }
         return 0;
     }

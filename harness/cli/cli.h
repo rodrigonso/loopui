@@ -14,7 +14,7 @@ namespace Harness::Cli
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
     constexpr const SChar* c_sizeMessage = S("--size takes WIDTHxHEIGHT in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
-        S("run, watch, build, dev, test, new, upgrade, sdk, docs, doctor and version run on their own, not in a script or a test.");
+        S("run, watch, view, build, dev, test, new, upgrade, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
     constexpr const SChar* c_repo = S("rodrigonso/loopui");
@@ -52,7 +52,7 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        OSession, ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OConsole, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
+        OSession, ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OConsole, OView, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
         OSdk, OConfig, OArch, OReleaseHarness, OTarget, ORestart, ONoHotReload, ORaw,
         OptionCount
     };
@@ -109,10 +109,12 @@ namespace Harness::Cli
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
         bool Console = false;
+        bool View = false;
         LaunchOptions Launch = {};
     };
     extern Session g_session;
     extern bool g_openConsole;
+    extern bool g_openView;
     extern bool g_connected;
 
     bool ValidSessionName(const SChar* name);
@@ -124,7 +126,7 @@ namespace Harness::Cli
     void Disconnect();
     void DetailError(const Json::Value* error);
     Json::Value StopApp();
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, const LaunchOptions& launch);
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, bool view, const LaunchOptions& launch);
     bool ReloadApp(const SChar* libraryPath);
     void Start();
     void Stop();
@@ -171,8 +173,15 @@ namespace Harness::Cli
     void AddCompilerWarnings(Json::Value* result);
 
     void Record(const Platform::Arguments& arguments, const SChar* session);
+    void WriteSessionPid(const SChar* path);
+    void ReadActivityTail(const SChar* path, u32 tailLines, SArena* arena, u64* offset,
+        void (*onLine)(const char* bytes, u32 length, void* user), void* user);
+    void PollActivityLog(const SChar* path, SArena* arena, u64* offset,
+        void (*onLine)(const char* bytes, u32 length, void* user), void* user);
     void OpenConsole(const SChar* session);
+    void OpenView(const SChar* session);
     int Watch(const Platform::Arguments& arguments);
+    int View(const Platform::Arguments& arguments);
 
     struct ScriptLines
     {
