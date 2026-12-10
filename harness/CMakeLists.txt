@@ -47,7 +47,6 @@ if(LOOPUI_BUILD_CLI)
         cli/session.cpp
         cli/start.cpp
         cli/test.cpp
-        cli/upgrade.cpp
         cli/view.cpp)
     target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
     target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")

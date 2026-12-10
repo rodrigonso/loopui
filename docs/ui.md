@@ -64,8 +64,8 @@ own — uniformity is the point, so a caller never has to check:
 Adjacent-icon slots are named **leading** and **trailing** everywhere, never prefix/suffix.
 
 For exact `#include` paths, option builders, state methods, and result fields of every component,
-run `loopui docs api <Component> --raw` (generated on demand from `loopui/` public headers). A few
-shared interaction conventions apply across component families:
+run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated locally via
+`loopui_arch`). A few shared interaction conventions apply across component families:
 
 - **Pickers** (`DatePicker`, `TimePicker`, `ColorPicker`, `ComboBox`) report live edits in
   `Result::Changed` as the user interacts, commit and close the flyout with `Result::Committed`,

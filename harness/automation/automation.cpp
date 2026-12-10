@@ -247,7 +247,7 @@ namespace Harness::Automation
             const auto* name = Field(selector, S("name"));
             const auto* text = Field(selector, S("text"));
             const auto* in = Field(selector, S("in"));
-            return (id || type || identity || name || text) && (!id || Equal(Field(element, S("id")), id))
+            return (id || type || identity || name || text || in) && (!id || Equal(Field(element, S("id")), id))
                 && (!type || Equal(Field(element, S("type")), type))
                 && (!identity || Equal(Field(element, S("elementId")), identity))
                 && (!name || Equal(Field(element, S("name")), name))
@@ -411,10 +411,12 @@ namespace Harness::Automation
         {
             const SChar* wanted[3] = {};
             constexpr const SChar* c_keys[3] = { S("id"), S("type"), S("name") };
+            const Json::Value* in = nullptr;
             if (String(selector)) wanted[0] = Json::AsString(selector);
             else if (selector && Json::IsObject(selector))
             {
                 if (Field(selector, S("elementId"))) return;
+                in = Field(selector, S("in"));
                 const auto* path = Field(selector, S("path"));
                 if (path && Json::IsArray(path) && path->ArrayValue.Count)
                     wanted[0] = Json::AsString(&path->ArrayValue.Items[path->ArrayValue.Count - 1]);
@@ -448,52 +450,58 @@ namespace Harness::Automation
                 return Near(query, actual, *distance);
             };
             const auto* elements = Elements();
-            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+            auto scan = [&](bool scoped)
             {
-                const auto* element = &elements->ArrayValue.Items[i];
-                Candidate candidate = { element, 0, 0 };
-                bool allNear = true, anyEqual = false;
-                for (u32 k = 0; k < 3; ++k)
+                for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
                 {
-                    if (!wanted[k]) continue;
-                    const auto* value = Field(element, c_keys[k]);
-                    const SChar* actual = String(value) ? Json::AsString(value) : S("");
-                    u32 distance = UINT32_MAX;
-                    bool exact = false;
-                    if (matchField(wanted[k], actual, &distance, &exact))
+                    const auto* element = &elements->ArrayValue.Items[i];
+                    if (scoped && !Inside(element, in)) continue;
+                    Candidate candidate = { element, 0, 0 };
+                    bool allNear = true, anyEqual = false;
+                    for (u32 k = 0; k < 3; ++k)
                     {
-                        if (exact) anyEqual = true;
-                        else
+                        if (!wanted[k]) continue;
+                        const auto* value = Field(element, c_keys[k]);
+                        const SChar* actual = String(value) ? Json::AsString(value) : S("");
+                        u32 distance = UINT32_MAX;
+                        bool exact = false;
+                        if (matchField(wanted[k], actual, &distance, &exact))
                         {
-                            ++candidate.Inexact;
-                            candidate.Distance += distance;
-                        }
-                        continue;
-                    }
-                    const u32 altKey = k == 0 && !wanted[2] ? 2u : (k == 2 && !wanted[0] ? 0u : 3u);
-                    if (altKey < 3)
-                    {
-                        const auto* altValue = Field(element, c_keys[altKey]);
-                        const SChar* altActual = String(altValue) ? Json::AsString(altValue) : S("");
-                        u32 altDistance = UINT32_MAX;
-                        bool altExact = false;
-                        if (matchField(wanted[k], altActual, &altDistance, &altExact))
-                        {
-                            candidate.Inexact += altExact ? 1u : 2u;
-                            candidate.Distance += altDistance;
+                            if (exact) anyEqual = true;
+                            else
+                            {
+                                ++candidate.Inexact;
+                                candidate.Distance += distance;
+                            }
                             continue;
                         }
+                        const u32 altKey = k == 0 && !wanted[2] ? 2u : (k == 2 && !wanted[0] ? 0u : 3u);
+                        if (altKey < 3)
+                        {
+                            const auto* altValue = Field(element, c_keys[altKey]);
+                            const SChar* altActual = String(altValue) ? Json::AsString(altValue) : S("");
+                            u32 altDistance = UINT32_MAX;
+                            bool altExact = false;
+                            if (matchField(wanted[k], altActual, &altDistance, &altExact))
+                            {
+                                candidate.Inexact += altExact ? 1u : 2u;
+                                candidate.Distance += altDistance;
+                                continue;
+                            }
+                        }
+                        allNear = false;
+                        ++candidate.Inexact;
+                        candidate.Distance += distance;
                     }
-                    allNear = false;
-                    ++candidate.Inexact;
-                    candidate.Distance += distance;
+                    if (!allNear && !anyEqual) continue;
+                    InsertTop(best, &found, c_maxSuggestions, candidate, [](const Candidate& a, const Candidate& b)
+                    {
+                        return a.Inexact < b.Inexact || (a.Inexact == b.Inexact && a.Distance < b.Distance);
+                    });
                 }
-                if (!allNear && !anyEqual) continue;
-                InsertTop(best, &found, c_maxSuggestions, candidate, [](const Candidate& a, const Candidate& b)
-                {
-                    return a.Inexact < b.Inexact || (a.Inexact == b.Inexact && a.Distance < b.Distance);
-                });
-            }
+            };
+            if (in) scan(true);
+            if (!found) scan(false);
             if (found)
             {
                 auto suggestions = Json::MakeArray(g->Arena, found);
@@ -1058,7 +1066,23 @@ namespace Harness::Automation
             {
                 const auto* target = Resolve(selector);
                 if (!target) return false;
-                if (!IsTextEditor(target)) return Fail(S("not_text_target"));
+                if (!IsTextEditor(target))
+                {
+                    const auto* targetId = Field(target, S("elementId"));
+                    if (String(targetId))
+                    {
+                        const auto* elements = Elements();
+                        auto editors = Json::MakeArray(g->Arena, 4);
+                        for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+                        {
+                            const auto* candidate = &elements->ArrayValue.Items[i];
+                            if (candidate != target && IsTextEditor(candidate) && Within(candidate, *targetId))
+                                Json::ArrayPush(g->Arena, &editors, Describe(candidate));
+                        }
+                        if (editors.ArrayValue.Count) Detail(S("textTargets"), editors);
+                    }
+                    return Fail(S("not_text_target"));
+                }
                 if (Flag(Field(target, S("data")), S("readOnly"))) return Fail(S("read_only_target"));
                 const Json::Value identity = Keep(Field(target, S("elementId")));
                 if (!PointerReleased() || !Press(identity)) return false;
@@ -1662,6 +1686,8 @@ namespace Harness::Automation
             if (Flag(behavior, S("selected"))) Set(&result, S("selected"), Json::MakeBool(true));
             if (IsClipped(element)) Set(&result, S("clipped"), Json::MakeBool(true));
             if (HasScrollOverflow(element)) Set(&result, S("scrollable"), Json::MakeBool(true));
+            if (Flag(behavior, S("draggable"))) Set(&result, S("draggable"), Json::MakeBool(true));
+            if (Flag(behavior, S("droppable"))) Set(&result, S("droppable"), Json::MakeBool(true));
             if (const auto* focus = Field(Field(element, S("state")), S("keyboardFocus"));
                 String(focus) && !Is(Json::AsString(focus), S("none")))
                 Set(&result, S("focused"), Json::MakeBool(true));
@@ -1694,12 +1720,38 @@ namespace Harness::Automation
             return result;
         }
 
+        void AddFieldHint(const Json::Value& fields, Json::Value* dest)
+        {
+            const Json::Value* own = &g->Snapshot.ElementDefaults;
+            if (!Json::IsObject(own)) return;
+            auto unknown = Json::MakeArray(g->Arena, 4);
+            for (u32 i = 0; i < fields.ArrayValue.Count; ++i)
+            {
+                const auto& path = fields.ArrayValue.Items[i];
+                if (!Json::IsArray(&path) || !path.ArrayValue.Count) continue;
+                const SChar* top = Json::AsString(&path.ArrayValue.Items[0]);
+                if (Field(own, top)) continue;
+                bool dup = false;
+                for (u32 j = 0; j < unknown.ArrayValue.Count; ++j)
+                    if (Is(Json::AsString(&unknown.ArrayValue.Items[j]), top)) { dup = true; break; }
+                if (!dup) Json::ArrayPush(g->Arena, &unknown, Text(top));
+            }
+            if (!unknown.ArrayValue.Count) return;
+            if (Json::IsNull(dest)) *dest = Object();
+            Set(dest, S("unknownFields"), unknown);
+            auto valid = Json::MakeArray(g->Arena, own->ObjectValue.Count);
+            for (u32 i = 0; i < own->ObjectValue.Count; ++i)
+                Json::ArrayPush(g->Arena, &valid, Text(own->ObjectValue.Members[i].Key));
+            Set(dest, S("availableFields"), valid);
+        }
+
         void QueryCommand(const Command& c)
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
             if (!Target(c) && !c.OnlyDiagnostics && !c.OnlyInteractive)
             {
                 g->Result = View(c.Depth, fields);
+                if (fields) AddFieldHint(*fields, &g->Hint);
                 return;
             }
             g->Result = Json::MakeArray(g->Arena, 4);
@@ -1721,6 +1773,7 @@ namespace Harness::Automation
                 Json::ArrayPush(g->Arena, &g->Result, entry);
             }
             if (!g->Result.ArrayValue.Count && hasTarget) AddTypeHint(&c.Target, &g->Hint);
+            if (fields) AddFieldHint(*fields, &g->Hint);
         }
 
         void ClickCommand(const Command& c)

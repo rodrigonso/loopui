@@ -101,9 +101,8 @@ namespace Harness::Platform
             return true;
         }
 
-        void RecordTreeFile(const char* path, u64 modified, u64 size, Tree* tree)
+        void RecordTreeFile(const char* path, u64 modified, Tree* tree)
         {
-            tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
             if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
                 tree->Newest = modified;
         }
@@ -125,7 +124,7 @@ namespace Harness::Platform
                     SChar wideName[NAME_MAX + 1];
                     if (!FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
                 }
-                RecordTreeFile(path, Nanoseconds(info.st_mtimespec), (u64)info.st_size, tree);
+                RecordTreeFile(path, Nanoseconds(info.st_mtimespec), tree);
             });
         }
 
@@ -779,7 +778,7 @@ namespace Harness::Platform
         char name[PATH_MAX];
         struct stat info = {};
         if (!Utf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
-        RecordTreeFile(name, Nanoseconds(info.st_mtimespec), (u64)info.st_size, tree);
+        RecordTreeFile(name, Nanoseconds(info.st_mtimespec), tree);
     }
 
     u64 ModifiedTime(const SChar* path)

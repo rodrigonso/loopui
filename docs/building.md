@@ -91,5 +91,5 @@ it. Once both platform builds succeed, it publishes a GitHub Release with:
 - `SHA256SUMS.txt` covering every release archive
 
 A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease. Apps pin the SDK version and
-SHA-256 in `loopui.json` and update with `loopui upgrade`; see
+SHA-256 in `loopui.json` and update with `loopui sdk upgrade`; see
 [Upgrading LoopUI](harness.md#upgrading-loopui).

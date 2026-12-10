@@ -172,6 +172,69 @@ namespace Harness::Cli
         return FailTransport(S("unknown_app"));
     }
 
+    namespace
+    {
+        struct Sources
+        {
+            SChar Roots[8][c_maxPath] = {};
+            u32 Count = 0;
+            const Json::Value* Resources = nullptr;
+            SChar Skip[c_maxPath] = {};
+            bool HasSkip = false;
+        };
+
+        bool IsSourceFile(const SChar* name)
+        {
+            if (!SStr_CompareIgnoreCaseAscii(name, S("CMakeLists.txt"))
+                || !SStr_CompareIgnoreCaseAscii(name, S("loopui.json")))
+                return true;
+            constexpr const SChar* c_extensions[] = {
+                S(".c"), S(".cc"), S(".cpp"), S(".cxx"),
+                S(".h"), S(".hh"), S(".hpp"), S(".hxx"), S(".inl"), S(".inc"),
+                S(".m"), S(".mm"),
+                S(".hlsl"), S(".metal"), S(".glsl"), S(".vert"), S(".frag"), S(".comp"),
+                S(".cmake"), S(".in"), S(".rc"), S(".manifest"), S(".plist"), S(".def"), S(".natvis"),
+                S(".ico"), S(".icns"),
+            };
+            for (const SChar* ext : c_extensions)
+                if (EndsWith(name, ext)) return true;
+            return false;
+        }
+
+        void FindSources(const Manifest& manifest, const SChar* appName, Sources* sources)
+        {
+            sources->Count = 0;
+            sources->Resources = nullptr;
+            auto add = [&](const SChar* directory)
+            {
+                if (directory && directory[0] && sources->Count < 8 && Platform::FullPath(directory, sources->Roots[sources->Count], c_maxPath))
+                    ++sources->Count;
+            };
+            if (const Json::Value* entry = LookupManifestApp(manifest, appName))
+            {
+                add(StringField(entry, S("sources")));
+                if (const auto* resources = Field(entry, S("resources")); Json::IsArray(resources))
+                    sources->Resources = resources;
+            }
+            for (u32 i = 0; Json::IsArray(&manifest.Sources) && i < manifest.Sources.ArrayValue.Count; ++i)
+                if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));
+            sources->HasSkip = manifest.BinaryDirectory[0] && Platform::FullPath(manifest.BinaryDirectory, sources->Skip, c_maxPath);
+        }
+
+        Platform::Tree Scan(const Sources& sources)
+        {
+            Platform::Tree tree;
+            for (u32 i = 0; i < sources.Count; ++i)
+                Platform::ScanTree(sources.Roots[i], sources.HasSkip ? sources.Skip : nullptr, IsSourceFile, &tree);
+            for (u32 i = 0; sources.Resources && i < sources.Resources->ArrayValue.Count; ++i)
+            {
+                const auto* item = &sources.Resources->ArrayValue.Items[i];
+                if (String(item)) Platform::ScanFile(Json::AsString(item), &tree);
+            }
+            return tree;
+        }
+    }
+
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable)
     {
         if (!Json::IsArray(&manifest.Sources) || !manifest.Sources.ArrayValue.Count) return false;
@@ -205,60 +268,6 @@ namespace Harness::Cli
             return true;
         }
         return FindApp(LoadManifest(), app, true, executable, name, nullptr);
-    }
-
-    namespace
-    {
-        bool IsSourceFile(const SChar* name)
-        {
-            if (!SStr_CompareIgnoreCaseAscii(name, S("CMakeLists.txt"))
-                || !SStr_CompareIgnoreCaseAscii(name, S("loopui.json")))
-                return true;
-            constexpr const SChar* c_extensions[] = {
-                S(".c"), S(".cc"), S(".cpp"), S(".cxx"),
-                S(".h"), S(".hh"), S(".hpp"), S(".hxx"), S(".inl"), S(".inc"),
-                S(".m"), S(".mm"),
-                S(".hlsl"), S(".metal"), S(".glsl"), S(".vert"), S(".frag"), S(".comp"),
-                S(".cmake"), S(".in"), S(".rc"), S(".manifest"), S(".plist"), S(".def"), S(".natvis"),
-                S(".ico"), S(".icns"),
-            };
-            for (const SChar* ext : c_extensions)
-                if (EndsWith(name, ext)) return true;
-            return false;
-        }
-    }
-
-    void FindSources(const Manifest& manifest, const SChar* appName, Sources* sources)
-    {
-        sources->Count = 0;
-        sources->Resources = nullptr;
-        auto add = [&](const SChar* directory)
-        {
-            if (directory && directory[0] && sources->Count < 8 && Platform::FullPath(directory, sources->Roots[sources->Count], c_maxPath))
-                ++sources->Count;
-        };
-        if (const Json::Value* entry = LookupManifestApp(manifest, appName))
-        {
-            add(StringField(entry, S("sources")));
-            if (const auto* resources = Field(entry, S("resources")); Json::IsArray(resources))
-                sources->Resources = resources;
-        }
-        for (u32 i = 0; Json::IsArray(&manifest.Sources) && i < manifest.Sources.ArrayValue.Count; ++i)
-            if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));
-        sources->HasSkip = manifest.BinaryDirectory[0] && Platform::FullPath(manifest.BinaryDirectory, sources->Skip, c_maxPath);
-    }
-
-    Platform::Tree Scan(const Sources& sources)
-    {
-        Platform::Tree tree;
-        for (u32 i = 0; i < sources.Count; ++i)
-            Platform::ScanTree(sources.Roots[i], sources.HasSkip ? sources.Skip : nullptr, IsSourceFile, &tree);
-        for (u32 i = 0; sources.Resources && i < sources.Resources->ArrayValue.Count; ++i)
-        {
-            const auto* item = &sources.Resources->ArrayValue.Items[i];
-            if (String(item)) Platform::ScanFile(Json::AsString(item), &tree);
-        }
-        return tree;
     }
 
     bool ParseBuildOptions(BuildOptions* options)

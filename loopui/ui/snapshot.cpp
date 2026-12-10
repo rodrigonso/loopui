@@ -293,6 +293,13 @@ namespace UI
             const Json::Value* icon = OwnIcon(cap[index].Data);
             for (u32 i = index + 1; i < count && cap[i].Depth > cap[index].Depth && len < c_maxName;)
             {
+                const Element& child = *cap[i].Source;
+                if (child.Behavior.MouseClickable || child.Behavior.KeyboardFocusable)
+                {
+                    const u16 depth = cap[i].Depth;
+                    for (++i; i < count && cap[i].Depth > depth; ++i) {}
+                    continue;
+                }
                 const Json::Value* part = OwnName(cap[i].Data);
                 if (!part) { if (!icon) icon = OwnIcon(cap[i].Data); ++i; continue; }
                 if (len) text[len++] = u' ';

@@ -35,7 +35,7 @@ loopui stop                         # always, including after a failure
 - `loopui perf` counts the work the app does: elements built, text shaped, draws and more. The
   counts are the same on every run, so `perf --reset`, act, then `perf text.shaped == 0` holds a
   test to a budget.
-- To move LoopUI to a newer release, run `loopui upgrade` (or `loopui upgrade 0.2.0`), then
+- To move LoopUI to a newer release, run `loopui sdk upgrade` (or `loopui sdk upgrade 0.2.0`), then
   `loopui test`, and fix what the release's changelog says changed.
 
 ## Reference

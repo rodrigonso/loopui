@@ -178,9 +178,8 @@ namespace Harness::Platform
             return true;
         }
 
-        void RecordTreeFile(const SChar* path, u64 modified, u64 size, Tree* tree)
+        void RecordTreeFile(const SChar* path, u64 modified, Tree* tree)
         {
-            tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
             if (modified > tree->Newest)
             {
                 tree->Newest = modified;
@@ -201,8 +200,7 @@ namespace Harness::Platform
                 }
                 if (accept && !accept((const SChar*)entry.cFileName)) return;
                 const u64 modified = ((u64)entry.ftLastWriteTime.dwHighDateTime << 32) | entry.ftLastWriteTime.dwLowDateTime;
-                const u64 size = ((u64)entry.nFileSizeHigh << 32) | entry.nFileSizeLow;
-                RecordTreeFile(path, modified, size, tree);
+                RecordTreeFile(path, modified, tree);
             });
         }
 
@@ -768,8 +766,7 @@ namespace Harness::Platform
         if (!GetFileAttributesExW((LPCWSTR)path, GetFileExInfoStandard, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
             return;
         const u64 modified = ((u64)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
-        const u64 size = ((u64)info.nFileSizeHigh << 32) | info.nFileSizeLow;
-        RecordTreeFile(path, modified, size, tree);
+        RecordTreeFile(path, modified, tree);
     }
 
     u64 ModifiedTime(const SChar* path)

@@ -123,7 +123,7 @@ namespace UI
 
                 Color fontColor = options.Text.FontColor.Or(isActive ? activeFont : inactiveFont);
 
-                BeginContainer(KeyedID(S("__segment"), i), segOpts);
+                BeginContainer<SegmentedButtonItemResult>(KeyedID(S("__segment"), i), segOpts);
                 {
                     if (items[i].Icon)
                     {

@@ -38,7 +38,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `--no-build` to launch an existing binary without building).
 - **Compiler diagnostics:** `start`, `build`, and `test` return structured `compilerErrors` on
   `build_failed` and `compilerWarnings` on success. Treat every compiler warning as a bug.
-- **Never run `start --watch` or `loopui view`:** they never return.
+- **Never run `loopui view`:** it opens a blocking viewer window for a person and never returns.
 - **Release builds strip the harness** (`harness_disabled`) unless opted in with
   `tools/build.ps1 -Configuration Release -ReleaseHarness` (`build.sh Release --release-harness`).
 - **Sessions & settings:** `--session NAME` (before or after the command) isolates parallel
@@ -56,8 +56,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `edit.deleteWordPrevious`, `edit.moveDocumentEnd`) instead of Ctrl-style chords for editing
   shortcuts that differ between Windows and macOS.
 - **SDK & template:** `loopui new Name [--path DIR] [--sdk VER|PATH]` scaffolds a minimal app
-  with `loopui.json` (no git submodule). `loopui build`, `loopui sdk`, `loopui docs`,
-  `loopui doctor`, and `loopui upgrade [version]` manage builds and SDKs under `LOOPUI_HOME`.
+  with `loopui.json` (no git submodule). `loopui build`, `loopui sdk` (`list|install|upgrade|remove`),
+  `loopui docs`, and `loopui doctor` manage builds and SDKs under `LOOPUI_HOME`.
   When editing `templates/app`, run `loopui test LoopUITemplateApp templates/app/tests`.
 - **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - **Architecture queries (`loopui_arch`):** Extract compiler-verified dependencies and APIs into a

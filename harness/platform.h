@@ -68,7 +68,6 @@ namespace Harness::Platform
     void CloseLibrary(Library* library);
     struct Tree
     {
-        u64 Stamp = 0;
         u64 Newest = 0;
         SChar NewestPath[1024] = {};
     };

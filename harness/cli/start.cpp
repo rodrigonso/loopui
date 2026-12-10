@@ -5,23 +5,6 @@ namespace Harness::Cli
 {
     namespace
     {
-        void AwaitChange(const Sources& sources)
-        {
-            u64 stamp = sources.Built;
-            while (stamp == sources.Built)
-            {
-                Platform::Pause(250);
-                stamp = Scan(sources).Stamp;
-            }
-            for (;;)
-            {
-                Platform::Pause(150);
-                const u64 next = Scan(sources).Stamp;
-                if (next == stamp) return;
-                stamp = next;
-            }
-        }
-
         struct StartOptions
         {
             const SChar* App = nullptr;
@@ -94,29 +77,27 @@ namespace Harness::Cli
                 && launch.ReducedMotion == kept.ReducedMotion;
         }
 
-        bool ParseStartOptions(StartOptions* options, bool allowLoop)
+        bool ParseStartOptions(StartOptions* options)
         {
             *options = {};
             if (!ParseBuildOptions(&options->Build) || !ParseLaunchOptions(&options->Launch)) return false;
             options->App = g_positionalCount ? g_positionals[0] : nullptr;
-            options->Script = allowLoop ? g_values[OScript] : nullptr;
+            options->Script = g_values[OScript];
             options->DataDirectory = g_values[ODataDir];
             options->View = Has(OView);
             options->Restart = Has(ORestart);
-            if (allowLoop && Has(OScript) && Is(g_values[OScript], S("-")))
-                return Invalid(S("--script takes a file: start runs the script after every build."));
-            if (allowLoop && Has(OWatch) && options->Build.NoBuild)
-                return Invalid(S("--watch cannot be used with --no-build."));
+            if (Has(OScript) && Is(g_values[OScript], S("-")))
+                return Invalid(S("--script takes a file."));
             if (options->App && IsPath(options->App))
             {
-                if ((allowLoop && Has(OWatch)) || options->Restart || options->Build.HasConfig || options->Build.HasArch
+                if (options->Restart || options->Build.HasConfig || options->Build.HasArch
                     || options->Build.ReleaseHarness || options->Build.Sdk)
                     return Invalid(S("Starting an executable path does not build, so build options cannot be used."));
             }
             return true;
         }
 
-        void RunStart(const StartOptions& options, Sources* sources)
+        void RunStart(const StartOptions& options)
         {
             SChar executable[c_maxPath];
             const SChar* app = options.App;
@@ -231,11 +212,6 @@ namespace Harness::Cli
 
             if (!ok || !foundApp) return;
 
-            if (sources)
-            {
-                FindSources(manifest, name, sources);
-                sources->Built = Scan(*sources).Stamp;
-            }
             const SChar* dataDirectory = nullptr;
             LaunchOptions launch = {};
             bool view = false;
@@ -286,30 +262,22 @@ namespace Harness::Cli
     void StartInScript()
     {
         StartOptions options;
-        if (ParseStartOptions(&options, false)) RunStart(options, nullptr);
+        if (ParseStartOptions(&options)) RunStart(options);
     }
 
     int StartCmd(const Platform::Arguments& arguments)
     {
         Reset();
-        const u32 allowed = Bit(ONoBuild) | Bit(ORestart) | Bit(OScript) | Bit(OWatch) | Bit(ODataDir) | Bit(OView)
+        const u32 allowed = Bit(ONoBuild) | Bit(ORestart) | Bit(OScript) | Bit(ODataDir) | Bit(OView)
             | c_buildOptions | c_launchOptions;
         StartOptions options;
-        if (!Parse(arguments, allowed, 0, 1) || !ParseStartOptions(&options, true)) return Usage();
-        const bool watch = Has(OWatch);
-        static Sources s_sources;
-        for (;;)
-        {
-            Reset();
-            RunStart(options, watch ? &s_sources : nullptr);
-            Record(arguments, g_session.Name);
-            if (g_openView) OpenView(g_session.Name);
-            int code = Emit(0);
-            if (!code && options.Script) code = RunLines(options.Script, false);
-            Disconnect();
-            if (!watch || !s_sources.Count) return code;
-            Platform::WriteError("Watching the sources: a change builds and restarts the app. Press Ctrl+C to stop.\n");
-            AwaitChange(s_sources);
-        }
+        if (!Parse(arguments, allowed, 0, 1) || !ParseStartOptions(&options)) return Usage();
+        RunStart(options);
+        Record(arguments, g_session.Name);
+        if (g_openView) OpenView(g_session.Name);
+        int code = Emit(0);
+        if (!code && options.Script) code = RunLines(options.Script, false);
+        Disconnect();
+        return code;
     }
 }

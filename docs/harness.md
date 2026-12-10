@@ -53,14 +53,13 @@ loopui [--session NAME] <command> [arguments]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH] [--script FILE] [--watch] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. `--view` opens a live viewer window showing the screen the agent sees. See [Edit, build, look](#edit-build-look). |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH] [--script FILE] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. `--view` opens a live viewer window showing the screen the agent sees. See [Edit, build, look](#edit-build-look). |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
 | `test [app] [file\|dir ...] [--only TEXT] [--no-build] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
 | `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Makes a new app from LoopUI's template with `loopui.json`, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
-| `upgrade [version]` | Installs a LoopUI SDK release (the newest unless named) and updates `loopui.json` with its version and SHA-256. It takes no session. See [Upgrading LoopUI](#upgrading-loopui). |
-| `sdk [list \| install [ver] \| remove <ver>]` | Lists installed source SDKs under `LOOPUI_HOME` (along with the active SDK's `path` and `docs`), or installs (SHA-256 verified) / removes a release. |
+| `sdk [list \| install [ver] \| upgrade [ver] \| remove <ver>]` | Lists installed source SDKs under `LOOPUI_HOME` (along with the active SDK's `path` and `docs`), installs (SHA-256 verified) or removes a release, or upgrades `loopui.json` to the newest (or named) release. See [Upgrading LoopUI](#upgrading-loopui). |
 | `docs [topic\|symbol [query]] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory, reads a guide, filters its `##` sections by `query`, or searches the compiler-generated `api.md` reference directly when given a symbol/header name (for example `loopui docs TextInput --raw` or `loopui docs api TextInput --raw`). `--raw` prints plain text/Markdown instead of JSON. |
 | `doctor` | Checks the local toolchain (CMake, Ninja, LLVM/Windows SDK or Xcode, git, curl, tar) and installed SDKs. |
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
@@ -71,7 +70,7 @@ loopui [--session NAME] <command> [arguments]
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags and scalar values) of visible interactive elements unless `--fields` is specified. |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags including `disabled`/`selected`/`clipped`/`scrollable`/`draggable`/`droppable`/`focused`, and scalar values) of visible interactive elements unless `--fields` is specified. Unknown top-level keys in `--fields` attach `hint.unknownFields` and `hint.availableFields`. |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
@@ -80,7 +79,7 @@ loopui [--session NAME] <command> [arguments]
 | `hover <target>` | Rests the pointer on the target and steps until the hover lands, without pressing anything. |
 | `drag <target> --to <id> \| --by DX,DY [--modifiers A+B]` | Presses the left button on the target, moves in steps to the centre of the `--to` element or by `DX,DY` logical pixels, rests a frame and releases. Returns `{"from":{x,y},"to":{x,y}}`. |
 | `drop <target> [--files P,P] [--virtual P,P] [--url URL] [--plain TEXT] [--html HTML] [--image PNG] [--hold]` | Drags what another app would offer in over the window, to the target, and drops it: file paths, virtual files (a file's name and bytes, as a browser offers an image), a URL, plain text, HTML, a PNG image, or several at once as a browser does. Returns the element that took it as `target`, `at`, and the `kinds` it carried. `--hold` leaves the drag over the target, to check its highlight; a later `drop` moves it on, dropping what it holds unless given something new, and `drop --leave` carries it away. See [Drops from other apps](#drops-from-other-apps). |
-| `type [id] <text>` | Clicks the id to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
+| `type [target] <text>` | Clicks the target to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
 | `key <chord>` | Presses and releases a key: `enter`, `escape`, `arrow-down`, `a`, `A`, `+`, `Primary+s`, `Shift+Tab`. |
 | `key --action <id> [--modifiers M]` | Presses the chord an action is bound to on this platform, such as `edit.deleteWordPrevious` (Ctrl+Backspace on Windows, Option+Backspace on macOS); `--modifiers Shift` extends a selection. The result gives the `chord`. |
 | `scroll <target> [up\|down\|left\|right [N]] [--by DX,DY] [--unit pixel\|line] [--phase P] [--modifiers M]` | Scrolls by pixel (default) or line deltas (`--by DX,DY`, positive right and down), or by a direction (`up`, `down`, `left`, `right`) with an optional positive distance (default 300 px or 3 lines), with optional gesture phase (`none`, `began`, `changed`, `momentum`, `ended`, `cancelled`). |
@@ -129,7 +128,7 @@ are separated by spaces; `"..."` quotes with the escapes `\"`, `\\`, `\n` and `\
 quotes literally. Blank lines and lines starting with `#` are skipped. Every line uses the
 script's `--session` and prints its own result with a `line` number. The script stops at the
 first failure unless `--keep-going`, and exits with the worst code of its lines. A script cannot
-`run` another, or `view`, `build`, `test`, `new`, `upgrade`, `sdk`, `docs`, `doctor`, or `version`; neither can a test.
+`run` another, or `view`, `build`, `test`, `new`, `sdk`, `docs`, `doctor`, or `version`; neither can a test.
 
 **Smaller output.** `--fields` keeps only the named element fields (a dotted path such as
 `data.value` keeps one nested value), always with `id` and `elementId`. `query --depth N` keeps
@@ -242,13 +241,6 @@ says. A failure with no error to point at, as when CMake or the build script fai
 end of the `output` instead. For the Gallery, a change to one of its files takes about
 two seconds from the command to the app running again.
 
-`start --watch` does the same and then waits: whenever a file changes in the app's source
-directory or the framework's, it builds, restarts and runs the script again. A failed build is
-reported and the next change tried. It is for a person working beside an agent or alone, and
-never returns; between builds the app answers other commands as usual. An app that writes its
-data inside its own source directory would set it off, so keep `--data-dir` out of there.
-Editing a `.test` file does not, and does not make the build stale either.
-
 ## Tests
 
 `loopui test` turns scripts into a test suite. An app's tests live in `.test` files in a
@@ -332,7 +324,7 @@ The app is initialized as a git repository (when `git` is installed), with its f
 | `.github/workflows/build.yml` | Installs the `loopui` CLI and runs `loopui test` on Windows and macOS |
 
 When run from an unreleased local LoopUI checkout, `loopui.json` records the local `path` and the
-result includes a `warnings` note; run `loopui upgrade` to pin a published release. Then `new`
+result includes a `warnings` note; run `loopui sdk upgrade` to pin a published release. Then `new`
 builds the app and runs its tests:
 
 ```json
@@ -378,13 +370,13 @@ LoopUI is released as `vX.Y.Z` tags, listed with their changes in
 only fixes bugs. An app moves to a release with:
 
 ```sh
-loopui upgrade                # the newest release
-loopui upgrade 0.2.0          # or a named one, newer or older
+loopui sdk upgrade            # the newest release
+loopui sdk upgrade 0.2.0      # or a named one, newer or older
 loopui test                   # rebuild with the new SDK and run the tests
 git commit -am "Upgrade LoopUI to v0.2.0"
 ```
 
-`upgrade` fetches the release's `SHA256SUMS.txt` and `LoopUI-<ver>-src.tar.gz`, verifies the
+`sdk upgrade` fetches the release's `SHA256SUMS.txt` and `LoopUI-<ver>-src.tar.gz`, verifies the
 SHA-256 checksum, installs the SDK under `LOOPUI_HOME/sdk/v<ver>/`, and rewrites `loopui.json`.
 
 ```json
@@ -418,13 +410,16 @@ additional metadata:
 `--text` matches an element whose own `text` or `label` is exactly the text. With `--type`, it
 matches an element of that type that shows the text or holds an element that does, so
 `--type collectionRow --text media` finds the row whose title is `media`, where `--name` would
-need the row's whole name, every cell joined. `--in ID` narrows any other target option to the
-elements inside an element with that id, as when several tables have rows with the same ids.
+need the row's whole name, every cell joined. `--in ID` narrows a target (either a bare id such as
+`click --in files __row:1` or target options such as `--type collectionRow --in files`) to the
+elements inside an element with that id, and also works standalone on `query` (e.g.
+`query --interactive --in ID`).
 
 A `--path` is an exact chain of local IDs from the logical root, excluding `__root`, and cannot
 be combined with other filters. Actions and assertions need exactly one match; otherwise they
 fail with `missing_target` or `ambiguous_target`. A `missing_target` lists up to five
-`suggestions`, the elements whose id, type or name is closest to what was asked for. When
+`suggestions` (scoped to `--in` when matches exist inside that container), the elements whose id,
+type or name is closest to what was asked for. When
 `--type` matches no mounted element, `query` adds a top-level `hint` (and `missing_target`
 adds to `details`) with `typeSuggestions` (closest mounted types) or `mountedTypes` (all
 currently mounted types). An
@@ -442,7 +437,7 @@ assert field.value == "Hello"
 assert count.text != 0
 wait count.text >= 3
 assert title.text contains Draft
-assert --type dialog .open == true
+assert --type modal .open == true
 assert __root.geometry.border.width >= 900
 ```
 
@@ -548,7 +543,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
+| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and
@@ -700,10 +695,10 @@ request `UI::FrameReason::Animation` every frame still report in `requesters` on
   one whose Droppable element something covers, such as a modal's scrim, with `blocked_target`.
   Either way the drag is carried away, as a person would after seeing the OS refuse it.
 
-Typing checks for an editable, focused input (`not_text_target`, `read_only_target`,
-`focus_failed`) and stops with `focus_changed` if focus moves mid-text. Text is limited to 8192
-UTF-16 units and delivered in batches. Complete raw pointer sequences before targeted clicks or
-scrolls (`pointer_busy`).
+Typing checks for an editable, focused input (`not_text_target` — listing descendant `textTargets`
+when aimed at a composite wrapper like `numberField` — `read_only_target`, `focus_failed`) and stops
+with `focus_changed` if focus moves mid-text. Text is limited to 8192 UTF-16 units and delivered in
+batches. Complete raw pointer sequences before targeted clicks or scrolls (`pointer_busy`).
 
 Beyond the element tree, the snapshot root carries the routing state these checks use: `focus`,
 `hot`, `active`, `focusState`, and `pointer` with its logical position, `buttons`, and the

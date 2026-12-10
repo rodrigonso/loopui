@@ -14,10 +14,9 @@ namespace Harness::Cli
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
     constexpr const SChar* c_sizeMessage = S("--size takes WxH in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
-        S("run, view, build, test, new, upgrade, sdk, docs, doctor and version run on their own, not in a script or a test.");
+        S("run, view, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
-    constexpr const SChar* c_repo = S("rodrigonso/loopui");
 
     extern SArena* g_arena;
     extern SArena* g_scriptArena;
@@ -53,7 +52,7 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OView, OReducedMotion, OScript, OWatch, OOnly, ONoBuild, OPath,
+        ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OView, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
         OSdk, OConfig, OArch, OReleaseHarness, ORestart, ONoHotReload, ORaw,
         OptionCount
     };
@@ -160,16 +159,6 @@ namespace Harness::Cli
         const SChar* Root = S("");
     };
 
-    struct Sources
-    {
-        SChar Roots[8][c_maxPath] = {};
-        u32 Count = 0;
-        const Json::Value* Resources = nullptr;
-        SChar Skip[c_maxPath] = {};
-        bool HasSkip = false;
-        u64 Built = 0;
-    };
-
     Manifest LoadManifest(const SChar* config = nullptr, const SChar* arch = nullptr);
     Manifest LoadSelfManifest();
     bool HasManifestApp(const Manifest& manifest, const SChar* app);
@@ -178,8 +167,6 @@ namespace Harness::Cli
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
     bool IsPath(const SChar* app);
     bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
-    void FindSources(const Manifest& manifest, const SChar* appName, Sources* sources);
-    Platform::Tree Scan(const Sources& sources);
     bool CheckBuilt(const SChar* executable, const Manifest* manifest = nullptr);
     // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
     // warnings, with paths relative to root.
@@ -216,9 +203,7 @@ namespace Harness::Cli
 
     bool MakeDirectories(const SChar* path);
     void ForwardSlashes(SChar* path);
-    const SChar* StripLeadingV(const SChar* version);
     int RunCommand(const SChar* const* arguments, u32 count, const SChar** output, u32 timeoutMs = 10 * 60 * 1000);
-    bool ValidVersionString(const SChar* version);
 
     struct Project
     {
@@ -236,11 +221,7 @@ namespace Harness::Cli
     void MaybeWarnCliOlder(Json::Value* result, const SChar* sdkVersion, const SChar* context, const SChar* note = nullptr);
     bool FindProjectAt(const SChar* directory, Project* project);
     bool FindProject(Project* project);
-    bool ProjectBuildDir(const Project& project, const SChar* arch, SChar* out, u32 capacity);
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
-    bool FetchLatestRelease(const SChar** outTag);
-    bool FetchReleaseSha256(const SChar* tag, const SChar* assetName, SChar* hexOut, u32 capacity);
-    bool InstallSdk(const SChar* version, const SChar* expectedSha256, SChar* sdkDirOut, SChar* actualSha256Out, bool* alreadyInstalled);
     bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
         bool* isLocalOut = nullptr, bool reportError = true);
     bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
@@ -250,7 +231,6 @@ namespace Harness::Cli
     int BuildCmd(const Platform::Arguments& arguments);
     int Test(const Platform::Arguments& arguments);
     int New(const Platform::Arguments& arguments);
-    int Upgrade(const Platform::Arguments& arguments);
     int Sdk(const Platform::Arguments& arguments);
     int Docs(const Platform::Arguments& arguments);
     int Doctor(const Platform::Arguments& arguments);

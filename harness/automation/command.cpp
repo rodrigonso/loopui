@@ -31,7 +31,8 @@ namespace Harness::Automation
         constexpr u64 Bit(Option option) { return 1ull << option; }
         constexpr u64 c_frame = Bit(OFrame);
         constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
-        constexpr u64 c_target = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText) | Bit(OIn);
+        constexpr u64 c_targetIdentity = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText);
+        constexpr u64 c_target = c_targetIdentity | Bit(OIn);
         constexpr const SChar* c_operators[] = { S("=="), S("!="), S("<"), S("<="), S(">"), S(">="), S("contains") };
         bool IsOperator(const SChar* word)
         {
@@ -109,11 +110,19 @@ namespace Harness::Automation
             bool Target(const SChar* positional)
             {
                 Json::Value* selector = &Out->Target;
+                const bool identityOptions = HasAny(c_targetIdentity);
                 const bool options = HasAny(c_target);
-                if (positional && options) return Invalid(S("Give the target as an id or as options, not both."));
+                if (positional && identityOptions) return Invalid(S("Give the target as an id or as options, not both."));
                 if (positional)
                 {
-                    *selector = Text(positional);
+                    if (!Has(OIn))
+                    {
+                        *selector = Text(positional);
+                        return true;
+                    }
+                    *selector = Object();
+                    Set(selector, S("id"), Text(positional));
+                    Set(selector, S("in"), Text(Value(OIn)));
                     return true;
                 }
                 if (!options) return true;
@@ -127,8 +136,8 @@ namespace Harness::Automation
                     Set(selector, S("path"), path);
                     return true;
                 }
-                if (Has(OIn) && !Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText))
-                    return Invalid(S("--in narrows another target option, such as --text or --type."), S("--in"));
+                if (Has(OIn) && Out->Verb != Verb::Query && !identityOptions)
+                    return Invalid(S("--in narrows a target, such as an id, --text or --type."), S("--in"));
                 if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText) && !Has(OIn))
                 {
                     *selector = Text(Value(OId));
@@ -215,7 +224,7 @@ namespace Harness::Automation
 
             bool Condition()
             {
-                const bool options = HasAny(c_target);
+                const bool options = HasAny(c_targetIdentity);
                 const SChar* subject = PositionalCount ? Positionals[0] : nullptr;
                 const SChar *id = nullptr, *path = nullptr;
                 u32 next = 0;
@@ -298,7 +307,7 @@ namespace Harness::Automation
 
             bool Resize()
             {
-                return ParseSize(Positionals[0], &Out->Size)
+                return (PositionalCount == 1 && ParseSize(Positionals[0], &Out->Size))
                     || Invalid(S("resize takes WxH in logical pixels from 1 to 16384."));
             }
 
@@ -515,7 +524,7 @@ namespace Harness::Automation
 
             bool Scroll()
             {
-                const u32 argIndex = HasAny(c_target) ? 0 : 1;
+                const u32 argIndex = HasAny(c_targetIdentity) ? 0 : 1;
                 if (argIndex && !PositionalCount) return Invalid(S("This command needs a target: an element id or target options."));
                 if (!Target(argIndex ? Positionals[0] : nullptr)) return false;
 
@@ -656,7 +665,7 @@ namespace Harness::Automation
                 if (PositionalCount <= 1) return OptionalTarget();
 
                 const u32 first = PositionalCount == 4 ? 1 : 0;
-                if (PositionalCount == 2 || (first && HasAny(c_target)))
+                if (PositionalCount == 2 || (first && HasAny(c_targetIdentity)))
                     return Invalid(S("A perf assertion is [id] counter operator number, such as perf layout.computed < 500."));
                 if (HasAny(Bit(OTop) | Bit(OBy))) return Invalid(S("--top and --by shape a report, not an assertion."));
                 if (!Target(first ? Positionals[0] : nullptr)) return false;
@@ -701,7 +710,7 @@ namespace Harness::Automation
             u32 MaxPositionals;
         };
         constexpr VerbInfo c_verbs[] = {
-            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 1, 1 },
+            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 0, 2 },
             { S("query"), Verb::Query, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
             { S("screenshot"), Verb::Screenshot, &Parser::Screenshot,

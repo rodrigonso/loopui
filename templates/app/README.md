@@ -46,7 +46,7 @@ the pinned SDK's documentation.
 Move `loopui.json` to the newest LoopUI release (or a named one), rebuild and run the tests:
 
 ```sh
-loopui upgrade                          # or: loopui upgrade 0.2.0
+loopui sdk upgrade                      # or: loopui sdk upgrade 0.2.0
 loopui test
 git commit -am "Upgrade LoopUI"
 ```

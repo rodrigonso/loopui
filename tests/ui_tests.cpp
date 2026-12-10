@@ -5481,6 +5481,9 @@ namespace
 
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
+        // AccessibleName on collection containers does not concatenate interactive child row texts.
+        const Json::Value* listEl = Automation::Result(DO(engine, "query list --depth 0"));
+        CHECK(listEl && listEl->ArrayValue.Count == 1 && !Json::Get(&listEl->ArrayValue.Items[0], S("name")));
         DO(engine, "key b --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 2);
         DO(engine, "key b --wait");
@@ -5907,6 +5910,18 @@ namespace
         DO(engine, "assert nan_num.value == 5");
         DO(engine, "assert huge_num.value == 1000000000000000");
 
+        // AccessibleName skips nested interactive descendants (stepper IconButtons).
+        const Json::Value* numField = Automation::Result(DO(engine, "query --id __field --in nan_num --depth 0"));
+        CHECK(numField && numField->ArrayValue.Count == 1 && !Json::Get(&numField->ArrayValue.Items[0], S("name")));
+
+        // Typing into a composite wrapper hints its descendant textInput targets.
+        const Json::Value& numType = FAILS(engine, "type nan_num 12", "not_text_target");
+        const Json::Value* textTargets = ErrorDetail(numType, S("textTargets"));
+        CHECK(textTargets && Json::IsArray(textTargets) && textTargets->ArrayValue.Count == 1
+            && IsText(Json::Get(&textTargets->ArrayValue.Items[0], S("id")), S("__field")));
+        DO(engine, "type --in nan_num __field 12");
+        FAILS(engine, "type --in nan_num 12", "invalid_arguments");
+
         // RevealNode works with frame-arena nodes and terminates on cyclic parent chains.
         DO(engine, "assert __row:3 missing");
         DO(engine, "click reveal --wait");
@@ -6253,6 +6268,37 @@ namespace
             SStr_Format(shotCmd, S("screenshot --out '%s' --reference '%s'"), outPng, badPng);
             const Json::Value& badRef = Fails(engine, shotCmd, S("invalid_image"), __LINE__);
             CHECK(ErrorDetail(badRef, S("path")) != nullptr);
+
+            // query --fields hints on unknown top-level field names, and stays quiet on valid ones.
+            const Json::Value& badFields = DO(engine, "query scroller --depth 0 --fields id,rect,visible");
+            const Json::Value* fieldHint = Json::Get(&badFields, S("hint"));
+            const Json::Value* unknownFields = fieldHint ? Json::Get(fieldHint, S("unknownFields")) : nullptr;
+            const Json::Value* availFields = fieldHint ? Json::Get(fieldHint, S("availableFields")) : nullptr;
+            CHECK(unknownFields && Json::IsArray(unknownFields) && unknownFields->ArrayValue.Count == 2);
+            CHECK(availFields && Json::IsArray(availFields) && availFields->ArrayValue.Count >= 10);
+            const Json::Value& goodFields = DO(engine, "query scroller --depth 0 --fields id,geometry.border");
+            CHECK(!Json::Get(&goodFields, S("hint")));
+
+            // query --in <id> scopes standalone queries (e.g. --interactive) without requiring --type/--text.
+            const Json::Value* scopedInteractive = Automation::Result(DO(engine, "query --interactive --in scroller"));
+            CHECK(scopedInteractive && Json::IsArray(scopedInteractive) && scopedInteractive->ArrayValue.Count >= 2);
+
+            // --in <container> combines naturally with a bare positional <id> across verbs.
+            const Json::Value& scopedMiss = FAILS(engine, "click --in scroller bottom_b", "missing_target");
+            const Json::Value* scopedSugs = ErrorDetail(scopedMiss, S("suggestions"));
+            CHECK(scopedSugs && Json::IsArray(scopedSugs) && scopedSugs->ArrayValue.Count == 1
+                && IsText(Json::Get(&scopedSugs->ArrayValue.Items[0], S("id")), S("bottom_btn")));
+            DO(engine, "assert --in scroller bottom_btn");
+            DO(engine, "assert --in scroller bottom_btn.type == button");
+            DO(engine, "scroll --in scroller --into-view bottom_btn");
+            DO(engine, "perf --in scroller bottom_btn text.shaped >= 0");
+            FAILS(engine, "assert --in scroller", "invalid_arguments");
+            FAILS(engine, "click --in scroller --id bottom_btn bottom_btn", "invalid_arguments");
+
+            // resize 800 600 explains the canonical WxH format instead of generic arg-count error.
+            const Json::Value& badResize = FAILS(engine, "resize 800 600", "invalid_arguments");
+            const Json::Value* badResizeMsg = ErrorDetail(badResize, S("message"));
+            CHECK(badResizeMsg && Json::IsString(badResizeMsg) && Contains(Json::AsString(badResizeMsg), S("WxH")));
         }
 
         Close(app);

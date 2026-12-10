@@ -10,7 +10,7 @@ namespace Harness::Cli
             { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
             { S("--theme"), true }, { S("--clock"), true },
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--view"), false }, { S("--reduced-motion"), false },
-            { S("--script"), true }, { S("--watch"), false }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
+            { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
         };
@@ -36,7 +36,6 @@ namespace Harness::Cli
             { S("view"), View, true, S("default") },
             { S("build"), BuildCmd, false, S("default") },
             { S("new"), New, false, S("default") },
-            { S("upgrade"), Upgrade, false, S("default") },
             { S("sdk"), Sdk, false, S("default") },
             { S("docs"), Docs, false, S("default") },
             { S("doctor"), Doctor, false, S("default") },
@@ -77,7 +76,7 @@ namespace Harness::Cli
             "\n"
             "Session (--session NAME may appear before or after the command)\n"
             "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
-            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--watch] [--view] [--data-dir DIR]\n"
+            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--view] [--data-dir DIR]\n"
             "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
             "                                                Build (or hot-reload if running) and launch the app\n"
             "                                                offscreen at WxH logical pixels (1280x800 by default).\n"
@@ -86,8 +85,7 @@ namespace Harness::Cli
             "                                                sources changed. --restart forces a full rebuild and\n"
             "                                                fresh process; --no-build launches an existing binary\n"
             "                                                without building (failing with stale_build if sources\n"
-            "                                                are newer). --view opens a live viewer window; --watch\n"
-            "                                                repeats on source changes for a person (never returns).\n"
+            "                                                are newer). --view opens a live viewer window.\n"
             "                                                --scale, --theme and --reduced-motion set the display\n"
             "                                                scale (1 by default), system theme (dark) and motion;\n"
             "                                                --clock sets local time (e.g. 2026-01-15T09:30).\n"
@@ -121,10 +119,9 @@ namespace Harness::Cli
             "  build [app] [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload]\n"
             "        [--keep-going] [--sdk VER|PATH]\n"
             "                                                Ensure the pinned SDK is installed and build the app.\n"
-            "  upgrade [version]                             Install a LoopUI SDK release (newest unless named) and\n"
-            "                                                update loopui.json with its version and SHA-256.\n"
-            "  sdk [list | install [ver] | remove <ver>]\n"
-            "                                                List installed SDKs (and active SDK path/docs), install, or remove.\n"
+            "  sdk [list | install [ver] | upgrade [ver] | remove <ver>]\n"
+            "                                                List installed SDKs (and active SDK path/docs), install,\n"
+            "                                                upgrade loopui.json to a release, or remove an SDK.\n"
             "  docs [topic|symbol [query]] [--raw] [--sdk VER|PATH]\n"
             "                                                List guides, read a guide or API symbol, or filter sections\n"
             "                                                by query (--raw prints plain text instead of JSON).\n"
@@ -155,10 +152,11 @@ namespace Harness::Cli
             "                                                the drag over it; drop --leave carries it away.\n"
             "  click, hover, drag and drop take --offset X,Y: where in the target to aim, from its top-left,\n"
             "  rather than its centre.\n"
-            "  type [id] <text>                              Types into the id, or the focused input.\n"
+            "  type [target] <text>                          Types into the target, or the focused input.\n"
             "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
             "  key --action <id> [--modifiers Shift]         Press what the action is bound to here, e.g. edit.deleteWordPrevious.\n"
             "  scroll <target> [up|down|left|right [N]] [--by DX,DY] [--unit pixel|line] [--phase P] [--modifiers A+B]\n"
+            "                                                --unit defaults to pixel (direction default: 300px or 3 lines).\n"
             "  scroll --into-view <target>                   Scroll scrollable ancestors so the target is in view.\n"
             "  magnify <target> [--delta F] [--phase P] [--modifiers A+B]\n"
             "  pointer <move|down|up> X,Y [--button left|right|middle] [--modifiers A+B]\n"
@@ -176,13 +174,15 @@ namespace Harness::Cli
             "  perf [target] <count> <op> <number>           Check a count: perf text.shaped == 0.\n"
             "  perf --reset                                  Start counting again from zero.\n"
             "\n"
-            "A target is an element id, or --id, --type, --name, --text, --element 0x..., --path a/b/c,\n"
-            "and --in ID to keep to the elements inside one with that id.\n"
+            "A target is an element id, or target options (--id, --type, --name, --text, --element 0x...,\n"
+            "or standalone root-to-leaf --path a/b/c). Add --in ID to restrict to elements inside that id\n"
+            "(works with an id or target options, and standalone on query).\n"
             "A condition is a target, then missing, or a property, an operator and a value: field missing,\n"
             "field.value == Hello, count.text >= 3. Operators: == != < <= > >= contains. A property is read\n"
             "from data unless it is one of the element's own fields: value is data.value. With target\n"
-            "options, write the property as .path: --type dialog .open == true.\n"
+            "options, write the property as .path: --type modal .open == true.\n"
             "App commands accept --frame N, which fails with stale_frame if the UI has moved on.\n";
+        constexpr const char* c_helpHint = "Run 'loopui --help' for usage.\n";
 
         bool ExtractSession(SArena* arena, const Platform::Arguments& input, Platform::Arguments* stripped,
             const SChar** sessionOut, bool* hasSessionOut)
@@ -412,7 +412,7 @@ namespace Harness::Cli
     int Usage()
     {
         const int code = Emit(0);
-        Platform::WriteError(c_usage);
+        Platform::WriteError(c_helpHint);
         return code;
     }
 
@@ -511,7 +511,7 @@ namespace Harness::Cli
         g_session.Name = hasSession ? session : S("default");
         const int code = Execute(stripped, 0);
         Disconnect();
-        if (Is(g_error, S("invalid_arguments"))) Platform::WriteError(c_usage);
+        if (Is(g_error, S("invalid_arguments"))) Platform::WriteError(c_helpHint);
         return code;
     }
 }
