@@ -874,6 +874,7 @@ namespace Host
             {
                 if (unloadingModuleBase && unloadingModuleSize)
                 {
+                    UI::Internal::CheckOrphanStatePoolLeaks();
                     S_FAIL_IF(EventQueue::FindCallInRange(instance->Events, unloadingModuleBase, unloadingModuleSize) != nullptr,
                         S("A queued EventQueue::Call points into the unloading hot-reload module. Stop and join background "
                           "threads in App::Shutdown() before returning."));

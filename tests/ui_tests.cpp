@@ -2872,7 +2872,7 @@ namespace
         {
             const Json::Value* report = Automation::Result(DO(app->Engine, "perf"));
             const Json::Value* memory = report ? Json::Get(report, S("memory")) : nullptr;
-            const Json::Value* value = memory ? Json::Get(memory, S("arenaCommitted")) : nullptr;
+            const Json::Value* value = memory ? Json::Get(memory, S("committed")) : nullptr;
             return value ? Json::AsUInt(value) : UINT64_MAX;
         };
         DO(app->Engine, "wait --frames 10");
@@ -3259,6 +3259,82 @@ namespace
         FAILS(app->Engine, "perf --reset --top 2", "invalid_arguments");
         FAILS(app->Engine, "perf elements.built == 0 --top 2", "invalid_arguments");
         FAILS(app->Engine, "perf --by layout", "invalid_arguments");
+        Close(app);
+    }
+
+    struct PerfStateApp
+    {
+        static inline UI::Accordion::State* Owned = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Owned = nullptr; }
+
+        static void Shutdown()
+        {
+            UI::Accordion::ReleaseState(Owned);
+            Owned = nullptr;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(8));
+            if (UI::Button(S("add"), SString_Literal(frame, S("Add"))).Activated() && !Owned)
+                Owned = UI::Accordion::MakeState();
+            if (UI::Button(S("remove"), SString_Literal(frame, S("Remove"))).Activated() && Owned)
+            {
+                UI::Accordion::ReleaseState(Owned);
+                Owned = nullptr;
+            }
+            if (Owned)
+            {
+                UI::Accordion::Begin(S("acc"), Owned);
+                UI::Accordion::End(Owned);
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void PerfStatesAndPools()
+    {
+        Session* app = OpenFor<PerfStateApp>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "perf states.live == 0");
+        DO(app->Engine, "perf states.change == 0");
+
+        DO(app->Engine, "click add --wait");
+        DO(app->Engine, "perf states.created == 1");
+        DO(app->Engine, "perf states.released == 0");
+        DO(app->Engine, "perf states.change == 1");
+        DO(app->Engine, "perf states.live == 1");
+
+        const Json::Value* report = Automation::Result(DO(app->Engine, "perf"));
+        const Json::Value* memory = report ? Json::Get(report, S("memory")) : nullptr;
+        CHECK(memory && Json::Get(memory, S("framePeak")) && Json::Get(memory, S("committed")) && Json::Get(memory, S("committedChange")));
+        const Json::Value* pools = memory ? Json::Get(memory, S("pools")) : nullptr;
+        CHECK(pools && Json::IsArray(pools) && pools->ArrayValue.Count > 0);
+        bool sawStatePool = false, sawElementPool = false;
+        for (u32 i = 0; pools && i < pools->ArrayValue.Count; ++i)
+        {
+            const Json::Value* entry = &pools->ArrayValue.Items[i];
+            const Json::Value* name = Json::Get(entry, S("name"));
+            const Json::Value* kind = Json::Get(entry, S("kind"));
+            const Json::Value* live = Json::Get(entry, S("live"));
+            const Json::Value* committed = Json::Get(entry, S("committed"));
+            if (IsText(kind, S("state")) && IsText(name, S("UI::Accordion::State")) && live && Json::AsUInt(live) == 1 && committed && Json::AsUInt(committed) > 0)
+                sawStatePool = true;
+            if (IsText(kind, S("element")) && live && Json::AsUInt(live) > 0)
+                sawElementPool = true;
+        }
+        CHECK(sawStatePool && sawElementPool);
+
+        DO(app->Engine, "click remove --wait");
+        DO(app->Engine, "perf states.released == 1");
+        DO(app->Engine, "perf states.change == 0");
+        DO(app->Engine, "perf states.live == 0");
+
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf states.live == 0");
         Close(app);
     }
 
@@ -7435,6 +7511,7 @@ namespace
         { "TouchpadGesturesAndMagnify", TouchpadGesturesAndMagnify },
         { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },
         { "PerfCounts", PerfCounts },
+        { "PerfStatesAndPools", PerfStatesAndPools },
         { "CustomComponentHelpers", CustomComponentHelpers },
         { "RichTextComponent", RichTextComponent },
         { "RichTextViewportCullingAndCaching", RichTextViewportCullingAndCaching },

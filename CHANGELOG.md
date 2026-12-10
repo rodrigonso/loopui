@@ -19,9 +19,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   and a shared O(K log K) sweep-line span flattener under `UI::TextCore`.
 - Added `UI::Input::ClearDefaultBindings(...)` and `UI::Input::Builtins::TabActions` to reclaim
   unlocked built-in default shortcuts during `App::Initialize`.
+- Added component state lifecycle counters (`states.live`, `states.created`, `states.released`,
+  `states.change`), per-pool breakdown (`memory.pools`), `SPool` crash-region attribution, and
+  hot-reload orphan state leak checks to the harness and runtime.
 
 ### Changed
 
+- Renamed `perf` memory report fields to `memory.framePeak`, `memory.committed`, and
+  `memory.committedChange` (replacing `frameArenaPeak`, `arenaCommitted`, and
+  `arenaCommittedChange`).
 - Unified all stateful UI components on opaque `struct State;`, arena-free `MakeState(...)`, and
   paired `ReleaseState(State*)` backed by internal state pools with loud leak detection at shutdown,
   and normalized retained rich text into `UI::RichText::State`, `MakeState`, `ReleaseState`, `Set`,

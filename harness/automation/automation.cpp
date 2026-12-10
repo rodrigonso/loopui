@@ -18,6 +18,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
+#include "loopui/ui/ui_internal.h"
 #include <algorithm>
 #include <math.h>
 
@@ -1869,6 +1870,22 @@ namespace Harness::Automation
             Set(&built, S("retired"), count(Counter::ElementsRetired));
             Set(&report, S("elements"), built);
 
+            UI::Internal::MemorySnapshot memSnapshot = {};
+            if (!Closed())
+            {
+                Host::BindContext(Host::Offscreen::GetContext(g->Host));
+                memSnapshot = UI::Internal::SnapshotMemory(&g->Arena);
+            }
+
+            const u64 statesCreated = Perf::Get(Counter::StatesCreated);
+            const u64 statesReleased = Perf::Get(Counter::StatesReleased);
+            auto states = Object();
+            Set(&states, S("live"), Amount(memSnapshot.StateLive));
+            Set(&states, S("created"), Amount(statesCreated));
+            Set(&states, S("released"), Amount(statesReleased));
+            Set(&states, S("change"), Json::MakeNumber((f64)((i64)statesCreated - (i64)statesReleased)));
+            Set(&report, S("states"), states);
+
             auto layout = Object();
             Set(&layout, S("computed"), count(Counter::LayoutComputed));
             Set(&layout, S("cached"), count(Counter::LayoutCached));
@@ -1892,9 +1909,30 @@ namespace Harness::Automation
 
             auto memory = Object();
             const u64 committed = Perf::GetCommitted();
-            Set(&memory, S("frameArenaPeak"), Amount(Perf::GetFrameArenaPeak()));
-            Set(&memory, S("arenaCommitted"), Amount(committed));
-            Set(&memory, S("arenaCommittedChange"), Json::MakeNumber((f64)(i64)(committed - Perf::GetCommittedAtReset())));
+            Set(&memory, S("framePeak"), Amount(Perf::GetFrameArenaPeak()));
+            Set(&memory, S("committed"), Amount(committed));
+            Set(&memory, S("committedChange"), Json::MakeNumber((f64)(i64)(committed - Perf::GetCommittedAtReset())));
+            if (memSnapshot.PoolCount > 1)
+            {
+                std::sort(memSnapshot.Pools, memSnapshot.Pools + memSnapshot.PoolCount, [](const UI::Internal::PoolStats& a, const UI::Internal::PoolStats& b)
+                {
+                    if (a.Committed != b.Committed) return a.Committed > b.Committed;
+                    if (a.Live != b.Live) return a.Live > b.Live;
+                    return SStr_Compare(a.Name, b.Name) < 0;
+                });
+            }
+            auto pools = Json::MakeArray(&g->Arena, memSnapshot.PoolCount);
+            for (u32 i = 0; i < memSnapshot.PoolCount; ++i)
+            {
+                const UI::Internal::PoolStats& p = memSnapshot.Pools[i];
+                auto entry = Object();
+                Set(&entry, S("name"), Text(p.Name));
+                Set(&entry, S("kind"), Text(p.Kind));
+                Set(&entry, S("live"), Amount(p.Live));
+                Set(&entry, S("committed"), Amount(p.Committed));
+                Json::ArrayPush(&g->Arena, &pools, entry);
+            }
+            Set(&memory, S("pools"), pools);
             Set(&report, S("memory"), memory);
 
             if (Perf::GetElements().Truncated) Set(&report, S("truncated"), Json::MakeBool(true));

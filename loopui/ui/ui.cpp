@@ -19,7 +19,7 @@ namespace UI
 
         struct DeferredStateFree
         {
-            SPool* Slots = nullptr;
+            StatePoolNode* Pool = nullptr;
             void (*Destroy)(void*) = nullptr;
             void* Ptr = nullptr;
         };
@@ -27,8 +27,9 @@ namespace UI
         void FinishDeferredStateFree(void* ctx)
         {
             auto* node = (DeferredStateFree*)ctx;
+            node->Pool->PendingFrees--;
             if (node->Destroy) node->Destroy(node->Ptr);
-            SPool_Free(node->Slots, node->Ptr);
+            SPool_Free(node->Pool->Slots, node->Ptr);
         }
 
         StatePoolNode* FindStatePool(StatePoolNode* head, const StatePoolDesc& desc)
@@ -53,7 +54,7 @@ namespace UI
                 S_FAIL_IF(g_orphanPoolCount >= c_maxOrphanStatePools, S("Too many context-less state pools"));
                 node = &g_orphanPoolNodes[g_orphanPoolCount++];
             }
-            *node = { &desc, SPool_Create({ .Name = desc.Name, .SlotSize = desc.SlotSize, .SlotAlignment = desc.SlotAlignment }), head };
+            *node = { &desc, SPool_Create({ .Name = desc.Name, .SlotSize = desc.SlotSize, .SlotAlignment = desc.SlotAlignment }), 0, head };
             head = node;
             return node;
         }
@@ -723,6 +724,7 @@ namespace UI
 
     void* Internal::AllocState(const StatePoolDesc& desc)
     {
+        Perf::Count(Perf::Counter::StatesCreated);
         return SPool_Alloc(FindOrCreateStatePool(g_Context, desc)->Slots);
     }
 
@@ -732,16 +734,64 @@ namespace UI
         StatePoolNode* pool = g_Context ? FindStatePool(g_Context->StatePools, desc) : nullptr;
         if (!pool) pool = FindStatePool(g_orphanStatePools, desc);
         S_FAIL_IF(!pool, S("State pool is missing"));
+        Perf::Count(Perf::Counter::StatesReleased);
         if (IsFrameDataActive())
         {
+            pool->PendingFrees++;
             DeferredStateFree* node = SArena_PushStruct(GetArena(), DeferredStateFree);
-            *node = { pool->Slots, desc.Destroy, ptr };
+            *node = { pool, desc.Destroy, ptr };
             DeferFrameCleanup(FinishDeferredStateFree, node);
             return;
         }
         if (desc.Destroy) desc.Destroy(ptr);
         SPool_Free(pool->Slots, ptr);
     }
+
+    Internal::MemorySnapshot Internal::SnapshotMemory(SArena* arena)
+    {
+        MemorySnapshot snapshot = {};
+        Context* ctx = g_Context;
+        if (!ctx || !arena) return snapshot;
+
+        u32 totalPools = 0;
+        for (const StatePoolNode* node = ctx->StatePools; node; node = node->Next) totalPools++;
+        for (const ElementDataPool* node = ctx->DataPools; node; node = node->Next) totalPools++;
+        if (!totalPools) return snapshot;
+
+        PoolStats* pools = SArena_PushArray<PoolStats>(arena, totalPools);
+        u32 count = 0;
+
+        for (const StatePoolNode* node = ctx->StatePools; node; node = node->Next)
+        {
+            const u32 rawLive = SPool_Live(node->Slots);
+            const u32 live = rawLive > node->PendingFrees ? rawLive - node->PendingFrees : 0;
+            const u64 committed = (u64)SPool_Committed(node->Slots);
+            snapshot.StateLive += live;
+            if (!live && !committed) continue;
+
+            const char* ascii = node->Desc && node->Desc->Name ? node->Desc->Name : "state";
+            const u32 len = (u32)strlen(ascii);
+            SChar* name = SArena_PushArray<SChar>(arena, len + 1);
+            SStr_FromUtf8(ascii, len, name, len + 1);
+            pools[count++] = { name, S("state"), live, committed };
+        }
+
+        for (const ElementDataPool* node = ctx->DataPools; node; node = node->Next)
+        {
+            const u32 live = SPool_Live(node->Slots);
+            const u64 committed = (u64)SPool_Committed(node->Slots);
+            if (!live && !committed) continue;
+
+            const SChar* name = node->Type && node->Type->Name ? node->Type->Name : S("element");
+            pools[count++] = { name, S("element"), live, committed };
+        }
+
+        snapshot.Pools = pools;
+        snapshot.PoolCount = count;
+        return snapshot;
+    }
+
+    void Internal::CheckOrphanStatePoolLeaks() { CheckStatePoolLeaks(g_orphanStatePools); }
 
     void Internal::ShutdownProcess()
     {

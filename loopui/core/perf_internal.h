@@ -17,6 +17,8 @@ namespace Perf
         ElementsBuilt,
         ElementsCreated,
         ElementsRetired,
+        StatesCreated,
+        StatesReleased,
         LayoutComputed,
         LayoutCached,
         TextRequests,
