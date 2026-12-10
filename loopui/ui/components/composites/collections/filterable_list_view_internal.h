@@ -8,6 +8,7 @@ namespace UI::FilterableListView::Internal
         u32 LastFrameBuilt = 0;
         u8 AppearanceApplied : 1 = false;
         u8 FocusRequested : 1 = false;
+        u8 ReseedPending : 1 = false;
     };
 
     struct FilterBarParams
@@ -27,8 +28,8 @@ namespace UI::FilterableListView::Internal
     {
         TextInput::Result Input = {};
         Input::NavigateInfo Navigate = {};
-        u8 ReseedCursor : 1 = false;
     };
 
     FilterBarResult BuildFilterBar(const SChar* id, TextInput::State* input, FilterSession* session, const FilterBarParams& params);
+    bool ApplyPendingCursorReseed(FilterSession* session, ListView::State* list, const ListView::Model& rows, bool defer);
 }

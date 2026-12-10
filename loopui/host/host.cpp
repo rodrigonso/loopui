@@ -650,6 +650,7 @@ namespace Host
             return FinishOutput(context, output);
         }
 
+        UI::Internal::ResolveKeyEvents();
         Crash::NotePhase(Crash::Phase::Begin);
         if (context->App.Begin) context->App.Begin();
         const u64 buildStartTick = Time::GetHighResTicks();

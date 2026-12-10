@@ -12,7 +12,7 @@ namespace Harness::Automation
             OFrame, OWait, OId, OType, OName, OPath, OElement, OX, OY, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
-            OUnit, OPhase, ODelta,
+            OUnit, OPhase, ODelta, OIntoView,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -25,7 +25,7 @@ namespace Harness::Automation
             { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true }, { S("--files"), true },
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false }, { S("--interactive"), false },
-            { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true },
+            { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true }, { S("--into-view"), false },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
@@ -516,11 +516,20 @@ namespace Harness::Automation
 
             bool Scroll()
             {
-                i64 x = 0, y = 0;
-                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()
-                    || !OptionInteger(OX, -10000, 10000, 0, &x, S("--x takes pixels from -10000 to 10000."))
-                    || !OptionInteger(OY, -10000, 10000, 0, &y, S("--y takes pixels from -10000 to 10000.")))
-                    return false;
+                const u32 argIndex = HasAny(c_target) ? 0 : 1;
+                if (argIndex && !PositionalCount) return Invalid(S("This command needs a target: an element id or target options."));
+                if (!Target(argIndex ? Positionals[0] : nullptr)) return false;
+
+                const u32 extra = PositionalCount - argIndex;
+                if (Has(OIntoView))
+                {
+                    if (extra || HasAny(Bit(OX) | Bit(OY) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers)))
+                        return Invalid(S("scroll --into-view takes only a target and optional --wait."));
+                    Out->ScrollIntoView = true;
+                    return true;
+                }
+
+                if (!PointerModifiers() || !ParseGesturePhase()) return false;
                 if (Has(OUnit))
                 {
                     const SChar* unit = Value(OUnit);
@@ -528,10 +537,35 @@ namespace Harness::Automation
                     else if (Is(unit, S("line"))) Out->ScrollUnit = Input::ScrollUnit::Line;
                     else return Invalid(S("--unit takes pixel or line."));
                 }
+
+                if (extra > 0)
+                {
+                    if (extra > 2) return Invalid(S("scroll takes an optional direction (up, down, left or right) and amount."));
+                    if (HasAny(Bit(OX) | Bit(OY))) return Invalid(S("Use either a direction (up, down, left, right) or --x/--y, not both."));
+                    i64 amount = Out->ScrollUnit == Input::ScrollUnit::Line ? 3 : 300;
+                    if (extra == 2 && !ParseInteger(Positionals[argIndex + 1], 1, 10000, &amount))
+                        return Invalid(S("scroll distance takes a positive integer from 1 to 10000."));
+                    struct Direction { const SChar* Name; i32 X, Y; };
+                    constexpr Direction c_dirs[] = { { S("down"), 0, 1 }, { S("up"), 0, -1 }, { S("right"), 1, 0 }, { S("left"), -1, 0 } };
+                    for (const Direction& d : c_dirs)
+                    {
+                        if (!Is(Positionals[argIndex], d.Name)) continue;
+                        Out->ScrollX = (f32)(d.X * amount);
+                        Out->ScrollY = (f32)(d.Y * amount);
+                        return true;
+                    }
+                    return Invalid(S("scroll direction takes up, down, left or right."));
+                }
+
+                i64 x = 0, y = 0;
+                if (!OptionInteger(OX, -10000, 10000, 0, &x, S("--x takes pixels from -10000 to 10000."))
+                    || !OptionInteger(OY, -10000, 10000, 0, &y, S("--y takes pixels from -10000 to 10000.")))
+                    return false;
                 const bool zeroDeltaAllowed = Out->GesturePhase == Input::GesturePhase::Began
                     || Out->GesturePhase == Input::GesturePhase::Ended
                     || Out->GesturePhase == Input::GesturePhase::Cancelled;
-                if (!Has(OX) && !Has(OY) && !zeroDeltaAllowed) return Invalid(S("scroll needs --x or --y."));
+                if (!HasAny(Bit(OX) | Bit(OY)) && !zeroDeltaAllowed)
+                    return Invalid(S("scroll needs --x, --y, a direction (up/down/left/right), or --into-view."));
                 Out->ScrollX = (f32)x;
                 Out->ScrollY = (f32)y;
                 return true;
@@ -692,7 +726,7 @@ namespace Harness::Automation
             { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
             { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
             { S("scroll"), Verb::Scroll, &Parser::Scroll,
-                c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
+                c_frame | c_target | Bit(OWait) | Bit(OX) | Bit(OY) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
             { S("magnify"), Verb::Magnify, &Parser::Magnify,
                 c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
             { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 3, 3 },

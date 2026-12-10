@@ -337,6 +337,7 @@ namespace UI::Internal
     void InitInput(SArena* permanentArena);
     void DestroyInput(Context* ctx);
     void BeginFrameInput(u32 doubleClickTimeMs);
+    void ResolveKeyEvents();
     void BeginBuildInput();
     void SyncElementInput(Element* element);
     void FinishBuildInput();

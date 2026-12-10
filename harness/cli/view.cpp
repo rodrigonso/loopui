@@ -289,7 +289,7 @@ namespace Harness::Cli
                 if (argCount >= 2) SStr_Format(dst.Headline, 160, S("%s = %s"), args[0], args[1]);
                 else if (hasJson && Json::IsObject(&detailJson))
                 {
-                    const SChar* th = StringField(&detailJson, S("theme"));
+                    const SChar* th = StringField(&detailJson, S("effectiveTheme"));
                     const auto* sc = Field(&detailJson, S("scale"));
                     if (th && sc && Json::IsNumber(sc))
                         SStr_Format(dst.Headline, 160, S("%s, %.2gx"), th, Json::AsNumber(sc));

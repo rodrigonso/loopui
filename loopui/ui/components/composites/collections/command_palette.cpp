@@ -86,6 +86,7 @@ namespace UI::CommandPalette
     {
         if (!state) return;
         TextInput::SetText(state->Filter, text, text ? (u32)SStr_Length(text) : 0);
+        state->FilterSession.ReseedPending = true;
     }
 
     ListView::State* List(State* state) { return state ? state->List : nullptr; }
@@ -228,14 +229,18 @@ namespace UI::CommandPalette
         state->_FrameEscaped = bar.Input.Cancelled;
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
 
-        if (bar.ReseedCursor) ListView::SelectFirstRow(state->List, params.Rows);
+        if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
+        // CommandPalette callers compute params.Rows from FilterText before Begin() runs, so defer reseeding
+        // until the next frame whenever this frame's keystroke changed the filter text.
+        const bool reseeded = FilterableListView::Internal::ApplyPendingCursorReseed(
+            &state->FilterSession, state->List, params.Rows, bar.Input.Changed);
 
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
         listParams.DividerThickness = params.DividerThickness;
         listParams.DividerColor = params.DividerColor;
         listParams.InitialNavigation = bar.Navigate;
-        listParams.RevealCursor = bar.ReseedCursor;
+        listParams.RevealCursor = reseeded;
         listParams.Submit = state->_FrameResult.Submitted;
 
         ListView::Begin(S("__cp_list"), state->List, listParams,

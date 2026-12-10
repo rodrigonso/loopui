@@ -17,10 +17,112 @@ namespace Harness::Cli
             return g_replyArena;
         }
 
+        struct SessionScope
+        {
+            SChar Home[c_maxPath] = {};
+            SChar Key[20] = {};
+            SChar Root[c_maxPath] = {};
+            bool FromProject = false;
+        };
+
+        bool ResolveScope(SessionScope* out)
+        {
+            *out = {};
+            Project project;
+            if (FindProject(&project))
+            {
+                SStr_Copy(out->Home, c_maxPath, project.Root);
+                out->FromProject = true;
+            }
+            else
+            {
+                SChar self[c_maxPath];
+                if (!Platform::ExecutablePath(self, c_maxPath)) return false;
+                ParentDirectory(self, out->Home);
+            }
+            SChar normalized[c_maxPath] = {};
+            SStr_Copy(normalized, c_maxPath, out->Home);
+            for (SChar* c = normalized; *c; ++c) *c = *c == u'\\' ? u'/' : SChar_ToLowerAscii(*c);
+            SStr_Format(out->Key, 20, S("%016llx"), (unsigned long long)Hash64Chars(normalized, SStr_Length(normalized)));
+            SChar directory[c_maxPath];
+            return FileSystem::ResolveAppDataDirectory(S("LoopUI"), directory, c_maxPath)
+                && FileSystem::JoinPath(directory, S("sessions"), out->Root, c_maxPath);
+        }
+
+        bool ReadSessionJson(const SChar* path, Json::Value* out)
+        {
+            byte* data = nullptr;
+            u64 size = 0;
+            return FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
+                && Protocol::Decode(g_arena, (const char*)data, (u32)size, out)
+                && Json::IsObject(out);
+        }
+
+        bool FailNotRunning()
+        {
+            Detail(S("session"), Text(g_session.Name));
+            SessionScope scope;
+            const bool haveScope = ResolveScope(&scope);
+            if (haveScope)
+            {
+                Detail(S("scope"), Text(scope.Home));
+                Detail(S("scopeKind"), Text(scope.FromProject ? S("project") : S("cli")));
+            }
+
+            bool otherScope = false, sameScopeOtherName = false;
+            const SChar** dirs = nullptr;
+            u32 dirCount = 0;
+            if (haveScope && Platform::ListSubdirectories(scope.Root, g_arena, &dirs, &dirCount) && dirCount > 0)
+            {
+                auto active = Json::MakeArray(g_arena, 5);
+                for (u32 d = 0; d < dirCount && active.ArrayValue.Count < 5; ++d)
+                {
+                    const bool isCurrent = !SStr_CompareIgnoreCaseAscii(dirs[d], scope.Key);
+                    SChar scopeDir[c_maxPath];
+                    const SChar** files = nullptr;
+                    u32 fileCount = 0;
+                    if (!FileSystem::JoinPath(scope.Root, dirs[d], scopeDir, c_maxPath)
+                        || !Platform::ListFiles(scopeDir, S(".json"), false, g_arena, &files, &fileCount))
+                        continue;
+                    for (u32 f = 0; f < fileCount && active.ArrayValue.Count < 5; ++f)
+                    {
+                        Json::Value value;
+                        if (!ReadSessionJson(files[f], &value)) continue;
+                        const u64 pid = (u64)Json::AsNumber(Field(&value, S("pid")));
+                        if (!pid || !ProcessAlive(pid)) continue;
+                        const SChar* base = files[f];
+                        for (const SChar* c = base; *c; ++c)
+                            if (*c == u'/' || *c == u'\\') base = c + 1;
+                        const u32 len = SStr_Length(base);
+                        SChar name[64] = {};
+                        SStr_CopyCounted(name, 64, base, len > 5 ? len - 5 : len);
+                        auto item = Object();
+                        Set(&item, S("session"), Text(name));
+                        if (const SChar* app = StringField(&value, S("app")); app && app[0]) Set(&item, S("app"), Text(app));
+                        Set(&item, S("pid"), Json::MakeNumber((f64)pid));
+                        if (const SChar* itemScope = StringField(&value, S("scope")); itemScope && itemScope[0]) Set(&item, S("scope"), Text(itemScope));
+                        Json::ArrayPush(g_arena, &active, item);
+                        (isCurrent ? sameScopeOtherName : otherScope) = true;
+                    }
+                }
+                if (active.ArrayValue.Count) Detail(S("activeSessions"), active);
+            }
+
+            const SChar* hint = sameScopeOtherName
+                ? S("No app is running in this session; another --session is active in this scope.")
+                : otherScope
+                ? S("Sessions are scoped to the project directory (loopui.json) or CLI directory. Active sessions exist in other scopes; run from that directory or start one here.")
+                : S("Sessions are scoped to the project directory (loopui.json) or CLI directory. Start an app with 'loopui dev' or 'loopui start', or run from where it was started.");
+            Detail(S("hint"), Text(hint));
+            return FailTransport(S("not_running"));
+        }
+
         Json::Value SessionInfo(bool withSession)
         {
             auto info = Object();
             if (withSession) Set(&info, S("session"), Text(g_session.Name));
+            SessionScope scope;
+            if (ResolveScope(&scope)) Set(&info, S("scope"), Text(scope.Home));
             Set(&info, S("app"), Text(g_session.App));
             Set(&info, S("executable"), Text(g_session.Executable));
             Set(&info, S("pid"), Json::MakeNumber((f64)g_session.Pid));
@@ -109,7 +211,7 @@ namespace Harness::Cli
 
         bool Exchange(const Json::Value& message, Json::Value* reply)
         {
-            if (!g_connected) return FailTransport(S("not_running"));
+            if (!g_connected) return FailNotRunning();
             SArena* replyArena = ReplyArena();
             SArena_Reset(replyArena);
             const auto written = Protocol::Send(replyArena, g_connection, message, c_replyTimeoutMs);
@@ -149,7 +251,7 @@ namespace Harness::Cli
         {
             if (!LoadSession()) return false;
             if (g_connected) return true;
-            if (!g_session.Exists || !g_session.Pid) return FailTransport(S("not_running"));
+            if (!g_session.Exists || !g_session.Pid) return FailNotRunning();
             if (Connect(g_session.Endpoint, c_replyTimeoutMs)) return true;
             if (g_error) return false;
             return ProcessAlive(g_session.Pid) ? FailTransport(S("not_responding")) : Exited();
@@ -202,37 +304,20 @@ namespace Harness::Cli
 
     bool SessionFile(const SChar* name, const SChar* extension, SChar* path)
     {
-        SChar home[c_maxPath] = {};
-        Project project;
-        if (FindProject(&project))
-        {
-            SStr_Copy(home, c_maxPath, project.Root);
-        }
-        else
-        {
-            SChar self[c_maxPath];
-            if (!Platform::ExecutablePath(self, c_maxPath)) return false;
-            ParentDirectory(self, home);
-        }
-        for (SChar* c = home; *c; ++c) *c = *c == u'\\' ? u'/' : SChar_ToLowerAscii(*c);
-        SChar key[20];
-        SStr_Format(key, S("%016llx"), (unsigned long long)Hash64Chars(home, SStr_Length(home)));
-        SChar directory[c_maxPath], sessions[c_maxPath], own[c_maxPath], file[64];
+        SessionScope scope;
+        SChar own[c_maxPath] = {}, file[64] = {};
+        if (!ResolveScope(&scope)) return false;
         SStr_Format(file, S("%s%s"), name, extension);
-        return FileSystem::ResolveAppDataDirectory(S("LoopUI"), directory, c_maxPath)
-            && FileSystem::JoinPath(directory, S("sessions"), sessions, c_maxPath) && FileSystem::MakeDirectory(sessions)
-            && FileSystem::JoinPath(sessions, key, own, c_maxPath) && FileSystem::MakeDirectory(own)
+        return FileSystem::MakeDirectory(scope.Root)
+            && FileSystem::JoinPath(scope.Root, scope.Key, own, c_maxPath) && FileSystem::MakeDirectory(own)
             && FileSystem::JoinPath(own, file, path, c_maxPath);
     }
 
     bool LoadSession()
     {
         if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
-        byte* data = nullptr;
-        u64 size = 0;
-        if (!FileSystem::ReadEntireFile(g_session.File, g_arena, &data, &size, 1 << 20)) return true;
         Json::Value value;
-        if (!Protocol::Decode(g_arena, (const char*)data, (u32)size, &value) || !Json::IsObject(&value)) return true;
+        if (!ReadSessionJson(g_session.File, &value)) return true;
         const auto* pid = Field(&value, S("pid"));
         const auto* console = Field(&value, S("console"));
         const auto* view = Field(&value, S("view"));
@@ -568,7 +653,7 @@ namespace Harness::Cli
     {
         i64 lines = 0;
         if (!OptionInteger(OTail, 1, 10000, 50, &lines, S("--tail takes a line count from 1 to 10000.")) || !LoadSession()) return;
-        if (!g_session.Exists) { FailTransport(S("not_running")); return; }
+        if (!g_session.Exists) { FailNotRunning(); return; }
         g_result = Object();
         SChar log[c_maxPath], output[c_maxPath];
         const bool found = Platform::NewestFile(g_session.DataDirectory, S(".log"), log, c_maxPath);

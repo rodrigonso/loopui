@@ -27,6 +27,7 @@
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
+#include "loopui/ui/components/composites/collections/filterable_list_view.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
@@ -1502,12 +1503,20 @@ namespace
             return value && Json::IsString(value) && !SStr_Compare(Json::AsString(value), expected);
         };
         const Json::Value* result = Automation::Result(DO(app->Engine, "prefer"));
-        CHECK(text(result, S("theme"), S("dark")) && text(result, S("motion"), S("reduced")) && Json::AsNumber(Json::Get(result, S("scale"))) == 1);
-        CHECK(Json::AsBool(Json::Get(result, S("dark"))));
+        CHECK(text(result, S("systemTheme"), S("dark")) && text(result, S("effectiveTheme"), S("dark"))
+            && !Json::AsBool(Json::Get(result, S("themeOverridden")))
+            && text(result, S("motion"), S("reduced")) && Json::AsNumber(Json::Get(result, S("scale"))) == 1);
 
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
-        CHECK(text(result, S("theme"), S("light")) && !Json::AsBool(Json::Get(result, S("dark"))));
+        CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("light"))
+            && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
         CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
+
+        CHECK(UI::Settings::SetThemeId(S("Dark")));
+        result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
+        CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("dark"))
+            && Json::AsBool(Json::Get(result, S("themeOverridden"))) && text(result, S("appTheme"), S("Dark")));
+        CHECK(UI::Settings::SetThemeId(S("System")));
 
         DO(app->Engine, "resize 320 200");
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
@@ -5865,9 +5874,16 @@ namespace
                 UI::Toggle(S("toggle_sw"), On, SString_Literal(frame, S("On")));
 
                 UI::BeginContainer(S("scroller"),
-                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Overflow(UI::Overflow::Auto));
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Padding(UI::Padding(12)).Overflow(UI::Overflow::Auto));
                 {
                     if (UI::Button(S("top_btn"), SString_Literal(frame, S("Top Action"))).Activated()) ++TopClicks;
+                    UI::BeginContainer(S("inner_scroller"),
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).Column().Overflow(UI::Overflow::Auto));
+                    {
+                        UI::BeginContainer(S("inner_spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(300)));
+                        UI::EndContainer();
+                    }
+                    UI::EndContainer();
                     UI::BeginContainer(S("spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(360)));
                     UI::EndContainer();
                     if (UI::Button(S("bottom_btn"), SString_Literal(frame, S("Bottom Action"))).Activated()) ++BottomClicks;
@@ -5964,7 +5980,174 @@ namespace
             CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
             DO(engine, "click top_btn");
             CHECK(AgentGuidanceApp::TopClicks == 1);
+
+            const Json::Value* intoDown = Automation::Result(DO(engine, "scroll --into-view bottom_btn --wait"));
+            CHECK(intoDown && Json::AsBool(Json::Get(intoDown, S("scrolled")))
+                && Json::AsNumber(Json::Get(Json::Get(intoDown, S("delta")), S("y"))) > 0);
+            DO(engine, "assert inner_scroller.scroll.y == 0");
+            DO(engine, "click bottom_btn");
+            CHECK(AgentGuidanceApp::BottomClicks == 2);
+
+            const Json::Value* alreadyVisible = Automation::Result(DO(engine, "scroll --into-view bottom_btn"));
+            CHECK(alreadyVisible && !Json::AsBool(Json::Get(alreadyVisible, S("scrolled")))
+                && Json::AsNumber(Json::Get(Json::Get(alreadyVisible, S("delta")), S("y"))) == 0);
+
+            const Json::Value* intoUp = Automation::Result(DO(engine, "scroll --into-view top_btn --wait"));
+            CHECK(intoUp && Json::AsBool(Json::Get(intoUp, S("scrolled")))
+                && Json::AsNumber(Json::Get(Json::Get(intoUp, S("delta")), S("y"))) < 0);
+            DO(engine, "click top_btn");
+            CHECK(AgentGuidanceApp::TopClicks == 2);
+
+            DO(engine, "scroll scroller down 300 --wait");
+            DO(engine, "assert scroller.scroll.y >= 300");
+            DO(engine, "scroll scroller up 300 --wait");
+            DO(engine, "assert scroller.scroll.y == 0");
+            DO(engine, "scroll scroller down --wait");
+            DO(engine, "assert scroller.scroll.y > 0");
+            DO(engine, "scroll scroller up 1000 --wait");
+            DO(engine, "assert scroller.scroll.y == 0");
+
+            FAILS(engine, "scroll --into-view bottom_btn --y 10", "invalid_arguments");
+            FAILS(engine, "scroll scroller down --y 10", "invalid_arguments");
+            FAILS(engine, "scroll scroller sideways", "invalid_arguments");
+            FAILS(engine, "scroll scroller down -5", "invalid_arguments");
         }
+
+        Close(app);
+    }
+
+    struct BeginInputAndPaletteApp
+    {
+        static constexpr const SChar* c_items[] = { S("Alpha"), S("Beta"), S("Gamma") };
+        static constexpr u32 c_itemCount = 3;
+        static inline UI::Input::ActionHandle s_ping = {};
+        static inline UI::CommandPalette::State* s_palette = nullptr;
+        static inline UI::FilterableListView::State* s_list = nullptr;
+        static inline u32 s_beginPings = 0;
+        static inline i32 s_palettePicked = -1;
+        static inline i32 s_listPicked = -1;
+
+        static u32 FilterRows(SString filter, UI::ListView::RowInfo* rows, u32* shown)
+        {
+            const u32 flen = SString_IsEmpty(filter) ? 0 : SString_Length(filter);
+            const SChar* needle = flen ? SString_Cstr(filter) : nullptr;
+            u32 count = 0;
+            for (u32 i = 0; i < c_itemCount; ++i)
+            {
+                u32 k = 0;
+                while (k < flen && c_items[i][k] && SChar_ToLowerAscii(c_items[i][k]) == SChar_ToLowerAscii(needle[k])) ++k;
+                if (k != flen) continue;
+                shown[count] = i;
+                rows[count++] = { .Key = i + 1, .Height = 28.0f };
+            }
+            return count;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            s_beginPings = 0;
+            s_palettePicked = -1;
+            s_listPicked = -1;
+            s_ping = UI::Input::RegisterAction(S("test.beginPing"), UI::Input::ActionOptions{}.Label(S("Begin ping")).Default(Primary(u'k')));
+            s_palette = UI::CommandPalette::MakeState();
+            s_list = UI::FilterableListView::MakeState();
+        }
+
+        static void Shutdown()
+        {
+            UI::CommandPalette::ReleaseState(s_palette);
+            UI::FilterableListView::ReleaseState(s_list);
+        }
+
+        static void Begin()
+        {
+            if (UI::Input::Use(s_ping)) ++s_beginPings;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
+            {
+                if (UI::Button(S("open_palette"), SString_Literal(frame, S("Open"))).Activated()) UI::CommandPalette::Open(s_palette);
+
+                UI::FilterableListView::Begin(S("flv"), s_list,
+                    UI::FilterableListView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(180)));
+                UI::ListView::RowInfo listRows[c_itemCount] = {};
+                u32 listShown[c_itemCount] = {};
+                const u32 listCount = FilterRows(UI::FilterableListView::FilterText(s_list), listRows, listShown);
+                UI::ListView::State* lv = UI::FilterableListView::BeginList(s_list, { .Rows = { listRows, listCount } });
+                for (i64 i = 0; i < UI::ListView::BuildRowCount(lv); ++i)
+                {
+                    const i64 row = UI::ListView::BuildRowIndex(lv, i);
+                    UI::ListView::BeginRow(lv, row);
+                    UI::Text(S("label"), SString_FromCStr(frame, c_items[listShown[row]]));
+                    UI::ListView::EndRow(lv);
+                }
+                UI::FilterableListView::EndList(s_list);
+                const UI::FilterableListView::Result flvRes = UI::FilterableListView::End(s_list);
+                if (flvRes.ActivatedIndex >= 0 && flvRes.ActivatedIndex < (i64)listCount)
+                    s_listPicked = (i32)listShown[flvRes.ActivatedIndex];
+            }
+            UI::EndContainer();
+
+            UI::ListView::RowInfo palRows[c_itemCount] = {};
+            u32 palShown[c_itemCount] = {};
+            const u32 palCount = FilterRows(UI::CommandPalette::FilterText(s_palette), palRows, palShown);
+            if (UI::ListView::State* palList = UI::CommandPalette::Begin(S("palette"), s_palette, { .Rows = { palRows, palCount } }))
+            {
+                for (i64 row = UI::ListView::FirstVisibleRow(palList); row < UI::ListView::LastVisibleRow(palList) && row < (i64)palCount; ++row)
+                {
+                    UI::ListView::BeginRow(palList);
+                    UI::Text(S("label"), SString_FromCStr(frame, c_items[palShown[row]]));
+                    UI::ListView::EndRow(palList);
+                }
+            }
+            const UI::CommandPalette::Result palRes = UI::CommandPalette::End(s_palette);
+            if (palRes.ActivatedIndex >= 0 && palRes.ActivatedIndex < (i64)palCount)
+                s_palettePicked = (i32)palShown[palRes.ActivatedIndex];
+        }
+    };
+
+    void InputUseInBeginAndPaletteReseed()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = BeginInputAndPaletteApp::Initialize;
+        config.Shutdown = BeginInputAndPaletteApp::Shutdown;
+        config.Begin = BeginInputAndPaletteApp::Begin;
+        config.Build = BeginInputAndPaletteApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        DO(engine, "key Primary+k");
+        CHECK(BeginInputAndPaletteApp::s_beginPings == 1);
+
+        DO(engine, "click open_palette --wait");
+        DO(engine, "assert __cp_content.cursorIndex == 0");
+        DO(engine, "type zzz --wait");
+        DO(engine, "assert __cp_content.count == 0");
+        DO(engine, "assert __cp_content.cursorIndex == -1");
+        DO(engine, "key backspace");
+        DO(engine, "key backspace");
+        DO(engine, "key backspace");
+        DO(engine, "type gam --wait");
+        DO(engine, "assert __cp_content.count == 1");
+        DO(engine, "assert __cp_content.cursorIndex == 0");
+        DO(engine, "key enter --wait");
+        CHECK(BeginInputAndPaletteApp::s_palettePicked == 2);
+        DO(engine, "key escape --wait");
+
+        DO(engine, "type __flv_filter zzz --wait");
+        DO(engine, "assert flv.count == 0");
+        DO(engine, "assert flv.cursorIndex == -1");
+        UI::FilterableListView::ClearFilter(BeginInputAndPaletteApp::s_list);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert flv.count == 3");
+        DO(engine, "assert flv.cursorIndex == 0");
+        DO(engine, "key enter --wait");
+        CHECK(BeginInputAndPaletteApp::s_listPicked == 0);
 
         Close(app);
     }
@@ -7707,6 +7890,7 @@ namespace
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
         { "DiagnosticsFilterAndExplicitZero", DiagnosticsFilterAndExplicitZero },
         { "AgentDiagnosticsAndInteractiveQuery", AgentDiagnosticsAndInteractiveQuery },
+        { "InputUseInBeginAndPaletteReseed", InputUseInBeginAndPaletteReseed },
         { "OverflowScrollSinglePassLayout", OverflowScrollSinglePassLayout },
         { "TouchpadGesturesAndMagnify", TouchpadGesturesAndMagnify },
         { "TouchGesturesAndTouchAction", TouchGesturesAndTouchAction },

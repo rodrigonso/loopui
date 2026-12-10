@@ -17,6 +17,7 @@
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
 #include <algorithm>
@@ -591,14 +592,20 @@ namespace Harness::Automation
             }
             return 0;
         }
-        void DescribeClipped(const Json::Value* element)
+        struct ScrollAdjustment
+        {
+            const Json::Value* Ancestor = nullptr;
+            i32 DeltaX = 0;
+            i32 DeltaY = 0;
+        };
+
+        bool FindScrollAdjustment(const Json::Value* element, ScrollAdjustment* out)
         {
             const auto* border = Field(Field(element, S("geometry")), S("border"));
-            if (!border) return;
-            Detail(S("border"), Copy(border));
+            if (!border) return false;
             const f64 elW = Number(border, S("width"));
             const f64 elH = Number(border, S("height"));
-            if (elW <= 0 || elH <= 0) return;
+            if (elW <= 0 || elH <= 0) return false;
             const f64 elL = Number(border, S("x"));
             const f64 elT = Number(border, S("y"));
             const f64 elR = elL + elW;
@@ -628,13 +635,20 @@ namespace Harness::Automation
                 const i32 dx = ScrollDeltaAxis(elL, elR, clipL, clipR, posX, Number(scroll, S("overflowWidth")));
                 const i32 dy = ScrollDeltaAxis(elT, elB, clipT, clipB, posY, Number(scroll, S("overflowHeight")));
                 if (dx == 0 && dy == 0) continue;
-                Detail(S("scrollTarget"), Describe(ancestor));
-                auto delta = Object();
-                Set(&delta, S("x"), Json::MakeNumber(dx));
-                Set(&delta, S("y"), Json::MakeNumber(dy));
-                Detail(S("scrollDelta"), delta);
-                return;
+                *out = { ancestor, dx, dy };
+                return true;
             }
+            return false;
+        }
+        void DescribeClipped(const Json::Value* element)
+        {
+            const auto* border = Field(Field(element, S("geometry")), S("border"));
+            if (!border) return;
+            Detail(S("border"), Copy(border));
+            ScrollAdjustment adj;
+            if (!FindScrollAdjustment(element, &adj)) return;
+            Detail(S("scrollTarget"), Describe(adj.Ancestor));
+            Detail(S("scrollDelta"), Point({ adj.DeltaX, adj.DeltaY }));
         }
         const SChar* AimPoint(const Json::Value* element, Point32* point, const Point32* offset = nullptr)
         {
@@ -1031,11 +1045,38 @@ namespace Harness::Automation
             }
             return (!pending || Step()) && Step() && Follow();
         }
-        bool Scroll(const Json::Value* selector, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        bool AimScroll(const Json::Value& identity)
         {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            if (!target || !Aim(Keep(Field(target, S("elementId"))), S("scroll"))) return false;
+            if (!Aim(identity, S("scroll"))) return false;
+            const auto* target = ByIdentity(&identity);
+            const auto* routed = Field(Pointer(), S("scroll"));
+            if (!target || !Field(target, S("scroll")) || Equal(routed, &identity)) return true;
+
+            // The container's centre landed on a nested scrollable descendant; aim at an
+            // unobstructed margin point on the container so wheel events scroll it directly.
+            const auto* hit = HitBox(target);
+            const i32 w = hit ? (i32)Number(hit, S("width")) : 0;
+            const i32 h = hit ? (i32)Number(hit, S("height")) : 0;
+            if (w <= 0 || h <= 0) return true;
+            const i32 mx = w > 8 ? 4 : w / 4;
+            const i32 my = h > 8 ? 4 : h / 4;
+            const Point32 margins[] = {
+                { mx, my }, { mx, h / 2 }, { w / 2, my }, { mx, h - 1 - my },
+                { w / 2, h - 1 - my }, { w - 1 - mx, my }, { w - 1 - mx, h / 2 }, { w - 1 - mx, h - 1 - my },
+            };
+            for (const Point32& offset : margins)
+            {
+                if (Aim(identity, S("scroll"), nullptr, &offset) && Equal(Field(Pointer(), S("scroll")), &identity))
+                    return true;
+                if (g->Fatal) return false;
+                g->Error = nullptr;
+                g->Details = {};
+            }
+            return Aim(identity, S("scroll"));
+        }
+        bool ScrollIdentity(const Json::Value& identity, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        {
+            if (!AimScroll(identity)) return false;
             Event event = {};
             event.Kind = EventKind::Scroll;
             event.ScrollUnit = unit;
@@ -1044,6 +1085,75 @@ namespace Harness::Automation
             event.ScrollDeltaY = y;
             event.Modifiers = modifiers;
             return Push(event) && Step() && Follow();
+        }
+        bool Scroll(const Json::Value* selector, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        {
+            if (!PointerReleased()) return false;
+            const auto* target = Resolve(selector);
+            return target && ScrollIdentity(Keep(Field(target, S("elementId"))), x, y, unit, phase, modifiers);
+        }
+        bool ScrollIntoView(const Json::Value* selector)
+        {
+            if (!PointerReleased()) return false;
+            const auto* target = Resolve(selector);
+            if (!target) return false;
+            const Json::Value identity = Keep(Field(target, S("elementId")));
+            bool scrolled = false;
+            i32 totalX = 0, totalY = 0;
+            for (u32 pass = 0; pass < 16; ++pass)
+            {
+                const auto* el = ByIdentity(&identity);
+                if (!el) return Fail(S("missing_target"));
+                ScrollAdjustment adj;
+                if (!FindScrollAdjustment(el, &adj)) break;
+
+                // If the scrollable ancestor itself is clipped inside an outer scrollable container,
+                // scroll the outer container first so Aim() can reach the inner scroller.
+                for (u32 depth = 0; depth < 8; ++depth)
+                {
+                    const auto* ahit = HitBox(adj.Ancestor);
+                    if (Number(ahit, S("width")) > 0 && Number(ahit, S("height")) > 0) break;
+                    ScrollAdjustment outer;
+                    if (!FindScrollAdjustment(adj.Ancestor, &outer)) break;
+                    adj = outer;
+                }
+
+                const Json::Value ancestorId = Keep(Field(adj.Ancestor, S("elementId")));
+                const auto* beforeScroll = Field(adj.Ancestor, S("scroll"));
+                const f64 beforeX = Number(beforeScroll, S("x"));
+                const f64 beforeY = Number(beforeScroll, S("y"));
+                if (!ScrollIdentity(ancestorId, (f32)adj.DeltaX, (f32)adj.DeltaY, Input::ScrollUnit::Pixel, Input::GesturePhase::None, 0))
+                    return false;
+                for (u32 settle = 0; settle < 60; ++settle)
+                {
+                    const auto* anc = ByIdentity(&ancestorId);
+                    const auto* sc = anc ? Field(anc, S("scroll")) : nullptr;
+                    if (!Field(sc, S("targetX")) && !Field(sc, S("targetY"))) break;
+                    if (!Step()) return false;
+                }
+                const auto* afterAnc = ByIdentity(&ancestorId);
+                const auto* afterScroll = afterAnc ? Field(afterAnc, S("scroll")) : nullptr;
+                const f64 afterX = Number(afterScroll, S("x"));
+                const f64 afterY = Number(afterScroll, S("y"));
+                if (fabs(afterX - beforeX) < 0.5 && fabs(afterY - beforeY) < 0.5) break;
+                scrolled = true;
+                totalX += (i32)llround(afterX - beforeX);
+                totalY += (i32)llround(afterY - beforeY);
+            }
+
+            const auto* finalEl = ByIdentity(&identity);
+            if (!finalEl) return Fail(S("missing_target"));
+            const auto* hit = HitBox(finalEl);
+            if (Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0)
+            {
+                DescribeClipped(finalEl);
+                return Fail(S("clipped_target"));
+            }
+
+            g->Result = Object();
+            Set(&g->Result, S("scrolled"), Json::MakeBool(scrolled));
+            Set(&g->Result, S("delta"), Point({ totalX, totalY }));
+            return true;
         }
         bool Magnify(const Json::Value* selector, f32 delta, Input::GesturePhase phase, u16 modifiers)
         {
@@ -1596,7 +1706,10 @@ namespace Harness::Automation
 
         void ScrollCommand(const Command& c)
         {
-            if (Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers)) Settle(c);
+            const bool ok = c.ScrollIntoView
+                ? ScrollIntoView(&c.Target)
+                : Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers);
+            if (ok) Settle(c);
         }
 
         void MagnifyCommand(const Command& c)
@@ -1677,12 +1790,18 @@ namespace Harness::Automation
                 if (!Step() || !SettleWindow() || !Settle(c)) return;
             }
             const UI::Environment& environment = Host::Offscreen::GetEnvironment(host);
+            const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
             if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("theme"), Text(environment.SystemDark ? S("dark") : S("light")));
+            Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
+            Set(&g->Result, S("effectiveTheme"), Text(Host::Offscreen::GetLastOutput(host).Dark ? S("dark") : S("light")));
+            Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
+            if (!followsSystem)
+            {
+                const SChar* appTheme = UI::Settings::GetThemeId();
+                if (appTheme && appTheme[0]) Set(&g->Result, S("appTheme"), Text(appTheme));
+            }
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
             Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
-            // The theme the app shows, which differs from the system's when the app picks its own.
-            Set(&g->Result, S("dark"), Json::MakeBool(Host::Offscreen::GetLastOutput(host).Dark));
         }
 
         void ClockCommand(const Command& c)

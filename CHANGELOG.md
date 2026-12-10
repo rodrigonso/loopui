@@ -23,7 +23,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `states.change`), per-pool breakdown (`memory.pools`), `SPool` crash-region attribution, and
   hot-reload orphan state leak checks to the harness and runtime.
 - Added `loopui query --interactive` to return compact summaries of visible interactive elements
-  (with `disabled`, `selected`, `clipped`, `scrollable`, `focused`, and scalar state fields), plus
+  (with `disabled`, `selected`, `clipped`, `scrollable`, `focused`, and scalar state fields),
+  `loopui scroll --into-view <target>` and directional scroll aliases (`up`/`down`/`left`/`right [N]`),
+  clearer `prefer` theme output (`systemTheme`, `effectiveTheme`, `themeOverridden`, `appTheme`),
+  session-scope diagnostics (`scope`, `scopeKind`, `activeSessions`, `hint`) on `not_running`, plus
   richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`) and `id`/`name`
   cross-suggestions on `missing_target`.
 - Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` / `loopui dev` to
@@ -56,6 +59,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Fixed `UI::Input::Use()` silently returning `false` when called in `App::Begin()` by resolving
+  key-to-action events before `App::Begin()` runs.
+- Fixed `UI::CommandPalette` and `UI::FilterableListView` leaving the active cursor at `-1` after
+  filtering to 0 matches and refining back to matching rows (or calling `SetFilterText` /
+  `ClearFilter`).
 - Fixed same-frame `ReleaseState(...)` and post-emit text mutations during `App::Build()` or
   `App::End()` causing use-after-free faults in Layout/Render/`CaptureFrame`: frame-bound layouts,
   runs, and buffers are now snapshotted or deferred through the frame retirement queue until
