@@ -35,7 +35,7 @@ namespace LoopTest
     {
         const u32 length = (u32)strlen(text);
         const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
-        auto* wide = (SChar*)SArena_Alloc(arena, ((size_t)units + 1) * sizeof(SChar), alignof(SChar));
+        auto* wide = SArena_PushArrayRaw<SChar>(arena, (size_t)units + 1);
         SStr_FromUtf8(text, length, wide, units);
         wide[units] = 0;
         return wide;

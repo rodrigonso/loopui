@@ -58,7 +58,7 @@ namespace UI::Accordion
             {
                 const u32 capacity = state->KeyCapacity ? state->KeyCapacity * 2 : 8;
                 if (!state->KeyArena) state->KeyArena = SArena_Create({ .Name = "accordion keys" });
-                if (!state->Keys) state->Keys = SArena_PushArrayNoZero<u64>(state->KeyArena, capacity);
+                if (!state->Keys) state->Keys = SArena_PushArrayRaw<u64>(state->KeyArena, capacity);
                 else S_FAIL_IF(!SArena_Extend(state->KeyArena, state->Keys, sizeof(u64) * state->KeyCapacity, sizeof(u64) * capacity));
                 state->KeyCapacity = capacity;
             }

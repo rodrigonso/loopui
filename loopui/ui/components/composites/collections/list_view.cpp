@@ -92,7 +92,7 @@ namespace UI::ListView
         {
             if (!state->_FrameReorderModel.Items && state->_FrameModel.Count > 0)
             {
-                auto* items = (ReorderCore::Item*)SArena_Alloc(GetArena(), sizeof(ReorderCore::Item) * state->_FrameModel.Count, alignof(ReorderCore::Item));
+                auto* items = SArena_PushArrayRaw<ReorderCore::Item>(GetArena(), (size_t)state->_FrameModel.Count);
                 for (i64 i = 0; i < state->_FrameModel.Count; ++i)
                 {
                     const RowInfo row = RowAt(state->_FrameModel, i);

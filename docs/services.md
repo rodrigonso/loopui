@@ -64,12 +64,12 @@ namespace
         const char* utf8 = (const char*)response->Body;
         const u32 bytes = (u32)response->BodyLengthBytes;
         const u32 length = SStr_FromUtf8(utf8, bytes, nullptr, 0);
-        SChar* text = (SChar*)SArena_Alloc(response->Arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        SChar* text = SArena_PushArrayRaw<SChar>(response->Arena, (size_t)length + 1);
         SStr_FromUtf8(utf8, bytes, text, length);
         text[length] = 0;
 
         bool ok = false;
-        auto* root = (Json::Value*)SArena_Alloc(response->Arena, sizeof(Json::Value), alignof(Json::Value));
+        auto* root = SArena_Push<Json::Value>(response->Arena);
         *root = Json::Parse(response->Arena, text, length, &ok);
         if (ok) response->Parsed.Data = root;
     }

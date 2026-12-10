@@ -205,18 +205,15 @@ namespace Renderer
                                  + alignof(SChar) * 2 + alignof(ShapeCacheSpan);
             if (bytes > budget || arena->Used > budget - bytes) return false;
 
-            SChar* text = (SChar*)SArena_Alloc(arena, ((size_t)request.Length + 1) * sizeof(SChar), alignof(SChar));
+            SChar* text = SArena_PushArrayRaw<SChar>(arena, (size_t)request.Length + 1);
             memcpy(text, request.Text, (size_t)request.Length * sizeof(SChar));
             text[request.Length] = 0;
 
-            SChar* familyCopy = (SChar*)SArena_Alloc(arena, (familyLength + 1) * sizeof(SChar), alignof(SChar));
+            SChar* familyCopy = SArena_PushArrayRaw<SChar>(arena, familyLength + 1);
             memcpy(familyCopy, family, familyLength * sizeof(SChar));
             familyCopy[familyLength] = 0;
 
-            ShapeCacheSpan* spans = request.SpanCount
-                                        ? (ShapeCacheSpan*)SArena_Alloc(
-                                              arena, (size_t)request.SpanCount * sizeof(ShapeCacheSpan), alignof(ShapeCacheSpan))
-                                        : nullptr;
+            ShapeCacheSpan* spans = request.SpanCount ? SArena_PushArrayRaw<ShapeCacheSpan>(arena, request.SpanCount) : nullptr;
             for (u32 spanIndex = 0; spanIndex < request.SpanCount; spanIndex++)
             {
                 const Text::StyleSpan& src = request.Spans[spanIndex];
@@ -225,8 +222,7 @@ namespace Renderer
                 if (resolvedSpanFamily)
                 {
                     const size_t len = SStr_Length(resolvedSpanFamily);
-                    spanFamilyCopy = (SChar*)SArena_Alloc(arena, (len + 1) * sizeof(SChar), alignof(SChar));
-                    memcpy(spanFamilyCopy, resolvedSpanFamily, (len + 1) * sizeof(SChar));
+                    spanFamilyCopy = SArena_PushCopy<SChar>(arena, resolvedSpanFamily, len + 1);
                 }
                 spans[spanIndex] = { src.Start, src.Length, spanFamilyCopy, src.FontSize, src.StyleFlags };
             }
@@ -319,7 +315,7 @@ namespace Renderer
 
         struct ShapeCache
         {
-            SArena Arena;
+            SArena* Arena;
             CachedShape Entries[c_shapeCacheCapacity];
             FixedHashIndex<c_shapeCacheIndexCapacity> Index;
             u32 Count;
@@ -332,9 +328,7 @@ namespace Renderer
         template <typename T> T* CopyArray(SArena* arena, const T* source, size_t count)
         {
             if (!source || count == 0) return nullptr;
-            T* copy = (T*)SArena_Alloc(arena, count * sizeof(T), alignof(T));
-            memcpy(copy, source, count * sizeof(T));
-            return copy;
+            return SArena_PushCopy<T>(arena, source, count);
         }
 
         void CopyShape(const Text::ShapedText& source, SArena* arena, Text::ShapedText* outText)
@@ -357,7 +351,7 @@ namespace Renderer
             g_shapeCache.Index.Clear();
             g_shapeCache.Count = 0;
             g_shapeCache.ResetPending = false;
-            SArena_ResetAndDecommit(&g_shapeCache.Arena);
+            SArena_Reset(g_shapeCache.Arena);
         }
 
         bool ShapeUncached(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
@@ -727,8 +721,9 @@ namespace Renderer
             if (normalized.Length > (c_shapeCacheBudget - 4096) / perUnit) return ShapeUncached(normalized, arena, outText);
             const size_t estimatedBytes = (size_t)normalized.Length * perUnit + (size_t)normalized.SpanCount * sizeof(StyleSpan) + 4096;
 
-            if (!g_shapeCache.Arena.Base) g_shapeCache.Arena = SArena_MakeSmall("shape cache");
-            if (g_shapeCache.Count == c_shapeCacheCapacity || g_shapeCache.Arena.Used + estimatedBytes > c_shapeCacheBudget)
+            if (!g_shapeCache.Arena)
+                g_shapeCache.Arena = SArena_Create({ .Name = "shape cache", .Reserve = 64ull << 20, .Trim = SArenaTrim::Decommit });
+            if (g_shapeCache.Count == c_shapeCacheCapacity || g_shapeCache.Arena->Used + estimatedBytes > c_shapeCacheBudget)
             {
                 if (!g_shapeCache.ResetPending)
                 {
@@ -739,9 +734,9 @@ namespace Renderer
             }
 
             // A shape that can't be cached gives back what it took from the cache.
-            const SArenaMark cacheStart = SArena_Mark(&g_shapeCache.Arena);
+            const SArenaMark cacheStart = SArena_Mark(g_shapeCache.Arena);
             ShapedText shaped = {};
-            if (!ShapeUncached(normalized, &g_shapeCache.Arena, &shaped))
+            if (!ShapeUncached(normalized, g_shapeCache.Arena, &shaped))
             {
                 SArena_PopTo(cacheStart);
                 return false;
@@ -749,7 +744,7 @@ namespace Renderer
 
             const u32 entryIndex = g_shapeCache.Count;
             CachedShape& cached = g_shapeCache.Entries[entryIndex];
-            if (!StoreShapeCacheKey(&g_shapeCache.Arena, c_shapeCacheBudget, normalized, normalized.FontFamily, hash, &cached.Key))
+            if (!StoreShapeCacheKey(g_shapeCache.Arena, c_shapeCacheBudget, normalized, normalized.FontFamily, hash, &cached.Key))
             {
                 CopyShape(shaped, arena, outText);
                 Backend::ReleaseOwner(shaped.BackendOwner);
@@ -787,7 +782,8 @@ namespace Renderer
         void ClearCache()
         {
             ResetShapeCache();
-            SArena_Release(&g_shapeCache.Arena);
+            SArena_Release(g_shapeCache.Arena);
+            g_shapeCache.Arena = nullptr;
         }
 
         void BindGlyphRecords(ShapedText* text)
@@ -865,15 +861,11 @@ namespace Renderer
         void AllocateShapeStorage(SArena* arena, u32 glyphCount, u32 clusterCount, u32 runCount, u32 textLength, bool allocateCaretOffsets,
             ShapedText* shaped)
         {
-            shaped->Glyphs =
-                glyphCount ? (ShapedGlyph*)SArena_Alloc(arena, (size_t)glyphCount * sizeof(ShapedGlyph), alignof(ShapedGlyph)) : nullptr;
-            shaped->Clusters = clusterCount
-                                   ? (ShapedCluster*)SArena_Alloc(arena, (size_t)clusterCount * sizeof(ShapedCluster), alignof(ShapedCluster))
-                                   : nullptr;
-            shaped->LogicalClusters = clusterCount ? (u32*)SArena_Alloc(arena, (size_t)clusterCount * sizeof(u32), alignof(u32)) : nullptr;
-            shaped->Runs = runCount ? (ShapedRun*)SArena_Alloc(arena, (size_t)runCount * sizeof(ShapedRun), alignof(ShapedRun)) : nullptr;
-            shaped->CaretOffsets =
-                allocateCaretOffsets ? (f32*)SArena_Alloc(arena, ((size_t)textLength + 1) * sizeof(f32), alignof(f32)) : nullptr;
+            shaped->Glyphs = glyphCount ? SArena_PushArrayRaw<ShapedGlyph>(arena, glyphCount) : nullptr;
+            shaped->Clusters = clusterCount ? SArena_PushArrayRaw<ShapedCluster>(arena, clusterCount) : nullptr;
+            shaped->LogicalClusters = clusterCount ? SArena_PushArrayRaw<u32>(arena, clusterCount) : nullptr;
+            shaped->Runs = runCount ? SArena_PushArrayRaw<ShapedRun>(arena, runCount) : nullptr;
+            shaped->CaretOffsets = allocateCaretOffsets ? SArena_PushArrayRaw<f32>(arena, (size_t)textLength + 1) : nullptr;
         }
 
         void FinalizeClusters(ShapedText* shaped)

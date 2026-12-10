@@ -51,7 +51,7 @@ namespace Harness
             Automation::Engine* Engine = nullptr;
             LiveFrame::Publisher Live = {};
             const SChar* LivePrefix = nullptr;
-            SArena ReplyArena = {};
+            SArena* ReplyArena = nullptr;
             char Line[65536] = {};
         };
 
@@ -162,7 +162,7 @@ namespace Harness
 
         Json::Value Respond(Server* server, const Json::Value* message)
         {
-            SArena* arena = &server->ReplyArena;
+            SArena* arena = server->ReplyArena;
             const auto* args = Json::IsObject(message) ? Json::Get(message, S("args")) : nullptr;
             const auto* quit = Json::IsObject(message) ? Json::Get(message, S("quit")) : nullptr;
             if (quit && Json::IsBool(quit) && quit->BoolValue && message->ObjectValue.Count == 1)
@@ -222,7 +222,7 @@ namespace Harness
             }
             if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
             const u32 count = args->ArrayValue.Count;
-            auto** words = (const SChar**)SArena_Alloc(arena, ((size_t)count + 1) * sizeof(SChar*), alignof(SChar*));
+            auto** words = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 1);
             for (u32 i = 0; i < count; ++i)
             {
                 const auto* word = &args->ArrayValue.Items[i];
@@ -237,12 +237,12 @@ namespace Harness
 
         bool Send(Server* server, Platform::Connection connection, const Json::Value& value)
         {
-            return Protocol::Send(&server->ReplyArena, connection, value, 5000) == Result::Success;
+            return Protocol::Send(server->ReplyArena, connection, value, 5000) == Result::Success;
         }
 
         void Reply(Server* server, Platform::Connection connection, const char* bytes, u32 length)
         {
-            SArena* arena = &server->ReplyArena;
+            SArena* arena = server->ReplyArena;
             SArena_Reset(arena);
             Json::Value message;
             const bool parsed = Protocol::Decode(arena, bytes, length, &message);
@@ -251,7 +251,7 @@ namespace Harness
 
         void Converse(Server* server, Platform::Connection connection)
         {
-            SArena* arena = &server->ReplyArena;
+            SArena* arena = server->ReplyArena;
             SArena_Reset(arena);
             auto hello = Json::MakeObject(arena, 3);
             Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(Protocol::Version));
@@ -335,9 +335,8 @@ namespace Harness
 
         int RunHarness(const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix, const LaunchOptions& launch)
         {
-            SArena arena = SArena_Make();
-            Server* server = SArena_PushAndZeroStruct(&arena, Server);
-            *server = {};
+            SArena* arena = SArena_Create();
+            Server* server = SArena_Push<Server>(arena);
             server->Launch = launch;
             server->LivePrefix = livePrefix;
             if (!Platform::FullPath(dataDirectory, server->DataDirectory, FileSystem::MaxPathLength)
@@ -345,7 +344,7 @@ namespace Harness
                 || !FileSystem::JoinPath(server->DataDirectory, S("screenshots"), server->ImageDirectory, FileSystem::MaxPathLength))
             {
                 Platform::WriteError("The harness data directory is invalid.\n");
-                SArena_Release(&arena);
+                SArena_Release(arena);
                 return 2;
             }
 #if defined(LOOPUI_HOT_RELOAD)
@@ -353,7 +352,7 @@ namespace Harness
             if (!FileSystem::JoinPath(server->DataDirectory, S("hot"), server->HotDirectory, FileSystem::MaxPathLength))
             {
                 Platform::WriteError("The hot-reload directory path is invalid.\n");
-                SArena_Release(&arena);
+                SArena_Release(arena);
                 return 2;
             }
             Platform::RemoveTree(server->HotDirectory);
@@ -362,7 +361,7 @@ namespace Harness
                     &server->HotModuleBase, &server->HotModuleSize, &server->App))
             {
                 Platform::WriteError("Could not load the app hot-reload module.\n");
-                SArena_Release(&arena);
+                SArena_Release(arena);
                 return 2;
             }
             SStr_Copy(server->HotSourcePath, defaultModule);
@@ -377,31 +376,31 @@ namespace Harness
 #if defined(LOOPUI_HOT_RELOAD)
                 Platform::CloseLibrary(&server->HotModule);
 #endif
-                SArena_Release(&arena);
+                SArena_Release(arena);
                 return 2;
             }
-            server->ReplyArena = SArena_Make();
-            Perf::ExcludeArena(&server->ReplyArena);
+            server->ReplyArena = SArena_Create();
+            Perf::ExcludeArena(server->ReplyArena);
 
             Host::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
             const int result = Serve(server);
             Host::ShutdownProcess();
 
             Platform::StopListening();
-            Perf::IncludeArena(&server->ReplyArena);
-            SArena_Release(&server->ReplyArena);
+            Perf::IncludeArena(server->ReplyArena);
+            SArena_Release(server->ReplyArena);
 #if defined(LOOPUI_HOT_RELOAD)
             Platform::CloseLibrary(&server->HotModule);
 #endif
-            SArena_Release(&arena);
+            SArena_Release(arena);
             return result;
         }
     }
 
     int Main(int argc, char** argv)
     {
-        SArena arena = SArena_MakeSmall();
-        const auto arguments = Platform::ReadArguments(&arena, argc, argv);
+        SArena* arena = SArena_Create({ .Reserve = 1u << 20 });
+        const auto arguments = Platform::ReadArguments(arena, argc, argv);
         int result;
         if (arguments.Count < 2 || !Is(arguments.Values[1], S("--harness")))
         {
@@ -465,7 +464,7 @@ namespace Harness
                 result = 2;
             }
         }
-        SArena_Release(&arena);
+        SArena_Release(arena);
         return result;
     }
 }

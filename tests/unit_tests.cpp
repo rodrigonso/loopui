@@ -31,12 +31,12 @@ namespace
 
         if (!exited || exitCode != 0)
         {
-            SArena scratch = SArena_MakeSmall();
+            SArena* scratch = SArena_Create({ .Name = "child output" });
             byte* bytes = nullptr;
             u64 size = 0;
-            if (FileSystem::ReadEntireFile(output, &scratch, &bytes, &size, 1024 * 1024) && size > 0)
+            if (FileSystem::ReadEntireFile(output, scratch, &bytes, &size, 1024 * 1024) && size > 0)
                 printf("%.*s\n", (int)size, (const char*)bytes);
-            SArena_Release(&scratch);
+            SArena_Release(scratch);
         }
         LoopTest::Expect(exited && exitCode == 0, label);
     }
@@ -54,8 +54,8 @@ namespace
 
 int main(int argc, char** argv)
 {
-    SArena arena = SArena_MakeSmall();
-    const auto arguments = Harness::Platform::ReadArguments(&arena, argc, argv);
+    SArena* arena = SArena_Create({ .Name = "unit tests" });
+    const auto arguments = Harness::Platform::ReadArguments(arena, argc, argv);
     g_self = arguments.Count > 0 ? arguments.Values[0] : S("");
 
     if (arguments.Count >= 3 && !SStr_Compare(arguments.Values[1], S("--headless")))
@@ -68,6 +68,6 @@ int main(int argc, char** argv)
         if (!strcmp(argv[i], "--only")) only = argv[i + 1];
 
     const int result = LoopTest::RunCases(c_suites, (u32)(sizeof(c_suites) / sizeof(c_suites[0])), only);
-    SArena_Release(&arena);
+    SArena_Release(arena);
     return result;
 }

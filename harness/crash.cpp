@@ -55,7 +55,7 @@ namespace Harness
             u32 Capacity;
             u32 Length = 0;
 
-            Text(SArena* arena, u32 capacity) : Arena(arena), Chars((SChar*)SArena_Alloc(arena, ((size_t)capacity + 1) * sizeof(SChar), alignof(SChar))), Capacity(capacity)
+            Text(SArena* arena, u32 capacity) : Arena(arena), Chars(SArena_PushArrayRaw<SChar>(arena, (size_t)capacity + 1)), Capacity(capacity)
             {
                 Chars[0] = 0;
             }

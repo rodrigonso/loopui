@@ -105,7 +105,7 @@ namespace Host
                 if (id.Text) return id.Text;
 
                 constexpr u32 capacity = 24;
-                SChar* text = (SChar*)SArena_Alloc(frame, capacity * sizeof(SChar), alignof(SChar));
+                SChar* text = SArena_PushArrayRaw<SChar>(frame, capacity);
                 SStr_Format(text, capacity, S("0x%llX"), (unsigned long long)id.Value);
                 return text;
             };
@@ -799,7 +799,7 @@ namespace Host
             {
                 Instance* instance = (Instance*)userData;
                 SArena_Reset(instance->ClipboardArena);
-                instance->ClipboardText = SArena_PushArrayNoZero<SChar>(instance->ClipboardArena, (size_t)length + 1);
+                instance->ClipboardText = SArena_PushArrayRaw<SChar>(instance->ClipboardArena, (size_t)length + 1);
                 memcpy(instance->ClipboardText, text, (size_t)length * sizeof(SChar));
                 instance->ClipboardText[length] = 0;
                 instance->ClipboardLength = length;
@@ -811,9 +811,7 @@ namespace Host
                 const Instance* instance = (const Instance*)userData;
                 *outLength = instance->ClipboardLength;
                 if (!instance->ClipboardText) return nullptr;
-                auto* text = (SChar*)SArena_Alloc(arena, ((size_t)instance->ClipboardLength + 1) * sizeof(SChar), alignof(SChar));
-                memcpy(text, instance->ClipboardText, ((size_t)instance->ClipboardLength + 1) * sizeof(SChar));
-                return text;
+                return SArena_PushCopy<SChar>(arena, instance->ClipboardText, (size_t)instance->ClipboardLength + 1);
             }
 
             void RunOffscreenWindowCommand(void* userData, UI::WindowCommand command)
@@ -842,7 +840,6 @@ namespace Host
             S_FAIL_IF(desc.Size.Width == 0 || desc.Size.Height == 0 || !(desc.Scale > 0), S("An offscreen host needs a size and scale"));
             SArena* arena = SArena_Create({ .Name = "offscreen host" });
             Instance* instance = SArena_Push<Instance>(arena);
-            *instance = {};
             instance->Arena = arena;
             instance->ClipboardArena = SArena_Create({ .Name = "clipboard", .Trim = SArenaTrim::Decommit });
             instance->Events = EventQueue::Create(
@@ -1024,7 +1021,7 @@ namespace Host
                 u32 wideLength = SStr_FromUtf8((const char*)rawBytes, utf8Length, nullptr, 0);
                 if (wideLength == 0) return FileState::Missing;
 
-                SChar* wideText = (SChar*)SArena_Alloc(scratch, ((u64)wideLength + 1) * sizeof(SChar), alignof(SChar));
+                SChar* wideText = SArena_PushArrayRaw<SChar>(scratch, (size_t)wideLength + 1);
                 SStr_FromUtf8((const char*)rawBytes, utf8Length, wideText, wideLength);
                 wideText[wideLength] = u'\0';
 
@@ -1041,10 +1038,8 @@ namespace Host
             FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
             {
                 if (!FileSystem::Exists(path)) return FileState::Missing;
-                SArena scratch = SArena_MakeWithReserve(c_maxSettingsBytes * 4, "settings file");
-                const FileState state = ParseSettingsFile(arena, &scratch, path, out);
-                SArena_Release(&scratch);
-                return state;
+                SArenaScope scratch = SArena_Scratch(arena);
+                return ParseSettingsFile(arena, scratch, path, out);
             }
 
             bool WriteJsonFile(SArena* arena, const SChar* path, const Json::Value& root)
@@ -1058,7 +1053,7 @@ namespace Host
                 u32 utf8Length = SStr_ToUtf8(json, jsonLength, nullptr, 0);
                 if (utf8Length == 0) return false;
 
-                char* utf8 = (char*)SArena_Alloc(arena, utf8Length, 1);
+                char* utf8 = SArena_PushArrayRaw<char>(arena, utf8Length);
                 SStr_ToUtf8(json, jsonLength, utf8, utf8Length);
                 return FileSystem::WriteEntireFileAtomic(path, utf8, utf8Length);
             }
@@ -1109,7 +1104,7 @@ namespace Host
 
         Internal::State* Internal::Create(SArena* permanentArena, const SChar* appDataDirectory)
         {
-            State* settings = SArena_PushAndZeroStruct(permanentArena, State);
+            State* settings = SArena_Push<State>(permanentArena);
             if (!ResolveSettingsPath(settings, appDataDirectory)) return settings;
 
             const FileState state = ReadSettingsFile(permanentArena, settings->Path, &settings->LoadedRoot);
@@ -1177,14 +1172,14 @@ namespace Host
         {
             if (SavesSuppressed() || g_settings->Path[0] == u'\0') return;
 
-            SArena scratch = SArena_MakeSmall("settings save");
-            Json::Value root = Json::MakeObject(&scratch, g_settings->SectionCount);
+            SArenaScope scratch = SArena_Scratch();
+            Json::Value root = Json::MakeObject(scratch, g_settings->SectionCount);
 
             for (u32 i = 0; i < g_settings->SectionCount; i++)
             {
                 Section& section = g_settings->Sections[i];
                 if (!section.Name || !section.Save) continue;
-                Json::ObjectSet(&scratch, &root, section.Name, section.Save(&scratch, section.UserData));
+                Json::ObjectSet(scratch, &root, section.Name, section.Save(scratch, section.UserData));
             }
 
             const Json::Value* loaded = g_settings->HasLoadedRoot ? &g_settings->LoadedRoot : nullptr;
@@ -1192,15 +1187,13 @@ namespace Host
             {
                 const Json::Member& member = loaded->ObjectValue.Members[i];
                 if (IsRegistered(member.Key)) continue;
-                Json::ObjectSet(&scratch, &root, member.Key, member.Value);
+                Json::ObjectSet(scratch, &root, member.Key, member.Value);
             }
 
-            if (!WriteJsonFile(&scratch, g_settings->Path, root))
+            if (!WriteJsonFile(scratch, g_settings->Path, root))
             {
                 Log::Warn(S("Settings: failed to save '%s'"), g_settings->Path);
             }
-
-            SArena_Release(&scratch);
         }
     }
 }

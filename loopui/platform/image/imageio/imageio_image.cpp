@@ -430,8 +430,7 @@ namespace Image
         const CFIndex length = encoded ? ::CFDataGetLength(data) : 0;
         if (length > 0 && (u64)length <= UINT32_MAX)
         {
-            byte* copy = (byte*)SArena_Alloc(arena, (size_t)length, 1);
-            memcpy(copy, ::CFDataGetBytePtr(data), (size_t)length);
+            byte* copy = SArena_PushCopy<byte>(arena, (const byte*)::CFDataGetBytePtr(data), (size_t)length);
             *outData = copy;
             *outSize = (u32)length;
         }

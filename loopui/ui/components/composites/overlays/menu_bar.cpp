@@ -141,8 +141,7 @@ namespace UI::MenuBar
             if (!entry)
             {
                 if (!state->Arena) state->Arena = SArena_Create({ .Name = "MenuBar", .Reserve = 64 * 1024 });
-                entry = SArena_PushAndZeroStruct(state->Arena, Entry);
-                *entry = {};
+                entry = SArena_Push<Entry>(state->Arena);
                 entry->Menu = DropdownMenu::MakeState();
                 entry->Next = state->First;
                 state->First = entry;

@@ -133,8 +133,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            p = SArena_PushAndZeroStruct(permanentArena, State);
-            *p = {};
+            p = SArena_Push<State>(permanentArena);
             p->Calendar = UI::Calendar::MakeState();
             p->MondayCalendar = UI::Calendar::MakeState();
             p->DisabledCalendar = UI::Calendar::MakeState();

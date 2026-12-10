@@ -59,7 +59,7 @@ namespace
 
     struct InstalledFamilyList
     {
-        SArena Storage = {};
+        SArena* Storage = nullptr;
         Renderer::Typography::FontFamily* Items = nullptr;
         u32 Count = 0;
     };
@@ -91,17 +91,8 @@ namespace
             return result;
         }
 
-        u64 itemBytes = (u64)nativeCount * sizeof(Renderer::Typography::FontFamily);
-        if (itemBytes > SIZE_MAX)
-        {
-            ::CFRelease(names);
-            Log::Error("Typography: installed font family list is too large");
-            return result;
-        }
-
-        result.Storage = SArena_MakeSmall("font list");
-        result.Items =
-            (Renderer::Typography::FontFamily*)SArena_Alloc(&result.Storage, (size_t)itemBytes, alignof(Renderer::Typography::FontFamily));
+        result.Storage = SArena_Create({ .Name = "font list", .Reserve = 64ull << 20, .Flags = SArenaFlag::Untracked });
+        result.Items = SArena_PushArrayRaw<Renderer::Typography::FontFamily>(result.Storage, (size_t)nativeCount);
 
         for (CFIndex i = 0; i < nativeCount; i++)
         {
@@ -112,7 +103,7 @@ namespace
             CFIndex length = ::CFStringGetLength(name);
             if (length <= 0 || (u64)length >= UINT32_MAX) continue;
 
-            SChar* copiedName = (SChar*)SArena_Alloc(&result.Storage, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            SChar* copiedName = SArena_PushArrayRaw<SChar>(result.Storage, (size_t)length + 1);
             if (!MacOS::CopyString(name, copiedName, (u32)length + 1)) continue;
 
             Renderer::Typography::FontFamily& family = result.Items[result.Count++];

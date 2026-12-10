@@ -234,7 +234,7 @@ namespace Renderer
 
         u8* CopyScratchRows(const RasterScratch& scratch, SArena* arena, u32 rowBytes, u32 height)
         {
-            u8* pixels = (u8*)SArena_Alloc(arena, (size_t)rowBytes * height, 16);
+            u8* pixels = (u8*)SArena_AllocRaw(arena, (size_t)rowBytes * height, 16);
             for (u32 row = 0; row < height; ++row)
             {
                 memcpy(pixels + (size_t)row * rowBytes, scratch.Pixels + (size_t)row * scratch.Stride, rowBytes);
@@ -598,28 +598,28 @@ namespace Renderer
                 const CGGlyph* nativeGlyphs = CTRunGetGlyphsPtr(nativeRun);
                 if (!nativeGlyphs)
                 {
-                    CGGlyph* copy = (CGGlyph*)SArena_Alloc(arena, (size_t)nativeGlyphCount * sizeof(CGGlyph), alignof(CGGlyph));
+                    CGGlyph* copy = SArena_PushArrayRaw<CGGlyph>(arena, (size_t)nativeGlyphCount);
                     CTRunGetGlyphs(nativeRun, CFRangeMake(0, 0), copy);
                     nativeGlyphs = copy;
                 }
                 const CGPoint* nativePositions = CTRunGetPositionsPtr(nativeRun);
                 if (!nativePositions)
                 {
-                    CGPoint* copy = (CGPoint*)SArena_Alloc(arena, (size_t)nativeGlyphCount * sizeof(CGPoint), alignof(CGPoint));
+                    CGPoint* copy = SArena_PushArrayRaw<CGPoint>(arena, (size_t)nativeGlyphCount);
                     CTRunGetPositions(nativeRun, CFRangeMake(0, 0), copy);
                     nativePositions = copy;
                 }
                 const CGSize* nativeAdvances = CTRunGetAdvancesPtr(nativeRun);
                 if (!nativeAdvances)
                 {
-                    CGSize* copy = (CGSize*)SArena_Alloc(arena, (size_t)nativeGlyphCount * sizeof(CGSize), alignof(CGSize));
+                    CGSize* copy = SArena_PushArrayRaw<CGSize>(arena, (size_t)nativeGlyphCount);
                     CTRunGetAdvances(nativeRun, CFRangeMake(0, 0), copy);
                     nativeAdvances = copy;
                 }
                 const CFIndex* nativeIndices = CTRunGetStringIndicesPtr(nativeRun);
                 if (!nativeIndices)
                 {
-                    CFIndex* copy = (CFIndex*)SArena_Alloc(arena, (size_t)nativeGlyphCount * sizeof(CFIndex), alignof(CFIndex));
+                    CFIndex* copy = SArena_PushArrayRaw<CFIndex>(arena, (size_t)nativeGlyphCount);
                     CTRunGetStringIndices(nativeRun, CFRangeMake(0, 0), copy);
                     nativeIndices = copy;
                 }
@@ -955,7 +955,7 @@ namespace Renderer
     {
         @autoreleasepool
         {
-            g_textState = SArena_PushAndZeroStruct(permanentArena, TextState);
+            g_textState = SArena_Push<TextState>(permanentArena);
 
             GlyphAtlas::Initialize(permanentArena);
         }
@@ -1397,7 +1397,7 @@ namespace Renderer
 
                 const u32 width = contentWidth + 2u * c_symbolPadding;
                 const u32 height = contentHeight + 2u * c_symbolPadding;
-                u8* pixels = (u8*)SArena_Alloc(arena, (size_t)width * height, 16);
+                u8* pixels = (u8*)SArena_AllocRaw(arena, (size_t)width * height, 16);
                 memset(pixels, 0, (size_t)width * height);
                 for (u32 row = 0; row < contentHeight; ++row)
                 {

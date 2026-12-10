@@ -67,7 +67,7 @@ namespace UI::Input
         {
             if (!value) return nullptr;
             const u32 len = (u32)SStr_Length(value);
-            SChar* copy = (SChar*)SArena_Alloc(g_state->Arena, ((u64)len + 1) * sizeof(SChar), alignof(SChar));
+            SChar* copy = SArena_PushArrayRaw<SChar>(g_state->Arena, (size_t)len + 1);
             SStr_CopyRaw(copy, value, len);
             copy[len] = 0;
             return copy;
@@ -490,8 +490,7 @@ namespace UI::Input
         action.DefaultCount = defaultCount;
         if (defaultCount > 0)
         {
-            action.Defaults = (Binding*)SArena_Alloc(g_state->Arena, defaultCount * sizeof(Binding), alignof(Binding));
-            for (u32 i = 0; i < defaultCount; i++) action.Defaults[i] = defaultItems[i];
+            action.Defaults = SArena_PushCopy<Binding>(g_state->Arena, defaultItems, defaultCount);
         }
         action.Bindings = SArray_Make<Binding>(g_state->Arena, max(1u, defaultCount));
         if (!ApplyPendingOverride(action)) ApplyDefaults(action);
@@ -581,7 +580,7 @@ namespace UI::Input
         *outActions = nullptr;
         if (!g_state || g_state->Actions.Count == 0) return 0;
 
-        ActionInfo* items = (ActionInfo*)SArena_Alloc(arena, g_state->Actions.Count * sizeof(ActionInfo), alignof(ActionInfo));
+        ActionInfo* items = SArena_PushArrayRaw<ActionInfo>(arena, g_state->Actions.Count);
         const u32 frame = g_state->CurrentFrame;
         for (u32 i = 0; i < g_state->Actions.Count; i++)
         {
@@ -621,7 +620,7 @@ namespace UI::Input
     {
         State* Create(SArena* permanentArena, const Hooks& hooks)
         {
-            State* s = SArena_PushAndZeroStruct(permanentArena, State);
+            State* s = SArena_Push<State>(permanentArena);
             s->Arena = permanentArena;
             s->Actions = SArray_Make<Action>(permanentArena, 64);
             s->PendingOverrides = SArray_Make<PendingOverride>(permanentArena, 8);

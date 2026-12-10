@@ -7,8 +7,8 @@ namespace Harness::Cli
     {
         const SChar** words = nullptr;
         u32 count = 0;
-        if (!Automation::Split(&g_scriptArena, line, length, &words, &count)) return false;
-        auto** values = (const SChar**)SArena_Alloc(&g_scriptArena, ((size_t)count + 1) * sizeof(SChar*), alignof(SChar*));
+        if (!Automation::Split(g_scriptArena, line, length, &words, &count)) return false;
+        auto** values = SArena_PushArrayRaw<const SChar*>(g_scriptArena, (size_t)count + 1);
         values[0] = S("loopui");
         for (u32 i = 0; i < count; ++i) values[i + 1] = words[i];
         arguments->Count = count + 1;
@@ -22,14 +22,14 @@ namespace Harness::Cli
         char* bytes = nullptr;
         u32 size = 0;
         bool read = false;
-        if (Is(source, S("-"))) read = Platform::ReadInput(&g_scriptArena, c_maxScript, &bytes, &size);
+        if (Is(source, S("-"))) read = Platform::ReadInput(g_scriptArena, c_maxScript, &bytes, &size);
         else
         {
             SChar path[c_maxPath];
             byte* data = nullptr;
             u64 fileSize = 0;
             read = Platform::FullPath(source, path, c_maxPath)
-                && FileSystem::ReadEntireFile(path, &g_scriptArena, &data, &fileSize, c_maxScript);
+                && FileSystem::ReadEntireFile(path, g_scriptArena, &data, &fileSize, c_maxScript);
             bytes = (char*)data;
             size = (u32)fileSize;
         }
@@ -39,7 +39,7 @@ namespace Harness::Cli
             bytes += 3;
             size -= 3;
         }
-        *text = (SChar*)SArena_Alloc(&g_scriptArena, ((size_t)size + 1) * sizeof(SChar), alignof(SChar));
+        *text = SArena_PushArrayRaw<SChar>(g_scriptArena, (size_t)size + 1);
         *length = SStr_FromUtf8(bytes, size, *text, size);
         (*text)[*length] = 0;
         return true;
@@ -68,7 +68,7 @@ namespace Harness::Cli
 
     int RunLines(const SChar* source, bool keepGoing)
     {
-        SArena_Reset(&g_scriptArena);
+        SArena_Reset(g_scriptArena);
         ScriptLines lines;
         if (!ReadScript(source, &lines.Chars, &lines.Length))
         {

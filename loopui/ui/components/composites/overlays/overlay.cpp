@@ -139,7 +139,7 @@ namespace UI::Overlay
                 for (Node* n = Head; n; n = n->Next)
                     if (n->Key == key) { n->Data = {}; return &n->Data; }
                 SArena* arena = GetArena();
-                Node* n = SArena_PushAndZeroStruct(arena, Node);
+                Node* n = SArena_Push<Node>(arena);
                 n->Key = key;
                 n->Next = Head;
                 Head = n;
@@ -658,7 +658,7 @@ namespace UI::Overlay
     const SChar* SuffixedID(const SChar* id, const SChar* suffix)
     {
         const u32 length = SStr_Length(id) + SStr_Length(suffix) + 1;
-        SChar* buffer = (SChar*)SArena_Alloc(GetArena(), (size_t)length * sizeof(SChar), alignof(SChar));
+        SChar* buffer = SArena_PushArrayRaw<SChar>(GetArena(), length);
         SStr_Format(buffer, length, S("%s%s"), id, suffix);
         return buffer;
     }

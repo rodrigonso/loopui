@@ -298,15 +298,12 @@ namespace UI::Theme
 
     Internal::State* Internal::Create(SArena* permanentArena, const AppCatalog& appThemes)
     {
-        State* theme = SArena_PushAndZeroStruct(permanentArena, State);
-        *theme = {};
+        State* theme = SArena_Push<State>(permanentArena);
         Bind(theme);
 
         constexpr u32 builtInCount = 2;
         g_theme->RegisteredCapacity = builtInCount + appThemes.AdditionalThemeCount;
-        size_t registeredBytes = sizeof(RegisteredTheme) * g_theme->RegisteredCapacity;
-        g_theme->Registered =
-            (RegisteredTheme*)memset(SArena_Alloc(permanentArena, registeredBytes, alignof(RegisteredTheme)), 0, registeredBytes);
+        g_theme->Registered = SArena_PushArray<RegisteredTheme>(permanentArena, g_theme->RegisteredCapacity);
 
         AddStandardTheme(S("Dark"), ValidateOverride(appThemes.DarkOverride, Appearance::Dark, S("Dark")), c_darkTheme);
         AddStandardTheme(S("Light"), ValidateOverride(appThemes.LightOverride, Appearance::Light, S("Light")), c_lightTheme);

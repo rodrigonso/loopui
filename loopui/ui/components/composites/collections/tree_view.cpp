@@ -106,7 +106,7 @@ namespace UI::TreeView
                 bool ChildrenVisible;
             };
             i64 stackCapacity = 64;
-            AncestorEntry* ancestorStack = (AncestorEntry*)SArena_Alloc(scratch, sizeof(AncestorEntry) * stackCapacity, alignof(AncestorEntry));
+            AncestorEntry* ancestorStack = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity);
             i64 stackDepth = 0;
 
             for (i64 i = 0; i < nodeCount; ++i)
@@ -156,7 +156,7 @@ namespace UI::TreeView
                 {
                     if (stackDepth == stackCapacity)
                     {
-                        AncestorEntry* grown = (AncestorEntry*)SArena_Alloc(scratch, sizeof(AncestorEntry) * stackCapacity * 2, alignof(AncestorEntry));
+                        AncestorEntry* grown = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity * 2);
                         memcpy(grown, ancestorStack, sizeof(AncestorEntry) * stackCapacity);
                         ancestorStack = grown;
                         stackCapacity *= 2;

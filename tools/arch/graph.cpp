@@ -2231,7 +2231,7 @@ namespace LoopUIArch
             std::vector<std::string> out;
             if (repoRoot.empty()) return out;
             static constexpr std::string_view kPublicMacros[] = {
-                "S", "S_FAIL", "S_FAIL_IF", "SString_Literal", "SArena_PushStruct", "SArena_PushAndZeroStruct"
+                "S", "S_FAIL", "S_FAIL_IF", "SString_Literal"
             };
             std::string content, err;
             if (!ReadTextFile(repoRoot / relHeader, content, err)) return out;

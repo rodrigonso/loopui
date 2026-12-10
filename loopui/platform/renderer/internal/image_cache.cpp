@@ -33,7 +33,7 @@ namespace Renderer
 
     void InitializeImageResources(SArena* permanentArena)
     {
-        g_imageResources = SArena_PushAndZeroStruct(permanentArena, ImageResourceState);
+        g_imageResources = SArena_Push<ImageResourceState>(permanentArena);
     }
 
     void ReleaseImageResources()

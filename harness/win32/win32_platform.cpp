@@ -19,13 +19,11 @@ namespace Harness::Platform
             DWORD mode;
             if (GetConsoleMode(output, &mode))
             {
-                SArena arena = SArena_MakeSmall();
-                auto* text = (SChar*)SArena_Alloc(&arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+                SArenaScope scratch = SArena_Scratch();
+                auto* text = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
                 const u32 units = SStr_FromUtf8(bytes, length, text, length);
                 DWORD written = 0;
-                const bool ok = WriteConsoleW(output, text, units, &written, nullptr) != FALSE;
-                SArena_Release(&arena);
-                return ok;
+                return WriteConsoleW(output, text, units, &written, nullptr) != FALSE;
             }
             while (length)
             {
@@ -216,12 +214,12 @@ namespace Harness::Platform
                 if (*count == *capacity)
                 {
                     *capacity = *capacity ? *capacity * 2 : 16;
-                    auto** grown = (const SChar**)SArena_Alloc(arena, *capacity * sizeof(SChar*), alignof(SChar*));
+                    auto** grown = SArena_PushArrayRaw<const SChar*>(arena, *capacity);
                     if (*count) memcpy(grown, *paths, *count * sizeof(SChar*));
                     *paths = grown;
                 }
                 const u32 length = SStr_Length(path) + 1;
-                auto* copy = (SChar*)SArena_Alloc(arena, (size_t)length * sizeof(SChar), alignof(SChar));
+                auto* copy = SArena_PushArrayRaw<SChar>(arena, length);
                 SStr_Copy(copy, length, path);
                 (*paths)[(*count)++] = copy;
             });
@@ -233,12 +231,12 @@ namespace Harness::Platform
         int count = 0;
         auto** values = ::CommandLineToArgvW(::GetCommandLineW(), &count);
         if (!values) return {};
-        Arguments result = { (u32)count, (const SChar**)SArena_Alloc(arena, count * sizeof(SChar*), alignof(SChar*)) };
+        Arguments result = { (u32)count, SArena_PushArrayRaw<const SChar*>(arena, count) };
         for (int i = 0; i < count; ++i)
         {
             const SChar* value = reinterpret_cast<const SChar*>(values[i]);
             const u32 length = SStr_Length(value);
-            auto* copy = (SChar*)SArena_Alloc(arena, (length + 1) * sizeof(SChar), alignof(SChar));
+            auto* copy = SArena_PushArrayRaw<SChar>(arena, length + 1);
             SStr_Copy(copy, length + 1, value);
             result.Values[i] = copy;
         }
@@ -258,7 +256,7 @@ namespace Harness::Platform
     bool ReadInput(SArena* arena, u32 maxBytes, char** bytes, u32* length)
     {
         const HANDLE input = ::GetStdHandle(STD_INPUT_HANDLE);
-        auto* buffer = (char*)SArena_Alloc(arena, maxBytes, 1);
+        auto* buffer = SArena_PushArrayRaw<char>(arena, maxBytes);
         u32 total = 0;
         for (;;)
         {
@@ -422,7 +420,7 @@ namespace Harness::Platform
                     p += len;
                 }
             }
-            auto* block = (wchar_t*)SArena_Alloc(arena, totalChars * sizeof(wchar_t), alignof(wchar_t));
+            auto* block = SArena_PushArrayRaw<wchar_t>(arena, totalChars);
             wchar_t* dst = block;
             if (inherited)
             {
@@ -458,12 +456,12 @@ namespace Harness::Platform
         const EnvVar* env, u32 envCount)
     {
         constexpr u32 c_lineCapacity = 32768;
-        SArena arena = SArena_MakeSmall();
-        auto* line = (wchar_t*)SArena_Alloc(&arena, c_lineCapacity * sizeof(wchar_t), alignof(wchar_t));
+        SArenaScope scratch = SArena_Scratch();
+        auto* line = SArena_PushArrayRaw<wchar_t>(scratch, c_lineCapacity);
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
-        wchar_t* environmentBlock = BuildEnvironmentBlock(&arena, env, envCount);
+        wchar_t* environmentBlock = BuildEnvironmentBlock(scratch, env, envCount);
 
         SECURITY_ATTRIBUTES inherit = { sizeof(inherit), nullptr, TRUE };
         HANDLE output = CreateFileW(reinterpret_cast<const wchar_t*>(outputPath), FILE_APPEND_DATA | SYNCHRONIZE,
@@ -476,7 +474,7 @@ namespace Harness::Platform
             HANDLE handles[2] = { output, input };
             SIZE_T size = 0;
             InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-            auto* attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)SArena_Alloc(&arena, size, 16);
+            auto* attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)SArena_AllocRaw(scratch, size, 16);
             if (InitializeProcThreadAttributeList(attributes, 1, 0, &size))
             {
                 if (UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles),
@@ -511,7 +509,6 @@ namespace Harness::Platform
         }
         if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
         if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
-        SArena_Release(&arena);
         return launched;
     }
 
@@ -651,12 +648,12 @@ namespace Harness::Platform
             if (*count == capacity)
             {
                 capacity = capacity ? capacity * 2 : 8;
-                auto** grown = (const SChar**)SArena_Alloc(arena, (size_t)capacity * sizeof(SChar*), alignof(SChar*));
+                auto** grown = SArena_PushArrayRaw<const SChar*>(arena, capacity);
                 if (*count) memcpy(grown, *names, (size_t)*count * sizeof(SChar*));
                 *names = grown;
             }
             const u32 len = (u32)wcslen(entry.cFileName);
-            auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
+            auto* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)len + 1);
             memcpy(copy, entry.cFileName, ((size_t)len + 1) * sizeof(SChar));
             (*names)[(*count)++] = copy;
         } while (FindNextFileW(search, &entry));
@@ -793,7 +790,7 @@ namespace Harness::Platform
             const u32 count = size.QuadPart > maxBytes ? maxBytes : (u32)size.QuadPart;
             LARGE_INTEGER offset;
             offset.QuadPart = size.QuadPart - count;
-            *bytes = (char*)SArena_Alloc(arena, (size_t)count + 1, 1);
+            *bytes = SArena_PushArrayRaw<char>(arena, (size_t)count + 1);
             DWORD transferred = 0;
             read = SetFilePointerEx(file, offset, nullptr, FILE_BEGIN)
                 && (!count || ReadFile(file, *bytes, count, &transferred, nullptr));
@@ -818,7 +815,7 @@ namespace Harness::Platform
             *size = (u64)total.QuadPart;
             const u64 available = *size > offset ? *size - offset : 0;
             const u32 count = available > maxBytes ? maxBytes : (u32)available;
-            *bytes = (char*)SArena_Alloc(arena, (size_t)count + 1, 1);
+            *bytes = SArena_PushArrayRaw<char>(arena, (size_t)count + 1);
             LARGE_INTEGER start;
             start.QuadPart = (LONGLONG)offset;
             DWORD transferred = 0;
@@ -844,8 +841,8 @@ namespace Harness::Platform
     bool OpenTerminal(const SChar* const* arguments, u32 count)
     {
         constexpr u32 c_lineCapacity = 32768;
-        SArena arena = SArena_MakeSmall();
-        auto* line = (wchar_t*)SArena_Alloc(&arena, c_lineCapacity * sizeof(wchar_t), alignof(wchar_t));
+        SArenaScope scratch = SArena_Scratch();
+        auto* line = SArena_PushArrayRaw<wchar_t>(scratch, c_lineCapacity);
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
@@ -862,15 +859,14 @@ namespace Harness::Platform
             CloseHandle(information.hThread);
             CloseHandle(information.hProcess);
         }
-        SArena_Release(&arena);
         return launched;
     }
 
     bool OpenDetached(const SChar* const* arguments, u32 count)
     {
         constexpr u32 c_lineCapacity = 32768;
-        SArena arena = SArena_MakeSmall();
-        auto* line = (wchar_t*)SArena_Alloc(&arena, c_lineCapacity * sizeof(wchar_t), alignof(wchar_t));
+        SArenaScope scratch = SArena_Scratch();
+        auto* line = SArena_PushArrayRaw<wchar_t>(scratch, c_lineCapacity);
         u32 length = 0;
         line[0] = 0;
         for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
@@ -888,7 +884,6 @@ namespace Harness::Platform
             CloseHandle(information.hThread);
             CloseHandle(information.hProcess);
         }
-        SArena_Release(&arena);
         return launched;
     }
 
@@ -1007,7 +1002,7 @@ namespace Harness::Platform
         auto keep = [&](const wchar_t* text)
         {
             const u32 length = (u32)wcslen(text);
-            auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            auto* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
             memcpy(copy, text, ((size_t)length + 1) * sizeof(SChar));
             return (const SChar*)copy;
         };

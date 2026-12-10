@@ -32,7 +32,7 @@ namespace Input
         SChar* CopyText(Box* box, const SChar* text, u32 length)
         {
             if (!Take(box, ((u64)length + 1) * sizeof(SChar))) return nullptr;
-            SChar* copy = SArena_PushArrayNoZero<SChar>(box->Arena, (size_t)length + 1);
+            SChar* copy = SArena_PushArrayRaw<SChar>(box->Arena, (size_t)length + 1);
             if (length) memcpy(copy, text, (size_t)length * sizeof(SChar));
             copy[length] = 0;
             return copy;
@@ -134,7 +134,7 @@ namespace Input
                 if (quote && *attribute) ++attribute;
                 if (!isSource) continue;
 
-                SChar* source = SArena_PushArrayNoZero<SChar>(arena, (size_t)length + 1);
+                SChar* source = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
                 u32 written = 0;
                 struct Reference
                 {
@@ -270,7 +270,7 @@ namespace Input::Internal::Drop
         }
         const SChar* copy = CopyText(box, name, nameLength);
         Take(box, size);
-        byte* bytes = size ? SArena_PushArrayNoZero<byte>(box->Arena, (size_t)size) : nullptr;
+        byte* bytes = size ? SArena_PushArrayRaw<byte>(box->Arena, (size_t)size) : nullptr;
         SArray_Push(&box->VirtualFiles, DropVirtualFile{ copy, bytes, size });
         payload->VirtualFiles = box->VirtualFiles.Data;
         payload->VirtualFileCount = box->VirtualFiles.Count;
@@ -285,7 +285,7 @@ namespace Input::Internal::Drop
         if (payload->Image.Png || !ReadPngSize(png, size, &width, &height)) return false;
         Box* box = BoxOf(payload);
         if (!Take(box, size)) return false;
-        byte* copy = SArena_PushArrayNoZero<byte>(box->Arena, size);
+        byte* copy = SArena_PushArrayRaw<byte>(box->Arena, size);
         memcpy(copy, png, size);
         payload->Image = { copy, size, width, height };
         payload->Kinds |= DropKind::Image;
@@ -391,7 +391,7 @@ namespace Input::Internal::Drop
         const u64 stride = (((u64)width * bitCount + 31) / 32) * 4;
         if (offset > size || stride * height > size - offset) return false;
 
-        byte* pixels = SArena_PushArrayNoZero<byte>(arena, (size_t)width * height * 4);
+        byte* pixels = SArena_PushArrayRaw<byte>(arena, (size_t)width * height * 4);
         bool anyAlpha = false;
         for (u32 y = 0; y < height; ++y)
         {

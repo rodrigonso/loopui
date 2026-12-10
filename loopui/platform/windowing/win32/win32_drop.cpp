@@ -121,7 +121,7 @@ namespace
             return ReadStream(medium.Storage.pstm, arena, &bytes, outSize) ? bytes : nullptr;
         }
         const SIZE_T size = medium.Size <= Input::MaxDropBytes ? medium.Size : (SIZE_T)Input::MaxDropBytes + 1;
-        byte* copy = SArena_PushArrayNoZero<byte>(arena, size ? size : 1);
+        byte* copy = SArena_PushArrayRaw<byte>(arena, size ? size : 1);
         memcpy(copy, medium.Bytes, size);
         *outSize = size;
         return copy;
@@ -172,7 +172,7 @@ namespace
         {
             SArenaScope scope(scratch);
             const u32 length = ::DragQueryFileW(drop, i, nullptr, 0);
-            SChar* path = SArena_PushArrayNoZero<SChar>(scratch, (size_t)length + 1);
+            SChar* path = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
             if (::DragQueryFileW(drop, i, ToWide(path), length + 1) == length) Drop::AddFile(payload, path, length);
         }
     }
@@ -243,7 +243,7 @@ namespace
         auto utf16 = [&](u32 start, u32 end, u32* outLength)
         {
             const u32 length = SStr_FromUtf8(bytes + start, end - start, nullptr, 0);
-            SChar* text = SArena_PushArrayNoZero<SChar>(scratch, (size_t)length + 1);
+            SChar* text = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
             SStr_FromUtf8(bytes + start, end - start, text, length);
             *outLength = length;
             return text;

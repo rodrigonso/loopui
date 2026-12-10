@@ -404,8 +404,7 @@ namespace Image
         const u32 size = (u32)stat.cbSize.QuadPart;
         const void* encoded = ::GlobalLock(memory);
         if (!encoded) return false;
-        byte* data = (byte*)SArena_Alloc(arena, size, 1);
-        memcpy(data, encoded, size);
+        byte* data = SArena_PushCopy<byte>(arena, (const byte*)encoded, size);
         ::GlobalUnlock(memory);
         *outData = data;
         *outSize = size;

@@ -38,8 +38,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            g = SArena_PushAndZeroStruct(permanentArena, State);
-            *g = {};
+            g = SArena_Push<State>(permanentArena);
             g->Filters = UI::Popover::MakeState();
             g->Bar = UI::MenuBar::MakeState();
             g->Dlg = UI::Modal::MakeState();

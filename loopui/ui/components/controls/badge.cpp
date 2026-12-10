@@ -149,7 +149,7 @@ namespace UI
             u32 prefixLen = (u32)SStr_Length(prefix);
             u32 keyLen = (u32)SStr_Length(keyLabel);
             u32 combinedCapacity = prefixLen + 1 + keyLen + 1;
-            SChar* combined = (SChar*)SArena_Alloc(frame, combinedCapacity * sizeof(SChar), alignof(SChar));
+            SChar* combined = SArena_PushArrayRaw<SChar>(frame, combinedCapacity);
             SStr_Copy(combined, combinedCapacity, prefix);
             if (prefixLen > 0)
             {

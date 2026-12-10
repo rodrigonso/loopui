@@ -92,7 +92,7 @@ namespace SStringInternal
     {
         if (initialCapacity == 0) initialCapacity = 64;
         SString result;
-        result.Data = (SStringData*)SArena_Alloc(owned, sizeof(SStringData) + sizeof(SChar) * initialCapacity, alignof(SStringData));
+        result.Data = (SStringData*)SArena_AllocRaw(owned, sizeof(SStringData) + sizeof(SChar) * initialCapacity, alignof(SStringData));
         result.Data->OwnedArena = owned;
         result.Data->Length = 0;
         result.Data->Capacity = initialCapacity;
@@ -100,21 +100,13 @@ namespace SStringInternal
         result.Data->Base[0] = u'\0';
         return result;
     }
-
-    // For a caller that keeps the arena itself, as a text input keeps its content arena.
-    inline SString MakeGrowableInOwnedArena(SArena* owned, u32 initialCapacity, size_t reserveBytes)
-    {
-        S_FAIL_IF(!owned || owned->Base);
-        *owned = SArena_MakeWithReserve(reserveBytes, "string");
-        return MakeGrowableIn(owned, initialCapacity);
-    }
 }
 
 inline SString SString_MakeEmpty(SArena* arena, u32 capacity)
 {
     if (capacity == 0) capacity = 1;
     SString result;
-    result.Data = (SStringData*)SArena_Alloc(arena, sizeof(SStringData) + sizeof(SChar) * capacity, alignof(SStringData));
+    result.Data = (SStringData*)SArena_AllocRaw(arena, sizeof(SStringData) + sizeof(SChar) * capacity, alignof(SStringData));
     result.Data->OwnedArena = nullptr;
     result.Data->Length = 0;
     result.Data->Capacity = capacity;

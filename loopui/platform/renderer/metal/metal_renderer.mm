@@ -379,7 +379,7 @@ namespace Renderer
         @autoreleasepool
         {
             S_FAIL_IF(!permanentArena);
-            g_rendererState = SArena_PushAndZeroStruct(permanentArena, RendererState);
+            g_rendererState = SArena_Push<RendererState>(permanentArena);
             Internal::InitializeFrameState(permanentArena);
 
             LoopUIMetalOwner* owner = [[LoopUIMetalOwner alloc] init];
@@ -769,7 +769,7 @@ namespace Renderer
             [commandBuffer waitUntilCompleted];
             if (commandBuffer.status != MTLCommandBufferStatusCompleted) return result;
 
-            result = { width, height, stride, (byte*)SArena_Alloc(arena, (size_t)stride * height, 4) };
+            result = { width, height, stride, (byte*)SArena_AllocRaw(arena, (size_t)stride * height, 4) };
             memcpy(result.Pixels, readback.contents, (size_t)stride * height);
             return result;
         }

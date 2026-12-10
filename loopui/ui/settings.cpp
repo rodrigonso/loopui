@@ -197,7 +197,7 @@ namespace UI::Settings
 
     Internal::State* Internal::Create(SArena* permanentArena)
     {
-        State* settings = SArena_PushAndZeroStruct(permanentArena, State);
+        State* settings = SArena_Push<State>(permanentArena);
         SStr_Copy(settings->ThemeId, S("System"));
         settings->Accent = Theme::DefaultAccent;
         settings->UseRoundedCorners = true;

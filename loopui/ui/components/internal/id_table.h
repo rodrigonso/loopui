@@ -45,7 +45,7 @@ namespace UI
 
         inline void IdTableAllocate(IdTable* table, u32 capacity)
         {
-            table->IDs = SArena_PushArrayNoZero<u64>(table->Arena, capacity);
+            table->IDs = SArena_PushArrayRaw<u64>(table->Arena, capacity);
             table->Values = SArena_PushArray<u8>(table->Arena, capacity);
             table->Capacity = capacity;
         }

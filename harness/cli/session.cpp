@@ -8,8 +8,14 @@ namespace Harness::Cli
     {
         constexpr u32 c_replyTimeoutMs = 30000;
 
-        SArena g_replyArena = SArena_Make();
+        SArena* g_replyArena = nullptr;
         Platform::Connection g_connection = {};
+
+        SArena* ReplyArena()
+        {
+            if (!g_replyArena) g_replyArena = SArena_Create();
+            return g_replyArena;
+        }
 
         Json::Value SessionInfo(bool withSession)
         {
@@ -40,7 +46,7 @@ namespace Harness::Cli
         bool SaveSession()
         {
             u32 length = 0;
-            const char* bytes = Protocol::Encode(&g_arena, SessionInfo(false), &length, true);
+            const char* bytes = Protocol::Encode(g_arena, SessionInfo(false), &length, true);
             g_session.Exists = true;
             return FileSystem::WriteEntireFileAtomic(g_session.File, bytes, length) || FailTransport(S("session_failed"));
         }
@@ -89,7 +95,7 @@ namespace Harness::Cli
                     Disconnect();
                     return FailTransport(S("reply_too_large"));
                 }
-                auto* chunk = (char*)SArena_Alloc(arena, count, 1);
+                auto* chunk = SArena_PushArrayRaw<char>(arena, count);
                 if (!start) start = chunk;
                 memcpy(chunk, s_buffer, count);
                 total += count;
@@ -104,13 +110,14 @@ namespace Harness::Cli
         bool Exchange(const Json::Value& message, Json::Value* reply)
         {
             if (!g_connected) return FailTransport(S("not_running"));
-            SArena_Reset(&g_replyArena);
-            const auto written = Protocol::Send(&g_replyArena, g_connection, message, c_replyTimeoutMs);
+            SArena* replyArena = ReplyArena();
+            SArena_Reset(replyArena);
+            const auto written = Protocol::Send(replyArena, g_connection, message, c_replyTimeoutMs);
             if (written != Result::Success) return Lost(written);
             const char* line = nullptr;
             u32 length = 0;
-            if (!ReadLine(&g_replyArena, &line, &length, c_replyTimeoutMs)) return false;
-            return (Protocol::Decode(&g_replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
+            if (!ReadLine(replyArena, &line, &length, c_replyTimeoutMs)) return false;
+            return (Protocol::Decode(replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
         }
 
         bool Connect(const SChar* endpoint, u32 timeoutMs, u32 helloTimeoutMs = c_replyTimeoutMs)
@@ -120,10 +127,11 @@ namespace Harness::Cli
             g_connected = true;
             const char* line = nullptr;
             u32 length = 0;
-            SArena_Reset(&g_replyArena);
-            if (!ReadLine(&g_replyArena, &line, &length, helloTimeoutMs)) return false;
+            SArena* replyArena = ReplyArena();
+            SArena_Reset(replyArena);
+            if (!ReadLine(replyArena, &line, &length, helloTimeoutMs)) return false;
             Json::Value hello;
-            const bool parsed = Protocol::Decode(&g_replyArena, line, length, &hello);
+            const bool parsed = Protocol::Decode(replyArena, line, length, &hello);
             const auto* version = parsed ? Field(&hello, S("protocolVersion")) : nullptr;
             const auto* frame = parsed ? Field(&hello, S("frame")) : nullptr;
             if (!version || !Json::IsNumber(version) || !frame || !Json::IsNumber(frame)) return FailTransport(S("protocol_error"));
@@ -222,9 +230,9 @@ namespace Harness::Cli
         if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
         byte* data = nullptr;
         u64 size = 0;
-        if (!FileSystem::ReadEntireFile(g_session.File, &g_arena, &data, &size, 1 << 20)) return true;
+        if (!FileSystem::ReadEntireFile(g_session.File, g_arena, &data, &size, 1 << 20)) return true;
         Json::Value value;
-        if (!Protocol::Decode(&g_arena, (const char*)data, (u32)size, &value) || !Json::IsObject(&value)) return true;
+        if (!Protocol::Decode(g_arena, (const char*)data, (u32)size, &value) || !Json::IsObject(&value)) return true;
         const auto* pid = Field(&value, S("pid"));
         const auto* console = Field(&value, S("console"));
         const auto* view = Field(&value, S("view"));
@@ -269,10 +277,10 @@ namespace Harness::Cli
 
     Json::Value Tail(const SChar* path, u32 count)
     {
-        auto lines = Json::MakeArray(&g_arena, count < 64 ? count : 64);
+        auto lines = Json::MakeArray(g_arena, count < 64 ? count : 64);
         char* bytes = nullptr;
         u32 length = 0;
-        if (!Platform::ReadTail(path, 1 << 20, &g_arena, &bytes, &length)) return lines;
+        if (!Platform::ReadTail(path, 1 << 20, g_arena, &bytes, &length)) return lines;
         u32 end = length;
         if (end && bytes[end - 1] == '\n') --end;
         u32 start = end;
@@ -285,7 +293,7 @@ namespace Harness::Cli
             while (stop < end && bytes[stop] != '\n') ++stop;
             u32 trimmed = stop;
             if (trimmed > start && bytes[trimmed - 1] == '\r') --trimmed;
-            Json::ArrayPush(&g_arena, &lines, Text(bytes + start, trimmed - start));
+            Json::ArrayPush(g_arena, &lines, Text(bytes + start, trimmed - start));
             start = stop + 1;
         }
         return lines;
@@ -307,7 +315,7 @@ namespace Harness::Cli
             const auto& member = manifest.Apps.ObjectValue.Members[i];
             if (!SStr_CompareIgnoreCaseAscii(member.Key, g_session.App)) sources.App = StringField(&member.Value, S("sources"));
         }
-        return ReadCrash(&g_arena, report, sources, crash);
+        return ReadCrash(g_arena, report, sources, crash);
     }
 
     void Diagnose(u32 lines)
@@ -565,7 +573,7 @@ namespace Harness::Cli
         SChar log[c_maxPath], output[c_maxPath];
         const bool found = Platform::NewestFile(g_session.DataDirectory, S(".log"), log, c_maxPath);
         Set(&g_result, S("logPath"), found ? Text(log) : Json::MakeNull());
-        Set(&g_result, S("lines"), found ? Tail(log, (u32)lines) : Json::MakeArray(&g_arena, 0));
+        Set(&g_result, S("lines"), found ? Tail(log, (u32)lines) : Json::MakeArray(g_arena, 0));
         if (FileSystem::JoinPath(g_session.DataDirectory, S("output.txt"), output, c_maxPath))
             Set(&g_result, S("output"), Tail(output, (u32)lines));
         Json::Value crash;
@@ -574,7 +582,7 @@ namespace Harness::Cli
 
     void Forward(const Platform::Arguments& arguments, bool script)
     {
-        auto** words = (const SChar**)SArena_Alloc(&g_arena, (size_t)arguments.Count * sizeof(SChar*), alignof(SChar*));
+        auto** words = SArena_PushArrayRaw<const SChar*>(g_arena, arguments.Count);
         u32 count = 0;
         bool literal = false;
         for (u32 i = 1; i < arguments.Count; ++i)
@@ -611,7 +619,7 @@ namespace Harness::Cli
             const SChar* value = arguments.Values[++i];
             if (Automation::TakesPath(word) && value[0])
             {
-                const SChar* paths = Automation::ResolvePaths(&g_arena, word, value,
+                const SChar* paths = Automation::ResolvePaths(g_arena, word, value,
                     [](const SChar* path, SChar* absolute, u32 capacity, void*) { return Platform::FullPath(path, absolute, capacity); }, nullptr);
                 if (!paths)
                 {
@@ -625,7 +633,7 @@ namespace Harness::Cli
         }
         Automation::Command command;
         Json::Value error;
-        if (!Automation::Parse(&g_arena, words, count, &command, &error))
+        if (!Automation::Parse(g_arena, words, count, &command, &error))
         {
             DetailError(&error);
             FailTransport(S("invalid_arguments"));
@@ -633,8 +641,8 @@ namespace Harness::Cli
         }
         if (!Attach()) return;
         auto message = Object();
-        auto args = Json::MakeArray(&g_arena, count);
-        for (u32 i = 0; i < count; ++i) Json::ArrayPush(&g_arena, &args, Text(words[i]));
+        auto args = Json::MakeArray(g_arena, count);
+        for (u32 i = 0; i < count; ++i) Json::ArrayPush(g_arena, &args, Text(words[i]));
         Set(&message, S("args"), args);
         Json::Value reply;
         if (Exchange(message, &reply)) Absorb(reply);

@@ -211,7 +211,7 @@ namespace Harness
 
             Json::Value Text(Slice s, bool path = false)
             {
-                SChar* chars = (SChar*)SArena_Alloc(Arena, ((size_t)s.Length + 2) * sizeof(SChar), alignof(SChar));
+                SChar* chars = SArena_PushArrayRaw<SChar>(Arena, (size_t)s.Length + 2);
                 u32 length = SStr_FromUtf8(s.Text, s.Length, chars, s.Length + 1);
                 if (length > c_maxText)
                 {
@@ -274,7 +274,7 @@ namespace Harness
         // with the message indented on the lines after it, up to a line that isn't.
         Slice CMakeMessage(SArena* arena, Slice output, u32* next)
         {
-            char* text = (char*)SArena_Alloc(arena, c_maxText + 1, 1);
+            char* text = SArena_PushArrayRaw<char>(arena, c_maxText + 1);
             u32 length = 0;
             u32 at = *next;
             while (at < output.Length)

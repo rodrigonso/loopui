@@ -9,7 +9,7 @@ namespace Http
     {
         struct HTTPSystem
         {
-            SArena Arena;
+            SArena* Arena;
             Internal::Slot Slots[Internal::c_maxRequestSlots];
             SChar AppName[128];
             u32 NextRequestId;
@@ -103,17 +103,19 @@ namespace Http
                 Internal::Slot* slot = &system->Slots[i];
                 if (slot->Public.Id != InvalidRequestId) continue;
 
-                SArena preservedArena = slot->Arena;
+                SArena* preservedArena = slot->Arena;
                 memset(slot, 0, sizeof(*slot));
                 slot->Arena = preservedArena;
                 slot->Index = i;
-                if (!slot->Arena.Base)
+                if (!slot->Arena)
                 {
-                    slot->Arena = SArena_MakeWithReserve(Internal::c_requestArenaReserveBytes, "http request");
+                    slot->Arena = SArena_Create({ .Name = "http request",
+                        .Reserve = Internal::c_requestArenaReserveBytes,
+                        .Trim = SArenaTrim::Decommit });
                 }
 
                 slot->Public.Id = NextRequestIdLocked(system);
-                slot->Public.Arena = &slot->Arena;
+                slot->Public.Arena = slot->Arena;
                 system->SlotsInUse++;
                 SLockRelease(&system->Lock);
                 return slot;
@@ -233,7 +235,7 @@ namespace Http
 
         SChar* CopyString(SArena* arena, const SChar* source, u32 length)
         {
-            SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            SChar* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
             S_FAIL_IF(copy == nullptr);
             SStr_CopyCounted(copy, length + 1, source, length);
             return copy;
@@ -269,7 +271,7 @@ namespace Http
             }
             slot->CompletionClaimed = 1;
             // A read that ended in an error or a cancel leaves its write open; nothing more comes.
-            if (SArena_IsWriting(&slot->Arena)) SArena_EndWrite(&slot->Arena, 0);
+            if (SArena_IsWriting(slot->Arena)) SArena_EndWrite(slot->Arena, 0);
             return true;
         }
 
@@ -329,7 +331,7 @@ namespace Http
             SLockAcquire(&system->Lock);
             const Backend::DetachedNative detached = Backend::DetachSlotLocked(slot->Index);
             slot->Public.Id = InvalidRequestId;
-            SArena_ResetAndDecommit(&slot->Arena);
+            SArena_Reset(slot->Arena);
             if (system->SlotsInUse > 0) system->SlotsInUse--;
             SLockRelease(&system->Lock);
 
@@ -388,8 +390,8 @@ namespace Http
     void Initialize(const SChar* appName)
     {
         S_FAIL_IF(g_httpSystem, S("HTTP is already initialized"));
-        SArena arena = SArena_MakeSmall("http");
-        HTTPSystem* system = SArena_PushAndZeroStruct(&arena, HTTPSystem);
+        SArena* arena = SArena_Create({ .Name = "http", .Reserve = 64ull << 20 });
+        HTTPSystem* system = SArena_Push<HTTPSystem>(arena);
         system->Arena = arena;
         system->NextRequestId = 1;
         SStr_Copy(system->AppName, appName && appName[0] ? appName : S("LoopUI"));
@@ -417,11 +419,11 @@ namespace Http
         slot->Public.UserData = request.UserData;
         slot->ParseCallback = request.ParseCallback;
         slot->ResponseCallback = request.ResponseCallback;
-        slot->Url = Internal::CopySChar(&slot->Arena, request.Url);
+        slot->Url = Internal::CopySChar(slot->Arena, request.Url);
 
         if (request.BodyLengthBytes > 0)
         {
-            slot->RequestBody = SArena_Alloc(&slot->Arena, request.BodyLengthBytes, alignof(byte));
+            slot->RequestBody = SArena_AllocRaw(slot->Arena, request.BodyLengthBytes, alignof(byte));
             S_FAIL_IF(slot->RequestBody == nullptr);
             memcpy(slot->RequestBody, request.Body, request.BodyLengthBytes);
             slot->RequestBodyLength = request.BodyLengthBytes;
@@ -429,8 +431,8 @@ namespace Http
 
         if (request.PreallocateResponseBytes > 0)
         {
-            SArena_BeginWrite(&slot->Arena, request.PreallocateResponseBytes);
-            SArena_EndWrite(&slot->Arena, 0);
+            SArena_BeginWrite(slot->Arena, request.PreallocateResponseBytes);
+            SArena_EndWrite(slot->Arena, 0);
         }
 
         Backend::Start(slot, request);
@@ -496,9 +498,9 @@ namespace Http
             return;
         }
 
-        for (Internal::Slot& slot : system->Slots) SArena_Release(&slot.Arena);
+        for (Internal::Slot& slot : system->Slots) SArena_Release(slot.Arena);
         g_httpSystem = nullptr;
-        SArena arena = system->Arena;
-        SArena_Release(&arena);
+        SArena* arena = system->Arena;
+        SArena_Release(arena);
     }
 }

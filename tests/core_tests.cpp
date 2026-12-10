@@ -18,15 +18,15 @@
 namespace
 {
     using LoopTest::Expect;
-    SArena g_arena = {};
+    SArena* g_arena = nullptr;
 
-    const SChar* Wide(const char* text) { return LoopTest::Wide(&g_arena, text); }
+    const SChar* Wide(const char* text) { return LoopTest::Wide(g_arena, text); }
 
     bool Parse(const char* text, Json::Value* out)
     {
         bool ok = false;
         const SChar* wide = Wide(text);
-        *out = Json::Parse(&g_arena, wide, SStr_Length(wide), &ok);
+        *out = Json::Parse(g_arena, wide, SStr_Length(wide), &ok);
         return ok;
     }
 
@@ -38,7 +38,7 @@ namespace
 
     bool Writes(f64 number, const SChar* expected)
     {
-        const SChar* text = Json::Serialize(&g_arena, Json::MakeNumber(number), false);
+        const SChar* text = Json::Serialize(g_arena, Json::MakeNumber(number), false);
         return SStr_Compare(text, expected) == 0;
     }
 
@@ -69,15 +69,15 @@ namespace
 
     bool WritesNull(u64 bits)
     {
-        const SChar* text = Json::Serialize(&g_arena, NumberFromBits(bits), false);
+        const SChar* text = Json::Serialize(g_arena, NumberFromBits(bits), false);
         return SStr_Compare(text, S("null")) == 0;
     }
 
     bool RoundTrips(f64 number)
     {
-        const SChar* text = Json::Serialize(&g_arena, Json::MakeNumber(number), false);
+        const SChar* text = Json::Serialize(g_arena, Json::MakeNumber(number), false);
         bool ok = false;
-        const Json::Value back = Json::Parse(&g_arena, text, SStr_Length(text), &ok);
+        const Json::Value back = Json::Parse(g_arena, text, SStr_Length(text), &ok);
         return ok && Json::IsNumber(&back) && back.NumberValue == number;
     }
 
@@ -117,11 +117,11 @@ namespace
         Expect(RoundTrips(5e-324), "the smallest double round-trips");
         Expect(RoundTrips(9007199254740993.0 * 4), "a whole number past 2^53 round-trips");
 
-        Json::Value object = Json::MakeObject(&g_arena, 4);
-        Json::ObjectSet(&g_arena, &object, S("nan"), NumberFromBits(0x7FF8000000000000ull));
-        const SChar* text = Json::Serialize(&g_arena, object, false);
+        Json::Value object = Json::MakeObject(g_arena, 4);
+        Json::ObjectSet(g_arena, &object, S("nan"), NumberFromBits(0x7FF8000000000000ull));
+        const SChar* text = Json::Serialize(g_arena, object, false);
         bool ok = false;
-        Json::Parse(&g_arena, text, SStr_Length(text), &ok);
+        Json::Parse(g_arena, text, SStr_Length(text), &ok);
         Expect(ok, "a document holding NaN reads back");
     }
 
@@ -174,7 +174,7 @@ namespace
         Json::Value value;
         const SChar bom[] = { 0xFEFF, u'{', u'"', u'a', u'"', u':', u'1', u'}', 0 };
         bool ok = false;
-        value = Json::Parse(&g_arena, bom, SStr_Length(bom), &ok);
+        value = Json::Parse(g_arena, bom, SStr_Length(bom), &ok);
         Expect(ok && Json::AsUInt(Json::Get(&value, S("a"))) == 1, "a leading byte-order mark is skipped");
         Expect(!Parse("   ", &value), "a document of only whitespace is rejected");
 
@@ -194,10 +194,10 @@ namespace
         empties[n - 1] = ']';
         empties[n] = 0;
         const SChar* wide = Wide(empties);
-        SArena parsed = SArena_Make();
-        Json::Parse(&parsed, wide, n, &ok);
-        Expect(ok && parsed.Used < (size_t)n * 32, "empty objects cost no more than their parent's slots");
-        SArena_Release(&parsed);
+        SArena* parsed = SArena_Create({ .Name = "json empties" });
+        Json::Parse(parsed, wide, n, &ok);
+        Expect(ok && parsed->Used < (size_t)n * 32, "empty objects cost no more than their parent's slots");
+        SArena_Release(parsed);
     }
 
     template <typename T> constexpr bool c_literalTakes = requires(SArena* arena, T text) { SString_Literal(arena, text); };
@@ -206,9 +206,9 @@ namespace
 
     void Strings()
     {
-        const SString settings = SString_Literal(&g_arena, S("Settings"));
+        const SString settings = SString_Literal(g_arena, S("Settings"));
         Expect(SString_Length(settings) == 8 && SStr_Compare(SString_Cstr(settings), S("Settings")) == 0, "SString_Literal copies the whole literal");
-        const SString one = SString_Literal(&g_arena, S("A"));
+        const SString one = SString_Literal(g_arena, S("A"));
         Expect(SString_Length(one) == 1, "SString_Literal of one character");
 
         SChar buffer[64];
@@ -244,7 +244,7 @@ namespace
 
     void Arrays()
     {
-        SArray<u32> items = SArray_Make<u32>(&g_arena, 4);
+        SArray<u32> items = SArray_Make<u32>(g_arena, 4);
         for (u32 i = 0; i < 5; i++) SArray_Push(&items, i);
         SArray_RemoveAt(&items, 1);
         Expect(items.Count == 4 && items.Data[0] == 0 && items.Data[1] == 2 && items.Data[2] == 3 && items.Data[3] == 4,
@@ -351,14 +351,17 @@ namespace
         Expect(SArena_LiveCount() == live + 1, "a created arena is live");
         Expect((u8*)a < (u8*)a->Base && a->Reserved == 64 * 1024, "its header leads its reservation, which rounds up to 64 KB");
 
-        void* empty = SArena_Alloc(a, 0, 64);
+        void* empty = SArena_AllocRaw(a, 0, 64);
         Expect(((uintptr_t)empty & 63) == 0 && a->Used == 0, "zero bytes is an aligned pointer and uses nothing");
-        SArena_Alloc(a, 1, 1);
-        void* page = SArena_Alloc(a, 8, 4096);
+        SArena_AllocRaw(a, 1, 1);
+        void* page = SArena_AllocRaw(a, 8, 4096);
         Expect(((uintptr_t)page & 4095) == 0, "alignment applies to the address");
 
         const SArenaMark mark = SArena_Mark(a);
-        u8* bytes = SArena_PushArrayNoZero<u8>(a, 100);
+        u8* bytes = SArena_PushArrayRaw<u8>(a, 100);
+#if defined(_DEBUG)
+        Expect(Filled(bytes, 100, 0xCD), "debug builds poison raw allocations");
+#endif
         memset(bytes, 0xFF, 100);
         SArena_PopTo(mark);
         Expect(a->Used == mark.Used && SArena_Peak(a) >= mark.Used + 100, "PopTo frees back to the mark and keeps the peak");
@@ -390,6 +393,49 @@ namespace
         Expect(SArena_LiveCount() == live, "a released arena isn't live");
     }
 
+    static_assert(!std::is_copy_constructible_v<SArena> && !std::is_copy_assignable_v<SArena>, "SArena is non-copyable");
+    static_assert(!std::is_move_constructible_v<SArena> && !std::is_move_assignable_v<SArena>, "SArena is non-movable");
+
+    void ArenaPushAndPoison()
+    {
+        struct WithDefaults
+        {
+            u32 Magic = 0x12345678u;
+            u32 Uninit;
+            u8 Tail = 42;
+        };
+        struct HugeState
+        {
+            u8 Buffer[2 << 20];
+            u32 Sentinel = 0xCAFEBABEu;
+        };
+
+        SArena* a = SArena_Create({ .Name = "push" });
+        const SArenaMark mark = SArena_Mark(a);
+        u8* dirty = SArena_PushArrayRaw<u8>(a, sizeof(WithDefaults) * 4);
+        memset(dirty, 0xAA, sizeof(WithDefaults) * 4);
+        SArena_PopTo(mark);
+
+        WithDefaults* item = SArena_Push<WithDefaults>(a);
+        Expect(item->Magic == 0x12345678u && item->Uninit == 0 && item->Tail == 42,
+            "Push zeroes backing bytes and runs default member initializers");
+
+        WithDefaults* arr = SArena_PushArray<WithDefaults>(a, 3);
+        Expect(arr[0].Magic == 0x12345678u && arr[0].Uninit == 0 && arr[2].Tail == 42,
+            "PushArray zeroes backing bytes and runs default member initializers on every element");
+
+        // Allocating a 2 MB struct directly in-place must not materialize a stack temporary.
+        HugeState* huge = SArena_Push<HugeState>(a);
+        Expect(huge->Buffer[0] == 0 && huge->Buffer[(2 << 20) - 1] == 0 && huge->Sentinel == 0xCAFEBABEu,
+            "Push constructs multi-megabyte structs in-place with zero stack temporary");
+        SArena_Release(a);
+
+        SArena* unpoisoned = SArena_Create({ .Name = "nopoison", .Flags = SArenaFlag::NoPoison });
+        u8* raw = SArena_PushArrayRaw<u8>(unpoisoned, 64);
+        Expect(Filled(raw, 64, 0), "NoPoison leaves fresh virtual pages untouched");
+        SArena_Release(unpoisoned);
+    }
+
     void ArenaExtendAndWrite()
     {
         SArena* a = SArena_Create({ .Name = "extend", .Reserve = 256 * 1024 });
@@ -413,26 +459,26 @@ namespace
     void ArenaTrim()
     {
         SArena* keep = SArena_Create({ .Name = "keep" });
-        SArena_PushArrayNoZero<u8>(keep, 1 << 20);
+        SArena_PushArrayRaw<u8>(keep, 1 << 20);
         SArena_Reset(keep);
         Expect(keep->Used == 0 && keep->Committed >= (1 << 20), "Keep holds its pages over a reset");
         SArena_Trim(keep, 0);
-        Expect(keep->Committed == 0, "Trim gives back what is above the arena's use");
+        Expect(keep->Committed < 64 * 1024, "Trim gives back every page above the header page");
         SArena_Release(keep);
 
         SArena* decommit = SArena_Create({ .Name = "decommit", .Trim = SArenaTrim::Decommit });
-        SArena_PushArrayNoZero<u8>(decommit, 1 << 20);
+        SArena_PushArrayRaw<u8>(decommit, 1 << 20);
         SArena_Reset(decommit);
-        Expect(decommit->Committed == 0, "Decommit gives every page back on reset");
+        Expect(decommit->Committed < 64 * 1024, "Decommit gives back every page above the header page on reset");
         SArena_Release(decommit);
 
         SArena* adaptive = SArena_Create({ .Name = "adaptive", .Trim = SArenaTrim::Adaptive, .RetainFloor = 64 * 1024, .TrimMinimum = 64 * 1024 });
-        SArena_PushArrayNoZero<u8>(adaptive, 8 << 20);
+        SArena_PushArrayRaw<u8>(adaptive, 8 << 20);
         SArena_Reset(adaptive);
         Expect(adaptive->Committed >= (8 << 20), "Adaptive keeps a recent peak");
-        for (u32 frame = 0; frame < SArenaRetentionState::HistoryCapacity; frame++)
+        for (u32 frame = 0; frame < SArena_AdaptiveHistoryFrames; frame++)
         {
-            SArena_PushArrayNoZero<u8>(adaptive, 1024);
+            SArena_PushArrayRaw<u8>(adaptive, 1024);
             SArena_Reset(adaptive);
         }
         Expect(adaptive->Committed < (1 << 20), "and trims once the peak has passed");
@@ -448,34 +494,6 @@ namespace
         Expect(SArena_LiveCount() == live, "a thread's scratch isn't counted as live");
         SArena_PushArray<u8>(inner, 64);
         Expect(inner.Arena()->Used >= 64, "scratch allocates");
-    }
-
-    void SharedArena()
-    {
-        SSharedArena shared = SSharedArena_Make({ .Name = "shared" });
-        constexpr u32 c_threads = 4;
-        constexpr u32 c_each = 64 * 300;
-        u32* blocks[c_threads][64] = {};
-        std::thread threads[c_threads];
-        for (u32 t = 0; t < c_threads; t++)
-        {
-            threads[t] = std::thread(
-                [&shared, &blocks, t]
-                {
-                    for (u32 i = 0; i < c_each; i++)
-                    {
-                        u32* value = (u32*)SSharedArena_Alloc(&shared, sizeof(u32), alignof(u32));
-                        *value = t * c_each + i;
-                        if (i % (c_each / 64) == 0) blocks[t][i / (c_each / 64)] = value;
-                    }
-                });
-        }
-        for (std::thread& thread : threads) thread.join();
-        bool intact = shared.Arena->Used == (size_t)c_threads * c_each * sizeof(u32);
-        for (u32 t = 0; t < c_threads; t++)
-            for (u32 b = 0; b < 64; b++) intact = intact && *blocks[t][b] == t * c_each + b * (c_each / 64);
-        Expect(intact, "threads sharing an arena each get their own memory");
-        SSharedArena_Release(&shared);
     }
 
     void Pools()
@@ -495,7 +513,7 @@ namespace
         Expect(kept == first && kept->A == 0, "a freed slot is reused, zeroed");
 
         constexpr u32 c_count = 20000;
-        Item** items = SArena_PushArrayNoZero<Item*>(&g_arena, c_count);
+        Item** items = SArena_PushArrayRaw<Item*>(g_arena, c_count);
         for (u32 i = 0; i < c_count; i++)
         {
             items[i] = (Item*)SPool_Alloc(pool);
@@ -601,7 +619,7 @@ namespace
 
     void ImageDiscardPixels()
     {
-        Image::Initialize(&g_arena);
+        Image::Initialize(g_arena);
         const byte pixel[4] = { 10, 20, 30, 255 };
         Image::Internal::PixelView view = {};
         Image::Error error = Image::Error::None;
@@ -710,15 +728,15 @@ namespace
         auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
                               SArray<u32>* indices, bool allowPixelSnapping = true) -> bool
         {
-            *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(&g_arena, 64);
-            *indices = SArray_Make<u32>(&g_arena, 128);
+            *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(g_arena, 64);
+            *indices = SArray_Make<u32>(g_arena, 128);
             Renderer::PathInternal::MeshWriter writer(verts, indices);
             return Renderer::PathInternal::Tessellate(
-                &g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer, allowPixelSnapping);
+                g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 200, 200 }, &writer, allowPixelSnapping);
         };
 
         // Unsnapped 1.5 px horizontal stroke: core inset by 0.5 px (20 +/- 0.25) + 1 px fringe (20 +/- 1.25).
-        Renderer::PathBuilder horiz(&g_arena, 4);
+        Renderer::PathBuilder horiz(g_arena, 4);
         horiz.MoveTo(10.0f, 20.0f).LineTo(90.0f, 20.0f);
         SArray<Renderer::PathInternal::MeshVertex> verts = {};
         SArray<u32> indices = {};
@@ -742,7 +760,7 @@ namespace
             "unsnapped 1.5 px stroke outer AA fringe spans nominal width + 1 px");
 
         // Unsnapped 1.0 px and 0.5 px strokes stay valid on a 2-point diagonal and scale alpha below 1 px.
-        Renderer::PathBuilder diag(&g_arena, 4);
+        Renderer::PathBuilder diag(g_arena, 4);
         diag.MoveTo(10.0f, 10.0f).LineTo(90.0f, 40.0f);
         Expect(tessellate(diag.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f), &verts, &indices) && verts.Count > 0,
             "unsnapped 1.0 px diagonal stroke does not collapse");
@@ -789,10 +807,10 @@ namespace
         auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
                               SArray<u32>* indices) -> bool
         {
-            *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(&g_arena, 256);
-            *indices = SArray_Make<u32>(&g_arena, 512);
+            *verts = SArray_Make<Renderer::PathInternal::MeshVertex>(g_arena, 256);
+            *indices = SArray_Make<u32>(g_arena, 512);
             Renderer::PathInternal::MeshWriter writer(verts, indices);
-            return Renderer::PathInternal::Tessellate(&g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 1200, 1200 }, &writer);
+            return Renderer::PathInternal::Tessellate(g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, { 0, 0, 1200, 1200 }, &writer);
         };
 
         auto coreSignedArea = [](const SArray<Renderer::PathInternal::MeshVertex>& verts, const SArray<u32>& indices) -> f64
@@ -811,7 +829,7 @@ namespace
 
         // Horizontal oscillating area (triggers X-sweep): linear triangle count and exact area.
         constexpr u32 c_points = 512;
-        Renderer::PathBuilder horizArea(&g_arena, c_points + 4);
+        Renderer::PathBuilder horizArea(g_arena, c_points + 4);
         horizArea.MoveTo(10.0f, 310.0f);
         f64 expectedArea = 0.0;
         f32 prevX = 10.0f;
@@ -836,7 +854,7 @@ namespace
             "transposed X-sweep fill preserves exact positive CW winding and area");
 
         // Diagonal 45-degree oscillating sawtooth (dense along BOTH axes, exercises LeftEdge span matching directly).
-        Renderer::PathBuilder diagSaw(&g_arena, c_points + 4);
+        Renderer::PathBuilder diagSaw(g_arena, c_points + 4);
         diagSaw.MoveTo(50.0f, 50.0f);
         for (u32 i = 0; i < c_points; ++i)
         {
@@ -852,7 +870,7 @@ namespace
         Expect(indices.Count / 3 < c_points * 16, "diagonal oscillating sawtooth avoids O(N^2) span splits");
 
         // Sharp hairpin polyline (directionDot < -0.98f): opaque stroke bypasses fill fallback, translucent stays bounded.
-        Renderer::PathBuilder spiky(&g_arena, c_points + 2);
+        Renderer::PathBuilder spiky(g_arena, c_points + 2);
         for (u32 i = 0; i < c_points; ++i)
         {
             const f32 x = 20.0f + (f32)i * 0.5f;
@@ -887,7 +905,7 @@ namespace
         Expect(r.Left == 10 && r.Top == 19 && r.Right == 31 && r.Bottom == 40,
             "TransformRect expands conservatively to cover fractional translations");
 
-        SArena scratch = SArena_MakeSmall();
+        SArenaScope scratch = SArena_Scratch();
         UI::LayoutNode root = {};
         root.Layout.Width = UI::SizePixels(100);
         root.Layout.Height = UI::SizePixels(100);
@@ -901,19 +919,18 @@ namespace
         root.Hierarchy.First = root.Hierarchy.Last = &child;
         root.Hierarchy.ChildCount = 1;
 
-        UI::LayoutMeasure(&root, { .MaxWidth = 100, .MaxHeight = 100, .TightWidth = true, .TightHeight = true }, &scratch);
-        UI::LayoutArrange(&root, &scratch, 1.0f);
+        UI::LayoutMeasure(&root, { .MaxWidth = 100, .MaxHeight = 100, .TightWidth = true, .TightHeight = true }, scratch);
+        UI::LayoutArrange(&root, scratch, 1.0f);
         Expect(fabsf(child.Geometry.CumulativeVisualTransform.TranslateX - (-19.5f)) < 0.001f
                    && fabsf(child.Geometry.CumulativeVisualTransform.TranslateY - 0.25f) < 0.001f,
             "LayoutArrange preserves fractional CumulativeVisualTransform");
         Expect(child.Internal.Visible, "child with 0.5px fractional overlap inside clip stays visible");
-        SArena_Release(&scratch);
     }
 }
 
 void RunCoreTests()
 {
-    g_arena = SArena_Make();
+    g_arena = SArena_Create({ .Name = "core tests" });
     Colors();
     DateMaths();
     ImageDiscardPixels();
@@ -934,13 +951,13 @@ void RunCoreTests()
     SparseSets();
     IdTables();
     ArenaCreate();
+    ArenaPushAndPoison();
     ArenaExtendAndWrite();
     ArenaTrim();
     ArenaScratch();
-    SharedArena();
     Pools();
 #if !defined(_DEBUG)
     ReleaseFormatMarkers();
 #endif
-    SArena_Release(&g_arena);
+    SArena_Release(g_arena);
 }

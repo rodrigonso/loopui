@@ -46,7 +46,7 @@ namespace
         byte* bytes = nullptr;
         u64 length = 0;
         if (!FileSystem::ReadEntireFile(PathOf(name), arena, &bytes, &length, 64ull * 1024 * 1024)) return nullptr;
-        char* text = (char*)SArena_Alloc(arena, length + 1, 1);
+        char* text = SArena_PushArrayRaw<char>(arena, length + 1);
         memcpy(text, bytes, length);
         text[length] = 0;
         return text;
@@ -57,7 +57,7 @@ namespace
         const char* text = ReadFile(arena, name);
         if (!text) return Json::MakeNull();
         const u32 length = (u32)strlen(text);
-        SChar* wide = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        SChar* wide = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
         const u32 units = SStr_FromUtf8(text, length, wide, length);
         wide[units] = 0;
         return Json::Parse(arena, wide, units);
@@ -104,8 +104,8 @@ namespace
     {
         Reset();
         WriteFile(S("config.json"), "{\"app\":{\"count\":5},\"legacy\":{\"x\":1}}");
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings register" });
+        Start(arena);
 
         Counter counter;
         Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
@@ -117,32 +117,32 @@ namespace
 
         counter.Count = 6;
         Settings::Save();
-        Json::Value root = ReadJson(&arena, S("config.json"));
+        Json::Value root = ReadJson(arena, S("config.json"));
         Expect(NumberAt(&root, S("app"), S("count")) == 6, "Save writes the section");
         Expect(NumberAt(&root, S("legacy"), S("x")) == 1, "Save keeps a section nothing registered");
         Expect(root.Type == Json::Type::Object && root.ObjectValue.Count == 2, "Save writes only the sections");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void SettingsSaveBeforeAppRegisters()
     {
         Reset();
         WriteFile(S("config.json"), "{\"framework\":{\"count\":1},\"app\":{\"count\":42}}");
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings save" });
+        Start(arena);
 
         Counter framework;
         Settings::RegisterSection({ S("framework"), LoadCounter, SaveCounter, &framework });
         framework.Count = 2;
         Settings::Save();
 
-        Json::Value root = ReadJson(&arena, S("config.json"));
+        Json::Value root = ReadJson(arena, S("config.json"));
         Expect(NumberAt(&root, S("app"), S("count")) == 42, "a save before the app registers keeps the app's data");
 
         Counter app;
         Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &app });
         Expect(app.Count == 42, "the app then loads its data");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void SettingsUnreadable()
@@ -150,69 +150,69 @@ namespace
         Reset();
         const char* broken = "{\"app\":{\"count\":";
         WriteFile(S("config.json"), broken);
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings unreadable" });
+        Start(arena);
 
         Counter counter;
         Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
         Expect(counter.Count == 0 && counter.Loads == 1, "an unreadable file loads as defaults");
-        const char* aside = ReadFile(&arena, S("config.unreadable.json"));
+        const char* aside = ReadFile(arena, S("config.unreadable.json"));
         Expect(aside && strcmp(aside, broken) == 0, "an unreadable file is moved aside unchanged");
         Expect(!FileSystem::Exists(PathOf(S("config.json"))), "nothing is left at config.json");
 
         counter.Count = 3;
         Settings::Save();
-        Json::Value root = ReadJson(&arena, S("config.json"));
+        Json::Value root = ReadJson(arena, S("config.json"));
         Expect(NumberAt(&root, S("app"), S("count")) == 3, "a save starts a new file");
-        aside = ReadFile(&arena, S("config.unreadable.json"));
+        aside = ReadFile(arena, S("config.unreadable.json"));
         Expect(aside && strcmp(aside, broken) == 0, "the file set aside is kept after a save");
 
         WriteFile(S("config.json"), "[1, 2, 3]");
-        Start(&arena);
-        const char* second = ReadFile(&arena, S("config.unreadable-2.json"));
+        Start(arena);
+        const char* second = ReadFile(arena, S("config.unreadable-2.json"));
         Expect(second && strcmp(second, "[1, 2, 3]") == 0, "a JSON file that isn't an object is moved to the next free name");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void SettingsTooLarge()
     {
         Reset();
         const u64 length = 17ull * 1024 * 1024;
-        SArena scratch = SArena_Make();
-        char* text = (char*)SArena_Alloc(&scratch, length, 1);
+        SArena* scratch = SArena_Create({ .Name = "settings large scratch" });
+        char* text = SArena_PushArrayRaw<char>(scratch, length);
         memset(text, ' ', length);
         text[0] = '{';
         text[length - 1] = '}';
         WriteFile(S("config.json"), text, length);
 
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings large" });
+        Start(arena);
         Expect(FileSystem::GetSize(PathOf(S("config.unreadable.json"))) == length, "a file over 16 MB is moved aside whole");
-        SArena_Release(&arena);
-        SArena_Release(&scratch);
+        SArena_Release(arena);
+        SArena_Release(scratch);
     }
 
     void SettingsEmpty()
     {
         Reset();
         WriteFile(S("config.json"), "");
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings empty" });
+        Start(arena);
         Expect(!FileSystem::Exists(PathOf(S("config.unreadable.json"))), "an empty file isn't set aside");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void SettingsByteOrderMark()
     {
         Reset();
         WriteFile(S("config.json"), "\xEF\xBB\xBF{\"app\":{\"count\":4}}");
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings bom" });
+        Start(arena);
         Counter counter;
         Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
         Expect(counter.Count == 4, "a file starting with a byte-order mark loads");
         Expect(!FileSystem::Exists(PathOf(S("config.unreadable.json"))), "a file starting with a byte-order mark isn't set aside");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     // Holds config.json so this process can't read it, as another program can while the app starts;
@@ -245,8 +245,8 @@ namespace
         ReadBlock block;
         block.Hold(PathOf(S("config.json")));
 
-        SArena arena = SArena_MakeSmall();
-        Start(&arena);
+        SArena* arena = SArena_Create({ .Name = "settings kept" });
+        Start(arena);
         block.Release();
         Counter counter;
         Settings::RegisterSection({ S("app"), LoadCounter, SaveCounter, &counter });
@@ -254,31 +254,31 @@ namespace
         Settings::Save();
 
         Expect(!FileSystem::Exists(PathOf(S("config.unreadable.json"))), "a file that can't be read isn't set aside");
-        const char* after = ReadFile(&arena, S("config.json"));
+        const char* after = ReadFile(arena, S("config.json"));
         Expect(after && strcmp(after, saved) == 0, "a file that can't be read isn't overwritten");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void FilesReadEmpty()
     {
         Reset();
         WriteFile(S("empty.txt"), "");
-        SArena arena = SArena_MakeSmall();
+        SArena* arena = SArena_Create({ .Name = "files read" });
         byte* data = nullptr;
         u64 size = 1;
-        const bool read = FileSystem::ReadEntireFile(PathOf(S("empty.txt")), &arena, &data, &size, 1024);
+        const bool read = FileSystem::ReadEntireFile(PathOf(S("empty.txt")), arena, &data, &size, 1024);
         Expect(read && size == 0 && data && data[0] == 0 && data[1] == 0, "an empty file reads as no bytes, terminated");
-        Expect(!FileSystem::ReadEntireFile(PathOf(S("missing.txt")), &arena, &data, &size, 1024) && !data && size == 0,
+        Expect(!FileSystem::ReadEntireFile(PathOf(S("missing.txt")), arena, &data, &size, 1024) && !data && size == 0,
             "a missing file doesn't read");
         WriteFile(S("big.txt"), "12345");
-        Expect(!FileSystem::ReadEntireFile(PathOf(S("big.txt")), &arena, &data, &size, 4), "a file over maxBytes doesn't read");
+        Expect(!FileSystem::ReadEntireFile(PathOf(S("big.txt")), arena, &data, &size, 4), "a file over maxBytes doesn't read");
 
         FileSystem::File open = FileSystem::CreateForWrite(PathOf(S("open.txt")));
         FileSystem::Write(open, "held", 4);
-        Expect(FileSystem::ReadEntireFile(PathOf(S("open.txt")), &arena, &data, &size, 1024) && size == 4,
+        Expect(FileSystem::ReadEntireFile(PathOf(S("open.txt")), arena, &data, &size, 1024) && size == 4,
             "a file another handle has open for writing still reads");
         FileSystem::Close(&open);
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     u64 g_clock = 0;
@@ -289,8 +289,8 @@ namespace
 
     void QueueStall()
     {
-        SArena arena = SArena_MakeSmall();
-        Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
+        SArena* arena = SArena_Create({ .Name = "queue stall" });
+        Queue::Queue* queue = Queue::Create(arena, { nullptr, Clock, nullptr });
 
         Queue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
         for (i32 i = 0; i < 20000; i++) Queue::PostPointerMove(queue, i, i);
@@ -327,28 +327,28 @@ namespace
         Expect(lastX == 19999, "the last pointer move is kept");
         Expect(moves == 127, "moves are merged once the queue is half full");
         Queue::Destroy(queue);
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void QueueShort()
     {
-        SArena arena = SArena_MakeSmall();
-        Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
+        SArena* arena = SArena_Create({ .Name = "queue short" });
+        Queue::Queue* queue = Queue::Create(arena, { nullptr, Clock, nullptr });
         for (i32 i = 0; i < 50; i++) Queue::PostPointerMove(queue, i, 0);
         u32 moves = 0;
         Queue::Event event;
         while (Queue::Pop(queue, &event)) moves++;
         Expect(moves == 50, "a short queue keeps every move");
         Queue::Destroy(queue);
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void QueueStandaloneCalls()
     {
         const u32 live = SArena_LiveCount();
-        SArena arena = SArena_MakeSmall();
+        SArena* arena = SArena_Create({ .Name = "queue standalone" });
 
-        Queue::Queue* plain = Queue::Create(&arena);
+        Queue::Queue* plain = Queue::Create(arena);
         Expect(Queue::Now(plain) > 0, "standalone queue has a live monotonic clock");
         Expect(Queue::DrainCalls(plain) == 0, "empty standalone queue drains zero calls");
         Queue::Destroy(plain);
@@ -365,7 +365,7 @@ namespace
         state.MainThread = SCurrentThreadId();
 
         auto onWake = [](void* user) { SEventSignal((SEvent*)user); };
-        Queue::Queue* queue = Queue::Create(&arena, onWake, &state.Wake);
+        Queue::Queue* queue = Queue::Create(arena, onWake, &state.Wake);
         state.Queue = queue;
 
         struct Item
@@ -417,7 +417,7 @@ namespace
         Expect(Queue::DrainCalls(nullptr) == 0, "DrainCalls tolerates nullptr");
 
         Queue::Destroy(queue);
-        SArena_Release(&arena);
+        SArena_Release(arena);
         Expect(SArena_LiveCount() == live, "standalone queue leaves no arena behind");
     }
 
@@ -426,12 +426,12 @@ namespace
     {
         // BGRA: the top row is red, the bottom row blue.
         const u8 pixels[] = { 0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255 };
-        SArena arena = SArena_MakeSmall();
+        SArena* arena = SArena_Create({ .Name = "image rows" });
         u8* png = nullptr;
         u32 size = 0;
         Image::Pixels decoded = {};
-        const bool ok = Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &png, &size)
-            && Image::DecodePixels(&arena, png, size, &decoded) && decoded.Width == 2 && decoded.Height == 2;
+        const bool ok = Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &png, &size)
+            && Image::DecodePixels(arena, png, size, &decoded) && decoded.Width == 2 && decoded.Height == 2;
         Expect(ok, "a 2x2 image encodes and decodes");
         if (ok)
         {
@@ -442,13 +442,13 @@ namespace
 
         u8* untouchedPng = (u8*)1;
         u32 untouchedSize = 42;
-        Expect(!Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, &untouchedSize) && untouchedSize == 0,
+        Expect(!Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, &untouchedSize) && untouchedSize == 0,
             "EncodePng rejects null outData and zeroes outSize");
-        Expect(!Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &untouchedPng, nullptr) && untouchedPng == nullptr,
+        Expect(!Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &untouchedPng, nullptr) && untouchedPng == nullptr,
             "EncodePng rejects null outSize and zeroes outData");
-        Expect(!Image::EncodePng(&arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, nullptr),
+        Expect(!Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, nullptr),
             "EncodePng rejects both null outputs");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     namespace Drop = Input::Internal::Drop;
@@ -516,7 +516,7 @@ namespace
 
     void DropBitmaps()
     {
-        SArena arena = SArena_MakeSmall();
+        SArena* arena = SArena_Create({ .Name = "drop bitmaps" });
         u32 width = 0, height = 0;
         byte* pixels = nullptr;
 
@@ -524,14 +524,14 @@ namespace
         PutDibHeader(rgb, 40, 2, 2, 24, 0);
         const byte rows[16] = { 1, 2, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0 };
         memcpy(rgb + 40, rows, sizeof(rows));
-        Expect(Drop::DecodeDib(&arena, rgb, sizeof(rgb), &width, &height, &pixels) && width == 2 && height == 2, "a 24 bit DIB decodes");
+        Expect(Drop::DecodeDib(arena, rgb, sizeof(rgb), &width, &height, &pixels) && width == 2 && height == 2, "a 24 bit DIB decodes");
         const byte expected[16] = { 7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255 };
         Expect(pixels && !memcmp(pixels, expected, sizeof(expected)), "a bottom-up DIB comes out top-down, opaque, in BGRA");
 
         byte plain[40 + 4] = {};
         PutDibHeader(plain, 40, 1, -1, 32, 0);
         PutLittle32(plain + 40, 0x00112233);
-        Expect(Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels) && pixels[0] == 0x33 && pixels[2] == 0x11 && pixels[3] == 255,
+        Expect(Drop::DecodeDib(arena, plain, sizeof(plain), &width, &height, &pixels) && pixels[0] == 0x33 && pixels[2] == 0x11 && pixels[3] == 255,
             "a 32 bit DIB whose alpha is all zero is opaque");
 
         byte fields[124 + 4] = {};
@@ -541,7 +541,7 @@ namespace
         PutLittle32(fields + 48, 0x000000FF);
         PutLittle32(fields + 52, 0xFF000000);
         PutLittle32(fields + 124, 0x80405060);
-        Expect(Drop::DecodeDib(&arena, fields, sizeof(fields), &width, &height, &pixels) && pixels[0] == 0x60 && pixels[1] == 0x50
+        Expect(Drop::DecodeDib(arena, fields, sizeof(fields), &width, &height, &pixels) && pixels[0] == 0x60 && pixels[1] == 0x50
                 && pixels[2] == 0x40 && pixels[3] == 0x80,
             "a V5 DIB's masks place each channel and keep alpha");
 
@@ -551,19 +551,19 @@ namespace
         PutLittle32(swapped + 44, 0x0000FF00);
         PutLittle32(swapped + 48, 0x00FF0000);
         PutLittle32(swapped + 52, 0x00AABBCC);
-        Expect(Drop::DecodeDib(&arena, swapped, sizeof(swapped), &width, &height, &pixels) && pixels[0] == 0xAA && pixels[2] == 0xCC,
+        Expect(Drop::DecodeDib(arena, swapped, sizeof(swapped), &width, &height, &pixels) && pixels[0] == 0xAA && pixels[2] == 0xCC,
             "an info header's masks follow it");
 
-        Expect(!Drop::DecodeDib(&arena, rgb, 50, &width, &height, &pixels), "a DIB cut short fails");
+        Expect(!Drop::DecodeDib(arena, rgb, 50, &width, &height, &pixels), "a DIB cut short fails");
         PutDibHeader(plain, 40, 1, 1, 8, 0);
-        Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a palette DIB is not read");
+        Expect(!Drop::DecodeDib(arena, plain, sizeof(plain), &width, &height, &pixels), "a palette DIB is not read");
 
         PutDibHeader(plain, 40, 1, 1, 32, 0);
         PutLittle32(plain + 32, 0x40000000u);
-        Expect(!Drop::DecodeDib(&arena, plain, sizeof(plain), &width, &height, &pixels), "a wrapping colorsUsed fails");
+        Expect(!Drop::DecodeDib(arena, plain, sizeof(plain), &width, &height, &pixels), "a wrapping colorsUsed fails");
         byte badHeader[64] = {};
         PutDibHeader(badHeader, 44, 1, 1, 32, 3);
-        Expect(!Drop::DecodeDib(&arena, badHeader, sizeof(badHeader), &width, &height, &pixels), "a bitfield header too small for masks fails");
+        Expect(!Drop::DecodeDib(arena, badHeader, sizeof(badHeader), &width, &height, &pixels), "a bitfield header too small for masks fails");
 
         byte wideMask[40 + 12 + 4] = {};
         PutDibHeader(wideMask, 40, 1, 1, 32, 3);
@@ -571,19 +571,19 @@ namespace
         PutLittle32(wideMask + 44, 0u);
         PutLittle32(wideMask + 48, 0u);
         PutLittle32(wideMask + 52, 0xFFFFFFFFu);
-        Expect(Drop::DecodeDib(&arena, wideMask, sizeof(wideMask), &width, &height, &pixels) && pixels[2] == 255,
+        Expect(Drop::DecodeDib(arena, wideMask, sizeof(wideMask), &width, &height, &pixels) && pixels[2] == 255,
             "a 32 bit channel mask scales without overflow");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     void DropPayloads()
     {
-        SArena arena = SArena_MakeSmall();
-        const SChar* source = Input::FindHtmlImageSource(&arena, S("<p>An <IMG alt=\"cat\" SRC='https://a.com/c.png?w=1&amp;h=2'></p>"));
+        SArena* arena = SArena_Create({ .Name = "drop payloads" });
+        const SChar* source = Input::FindHtmlImageSource(arena, S("<p>An <IMG alt=\"cat\" SRC='https://a.com/c.png?w=1&amp;h=2'></p>"));
         Expect(source && !SStr_Compare(source, S("https://a.com/c.png?w=1&h=2")), "an img's src is found and its references decoded");
-        source = Input::FindHtmlImageSource(&arena, S("<imgx src=a.png><img data-src=b.png src = c.png>"));
+        source = Input::FindHtmlImageSource(arena, S("<imgx src=a.png><img data-src=b.png src = c.png>"));
         Expect(source && !SStr_Compare(source, S("c.png")), "only an img's own src counts");
-        Expect(!Input::FindHtmlImageSource(&arena, S("<a href=x.png>no image</a>")), "HTML with no img has no source");
+        Expect(!Input::FindHtmlImageSource(arena, S("<a href=x.png>no image</a>")), "HTML with no img has no source");
 
         const byte png[24] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 1, 0, 0, 0, 0, 64 };
         u32 width = 0, height = 0;
@@ -609,20 +609,20 @@ namespace
                 && summary.FileCount == Input::MaxDropFiles && summary.VirtualFileCount == 1,
             "a summary counts what the payload holds");
 
-        Queue::Queue* queue = Queue::Create(&arena, { nullptr, Clock, nullptr });
+        Queue::Queue* queue = Queue::Create(arena, { nullptr, Clock, nullptr });
         Queue::PostDrop(queue, 1, 2, payload);
         Queue::Destroy(queue);
         Expect(SArena_LiveCount() == live, "a queue releases the drops left in it");
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
 #if S_PLATFORM_WINDOWS
     void PointerTracking()
     {
-        SArena arena = SArena_MakeSmall();
+        SArena* arena = SArena_Create({ .Name = "pointer tracking" });
         u32 wakes = 0;
         auto onWake = [](void* user) { ++*(u32*)user; };
-        Queue::Queue* queue = Queue::Create(&arena, { &wakes, Clock, onWake });
+        Queue::Queue* queue = Queue::Create(arena, { &wakes, Clock, onWake });
 
         Windowing::Internal::PointerTracker tracker = {};
         Queue::Event evt = {};
@@ -661,7 +661,7 @@ namespace
             "invalidation (touch/DPI) lets the same coordinate post again");
 
         Queue::Destroy(queue);
-        SArena_Release(&arena);
+        SArena_Release(arena);
     }
 
     Input::Key TranslateKeypad(UINT virtualKey, u16 scanCode, bool extended)

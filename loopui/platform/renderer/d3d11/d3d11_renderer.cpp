@@ -890,7 +890,7 @@ namespace Renderer
 
     void Initialize(SArena* permanentArena)
     {
-        g_rendererState = SArena_PushAndZeroStruct(permanentArena, RendererState);
+        g_rendererState = SArena_Push<RendererState>(permanentArena);
         Internal::InitializeFrameState(permanentArena);
 
         InitializeProcessResources(&g_rendererState->ProcessResources);
@@ -1205,7 +1205,7 @@ namespace Renderer
         D3D11_MAPPED_SUBRESOURCE mapped = {};
         if (SUCCEEDED(deviceResources->Context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped)))
         {
-            result = { width, height, width * 4, (byte*)SArena_Alloc(arena, (size_t)width * 4 * height, 4) };
+            result = { width, height, width * 4, (byte*)SArena_AllocRaw(arena, (size_t)width * 4 * height, 4) };
             for (u32 y = 0; y < height; y++)
             {
                 memcpy(result.Pixels + (size_t)y * result.Stride, (const byte*)mapped.pData + (size_t)y * mapped.RowPitch, result.Stride);

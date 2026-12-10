@@ -43,16 +43,16 @@ namespace Harness::Cli
         bool CopyTemplate(const SChar* const* files, u32 count, u32 templateLength, const SChar* destination, const SChar* name)
         {
             u32 nameLength = 0;
-            const char* utf8Name = Utf8(&g_arena, name, &nameLength);
+            const char* utf8Name = Utf8(g_arena, name, &nameLength);
             for (u32 i = 0; i < count; ++i)
             {
                 const SChar* relative = files[i] + templateLength + 1;
                 SChar target[c_maxPath], parent[c_maxPath];
                 byte* data = nullptr;
                 u64 size = 0;
-                if (!FileSystem::ReadEntireFile(files[i], &g_arena, &data, &size, 1 << 20))
+                if (!FileSystem::ReadEntireFile(files[i], g_arena, &data, &size, 1 << 20))
                     return CopyFailed(files[i], S("Could not read a file of the template."));
-                auto* copy = (char*)SArena_Alloc(&g_arena, (size_t)size + (size / c_placeholderLength + 1) * nameLength + 1, 1);
+                auto* copy = SArena_PushArrayRaw<char>(g_arena, (size_t)size + (size / c_placeholderLength + 1) * nameLength + 1);
                 u64 length = 0;
                 for (u64 at = 0; at < size;)
                 {
@@ -98,7 +98,7 @@ namespace Harness::Cli
             Set(&root, S("sdk"), sdk);
 
             u32 length = 0;
-            const char* bytes = Protocol::Encode(&g_arena, root, &length, true);
+            const char* bytes = Protocol::Encode(g_arena, root, &length, true);
             if (!FileSystem::WriteEntireFileAtomic(manifestPath, bytes, length))
                 return CopyFailed(manifestPath, S("Could not write loopui.json."));
             return true;
@@ -114,7 +114,7 @@ namespace Harness::Cli
             const SChar** files = nullptr;
             u32 fileCount = 0;
             if (!FileSystem::JoinPath(sdkDir, S("templates/app"), joined, c_maxPath) || !Platform::FullPath(joined, templateDirectory, c_maxPath)
-                || !Platform::ListFiles(templateDirectory, S(""), true, &g_arena, &files, &fileCount) || !fileCount)
+                || !Platform::ListFiles(templateDirectory, S(""), true, g_arena, &files, &fileCount) || !fileCount)
             {
                 Detail(S("template"), Text(joined));
                 return FailTransport(S("template_missing"));
@@ -130,7 +130,7 @@ namespace Harness::Cli
             {
                 const SChar** present = nullptr;
                 u32 presentCount = 0;
-                if (!Platform::ListFiles(destination, S(""), true, &g_arena, &present, &presentCount) || presentCount)
+                if (!Platform::ListFiles(destination, S(""), true, g_arena, &present, &presentCount) || presentCount)
                 {
                     Detail(S("path"), Text(destination));
                     Detail(S("message"), Text(S("The destination is a file, or a directory with files in it.")));
@@ -138,9 +138,9 @@ namespace Harness::Cli
                 }
             }
 
-            auto warnings = Json::MakeArray(&g_arena, 4);
+            auto warnings = Json::MakeArray(g_arena, 4);
             if (isLocal)
-                Json::ArrayPush(&g_arena, &warnings,
+                Json::ArrayPush(g_arena, &warnings,
                     Text(S("App points to a local LoopUI SDK directory rather than a published release. Run 'loopui upgrade' to pin a release.")));
 
             bool ok = (MakeDirectories(destination) || CopyFailed(destination, S("Could not make the app's directory.")))
@@ -162,7 +162,7 @@ namespace Harness::Cli
             }
             else
             {
-                Json::ArrayPush(&g_arena, &warnings, Text(S("git was not available, so the new app was not initialized as a git repository.")));
+                Json::ArrayPush(g_arena, &warnings, Text(S("git was not available, so the new app was not initialized as a git repository.")));
             }
 
             g_result = Object();

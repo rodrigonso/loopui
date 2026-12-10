@@ -5,6 +5,7 @@
 #include "harness/protocol.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/core/types/arena_internal.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -59,9 +60,10 @@ namespace
 
     S_NOINLINE void AllocateWrapped()
     {
-        SArena arena = SArena_MakeSmall();
+        SArena* arena = SArena_Create({});
         volatile i32 count = -1;
-        SArena_Alloc(&arena, (size_t)count * sizeof(u32), alignof(u32));
+        SArena_AllocRaw(arena, (size_t)count * sizeof(u32), alignof(u32));
+        SArena_Release(arena);
     }
 
     S_NOINLINE void PushTooMany()
@@ -71,15 +73,11 @@ namespace
         SArena_PushArray<u64>(arena, count);
     }
 
-    // The copy is stale once the arena is released, even if a new arena reuses its address.
     S_NOINLINE void ReleaseTwice()
     {
-        SArena arena = SArena_MakeSmall();
-        SArena copy = arena;
-        SArena_Release(&arena);
-        SArena reused = SArena_MakeSmall();
-        SArena_Release(&copy);
-        SArena_Release(&reused);
+        SArena* arena = SArena_Create({ .Name = "twice" });
+        SArena_Release(arena);
+        SArena_Release(arena);
     }
 
     S_NOINLINE void BuildExtraEnd()
@@ -268,7 +266,7 @@ namespace
             .Thread = S("ui"), .Function = S("ClearLockedBuiltin") },
     };
 
-    SArena g_arena = {};
+    SArena* g_arena = nullptr;
     const char* g_case = "";
     bool g_passed = true;
 
@@ -295,7 +293,7 @@ namespace
     {
         const u32 length = (u32)strlen(text);
         const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
-        auto* wide = (SChar*)SArena_Alloc(&g_arena, ((size_t)units + 1) * sizeof(SChar), alignof(SChar));
+        auto* wide = SArena_PushArrayRaw<SChar>(g_arena, (size_t)units + 1);
         SStr_FromUtf8(text, length, wide, units);
         wide[units] = 0;
         return wide;
@@ -324,7 +322,7 @@ namespace
         }
 
         Json::Value crash;
-        const bool read = ReadCrash(&g_arena, report, sources, &crash);
+        const bool read = ReadCrash(g_arena, report, sources, &crash);
         Expect(read, "there is no crash report");
         if (read)
         {
@@ -369,7 +367,7 @@ namespace
             if (!g_passed)
             {
                 u32 length = 0;
-                const char* text = Protocol::Encode(&g_arena, crash, &length, true);
+                const char* text = Protocol::Encode(g_arena, crash, &length, true);
                 printf("%.*s", (int)length, text);
             }
         }
@@ -379,8 +377,8 @@ namespace
 
 int main(int argc, char** argv)
 {
-    g_arena = SArena_Make();
-    const auto arguments = Platform::ReadArguments(&g_arena, argc, argv);
+    g_arena = SArena_Create({ .Name = "crash tests" });
+    const auto arguments = Platform::ReadArguments(g_arena, argc, argv);
     if (arguments.Count == 4 && Is(arguments.Values[1], S("--die")))
     {
         char how[32] = {};

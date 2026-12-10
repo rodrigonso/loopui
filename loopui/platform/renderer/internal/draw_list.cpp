@@ -283,7 +283,7 @@ namespace Renderer
     {
         void InitializeFrameState(SArena* permanentArena)
         {
-            g_frameState = SArena_PushAndZeroStruct(permanentArena, FrameState);
+            g_frameState = SArena_Push<FrameState>(permanentArena);
             g_frameState->PermanentArena = permanentArena;
             g_frameState->FrameArena = SArena_Create({ .Name = "draw frame", .Trim = SArenaTrim::Adaptive });
             g_frameState->PathScratchArena = SArena_Create({ .Name = "path scratch", .Trim = SArenaTrim::Adaptive });

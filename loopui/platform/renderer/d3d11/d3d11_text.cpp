@@ -776,8 +776,7 @@ namespace Renderer
             UINT32 count = 0;
             if (layout->GetClusterMetrics(nullptr, 0, &count) != E_NOT_SUFFICIENT_BUFFER || count == 0) return false;
             SArenaScope temporary(scratch);
-            auto* clusters = (DWRITE_CLUSTER_METRICS*)SArena_Alloc(scratch, (size_t)count * sizeof(DWRITE_CLUSTER_METRICS),
-                alignof(DWRITE_CLUSTER_METRICS));
+            auto* clusters = SArena_PushArrayRaw<DWRITE_CLUSTER_METRICS>(scratch, count);
             bool measured = SUCCEEDED(layout->GetClusterMetrics(clusters, count, &count));
             f32 x = 0.0f;
             u32 position = 0;
@@ -1086,7 +1085,7 @@ namespace Renderer
             }
 
             const size_t bgraSize = (size_t)rasterW * rasterH * 4;
-            u8* bgra = (u8*)SArena_Alloc(arena, bgraSize, 16);
+            u8* bgra = (u8*)SArena_AllocRaw(arena, bgraSize, 16);
             memset(bgra, 0, bgraSize);
 
             if (!clearTypeEmpty)
@@ -1094,7 +1093,7 @@ namespace Renderer
                 u32 width = (u32)(clearTypeBounds.right - clearTypeBounds.left);
                 u32 height = (u32)(clearTypeBounds.bottom - clearTypeBounds.top);
                 const size_t size = (size_t)width * height * 3;
-                u8* coverage = (u8*)SArena_Alloc(arena, size, 16);
+                u8* coverage = (u8*)SArena_AllocRaw(arena, size, 16);
                 hr = clearTypeAnalysis->CreateAlphaTexture(DWRITE_TEXTURE_CLEARTYPE_3x1, &clearTypeBounds, coverage, (UINT32)size);
                 if (FAILED(hr))
                 {
@@ -1123,7 +1122,7 @@ namespace Renderer
                 u32 width = (u32)(grayscaleBounds.right - grayscaleBounds.left);
                 u32 height = (u32)(grayscaleBounds.bottom - grayscaleBounds.top);
                 const size_t size = (size_t)width * height;
-                u8* coverage = (u8*)SArena_Alloc(arena, size, 16);
+                u8* coverage = (u8*)SArena_AllocRaw(arena, size, 16);
                 hr = grayscaleAnalysis->CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &grayscaleBounds, coverage, (UINT32)size);
                 if (FAILED(hr))
                 {
@@ -1497,7 +1496,7 @@ namespace Renderer
             if (FAILED(context->Map(cg->StagingTexture, 0, D3D11_MAP_READ, 0, &mapped))) return false;
 
             u32 destinationStride = (u32)width * 4;
-            u8* pixels = (u8*)SArena_Alloc(arena, destinationStride * (u32)height, 16);
+            u8* pixels = (u8*)SArena_AllocRaw(arena, destinationStride * (u32)height, 16);
             for (i32 row = 0; row < height; row++)
             {
                 memcpy(pixels + (u32)row * destinationStride, (const u8*)mapped.pData + (size_t)row * mapped.RowPitch, destinationStride);

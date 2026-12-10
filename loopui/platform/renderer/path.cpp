@@ -1020,7 +1020,7 @@ namespace Renderer
             size_t bytes = (size_t)activeCapacity * sizeof(f64);
             bytes += (size_t)spanCapacity * 2 * sizeof(FillSpan);
 
-            u8* block = (u8*)SArena_Alloc(arena, bytes, alignof(f64));
+            u8* block = (u8*)SArena_AllocRaw(arena, bytes, alignof(f64));
             if (!block) return false;
 
             out->ActiveX = (f64*)block;

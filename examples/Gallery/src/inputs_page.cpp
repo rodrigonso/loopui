@@ -203,7 +203,7 @@ namespace Gallery
 
         const SChar* DragDescription(const Input::DropSummary& summary)
         {
-            SChar* text = (SChar*)SArena_Alloc(UI::GetArena(), 64 * sizeof(SChar), alignof(SChar));
+            SChar* text = SArena_PushArrayRaw<SChar>(UI::GetArena(), 64);
             const u32 files = summary.FileCount + summary.VirtualFileCount;
             if (files) SStr_Format(text, 64, S("Release to drop %u file%s"), files, files == 1 ? S("") : S("s"));
             else if (summary.Has(Input::DropKind::Image)) SStr_Copy(text, 64, S("Release to drop the image"));
@@ -281,8 +281,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            g = SArena_PushAndZeroStruct(permanentArena, State);
-            *g = {};
+            g = SArena_Push<State>(permanentArena);
             g->QuantityField = UI::NumberField::MakeState();
             g->PriceField = UI::NumberField::MakeState();
             g->WeightField = UI::NumberField::MakeState();

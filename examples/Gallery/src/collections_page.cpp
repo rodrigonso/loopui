@@ -254,8 +254,8 @@ namespace Gallery
             UI::FilterableListView::Begin(S("countries"), g->Countries,
                 UI::FilterableListView::Options{}.Placeholder(S("Filter countries")).LeadingIcon(UI::IconId::Search).Width(UI::SizePixels(UI::Sp(320))).Height(UI::SizePixels(UI::Sp(260))));
             const SString filter = UI::FilterableListView::FilterText(g->Countries);
-            u32* shown = (u32*)SArena_Alloc(UI::GetArena(), sizeof(u32) * c_countryCount, alignof(u32));
-            UI::ListView::RowInfo* rows = (UI::ListView::RowInfo*)SArena_Alloc(UI::GetArena(), sizeof(UI::ListView::RowInfo) * c_countryCount, alignof(UI::ListView::RowInfo));
+            u32* shown = SArena_PushArrayRaw<u32>(UI::GetArena(), c_countryCount);
+            UI::ListView::RowInfo* rows = SArena_PushArray<UI::ListView::RowInfo>(UI::GetArena(), c_countryCount);
             u32 count = 0;
             for (u32 i = 0; i < c_countryCount; i++)
             {
@@ -297,8 +297,8 @@ namespace Gallery
             const SChar* const* labels = themes ? c_themes : c_commands;
             const u32 total = themes ? c_themeCount : c_commandCount;
             const SString filter = UI::CommandPalette::FilterText(g->Palette);
-            u32* shown = (u32*)SArena_Alloc(UI::GetArena(), sizeof(u32) * total, alignof(u32));
-            UI::ListView::RowInfo* rows = (UI::ListView::RowInfo*)SArena_Alloc(UI::GetArena(), sizeof(UI::ListView::RowInfo) * total, alignof(UI::ListView::RowInfo));
+            u32* shown = SArena_PushArrayRaw<u32>(UI::GetArena(), total);
+            UI::ListView::RowInfo* rows = SArena_PushArray<UI::ListView::RowInfo>(UI::GetArena(), total);
             u32 count = 0;
             for (u32 i = 0; i < total; i++)
             {
@@ -334,8 +334,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            g = SArena_PushAndZeroStruct(permanentArena, State);
-            *g = {};
+            g = SArena_Push<State>(permanentArena);
             g->Notes = UI::ListView::MakeState();
             g->Tree = UI::TreeView::MakeState();
             g->Files = UI::TableView::MakeState();

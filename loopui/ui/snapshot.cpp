@@ -260,7 +260,7 @@ namespace UI
             if (const Json::Value* own = OwnName(cap[index].Data)) return *own;
 
             constexpr u32 c_maxName = 160;
-            SChar* text = (SChar*)SArena_Alloc(arena, (c_maxName + 1) * sizeof(SChar), alignof(SChar));
+            SChar* text = SArena_PushArrayRaw<SChar>(arena, c_maxName + 1);
             u32 len = 0;
             const Json::Value* icon = OwnIcon(cap[index].Data);
             for (u32 i = index + 1; i < count && cap[i].Depth > cap[index].Depth && len < c_maxName;)
@@ -350,7 +350,7 @@ namespace UI
     Json::Value CaptureString(SArena* arena, SString value)
     {
         const u32 len = value.Data ? SString_Length(value) : 0;
-        SChar* copy = (SChar*)SArena_Alloc(arena, ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
+        SChar* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)len + 1);
         if (len) memcpy(copy, SString_Cstr(value), len * sizeof(SChar));
         copy[len] = 0;
         Json::Value r = {};
@@ -433,9 +433,9 @@ namespace UI
         Json::ObjectSet(destination, &snap.Root, S("drop"), dropJson);
 
         const u32 cap = SSparseSet_Count(&g_Context->ElementPool);
-        auto* captured = SArena_PushArrayNoZero<CapturedElement>(destination, cap);
-        auto* types = SArena_PushArrayNoZero<const ElementType*>(destination, cap);
-        auto* typeDefaults = SArena_PushArrayNoZero<Json::Value>(destination, cap);
+        auto* captured = SArena_PushArrayRaw<CapturedElement>(destination, cap);
+        auto* types = SArena_PushArrayRaw<const ElementType*>(destination, cap);
+        auto* typeDefaults = SArena_PushArrayRaw<Json::Value>(destination, cap);
         u32 typeCount = 0, count = 0;
         TraversePreOrder(GetRootElement(), [&](const Element* el, u16 depth)
         {
@@ -445,7 +445,7 @@ namespace UI
             while (t < typeCount && types[t] != el->Type) ++t;
             if (t == typeCount)
             {
-                void* initial = el->Type->DataSize > 0 ? SArena_Alloc(destination, el->Type->DataSize, el->Type->DataAlignment) : nullptr;
+                void* initial = el->Type->DataSize > 0 ? SArena_AllocRaw(destination, el->Type->DataSize, el->Type->DataAlignment) : nullptr;
                 if (initial) el->Type->Initialize(initial);
                 types[typeCount] = el->Type;
                 typeDefaults[typeCount++] = el->Type->Capture(initial, destination);

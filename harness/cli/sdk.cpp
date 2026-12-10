@@ -61,7 +61,7 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             if (!FileSystem::JoinPath(sdkDir, S(".loopui-sha256"), marker, c_maxPath)
-                || !FileSystem::ReadEntireFile(marker, &g_arena, &data, &size, 256))
+                || !FileSystem::ReadEntireFile(marker, g_arena, &data, &size, 256))
                 return false;
             while (size && (data[size - 1] == '\n' || data[size - 1] == '\r' || data[size - 1] == ' ')) --size;
             if (size != 64) return false;
@@ -77,7 +77,7 @@ namespace Harness::Cli
             SChar marker[c_maxPath];
             if (!FileSystem::JoinPath(sdkDir, S(".loopui-sha256"), marker, c_maxPath)) return;
             u32 len = 0;
-            const char* utf8 = Utf8(&g_arena, sha, &len);
+            const char* utf8 = Utf8(g_arena, sha, &len);
             FileSystem::WriteEntireFileAtomic(marker, utf8, len);
         }
 
@@ -209,7 +209,7 @@ namespace Harness::Cli
             for (u32 i = 0; i < sections.Count; ++i)
                 if (sections.Data[i].Matched) filteredLen += sections.Data[i].End - sections.Data[i].Start;
 
-            char* filtered = (char*)SArena_AllocNoZero(arena, (size_t)filteredLen + 1, 1);
+            char* filtered = SArena_PushArrayRaw<char>(arena, (size_t)filteredLen + 1);
             u32 writePos = 0;
             for (u32 i = 0; i < sections.Count; ++i)
             {
@@ -267,7 +267,7 @@ namespace Harness::Cli
         Platform::Release(&process);
         byte* data = nullptr;
         u64 size = 0;
-        if (FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20))
+        if (FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20))
         {
             while (size && (data[size - 1] == '\n' || data[size - 1] == '\r' || data[size - 1] == ' ')) --size;
             *output = Text((const char*)data, (u32)size).StringValue.Chars;
@@ -349,8 +349,8 @@ namespace Harness::Cli
         byte* data = nullptr;
         u64 size = 0;
         Json::Value root;
-        if (!FileSystem::ReadEntireFile(file, &g_arena, &data, &size, 256 * 1024)
-            || !Protocol::Decode(&g_arena, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
+        if (!FileSystem::ReadEntireFile(file, g_arena, &data, &size, 256 * 1024)
+            || !Protocol::Decode(g_arena, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
             return false;
         project->Found = true;
         SStr_Copy(project->Root, c_maxPath, full);
@@ -417,8 +417,8 @@ namespace Harness::Cli
         byte* data = nullptr;
         u64 size = 0;
         Json::Value json;
-        bool ok = downloaded && FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20)
-            && Protocol::Decode(&g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
+        bool ok = downloaded && FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
+            && Protocol::Decode(g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
         FileSystem::RemoveFile(path);
         if (!ok)
         {
@@ -444,7 +444,7 @@ namespace Harness::Cli
         const bool downloaded = DownloadFile(url, path);
         byte* data = nullptr;
         u64 size = 0;
-        const bool read = downloaded && FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 256 * 1024);
+        const bool read = downloaded && FileSystem::ReadEntireFile(path, g_arena, &data, &size, 256 * 1024);
         FileSystem::RemoveFile(path);
         if (!read)
         {
@@ -452,7 +452,7 @@ namespace Harness::Cli
             return false;
         }
         const SChar* text = Text((const char*)data, (u32)size).StringValue.Chars;
-        SChar* copy = Copy(&g_arena, text, SStr_Length(text));
+        SChar* copy = Copy(g_arena, text, SStr_Length(text));
         for (SChar* line = copy; *line;)
         {
             SChar* end = line;
@@ -808,10 +808,10 @@ namespace Harness::Cli
             SChar home[c_maxPath] = {}, base[c_maxPath] = {};
             Platform::HomeDirectory(home, c_maxPath);
             SdkBaseDir(base, c_maxPath);
-            auto installed = Json::MakeArray(&g_arena, 8);
+            auto installed = Json::MakeArray(g_arena, 8);
             const SChar** dirs = nullptr;
             u32 count = 0;
-            if (base[0] && Platform::ListSubdirectories(base, &g_arena, &dirs, &count))
+            if (base[0] && Platform::ListSubdirectories(base, g_arena, &dirs, &count))
             {
                 SortNames(dirs, count);
                 for (u32 i = 0; i < count; ++i)
@@ -819,7 +819,7 @@ namespace Harness::Cli
                     if (dirs[i][0] == u'.') continue;
                     SChar full[c_maxPath];
                     if (FileSystem::JoinPath(base, dirs[i], full, c_maxPath) && IsSdkDirectory(full))
-                        Json::ArrayPush(&g_arena, &installed, Text(dirs[i]));
+                        Json::ArrayPush(g_arena, &installed, Text(dirs[i]));
                 }
             }
             g_result = Object();
@@ -948,19 +948,19 @@ namespace Harness::Cli
         {
             const SChar** files = nullptr;
             u32 count = 0;
-            auto topics = Json::MakeArray(&g_arena, 16);
+            auto topics = Json::MakeArray(g_arena, 16);
             SChar apiPath[c_maxPath] = {};
             if (FindApiDoc(sdkDir, apiPath, c_maxPath))
-                Json::ArrayPush(&g_arena, &topics, Text(S("api")));
-            if (Platform::ListFiles(docsDir, S(".md"), false, &g_arena, &files, &count))
+                Json::ArrayPush(g_arena, &topics, Text(S("api")));
+            if (Platform::ListFiles(docsDir, S(".md"), false, g_arena, &files, &count))
             {
                 SortNames(files, count);
                 for (u32 i = 0; i < count; ++i)
                 {
                     const SChar* base = LastComponent(files[i]);
                     const u32 len = SStr_Length(base);
-                    const SChar* name = Copy(&g_arena, base, len > 3 ? len - 3 : len);
-                    if (!Is(name, S("api"))) Json::ArrayPush(&g_arena, &topics, Text(name));
+                    const SChar* name = Copy(g_arena, base, len > 3 ? len - 3 : len);
+                    if (!Is(name, S("api"))) Json::ArrayPush(g_arena, &topics, Text(name));
                 }
             }
             if (Has(ORaw))
@@ -968,7 +968,7 @@ namespace Harness::Cli
                 for (u32 i = 0; i < topics.ArrayValue.Count; ++i)
                 {
                     u32 utf8Len = 0;
-                    const char* name = Utf8(&g_arena, Json::AsString(&topics.ArrayValue.Items[i]), &utf8Len);
+                    const char* name = Utf8(g_arena, Json::AsString(&topics.ArrayValue.Items[i]), &utf8Len);
                     Platform::WriteOutput(name, utf8Len);
                     Platform::WriteOutput("\n", 1);
                 }
@@ -1000,7 +1000,7 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             if (!FindApiDoc(sdkDir, filePath, c_maxPath)
-                || !FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
+                || !FileSystem::ReadEntireFile(filePath, g_arena, &data, &size, 4 << 20))
             {
                 SChar expectedDocs[c_maxPath] = {};
                 SChar expected[c_maxPath] = {};
@@ -1022,7 +1022,7 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             if (FileSystem::JoinPath(docsDir, fileName, filePath, c_maxPath)
-                && FileSystem::ReadEntireFile(filePath, &g_arena, &data, &size, 4 << 20))
+                && FileSystem::ReadEntireFile(filePath, g_arena, &data, &size, 4 << 20))
             {
                 content = (const char*)data;
                 contentLen = (u32)size;
@@ -1036,8 +1036,8 @@ namespace Harness::Cli
                     byte* apiData = nullptr;
                     u64 apiSize = 0;
                     if (FindApiDoc(sdkDir, apiPath, c_maxPath)
-                        && FileSystem::ReadEntireFile(apiPath, &g_arena, &apiData, &apiSize, 4 << 20)
-                        && FilterMarkdownSections(&g_arena, (const char*)apiData, (u32)apiSize, topic, &content, &contentLen))
+                        && FileSystem::ReadEntireFile(apiPath, g_arena, &apiData, &apiSize, 4 << 20)
+                        && FilterMarkdownSections(g_arena, (const char*)apiData, (u32)apiSize, topic, &content, &contentLen))
                     {
                         SStr_Copy(filePath, c_maxPath, apiPath);
                         effectiveTopic = S("api");
@@ -1058,7 +1058,7 @@ namespace Harness::Cli
 
         if (!alreadyFiltered && query && query[0])
         {
-            if (!FilterMarkdownSections(&g_arena, content, contentLen, query, &content, &contentLen))
+            if (!FilterMarkdownSections(g_arena, content, contentLen, query, &content, &contentLen))
             {
                 Detail(S("topic"), Text(effectiveTopic));
                 Detail(S("query"), Text(query));

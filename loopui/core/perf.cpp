@@ -65,8 +65,7 @@ namespace
         g_state.IndexArena ^= 1;
         SArena* arena = g_state.IndexArenas[g_state.IndexArena];
         SArena_Reset(arena);
-        g_state.Index = (u32*)SArena_Alloc(arena, sizeof(u32) * capacity, alignof(u32));
-        memset(g_state.Index, 0, sizeof(u32) * capacity);
+        g_state.Index = SArena_PushArray<u32>(arena, capacity);
         g_state.IndexCapacity = capacity;
         for (u32 i = 0; i < g_state.Count; i++) *Probe(g_state.Entries[i].Key) = i + 1;
     }
@@ -88,7 +87,7 @@ namespace
     {
         if (!id) return nullptr;
         u32 length = SStr_Length(id);
-        SChar* copy = (SChar*)SArena_Alloc(g_state.IdArena, sizeof(SChar) * (length + 1), alignof(SChar));
+        SChar* copy = SArena_PushArrayRaw<SChar>(g_state.IdArena, (size_t)length + 1);
         SStr_CopyRaw(copy, id, length);
         copy[length] = 0;
         return copy;
@@ -111,10 +110,11 @@ namespace
             BuildIndex(g_state.IndexCapacity * 2);
             indexSlot = Probe(key);
         }
-        ElementCounts* entry = (ElementCounts*)SArena_Alloc(g_state.EntryArena, sizeof(ElementCounts), alignof(ElementCounts));
+        ElementCounts* entry = SArena_Push<ElementCounts>(g_state.EntryArena);
         if (g_state.Count == 0) g_state.Entries = entry;
         S_FAIL_IF(entry != g_state.Entries + g_state.Count);
-        *entry = { key, CopyId(id), {} };
+        entry->Key = key;
+        entry->Id = CopyId(id);
         *indexSlot = ++g_state.Count;
         return g_state.Count - 1;
     }
@@ -244,7 +244,7 @@ u32 Perf::GetTimings(FrameTiming* out, u32 capacity)
 u64 Perf::GetCommitted()
 {
     i64 committed = SArena_TotalCommitted();
-    for (u32 i = 0; i < g_excludedCount; ++i) committed -= (i64)g_excluded[i]->Committed;
+    for (u32 i = 0; i < g_excludedCount; ++i) committed -= (i64)SArena_CommittedBytes(g_excluded[i]);
     return committed > 0 ? (u64)committed : 0;
 }
 

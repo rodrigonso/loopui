@@ -81,8 +81,8 @@ namespace Harness::Cli
         struct ViewerState
         {
             LiveFrame::Subscriber Subscriber = {};
-            SArena PixelArena = {};
-            SArena ScratchArena = {};
+            SArena* PixelArena = nullptr;
+            SArena* ScratchArena = nullptr;
 
             Image::Handle FrameImage = {};
             u32 FrameNumber = 0;
@@ -139,7 +139,7 @@ namespace Harness::Cli
                 while (*p == u' ' || *p == u'\t') ++p;
                 if (!*p) break;
                 const u32 remain = SStr_Length(p) + 1;
-                auto* buf = (SChar*)SArena_Alloc(arena, (size_t)remain * sizeof(SChar), alignof(SChar));
+                auto* buf = SArena_PushArrayRaw<SChar>(arena, remain);
                 u32 len = 0;
                 if (*p == u'"' || *p == u'\'')
                 {
@@ -366,7 +366,7 @@ namespace Harness::Cli
         {
             if (!length) return;
             Json::Value entry;
-            if (!Protocol::Decode(&state->ScratchArena, bytes, length, &entry) || !Json::IsObject(&entry)) return;
+            if (!Protocol::Decode(state->ScratchArena, bytes, length, &entry) || !Json::IsObject(&entry)) return;
             const auto* command = Field(&entry, S("command"));
             if (!String(command)) return;
 
@@ -392,40 +392,40 @@ namespace Harness::Cli
             Json::Value parsedDetail = Json::MakeNull();
             bool parsedOk = false;
             if (detailText[0])
-                parsedDetail = Json::Parse(&state->ScratchArena, detailText, SStr_Length(detailText), &parsedOk);
+                parsedDetail = Json::Parse(state->ScratchArena, detailText, SStr_Length(detailText), &parsedOk);
 
             if (errorCode && errorCode[0])
             {
                 const u32 extra = parsedOk && Json::IsObject(&parsedDetail) ? parsedDetail.ObjectValue.Count : 1u;
-                Json::Value errObj = Json::MakeObject(&state->ScratchArena, extra + 1u);
-                Json::ObjectSet(&state->ScratchArena, &errObj, S("code"),
-                    Json::MakeString(&state->ScratchArena, errorCode));
+                Json::Value errObj = Json::MakeObject(state->ScratchArena, extra + 1u);
+                Json::ObjectSet(state->ScratchArena, &errObj, S("code"),
+                    Json::MakeString(state->ScratchArena, errorCode));
                 if (parsedOk && Json::IsObject(&parsedDetail))
                 {
                     for (u32 i = 0; i < parsedDetail.ObjectValue.Count; ++i)
-                        Json::ObjectSet(&state->ScratchArena, &errObj,
+                        Json::ObjectSet(state->ScratchArena, &errObj,
                             parsedDetail.ObjectValue.Members[i].Key,
                             parsedDetail.ObjectValue.Members[i].Value);
                 }
                 else if (parsedOk)
                 {
-                    Json::ObjectSet(&state->ScratchArena, &errObj, S("details"), parsedDetail);
+                    Json::ObjectSet(state->ScratchArena, &errObj, S("details"), parsedDetail);
                 }
                 else if (detailText[0])
                 {
-                    Json::ObjectSet(&state->ScratchArena, &errObj, S("details"),
-                        Json::MakeString(&state->ScratchArena, detailText));
+                    Json::ObjectSet(state->ScratchArena, &errObj, S("details"),
+                        Json::MakeString(state->ScratchArena, detailText));
                 }
-                SetOwnedText(&dst.RawDetail, Json::Serialize(&state->ScratchArena, errObj, true));
+                SetOwnedText(&dst.RawDetail, Json::Serialize(state->ScratchArena, errObj, true));
             }
             else if (detailText[0])
             {
                 if (parsedOk)
-                    SetOwnedText(&dst.RawDetail, Json::Serialize(&state->ScratchArena, parsedDetail, true));
+                    SetOwnedText(&dst.RawDetail, Json::Serialize(state->ScratchArena, parsedDetail, true));
                 else
                     SetOwnedText(&dst.RawDetail, detailText);
             }
-            const bool startsRun = FormatHumanEntry(&state->ScratchArena, dst, cmdText, parsedDetail, parsedOk);
+            const bool startsRun = FormatHumanEntry(state->ScratchArena, dst, cmdText, parsedDetail, parsedOk);
             const bool frameReset = dst.Frame > 0 && state->LastLoggedFrame > 0 && dst.Frame < state->LastLoggedFrame;
             if ((startsRun || frameReset) && state->EntryCount > 1)
             {
@@ -452,25 +452,25 @@ namespace Harness::Cli
 
         void LoadInitialLog(ViewerState* state)
         {
-            SArena_Reset(&state->ScratchArena);
-            ReadActivityTail(g_launch.LogPath, g_launch.InitialTail, &state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
+            SArena_Reset(state->ScratchArena);
+            ReadActivityTail(g_launch.LogPath, g_launch.InitialTail, state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
         }
 
         void PollLog(ViewerState* state)
         {
-            SArena_Reset(&state->ScratchArena);
-            PollActivityLog(g_launch.LogPath, &state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
+            SArena_Reset(state->ScratchArena);
+            PollActivityLog(g_launch.LogPath, state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
         }
 
         void RefreshSessionMetadata(ViewerState* state)
         {
-            SArena_Reset(&state->ScratchArena);
+            SArena_Reset(state->ScratchArena);
             byte* data = nullptr;
             u64 size = 0;
-            if (FileSystem::ReadEntireFile(g_launch.SessionFilePath, &state->ScratchArena, &data, &size, 1 << 20))
+            if (FileSystem::ReadEntireFile(g_launch.SessionFilePath, state->ScratchArena, &data, &size, 1 << 20))
             {
                 Json::Value value;
-                if (Protocol::Decode(&state->ScratchArena, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
+                if (Protocol::Decode(state->ScratchArena, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
                 {
                     const SChar* app = StringField(&value, S("app"));
                     if (app && app[0]) SStr_Copy(state->AppName, app);
@@ -535,10 +535,9 @@ namespace Harness::Cli
 
         void ViewInitialize(SArena* permanentArena, SArena*, const SChar*)
         {
-            g_view = SArena_PushAndZeroStruct(permanentArena, ViewerState);
-            new (g_view) ViewerState();
-            g_view->PixelArena = SArena_Make("viewer_pixels");
-            g_view->ScratchArena = SArena_Make("viewer_scratch");
+            g_view = new (SArena_AllocRaw(permanentArena, sizeof(ViewerState), alignof(ViewerState))) ViewerState();
+            g_view->PixelArena = SArena_Create({ .Name = "viewer_pixels" });
+            g_view->ScratchArena = SArena_Create({ .Name = "viewer_scratch" });
             g_view->RunsAccordion = UI::Accordion::MakeState();
             g_view->Queue = EventQueue::Current();
             g_view->Subscriber.Open(g_launch.LivePrefix);
@@ -551,9 +550,9 @@ namespace Harness::Cli
         {
             if (!g_view || !g_view->Dirty.exchange(false, std::memory_order_acq_rel)) return;
 
-            SArena_Reset(&g_view->PixelArena);
+            SArena_Reset(g_view->PixelArena);
             LiveFrame::Frame frame = {};
-            if (g_view->Subscriber.Read(&frame, &g_view->PixelArena))
+            if (g_view->Subscriber.Read(&frame, g_view->PixelArena))
             {
                 Image::LoadOptions opts = {};
                 opts.ApplyOrientation = false;
@@ -1201,8 +1200,8 @@ namespace Harness::Cli
             FreeAllEntryDetails(g_view);
             UI::Accordion::ReleaseState(g_view->RunsAccordion);
             g_view->RunsAccordion = nullptr;
-            SArena_Release(&g_view->PixelArena);
-            SArena_Release(&g_view->ScratchArena);
+            SArena_Release(g_view->PixelArena);
+            SArena_Release(g_view->ScratchArena);
             g_view->~ViewerState();
             g_view = nullptr;
         }

@@ -17,7 +17,7 @@ namespace Harness::Cli
             const SChar* tag = nullptr;
             if (requested)
             {
-                SChar* named = (SChar*)SArena_Alloc(&g_arena, ((size_t)SStr_Length(requested) + 2) * sizeof(SChar), alignof(SChar));
+                SChar* named = SArena_PushArrayRaw<SChar>(g_arena, (size_t)SStr_Length(requested) + 2);
                 named[0] = u'v';
                 SStr_Copy(named + 1, SStr_Length(requested) + 1, StripLeadingV(requested));
                 tag = named;
@@ -45,7 +45,7 @@ namespace Harness::Cli
                 Set(&root, S("sdk"), sdk);
 
                 u32 length = 0;
-                const char* bytes = Protocol::Encode(&g_arena, root, &length, true);
+                const char* bytes = Protocol::Encode(g_arena, root, &length, true);
                 if (!FileSystem::WriteEntireFileAtomic(project.File, bytes, length))
                 {
                     Detail(S("file"), Text(project.File));
@@ -76,12 +76,12 @@ namespace Harness::Cli
             Set(&g_result, S("changelog"), Text(link));
             if (CompareSemver(c_version, targetVersion) < 0)
             {
-                auto warnings = Json::MakeArray(&g_arena, 1);
+                auto warnings = Json::MakeArray(g_arena, 1);
                 SChar msg[512];
                 SStr_Format(msg,
                     S("The installed loopui CLI is v%s, which is older than SDK v%s (`upgrade` updates the project SDK only). Update the CLI with: %s"),
                     c_version, targetVersion, CliUpgradeCommand());
-                Json::ArrayPush(&g_arena, &warnings, Text(msg));
+                Json::ArrayPush(g_arena, &warnings, Text(msg));
                 Set(&g_result, S("warnings"), warnings);
             }
             if (changed)

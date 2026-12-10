@@ -20,7 +20,7 @@ namespace UI
 
     Internal::FrameState* Internal::CreateFrameState(SArena* permanentArena, const Environment& initialEnv, const HostCallbacks& host)
     {
-        FrameState* state = SArena_PushAndZeroStruct(permanentArena, FrameState);
+        FrameState* state = SArena_Push<FrameState>(permanentArena);
         state->Host = host;
         state->Env = initialEnv;
         state->MotionReduced = initialEnv.ReducedMotion;

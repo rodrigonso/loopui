@@ -35,7 +35,7 @@ namespace
 
     struct InstalledFamilyList
     {
-        SArena Storage = {};
+        SArena* Storage = nullptr;
         Renderer::Typography::FontFamily* Items = nullptr;
         u32 Count = 0;
     };
@@ -68,9 +68,8 @@ namespace
             return result;
         }
 
-        result.Storage = SArena_MakeSmall("font list");
-        result.Items = (Renderer::Typography::FontFamily*)SArena_Alloc(&result.Storage, sizeof(Renderer::Typography::FontFamily) * familyCount,
-            alignof(Renderer::Typography::FontFamily));
+        result.Storage = SArena_Create({ .Name = "font list", .Reserve = 64ull << 20, .Flags = SArenaFlag::Untracked });
+        result.Items = SArena_PushArrayRaw<Renderer::Typography::FontFamily>(result.Storage, familyCount);
 
         for (u32 i = 0; i < familyCount; i++)
         {
@@ -94,7 +93,7 @@ namespace
             UINT32 length = 0;
             if (SUCCEEDED(names->GetStringLength(localeIndex, &length)) && length > 0)
             {
-                SChar* name = (SChar*)SArena_Alloc(&result.Storage, sizeof(SChar) * (length + 1), alignof(SChar));
+                SChar* name = SArena_PushArrayRaw<SChar>(result.Storage, (size_t)length + 1);
                 if (SUCCEEDED(names->GetString(localeIndex, ToWide(name), length + 1)))
                 {
                     bool isMonospaced = false;

@@ -157,7 +157,7 @@ namespace Http
             const NSUInteger length = string.length;
             S_FAIL_IF(length > UINT32_MAX);
             const size_t characterCount = (size_t)length + 1;
-            SChar* copy = (SChar*)SArena_Alloc(arena, characterCount * sizeof(SChar), alignof(SChar));
+            SChar* copy = SArena_PushArrayRaw<SChar>(arena, characterCount);
             S_FAIL_IF(copy == nullptr);
 
             if (length > 0)
@@ -206,7 +206,7 @@ namespace Http
 
         bool ResponseHeadersFit(Internal::Slot* slot, NSHTTPURLResponse* response)
         {
-            size_t used = slot->Arena.Used;
+            size_t used = slot->Arena->Used;
             const size_t headerStart = used;
             NSDictionary* fields = response.allHeaderFields;
             const NSUInteger count = fields.count;
@@ -234,7 +234,7 @@ namespace Http
 
             size_t required = used;
             if (!TryAddSize(&required, c_parserArenaHeadroomBytes)) return false;
-            return required <= slot->Arena.Reserved;
+            return required <= slot->Arena->Reserved;
         }
 
         bool ResponseChunkFits(Internal::Slot* slot, NSUInteger chunkLength)
@@ -245,10 +245,10 @@ namespace Http
                 return false;
             }
 
-            size_t used = slot->Arena.Used;
+            size_t used = slot->Arena->Used;
             if (chunkLength > 0 && !TryAddAllocation(&used, chunkLength, alignof(byte))) return false;
             if (!TryAddSize(&used, c_parserArenaHeadroomBytes)) return false;
-            return used <= slot->Arena.Reserved;
+            return used <= slot->Arena->Reserved;
         }
 
         void CopyResponseHeaders(Internal::Slot* slot, NSHTTPURLResponse* response)
@@ -258,7 +258,7 @@ namespace Http
             if (count == 0) return;
 
             S_FAIL_IF(count > UINT32_MAX);
-            StoredHeader* headers = (StoredHeader*)SArena_Alloc(&slot->Arena, count * sizeof(StoredHeader), alignof(StoredHeader));
+            StoredHeader* headers = SArena_PushArrayRaw<StoredHeader>(slot->Arena, count);
             S_FAIL_IF(headers == nullptr);
 
             u32 written = 0;
@@ -269,8 +269,8 @@ namespace Http
                 NSString* stringValue = [value isKindOfClass:[NSString class]] ? (NSString*)value : [value description];
                 if (!name || !stringValue) continue;
 
-                headers[written].Name = CopyNSString(&slot->Arena, name);
-                headers[written].Value = CopyNSString(&slot->Arena, stringValue);
+                headers[written].Name = CopyNSString(slot->Arena, name);
+                headers[written].Value = CopyNSString(slot->Arena, stringValue);
                 written++;
             }
 
@@ -280,7 +280,7 @@ namespace Http
 
         void SetDataLengthErrorLocked(Internal::Slot* slot)
         {
-            Internal::ClaimCompletionLocked(slot, true, Error::InvalidResponse, CopyNSString(&slot->Arena, NSURLErrorDomain),
+            Internal::ClaimCompletionLocked(slot, true, Error::InvalidResponse, CopyNSString(slot->Arena, NSURLErrorDomain),
                 (i64)NSURLErrorDataLengthExceedsMaximum);
         }
 
@@ -295,7 +295,7 @@ namespace Http
             {
                 kind = Error::InvalidResponse;
             }
-            Internal::ClaimCompletionLocked(slot, true, kind, CopyNSString(&slot->Arena, error.domain), (i64)error.code);
+            Internal::ClaimCompletionLocked(slot, true, kind, CopyNSString(slot->Arena, error.domain), (i64)error.code);
         }
 
         void QueueContinuation(RequestId requestId)
@@ -324,7 +324,7 @@ namespace Http
                     Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId);
                     if (slot && slot->CompletionClaimed == 0 && !Internal::IsShuttingDown())
                     {
-                        const SChar* domainCopy = domain ? CopyNSString(&slot->Arena, domain) : nullptr;
+                        const SChar* domainCopy = domain ? CopyNSString(slot->Arena, domain) : nullptr;
                         claimed = Internal::ClaimCompletionLocked(slot, true, error, domainCopy, code);
                     }
                     SLockRelease(lock);
@@ -416,7 +416,7 @@ namespace Http
                     }
                     else if (length > 0)
                     {
-                        void* chunk = SArena_Alloc(&slot->Arena, length, alignof(byte));
+                        void* chunk = SArena_AllocRaw(slot->Arena, length, alignof(byte));
                         S_FAIL_IF(chunk == nullptr);
                         memcpy(chunk, data.bytes, length);
                         if (!slot->Public.Body)

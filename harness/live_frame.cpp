@@ -102,8 +102,8 @@ namespace Harness::LiveFrame
         if (!FormatControlPath(Prefix, controlPath, FileSystem::MaxPathLength)) return false;
         if (!Platform::OpenMappedFile(controlPath, sizeof(ControlBlock), true, true, &Control)) return false;
         EnsureInitialized(static_cast<ControlBlock*>(Control.View));
-        Scratch = SArena_Make("live_frame_pub");
-        Perf::ExcludeArena(&Scratch);
+        Scratch = SArena_Create({ .Name = "live_frame_pub" });
+        Perf::ExcludeArena(Scratch);
         Pid = Platform::CurrentProcessID();
         CleanupStaleFiles();
         return true;
@@ -118,10 +118,10 @@ namespace Harness::LiveFrame
         if (SStr_Format(matchPrefix, 300, S("%s."), stem) >= 300) return;
         const u32 matchLen = SStr_Length(matchPrefix);
 
-        SArena scratch = SArena_MakeSmall("live_frame_cleanup");
+        SArenaScope scratch = SArena_Scratch();
         const SChar** files = nullptr;
         u32 count = 0;
-        if (Platform::ListFiles(directory, S(".frame"), false, &scratch, &files, &count))
+        if (Platform::ListFiles(directory, S(".frame"), false, scratch, &files, &count))
         {
             for (u32 i = 0; i < count; ++i)
             {
@@ -140,7 +140,6 @@ namespace Harness::LiveFrame
                 if (matches) FileSystem::RemoveFile(files[i]);
             }
         }
-        SArena_Release(&scratch);
     }
 
     void Publisher::Close()
@@ -152,11 +151,11 @@ namespace Harness::LiveFrame
             PixelPath[0] = 0;
         }
         Platform::CloseMappedFile(&Control);
-        if (Scratch.Base)
+        if (Scratch)
         {
-            Perf::IncludeArena(&Scratch);
-            SArena_Release(&Scratch);
-            Scratch = {};
+            Perf::IncludeArena(Scratch);
+            SArena_Release(Scratch);
+            Scratch = nullptr;
         }
         Prefix[0] = 0;
         CurrentGeneration = 0;
@@ -214,9 +213,9 @@ namespace Harness::LiveFrame
         const Size32 viewport = Host::Offscreen::GetEnvironment(host).Viewport;
         if (!viewport.Width || !viewport.Height) return false;
 
-        SArena_Reset(&Scratch);
+        SArena_Reset(Scratch);
         const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(
-            host, { 0, 0, (i32)viewport.Width, (i32)viewport.Height }, &Scratch);
+            host, { 0, 0, (i32)viewport.Width, (i32)viewport.Height }, Scratch);
         if (!frame.Pixels || !frame.Width || !frame.Height || !frame.Stride) return false;
 
         const u64 byteCount = (u64)frame.Stride * (u64)frame.Height;
@@ -319,7 +318,7 @@ namespace Harness::LiveFrame
                 continue;
             if (!EnsurePixelMapping(meta.Generation, meta.SlotCapacity)) continue;
 
-            u8* copy = (u8*)SArena_Alloc(arena, (size_t)byteCount, 16);
+            u8* copy = (u8*)SArena_AllocRaw(arena, (size_t)byteCount, 16);
             const u8* src = static_cast<const u8*>(Pixels.View) + (size_t)slot * (size_t)meta.SlotCapacity;
             memcpy(copy, src, (size_t)byteCount);
 
