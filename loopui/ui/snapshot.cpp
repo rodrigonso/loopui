@@ -226,6 +226,34 @@ namespace UI
             data->ObjectValue.Count = kept;
         }
 
+        bool ClippedOnlyByScroll(const Element& el, Rect32 border, Rect32 viewport)
+        {
+            Rect32 visible = border;
+            bool scrollClipped = false;
+            for (const Element* cur = &el, *anc = VisualParentOf(&el); anc; cur = anc, anc = VisualParentOf(anc))
+            {
+                if (!anc->Internal.ClipChildren) continue;
+                const Rect32 ap = WindowRect(anc, anc->Geometry.PaddingRect);
+                const bool clipsX = visible.Left < ap.Left || visible.Right > ap.Right;
+                const bool clipsY = visible.Top < ap.Top || visible.Bottom > ap.Bottom;
+                if (!clipsX && !clipsY) continue;
+                const bool canScroll = anc->Internal.Scrollable && !cur->Layout.IgnoresParentScroll;
+                if (clipsX && !(canScroll && anc->Geometry.OverflowSize.Width > 0)) return false;
+                if (clipsY && !(canScroll && anc->Geometry.OverflowSize.Height > 0)) return false;
+                scrollClipped = true;
+                visible = RectIntersection(visible, ap);
+                if (visible.Right <= visible.Left || visible.Bottom <= visible.Top) return true;
+            }
+            return scrollClipped
+                && visible.Left >= viewport.Left && visible.Right <= viewport.Right
+                && visible.Top >= viewport.Top && visible.Bottom <= viewport.Bottom;
+        }
+
+        bool HasUnexpectedClip(const Element& el, Rect32 border, Rect32 hit, Rect32 viewport)
+        {
+            return !SameRect(hit, border) && !ClippedOnlyByScroll(el, border, viewport);
+        }
+
         bool ChildrenOverflow(const Element& el)
         {
             const Rect32 box = el.Geometry.PaddingRect;
@@ -336,13 +364,14 @@ namespace UI
             if (vp)
             {
                 const Rect32 pb = WindowRect(vp, vp->Geometry.BorderRect);
-                inherited = pb.Right <= pb.Left || pb.Bottom <= pb.Top || !SameRect(RectIntersection(HitRect(vp), viewport), pb);
+                inherited = pb.Right <= pb.Left || pb.Bottom <= pb.Top
+                    || HasUnexpectedClip(*vp, pb, RectIntersection(HitRect(vp), viewport), viewport);
             }
             if (!inherited)
             {
                 if (empty && !spacer && !((!emptyW || zeroW) && (!emptyH || zeroH))) diagnose(S("zeroSize"));
-                else if (!empty && hit.Right <= hit.Left) diagnose(S("clipped"));
-                else if (!empty && !SameRect(hit, border)) diagnose(S("partiallyClipped"));
+                else if (!empty && HasUnexpectedClip(el, border, hit, viewport))
+                    diagnose(hit.Right <= hit.Left ? S("clipped") : S("partiallyClipped"));
             }
             if (!empty && !el.Internal.Scrollable && ChildrenOverflow(el)) diagnose(S("overflow"));
             if (const Json::Value* trunc = Json::Get(&data, S("truncated")); trunc && Json::AsBool(trunc)) diagnose(S("truncated"));

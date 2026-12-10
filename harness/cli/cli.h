@@ -25,6 +25,7 @@ namespace Harness::Cli
     extern const SChar* g_error;
     extern bool g_transport;
     extern Json::Value g_details;
+    extern Json::Value g_hint;
     extern Json::Value g_result;
     extern u32 g_frame;
 

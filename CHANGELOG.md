@@ -27,10 +27,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   `loopui scroll --into-view <target>` and directional scroll aliases (`up`/`down`/`left`/`right [N]`),
   clearer `prefer` theme output (`systemTheme`, `effectiveTheme`, `themeOverridden`, `appTheme`),
   session-scope diagnostics (`scope`, `scopeKind`, `activeSessions`, `hint`) on `not_running`, plus
-  richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`) and `id`/`name`
-  cross-suggestions on `missing_target`.
+  richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`), `id`/`name`
+  cross-suggestions on `missing_target`, `typeSuggestions`/`mountedTypes` hints when `--type`
+  matches no mounted element, and scroll-axis clipping exclusion in `query --diagnostics`.
 - Added `UI::FrameReason::Looping` for indeterminate/continuous animations (`UI::Spinner` and
-  indeterminate `UI::ProgressBar`/`UI::ProgressRing`) and per-frame requester attribution in the
+  indeterminate `UI::ProgressBar`/`UI::ProgressRing`), `requested.looping` in `perf`, and per-frame
+  requester attribution in the
   automation harness: `wait` / `--wait` now settles once finite animations finish (reporting active
   looping controls in `looping`) and includes `requesters` (`id`, `type`, `path`, `reasons`) on
   unsettled results and `settle_timeout` / `condition_timeout`.

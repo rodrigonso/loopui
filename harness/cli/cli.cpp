@@ -186,6 +186,7 @@ namespace Harness::Cli
     const SChar* g_error = nullptr;
     bool g_transport = false;
     Json::Value g_details = {};
+    Json::Value g_hint = {};
     Json::Value g_result = {};
     u32 g_frame = 0;
 
@@ -347,7 +348,11 @@ namespace Harness::Cli
         Set(&output, S("ok"), Json::MakeBool(!g_error));
         if (g_frame) Set(&output, S("frame"), Json::MakeNumber(g_frame));
         if (g_error) Set(&output, S("error"), ErrorObject());
-        else Set(&output, S("result"), g_result);
+        else
+        {
+            Set(&output, S("result"), g_result);
+            if (!Json::IsNull(&g_hint)) Set(&output, S("hint"), g_hint);
+        }
         u32 length = 0;
         const char* text = Protocol::Encode(g_arena, output, &length);
         Platform::WriteOutput(text, length);
@@ -367,6 +372,7 @@ namespace Harness::Cli
         g_error = nullptr;
         g_transport = false;
         g_details = Json::MakeNull();
+        g_hint = Json::MakeNull();
         g_result = Json::MakeNull();
         g_positionalCount = 0;
         g_openConsole = false;

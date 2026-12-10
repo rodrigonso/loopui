@@ -251,7 +251,7 @@ Each element has:
 | `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. |
 | `state` | `hot`, `active`, `keyboardFocus` (`"hot"` or `"active"`), and `dropTarget` on the element a drag from another app would drop on ([Dropping from other apps](input.md#dropping-from-other-apps)). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
-| `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
+| `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost outside a scrollable ancestor's scroll axis (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
 | `data` | The component payload, for example current text, checked value, icon name or text style. |
 
 The [harness](harness.md) exposes this state through the `loopui` CLI.

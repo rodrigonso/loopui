@@ -325,7 +325,8 @@ namespace Host
             const u32 reasons = context->FrameReasons;
             Perf::Count(Perf::Counter::Requested, reasons != 0);
             Perf::Count(Perf::Counter::RequestedInput, (reasons & UI::FrameReason::Input) != 0);
-            Perf::Count(Perf::Counter::RequestedAnimation, (reasons & (UI::FrameReason::Animation | UI::FrameReason::Looping)) != 0);
+            Perf::Count(Perf::Counter::RequestedAnimation, (reasons & UI::FrameReason::Animation) != 0);
+            Perf::Count(Perf::Counter::RequestedLooping, (reasons & UI::FrameReason::Looping) != 0);
             Perf::Count(Perf::Counter::RequestedLayout, (reasons & UI::FrameReason::Layout) != 0);
             Perf::Count(Perf::Counter::RequestedWindow, (reasons & UI::FrameReason::Window) != 0);
 

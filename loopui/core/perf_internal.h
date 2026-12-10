@@ -12,6 +12,7 @@ namespace Perf
         Requested,
         RequestedInput,
         RequestedAnimation,
+        RequestedLooping,
         RequestedLayout,
         RequestedWindow,
         ElementsBuilt,

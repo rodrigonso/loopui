@@ -423,7 +423,10 @@ elements inside an element with that id, as when several tables have rows with t
 A `--path` is an exact chain of local IDs from the logical root, excluding `__root`, and cannot
 be combined with other filters. Actions and assertions need exactly one match; otherwise they
 fail with `missing_target` or `ambiguous_target`. A `missing_target` lists up to five
-`suggestions`, the elements whose id, type or name is closest to what was asked for. An
+`suggestions`, the elements whose id, type or name is closest to what was asked for. When
+`--type` matches no mounted element, `query` adds a top-level `hint` (and `missing_target`
+adds to `details`) with `typeSuggestions` (closest mounted types) or `mountedTypes` (all
+currently mounted types). An
 `ambiguous_target` gives the `count` of matches and lists the first ten as `matches`. Each entry
 has the element's `id`, `type`, `name`, `elementId` and `path`, ready to narrow the target with.
 Use `query` to discover actual paths and identities rather than guessing them.
@@ -495,7 +498,7 @@ background tasks is not.
 | Count | What it counts |
 |---|---|
 | `frames` | Frames built. |
-| `requested.any`, `.input`, `.animation`, `.layout`, `.window` | Frames that asked for another, in all and by reason. An idle app asks for none. |
+| `requested.any`, `.input`, `.animation`, `.looping`, `.layout`, `.window` | Frames that asked for another, in all and by reason. An idle app asks for none. |
 | `elements.live` | Elements in the last frame. |
 | `elements.built` | Elements built, summed over frames: an element built in 10 frames counts 10. |
 | `elements.created`, `elements.retired` | Elements built for the first time, and elements dropped after a frame that didn't build them. |

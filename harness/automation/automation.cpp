@@ -47,6 +47,7 @@ namespace Harness::Automation
         const SChar* Error = nullptr;
         bool Fatal = false;
         Json::Value Details = {};
+        Json::Value Hint = {};
         Json::Value Result = {};
         Json::Value Reply = {};
 
@@ -350,6 +351,62 @@ namespace Harness::Automation
             return *count == 1 ? result : nullptr;
         }
 
+        template <typename T, typename Better>
+        void InsertTop(T* best, u32* found, u32 limit, const T& item, Better better)
+        {
+            u32 at = *found;
+            while (at > 0 && better(item, best[at - 1])) --at;
+            if (at >= limit) return;
+            for (u32 j = min(*found, limit - 1); j > at; --j) best[j] = best[j - 1];
+            best[at] = item;
+            *found = min(*found + 1, limit);
+        }
+
+        // Populates typeSuggestions (close mounted types) or mountedTypes (all unique mounted types)
+        // when the requested --type does not match any mounted element.
+        void AddTypeHint(const Json::Value* selector, Json::Value* dest)
+        {
+            if (!selector || !Json::IsObject(selector)) return;
+            const auto* typeValue = Field(selector, S("type"));
+            if (!String(typeValue)) return;
+            const SChar* wanted = Json::AsString(typeValue);
+            const auto* elements = Elements();
+            constexpr u32 c_maxTypes = 128;
+            const SChar* unique[c_maxTypes];
+            u32 count = 0;
+            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+            {
+                const auto* t = Field(&elements->ArrayValue.Items[i], S("type"));
+                if (!String(t)) continue;
+                const SChar* name = Json::AsString(t);
+                if (Is(name, wanted)) return;
+                bool seen = false;
+                for (u32 j = 0; j < count; ++j)
+                    if (Is(unique[j], name)) { seen = true; break; }
+                if (!seen && count < c_maxTypes) unique[count++] = name;
+            }
+            if (!count) return;
+            std::sort(unique, unique + count, [](const SChar* a, const SChar* b) { return SStr_Compare(a, b) < 0; });
+
+            if (Json::IsNull(dest)) *dest = Object();
+            constexpr u32 c_maxSuggestions = 5;
+            struct Match { const SChar* Name; u32 Distance; } best[c_maxSuggestions];
+            u32 found = 0;
+            for (u32 i = 0; i < count; ++i)
+            {
+                const u32 d = Distance(wanted, unique[i]);
+                if (!Near(wanted, unique[i], d)) continue;
+                InsertTop(best, &found, c_maxSuggestions, Match{ unique[i], d },
+                    [](const Match& a, const Match& b) { return a.Distance < b.Distance; });
+            }
+            auto arr = Json::MakeArray(g->Arena, found ? found : count);
+            if (found)
+                for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &arr, Text(best[i].Name));
+            else
+                for (u32 i = 0; i < count; ++i) Json::ArrayPush(g->Arena, &arr, Text(unique[i]));
+            Set(dest, found ? S("typeSuggestions") : S("mountedTypes"), arr);
+        }
+
         void Suggest(const Json::Value* selector)
         {
             const SChar* wanted[3] = {};
@@ -432,19 +489,18 @@ namespace Harness::Automation
                     candidate.Distance += distance;
                 }
                 if (!allNear && !anyEqual) continue;
-                u32 at = found;
-                while (at > 0 && (best[at - 1].Inexact > candidate.Inexact
-                                     || (best[at - 1].Inexact == candidate.Inexact && best[at - 1].Distance > candidate.Distance)))
-                    --at;
-                if (at >= c_maxSuggestions) continue;
-                for (u32 j = min(found, c_maxSuggestions - 1); j > at; --j) best[j] = best[j - 1];
-                best[at] = candidate;
-                found = min(found + 1, c_maxSuggestions);
+                InsertTop(best, &found, c_maxSuggestions, candidate, [](const Candidate& a, const Candidate& b)
+                {
+                    return a.Inexact < b.Inexact || (a.Inexact == b.Inexact && a.Distance < b.Distance);
+                });
             }
-            if (!found) return;
-            auto suggestions = Json::MakeArray(g->Arena, found);
-            for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &suggestions, Describe(best[i].Element));
-            Detail(S("suggestions"), suggestions);
+            if (found)
+            {
+                auto suggestions = Json::MakeArray(g->Arena, found);
+                for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &suggestions, Describe(best[i].Element));
+                Detail(S("suggestions"), suggestions);
+            }
+            AddTypeHint(selector, &g->Details);
         }
 
         const Json::Value* Resolve(const Json::Value* selector)
@@ -1664,6 +1720,7 @@ namespace Harness::Automation
                     : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
                 Json::ArrayPush(g->Arena, &g->Result, entry);
             }
+            if (!g->Result.ArrayValue.Count && hasTarget) AddTypeHint(&c.Target, &g->Hint);
         }
 
         void ClickCommand(const Command& c)
@@ -2196,6 +2253,7 @@ namespace Harness::Automation
             Set(&requested, S("any"), count(Counter::Requested));
             Set(&requested, S("input"), count(Counter::RequestedInput));
             Set(&requested, S("animation"), count(Counter::RequestedAnimation));
+            Set(&requested, S("looping"), count(Counter::RequestedLooping));
             Set(&requested, S("layout"), count(Counter::RequestedLayout));
             Set(&requested, S("window"), count(Counter::RequestedWindow));
             Set(&report, S("requested"), requested);
@@ -2500,8 +2558,23 @@ namespace Harness::Automation
                     Set(&error, g->Details.ObjectValue.Members[i].Key, g->Details.ObjectValue.Members[i].Value);
                 Set(&reply, S("error"), error);
             }
-            else Set(&reply, S("result"), g->Result);
+            else
+            {
+                Set(&reply, S("result"), g->Result);
+                if (!Json::IsNull(&g->Hint)) Set(&reply, S("hint"), g->Hint);
+            }
             return reply;
+        }
+        void BeginExecution(Engine* engine)
+        {
+            g = engine;
+            SArena_Reset(engine->Arena);
+            engine->Error = nullptr;
+            engine->Fatal = false;
+            engine->Details = Json::MakeNull();
+            engine->Hint = Json::MakeNull();
+            engine->Result = Json::MakeNull();
+            engine->HasRoot = false;
         }
     }
 
@@ -2552,13 +2625,7 @@ namespace Harness::Automation
 
     const Json::Value& Execute(Engine* engine, const SChar* const* words, u32 count)
     {
-        g = engine;
-        SArena_Reset(engine->Arena);
-        engine->Error = nullptr;
-        engine->Fatal = false;
-        engine->Details = Json::MakeNull();
-        engine->Result = Json::MakeNull();
-        engine->HasRoot = false;
+        BeginExecution(engine);
         if (Host::Offscreen::GetLastOutput(engine->Host).Frame) engine->Frame = Host::Offscreen::GetLastOutput(engine->Host).Frame;
 
         Command command;
@@ -2583,11 +2650,7 @@ namespace Harness::Automation
         u32 count = 0;
         if (Split(engine->LineArena, line, SStr_Length(line), &words, &count)) return Execute(engine, words, count);
 
-        g = engine;
-        SArena_Reset(engine->Arena);
-        engine->Error = nullptr;
-        engine->Fatal = false;
-        engine->Details = Json::MakeNull();
+        BeginExecution(engine);
         Invalid(S("A quote is not closed."));
         engine->Reply = MakeReply();
         g = nullptr;

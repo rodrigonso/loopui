@@ -264,6 +264,8 @@ namespace Harness::Cli
             {
                 const auto* result = Field(&reply, S("result"));
                 g_result = result ? *result : Json::MakeNull();
+                const auto* hint = Field(&reply, S("hint"));
+                g_hint = hint ? *hint : Json::MakeNull();
                 return true;
             }
             const auto* error = Field(&reply, S("error"));

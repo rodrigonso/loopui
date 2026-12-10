@@ -1509,8 +1509,15 @@ namespace
             || (IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_progress"))
                   && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_spinner"))));
 
+        DO(app->Engine, "pointer move 500 400 --wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf requested.looping >= 2");
+        DO(app->Engine, "perf requested.animation == 0");
+
         result = Automation::Result(DO(app->Engine, "click pulse --wait"));
         CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("looping")));
+        DO(app->Engine, "perf requested.animation >= 3");
         Close(app);
     }
 
@@ -5965,6 +5972,20 @@ namespace
                     UI::BeginContainer(S("fit_parent"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
                     UI::MakeElement(S("collapsed"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                     UI::EndContainer();
+
+                    UI::BeginContainer(S("hidden_box"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(40)).Column().Overflow(UI::Overflow::Hidden));
+                    UI::MakeElement(S("hidden_clipped"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(90)));
+                    UI::EndContainer();
+
+                    UI::BeginContainer(S("vscroll_only"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(60)).Column().Overflow(UI::Overflow::Auto));
+                    UI::BeginContainer(S("vscroll_col"), UI::ElementOptions{}.Width(UI::SizePixels(80)).Height(UI::SizePixels(160)).Column());
+                    UI::MakeElement(S("vscroll_zero"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
+                    UI::EndContainer();
+                    UI::MakeElement(S("x_clipped"),
+                        UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(0, UI::InsetAuto, UI::InsetAuto, -40)).Width(UI::SizePixels(80)).Height(UI::SizePixels(20)));
+                    UI::EndContainer();
                 }
             }
             UI::EndContainer();
@@ -5981,14 +6002,18 @@ namespace
         DiagnosticsFilterApp::IncludeBroken = true;
         DO(engine, "wait --frames 2");
         const Json::Value* flagged = Automation::Result(Automation::Run(engine, S("query --diagnostics --fields diagnostics")));
-        CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 1);
-        bool foundCollapsed = false;
+        CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 4);
+        bool foundCollapsed = false, foundHiddenClip = false, foundCrossAxisClip = false, foundScrolledZero = false;
         for (u32 i = 0; flagged && Json::IsArray(flagged) && i < flagged->ArrayValue.Count; ++i)
         {
             const Json::Value* id = Json::Get(&flagged->ArrayValue.Items[i], S("id"));
-            if (id && Json::IsString(id) && !SStr_Compare(Json::AsString(id), S("fit_parent"))) foundCollapsed = true;
+            if (!id || !Json::IsString(id)) continue;
+            if (!SStr_Compare(Json::AsString(id), S("fit_parent"))) foundCollapsed = true;
+            if (!SStr_Compare(Json::AsString(id), S("hidden_clipped"))) foundHiddenClip = true;
+            if (!SStr_Compare(Json::AsString(id), S("x_clipped"))) foundCrossAxisClip = true;
+            if (!SStr_Compare(Json::AsString(id), S("vscroll_zero"))) foundScrolledZero = true;
         }
-        CHECK(foundCollapsed);
+        CHECK(foundCollapsed && foundHiddenClip && foundCrossAxisClip && foundScrolledZero);
         Close(app);
     }
 
@@ -6013,7 +6038,7 @@ namespace
                 {
                     if (UI::Button(S("top_btn"), SString_Literal(frame, S("Top Action"))).Activated()) ++TopClicks;
                     UI::BeginContainer(S("inner_scroller"),
-                        UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).Column().Overflow(UI::Overflow::Auto));
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).FlexShrink(0.0f).Column().Overflow(UI::Overflow::Auto));
                     {
                         UI::BeginContainer(S("inner_spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(300)));
                         UI::EndContainer();
@@ -6051,6 +6076,41 @@ namespace
             for (u32 i = 0; fuzzySug && Json::IsArray(fuzzySug) && i < fuzzySug->ArrayValue.Count; ++i)
                 if (IsText(Json::Get(&fuzzySug->ArrayValue.Items[i], S("id")), S("nav_tab_0"))) foundNav = true;
             CHECK(foundNav);
+
+            // Unmatched --type provides typeSuggestions or mountedTypes on both query and missing_target.
+            const Json::Value& nearType = DO(engine, "query --type butt");
+            const Json::Value* nearResult = Automation::Result(nearType);
+            const Json::Value* nearHint = Json::Get(&nearType, S("hint"));
+            const Json::Value* nearSugs = nearHint ? Json::Get(nearHint, S("typeSuggestions")) : nullptr;
+            CHECK(nearResult && Json::IsArray(nearResult) && nearResult->ArrayValue.Count == 0
+                && nearSugs && Json::IsArray(nearSugs) && nearSugs->ArrayValue.Count >= 1
+                && IsText(&nearSugs->ArrayValue.Items[0], S("button")));
+
+            const Json::Value& unknownType = DO(engine, "query --type nonexistent_widget_xyz");
+            const Json::Value* unknownHint = Json::Get(&unknownType, S("hint"));
+            const Json::Value* mounted = unknownHint ? Json::Get(unknownHint, S("mountedTypes")) : nullptr;
+            bool hasButton = false, hasToggle = false;
+            for (u32 i = 0; mounted && Json::IsArray(mounted) && i < mounted->ArrayValue.Count; ++i)
+            {
+                if (IsText(&mounted->ArrayValue.Items[i], S("button"))) hasButton = true;
+                if (IsText(&mounted->ArrayValue.Items[i], S("toggle"))) hasToggle = true;
+            }
+            CHECK(hasButton && hasToggle);
+
+            const Json::Value& exactType = DO(engine, "query --type button");
+            CHECK(!Json::Get(&exactType, S("hint")));
+
+            const Json::Value& missingType = FAILS(engine, "click --type butt", "missing_target");
+            const Json::Value* missingTypeSug = ErrorDetail(missingType, S("typeSuggestions"));
+            CHECK(missingTypeSug && Json::IsArray(missingTypeSug) && missingTypeSug->ArrayValue.Count >= 1
+                && IsText(&missingTypeSug->ArrayValue.Items[0], S("button")));
+
+            const Json::Value& missingUnknownType = FAILS(engine, "click --type nonexistent_widget_xyz", "missing_target");
+            const Json::Value* missingMounted = ErrorDetail(missingUnknownType, S("mountedTypes"));
+            CHECK(missingMounted && Json::IsArray(missingMounted) && missingMounted->ArrayValue.Count >= 2);
+
+            // Children clipped only along a scrollable ancestor's scroll axis do not trigger diagnostics.
+            CHECK(QueryCount(engine, S("query --diagnostics")) == 0);
         }
 
         {
