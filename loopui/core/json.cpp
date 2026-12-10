@@ -68,8 +68,7 @@ namespace Json
     Value MakeString(SArena* arena, const SChar* str)
     {
         u32 len = (u32)SStr_Length(str);
-        SChar* copy = (SChar*)SArena_Alloc(arena, (len + 1) * sizeof(SChar), alignof(SChar));
-        memcpy(copy, str, (len + 1) * sizeof(SChar));
+        SChar* copy = SArena_PushCopy<SChar>(arena, str, (size_t)len + 1);
 
         Value v = {};
         v.Type = Type::String;
@@ -82,7 +81,7 @@ namespace Json
     {
         Value v = {};
         v.Type = Type::Array;
-        v.ArrayValue.Items = capacity > 0 ? (Value*)SArena_Alloc(arena, capacity * sizeof(Value), alignof(Value)) : nullptr;
+        v.ArrayValue.Items = capacity > 0 ? SArena_PushArrayRaw<Value>(arena, capacity) : nullptr;
         v.ArrayValue.Count = 0;
         v.ArrayValue.Capacity = capacity;
         return v;
@@ -92,7 +91,7 @@ namespace Json
     {
         Value v = {};
         v.Type = Type::Object;
-        v.ObjectValue.Members = capacity > 0 ? (Member*)SArena_Alloc(arena, capacity * sizeof(Member), alignof(Member)) : nullptr;
+        v.ObjectValue.Members = capacity > 0 ? SArena_PushArrayRaw<Member>(arena, capacity) : nullptr;
         v.ObjectValue.Count = 0;
         v.ObjectValue.Capacity = capacity;
         return v;
@@ -105,7 +104,7 @@ namespace Json
         if (array->ArrayValue.Count >= array->ArrayValue.Capacity)
         {
             u32 newCapacity = array->ArrayValue.Capacity > 0 ? array->ArrayValue.Capacity * 2 : 4;
-            Value* newItems = (Value*)SArena_Alloc(arena, newCapacity * sizeof(Value), alignof(Value));
+            Value* newItems = SArena_PushArrayRaw<Value>(arena, newCapacity);
             if (array->ArrayValue.Count > 0)
             {
                 memcpy(newItems, array->ArrayValue.Items, array->ArrayValue.Count * sizeof(Value));
@@ -132,7 +131,7 @@ namespace Json
         if (object->ObjectValue.Count >= object->ObjectValue.Capacity)
         {
             u32 newCapacity = object->ObjectValue.Capacity > 0 ? object->ObjectValue.Capacity * 2 : 4;
-            Member* newMembers = (Member*)SArena_Alloc(arena, newCapacity * sizeof(Member), alignof(Member));
+            Member* newMembers = SArena_PushArrayRaw<Member>(arena, newCapacity);
             if (object->ObjectValue.Count > 0)
             {
                 memcpy(newMembers, object->ObjectValue.Members, object->ObjectValue.Count * sizeof(Member));
@@ -142,8 +141,7 @@ namespace Json
         }
 
         u32 idx = object->ObjectValue.Count;
-        SChar* keyCopy = (SChar*)SArena_Alloc(arena, (keyLen + 1) * sizeof(SChar), alignof(SChar));
-        memcpy(keyCopy, key, (keyLen + 1) * sizeof(SChar));
+        SChar* keyCopy = SArena_PushCopy<SChar>(arena, key, (size_t)keyLen + 1);
 
         object->ObjectValue.Members[idx].Key = keyCopy;
         object->ObjectValue.Members[idx].KeyLength = keyLen;
@@ -259,7 +257,7 @@ namespace Json
             }
             p.Pos++;
 
-            SChar* buf = (SChar*)SArena_Alloc(p.Alloc, (strLen + 1) * sizeof(SChar), alignof(SChar));
+            SChar* buf = SArena_PushArrayRaw<SChar>(p.Alloc, (size_t)strLen + 1);
             u32 srcPos = startPos;
             u32 dstPos = 0;
             while (dstPos < strLen)
@@ -385,7 +383,7 @@ namespace Json
 
             const u32 length = p.Pos - start;
             char small[64];
-            char* text = length < sizeof(small) ? small : (char*)SArena_Alloc(p.Alloc, length + 1, 1);
+            char* text = length < sizeof(small) ? small : SArena_PushArrayRaw<char>(p.Alloc, (size_t)length + 1);
             for (u32 i = 0; i < length; i++) text[i] = (char)p.Src[start + i];
             text[length] = '\0';
 
@@ -439,7 +437,7 @@ namespace Json
                     u32 newCap = capacity ? capacity * 2 : 4;
                     if (!items || !SArena_Extend(p.Alloc, items, capacity * sizeof(Value), newCap * sizeof(Value)))
                     {
-                        Value* newItems = (Value*)SArena_Alloc(p.Alloc, newCap * sizeof(Value), alignof(Value));
+                        Value* newItems = SArena_PushArrayRaw<Value>(p.Alloc, newCap);
                         if (count) memcpy(newItems, items, count * sizeof(Value));
                         items = newItems;
                     }
@@ -517,7 +515,7 @@ namespace Json
                     u32 newCap = capacity ? capacity * 2 : 4;
                     if (!members || !SArena_Extend(p.Alloc, members, capacity * sizeof(Member), newCap * sizeof(Member)))
                     {
-                        Member* newMembers = (Member*)SArena_Alloc(p.Alloc, newCap * sizeof(Member), alignof(Member));
+                        Member* newMembers = SArena_PushArrayRaw<Member>(p.Alloc, newCap);
                         if (count) memcpy(newMembers, members, count * sizeof(Member));
                         members = newMembers;
                     }
@@ -587,7 +585,7 @@ namespace Json
             u32 newCap = (w.Cap * 2 > w.Pos + needed) ? w.Cap * 2 : w.Pos + needed + 1024;
             if (!w.Buf || !SArena_Extend(w.Alloc, w.Buf, w.Cap * sizeof(SChar), newCap * sizeof(SChar)))
             {
-                SChar* newBuf = (SChar*)SArena_Alloc(w.Alloc, newCap * sizeof(SChar), alignof(SChar));
+                SChar* newBuf = SArena_PushArrayRaw<SChar>(w.Alloc, newCap);
                 if (w.Buf) memcpy(newBuf, w.Buf, w.Pos * sizeof(SChar));
                 w.Buf = newBuf;
             }
@@ -780,7 +778,7 @@ namespace Json
         Writer w = {};
         w.Alloc = arena;
         w.Cap = 1024;
-        w.Buf = (SChar*)SArena_Alloc(arena, w.Cap * sizeof(SChar), alignof(SChar));
+        w.Buf = SArena_PushArrayRaw<SChar>(arena, w.Cap);
 
         SerializeValue(w, value, pretty, 0);
         if (pretty) WriteChar(w, u'\n');

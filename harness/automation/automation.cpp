@@ -31,17 +31,17 @@ namespace Harness::Automation
 
     struct Engine
     {
-        SArena Permanent = {};
+        SArena* Permanent = nullptr;
         Host::Offscreen::Instance* Host = nullptr;
         SChar ImageDirectory[c_maxPath] = {};
         bool HasImageDirectory = false;
         void (*OnFrame)(void* user) = nullptr;
         void* OnFrameUser = nullptr;
 
-        SArena Arena = {};
-        SArena LineArena = {};
-        SArena SnapshotArena = {};
-        SArena PixelArena = {};
+        SArena* Arena = nullptr;
+        SArena* LineArena = nullptr;
+        SArena* SnapshotArena = nullptr;
+        SArena* PixelArena = nullptr;
 
         const SChar* Error = nullptr;
         bool Fatal = false;
@@ -78,9 +78,9 @@ namespace Harness::Automation
             return false;
         }
 
-        Json::Value Text(const SChar* text) { return Json::MakeString(&g->Arena, text); }
-        Json::Value Object() { return Json::MakeObject(&g->Arena, 4); }
-        void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(&g->Arena, object, name, value); }
+        Json::Value Text(const SChar* text) { return Json::MakeString(g->Arena, text); }
+        Json::Value Object() { return Json::MakeObject(g->Arena, 4); }
+        void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(g->Arena, object, name, value); }
         void Detail(const SChar* name, const Json::Value& value)
         {
             if (Json::IsNull(&g->Details)) g->Details = Object();
@@ -144,10 +144,10 @@ namespace Harness::Automation
                 return &g->EmptyRoot;
             }
             Host::BindContext(Host::Offscreen::GetContext(g->Host));
-            SArena_Reset(&g->SnapshotArena);
+            SArena_Reset(g->SnapshotArena);
             const bool counting = Perf::IsEnabled();
             Perf::Enable(false);
-            g->Snapshot = UI::CaptureFrame(&g->SnapshotArena);
+            g->Snapshot = UI::CaptureFrame(g->SnapshotArena);
             Perf::Enable(counting);
             g->HasRoot = true;
             return &g->Snapshot.Root;
@@ -258,13 +258,13 @@ namespace Harness::Automation
             if (String(value)) return Text(Json::AsString(value));
             if (Json::IsArray(value))
             {
-                auto result = Json::MakeArray(&g->Arena, value->ArrayValue.Count);
-                for (u32 i = 0; i < value->ArrayValue.Count; ++i) Json::ArrayPush(&g->Arena, &result, Copy(&value->ArrayValue.Items[i]));
+                auto result = Json::MakeArray(g->Arena, value->ArrayValue.Count);
+                for (u32 i = 0; i < value->ArrayValue.Count; ++i) Json::ArrayPush(g->Arena, &result, Copy(&value->ArrayValue.Items[i]));
                 return result;
             }
             if (Json::IsObject(value))
             {
-                auto result = Json::MakeObject(&g->Arena, value->ObjectValue.Count);
+                auto result = Json::MakeObject(g->Arena, value->ObjectValue.Count);
                 for (u32 i = 0; i < value->ObjectValue.Count; ++i)
                     Set(&result, value->ObjectValue.Members[i].Key, Copy(&value->ObjectValue.Members[i].Value));
                 return result;
@@ -276,7 +276,7 @@ namespace Harness::Automation
         {
             u32 length = 0;
             for (u32 i = 0; i < count; ++i) length += SStr_Length(parts[i]) + 1;
-            SChar* text = (SChar*)SArena_Alloc(&g->Arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+            SChar* text = SArena_PushArrayRaw<SChar>(g->Arena, (size_t)length + 1);
             u32 at = 0;
             for (u32 i = 0; i < count; ++i)
             {
@@ -441,8 +441,8 @@ namespace Harness::Automation
                 found = min(found + 1, c_maxSuggestions);
             }
             if (!found) return;
-            auto suggestions = Json::MakeArray(&g->Arena, found);
-            for (u32 i = 0; i < found; ++i) Json::ArrayPush(&g->Arena, &suggestions, Describe(best[i].Element));
+            auto suggestions = Json::MakeArray(g->Arena, found);
+            for (u32 i = 0; i < found; ++i) Json::ArrayPush(g->Arena, &suggestions, Describe(best[i].Element));
             Detail(S("suggestions"), suggestions);
         }
 
@@ -457,14 +457,14 @@ namespace Harness::Automation
                 return nullptr;
             }
             constexpr u32 c_maxMatches = 10;
-            auto matches = Json::MakeArray(&g->Arena, c_maxMatches);
+            auto matches = Json::MakeArray(g->Arena, c_maxMatches);
             const auto* elements = Elements();
             count = 0;
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
                 const auto* element = &elements->ArrayValue.Items[i];
                 if (!Matches(element, selector) || count++ >= c_maxMatches) continue;
-                Json::ArrayPush(&g->Arena, &matches, Describe(element));
+                Json::ArrayPush(g->Arena, &matches, Describe(element));
             }
             Detail(S("count"), Json::MakeNumber(count));
             Detail(S("matches"), matches);
@@ -788,7 +788,7 @@ namespace Harness::Automation
         }
         bool ReadDropFile(const SChar* path, byte** bytes, u64* size)
         {
-            if (FileSystem::ReadEntireFile(path, &g->PixelArena, bytes, size, Input::MaxDropBytes)) return true;
+            if (FileSystem::ReadEntireFile(path, g->PixelArena, bytes, size, Input::MaxDropBytes)) return true;
             Detail(S("path"), Text(path));
             return Fail(S("unreadable_file"));
         }
@@ -796,7 +796,7 @@ namespace Harness::Automation
         bool MakeDropPayload(const Command& c, Input::DropPayload** out)
         {
             namespace Drop = Input::Internal::Drop;
-            SArena_Reset(&g->PixelArena);
+            SArena_Reset(g->PixelArena);
             Input::DropPayload* payload = Drop::Create();
             for (const SChar* list : { c.Files, c.VirtualFiles })
             {
@@ -1078,12 +1078,12 @@ namespace Harness::Automation
             const Json::Value* own = &g->Snapshot.ElementDefaults;
             const bool implied = !Field(own, Json::AsString(&given->ArrayValue.Items[0]));
             const u32 count = given->ArrayValue.Count + (implied ? 1 : 0);
-            Json::Value path = Json::MakeArray(&g->Arena, count);
-            if (implied) Json::ArrayPush(&g->Arena, &path, Text(S("data")));
-            for (u32 i = 0; i < given->ArrayValue.Count; ++i) Json::ArrayPush(&g->Arena, &path, given->ArrayValue.Items[i]);
+            Json::Value path = Json::MakeArray(g->Arena, count);
+            if (implied) Json::ArrayPush(g->Arena, &path, Text(S("data")));
+            for (u32 i = 0; i < given->ArrayValue.Count; ++i) Json::ArrayPush(g->Arena, &path, given->ArrayValue.Items[i]);
             const UI::PropertyLookup lookup = UI::FindProperty(g->Snapshot, element, &path);
             if (lookup.Value) return lookup.Value;
-            auto** names = (const SChar**)SArena_Alloc(&g->Arena, (size_t)count * sizeof(SChar*), alignof(SChar*));
+            auto** names = SArena_PushArrayRaw<const SChar*>(g->Arena, count);
             for (u32 i = 0; i < count; ++i) names[i] = Json::AsString(&path.ArrayValue.Items[i]);
             Detail(S("property"), Join(names, count, u'.'));
             Detail(S("type"), Copy(Field(element, S("type"))));
@@ -1092,7 +1092,7 @@ namespace Harness::Automation
                 const bool first = implied && lookup.Depth <= 1;
                 const Json::Value* levels[] = { first && lookup.Depth == 0 ? nullptr : lookup.Known, first ? own : nullptr };
                 const SChar* name = names[first ? 1 : lookup.Depth];
-                auto available = Json::MakeArray(&g->Arena, lookup.Known->ObjectValue.Count);
+                auto available = Json::MakeArray(g->Arena, lookup.Known->ObjectValue.Count);
                 const SChar* nearest = nullptr;
                 u32 nearestDistance = UINT32_MAX;
                 for (const Json::Value* level : levels)
@@ -1101,7 +1101,7 @@ namespace Harness::Automation
                     {
                         const SChar* key = level->ObjectValue.Members[i].Key;
                         if (first && level == own && Is(key, S("data"))) continue;
-                        Json::ArrayPush(&g->Arena, &available, Text(key));
+                        Json::ArrayPush(g->Arena, &available, Text(key));
                         const u32 distance = Distance(name, key);
                         if (distance < nearestDistance && Near(name, key, distance))
                         {
@@ -1124,7 +1124,7 @@ namespace Harness::Automation
             {
                 bool ok = false;
                 const SChar* text = Json::AsString(value);
-                parsed = Json::Parse(&g->Arena, text, SStr_Length(text), &ok);
+                parsed = Json::Parse(g->Arena, text, SStr_Length(text), &ok);
                 if (!ok) return false;
             }
             if (!Json::IsNumber(&parsed)) return false;
@@ -1193,10 +1193,10 @@ namespace Harness::Automation
 
         Json::Value Busy(const Report& report)
         {
-            auto reasons = Json::MakeArray(&g->Arena, 8);
+            auto reasons = Json::MakeArray(g->Arena, 8);
             auto reason = [&](bool present, const SChar* name)
             {
-                if (present) Json::ArrayPush(&g->Arena, &reasons, Text(name));
+                if (present) Json::ArrayPush(g->Arena, &reasons, Text(name));
             };
             reason(report.Reasons & FrameReason::Input, S("input"));
             reason(report.Reasons & FrameReason::Animation, S("animation"));
@@ -1307,8 +1307,8 @@ namespace Harness::Automation
         bool Capture(Rect32* region, Renderer::FramePixels* pixels)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            SArena_Reset(&g->PixelArena);
-            *pixels = Host::Offscreen::ReadFrame(g->Host, *region, &g->PixelArena);
+            SArena_Reset(g->PixelArena);
+            *pixels = Host::Offscreen::ReadFrame(g->Host, *region, g->PixelArena);
             if (!pixels->Pixels) return Fail(S("outside_frame"));
             region->Right = region->Left + (i32)pixels->Width;
             region->Bottom = region->Top + (i32)pixels->Height;
@@ -1350,7 +1350,7 @@ namespace Harness::Automation
         {
             byte* png = nullptr;
             u32 size = 0;
-            return Image::EncodePng(&g->PixelArena, pixels.Width, pixels.Height, pixels.Stride, pixels.Pixels,
+            return Image::EncodePng(g->PixelArena, pixels.Width, pixels.Height, pixels.Stride, pixels.Pixels,
                        Image::PixelFormat::BGRA8Premultiplied, &png, &size)
                 && FileSystem::WriteEntireFileAtomic(path, png, size);
         }
@@ -1394,18 +1394,18 @@ namespace Harness::Automation
         {
             const auto* snapshot = Root();
             if (maxDepth == UINT32_MAX && !fields) return *snapshot;
-            auto result = Json::MakeObject(&g->Arena, snapshot->ObjectValue.Count);
+            auto result = Json::MakeObject(g->Arena, snapshot->ObjectValue.Count);
             for (u32 i = 0; i < snapshot->ObjectValue.Count; ++i)
             {
                 const auto& member = snapshot->ObjectValue.Members[i];
                 if (!Is(member.Key, S("elements"))) Set(&result, member.Key, member.Value);
             }
-            auto elements = Json::MakeArray(&g->Arena, 16);
+            auto elements = Json::MakeArray(g->Arena, 16);
             const auto* all = Elements();
             for (u32 i = 0; i < all->ArrayValue.Count; ++i)
             {
                 const auto* element = &all->ArrayValue.Items[i];
-                if (Depth(element, nullptr, maxDepth) >= 0) Json::ArrayPush(&g->Arena, &elements, fields ? Project(element, *fields) : *element);
+                if (Depth(element, nullptr, maxDepth) >= 0) Json::ArrayPush(g->Arena, &elements, fields ? Project(element, *fields) : *element);
             }
             Set(&result, S("elements"), elements);
             return result;
@@ -1487,7 +1487,7 @@ namespace Harness::Automation
                         constexpr u32 c_maxLen = 120;
                         if (v->StringValue.Length > c_maxLen)
                         {
-                            SChar* truncated = (SChar*)SArena_Alloc(&g->Arena, (c_maxLen + 4) * sizeof(SChar), alignof(SChar));
+                            SChar* truncated = SArena_PushArrayRaw<SChar>(g->Arena, c_maxLen + 4);
                             memcpy(truncated, text, c_maxLen * sizeof(SChar));
                             truncated[c_maxLen] = u'.';
                             truncated[c_maxLen + 1] = u'.';
@@ -1511,7 +1511,7 @@ namespace Harness::Automation
                 g->Result = View(c.Depth, fields);
                 return;
             }
-            g->Result = Json::MakeArray(&g->Arena, 4);
+            g->Result = Json::MakeArray(g->Arena, 4);
             const auto* elements = Elements();
             const bool hasTarget = Target(c);
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
@@ -1527,7 +1527,7 @@ namespace Harness::Automation
                 if (!matched) continue;
                 Json::Value entry = fields ? Project(element, *fields)
                     : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
-                Json::ArrayPush(&g->Arena, &g->Result, entry);
+                Json::ArrayPush(g->Arena, &g->Result, entry);
             }
         }
 
@@ -1565,15 +1565,15 @@ namespace Harness::Automation
                 return;
             }
             UI::Input::ActionInfo* actions = nullptr;
-            const u32 count = UI::Input::GetActions(&g->Arena, &actions);
+            const u32 count = UI::Input::GetActions(g->Arena, &actions);
             const UI::Input::ActionInfo* action = nullptr;
             for (u32 i = 0; i < count && !action; ++i)
                 if (actions[i].Id && Is(actions[i].Id, c.ActionId)) action = &actions[i];
             if (!action)
             {
-                Json::Value available = Json::MakeArray(&g->Arena, count);
+                Json::Value available = Json::MakeArray(g->Arena, count);
                 for (u32 i = 0; i < count; ++i)
-                    if (actions[i].Id) Json::ArrayPush(&g->Arena, &available, Text(actions[i].Id));
+                    if (actions[i].Id) Json::ArrayPush(g->Arena, &available, Text(actions[i].Id));
                 Detail(S("action"), Text(c.ActionId));
                 Detail(S("available"), available);
                 FailFatal(S("unknown_action"));
@@ -1587,7 +1587,7 @@ namespace Harness::Automation
             }
             const Input::KeyChord chord = action->Bindings.Items[0].Chord;
             if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(&g->Arena, chord)));
+            Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(g->Arena, chord)));
             // Stored chords may say Primary; a key event carries the physical modifier.
             u16 modifiers = (u16)(chord.Modifiers | c.Modifiers);
             if (modifiers & Input::Modifier::Primary) modifiers = (u16)((modifiers & ~Input::Modifier::Primary) | Input::GetPrimaryModifier());
@@ -1747,7 +1747,7 @@ namespace Harness::Automation
             Renderer::FramePixels frame;
             if (!Region(Target(c), S("content"), &region) || !Capture(&region, &frame)) return;
             const u32 edgeCount = frame.Width > 2 && frame.Height > 2 ? 2 * (frame.Width + frame.Height) - 4 : frame.Width * frame.Height;
-            auto* edge = (u32*)SArena_Alloc(&g->PixelArena, (size_t)edgeCount * sizeof(u32), alignof(u32));
+            auto* edge = SArena_PushArrayRaw<u32>(g->PixelArena, edgeCount);
             u32 count = 0;
             for (u32 y = 0; y < frame.Height; ++y)
                 for (u32 x = 0; x < frame.Width; x += (y == 0 || y + 1 == frame.Height || x + 1 == frame.Width) ? 1 : frame.Width - 1)
@@ -1785,12 +1785,12 @@ namespace Harness::Automation
             byte* encoded = nullptr;
             u64 size = 0;
             Image::Pixels expected;
-            if (!FileSystem::ReadEntireFile(c.Reference, &g->PixelArena, &encoded, &size, 256u << 20))
+            if (!FileSystem::ReadEntireFile(c.Reference, g->PixelArena, &encoded, &size, 256u << 20))
             {
                 Fail(S("reference_unreadable"));
                 return;
             }
-            if (!Image::DecodePixels(&g->PixelArena, encoded, (u32)size, &expected))
+            if (!Image::DecodePixels(g->PixelArena, encoded, (u32)size, &expected))
             {
                 Fail(S("reference_invalid"));
                 return;
@@ -1804,7 +1804,7 @@ namespace Harness::Automation
                 return;
             }
             Renderer::FramePixels diff = { frame.Width, frame.Height, frame.Width * 4, nullptr };
-            diff.Pixels = (byte*)SArena_Alloc(&g->PixelArena, (size_t)diff.Stride * diff.Height, 16);
+            diff.Pixels = (byte*)SArena_AllocRaw(g->PixelArena, (size_t)diff.Stride * diff.Height, 16);
             Rect32 bounds = {};
             u32 different = 0;
             for (u32 row = 0; row < frame.Height; ++row)
@@ -1917,10 +1917,9 @@ namespace Harness::Automation
             u32 capacity = 16;
             while (capacity < result.Count * 2) capacity <<= 1;
             result.Mask = capacity - 1;
-            result.Keys = (u64*)SArena_Alloc(&g->Arena, sizeof(u64) * (result.Count + 1), alignof(u64));
-            result.Parents = (u32*)SArena_Alloc(&g->Arena, sizeof(u32) * (result.Count + 1), alignof(u32));
-            result.Slots = (u32*)SArena_Alloc(&g->Arena, sizeof(u32) * capacity, alignof(u32));
-            memset(result.Slots, 0, sizeof(u32) * capacity);
+            result.Keys = SArena_PushArrayRaw<u64>(g->Arena, (size_t)result.Count + 1);
+            result.Parents = SArena_PushArrayRaw<u32>(g->Arena, (size_t)result.Count + 1);
+            result.Slots = SArena_PushArray<u32>(g->Arena, capacity);
             for (u32 i = 0; i < result.Count; ++i)
             {
                 const u64 key = IdentityValue(Field(&result.Items[i], S("elementId")));
@@ -1942,9 +1941,8 @@ namespace Harness::Automation
                 StateInside,
                 StateOutside
             };
-            u8* state = (u8*)SArena_Alloc(&g->Arena, elements.Count + 1, 1);
-            memset(state, StateUnknown, elements.Count + 1);
-            u32* chain = (u32*)SArena_Alloc(&g->Arena, sizeof(u32) * (elements.Count + 1), alignof(u32));
+            u8* state = SArena_PushArray<u8>(g->Arena, (size_t)elements.Count + 1);
+            u32* chain = SArena_PushArrayRaw<u32>(g->Arena, (size_t)elements.Count + 1);
             state[target] = StateInside;
             for (u32 i = 0; i < elements.Count; ++i)
             {
@@ -1957,7 +1955,7 @@ namespace Harness::Automation
                 const u8 found = at != UINT32_MAX && state[at] == StateInside ? StateInside : StateOutside;
                 while (length) state[chain[--length]] = found;
             }
-            bool* inside = (bool*)SArena_Alloc(&g->Arena, elements.Count + 1, 1);
+            bool* inside = SArena_PushArrayRaw<bool>(g->Arena, (size_t)elements.Count + 1);
             for (u32 i = 0; i < elements.Count; ++i) inside[i] = state[i] == StateInside;
             return inside;
         }
@@ -1977,9 +1975,9 @@ namespace Harness::Automation
 
         Json::Value Busiest(const IndexedElements& elements, const bool* subtree, u32 by, u32 top)
         {
-            auto result = Json::MakeArray(&g->Arena, top);
+            auto result = Json::MakeArray(g->Arena, top);
             if (!top) return result;
-            const auto** best = (const Perf::ElementCounts**)SArena_Alloc(&g->Arena, sizeof(void*) * top, alignof(void*));
+            const auto** best = SArena_PushArrayRaw<const Perf::ElementCounts*>(g->Arena, top);
             u32 found = 0;
             auto before = [by](const Perf::ElementCounts* a, const Perf::ElementCounts* b)
             {
@@ -2023,7 +2021,7 @@ namespace Harness::Automation
                     Set(&entry, S("live"), Json::MakeBool(false));
                 }
                 SetElementCounts(&entry, counts.Counts, false);
-                Json::ArrayPush(&g->Arena, &result, entry);
+                Json::ArrayPush(g->Arena, &result, entry);
             }
             return result;
         }
@@ -2054,7 +2052,7 @@ namespace Harness::Automation
             if (!Closed())
             {
                 Host::BindContext(Host::Offscreen::GetContext(g->Host));
-                memSnapshot = UI::Internal::SnapshotMemory(&g->Arena);
+                memSnapshot = UI::Internal::SnapshotMemory(g->Arena);
             }
 
             const u64 statesCreated = Perf::Get(Counter::StatesCreated);
@@ -2101,7 +2099,7 @@ namespace Harness::Automation
                     return SStr_Compare(a.Name, b.Name) < 0;
                 });
             }
-            auto pools = Json::MakeArray(&g->Arena, memSnapshot.PoolCount);
+            auto pools = Json::MakeArray(g->Arena, memSnapshot.PoolCount);
             for (u32 i = 0; i < memSnapshot.PoolCount; ++i)
             {
                 const UI::Internal::PoolStats& p = memSnapshot.Pools[i];
@@ -2110,7 +2108,7 @@ namespace Harness::Automation
                 Set(&entry, S("kind"), Text(p.Kind));
                 Set(&entry, S("live"), Amount(p.Live));
                 Set(&entry, S("committed"), Amount(p.Committed));
-                Json::ArrayPush(&g->Arena, &pools, entry);
+                Json::ArrayPush(g->Arena, &pools, entry);
             }
             Set(&memory, S("pools"), pools);
             Set(&report, S("memory"), memory);
@@ -2143,7 +2141,7 @@ namespace Harness::Automation
         Json::Value PerfTimings()
         {
             constexpr u32 c_capacity = 4096;
-            auto* samples = (Perf::FrameTiming*)SArena_Alloc(&g->Arena, sizeof(Perf::FrameTiming) * c_capacity, alignof(Perf::FrameTiming));
+            auto* samples = SArena_PushArrayRaw<Perf::FrameTiming>(g->Arena, c_capacity);
             const u32 count = Perf::GetTimings(samples, c_capacity);
             auto timings = Object();
 #ifdef _DEBUG
@@ -2160,7 +2158,7 @@ namespace Harness::Automation
             constexpr Phase c_phases[] = { { S("cpuMs"), &Perf::FrameTiming::CpuMs }, { S("buildMs"), &Perf::FrameTiming::BuildMs },
                 { S("layoutMs"), &Perf::FrameTiming::LayoutMs }, { S("renderMs"), &Perf::FrameTiming::RenderMs },
                 { S("gpuMs"), &Perf::FrameTiming::GpuMs } };
-            auto* values = (f32*)SArena_Alloc(&g->Arena, sizeof(f32) * (count + 1), alignof(f32));
+            auto* values = SArena_PushArrayRaw<f32>(g->Arena, (size_t)count + 1);
             for (const Phase& phase : c_phases)
             {
                 const bool gpu = phase.Member == &Perf::FrameTiming::GpuMs;
@@ -2190,7 +2188,7 @@ namespace Harness::Automation
         {
             Detail(S("property"), property);
             const SChar* name = at < count ? parts[at] : nullptr;
-            auto available = Json::MakeArray(&g->Arena, 8);
+            auto available = Json::MakeArray(g->Arena, 8);
             Json::Value suggestion = Json::MakeNull();
             u32 nearestDistance = UINT32_MAX;
             for (u32 i = 0; Json::IsObject(level) && i < level->ObjectValue.Count; ++i)
@@ -2199,7 +2197,7 @@ namespace Harness::Automation
                 if (Is(key, S("target")) || Is(key, S("truncated"))) continue;
                 parts[at] = key;
                 const Json::Value path = Join(parts, at + 1, u'.');
-                Json::ArrayPush(&g->Arena, &available, path);
+                Json::ArrayPush(g->Arena, &available, path);
                 const u32 distance = name ? Distance(name, key) : UINT32_MAX;
                 if (name && distance < nearestDistance && Near(name, key, distance))
                 {
@@ -2216,7 +2214,7 @@ namespace Harness::Automation
         {
             const auto* names = Field(&c.Condition, S("property"));
             const u32 count = names->ArrayValue.Count;
-            auto** parts = (const SChar**)SArena_Alloc(&g->Arena, sizeof(SChar*) * (count + 1), alignof(SChar*));
+            auto** parts = SArena_PushArrayRaw<const SChar*>(g->Arena, (size_t)count + 1);
             for (u32 i = 0; i < count; ++i) parts[i] = Json::AsString(&names->ArrayValue.Items[i]);
             const Json::Value property = Join(parts, count, u'.');
 
@@ -2287,7 +2285,7 @@ namespace Harness::Automation
 
         void ExcludeArenas(Engine* engine, bool exclude)
         {
-            for (const SArena* arena : { &engine->Permanent, &engine->Arena, &engine->LineArena, &engine->SnapshotArena, &engine->PixelArena })
+            for (const SArena* arena : { engine->Permanent, engine->Arena, engine->LineArena, engine->SnapshotArena, engine->PixelArena })
             {
                 if (exclude) Perf::ExcludeArena(arena);
                 else Perf::IncludeArena(arena);
@@ -2351,9 +2349,8 @@ namespace Harness::Automation
     Engine* Create(const EngineDesc& desc)
     {
         S_FAIL_IF(!desc.Host, S("An automation engine drives a host"));
-        SArena permanent = SArena_Make();
-        Engine* engine = SArena_PushAndZeroStruct(&permanent, Engine);
-        *engine = {};
+        SArena* permanent = SArena_Create();
+        Engine* engine = SArena_Push<Engine>(permanent);
         engine->Permanent = permanent;
         engine->Host = desc.Host;
         engine->OnFrame = desc.OnFrame;
@@ -2364,12 +2361,12 @@ namespace Harness::Automation
             SStr_Copy(engine->ImageDirectory, c_maxPath, desc.ImageDirectory);
             engine->HasImageDirectory = true;
         }
-        engine->Arena = SArena_Make();
-        engine->LineArena = SArena_Make();
-        engine->SnapshotArena = SArena_Make();
-        engine->PixelArena = SArena_Make();
-        engine->EmptyRoot = Json::MakeObject(&engine->Permanent, 1);
-        Json::ObjectSet(&engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(&engine->Permanent, 0));
+        engine->Arena = SArena_Create();
+        engine->LineArena = SArena_Create();
+        engine->SnapshotArena = SArena_Create();
+        engine->PixelArena = SArena_Create();
+        engine->EmptyRoot = Json::MakeObject(engine->Permanent, 1);
+        Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
 
         g = engine;
@@ -2386,18 +2383,18 @@ namespace Harness::Automation
     {
         Input::Internal::Drop::Release(engine->HeldDrop);
         ExcludeArenas(engine, false);
-        SArena_Release(&engine->Arena);
-        SArena_Release(&engine->LineArena);
-        SArena_Release(&engine->SnapshotArena);
-        SArena_Release(&engine->PixelArena);
-        SArena permanent = engine->Permanent;
-        SArena_Release(&permanent);
+        SArena_Release(engine->Arena);
+        SArena_Release(engine->LineArena);
+        SArena_Release(engine->SnapshotArena);
+        SArena_Release(engine->PixelArena);
+        SArena* permanent = engine->Permanent;
+        SArena_Release(permanent);
     }
 
     const Json::Value& Execute(Engine* engine, const SChar* const* words, u32 count)
     {
         g = engine;
-        SArena_Reset(&engine->Arena);
+        SArena_Reset(engine->Arena);
         engine->Error = nullptr;
         engine->Fatal = false;
         engine->Details = Json::MakeNull();
@@ -2407,7 +2404,7 @@ namespace Harness::Automation
 
         Command command;
         Json::Value error;
-        if (Parse(&engine->Arena, words, count, &command, &error)) RunCommand(command);
+        if (Parse(engine->Arena, words, count, &command, &error)) RunCommand(command);
         else
         {
             engine->Error = S("invalid_arguments");
@@ -2422,13 +2419,13 @@ namespace Harness::Automation
 
     const Json::Value& Run(Engine* engine, const SChar* line)
     {
-        SArena_Reset(&engine->LineArena);
+        SArena_Reset(engine->LineArena);
         const SChar** words = nullptr;
         u32 count = 0;
-        if (Split(&engine->LineArena, line, SStr_Length(line), &words, &count)) return Execute(engine, words, count);
+        if (Split(engine->LineArena, line, SStr_Length(line), &words, &count)) return Execute(engine, words, count);
 
         g = engine;
-        SArena_Reset(&engine->Arena);
+        SArena_Reset(engine->Arena);
         engine->Error = nullptr;
         engine->Fatal = false;
         engine->Details = Json::MakeNull();

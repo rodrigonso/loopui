@@ -421,7 +421,7 @@ bool Windowing::Internal::PostPointerMove(EventQueue::Queue* events, i32 x, i32 
 void Windowing::Initialize(SArena* permanentArena)
 {
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
-    g_state = SArena_PushAndZeroStruct(permanentArena, State);
+    g_state = SArena_Push<State>(permanentArena);
     SAtomicStore(&g_state->DPI, 96);
     SAtomicStore(&g_state->IsDarkTheme, 1);
     g_state->SystemThemeDark = ReadSystemThemeDark() ? 1 : 0;

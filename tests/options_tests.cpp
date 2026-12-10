@@ -576,7 +576,7 @@ namespace
 
 void RunOptionsTests()
 {
-    SArena arena = SArena_Make();
+    SArena* arena = SArena_Create({ .Name = "options tests" });
     Host::Config config = {};
     config.AppName = S("LoopUIOptionsTests");
     config.Initialize = Initialize;
@@ -596,11 +596,11 @@ void RunOptionsTests()
 
         for (u32 option = 0; option < OptionCount; ++option)
         {
-            SArena_Reset(&arena);
-            const Frame setup = Capture(host, option, Setup, &arena);
+            SArena_Reset(arena);
+            const Frame setup = Capture(host, option, Setup, arena);
             if (!g_offered) continue;
-            const Frame first = Capture(host, option, First, &arena);
-            const Frame second = Capture(host, option, Second, &arena);
+            const Frame first = Capture(host, option, First, arena);
+            const Frame second = Capture(host, option, Second, arena);
             const bool does = !Same(setup, first) || !Same(setup, second);
             const bool exempt = Exempt(component.Name, c_optionNames[option]);
             if (does && !exempt) continue;
@@ -610,6 +610,6 @@ void RunOptionsTests()
         }
         Host::Offscreen::Destroy(host);
     }
-    SArena_Release(&arena);
+    SArena_Release(arena);
     LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");
 }

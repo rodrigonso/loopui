@@ -47,7 +47,7 @@ namespace Harness::LiveFrame
         SChar PixelPath[FileSystem::MaxPathLength] = {};
         Platform::MappedFile Control = {};
         Platform::MappedFile Pixels = {};
-        SArena Scratch = {};
+        SArena* Scratch = nullptr;
         u32 CurrentGeneration = 0;
         u64 CurrentSlotCapacity = 0;
         u64 LastPublishUs = 0;

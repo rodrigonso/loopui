@@ -44,7 +44,7 @@ namespace SArrayInternal
         if (!SArena_Extend(arena, arr->Data, sizeof(T) * (size_t)arr->Capacity, sizeof(T) * (size_t)newCapacity))
         {
             S_FAIL_IF(arr->OwnedArena, LOOPUI_S("An owned array outgrew its reservation"));
-            T* newData = SArena_PushArrayNoZero<T>(arena, newCapacity);
+            T* newData = SArena_PushArrayRaw<T>(arena, newCapacity);
             if (arr->Count > 0) memcpy(newData, arr->Data, sizeof(T) * arr->Count);
             arr->Data = newData;
         }
@@ -59,7 +59,7 @@ template <typename T> SArray<T> SArray_Make(::SArena* arena, u32 initialCapacity
     result.OwnedArena = nullptr;
     result.Capacity = initialCapacity;
     result.Count = 0;
-    result.Data = SArena_PushArrayNoZero<T>(arena, initialCapacity);
+    result.Data = SArena_PushArrayRaw<T>(arena, initialCapacity);
     return result;
 }
 
@@ -72,7 +72,7 @@ template <typename T> SArray<T> SArray_MakeOwned(u32 initialCapacity = 16, const
     result.Arena = result.OwnedArena;
     result.Capacity = initialCapacity;
     result.Count = 0;
-    result.Data = SArena_PushArrayNoZero<T>(result.OwnedArena, initialCapacity);
+    result.Data = SArena_PushArrayRaw<T>(result.OwnedArena, initialCapacity);
     return result;
 }
 
@@ -93,8 +93,8 @@ template <typename T> T* SArray_PushEmpty(SArray<T>* arr)
         SArrayInternal::Grow(arr);
     }
     T* slot = &arr->Data[arr->Count++];
-    *slot = {};
-    return slot;
+    memset(slot, 0, sizeof(T));
+    return new (slot) T;
 }
 
 template <typename T> T SArray_Pop(SArray<T>* arr)

@@ -97,7 +97,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     }
 
     u32 byteSize = (u32)fileSize.QuadPart;
-    byte* buffer = (byte*)SArena_Alloc(arena, (u64)byteSize + 2, 8);
+    byte* buffer = (byte*)SArena_AllocRaw(arena, (u64)byteSize + 2, 8);
 
     DWORD bytesRead = 0;
     BOOL ok = ::ReadFile(file, buffer, byteSize, &bytesRead, nullptr);

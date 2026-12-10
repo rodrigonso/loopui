@@ -279,7 +279,7 @@ SChar* Input::Internal::Clipboard::GetText(SArena* arena, u32* outLength)
     if (!pasteboardText || pasteboardText.length == 0) return nullptr;
 
     const NSUInteger nativeLength = pasteboardText.length;
-    SChar* result = (SChar*)SArena_Alloc(arena, ((u64)nativeLength + 1) * sizeof(SChar), alignof(SChar));
+    SChar* result = SArena_PushArrayRaw<SChar>(arena, (size_t)nativeLength + 1);
     [pasteboardText getCharacters:(unichar*)result range:NSMakeRange(0, nativeLength)];
     result[nativeLength] = 0;
     if (outLength) *outLength = (u32)nativeLength;

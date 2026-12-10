@@ -248,7 +248,7 @@ SChar* Input::Internal::Clipboard::GetText(SArena* arena, u32* outLength)
         const u32 length = SStr_Length(clipboardText);
         if (length > 0)
         {
-            result = (SChar*)SArena_Alloc(arena, ((u64)length + 1) * sizeof(SChar), alignof(SChar));
+            result = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
             SStr_CopyRaw(result, clipboardText, length);
             result[length] = L'\0';
             if (outLength) *outLength = length;

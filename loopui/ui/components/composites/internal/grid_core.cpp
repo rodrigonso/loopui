@@ -227,7 +227,7 @@ namespace UI::GridCore
         if (state->KeyedCount == state->KeyedCapacity)
         {
             u32 newCap = max(state->KeyedCapacity * 2, (u32)16);
-            auto* grown = (ColumnRecord*)SArena_Alloc(permanentArena, sizeof(ColumnRecord) * newCap, alignof(ColumnRecord));
+            auto* grown = SArena_PushArrayRaw<ColumnRecord>(permanentArena, newCap);
             for (u32 i = 0; i < newCap; i++) grown[i] = i < state->KeyedCount ? state->Keyed[i] : ColumnRecord{};
             state->Keyed = grown;
             state->KeyedCapacity = newCap;
@@ -276,10 +276,10 @@ namespace UI::GridCore
     {
         if (columnCount <= state->FlexWeightsCapacity) return;
         u32 newCap = max(columnCount, (u32)16);
-        f32* newWeights = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
-        f32* newSnap = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
-        f32* newPixelWidths = (f32*)SArena_Alloc(permanentArena, sizeof(f32) * newCap, alignof(f32));
-        auto* newUnkeyed = (ColumnRecord*)SArena_Alloc(permanentArena, sizeof(ColumnRecord) * newCap, alignof(ColumnRecord));
+        f32* newWeights = SArena_PushArrayRaw<f32>(permanentArena, newCap);
+        f32* newSnap = SArena_PushArrayRaw<f32>(permanentArena, newCap);
+        f32* newPixelWidths = SArena_PushArrayRaw<f32>(permanentArena, newCap);
+        auto* newUnkeyed = SArena_PushArrayRaw<ColumnRecord>(permanentArena, newCap);
         for (u32 i = 0; i < newCap; i++)
         {
             const bool kept = i < state->FlexWeightsCapacity;
@@ -472,17 +472,15 @@ namespace UI::GridCore
         Params frameParams = params;
         if (params.ColumnCount > 0)
         {
-            auto* columnsCopy = (Column*)SArena_Alloc(frameArena, sizeof(Column) * params.ColumnCount, alignof(Column));
-            memcpy(columnsCopy, params.Columns, sizeof(Column) * params.ColumnCount);
-            frameParams.Columns = columnsCopy;
+            frameParams.Columns = SArena_PushCopy<Column>(frameArena, params.Columns, params.ColumnCount);
         }
 
         state->_FrameParams = frameParams;
         state->_FrameFixedColumns = (params.ColumnLayout == LayoutMode::Fixed);
         state->_FrameCellPadH = cellPadH;
         state->_FrameColumnCount = params.ColumnCount;
-        state->_FrameColumns = params.ColumnCount > 0 ? (ColumnLayout*)SArena_Alloc(frameArena, sizeof(ColumnLayout) * params.ColumnCount, alignof(ColumnLayout)) : nullptr;
-        state->_FrameRecords = params.ColumnCount > 0 ? (ColumnRecord**)SArena_Alloc(frameArena, sizeof(ColumnRecord*) * params.ColumnCount, alignof(ColumnRecord*)) : nullptr;
+        state->_FrameColumns = params.ColumnCount > 0 ? SArena_PushArrayRaw<ColumnLayout>(frameArena, params.ColumnCount) : nullptr;
+        state->_FrameRecords = params.ColumnCount > 0 ? SArena_PushArrayRaw<ColumnRecord*>(frameArena, params.ColumnCount) : nullptr;
 
         PopulateColumnSizes(state, permArena, frameParams);
         UpdateActiveResizeDrag(state, frameParams, cellPadH);
@@ -490,10 +488,8 @@ namespace UI::GridCore
         else state->ContentWidth = 0.0f;
         ResolveFrozenColumns(state, frameParams);
 
-        state->_FrameMaxContentWidth = params.ColumnCount > 0 ? (f32*)SArena_Alloc(frameArena, sizeof(f32) * params.ColumnCount, alignof(f32)) : nullptr;
-        if (state->_FrameMaxContentWidth) memset(state->_FrameMaxContentWidth, 0, sizeof(f32) * params.ColumnCount);
-        state->_FrameResizeHandles = params.ColumnCount > 0 ? (ElementID*)SArena_Alloc(frameArena, sizeof(ElementID) * params.ColumnCount, alignof(ElementID)) : nullptr;
-        if (state->_FrameResizeHandles) memset(state->_FrameResizeHandles, 0, sizeof(ElementID) * params.ColumnCount);
+        state->_FrameMaxContentWidth = params.ColumnCount > 0 ? SArena_PushArray<f32>(frameArena, params.ColumnCount) : nullptr;
+        state->_FrameResizeHandles = params.ColumnCount > 0 ? SArena_PushArray<ElementID>(frameArena, params.ColumnCount) : nullptr;
 
         state->_FrameHeaderColumn = -1;
         state->_FrameSortChanged = false;
@@ -1013,8 +1009,7 @@ namespace UI::GridCore
                                            .Clickable();
         if (params.BodyPadding) scrollOptions.Layout.Padding = *params.BodyPadding;
 
-        RevealContext* reveal = SArena_PushStruct(GetArena(), RevealContext);
-        *reveal = { sel, params.Rows };
+        RevealContext* reveal = SArena_Push<RevealContext>(GetArena(), sel, params.Rows);
 
         ListCore::Options coreOptions = {};
         coreOptions.ScrollOptions = scrollOptions;
@@ -1182,7 +1177,7 @@ namespace UI::SelectionCore
         }
         if (found == table.Count) return;
 
-        u64* kept = SArena_PushArrayNoZero<u64>(scratch, found);
+        u64* kept = SArena_PushArrayRaw<u64>(scratch, found);
         u32 keptCount = 0;
         for (u32 slot = 0; slot < table.Capacity; ++slot)
         {

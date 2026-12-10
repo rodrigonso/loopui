@@ -20,7 +20,7 @@ namespace UI::Internal
     template <typename TEntry> struct ArenaCache
     {
         SSparseSet<TEntry*> Table = {};
-        SArena OwnedArena = {};
+        SArena* OwnedArena = nullptr;
         size_t LastLiveBytes = 0;
         u32 Clock = 0;
         u32 OldestClock = 0;
@@ -32,15 +32,15 @@ namespace UI::Internal
 
     template <typename TEntry> SArena* ArenaCache_Ensure(ArenaCache<TEntry>* cache, const ArenaCacheConfig& config)
     {
-        if (cache->OwnedArena.Base) return &cache->OwnedArena;
-        cache->OwnedArena = SArena_MakeWithReserve(config.ReserveBytes, config.Name);
-        cache->Table = SSparseSet_MakeInArena<TEntry*>(&cache->OwnedArena, config.InitialCapacity);
+        if (cache->OwnedArena) return cache->OwnedArena;
+        cache->OwnedArena = SArena_Create({ .Name = config.Name, .Reserve = config.ReserveBytes });
+        cache->Table = SSparseSet_MakeInArena<TEntry*>(cache->OwnedArena, config.InitialCapacity);
         cache->LastLiveBytes = 0;
         cache->LiveCount = 0;
         cache->TouchedThisClock = 0;
         cache->OldestClock = cache->Clock;
         cache->HasGarbage = false;
-        return &cache->OwnedArena;
+        return cache->OwnedArena;
     }
 
     template <typename TEntry> bool ArenaCache_Touch(ArenaCache<TEntry>* cache, TEntry* entry)
@@ -98,10 +98,10 @@ namespace UI::Internal
 
     template <typename TEntry, typename TOnEvict> void ArenaCache_Clear(ArenaCache<TEntry>* cache, TOnEvict&& onEvict)
     {
-        if (!cache->OwnedArena.Base) return;
+        if (!cache->OwnedArena) return;
         ArenaCache_ClearEntries(cache, onEvict);
-        SArena_Release(&cache->OwnedArena);
-        cache->OwnedArena = {};
+        SArena_Release(cache->OwnedArena);
+        cache->OwnedArena = nullptr;
     }
 
     template <typename TEntry, typename TOnEvict, typename TEntryBytes, typename TOnClear>
@@ -173,8 +173,8 @@ namespace UI::Internal
     template <typename TEntry, typename TOnEvict>
     void ArenaCache_Trim(ArenaCache<TEntry>* cache, const ArenaCacheConfig& config, TOnEvict&& onEvict)
     {
-        if (!cache->OwnedArena.Base) return;
-        ArenaCache_Trim(cache, &cache->OwnedArena, 0, config, onEvict, [](const TEntry* e) { return e->Bytes; },
+        if (!cache->OwnedArena) return;
+        ArenaCache_Trim(cache, cache->OwnedArena, 0, config, onEvict, [](const TEntry* e) { return e->Bytes; },
             [&] { ArenaCache_Clear(cache, onEvict); });
     }
 }

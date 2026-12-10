@@ -440,7 +440,7 @@ namespace Tasks
 
     void Initialize(SArena* permanentArena)
     {
-        TaskSystem* system = SArena_PushAndZeroStruct(permanentArena, TaskSystem);
+        TaskSystem* system = SArena_Push<TaskSystem>(permanentArena);
         for (u32 i = 0; i < c_maxEntries; i++) system->FreeList[i] = i;
         system->FreeCount = c_maxEntries;
         Backend::Initialize(permanentArena, c_maxEntries);

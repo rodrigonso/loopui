@@ -87,7 +87,7 @@ namespace Harness::Automation
 
             const SChar* Slice(const SChar* start, const SChar* end)
             {
-                auto* text = (SChar*)SArena_Alloc(Arena, ((size_t)(end - start) + 1) * sizeof(SChar), alignof(SChar));
+                auto* text = SArena_PushArrayRaw<SChar>(Arena, (size_t)(end - start) + 1);
                 SStr_CopyCounted(text, (u32)(end - start) + 1, start, (u32)(end - start));
                 return text;
             }
@@ -854,7 +854,7 @@ namespace Harness::Automation
         const u32 length = SStr_Length(value);
         u32 parts = 1;
         for (u32 i = 0; list && i < length; ++i) parts += value[i] == u',';
-        auto* joined = (SChar*)SArena_Alloc(arena, ((size_t)parts * c_capacity + 1) * sizeof(SChar), alignof(SChar));
+        auto* joined = SArena_PushArrayRaw<SChar>(arena, (size_t)parts * c_capacity + 1);
         u32 used = 0;
         for (u32 start = 0; start <= length;)
         {
@@ -916,8 +916,8 @@ namespace Harness::Automation
 
     bool Split(SArena* arena, const SChar* line, u32 length, const SChar*** words, u32* count)
     {
-        auto* text = (SChar*)SArena_Alloc(arena, ((size_t)length * 2 + 2) * sizeof(SChar), alignof(SChar));
-        auto** values = (const SChar**)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar*), alignof(SChar*));
+        auto* text = SArena_PushArrayRaw<SChar>(arena, (size_t)length * 2 + 2);
+        auto** values = SArena_PushArrayRaw<const SChar*>(arena, (size_t)length + 1);
         u32 found = 0, used = 0;
         for (u32 i = 0; i < length;)
         {

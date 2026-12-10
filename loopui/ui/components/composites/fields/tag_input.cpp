@@ -90,8 +90,7 @@ namespace UI::TagInput
             for (u32 i = 0; i < length && !hasComma; i++) hasComma = typed[i] == u',';
             if (!submitted && !hasComma) return false;
 
-            SChar* chars = (SChar*)SArena_Alloc(GetArena(), (size_t)length * sizeof(SChar), alignof(SChar));
-            SStr_CopyRaw(chars, typed, length);
+            SChar* chars = SArena_PushCopy<SChar>(GetArena(), typed, length);
 
             bool added = false;
             u32 rest = 0;
@@ -171,8 +170,8 @@ namespace UI::TagInput
         state->Arena = arena;
         state->MaxTags = maxTags;
         state->MaxTagLength = maxTagLength;
-        state->Tags = (SString*)SArena_Alloc(arena, sizeof(SString) * maxTags, alignof(SString));
-        state->Keys = (u32*)SArena_Alloc(arena, sizeof(u32) * maxTags, alignof(u32));
+        state->Tags = SArena_PushArrayRaw<SString>(arena, maxTags);
+        state->Keys = SArena_PushArray<u32>(arena, maxTags);
         for (u32 i = 0; i < maxTags; i++)
         {
             state->Tags[i] = SString_MakeEmpty(arena, maxTagLength + 1);
@@ -297,7 +296,7 @@ namespace UI::TagInput
         if (removed || added) UI::RequestNextFrame(UI::FrameReason::Input);
 
         Result::Data* d = &frame.DataAs<Result>();
-        SString* tags = state->Count ? (SString*)SArena_Alloc(GetArena(), sizeof(SString) * state->Count, alignof(SString)) : nullptr;
+        SString* tags = state->Count ? SArena_PushArrayRaw<SString>(GetArena(), state->Count) : nullptr;
         for (u32 i = 0; i < state->Count; i++) tags[i] = CopyFrameString(state->Tags[i]);
         d->Tags = tags;
         d->Count = state->Count;

@@ -70,21 +70,22 @@ time, at least doubling, up to 64 KB, then in 64 KB steps. A small arena costs a
 components can keep several without each paying for 64 KB.
 
 An arena is used from one thread at a time: it takes no lock, and debug builds fail when two
-threads meet in one. One that several threads fill is an `SSharedArena`.
+threads meet in one. `SArena` is non-copyable, non-movable, and always allocated and passed by
+pointer (`SArena*`).
 
 | Call | Use it to |
 |---|---|
 | `SArena_Create({ .Name = "...", .Trim = ... })` | Make an arena, which is a pointer: its header leads its own reservation, 1 GB unless `.Reserve` says otherwise, and `SArena_Release` frees all of it. Reserving takes time with its size, about 5 µs a gigabyte on Windows, so reserve more only for an arena that can grow that far. The name appears in failures and leak reports. |
-| `SArena_Push<T>`, `SArena_PushArray<T>(a, n)` | Allocate zeroed memory. A count that would overflow fails, naming the arena. `SArena_PushArrayNoZero` and `SArena_AllocNoZero` skip the zeroing; `SArena_Alloc` doesn't zero either. |
-| `SArena_Mark`, `SArena_PopTo`, `SArenaScope` | Free everything allocated since a point. A scope pops on every way out. Debug builds fill what is freed. |
-| `SArena_Scratch(outArena)` | Borrow one of the thread's two scratch arenas for a scope; it is never the arena you pass, which is where results go. |
+| `SArena_Push<T>(a, args...)`, `SArena_PushArray<T>(a, n)` | Allocate zero-backed, value-constructed memory in place (no stack temporary, runs default member initializers, checks `trivially_destructible`). A count that would overflow fails, naming the arena. `SArena_PushCopy<T>(a, src, n)` copies `n` trivially copyable items. |
+| `SArena_PushArrayRaw<T>(a, n)`, `SArena_AllocRaw(a, bytes, align)` | Allocate uninitialized memory for immediately-overwritten buffers (poisoned with `0xCD` in Debug builds unless `SArenaFlag::NoPoison` is set). |
+| `SArena_BeginTemp`, `SArena_EndTemp` | Free everything allocated since `BeginTemp` (`SArenaTemp`). Debug builds fill what is freed. |
+| `SArena_BeginScratch(outArena)`, `SArena_EndScratch` | Borrow one of the thread's two scratch arenas; it is never the arena you pass, which is where results go. |
 | `SArena_Extend(a, block, old, new)` | Grow or shrink the most recent allocation in place. |
-| `SArena_BeginWrite`, `SArena_EndWrite` | Write a stream of unknown length into the end of an arena, contiguously. |
+| `SArena_BeginWrite`, `SArena_EndWrite`, `SArena_IsWriting` | Write a stream of unknown length into the end of an arena, contiguously. |
 | `SArena_Reset`, `SArena_Trim` | Empty an arena, keeping commit as its `.Trim` says (`Keep`, `Adaptive` or `Decommit`); give back commit above a size. |
 
-`SArena_Make`, `SArena_MakeSmall` and `SArena_MakeWithReserve` are the older forms, made by value.
-Every arena is tracked until it is released: `SArena_LiveCount` and `SArena_ForEachLive` list
-them, and releasing one twice fails in debug builds.
+Every arena is tracked until it is released: `SArena_Peak`, `SArena_LiveCount`, and
+`SArena_ForEachLive` inspect live arenas, and releasing one twice fails in debug builds.
 
 Objects that come and go one at a time take an `SPool` (`core/types/spool.h`) rather than an
 arena each: `SPool_Create<T>("name")`, then `SPool_Alloc` (zeroed) and `SPool_Free`. Freed slots
@@ -103,7 +104,7 @@ component's payload.
 | Kind | Convention | Examples |
 |---|---|---|
 | Types | `S` prefix, no separator | `SChar`, `SString`, `SArray<T>`, `SArena`, `SLock` |
-| Operations on a type | `SType_Verb` | `SStr_Length`, `SString_Make`, `SArray_Push`, `SArena_Alloc` |
+| Operations on a type | `SType_Verb` | `SStr_Length`, `SString_Make`, `SArray_Push`, `SArena_Push` |
 | Standalone operations | `SVerb`, no separator | `SLockAcquire`, `SAtomicLoad`, `SCurrentThreadId` |
 | Macros | `S_` prefix | `S_FAIL_IF`, `S_FAIL`, `S_FORCEINLINE`, `S_PLATFORM_WINDOWS` |
 | Capability APIs | namespace, no prefix | `Text::Encoding`, `Input`, `UI::Input`, `Icons`, `Time`, `Log` |

@@ -42,14 +42,14 @@ namespace UI::RichText
     struct State
     {
         TextCore::State* Core = nullptr;
-        SArena SpanArena = {};
+        SArena* SpanArena = nullptr;
         TextCore::SpanInput* InputSpans = nullptr;
         u32 InputSpanCount = 0;
         u32 TextLength = 0;
         u32 SpanRevision = 0;
         u32 BuiltFrame = 0;
 
-        SArena FlatArena = {};
+        SArena* FlatArena = nullptr;
         u32 FlatRevision = 0;
         u16 FlatStyleFlags = 0;
         Color FlatLinkColor = {};
@@ -62,8 +62,10 @@ namespace UI::RichText
         void DestroyState(State* state)
         {
             TextCore::ReleaseState(state->Core);
-            if (state->FlatArena.Base) SArena_Release(&state->FlatArena);
-            if (state->SpanArena.Base) SArena_Release(&state->SpanArena);
+            SArena_Release(state->FlatArena);
+            SArena_Release(state->SpanArena);
+            state->FlatArena = nullptr;
+            state->SpanArena = nullptr;
         }
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::RichText::State");
@@ -86,7 +88,7 @@ namespace UI::RichText
             TextCore::State* oldCore = state->Core;
             state->Core = TextCore::MakeState(CoreConfig());
             TextCore::ReleaseState(oldCore);
-            UI::Internal::DeferArenaRelease(&state->FlatArena);
+            UI::Internal::DeferArenaRelease(state->FlatArena);
             state->Flattened = {};
             state->BuiltFrame = 0;
         }
@@ -95,13 +97,13 @@ namespace UI::RichText
         TextCore::SetText(state->Core, base, len);
         state->TextLength = len;
 
-        if (state->SpanArena.Base) SArena_Reset(&state->SpanArena);
+        SArena_Reset(state->SpanArena);
         state->InputSpans = nullptr;
         state->InputSpanCount = 0;
         if (spans && spanCount > 0)
         {
-            if (!state->SpanArena.Base) state->SpanArena = SArena_MakeWithReserve(16ull * 1024ull * 1024ull, "rich text state spans");
-            auto* copied = SArena_PushArray<TextCore::SpanInput>(&state->SpanArena, spanCount);
+            if (!state->SpanArena) state->SpanArena = SArena_Create({ .Name = "rich text state spans", .Reserve = 16ull << 20 });
+            auto* copied = SArena_PushArray<TextCore::SpanInput>(state->SpanArena, spanCount);
             for (u32 i = 0; i < spanCount; i++) copied[i] = ToSpanInput(spans[i]);
             state->InputSpans = copied;
             state->InputSpanCount = spanCount;
@@ -135,14 +137,14 @@ namespace UI::RichText
                 return;
             }
             if (UI::Internal::IsFrameDataActive() && state->BuiltFrame == UI::GetCurrentFrame())
-                UI::Internal::DeferArenaRelease(&state->FlatArena);
-            else if (state->FlatArena.Base)
-                SArena_Reset(&state->FlatArena);
+                UI::Internal::DeferArenaRelease(state->FlatArena);
+            else
+                SArena_Reset(state->FlatArena);
             state->Flattened = {};
             if (state->InputSpans && state->InputSpanCount > 0 && state->TextLength > 0)
             {
-                if (!state->FlatArena.Base) state->FlatArena = SArena_MakeWithReserve(16ull * 1024ull * 1024ull, "rich text flattened");
-                TextCore::FlattenSpans(&state->FlatArena, 0, state->TextLength, baseStyleFlags, linkColor, state->InputSpans,
+                if (!state->FlatArena) state->FlatArena = SArena_Create({ .Name = "rich text flattened", .Reserve = 16ull << 20 });
+                TextCore::FlattenSpans(state->FlatArena, 0, state->TextLength, baseStyleFlags, linkColor, state->InputSpans,
                     state->InputSpanCount, true, &state->Flattened);
             }
             state->FlatRevision = state->SpanRevision;
@@ -179,9 +181,9 @@ namespace UI::RichText
             const u32 lineIndex = (u32)((f32)(point.Y - block.Top) / block.LineHeight);
             if (lineIndex >= layout->LineCount) return {};
 
-            SArenaScope scratch = SArena_Scratch();
+            const SArenaTemp scratch = SArena_BeginScratch();
             TextCore::PreparedLines prepared = {};
-            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch);
+            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch.Arena);
             TextCore::ShapedRange range = {};
             Opt<u32> hit = {};
             if (TextCore::GetShapedRange(layout, lineIndex, &prepared, &range))
@@ -199,6 +201,7 @@ namespace UI::RichText
                 }
             }
             TextCore::ReleasePreparedLines(&prepared);
+            SArena_EndScratch(scratch);
             return hit;
         }
 
@@ -397,10 +400,11 @@ namespace UI::RichText
         data.Spans = {};
         if (spans && spanCount > 0 && textLen > 0)
         {
-            SArenaScope scratch = SArena_Scratch();
-            auto* input = SArena_PushArray<TextCore::SpanInput>(scratch, spanCount);
+            const SArenaTemp scratch = SArena_BeginScratch();
+            auto* input = SArena_PushArray<TextCore::SpanInput>(scratch.Arena, spanCount);
             for (u32 i = 0; i < spanCount; i++) input[i] = ToSpanInput(spans[i]);
             TextCore::FlattenSpans(GetArena(), 0, textLen, baseStyleFlags, linkColor, input, spanCount, true, &data.Spans);
+            SArena_EndScratch(scratch);
         }
         data.InputSpanCount = spanCount;
 

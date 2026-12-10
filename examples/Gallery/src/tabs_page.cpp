@@ -27,8 +27,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            p = SArena_PushAndZeroStruct(permanentArena, State);
-            *p = {};
+            p = SArena_Push<State>(permanentArena);
             p->Documents = UI::Tabs::MakeState();
             p->Rail = UI::Tabs::MakeState();
             for (u32 i = 0; i < 4; i++) p->Ids[p->Count++] = p->NextId++;

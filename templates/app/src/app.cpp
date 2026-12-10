@@ -18,8 +18,7 @@ namespace App
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {
-        g = SArena_PushAndZeroStruct(permanentArena, State);
-        *g = {};
+        g = SArena_Push<State>(permanentArena);
     }
 
     void Begin() {}

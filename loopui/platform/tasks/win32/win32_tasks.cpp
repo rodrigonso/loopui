@@ -48,7 +48,7 @@ namespace Tasks::Backend
 
     void Initialize(SArena* permanentArena, u32 maxEntries)
     {
-        g_slots = (Win32Slot*)SArena_Alloc(permanentArena, (size_t)maxEntries * sizeof(Win32Slot), alignof(Win32Slot));
+        g_slots = SArena_PushArray<Win32Slot>(permanentArena, maxEntries);
         g_maxEntries = maxEntries;
         for (u32 i = 0; i < maxEntries; i++)
         {

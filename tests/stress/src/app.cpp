@@ -212,14 +212,13 @@ namespace App
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {
-        g = SArena_PushAndZeroStruct(permanentArena, State);
-        *g = {};
+        g = SArena_Push<State>(permanentArena);
         g->List = UI::ListView::MakeState();
         g->Table = UI::TableView::MakeState();
         g->Tree = UI::TreeView::MakeState();
-        g->ListRows = (UI::ListView::RowInfo*)SArena_Alloc(permanentArena, sizeof(UI::ListView::RowInfo) * c_maxRows, alignof(UI::ListView::RowInfo));
-        g->TableIDs = (u64*)SArena_Alloc(permanentArena, sizeof(u64) * c_maxRows, alignof(u64));
-        g->Nodes = (UI::TreeView::Node*)SArena_Alloc(permanentArena, sizeof(UI::TreeView::Node) * c_maxRows, alignof(UI::TreeView::Node));
+        g->ListRows = SArena_PushArray<UI::ListView::RowInfo>(permanentArena, c_maxRows);
+        g->TableIDs = SArena_PushArrayRaw<u64>(permanentArena, c_maxRows);
+        g->Nodes = SArena_PushArray<UI::TreeView::Node>(permanentArena, c_maxRows);
         for (u32 i = 0; i < c_maxRows; i++)
         {
             g->ListRows[i] = { .Key = (u64)i + 1, .Height = i % 5 == 0 ? 48.0f : 32.0f };

@@ -75,8 +75,7 @@ namespace UI
 
         void ReleaseDeferredArena(void* ctx)
         {
-            SArena* arena = (SArena*)ctx;
-            if (arena && arena->Base) SArena_Release(arena);
+            SArena_Release((SArena*)ctx);
         }
 
         void CheckStatePoolLeaks(const StatePoolNode* head)
@@ -194,7 +193,7 @@ namespace UI
             return mixed;
         }
 
-        SArena* StringArena(Context* ctx) { return &ctx->Strings.Arenas[ctx->Strings.ArenaIndex]; }
+        SArena* StringArena(Context* ctx) { return ctx->Strings.Arenas[ctx->Strings.ArenaIndex]; }
 
         void ResizeStringBuckets(Context* ctx, u32 bucketCount)
         {
@@ -225,9 +224,9 @@ namespace UI
             if (table.Count >= table.BucketCount) ResizeStringBuckets(ctx, table.BucketCount * 2);
 
             SArena* arena = StringArena(ctx);
-            auto* entry = SArena_PushStruct(arena, Internal::StringTable::Entry);
+            auto* entry = SArena_Push<Internal::StringTable::Entry>(arena);
             const u32 length = SStr_Length(text);
-            SChar* copy = (SChar*)SArena_Alloc(arena, (size_t)(length + 1) * sizeof(SChar), alignof(SChar));
+            SChar* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
             SStr_CopyCounted(copy, length + 1, text, length);
             auto** bucket = &table.Buckets[hash & (table.BucketCount - 1)];
             *entry = { *bucket, hash, copy };
@@ -254,7 +253,7 @@ namespace UI
             {
                 if (element.ID.Text) element.ID.Text = InternString(element.ID.Text, HashString(element.ID.Text));
             });
-            SArena_ResetAndDecommit(previous);
+            SArena_Reset(previous);
             table.BytesAfterCompaction = StringArena(ctx)->Used;
         }
 
@@ -425,7 +424,7 @@ namespace UI
         {
             const u32 prefixLen = SStr_Length(prefix);
             const u32 needed = prefixLen + 22;
-            SChar* id = needed <= stackCap ? stackBuf : (SChar*)SArena_Alloc(GetArena(), (size_t)needed * sizeof(SChar), alignof(SChar));
+            SChar* id = needed <= stackCap ? stackBuf : SArena_PushArrayRaw<SChar>(GetArena(), (size_t)needed);
             memcpy(id, prefix, (size_t)prefixLen * sizeof(SChar));
             SChar digits[20];
             u32 n = 0;
@@ -658,7 +657,7 @@ namespace UI
     Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
         const Environment& initialEnv, const HostCallbacks& host)
     {
-        Context* ctx = SArena_PushAndZeroStruct(permanentArena, Context);
+        Context* ctx = SArena_Push<Context>(permanentArena);
         ctx->Frame = CreateFrameState(permanentArena, initialEnv, host);
         BindFrameState(ctx->Frame);
         g_Context = ctx;
@@ -673,11 +672,11 @@ namespace UI
 
         ctx->Arena = permanentArena;
         ctx->OwnerThread = SCurrentThreadId();
-        ctx->FrameContext = SArena_PushAndZeroStruct(permanentArena, FrameContext);
+        ctx->FrameContext = SArena_Push<FrameContext>(permanentArena);
         ctx->FrameContext->Arena = frameArena;
         ctx->ElementPool = SSparseSet_Make<Element>(512, "element pool", 16ULL << 30);
-        ctx->Strings.Arenas[0] = SArena_MakeSmall("element ids");
-        ctx->Strings.Arenas[1] = SArena_MakeSmall("element ids");
+        ctx->Strings.Arenas[0] = SArena_Create({ .Name = "element ids", .Reserve = 64ull << 20, .Trim = SArenaTrim::Decommit });
+        ctx->Strings.Arenas[1] = SArena_Create({ .Name = "element ids", .Reserve = 64ull << 20, .Trim = SArenaTrim::Decommit });
         ResizeStringBuckets(ctx, c_initialStringBuckets);
         Bind(ctx);
         return ctx;
@@ -699,8 +698,10 @@ namespace UI
         ctx->DataPools = nullptr;
         for (StatePoolNode* pool = ctx->StatePools; pool; pool = pool->Next) SPool_Release(pool->Slots);
         ctx->StatePools = nullptr;
-        SArena_Release(&ctx->Strings.Arenas[0]);
-        SArena_Release(&ctx->Strings.Arenas[1]);
+        SArena_Release(ctx->Strings.Arenas[0]);
+        SArena_Release(ctx->Strings.Arenas[1]);
+        ctx->Strings.Arenas[0] = nullptr;
+        ctx->Strings.Arenas[1] = nullptr;
         SSparseSet_Release(&ctx->ElementPool);
     }
 
@@ -738,8 +739,7 @@ namespace UI
         if (IsFrameDataActive())
         {
             pool->PendingFrees++;
-            DeferredStateFree* node = SArena_PushStruct(GetArena(), DeferredStateFree);
-            *node = { pool, desc.Destroy, ptr };
+            DeferredStateFree* node = SArena_Push<DeferredStateFree>(GetArena(), pool, desc.Destroy, ptr);
             DeferFrameCleanup(FinishDeferredStateFree, node);
             return;
         }
@@ -1266,32 +1266,23 @@ namespace UI
             fn(ctx);
             return;
         }
-        DeferredCleanup* node = SArena_PushStruct(GetArena(), DeferredCleanup);
-        node->Fn = fn;
-        node->Ctx = ctx;
-        node->Next = nullptr;
+        DeferredCleanup* node = SArena_Push<DeferredCleanup>(GetArena(), fn, ctx, nullptr);
         if (g_Context->DeferredCleanupsTail) g_Context->DeferredCleanupsTail->Next = node;
         else g_Context->DeferredCleanups = node;
         g_Context->DeferredCleanupsTail = node;
     }
 
-    void Internal::DeferArenaRelease(SArena* arena)
+    void Internal::DeferArenaRelease(SArena*& arena)
     {
-        if (!arena || !arena->Base) return;
+        SArena* doomed = arena;
+        arena = nullptr;
+        if (!doomed) return;
         if (!IsFrameDataActive())
         {
-            SArena_Release(arena);
+            SArena_Release(doomed);
             return;
         }
-        if (arena->SelfHosted)
-        {
-            DeferFrameCleanup(ReleaseDeferredArena, arena);
-            return;
-        }
-        SArena* copy = SArena_PushStruct(GetArena(), SArena);
-        *copy = *arena;
-        *arena = {};
-        DeferFrameCleanup(ReleaseDeferredArena, copy);
+        DeferFrameCleanup(ReleaseDeferredArena, doomed);
     }
     f32 GetAnimationRate() { return g_Context->AnimRate; }
     u32 GetElementPoolCount() { return SSparseSet_Count(&g_Context->ElementPool); }
@@ -1336,8 +1327,6 @@ namespace UI
     {
         if (!text) return nullptr;
         const u32 len = SStr_Length(text);
-        SChar* copy = (SChar*)SArena_Alloc(GetArena(), ((size_t)len + 1) * sizeof(SChar), alignof(SChar));
-        memcpy(copy, text, ((size_t)len + 1) * sizeof(SChar));
-        return copy;
+        return SArena_PushCopy<SChar>(GetArena(), text, (size_t)len + 1);
     }
 }

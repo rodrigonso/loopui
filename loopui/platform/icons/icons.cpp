@@ -53,7 +53,7 @@ namespace Icons
         }
     }
 
-    Internal::State* Internal::Create(SArena* arena) { return SArena_PushAndZeroStruct(arena, State); }
+    Internal::State* Internal::Create(SArena* arena) { return SArena_Push<State>(arena); }
 
     void Internal::Bind(State* state) { g_state = state; }
 

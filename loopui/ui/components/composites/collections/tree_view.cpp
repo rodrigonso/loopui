@@ -62,9 +62,9 @@ namespace UI::TreeView
         {
             if (!expandState || !nodes || nodeCount <= 0 || !rootIDs || rootCount <= 0) return;
 
-            SArenaScope scratch = SArena_Scratch();
-            IdTable roots = IdTableIn(scratch, "tree subtree roots");
-            IdTable descendants = IdTableIn(scratch, "tree subtree nodes");
+            const SArenaTemp scratch = SArena_BeginScratch();
+            IdTable roots = IdTableIn(scratch.Arena, "tree subtree roots");
+            IdTable descendants = IdTableIn(scratch.Arena, "tree subtree nodes");
             for (i64 i = 0; i < rootCount; ++i)
             {
                 if (rootIDs[i] != 0) IdTableSet(&roots, rootIDs[i], 1);
@@ -80,6 +80,7 @@ namespace UI::TreeView
                 IdTableSet(&descendants, node.ID, 1);
                 if (node.HasChildren) ExpandMapSet(expandState, node.ID, expanded);
             }
+            SArena_EndScratch(scratch);
         }
 
         struct VisibleRow
@@ -106,7 +107,7 @@ namespace UI::TreeView
                 bool ChildrenVisible;
             };
             i64 stackCapacity = 64;
-            AncestorEntry* ancestorStack = (AncestorEntry*)SArena_Alloc(scratch, sizeof(AncestorEntry) * stackCapacity, alignof(AncestorEntry));
+            AncestorEntry* ancestorStack = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity);
             i64 stackDepth = 0;
 
             for (i64 i = 0; i < nodeCount; ++i)
@@ -156,7 +157,7 @@ namespace UI::TreeView
                 {
                     if (stackDepth == stackCapacity)
                     {
-                        AncestorEntry* grown = (AncestorEntry*)SArena_Alloc(scratch, sizeof(AncestorEntry) * stackCapacity * 2, alignof(AncestorEntry));
+                        AncestorEntry* grown = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity * 2);
                         memcpy(grown, ancestorStack, sizeof(AncestorEntry) * stackCapacity);
                         ancestorStack = grown;
                         stackCapacity *= 2;

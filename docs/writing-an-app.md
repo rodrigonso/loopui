@@ -224,7 +224,7 @@ process stays alive across reloads:
 - Stop and join any app-spawned OS threads or timers in `App::Shutdown()`, and close external
   handles/sockets before returning — a worker still running code inside the unloaded module will
   crash on unload (and LoopUI flags faults in unloaded module address ranges in the crash report).
-- Release any app-created arenas (`SArena_Create`/`SArena_Make`, `SArray_Make`, `SString_MakeGrowable`,
+- Release any app-created arenas (`SArena_Create`, `SArray_MakeOwned`, `SString_MakeGrowable`,
   etc.) in `App::Shutdown()`, or allocate persistent state on the permanent arena handed to
   `App::Initialize` (which the runtime releases automatically). Hot reload checks for unreleased
   app arenas and stray `EventQueue::Call` entries pointing into the unloading module and

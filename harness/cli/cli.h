@@ -19,8 +19,8 @@ namespace Harness::Cli
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
     constexpr const SChar* c_repo = S("rodrigonso/loopui");
 
-    extern SArena g_arena;
-    extern SArena g_scriptArena;
+    extern SArena* g_arena;
+    extern SArena* g_scriptArena;
 
     extern const SChar* g_error;
     extern bool g_transport;

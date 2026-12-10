@@ -335,7 +335,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            g = SArena_PushAndZeroStruct(permanentArena, State);
+            g = SArena_Push<State>(permanentArena);
             g->Split = UI::SplitView::MakeState(0.3f);
             g->Stack = UI::SplitView::MakeState(0.5f);
             g->Faq = UI::Accordion::MakeState();

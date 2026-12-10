@@ -33,7 +33,7 @@ namespace EventQueue
         {
             if (queue->Capacity >= c_maxCapacity) return false;
             const u32 capacity = queue->Capacity * 2;
-            Event* events = SArena_PushArrayNoZero<Event>(queue->Storage, capacity);
+            Event* events = SArena_PushArrayRaw<Event>(queue->Storage, capacity);
             const u32 count = Count(queue);
             for (u32 i = 0; i < count; i++) events[i] = queue->Events[(queue->Head + i) % queue->Capacity];
             queue->Events = events;
@@ -100,11 +100,11 @@ namespace EventQueue
     Queue* Create(SArena* arena, const QueueDesc& desc)
     {
         S_FAIL_IF(!desc.Clock, S("An event queue needs a clock"));
-        Queue* queue = SArena_PushAndZeroStruct(arena, Queue);
+        Queue* queue = SArena_Push<Queue>(arena);
         // Doubling to the largest capacity uses less than twice its size.
         queue->Storage = SArena_Create({ .Name = "event queue", .Reserve = 2 * sizeof(Event) * c_maxCapacity });
         queue->Capacity = c_initialCapacity;
-        queue->Events = SArena_PushArrayNoZero<Event>(queue->Storage, queue->Capacity);
+        queue->Events = SArena_PushArrayRaw<Event>(queue->Storage, queue->Capacity);
         queue->Desc = desc;
         return queue;
     }

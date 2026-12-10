@@ -10,7 +10,7 @@ namespace Harness::Cli
             if (!text || !text[0]) return S("");
             u32 len = 0;
             while (text[len] && text[len] != u'\n' && text[len] != u'\r') ++len;
-            return Copy(&g_arena, text, len);
+            return Copy(g_arena, text, len);
         }
 
         Json::Value ProbeTool(const SChar* const* args, u32 count, const SChar* missingHint, Json::Value* issues)
@@ -21,7 +21,7 @@ namespace Harness::Cli
             const bool ok = code == 0;
             Set(&entry, S("ok"), Json::MakeBool(ok));
             if (ok && output[0]) Set(&entry, S("version"), Text(FirstLine(output)));
-            if (!ok && missingHint) Json::ArrayPush(&g_arena, issues, Text(missingHint));
+            if (!ok && missingHint) Json::ArrayPush(g_arena, issues, Text(missingHint));
             return entry;
         }
     }
@@ -32,7 +32,7 @@ namespace Harness::Cli
         if (!Parse(arguments, 0, 0, 0)) return Usage();
 
         auto tools = Object();
-        auto issues = Json::MakeArray(&g_arena, 8);
+        auto issues = Json::MakeArray(g_arena, 8);
 
         {
             const SChar* a[] = { S("git"), S("--version") };
@@ -61,7 +61,7 @@ namespace Harness::Cli
             auto entry = Object();
             Set(&entry, S("ok"), Json::MakeBool(code == 0));
             if (code == 0 && out[0]) Set(&entry, S("version"), Text(FirstLine(out)));
-            else Json::ArrayPush(&g_arena, &issues, Text(S("LLVM clang-cl not found. Install LLVM (https://releases.llvm.org/) or set LOOPUI_LLVM_ROOT.")));
+            else Json::ArrayPush(g_arena, &issues, Text(S("LLVM clang-cl not found. Install LLVM (https://releases.llvm.org/) or set LOOPUI_LLVM_ROOT.")));
             Set(&tools, S("clangCl"), entry);
         }
         {
@@ -77,7 +77,7 @@ namespace Harness::Cli
             auto entry = Object();
             Set(&entry, S("ok"), Json::MakeBool(code == 0));
             if (code == 0 && out[0]) Set(&entry, S("version"), Text(FirstLine(out)));
-            else Json::ArrayPush(&g_arena, &issues, Text(S("CMake 3.25+ not found. Install CMake or Visual Studio CMake tools.")));
+            else Json::ArrayPush(g_arena, &issues, Text(S("CMake 3.25+ not found. Install CMake or Visual Studio CMake tools.")));
             Set(&tools, S("cmake"), entry);
         }
         {
@@ -93,7 +93,7 @@ namespace Harness::Cli
             auto entry = Object();
             Set(&entry, S("ok"), Json::MakeBool(code == 0));
             if (code == 0 && out[0]) Set(&entry, S("version"), Text(FirstLine(out)));
-            else Json::ArrayPush(&g_arena, &issues, Text(S("Ninja not found. Install Ninja or Visual Studio CMake tools.")));
+            else Json::ArrayPush(g_arena, &issues, Text(S("Ninja not found. Install Ninja or Visual Studio CMake tools.")));
             Set(&tools, S("ninja"), entry);
         }
 #else
@@ -113,15 +113,15 @@ namespace Harness::Cli
 
         SChar home[c_maxPath] = {}, sdkBase[c_maxPath] = {};
         Platform::HomeDirectory(home, c_maxPath);
-        auto sdks = Json::MakeArray(&g_arena, 8);
+        auto sdks = Json::MakeArray(g_arena, 8);
         if (home[0] && FileSystem::JoinPath(home, S("sdk"), sdkBase, c_maxPath))
         {
             const SChar** dirs = nullptr;
             u32 count = 0;
-            if (Platform::ListSubdirectories(sdkBase, &g_arena, &dirs, &count))
+            if (Platform::ListSubdirectories(sdkBase, g_arena, &dirs, &count))
             {
                 for (u32 i = 0; i < count; ++i)
-                    if (dirs[i][0] != u'.') Json::ArrayPush(&g_arena, &sdks, Text(dirs[i]));
+                    if (dirs[i][0] != u'.') Json::ArrayPush(g_arena, &sdks, Text(dirs[i]));
             }
         }
 
@@ -144,12 +144,12 @@ namespace Harness::Cli
             Set(&g_result, S("project"), proj);
             if (project.SdkVersion[0] && CompareSemver(c_version, project.SdkVersion) < 0)
             {
-                auto warnings = Json::MakeArray(&g_arena, 1);
+                auto warnings = Json::MakeArray(g_arena, 1);
                 SChar msg[512];
                 SStr_Format(msg,
                     S("The installed loopui CLI is v%s, which is older than this project's SDK v%s. Update the CLI with: %s"),
                     c_version, project.SdkVersion, CliUpgradeCommand());
-                Json::ArrayPush(&g_arena, &warnings, Text(msg));
+                Json::ArrayPush(g_arena, &warnings, Text(msg));
                 Set(&g_result, S("warnings"), warnings);
             }
         }

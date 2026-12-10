@@ -344,11 +344,12 @@ namespace UI
         if (firstLine >= lastLine) return layout->LineCount;
 
         if (clip) Renderer::PushClipRect(content);
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         TextCore::PreparedLines prepared = {};
-        TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch, overflow);
+        TextCore::PrepareLines(layout, firstLine, lastLine, &prepared, scratch.Arena, overflow);
         TextCore::DrawLines(block, prepared, data->TextColor, overflow, layers, data->StyleFlags);
         TextCore::ReleasePreparedLines(&prepared);
+        SArena_EndScratch(scratch);
         if (clip) Renderer::PopClipRect();
         return layout->LineCount;
     }

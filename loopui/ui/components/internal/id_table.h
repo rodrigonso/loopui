@@ -45,7 +45,7 @@ namespace UI
 
         inline void IdTableAllocate(IdTable* table, u32 capacity)
         {
-            table->IDs = SArena_PushArrayNoZero<u64>(table->Arena, capacity);
+            table->IDs = SArena_PushArrayRaw<u64>(table->Arena, capacity);
             table->Values = SArena_PushArray<u8>(table->Arena, capacity);
             table->Capacity = capacity;
         }
@@ -78,9 +78,9 @@ namespace UI
             }
             const u32 oldCapacity = table->Capacity;
             S_FAIL_IF(oldCapacity > UINT32_MAX / 2, LOOPUI_S("An id table outgrew its capacity"));
-            SArenaScope scratch = SArena_Scratch();
-            const u64* ids = SArena_PushCopy<u64>(scratch, table->IDs, oldCapacity);
-            const u8* values = SArena_PushCopy<u8>(scratch, table->Values, oldCapacity);
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const u64* ids = SArena_PushCopy<u64>(scratch.Arena, table->IDs, oldCapacity);
+            const u8* values = SArena_PushCopy<u8>(scratch.Arena, table->Values, oldCapacity);
             SArena_Reset(table->Arena);
             IdTableAllocate(table, oldCapacity * 2);
             for (u32 i = 0; i < oldCapacity; i++)
@@ -90,6 +90,7 @@ namespace UI
                 table->IDs[slot] = ids[i];
                 table->Values[slot] = values[i];
             }
+            SArena_EndScratch(scratch);
         }
     }
 

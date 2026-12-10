@@ -1100,11 +1100,12 @@ namespace
             if (payload) payload->Truncated = true;
             return;
         }
-        SArenaScope scratch = SArena_Scratch();
+        const SArenaTemp scratch = SArena_BeginScratch();
         const u32 length = (u32)string.length;
-        SChar* characters = SArena_PushArrayNoZero<SChar>(scratch, length);
+        SChar* characters = SArena_PushArrayRaw<SChar>(scratch.Arena, length);
         [string getCharacters:(unichar*)characters range:NSMakeRange(0, length)];
         use(characters, length);
+        SArena_EndScratch(scratch);
     }
 
     Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds)
@@ -1278,7 +1279,7 @@ void Windowing::Initialize(SArena* permanentArena)
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
     S_FAIL_IF(![NSThread isMainThread], S("macOS Windowing must initialize on the process main thread"));
 
-    g_state = SArena_PushAndZeroStruct(permanentArena, State);
+    g_state = SArena_Push<State>(permanentArena);
     g_state->ScaleFactor = 1.0f;
     g_state->AppBarMetrics.ControlsAreNative = true;
     g_state->DarkTheme = 1;

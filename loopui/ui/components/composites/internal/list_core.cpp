@@ -437,7 +437,7 @@ namespace UI::ListCore
                 }
             }
 
-            state->_FrameBuildRows = SArena_PushArrayNoZero<i64>(GetArena(), (size_t)capacity);
+            state->_FrameBuildRows = SArena_PushArrayRaw<i64>(GetArena(), (size_t)capacity);
             state->_FrameBuildRowsFrame = GetCurrentFrame();
             i64 next = 0;
             for (const Span& span : spans)
@@ -763,7 +763,7 @@ namespace UI::ListCore
             GridData frameData = {};
             GridData* renderData = &frameData;
             i64 renderedCount = state->_FrameBuildCount;
-            GridRowData* rows = renderedCount > 0 ? (GridRowData*)SArena_Alloc(GetArena(), sizeof(GridRowData) * (size_t)renderedCount, alignof(GridRowData)) : nullptr;
+            GridRowData* rows = renderedCount > 0 ? SArena_PushArrayRaw<GridRowData>(GetArena(), (size_t)renderedCount) : nullptr;
             const f32 sliceStart = ScrollCore::ToPixels(metrics, { resolvedRange.First, 0 });
             for (i64 row = 0; row < renderedCount; row++)
             {

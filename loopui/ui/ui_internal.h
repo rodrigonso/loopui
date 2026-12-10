@@ -32,7 +32,7 @@ namespace UI::Internal
     bool IsFrameRendering();
     bool IsFrameDataActive();
     void DeferFrameCleanup(void (*fn)(void*), void* ctx);
-    void DeferArenaRelease(SArena* arena);
+    void DeferArenaRelease(SArena*& arena);
 
     struct StatePoolDesc
     {
@@ -101,7 +101,7 @@ namespace UI::Internal
         Entry** Buckets = nullptr;
         u32 BucketCount = 0;
         u32 Count = 0;
-        SArena Arenas[2] = {};
+        SArena* Arenas[2] = {};
         u8 ArenaIndex = 0;
         size_t BytesAfterCompaction = 0;
     };

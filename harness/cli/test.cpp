@@ -29,18 +29,18 @@ namespace Harness::Cli
             if (*count == *capacity)
             {
                 *capacity = *capacity ? *capacity * 2 : 16;
-                auto* grown = (T*)SArena_Alloc(&g_scriptArena, (size_t)*capacity * sizeof(T), alignof(T));
+                auto* grown = SArena_PushArrayRaw<T>(g_scriptArena, *capacity);
                 if (*count) memcpy(grown, *items, (size_t)*count * sizeof(T));
                 *items = grown;
             }
             return &(*items)[(*count)++];
         }
 
-        const SChar* Keep(const SChar* text) { return Copy(&g_scriptArena, text, SStr_Length(text)); }
+        const SChar* Keep(const SChar* text) { return Copy(g_scriptArena, text, SStr_Length(text)); }
         Json::Value Keep(const Json::Value& value)
         {
-            const SChar* text = Json::Serialize(&g_arena, value, false);
-            return Json::Parse(&g_scriptArena, text, SStr_Length(text));
+            const SChar* text = Json::Serialize(g_arena, value, false);
+            return Json::Parse(g_scriptArena, text, SStr_Length(text));
         }
 
         bool InvalidTest(const SChar* file, u32 line, const SChar* message)
@@ -107,7 +107,7 @@ namespace Harness::Cli
                 if (!Automation::TakesValue(word)) continue;
                 const SChar* value = arguments.Values[++i];
                 if (!Automation::TakesPath(word) || !value[0]) continue;
-                const SChar* paths = Automation::ResolvePaths(&g_arena, word, value,
+                const SChar* paths = Automation::ResolvePaths(g_arena, word, value,
                     [](const SChar* path, SChar* absolute, u32 capacity, void* user)
                     {
                         const bool rooted = path[0] == u'/' || path[0] == u'\\' || (path[0] && path[1] == u':');
@@ -120,7 +120,7 @@ namespace Harness::Cli
             }
             Automation::Command command;
             Json::Value error;
-            if (Automation::Parse(&g_arena, arguments.Values + 1, arguments.Count - 1, &command, &error)) return true;
+            if (Automation::Parse(g_arena, arguments.Values + 1, arguments.Count - 1, &command, &error)) return true;
             DetailError(&error);
             return InvalidTest(file, step->Line, nullptr);
         }
@@ -137,7 +137,7 @@ namespace Harness::Cli
             ParentDirectory(file, directory);
             u32 maxSteps = 1;
             for (u32 i = 0; i < lines.Length; ++i) maxSteps += lines.Chars[i] == u'\n';
-            auto* steps = (Step*)SArena_Alloc(&g_scriptArena, (size_t)maxSteps * sizeof(Step), alignof(Step));
+            auto* steps = SArena_PushArrayRaw<Step>(g_scriptArena, maxSteps);
             u32 stepCount = 0, setupCount = 0;
             const u32 first = *count;
             while (lines.Next())
@@ -168,8 +168,8 @@ namespace Harness::Cli
                 u32 length = SStr_Length(base), dot = length;
                 while (dot && base[dot - 1] != u'.') --dot;
                 if (dot > 1) length = dot - 1;
-                const SChar* name = Copy(&g_scriptArena, base, length);
-                auto** words = (const SChar**)SArena_Alloc(&g_scriptArena, 3 * sizeof(SChar*), alignof(SChar*));
+                const SChar* name = Copy(g_scriptArena, base, length);
+                auto** words = SArena_PushArrayRaw<const SChar*>(g_scriptArena, 3);
                 words[0] = S("loopui");
                 words[1] = S("test");
                 words[2] = name;
@@ -214,7 +214,7 @@ namespace Harness::Cli
                 }
                 const SChar** listed = nullptr;
                 u32 listedCount = 0;
-                if (!Platform::ListFiles(full, S(".test"), false, &g_scriptArena, &listed, &listedCount))
+                if (!Platform::ListFiles(full, S(".test"), false, g_scriptArena, &listed, &listedCount))
                 {
                     if (given) *Append(files, count, &capacity) = Keep(full);
                     continue;
@@ -298,7 +298,7 @@ namespace Harness::Cli
                 if (dataDirectory[0] && FileSystem::Exists(dataDirectory)) Set(&report, S("dataDir"), Text(dataDirectory));
             }
             u32 length = 0;
-            const char* text = Protocol::Encode(&g_arena, report, &length);
+            const char* text = Protocol::Encode(g_arena, report, &length);
             Platform::WriteOutput(text, length);
             return code;
         }
@@ -307,7 +307,7 @@ namespace Harness::Cli
     int Test(const Platform::Arguments& arguments)
     {
         Reset();
-        SArena_Reset(&g_scriptArena);
+        SArena_Reset(g_scriptArena);
         g_session.Name = S("test");
         const u32 allowed = Bit(OSession) | Bit(OOnly) | Bit(ONoBuild) | Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness);
         if (!Parse(arguments, allowed, 0, c_maxPositionals)) return Usage();

@@ -88,7 +88,7 @@ namespace UI
         auto& data = root.DataAs<SegmentedButtonResult>();
         data.Count = count;
         data.ActiveIndex = activeIndex;
-        data.Items = (SegmentedButtonItem*)SArena_Alloc(GetArena(), sizeof(SegmentedButtonItem) * count, alignof(SegmentedButtonItem));
+        data.Items = SArena_PushArrayRaw<SegmentedButtonItem>(GetArena(), count);
         for (u32 i = 0; i < count; ++i) data.Items[i] = { CopyFrameString(items[i].Label), items[i].Icon };
         {
             for (u32 i = 0; i < count; i++)

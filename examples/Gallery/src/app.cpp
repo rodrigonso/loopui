@@ -215,8 +215,7 @@ namespace App
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar*)
     {
         (void)frameArena;
-        g = SArena_PushAndZeroStruct(permanentArena, State);
-        *g = {};
+        g = SArena_Push<State>(permanentArena);
         g->Field = UI::TextInput::MakeState(64);
         g->Search = UI::TextInput::MakeState(64);
         g->ReadOnly = UI::TextInput::MakeState(64);

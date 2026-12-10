@@ -157,7 +157,7 @@ namespace UI
         i32 cursor = next;
         if (!IsSelectable(items, count, cursor)) cursor = focused && IsSelectable(items, count, data.Cursor) ? data.Cursor : EdgeCursor(items, count, false);
 
-        Element** built = count ? (Element**)SArena_Alloc(GetArena(), sizeof(Element*) * count, alignof(Element*)) : nullptr;
+        Element** built = count ? SArena_PushArrayRaw<Element*>(GetArena(), count) : nullptr;
         for (u32 i = 0; i < count; ++i)
         {
             const bool itemDisabled = groupDisabled || items[i].Disabled;

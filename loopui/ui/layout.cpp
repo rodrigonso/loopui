@@ -99,7 +99,7 @@ namespace UI
 
             InlineBuffer(SArena* scratch, u32 count)
             {
-                Data = count > InlineCap ? (T*)SArena_Alloc(scratch, sizeof(T) * count, alignof(T)) : Stack;
+                Data = count > InlineCap ? SArena_PushArrayRaw<T>(scratch, count) : Stack;
             }
             S_FORCEINLINE T& operator[](u32 index) { return Data[index]; }
         };
@@ -690,7 +690,7 @@ namespace UI
                     if (lines.Count == lineCap)
                     {
                         const u32 nextCap = max(64u, lineCap * 2);
-                        auto* grown = (FlexLine*)SArena_Alloc(pass.Scratch, sizeof(FlexLine) * nextCap, alignof(FlexLine));
+                        auto* grown = SArena_PushArrayRaw<FlexLine>(pass.Scratch, nextCap);
                         memcpy(grown, lines.Lines, sizeof(FlexLine) * lines.Count);
                         lines.Lines = grown;
                         lineCap = nextCap;
@@ -1105,7 +1105,7 @@ namespace UI
             const u8 slot = cache.Next;
             if (slot > 0 && !cache.Extra)
             {
-                cache.Extra = (MeasureEntry*)SArena_Alloc(pass.Scratch, sizeof(MeasureEntry) * (c_measureEntries - 1), alignof(MeasureEntry));
+                cache.Extra = SArena_PushArrayRaw<MeasureEntry>(pass.Scratch, c_measureEntries - 1);
             }
             cache.Entry(slot) = { c, result, element->Geometry.MaxContentSize, element->Geometry.Baseline };
             cache.Next = (u8)((slot + 1) % c_measureEntries);
@@ -1307,11 +1307,10 @@ namespace UI
     {
         if (!root) return;
 
-        SArenaScope scratchScope(scratch);
+        const SArenaTemp scratchTemp = SArena_BeginTemp(scratch);
         u32 cachedCount = 0;
         PrepareSubtree(root, cachedCount);
-        MeasureCache* caches =
-            cachedCount ? (MeasureCache*)SArena_Alloc(scratch, sizeof(MeasureCache) * cachedCount, alignof(MeasureCache)) : nullptr;
+        MeasureCache* caches = cachedCount ? SArena_PushArrayRaw<MeasureCache>(scratch, cachedCount) : nullptr;
         for (u32 i = 0; i < cachedCount; ++i)
         {
             caches[i].Extra = nullptr;
@@ -1327,6 +1326,7 @@ namespace UI
         root->NeedsBaseline = 0;
         MeasureElement(pass, root, rootOffer);
         if (pass.HasUnsettled) SettleSubtree(pass, root);
+        SArena_EndTemp(scratchTemp);
     }
 
     LayoutResult LayoutArrange(LayoutNode* root, SArena* scratch, f32 animationRate)

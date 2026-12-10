@@ -244,12 +244,8 @@ namespace UI::Toast
         const size_t needed = (size_t)state->SlotCapacity * (sizeof(State::Entry) + sizeof(u32) + (size_t)(c_titleLimit + c_messageLimit + c_actionLimit) * sizeof(SChar)) + 8 * 1024;
         SArena* arena = SArena_Create({ .Name = "Toast", .Reserve = needed > 64 * 1024 ? needed : 64 * 1024 });
         state->Arena = arena;
-        state->Slots = (State::Entry*)SArena_Alloc(arena, sizeof(State::Entry) * state->SlotCapacity, alignof(State::Entry));
-        state->Order = (u32*)SArena_Alloc(arena, sizeof(u32) * state->SlotCapacity, alignof(u32));
-        for (u32 i = 0; i < state->SlotCapacity; ++i)
-        {
-            state->Slots[i] = {};
-        }
+        state->Slots = SArena_PushArray<State::Entry>(arena, state->SlotCapacity);
+        state->Order = SArena_PushArray<u32>(arena, state->SlotCapacity);
         return state;
     }
 

@@ -40,7 +40,7 @@ namespace Harness::Protocol
         const SChar* text = Json::Serialize(arena, value, pretty);
         const u32 units = SStr_Length(text);
         const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-        auto* output = (char*)SArena_Alloc(arena, (size_t)bytes + 1, 1);
+        auto* output = SArena_PushArrayRaw<char>(arena, (size_t)bytes + 1);
         SStr_ToUtf8(text, units, output, bytes);
         output[bytes] = '\n';
         *length = bytes + 1;
@@ -56,7 +56,7 @@ namespace Harness::Protocol
 
     bool Decode(SArena* arena, const char* bytes, u32 length, Json::Value* value)
     {
-        auto* text = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        auto* text = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
         const u32 units = SStr_FromUtf8(bytes, length, text, length);
         text[units] = 0;
         bool parsed = false;

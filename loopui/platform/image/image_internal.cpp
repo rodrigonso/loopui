@@ -316,7 +316,7 @@ namespace Image
     void Initialize(SArena* permanentArena)
     {
         if (g_imageSystem) return;
-        g_imageSystem = SArena_PushAndZeroStruct(permanentArena, ImageSystem);
+        g_imageSystem = SArena_Push<ImageSystem>(permanentArena);
     }
 
     Image::LoadResult LoadFromMemory(const void* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options)
@@ -552,7 +552,7 @@ namespace Image
         DecodedImage decoded = {};
         Image::Error error = Image::Error::None;
         if (!DecodeEncodedImage((const byte*)encodedBytes, encodedByteCount, options, &decoded, &error, nullptr)) return false;
-        auto* data = (byte*)SArena_Alloc(arena, decoded.PixelByteCount, 16);
+        auto* data = (byte*)SArena_AllocRaw(arena, decoded.PixelByteCount, 16);
         if (data) memcpy(data, decoded.Pixels, decoded.PixelByteCount);
         FreeBuffer((void**)&decoded.Pixels);
         if (!data) return false;

@@ -549,9 +549,9 @@ namespace UI::DropdownMenu
         {
             MenuRows rows = {};
             const i32 capacity = max(menu->_FrameItemCount, 1);
-            rows.Labels = (SString*)SArena_Alloc(GetArena(), sizeof(SString) * capacity, alignof(SString));
-            rows.Indices = (i32*)SArena_Alloc(GetArena(), sizeof(i32) * capacity, alignof(i32));
-            rows.IDs = (ElementID*)SArena_Alloc(GetArena(), sizeof(ElementID) * capacity, alignof(ElementID));
+            rows.Labels = SArena_PushArrayRaw<SString>(GetArena(), (size_t)capacity);
+            rows.Indices = SArena_PushArrayRaw<i32>(GetArena(), (size_t)capacity);
+            rows.IDs = SArena_PushArrayRaw<ElementID>(GetArena(), (size_t)capacity);
             for (Element* row = FirstChildOf(menu->_FrameContent); row && rows.Count < capacity; row = NextSiblingOf(row))
             {
                 if (!row->Is<ItemResult>() || row->Behavior.Disabled) continue;

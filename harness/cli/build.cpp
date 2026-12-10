@@ -11,15 +11,15 @@ namespace Harness::Cli
         {
             constexpr u32 c_shown = 40;
             const auto all = Tail(path, c_shown * 2);
-            auto kept = Json::MakeArray(&g_arena, all.ArrayValue.Count);
+            auto kept = Json::MakeArray(g_arena, all.ArrayValue.Count);
             for (u32 i = 0; i < all.ArrayValue.Count; ++i)
             {
                 if (i && StartsWith(Json::AsString(&all.ArrayValue.Items[i - 1]), S("FAILED:"))) continue;
-                Json::ArrayPush(&g_arena, &kept, Shorten(Json::AsString(&all.ArrayValue.Items[i]), 300));
+                Json::ArrayPush(g_arena, &kept, Shorten(Json::AsString(&all.ArrayValue.Items[i]), 300));
             }
-            auto lines = Json::MakeArray(&g_arena, c_shown);
+            auto lines = Json::MakeArray(g_arena, c_shown);
             for (u32 i = kept.ArrayValue.Count > c_shown ? kept.ArrayValue.Count - c_shown : 0; i < kept.ArrayValue.Count; ++i)
-                Json::ArrayPush(&g_arena, &lines, kept.ArrayValue.Items[i]);
+                Json::ArrayPush(g_arena, &lines, kept.ArrayValue.Items[i]);
             return lines;
         }
 
@@ -32,8 +32,8 @@ namespace Harness::Cli
         {
             char* bytes = nullptr;
             u32 length = 0;
-            if (!Platform::ReadTail(output, 4u << 20, &g_arena, &bytes, &length)) return false;
-            *diagnostics = ReadDiagnostics(&g_arena, bytes, length, root, c_shownDiagnostics);
+            if (!Platform::ReadTail(output, 4u << 20, g_arena, &bytes, &length)) return false;
+            *diagnostics = ReadDiagnostics(g_arena, bytes, length, root, c_shownDiagnostics);
             return true;
         }
 
@@ -70,8 +70,8 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             Json::Value value;
-            if (!path || !path[0] || !FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 1 << 20)
-                || !Protocol::Decode(&g_arena, (const char*)data, (u32)size, &value))
+            if (!path || !path[0] || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
+                || !Protocol::Decode(g_arena, (const char*)data, (u32)size, &value))
                 return manifest;
             if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
             if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
@@ -142,11 +142,11 @@ namespace Harness::Cli
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
         const SChar** hotModule, const SChar** hotLibrary)
     {
-        auto names = Json::MakeArray(&g_arena, 8);
+        auto names = Json::MakeArray(g_arena, 8);
         for (u32 i = 0; Json::IsObject(&manifest.Apps) && i < manifest.Apps.ObjectValue.Count; ++i)
         {
             const auto& member = manifest.Apps.ObjectValue.Members[i];
-            Json::ArrayPush(&g_arena, &names, Text(member.Key));
+            Json::ArrayPush(g_arena, &names, Text(member.Key));
             const auto* path = Field(&member.Value, S("executable"));
             if (SStr_CompareIgnoreCaseAscii(member.Key, app) || !String(path)) continue;
             SStr_Copy(executable, c_maxPath, Json::AsString(path));
@@ -193,7 +193,7 @@ namespace Harness::Cli
             }
             const SChar* file = LastComponent(executable);
             const u32 length = SStr_Length(file);
-            *name = Copy(&g_arena, file, EndsWith(file, S(".exe")) ? length - 4 : length);
+            *name = Copy(g_arena, file, EndsWith(file, S(".exe")) ? length - 4 : length);
             return true;
         }
         return FindApp(LoadManifest(), app, true, executable, name, nullptr);
@@ -304,7 +304,7 @@ namespace Harness::Cli
             Detail(S("message"), Text(S("loopui-apps.json names no build command. Build the app with tools/build first.")));
             return FailTransport(S("build_failed"));
         }
-        auto** arguments = (const SChar**)SArena_Alloc(&g_arena, ((size_t)words + 1) * sizeof(SChar*), alignof(SChar*));
+        auto** arguments = SArena_PushArrayRaw<const SChar*>(g_arena, (size_t)words + 1);
         for (u32 i = 0; i < words; ++i)
         {
             const auto* word = &manifest.Build.ArrayValue.Items[i];
@@ -316,7 +316,7 @@ namespace Harness::Cli
         if (Json::IsObject(&manifest.Env) && manifest.Env.ObjectValue.Count)
         {
             const u32 memberCount = manifest.Env.ObjectValue.Count;
-            envVars = (Platform::EnvVar*)SArena_Alloc(&g_arena, (size_t)memberCount * sizeof(Platform::EnvVar), alignof(Platform::EnvVar));
+            envVars = SArena_PushArrayRaw<Platform::EnvVar>(g_arena, memberCount);
             for (u32 i = 0; i < memberCount; ++i)
             {
                 const auto& member = manifest.Env.ObjectValue.Members[i];

@@ -33,6 +33,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Changed
 
+- Rewrote `SArena` as a pointer-only, non-copyable, non-movable allocator (`SArena_Create` / `SArena_Release`)
+  with a minimal zero-macro API: `SArena_Push<T>` and `SArena_PushArray<T>` zero-back and
+  construct in place (running default member initializers with zero stack temporary, eliminating the
+  `*g = {};` large-struct stack-overflow trap), `SArena_AllocRaw` / `SArena_PushArrayRaw<T>` poison
+  uninitialized bytes with `0xCD` in Debug builds (`SArenaFlag::NoPoison` opts out), temporary and
+  thread-scratch slices use explicit `SArena_BeginTemp`/`SArena_EndTemp` and
+  `SArena_BeginScratch`/`SArena_EndScratch` pairs, and legacy value-type
+  and macro forms (`SArena_Make*`, `SArena_PushStruct`, `SArena_PushAndZeroStruct`, `SArena_Alloc`,
+  `SArena_AllocNoZero`, `SArena_PushArrayNoZero`, `SArena_ResetAndDecommit`, `SSharedArena`) were removed.
 - Renamed `perf` memory report fields to `memory.framePeak`, `memory.committed`, and
   `memory.committedChange` (replacing `frameArenaPeak`, `arenaCommitted`, and
   `arenaCommittedChange`).

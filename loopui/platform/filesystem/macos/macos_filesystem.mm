@@ -297,7 +297,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     }
 
     u64 size = (u64)info.st_size;
-    byte* data = (byte*)SArena_Alloc(arena, (size_t)size + 2, 8);
+    byte* data = (byte*)SArena_AllocRaw(arena, (size_t)size + 2, 8);
     bool read = ReadExact(fd, data, size);
     ::close(fd);
     if (!read) return false;

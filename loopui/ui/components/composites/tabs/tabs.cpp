@@ -857,7 +857,7 @@ namespace UI::Tabs
         void EnsureDragModel(Item* tabs, u32 count, DragFrame* frame)
         {
             if (frame->Model.Items || count == 0) return;
-            auto* items = (ReorderCore::Item*)SArena_Alloc(GetArena(), sizeof(ReorderCore::Item) * count, alignof(ReorderCore::Item));
+            auto* items = SArena_PushArrayRaw<ReorderCore::Item>(GetArena(), count);
             for (u32 i = 0; i < count; ++i) items[i] = { .Key = tabs[i].StableID };
             frame->Items = items;
             frame->Model = { items, count };
@@ -974,7 +974,7 @@ namespace UI::Tabs
             const Axis axis = AxisOf(state);
             const State::DragMachine& drag = state->Drag;
             const bool arranged = drag.Core.Arranged();
-            auto* offsets = arranged && count > 0 ? (f32*)SArena_Alloc(GetArena(), sizeof(f32) * count, alignof(f32)) : nullptr;
+            auto* offsets = arranged && count > 0 ? SArena_PushArrayRaw<f32>(GetArena(), count) : nullptr;
             if (arranged) ReorderCore::Displacements(drag.Core, frame.Model, offsets);
             for (u32 i = 0; i < count; ++i)
             {
@@ -1445,8 +1445,7 @@ namespace UI::Tabs
         b.Tabs = tabs;
         b.Count = count;
         b.ActiveIndex = activeIndex;
-        b.TabElements = count > 0 ? (ElementID*)SArena_Alloc(GetArena(), sizeof(ElementID) * count, alignof(ElementID)) : nullptr;
-        for (u32 i = 0; i < count; i++) b.TabElements[i] = 0;
+        b.TabElements = count > 0 ? SArena_PushArray<ElementID>(GetArena(), count) : nullptr;
         state->_BarDragKey = 0;
         b.Snap = DragSync(state, tabs, count, &b.Drag, dragAllowed);
 

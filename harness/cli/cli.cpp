@@ -178,8 +178,8 @@ namespace Harness::Cli
         }
     }
 
-    SArena g_arena = SArena_Make();
-    SArena g_scriptArena = SArena_Make();
+    SArena* g_arena = nullptr;
+    SArena* g_scriptArena = nullptr;
 
     const SChar* g_error = nullptr;
     bool g_transport = false;
@@ -204,27 +204,27 @@ namespace Harness::Cli
     }
     void Detail(const SChar* name, const Json::Value& value)
     {
-        if (Json::IsNull(&g_details)) g_details = Json::MakeObject(&g_arena, 4);
-        Json::ObjectSet(&g_arena, &g_details, name, value);
+        if (Json::IsNull(&g_details)) g_details = Json::MakeObject(g_arena, 4);
+        Json::ObjectSet(g_arena, &g_details, name, value);
     }
 
-    Json::Value Text(const SChar* text) { return Json::MakeString(&g_arena, text); }
+    Json::Value Text(const SChar* text) { return Json::MakeString(g_arena, text); }
     Json::Value Text(const char* bytes, u32 length)
     {
         const u32 units = SStr_FromUtf8(bytes, length, nullptr, 0);
-        auto* text = (SChar*)SArena_Alloc(&g_arena, ((size_t)units + 1) * sizeof(SChar), alignof(SChar));
+        auto* text = SArena_PushArrayRaw<SChar>(g_arena, (size_t)units + 1);
         SStr_FromUtf8(bytes, length, text, units);
         text[units] = 0;
         return Text(text);
     }
-    Json::Value Object() { return Json::MakeObject(&g_arena, 4); }
-    void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(&g_arena, object, name, value); }
+    Json::Value Object() { return Json::MakeObject(g_arena, 4); }
+    void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(g_arena, object, name, value); }
 
     char* Utf8(SArena* arena, const SChar* text, u32* length)
     {
         const u32 units = SStr_Length(text);
         const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-        auto* output = (char*)SArena_Alloc(arena, (size_t)bytes + 2, 1);
+        auto* output = SArena_PushArrayRaw<char>(arena, (size_t)bytes + 2);
         SStr_ToUtf8(text, units, output, bytes);
         output[bytes] = 0;
         *length = bytes;
@@ -233,7 +233,7 @@ namespace Harness::Cli
 
     SChar* Copy(SArena* arena, const SChar* text, u32 length)
     {
-        auto* copy = (SChar*)SArena_Alloc(arena, ((size_t)length + 1) * sizeof(SChar), alignof(SChar));
+        auto* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
         SStr_CopyCounted(copy, length + 1, text, length);
         return copy;
     }
@@ -256,7 +256,7 @@ namespace Harness::Cli
         if (length <= max) return Text(text);
         length = max;
         if (SChar_IsHighSurrogate(text[length - 1])) --length;
-        auto* cut = (SChar*)SArena_Alloc(&g_arena, ((size_t)length + 4) * sizeof(SChar), alignof(SChar));
+        auto* cut = SArena_PushArrayRaw<SChar>(g_arena, (size_t)length + 4);
         SStr_CopyCounted(cut, length + 1, text, length);
         SStr_Append(cut, length + 4, S("..."));
         return Text(cut);
@@ -347,7 +347,7 @@ namespace Harness::Cli
         if (g_error) Set(&output, S("error"), ErrorObject());
         else Set(&output, S("result"), g_result);
         u32 length = 0;
-        const char* text = Protocol::Encode(&g_arena, output, &length);
+        const char* text = Protocol::Encode(g_arena, output, &length);
         Platform::WriteOutput(text, length);
         return ExitCode();
     }
@@ -361,7 +361,7 @@ namespace Harness::Cli
 
     void Reset()
     {
-        SArena_Reset(&g_arena);
+        SArena_Reset(g_arena);
         g_error = nullptr;
         g_transport = false;
         g_details = Json::MakeNull();
@@ -432,8 +432,10 @@ int main(int argc, char** argv)
 {
     using namespace Harness;
     using namespace Harness::Cli;
-    SArena input = SArena_Make();
-    const auto arguments = Platform::ReadArguments(&input, argc, argv);
+    g_arena = SArena_Create();
+    g_scriptArena = SArena_Create();
+    SArena* input = SArena_Create();
+    const auto arguments = Platform::ReadArguments(input, argc, argv);
     const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
     if (Is(name, S("help")) || Is(name, S("--help")) || Is(name, S("-h")))
     {

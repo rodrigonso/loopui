@@ -101,10 +101,10 @@ namespace SSparseSetInternal
 
     template <typename TValue> void AllocateIndex(SSparseSet<TValue>* set, SArena* arena)
     {
-        set->IDs = SArena_PushArrayNoZero<u64>(arena, set->DenseCapacity);
-        set->Alive = SArena_PushArrayNoZero<u8>(arena, set->DenseCapacity);
-        set->FreeStack = SArena_PushArrayNoZero<u32>(arena, set->DenseCapacity);
-        set->Sparse = SArena_PushArrayNoZero<Slot>(arena, set->SparseCapacity);
+        set->IDs = SArena_PushArrayRaw<u64>(arena, set->DenseCapacity);
+        set->Alive = SArena_PushArrayRaw<u8>(arena, set->DenseCapacity);
+        set->FreeStack = SArena_PushArrayRaw<u32>(arena, set->DenseCapacity);
+        set->Sparse = SArena_PushArrayRaw<Slot>(arena, set->SparseCapacity);
     }
 
     template <typename TValue> void Grow(SSparseSet<TValue>* set)
@@ -126,26 +126,36 @@ namespace SSparseSetInternal
         }
         else
         {
-            TValue* values = SArena_PushArrayNoZero<TValue>(set->Arena, newDenseCapacity);
+            TValue* values = SArena_PushArrayRaw<TValue>(set->Arena, newDenseCapacity);
             memcpy(values, set->Values, sizeof(TValue) * high);
             set->Values = values;
         }
 
         // The index moves through scratch when it is rebuilt from the start of its own arena.
-        SArenaScope scratch = SArena_Scratch();
         if (set->IndexArena)
         {
-            ids = SArena_PushCopy<u64>(scratch, ids, high);
-            alive = SArena_PushCopy<u8>(scratch, alive, high);
-            freeStack = SArena_PushCopy<u32>(scratch, freeStack, freeCount);
+            const SArenaTemp scratch = SArena_BeginScratch(set->IndexArena);
+            ids = SArena_PushCopy<u64>(scratch.Arena, ids, high);
+            alive = SArena_PushCopy<u8>(scratch.Arena, alive, high);
+            freeStack = SArena_PushCopy<u32>(scratch.Arena, freeStack, freeCount);
             SArena_Reset(set->IndexArena);
+            set->DenseCapacity = newDenseCapacity;
+            set->SparseCapacity = NextPow2(newDenseCapacity * 2);
+            AllocateIndex(set, set->IndexArena);
+            memcpy(set->IDs, ids, sizeof(u64) * high);
+            memcpy(set->Alive, alive, high);
+            memcpy(set->FreeStack, freeStack, sizeof(u32) * freeCount);
+            SArena_EndScratch(scratch);
         }
-        set->DenseCapacity = newDenseCapacity;
-        set->SparseCapacity = NextPow2(newDenseCapacity * 2);
-        AllocateIndex(set, set->IndexArena ? set->IndexArena : set->Arena);
-        memcpy(set->IDs, ids, sizeof(u64) * high);
-        memcpy(set->Alive, alive, high);
-        memcpy(set->FreeStack, freeStack, sizeof(u32) * freeCount);
+        else
+        {
+            set->DenseCapacity = newDenseCapacity;
+            set->SparseCapacity = NextPow2(newDenseCapacity * 2);
+            AllocateIndex(set, set->Arena);
+            memcpy(set->IDs, ids, sizeof(u64) * high);
+            memcpy(set->Alive, alive, high);
+            memcpy(set->FreeStack, freeStack, sizeof(u32) * freeCount);
+        }
         memset(set->Alive + high, 0, newDenseCapacity - high);
         RebuildSparse(set);
     }
@@ -157,7 +167,7 @@ namespace SSparseSetInternal
         set.DenseCapacity = initialCapacity;
         set.SparseCapacity = NextPow2(initialCapacity * 2);
         if (set.SparseCapacity < 1024) set.SparseCapacity = 1024;
-        set.Values = SArena_PushArrayNoZero<TValue>(valuesArena, set.DenseCapacity);
+        set.Values = SArena_PushArrayRaw<TValue>(valuesArena, set.DenseCapacity);
         AllocateIndex(&set, indexArena);
         memset(set.Alive, 0, set.DenseCapacity);
         ClearSparse(&set);

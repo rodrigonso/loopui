@@ -39,7 +39,7 @@ namespace Gallery
             constexpr u32 side = 64;
             const Color from = UI::Theme::GetAccentSwatch(UI::Theme::Accent::Violet).Fill;
             const Color to = UI::Theme::GetAccentSwatch(UI::Theme::Accent::Amber).Fill;
-            u8* pixels = (u8*)SArena_Alloc(UI::GetArena(), side * side * 4, 4);
+            u8* pixels = (u8*)SArena_AllocRaw(UI::GetArena(), side * side * 4, 4);
             for (u32 y = 0; y < side; y++)
             {
                 for (u32 x = 0; x < side; x++)
@@ -222,7 +222,7 @@ namespace Gallery
 
         void Initialize(SArena* permanentArena)
         {
-            g = SArena_PushAndZeroStruct(permanentArena, State);
+            g = SArena_Push<State>(permanentArena);
             g->Progress = 0.5f;
             g->OpenSelected = true;
             g->Tags = UI::TagInput::MakeState(16, 32);

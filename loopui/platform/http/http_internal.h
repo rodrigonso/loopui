@@ -37,7 +37,7 @@ namespace Http::Internal
     struct Slot
     {
         Response Public;
-        SArena Arena;
+        SArena* Arena;
         ParseFn ParseCallback;
         ResponseFn ResponseCallback;
         EventQueue::Queue* Completions;

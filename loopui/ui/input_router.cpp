@@ -206,8 +206,7 @@ namespace UI
         void InsertLogicalEventBefore(Event* before, const Event& evt)
         {
             auto* ctx = g_Context;
-            Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);
-            *e = evt;
+            Event* e = SArena_PushCopy<Event>(ctx->FrameContext->Arena, &evt, 1);
             e->Next = e->Prev = nullptr;
             if (e->Kind == EventKind::MouseMove) ctx->Input.Position = e->Position;
             TrackMouseButtonEdge(*e);
@@ -388,7 +387,7 @@ namespace UI
 
                 if (evt->Kind == EventKind::MouseMove || (evt->Kind == EventKind::PointerUp && evt->PointerButton == ::Input::PointerButton::Left))
                 {
-                    auto* sample = SArena_PushAndZeroStruct(GetArena(), DragSample);
+                    auto* sample = SArena_Push<DragSample>(GetArena());
                     sample->Position = drag.Position = evt->Position;
                     if (last) last->Next = sample;
                     else drag.Samples = sample;
@@ -1339,7 +1338,7 @@ namespace UI
 
         void InitInput(SArena* permanentArena)
         {
-            g_Context->Input.Touch = SArena_PushAndZeroStruct(permanentArena, TouchState);
+            g_Context->Input.Touch = SArena_Push<TouchState>(permanentArena);
         }
 
         void DestroyInput(Context* ctx)
@@ -1745,8 +1744,7 @@ namespace UI
     {
         auto* ctx = g_Context;
         auto& input = ctx->Input;
-        Event* e = SArena_PushStruct(ctx->FrameContext->Arena, Event);
-        *e = evt;
+        Event* e = SArena_PushCopy<Event>(ctx->FrameContext->Arena, &evt, 1);
         e->Next = e->Prev = nullptr;
 
         const f32 scale = ctx->FrameContext->Scale;

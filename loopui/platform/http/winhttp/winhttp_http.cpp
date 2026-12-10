@@ -111,7 +111,7 @@ namespace Http
             S_FAIL_IF(effectivePathLength > UINT32_MAX - extraLength);
 
             const u32 totalLength = effectivePathLength + extraLength;
-            SChar* path = (SChar*)SArena_Alloc(arena, ((size_t)totalLength + 1) * sizeof(SChar), alignof(SChar));
+            SChar* path = SArena_PushArrayRaw<SChar>(arena, (size_t)totalLength + 1);
             S_FAIL_IF(path == nullptr);
 
             u32 offset = 0;
@@ -149,7 +149,7 @@ namespace Http
             }
             S_FAIL_IF(totalLength > UINT32_MAX);
 
-            SChar* block = (SChar*)SArena_Alloc(arena, ((size_t)totalLength + 1) * sizeof(SChar), alignof(SChar));
+            SChar* block = SArena_PushArrayRaw<SChar>(arena, (size_t)totalLength + 1);
             S_FAIL_IF(block == nullptr);
 
             u32 offset = 0;
@@ -339,7 +339,7 @@ namespace Http
                 return ClaimCompletion(slot, true, Error::InvalidResponse, ERROR_FILE_TOO_LARGE, true);
             }
 
-            const SArenaTail tail = SArena_BeginWrite(&slot->Arena, bytesAvailable);
+            const SArenaTail tail = SArena_BeginWrite(slot->Arena, bytesAvailable);
             const u64 room = tail.Available < bodyRoom ? tail.Available : bodyRoom;
             const DWORD readBytes = room < 0xFFFFFFFFu ? (DWORD)room : 0xFFFFFFFFu;
 
@@ -360,10 +360,10 @@ namespace Http
 
             if (!slot->Public.Body)
             {
-                slot->Public.Body = (u8*)slot->Arena.Base + slot->Arena.Used;
+                slot->Public.Body = (u8*)slot->Arena->Base + slot->Arena->Used;
             }
             slot->Public.BodyLengthBytes += bytesRead;
-            SArena_EndWrite(&slot->Arena, bytesRead);
+            SArena_EndWrite(slot->Arena, bytesRead);
 
             if (!::WinHttpQueryDataAvailable(requestHandle, nullptr))
             {
@@ -516,12 +516,12 @@ namespace Http
                 return;
             }
 
-            SChar* host = Internal::CopyString(&slot->Arena, (const SChar*)crackedUrl.Components.lpszHostName,
+            SChar* host = Internal::CopyString(slot->Arena, (const SChar*)crackedUrl.Components.lpszHostName,
                 crackedUrl.Components.dwHostNameLength);
-            SChar* path = BuildRequestPath(&slot->Arena, crackedUrl.Components);
+            SChar* path = BuildRequestPath(slot->Arena, crackedUrl.Components);
 
             DWORD headerLength = 0;
-            SChar* headers = BuildRequestHeaders(&slot->Arena, request.Headers, request.HeaderCount, &headerLength);
+            SChar* headers = BuildRequestHeaders(slot->Arena, request.Headers, request.HeaderCount, &headerLength);
 
             HoldOutstanding();
             native.ConnectionHandle = ::WinHttpConnect(g_session, ToWide(host), crackedUrl.Components.nPort, 0);
@@ -638,7 +638,7 @@ namespace Http
                 ::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), WINHTTP_NO_OUTPUT_BUFFER, &byteCount, &queryIndex);
                 if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER || byteCount < sizeof(SChar)) break;
 
-                SChar* value = (SChar*)SArena_Alloc(slot->Public.Arena, byteCount, alignof(SChar));
+                SChar* value = (SChar*)SArena_AllocRaw(slot->Public.Arena, byteCount, alignof(SChar));
                 queryIndex = index;
                 if (!::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_CUSTOM, ToWide(name), value, &byteCount, &queryIndex)) break;
                 const u32 valueLength = byteCount / sizeof(SChar);
@@ -650,8 +650,7 @@ namespace Http
                 }
                 else
                 {
-                    SChar* joined = (SChar*)SArena_Alloc(slot->Public.Arena,
-                        ((size_t)combinedLength + 2 + valueLength + 1) * sizeof(SChar), alignof(SChar));
+                    SChar* joined = SArena_PushArrayRaw<SChar>(slot->Public.Arena, (size_t)combinedLength + 2 + valueLength + 1);
                     SStr_CopyRaw(joined, combined, combinedLength);
                     joined[combinedLength] = u',';
                     joined[combinedLength + 1] = u' ';

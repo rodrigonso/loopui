@@ -15,7 +15,7 @@ namespace Harness::Cli
         {
             u32 capacity = 1;
             for (u32 i = 1; i < arguments.Count; ++i) capacity += SStr_Length(arguments.Values[i]) * 2 + 3;
-            auto* text = (SChar*)SArena_Alloc(&g_arena, (size_t)capacity * sizeof(SChar), alignof(SChar));
+            auto* text = SArena_PushArrayRaw<SChar>(g_arena, capacity);
             u32 length = 0;
             for (u32 i = 1; i < arguments.Count; ++i)
             {
@@ -42,14 +42,14 @@ namespace Harness::Cli
             return text;
         }
 
-        Json::Value DetailJson(const Json::Value& value) { return Shorten(Json::Serialize(&g_arena, value, false), c_maxDetail); }
+        Json::Value DetailJson(const Json::Value& value) { return Shorten(Json::Serialize(g_arena, value, false), c_maxDetail); }
 
         u64 SessionPid(const SChar* session, const SChar* extension)
         {
             SChar path[c_maxPath];
             byte* data = nullptr;
             u64 size = 0, pid = 0;
-            if (!SessionFile(session, extension, path) || !FileSystem::ReadEntireFile(path, &g_arena, &data, &size, 64)) return 0;
+            if (!SessionFile(session, extension, path) || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 64)) return 0;
             for (u64 i = 0; i < size && data[i] >= '0' && data[i] <= '9'; ++i) pid = pid * 10 + (data[i] - '0');
             return pid;
         }
@@ -64,7 +64,7 @@ namespace Harness::Cli
         void Print(const SChar* text)
         {
             u32 length = 0;
-            const char* bytes = Utf8(&g_arena, text, &length);
+            const char* bytes = Utf8(g_arena, text, &length);
             if (g_watching && !Platform::WriteOutput(bytes, length)) g_watching = false;
         }
         void Color(const char* escape)
@@ -75,7 +75,7 @@ namespace Harness::Cli
         void PrintEntry(const char* bytes, u32 length)
         {
             Json::Value entry;
-            const auto* command = Protocol::Decode(&g_arena, bytes, length, &entry) ? Field(&entry, S("command")) : nullptr;
+            const auto* command = Protocol::Decode(g_arena, bytes, length, &entry) ? Field(&entry, S("command")) : nullptr;
             if (!String(command)) return;
             const auto* exit = Field(&entry, S("exit"));
             const u32 code = exit ? Json::AsUInt(exit) : 0;
@@ -140,7 +140,7 @@ namespace Harness::Cli
         SChar pid[32];
         u32 pidLength = 0;
         SStr_Format(pid, S("%llu"), (unsigned long long)Platform::CurrentProcessID());
-        const char* pidBytes = Utf8(&g_arena, pid, &pidLength);
+        const char* pidBytes = Utf8(g_arena, pid, &pidLength);
         FileSystem::WriteEntireFileAtomic(path, pidBytes, pidLength);
     }
 
@@ -197,7 +197,7 @@ namespace Harness::Cli
         }
         else if (!Json::IsNull(&g_result)) Set(&entry, S("result"), DetailJson(g_result));
         u32 length = 0;
-        const char* text = Protocol::Encode(&g_arena, entry, &length);
+        const char* text = Protocol::Encode(g_arena, entry, &length);
         Platform::AppendFile(path, text, length);
     }
 
@@ -248,12 +248,12 @@ namespace Harness::Cli
         Color("\x1b[0m");
 
         u64 offset = 0;
-        ReadActivityTail(log, (u32)tail, &g_arena, &offset, PrintLine, nullptr);
+        ReadActivityTail(log, (u32)tail, g_arena, &offset, PrintLine, nullptr);
         while (g_watching)
         {
-            SArena_Reset(&g_arena);
+            SArena_Reset(g_arena);
             Platform::Pause(100);
-            PollActivityLog(log, &g_arena, &offset, PrintLine, nullptr);
+            PollActivityLog(log, g_arena, &offset, PrintLine, nullptr);
         }
         return 0;
     }
