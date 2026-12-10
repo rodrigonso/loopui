@@ -6,6 +6,7 @@
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/mman.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <CommonCrypto/CommonDigest.h>
@@ -897,6 +898,80 @@ namespace Harness::Platform
         if (!ok) unlink(script);
         SArena_Release(&arena);
         return ok;
+    }
+
+    bool OpenDetached(const SChar* const* arguments, u32 count)
+    {
+        SArena arena = SArena_MakeSmall();
+        auto** argv = (char**)SArena_Alloc(&arena, ((size_t)count + 1) * sizeof(char*), alignof(char*));
+        for (u32 i = 0; i < count; ++i)
+        {
+            const u32 units = SStr_Length(arguments[i]);
+            const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
+            argv[i] = (char*)SArena_Alloc(&arena, (size_t)bytes + 1, 1);
+            SStr_ToUtf8(arguments[i], units, argv[i], bytes);
+            argv[i][bytes] = 0;
+        }
+        argv[count] = nullptr;
+
+        bool launched = false;
+        posix_spawn_file_actions_t actions;
+        posix_spawnattr_t attributes;
+        if (!posix_spawn_file_actions_init(&actions))
+        {
+            if (!posix_spawnattr_init(&attributes))
+            {
+                sigset_t defaults;
+                sigemptyset(&defaults);
+                sigaddset(&defaults, SIGPIPE);
+                pid_t pid = 0;
+                launched = !posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+                    && !posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
+                    && !posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO)
+                    && !posix_spawnattr_setsigdefault(&attributes, &defaults)
+                    && !posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF)
+                    && !posix_spawnp(&pid, argv[0], &actions, &attributes, argv, environ);
+                posix_spawnattr_destroy(&attributes);
+            }
+            posix_spawn_file_actions_destroy(&actions);
+        }
+        SArena_Release(&arena);
+        return launched;
+    }
+
+    bool OpenMappedFile(const SChar* path, u64 size, bool create, bool writable, MappedFile* out)
+    {
+        *out = {};
+        if (!path || !path[0] || !size) return false;
+        char name[PATH_MAX];
+        if (!Utf8(path, name, sizeof(name))) return false;
+        const int flags = (writable ? O_RDWR : O_RDONLY) | (create ? O_CREAT : 0) | O_CLOEXEC;
+        const int fd = open(name, flags, 0600);
+        if (fd < 0) return false;
+        struct stat info = {};
+        if (fstat(fd, &info) != 0 || (!create && (u64)info.st_size < size))
+        {
+            close(fd);
+            return false;
+        }
+        if (create && (u64)info.st_size < size && ftruncate(fd, (off_t)size) != 0)
+        {
+            close(fd);
+            return false;
+        }
+        void* view = mmap(nullptr, (size_t)size, writable ? (PROT_READ | PROT_WRITE) : PROT_READ, MAP_SHARED, fd, 0);
+        close(fd);
+        if (view == MAP_FAILED) return false;
+        out->View = view;
+        out->Size = size;
+        return true;
+    }
+
+    void CloseMappedFile(MappedFile* file)
+    {
+        if (!file) return;
+        if (file->View && file->Size) munmap(file->View, (size_t)file->Size);
+        *file = {};
     }
 
     bool EnableColors() { return isatty(STDOUT_FILENO) != 0; }

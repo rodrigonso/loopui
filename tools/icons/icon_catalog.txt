@@ -125,6 +125,7 @@ ZoomIn              fluent=ZoomIn               sf=plus.magnifyingglass
 ZoomOut             fluent=ZoomOut              sf=minus.magnifyingglass
 FullScreen          fluent=FullScreen           sf=arrow.up.left.and.arrow.down.right
 BackToWindow        fluent=BackToWindow         sf=arrow.down.right.and.arrow.up.left
+FitPage             fluent=FitPage              sf=viewfinder
 List                fluent=List                 sf=list.bullet
 Grid                fluent=GridView             sf=square.grid.2x2
 View                fluent=View                 sf=eye

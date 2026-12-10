@@ -22,6 +22,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 - Added component state lifecycle counters (`states.live`, `states.created`, `states.released`,
   `states.change`), per-pool breakdown (`memory.pools`), `SPool` crash-region attribution, and
   hot-reload orphan state leak checks to the harness and runtime.
+- Added `loopui query --interactive` to return compact summaries of visible interactive elements
+  (with `disabled`, `selected`, `clipped`, `scrollable`, `focused`, and scalar state fields), plus
+  richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`) and `id`/`name`
+  cross-suggestions on `missing_target`.
+- Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` / `loopui dev` to
+  open a live LoopUI window showing the offscreen screen an agent is driving alongside the session's
+  activity log, backed by a zero-overhead-when-unattached double-buffered memory-mapped frame
+  transport (`Harness::LiveFrame`).
 
 ### Changed
 

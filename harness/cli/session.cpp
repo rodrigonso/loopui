@@ -21,6 +21,7 @@ namespace Harness::Cli
             Set(&info, S("endpoint"), Text(g_session.Endpoint));
             Set(&info, S("dataDir"), Text(g_session.DataDirectory));
             Set(&info, S("console"), Json::MakeBool(g_session.Console));
+            Set(&info, S("view"), Json::MakeBool(g_session.View));
             const LaunchOptions& launch = g_session.Launch;
             Set(&info, S("reducedMotion"), Json::MakeBool(launch.ReducedMotion));
             if (launch.Size.Width)
@@ -175,6 +176,7 @@ namespace Harness::Cli
 
     Session g_session;
     bool g_openConsole = false;
+    bool g_openView = false;
     bool g_connected = false;
 
     bool ValidSessionName(const SChar* name)
@@ -225,6 +227,7 @@ namespace Harness::Cli
         if (!Protocol::Decode(&g_arena, (const char*)data, (u32)size, &value) || !Json::IsObject(&value)) return true;
         const auto* pid = Field(&value, S("pid"));
         const auto* console = Field(&value, S("console"));
+        const auto* view = Field(&value, S("view"));
         const auto* reducedMotion = Field(&value, S("reducedMotion"));
         const auto* scale = Field(&value, S("scale"));
         const auto* dimensions = Field(&value, S("size"));
@@ -237,6 +240,7 @@ namespace Harness::Cli
         g_session.DataDirectory = StringField(&value, S("dataDir"));
         g_session.Pid = (u64)Json::AsNumber(pid);
         g_session.Console = console && Json::AsBool(console);
+        g_session.View = view && Json::AsBool(view);
         LaunchOptions& launch = g_session.Launch;
         launch.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
         if (width && height) launch.Size = { Json::AsUInt(width), Json::AsUInt(height) };
@@ -377,10 +381,10 @@ namespace Harness::Cli
         return result;
     }
 
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, const LaunchOptions& launch)
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, bool view, const LaunchOptions& launch)
     {
         StopApp();
-        SChar directory[c_maxPath], endpoint[32], output[c_maxPath], dimensions[32], scale[16];
+        SChar directory[c_maxPath], endpoint[32], output[c_maxPath], livePrefix[c_maxPath], dimensions[32], scale[16];
         if (dataDirectory)
         {
             if (!Platform::FullPath(dataDirectory, directory, c_maxPath)) return Invalid(S("The data directory is not a valid path."));
@@ -393,8 +397,13 @@ namespace Harness::Cli
             return FailTransport(S("launch_failed"));
         }
         SStr_Format(endpoint, S("loopui-%016llx"), (unsigned long long)Random());
-        const SChar* arguments[14] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
+        const SChar* arguments[16] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
         u32 count = 5;
+        if (SessionFile(g_session.Name, S(""), livePrefix))
+        {
+            arguments[count++] = S("--live-frame");
+            arguments[count++] = livePrefix;
+        }
         if (launch.Size.Width)
         {
             SStr_Format(dimensions, S("%ux%u"), launch.Size.Width, launch.Size.Height);
@@ -430,6 +439,7 @@ namespace Harness::Cli
         g_session.DataDirectory = Text(directory).StringValue.Chars;
         g_session.Pid = process.Id;
         g_session.Console = console;
+        g_session.View = view;
         g_session.Launch = launch;
         bool ok = SaveSession();
         const u64 deadline = Time::GetTickCountUs() + (u64)c_replyTimeoutMs * 1000;
@@ -518,8 +528,9 @@ namespace Harness::Cli
         LaunchOptions launch;
         if (!ParseLaunchOptions(&launch)) return;
         g_openConsole = Has(OConsole);
+        g_openView = Has(OView);
         if (LoadSession() && ResolveApp(requested, executable, &app) && CheckBuilt(executable))
-            StartApp(app, executable, g_values[ODataDir], Has(OConsole), launch);
+            StartApp(app, executable, g_values[ODataDir], Has(OConsole), Has(OView), launch);
     }
 
     void Stop()

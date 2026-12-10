@@ -51,7 +51,7 @@ loopui <command> [arguments] [--session NAME]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--console] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` defaults to the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
+| `start [app\|path] [--console] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` defaults to the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity, and `--view` opens a live window showing the screen the agent sees (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the app. Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
@@ -66,11 +66,12 @@ loopui <command> [arguments] [--session NAME]
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `watch [--tail N]` | Prints the last N commands (default 10) run in the session, then each new one as it runs, until stopped. For a person: it never returns on its own. |
+| `view [--tail N]` | Opens a live LoopUI window displaying the offscreen frames and recent activity log (default 50 entries) for the session until closed. For a person: it never returns on its own. |
 | `resize W H` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `theme`, `scale`, `motion`, and `dark`, the theme the app shows. An app that follows the system switches theme; one set to its own theme keeps it, and `dark` says which it shows. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` and `dev` take them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c] [--diagnostics]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags and scalar values) of visible interactive elements unless `--fields` is specified. |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
@@ -126,7 +127,7 @@ are separated by spaces; `"..."` quotes with the escapes `\"`, `\\`, `\n` and `\
 quotes literally. Blank lines and lines starting with `#` are skipped. Every line uses the
 script's `--session` and prints its own result with a `line` number. The script stops at the
 first failure unless `--keep-going`, and exits with the worst code of its lines. A script cannot
-`run` another, or `watch`, `dev`, `test` or `new`; neither can a test.
+`run` another, or `watch`, `view`, `dev`, `test` or `new`; neither can a test.
 
 **Smaller output.** `--fields` keeps only the named element fields (a dotted path such as
 `data.value` keeps one nested value), always with `id` and `elementId`. `query --depth N` keeps
@@ -160,14 +161,18 @@ must set `STARTF_USESTDHANDLES` with null standard handles so children bind to t
 rather than inheriting the log file.
 
 **Offscreen.** The app runs offscreen, so it needs no desktop window and never takes OS input.
-To see what it looks like, take a `screenshot`.
+To see what it looks like, take a `screenshot`, or attach `loopui view` to watch the live screen.
 
-**Watching an agent.** Every command appends one JSON line (time, command, exit code, and the
-error or a shortened result) to the session's activity log, `LoopUI/sessions/KEY/NAME.log` next to
-the session file. `loopui watch` follows it and prints each command as it runs, so a person can
-see what an agent is doing; run it in any terminal. `start --console` opens a console window
-running `watch` for the session, unless a watcher is already following it, and `dev` reopens
-it if it was closed. The window stays open across `stop` and `start` until you close it.
+**Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
+and the error or result payload) to the session's activity log, `LoopUI/sessions/KEY/NAME.log`
+next to the session file. `loopui watch` follows it in a terminal and prints each command as it
+runs; `start --console` opens a console window running `watch` for the session. `loopui view` opens
+a live LoopUI window showing the actual rendered frames from the offscreen app alongside an
+activity sidebar (with collapsible runs, filters, and expandable JSON payloads) and a footer bar
+with live frame metadata and a fit / 1:1 toggle; `start --view` and `dev --view` launch it detached
+unless a viewer is already open for the session. When no viewer is attached, frame publishing does
+zero readback work and never perturbs `perf` counts. Both windows stay open across `stop`,
+`reload`, and `start` until you close them.
 
 ## Edit, build, look
 
@@ -184,8 +189,8 @@ rebuilds only `<App>_module` and reloads the module inside the running process. 
 app's in-memory state resets (`App::Shutdown` → `App::Initialize`), so `--script` is how it gets
 back to the screen being worked on, using a few `click` and `type` lines that `run` would take.
 What the app saved survives, because an app the session has run before keeps its data directory,
-`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion` and `--console`; give an option to
-change it. Without a name, `dev` builds the app the session last ran. It takes an app's name, not
+`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`, `--console` and `--view`; give an
+option to change it. Without a name, `dev` builds the app the session last ran. It takes an app's name, not
 a path: an app started from a path has no build to bring up to date.
 
 ### Hot reload
@@ -659,7 +664,9 @@ does: wait on a condition there, or start the app with `--reduced-motion`.
 - It must be enabled (`disabled_target`), visible, with it and its visual ancestors above zero
   opacity (`invisible_target`), and untransformed (`transformed_target`).
 - Its `geometry.hit` area (its `border` when `hit` is absent) must not be empty
-  (`clipped_target`). Virtualized items must first be scrolled into the built tree.
+  (`clipped_target`). A `clipped_target` includes the element's `border` rect, and when a
+  scrollable ancestor can move it into view, `scrollTarget` and the signed `scrollDelta` (`x`, `y`)
+  to pass to `scroll`. Virtualized items must first be scrolled into the built tree.
 - The engine moves the pointer to the centre of `hit`, or to `--offset` within it
   (`outside_target` when the offset is not inside), and steps until the target holds still under
   it, since hover can open an overlay or move a control (`moving_target`). The pointer then rests

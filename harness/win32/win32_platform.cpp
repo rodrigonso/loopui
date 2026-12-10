@@ -866,6 +866,89 @@ namespace Harness::Platform
         return launched;
     }
 
+    bool OpenDetached(const SChar* const* arguments, u32 count)
+    {
+        constexpr u32 c_lineCapacity = 32768;
+        SArena arena = SArena_MakeSmall();
+        auto* line = (wchar_t*)SArena_Alloc(&arena, c_lineCapacity * sizeof(wchar_t), alignof(wchar_t));
+        u32 length = 0;
+        line[0] = 0;
+        for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
+        STARTUPINFOW startup = {};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION information = {};
+        const DWORD flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        bool launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB,
+            nullptr, nullptr, &startup, &information) != FALSE;
+        if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
+            launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup,
+                &information) != FALSE;
+        if (launched)
+        {
+            CloseHandle(information.hThread);
+            CloseHandle(information.hProcess);
+        }
+        SArena_Release(&arena);
+        return launched;
+    }
+
+    bool OpenMappedFile(const SChar* path, u64 size, bool create, bool writable, MappedFile* out)
+    {
+        *out = {};
+        if (!path || !path[0] || !size) return false;
+        const DWORD access = writable ? (GENERIC_READ | GENERIC_WRITE) : GENERIC_READ;
+        const DWORD disposition = create ? OPEN_ALWAYS : OPEN_EXISTING;
+        HANDLE file = CreateFileW((LPCWSTR)path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+
+        LARGE_INTEGER existing = {};
+        if (!GetFileSizeEx(file, &existing) || (!create && (u64)existing.QuadPart < size))
+        {
+            CloseHandle(file);
+            return false;
+        }
+        if (create && (u64)existing.QuadPart < size)
+        {
+            LARGE_INTEGER target = {};
+            target.QuadPart = (LONGLONG)size;
+            if (!SetFilePointerEx(file, target, nullptr, FILE_BEGIN) || !SetEndOfFile(file))
+            {
+                CloseHandle(file);
+                return false;
+            }
+        }
+
+        const DWORD protect = writable ? PAGE_READWRITE : PAGE_READONLY;
+        HANDLE mapping = CreateFileMappingW(file, nullptr, protect, (DWORD)(size >> 32), (DWORD)(size & 0xFFFFFFFFu), nullptr);
+        if (!mapping)
+        {
+            CloseHandle(file);
+            return false;
+        }
+        void* view = MapViewOfFile(mapping, writable ? FILE_MAP_ALL_ACCESS : FILE_MAP_READ, 0, 0, (SIZE_T)size);
+        if (!view)
+        {
+            CloseHandle(mapping);
+            CloseHandle(file);
+            return false;
+        }
+        out->View = view;
+        out->Size = size;
+        out->FileHandle = file;
+        out->MapHandle = mapping;
+        return true;
+    }
+
+    void CloseMappedFile(MappedFile* file)
+    {
+        if (!file) return;
+        if (file->View) UnmapViewOfFile(file->View);
+        if (file->MapHandle) CloseHandle((HANDLE)file->MapHandle);
+        if (file->FileHandle) CloseHandle((HANDLE)file->FileHandle);
+        *file = {};
+    }
+
     bool EnableColors()
     {
         const HANDLE output = ::GetStdHandle(STD_OUTPUT_HANDLE);

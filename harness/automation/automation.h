@@ -16,6 +16,8 @@ namespace Harness::Automation
     {
         Host::Offscreen::Instance* Host = nullptr;
         const SChar* ImageDirectory = nullptr;
+        void (*OnFrame)(void* user) = nullptr;
+        void* OnFrameUser = nullptr;
     };
 
     Engine* Create(const EngineDesc& desc);

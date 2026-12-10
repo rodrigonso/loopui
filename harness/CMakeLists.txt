@@ -11,7 +11,7 @@ set_source_files_properties(${_harness_platform} PROPERTIES SKIP_PRECOMPILE_HEAD
 
 # The automation engine that drives an app in an offscreen host, the wire protocol, the reader of
 # crash reports, and the operating-system services the harness and the CLI share. C++ tests link it to drive apps the way the CLI does.
-add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp diagnostics.cpp protocol.cpp ${_harness_platform})
+add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp diagnostics.cpp live_frame.cpp protocol.cpp ${_harness_platform})
 add_library(LoopUI::Automation ALIAS LoopUIAutomation)
 target_link_libraries(LoopUIAutomation PUBLIC LoopUI::LoopUI)
 if(WIN32)
@@ -47,7 +47,8 @@ if(LOOPUI_BUILD_CLI)
         cli/sdk.cpp
         cli/session.cpp
         cli/test.cpp
-        cli/upgrade.cpp)
+        cli/upgrade.cpp
+        cli/view.cpp)
     target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
     target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
     target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
@@ -56,6 +57,13 @@ if(LOOPUI_BUILD_CLI)
         RUNTIME_OUTPUT_DIRECTORY "${_loopui_cli_directory}/$<CONFIG>")
     loopui_configure_compilation(LoopUICli)
     if(WIN32)
+        set(_cli_manifest "${_loopui_root}/cmake/windows/LoopUIApp.manifest")
+        file(REAL_PATH "${_cli_manifest}" _cli_manifest)
+        string(REPLACE "\\" "/" _cli_manifest_rc "${_cli_manifest}")
+        set(_cli_rc "${CMAKE_CURRENT_BINARY_DIR}/LoopUICli.manifest.rc")
+        file(CONFIGURE OUTPUT "${_cli_rc}" CONTENT "1 24 \"${_cli_manifest_rc}\"\n")
+        set_source_files_properties("${_cli_rc}" PROPERTIES OBJECT_DEPENDS "${_cli_manifest}")
+        target_sources(LoopUICli PRIVATE "${_cli_rc}")
         target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     endif()
     if(LOOPUI_HOT_RELOAD)

@@ -35,6 +35,8 @@ namespace Harness::Automation
         Host::Offscreen::Instance* Host = nullptr;
         SChar ImageDirectory[c_maxPath] = {};
         bool HasImageDirectory = false;
+        void (*OnFrame)(void* user) = nullptr;
+        void* OnFrameUser = nullptr;
 
         SArena Arena = {};
         SArena LineArena = {};
@@ -129,6 +131,7 @@ namespace Harness::Automation
             g->HasRoot = false;
             if (output.ShutdownRequested) return FailFatal(S("app_closed"));
             g->Frame = output.Frame;
+            if (g->OnFrame) g->OnFrame(g->OnFrameUser);
             return true;
         }
 
@@ -369,6 +372,23 @@ namespace Harness::Automation
                 u64 Distance;
             } best[c_maxSuggestions];
             u32 found = 0;
+            const auto matchField = [&](const SChar* query, const SChar* actual, u32* distance, bool* exact) -> bool
+            {
+                if (Is(actual, query))
+                {
+                    *distance = 0;
+                    *exact = true;
+                    return true;
+                }
+                *exact = false;
+                if (!*actual)
+                {
+                    *distance = UINT32_MAX;
+                    return false;
+                }
+                *distance = Distance(query, actual);
+                return Near(query, actual, *distance);
+            };
             const auto* elements = Elements();
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
@@ -380,13 +400,33 @@ namespace Harness::Automation
                     if (!wanted[k]) continue;
                     const auto* value = Field(element, c_keys[k]);
                     const SChar* actual = String(value) ? Json::AsString(value) : S("");
-                    if (Is(actual, wanted[k]))
+                    u32 distance = UINT32_MAX;
+                    bool exact = false;
+                    if (matchField(wanted[k], actual, &distance, &exact))
                     {
-                        anyEqual = true;
+                        if (exact) anyEqual = true;
+                        else
+                        {
+                            ++candidate.Inexact;
+                            candidate.Distance += distance;
+                        }
                         continue;
                     }
-                    const u32 distance = Distance(wanted[k], actual);
-                    allNear = allNear && *actual && Near(wanted[k], actual, distance);
+                    const u32 altKey = k == 0 && !wanted[2] ? 2u : (k == 2 && !wanted[0] ? 0u : 3u);
+                    if (altKey < 3)
+                    {
+                        const auto* altValue = Field(element, c_keys[altKey]);
+                        const SChar* altActual = String(altValue) ? Json::AsString(altValue) : S("");
+                        u32 altDistance = UINT32_MAX;
+                        bool altExact = false;
+                        if (matchField(wanted[k], altActual, &altDistance, &altExact))
+                        {
+                            candidate.Inexact += altExact ? 1u : 2u;
+                            candidate.Distance += altDistance;
+                            continue;
+                        }
+                    }
+                    allNear = false;
                     ++candidate.Inexact;
                     candidate.Distance += distance;
                 }
@@ -534,6 +574,68 @@ namespace Harness::Automation
             const auto* visual = Field(element, S("visualParent"));
             return ByIdentity(visual ? visual : Field(element, S("parent")));
         }
+        i32 ScrollDeltaAxis(f64 elMin, f64 elMax, f64 clipMin, f64 clipMax, f64 pos, f64 overflow)
+        {
+            if (overflow <= 0 || clipMax <= clipMin) return 0;
+            if (elMax > clipMax && elMin > clipMin)
+            {
+                const f64 need = fmin(elMax - clipMax, elMin - clipMin);
+                const f64 room = fmax(0.0, overflow - pos);
+                return room > 0 ? (i32)ceil(fmin(need, room)) : 0;
+            }
+            if (elMin < clipMin && elMax < clipMax)
+            {
+                const f64 need = fmax(elMin - clipMin, elMax - clipMax);
+                const f64 room = fmax(0.0, pos);
+                return room > 0 ? (i32)floor(fmax(need, -room)) : 0;
+            }
+            return 0;
+        }
+        void DescribeClipped(const Json::Value* element)
+        {
+            const auto* border = Field(Field(element, S("geometry")), S("border"));
+            if (!border) return;
+            Detail(S("border"), Copy(border));
+            const f64 elW = Number(border, S("width"));
+            const f64 elH = Number(border, S("height"));
+            if (elW <= 0 || elH <= 0) return;
+            const f64 elL = Number(border, S("x"));
+            const f64 elT = Number(border, S("y"));
+            const f64 elR = elL + elW;
+            const f64 elB = elT + elH;
+            for (const auto* ancestor = VisualParent(element); ancestor; ancestor = VisualParent(ancestor))
+            {
+                const auto* scroll = Field(ancestor, S("scroll"));
+                if (!scroll) continue;
+                const auto* ag = Field(ancestor, S("geometry"));
+                const auto* box = Field(ag, S("content"));
+                if (!box) box = Field(ag, S("border"));
+                if (!box) continue;
+                f64 clipL = Number(box, S("x")), clipT = Number(box, S("y"));
+                f64 clipR = clipL + Number(box, S("width")), clipB = clipT + Number(box, S("height"));
+                if (const auto* hit = Field(ag, S("hit")))
+                {
+                    const f64 hitL = Number(hit, S("x")), hitT = Number(hit, S("y"));
+                    clipL = fmax(clipL, hitL);
+                    clipT = fmax(clipT, hitT);
+                    clipR = fmin(clipR, hitL + Number(hit, S("width")));
+                    clipB = fmin(clipB, hitT + Number(hit, S("height")));
+                }
+                const auto* tx = Field(scroll, S("targetX"));
+                const auto* ty = Field(scroll, S("targetY"));
+                const f64 posX = tx && Json::IsNumber(tx) ? tx->NumberValue : Number(scroll, S("x"));
+                const f64 posY = ty && Json::IsNumber(ty) ? ty->NumberValue : Number(scroll, S("y"));
+                const i32 dx = ScrollDeltaAxis(elL, elR, clipL, clipR, posX, Number(scroll, S("overflowWidth")));
+                const i32 dy = ScrollDeltaAxis(elT, elB, clipT, clipB, posY, Number(scroll, S("overflowHeight")));
+                if (dx == 0 && dy == 0) continue;
+                Detail(S("scrollTarget"), Describe(ancestor));
+                auto delta = Object();
+                Set(&delta, S("x"), Json::MakeNumber(dx));
+                Set(&delta, S("y"), Json::MakeNumber(dy));
+                Detail(S("scrollDelta"), delta);
+                return;
+            }
+        }
         const SChar* AimPoint(const Json::Value* element, Point32* point, const Point32* offset = nullptr)
         {
             if (Flag(Field(element, S("behavior")), S("disabled"))) return S("disabled_target");
@@ -547,7 +649,11 @@ namespace Harness::Automation
             if (!hit) hit = Field(geometry, S("border"));
             const f64 width = Number(hit, S("width"));
             const f64 height = Number(hit, S("height"));
-            if (width <= 0 || height <= 0) return S("clipped_target");
+            if (width <= 0 || height <= 0)
+            {
+                DescribeClipped(element);
+                return S("clipped_target");
+            }
             if (offset && (offset->X >= width || offset->Y >= height))
             {
                 Detail(S("hit"), Copy(hit));
@@ -1189,7 +1295,11 @@ namespace Harness::Automation
             if (top < 0) top = 0;
             if (right > frameWidth) right = frameWidth;
             if (bottom > frameHeight) bottom = frameHeight;
-            if (right <= left || bottom <= top) return Fail(S("clipped_target"));
+            if (right <= left || bottom <= top)
+            {
+                DescribeClipped(target);
+                return Fail(S("clipped_target"));
+            }
             *region = { left, top, right, bottom };
             return true;
         }
@@ -1327,10 +1437,76 @@ namespace Harness::Automation
             return true;
         }
 
+        bool IsClipped(const Json::Value* element)
+        {
+            const auto* geometry = Field(element, S("geometry"));
+            const auto* hit = Field(geometry, S("hit"));
+            if (!hit) hit = Field(geometry, S("border"));
+            return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
+        }
+
+        bool HasScrollOverflow(const Json::Value* element)
+        {
+            const auto* scroll = Field(element, S("scroll"));
+            return scroll && (Number(scroll, S("overflowWidth")) > 0 || Number(scroll, S("overflowHeight")) > 0);
+        }
+
+        bool IsInteractive(const Json::Value* element)
+        {
+            const auto* border = Field(Field(element, S("geometry")), S("border"));
+            if (!border || Number(border, S("width")) <= 0 || Number(border, S("height")) <= 0) return false;
+            for (const auto* ancestor = element; ancestor; ancestor = VisualParent(ancestor))
+                if (Transparent(ancestor)) return false;
+            const auto* behavior = Field(element, S("behavior"));
+            return Flag(behavior, S("clickable")) || Flag(behavior, S("keyboardFocusable"))
+                || Flag(behavior, S("draggable")) || Flag(behavior, S("droppable"))
+                || HasScrollOverflow(element);
+        }
+
+        Json::Value DescribeInteractive(const Json::Value* element)
+        {
+            auto result = Describe(element);
+            const auto* behavior = Field(element, S("behavior"));
+            if (Flag(behavior, S("disabled"))) Set(&result, S("disabled"), Json::MakeBool(true));
+            if (Flag(behavior, S("selected"))) Set(&result, S("selected"), Json::MakeBool(true));
+            if (IsClipped(element)) Set(&result, S("clipped"), Json::MakeBool(true));
+            if (HasScrollOverflow(element)) Set(&result, S("scrollable"), Json::MakeBool(true));
+            if (const auto* focus = Field(Field(element, S("state")), S("keyboardFocus"));
+                String(focus) && !Is(Json::AsString(focus), S("none")))
+                Set(&result, S("focused"), Json::MakeBool(true));
+            if (const auto* data = Field(element, S("data")))
+            {
+                constexpr const SChar* c_dataKeys[] = { S("value"), S("on"), S("checked"), S("expanded") };
+                for (const SChar* key : c_dataKeys)
+                {
+                    const auto* v = Field(data, key);
+                    if (!v || Json::IsNull(v) || Json::IsObject(v) || Json::IsArray(v)) continue;
+                    if (String(v))
+                    {
+                        const SChar* text = Json::AsString(v);
+                        constexpr u32 c_maxLen = 120;
+                        if (v->StringValue.Length > c_maxLen)
+                        {
+                            SChar* truncated = (SChar*)SArena_Alloc(&g->Arena, (c_maxLen + 4) * sizeof(SChar), alignof(SChar));
+                            memcpy(truncated, text, c_maxLen * sizeof(SChar));
+                            truncated[c_maxLen] = u'.';
+                            truncated[c_maxLen + 1] = u'.';
+                            truncated[c_maxLen + 2] = u'.';
+                            truncated[c_maxLen + 3] = 0;
+                            Set(&result, key, Text(truncated));
+                        }
+                        else Set(&result, key, Text(text));
+                    }
+                    else Set(&result, key, *v);
+                }
+            }
+            return result;
+        }
+
         void QueryCommand(const Command& c)
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
-            if (!Target(c) && !c.OnlyDiagnostics)
+            if (!Target(c) && !c.OnlyDiagnostics && !c.OnlyInteractive)
             {
                 g->Result = View(c.Depth, fields);
                 return;
@@ -1346,8 +1522,12 @@ namespace Harness::Automation
                     const auto* diagnostics = Field(element, S("diagnostics"));
                     if (!diagnostics || !Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
                 }
+                if (c.OnlyInteractive && !IsInteractive(element)) continue;
                 const bool matched = hasTarget ? MatchesWithin(element, &c.Target, c.Depth) : Depth(element, nullptr, c.Depth) >= 0;
-                if (matched) Json::ArrayPush(&g->Arena, &g->Result, fields ? Project(element, *fields) : *element);
+                if (!matched) continue;
+                Json::Value entry = fields ? Project(element, *fields)
+                    : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
+                Json::ArrayPush(&g->Arena, &g->Result, entry);
             }
         }
 
@@ -2176,6 +2356,8 @@ namespace Harness::Automation
         *engine = {};
         engine->Permanent = permanent;
         engine->Host = desc.Host;
+        engine->OnFrame = desc.OnFrame;
+        engine->OnFrameUser = desc.OnFrameUser;
         if (desc.ImageDirectory)
         {
             S_FAIL_IF(SStr_Length(desc.ImageDirectory) >= c_maxPath, S("The image directory path is too long"));
