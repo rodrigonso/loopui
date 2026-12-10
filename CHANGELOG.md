@@ -70,6 +70,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 
 ### Fixed
 
+- Fixed `AppBarOptions::JustifyContent(SpaceBetween|SpaceAround|SpaceEvenly)` so `__content` fills
+  the available bar width, distributes child groups, and registers inter-group gaps as window drag
+  areas.
+- Fixed `Perf` scope tracking during `UI` build so text measurements before an element's
+  `MakeElement` are no longer attributed to a closed sibling container (such as an empty flex
+  spacer), and exempted empty unpainted `FlexGrow > 0` spacers from false-positive `zeroSize`
+  snapshot diagnostics.
 - Fixed `UI::Input::Use()` silently returning `false` when called in `App::Begin()` by resolving
   key-to-action events before `App::Begin()` runs.
 - Fixed `UI::CommandPalette` and `UI::FilterableListView` leaving the active cursor at `-1` after

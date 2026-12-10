@@ -5727,6 +5727,69 @@ namespace
         Close(app);
     }
 
+    struct AppBarSpacerPerfApp
+    {
+        static inline u32 RightClicks = 0;
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginAppBar(S("bar"), UI::AppBarOptions{}.JustifyContent(UI::JustifyContent::SpaceBetween));
+            {
+                UI::BeginContainer(S("left_group"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center));
+                UI::Text(S("left_label"), SString_Literal(frame, S("Left")));
+                UI::EndContainer();
+
+                UI::BeginContainer(S("right_group"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center));
+                if (UI::Button(S("right_btn"), SString_Literal(frame, S("Action"))).Activated()) ++RightClicks;
+                UI::EndContainer();
+            }
+            UI::AppBarPlatformControls();
+            UI::EndAppBar();
+
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+            {
+                UI::BeginContainer(S("toolbar"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center));
+                {
+                    UI::Text(S("lead"), SString_Literal(frame, S("Lead")));
+                    UI::BeginContainer(S("spacer"), UI::ElementOptions{}.FlexGrow(1));
+                    UI::EndContainer();
+                    UI::IconButton(S("after_spacer"), Icons::Id::Settings);
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("collapsed"));
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void AppBarSpacerAndPerfScope()
+    {
+        AppBarSpacerPerfApp::RightClicks = 0;
+        Session* app = OpenFor<AppBarSpacerPerfApp>({ 800, 400 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+
+        const u64 leftX = QueryNumber(engine, S("query left_group --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        const u64 leftW = QueryNumber(engine, S("query left_group --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 rightX = QueryNumber(engine, S("query right_group --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        CHECK(leftX != UINT64_MAX && rightX != UINT64_MAX && rightX > leftX + leftW + 200);
+
+        DO(engine, "click right_btn --wait");
+        CHECK(AppBarSpacerPerfApp::RightClicks == 1);
+
+        CHECK(QueryCount(engine, S("query spacer --diagnostics")) == 0);
+        CHECK(QueryCount(engine, S("query collapsed --diagnostics")) == 1);
+
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf spacer text.requests == 0");
+        Close(app);
+    }
+
     void AgentTrialFixes()
     {
         Host::Config config = {};
@@ -7893,6 +7956,7 @@ namespace
         { "GridCellTextDefaults", GridCellTextDefaults },
         { "Enhancements", Enhancements },
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
+        { "AppBarSpacerAndPerfScope", AppBarSpacerAndPerfScope },
         { "AgentTrialFixes", AgentTrialFixes },
         { "IconSizeIgnoresDisplayScale", IconSizeIgnoresDisplayScale },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },

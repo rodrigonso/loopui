@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -261,9 +262,6 @@ namespace UI::TextInput
         state->_Frame.MinLines = options._MinLines;
         state->_Frame.MaxLines = options._MaxLines;
 
-        const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, fontFamily, fontSize, styleFlags);
-        state->_Frame.Layout = layout;
-
         ElementOptions defaults = Chrome::FieldFrame(size, options._Style)
                                       .Width(SizeFill())
                                       .MinWidth(fitToText ? SizePixels(0) : SizePixels(Sp(c_minFieldWidthDesign)))
@@ -313,6 +311,9 @@ namespace UI::TextInput
         co.Style.Cursor = Cursor::IBeam;
 
         Element& container = BeginContainer<Result>(id, co);
+
+        const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, fontFamily, fontSize, styleFlags);
+        state->_Frame.Layout = layout;
 
         IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
 
@@ -438,6 +439,7 @@ namespace UI::TextInput
         TextCore::State* edit = state->Edit;
 
         ElementResult containerResult = EndContainer();
+        const u32 prevPerfScope = Perf::SetScope(container.PerfPlace);
 
         f32 contentWidth = (f32)(textArea.Geometry.ContentRect.Right - textArea.Geometry.ContentRect.Left);
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
@@ -478,6 +480,7 @@ namespace UI::TextInput
         {
             textArea.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Placeholder, fontFamily, fontSize, styleFlags);
         }
+        Perf::SetScope(prevPerfScope);
         u16 textAreaHeight = TextAreaHeight(layout, frame.LineHeight, frame.MinLines, frame.MaxLines);
         textArea.Layout.Height = SizePixels(textAreaHeight);
         contentHeight = (f32)textAreaHeight;

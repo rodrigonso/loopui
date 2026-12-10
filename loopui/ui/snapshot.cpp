@@ -325,6 +325,13 @@ namespace UI
             const bool empty = emptyW || emptyH;
             const bool zeroW = el.Layout.Width.Kind == SizeKind::Pixels && el.Layout.Width.Value == 0 && el.Layout.FlexGrow == 0;
             const bool zeroH = el.Layout.Height.Kind == SizeKind::Pixels && el.Layout.Height.Value == 0 && el.Layout.FlexGrow == 0;
+            const bool hasBorder = el.Layout.Border.Left || el.Layout.Border.Right || el.Layout.Border.Top || el.Layout.Border.Bottom;
+            const bool spacer = el.Layout.FlexGrow > 0 && !el.Hierarchy.First && !el.Measure
+                                && el.Style.RenderBackground == DefaultRenderBackground
+                                && el.Style.RenderForeground == DefaultRenderForeground
+                                && el.Style.Material == Material::Solid && el.Style.BackgroundColor.A == 0
+                                && !hasBorder && !el.Style.HasShadow
+                                && !el.Behavior.MouseClickable && !el.Behavior.KeyboardFocusable;
             bool inherited = false;
             if (vp)
             {
@@ -333,7 +340,7 @@ namespace UI
             }
             if (!inherited)
             {
-                if (empty && !((!emptyW || zeroW) && (!emptyH || zeroH))) diagnose(S("zeroSize"));
+                if (empty && !spacer && !((!emptyW || zeroW) && (!emptyH || zeroH))) diagnose(S("zeroSize"));
                 else if (!empty && hit.Right <= hit.Left) diagnose(S("clipped"));
                 else if (!empty && !SameRect(hit, border)) diagnose(S("partiallyClipped"));
             }

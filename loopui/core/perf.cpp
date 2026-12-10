@@ -157,9 +157,9 @@ void Perf::ElementBuilt(u32* place, u64 key, const SChar* id, bool created)
     if (!Internal::t_enabled) return;
     Internal::g_counters[(u32)Counter::ElementsBuilt]++;
     Internal::g_counters[(u32)Counter::ElementsCreated] += created;
-    Internal::g_scope = *place = Place(*place, key, id);
-    if (Internal::g_scope == NoElement) return;
-    u32* counts = g_state.Entries[Internal::g_scope].Counts;
+    const u32 slot = *place = Place(*place, key, id);
+    if (slot == NoElement) return;
+    u32* counts = g_state.Entries[slot].Counts;
     counts[(u32)ElementCounter::Built]++;
     counts[(u32)ElementCounter::Created] += created;
 }
@@ -173,9 +173,12 @@ u32 Perf::EnterLayout(u32 place)
     return previous;
 }
 
-void Perf::SetScope(u32 place)
+u32 Perf::SetScope(u32 place)
 {
-    if (Internal::t_enabled) Internal::g_scope = place;
+    if (!Internal::t_enabled) return NoElement;
+    const u32 previous = Internal::g_scope;
+    Internal::g_scope = place;
+    return previous;
 }
 
 void Perf::Reset()
