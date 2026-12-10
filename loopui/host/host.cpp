@@ -92,7 +92,6 @@ namespace Host
                 state->LastFrameTick = 0;
             }
             if (!state->Shown) return;
-            UI::RequestNextFrame(UI::FrameReason::Animation);
 
             SArena* frame = UI::GetArena();
 
@@ -150,6 +149,7 @@ namespace Host
                                                              .Inset(UI::Inset(8, 8, UI::InsetAuto, UI::InsetAuto))
                                                              .BackgroundColor(overlayBg));
                 {
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
                     auto Line = [&](const SChar* id, const SChar* text, u16 fontSize = 11)
                     {
                         const u32 length = (u32)SStr_Length(text);
@@ -262,6 +262,8 @@ namespace Host
         u64 FrameDeltaUs = 0;
         bool HasFrameTime = false;
         u32 FrameReasons = 0;
+        FrameRequester FrameRequesters[FrameOutput::MaxRequesters] = {};
+        u32 FrameRequesterCount = 0;
         u64 DeadlineUs = 0;
         bool HasDeadline = false;
         bool ShutdownRequested = false;
@@ -311,6 +313,8 @@ namespace Host
         FrameOutput FinishOutput(Context* context, FrameOutput output)
         {
             output.Reasons = context->FrameReasons;
+            output.RequesterCount = context->FrameRequesterCount;
+            for (u32 i = 0; i < context->FrameRequesterCount; ++i) output.Requesters[i] = context->FrameRequesters[i];
             output.WakeAtUs = context->HasDeadline ? context->DeadlineUs : 0;
             output.ShutdownRequested = context->ShutdownRequested;
             return output;
@@ -321,7 +325,7 @@ namespace Host
             const u32 reasons = context->FrameReasons;
             Perf::Count(Perf::Counter::Requested, reasons != 0);
             Perf::Count(Perf::Counter::RequestedInput, (reasons & UI::FrameReason::Input) != 0);
-            Perf::Count(Perf::Counter::RequestedAnimation, (reasons & UI::FrameReason::Animation) != 0);
+            Perf::Count(Perf::Counter::RequestedAnimation, (reasons & (UI::FrameReason::Animation | UI::FrameReason::Looping)) != 0);
             Perf::Count(Perf::Counter::RequestedLayout, (reasons & UI::FrameReason::Layout) != 0);
             Perf::Count(Perf::Counter::RequestedWindow, (reasons & UI::FrameReason::Window) != 0);
 
@@ -522,7 +526,23 @@ namespace Host
         Icons::Internal::Bind(context->Icons);
         const UI::Internal::HostCallbacks callbacks = {
             .User = context,
-            .RequestNextFrame = [](void* user, u32 reason) { ((Context*)user)->FrameReasons |= reason; },
+            .RequestNextFrame =
+                [](void* user, u32 reason)
+                {
+                    Context* ctx = (Context*)user;
+                    ctx->FrameReasons |= reason;
+                    const u64 elementId = ctx->Ui ? UI::Internal::CurrentFrameElementID() : 0;
+                    for (u32 i = 0; i < ctx->FrameRequesterCount; ++i)
+                    {
+                        if (ctx->FrameRequesters[i].ElementID == elementId)
+                        {
+                            ctx->FrameRequesters[i].Reasons |= reason;
+                            return;
+                        }
+                    }
+                    if (ctx->FrameRequesterCount < FrameOutput::MaxRequesters)
+                        ctx->FrameRequesters[ctx->FrameRequesterCount++] = { elementId, reason };
+                },
             .RequestFrameAfter =
                 [](void* user, u64 delayUs)
                 {
@@ -613,6 +633,7 @@ namespace Host
         context->FrameDeltaUs = input.DeltaUs < c_maxFrameDeltaUs ? input.DeltaUs : c_maxFrameDeltaUs;
         context->HasFrameTime = true;
         context->FrameReasons = 0;
+        context->FrameRequesterCount = 0;
         if (context->HasDeadline && context->DeadlineUs <= input.TimeUs) context->HasDeadline = false;
         Tasks::Internal::Advance(context->Events);
 

@@ -72,7 +72,6 @@ namespace Harness::Cli
             SChar executable[c_maxPath];
             const SChar* app = options.App;
             const SChar* name = nullptr;
-            const SChar* directory = S("");
             const SChar* hotModule = nullptr;
             const SChar* hotLibrary = nullptr;
             Project project;
@@ -112,7 +111,7 @@ namespace Harness::Cli
                         && Json::IsArray(&manifest.Build) && manifest.Build.ArrayValue.Count > 0;
                     if (manifestReady)
                     {
-                        if (FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary))
+                        if (FindApp(manifest, app, true, executable, &name, nullptr, &hotModule, &hotLibrary))
                         {
                             if (hotModule && hotModule[0] && hotLibrary && hotLibrary[0])
                                 foundApp = true;
@@ -134,7 +133,7 @@ namespace Harness::Cli
                         if (ok)
                         {
                             manifest = LoadManifest(S("Debug"));
-                            foundApp = FindApp(manifest, app, true, executable, &name, &directory, &hotModule, &hotLibrary);
+                            foundApp = FindApp(manifest, app, true, executable, &name, nullptr, &hotModule, &hotLibrary);
                             if (foundApp && Platform::ModifiedTime(executable) < buildStarted)
                                 Platform::SetModifiedTime(executable, buildStarted);
                         }
@@ -144,13 +143,13 @@ namespace Harness::Cli
             else if (ok)
             {
                 manifest = LoadManifest();
-                foundApp = FindApp(manifest, app, false, executable, &name, &directory, &hotModule, &hotLibrary);
+                foundApp = FindApp(manifest, app, false, executable, &name, nullptr, &hotModule, &hotLibrary);
             }
             if (ok && foundApp)
             {
                 if (sources)
                 {
-                    FindSources(manifest, directory, sources);
+                    FindSources(manifest, name, sources);
                     sources->Built = Scan(*sources).Stamp;
                 }
                 const bool same = g_session.Exists && Is(g_session.Executable, executable);

@@ -101,7 +101,14 @@ namespace Harness::Platform
             return true;
         }
 
-        void AddToTree(const char* directory, const char* skip, Tree* tree)
+        void RecordTreeFile(const char* path, u64 modified, u64 size, Tree* tree)
+        {
+            tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
+            if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
+                tree->Newest = modified;
+        }
+
+        void AddToTree(const char* directory, const char* skip, bool (*accept)(const SChar* name), Tree* tree)
         {
             ForEachEntry(directory, [&](const char* path, const char* name, const struct stat& info)
             {
@@ -109,14 +116,16 @@ namespace Harness::Platform
                 if (S_ISDIR(info.st_mode))
                 {
                     if (!strcasecmp(name, "tests")) return;
-                    if (!skip || strcmp(path, skip)) AddToTree(path, skip, tree);
+                    if (!skip || strcmp(path, skip)) AddToTree(path, skip, accept, tree);
                     return;
                 }
-                if (!S_ISREG(info.st_mode) || EndsWith(name, ".test") || EndsWith(name, ".md")) return;
-                const u64 modified = Nanoseconds(info.st_mtimespec);
-                tree->Stamp += (modified ^ ((u64)info.st_size << 20)) * 0x9E3779B97F4A7C15ull + 1;
-                if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
-                    tree->Newest = modified;
+                if (!S_ISREG(info.st_mode)) return;
+                if (accept)
+                {
+                    SChar wideName[NAME_MAX + 1];
+                    if (!FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
+                }
+                RecordTreeFile(path, Nanoseconds(info.st_mtimespec), (u64)info.st_size, tree);
             });
         }
 
@@ -758,11 +767,19 @@ namespace Harness::Platform
         return true;
     }
 
-    void ScanTree(const SChar* directory, const SChar* skip, Tree* tree)
+    void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
     {
         char path[PATH_MAX], skipped[PATH_MAX];
         if (!Utf8(directory, path, sizeof(path)) || (skip && !Utf8(skip, skipped, sizeof(skipped)))) return;
-        AddToTree(path, skip ? skipped : nullptr, tree);
+        AddToTree(path, skip ? skipped : nullptr, accept, tree);
+    }
+
+    void ScanFile(const SChar* path, Tree* tree)
+    {
+        char name[PATH_MAX];
+        struct stat info = {};
+        if (!Utf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
+        RecordTreeFile(name, Nanoseconds(info.st_mtimespec), (u64)info.st_size, tree);
     }
 
     u64 ModifiedTime(const SChar* path)

@@ -57,10 +57,20 @@ namespace Host
         Renderer::Target* Target = nullptr;
     };
 
+    struct FrameRequester
+    {
+        u64 ElementID = 0;
+        u32 Reasons = 0;
+    };
+
     struct FrameOutput
     {
+        static constexpr u32 MaxRequesters = 8;
+
         u32 Frame = 0;
         u32 Reasons = 0;
+        FrameRequester Requesters[MaxRequesters] = {};
+        u32 RequesterCount = 0;
         u64 WakeAtUs = 0;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
         bool Dark = true;

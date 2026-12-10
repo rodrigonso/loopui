@@ -51,7 +51,7 @@ loopui <command> [arguments] [--session NAME]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--console] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` defaults to the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity, and `--view` opens a live window showing the screen the agent sees (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Files in `tests` directories and Markdown files aren't sources. |
+| `start [app\|path] [--console] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` defaults to the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity, and `--view` opens a live window showing the screen the agent sees (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file or declared resource newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Only recognized source/build files and resources declared in `loopui_add_app(... RESOURCES ...)` are checked, so screenshots, notes, and scratch files in the tree do not trigger false positives. |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the app. Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
@@ -101,10 +101,11 @@ instead of its centre: to double-click a word in a wide field, or grab a row by 
 `click`, `hover`, `drag`, `drop`, `type`, `key`, `scroll`, `magnify`, `pointer`, `touch` and `resize` accept `--wait`, which settles after the
 action. Use it after anything that animates (opening a modal, smooth scrolling) instead of
 guessing a frame count. The result then says whether the app got there:
-`{"settled":true,"frames":N}`, or `{"settled":false,"frames":600,"reasons":[...]}` when it was
-still busy after 600 frames or 5 s. An app that never settles is not an error, since the action
-happened; a plain `wait` that runs out is. Commands that talk to the app accept `--frame N`, which
-fails with `stale_frame` unless N is still the current frame.
+`{"settled":true,"frames":N}` (plus `"looping":[...]` when indeterminate/looping controls such as
+spinners are active), or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
+it was still busy after 600 frames or 5 s. An app that never settles is not an error, since the
+action happened; a plain `wait` that runs out is. Commands that talk to the app accept `--frame N`,
+which fails with `stale_frame` unless N is still the current frame.
 
 **Keys.** `key` types the way a US keyboard does. Key names (`enter`, `page-up`) are
 case-insensitive; one character is sent as given. An uppercase letter adds Shift, and a shifted
@@ -654,11 +655,14 @@ completions without stepping, bounded by `--timeout-ms`. Delayed and periodic ta
 time, not the platform's timers: one due in 5 s starts after 300 frames, and when the app has
 nothing else to do, `wait` steps straight to it in one frame (reason `timers` while it waits). A
 `wait` that runs out fails with
-`settle_timeout` and lists the busy `reasons`; after an action's `--wait`, the same reasons come
+`settle_timeout` and lists the busy `reasons` along with the `requesters` (element `id`, `type`,
+`path`, `reasons`) that kept requesting frames; after an action's `--wait`, the same fields come
 back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
-example a tooltip's hover delay); step past them with `wait --frames` instead. An animation that
-never ends, such as a spinner, keeps the app from settling, so the Gallery's Controls page never
-does: wait on a condition there, or start the app with `--reduced-motion`.
+example a tooltip's hover delay); step past them with `wait --frames` instead. Indeterminate
+looping controls (`UI::FrameReason::Looping`, used by `UI::Spinner` and indeterminate
+`UI::ProgressBar`/`UI::ProgressRing`) do not block settling — `wait` and `--wait` settle once
+finite work completes and list any active looping elements in `looping`. Custom components that
+request `UI::FrameReason::Animation` every frame still report in `requesters` on timeout.
 
 **Aiming.** Targeted actions check their target in the snapshot:
 

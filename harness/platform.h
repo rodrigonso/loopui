@@ -72,7 +72,8 @@ namespace Harness::Platform
         u64 Newest = 0;
         SChar NewestPath[1024] = {};
     };
-    void ScanTree(const SChar* directory, const SChar* skip, Tree* tree);
+    void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree);
+    void ScanFile(const SChar* path, Tree* tree);
     u64 ModifiedTime(const SChar* path);
     bool SetModifiedTime(const SChar* path, u64 time);
     u64 FileTimeNow();

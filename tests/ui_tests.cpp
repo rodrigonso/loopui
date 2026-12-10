@@ -23,6 +23,7 @@
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/controls/toggle.h"
+#include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
@@ -1473,9 +1474,43 @@ namespace
         DO(app->Engine, "key Primary+Alt+`");
         result = Automation::Result(DO(app->Engine, "key Primary+i --wait"));
         const Json::Value* reasons = result ? Json::Get(result, S("reasons")) : nullptr;
-        CHECK(result && !Json::AsBool(Json::Get(result, S("settled"))) && reasons && Json::IsArray(reasons) && reasons->ArrayValue.Count);
+        const Json::Value* requesters = result ? Json::Get(result, S("requesters")) : nullptr;
+        CHECK(result && !Json::AsBool(Json::Get(result, S("settled")))
+            && reasons && Json::IsArray(reasons) && reasons->ArrayValue.Count
+            && requesters && Json::IsArray(requesters) && requesters->ArrayValue.Count
+            && IsText(Json::Get(&requesters->ArrayValue.Items[0], S("id")), S("__debug_overlay")));
         DO(app->Engine, "assert count.text == 2");
-        FAILS(app->Engine, "wait --max-frames 5", "settle_timeout");
+        const Json::Value& timeout = FAILS(app->Engine, "wait --max-frames 5", "settle_timeout");
+        const Json::Value* timeoutRequesters = ErrorDetail(timeout, S("requesters"));
+        CHECK(timeoutRequesters && Json::IsArray(timeoutRequesters) && timeoutRequesters->ArrayValue.Count
+            && IsText(Json::Get(&timeoutRequesters->ArrayValue.Items[0], S("id")), S("__debug_overlay")));
+        Close(app);
+    }
+
+    void LoopingAnimationsDoNotBlockSettle()
+    {
+        static int s_finiteFrames = 0;
+        s_finiteFrames = 0;
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []()
+        {
+            if (UI::Button(S("pulse"), SString_Literal(UI::GetArena(), S("Pulse"))).Activated()) s_finiteFrames = 3;
+            if (s_finiteFrames > 0 && --s_finiteFrames >= 0) UI::RequestNextFrame(UI::FrameReason::Animation);
+            UI::Spinner(S("busy_spinner"));
+            UI::ProgressBar(S("busy_progress"), 0.0f, UI::ProgressOptions{}.Indeterminate());
+        };
+        Session* app = OpenApp(config, { 640, 480 }, false);
+        const Json::Value* result = Automation::Result(DO(app->Engine, "wait"));
+        const Json::Value* looping = result ? Json::Get(result, S("looping")) : nullptr;
+        CHECK(result && Json::Get(result, S("frames")) && looping && Json::IsArray(looping) && looping->ArrayValue.Count == 2);
+        CHECK((IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_spinner"))
+                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_progress")))
+            || (IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_progress"))
+                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_spinner"))));
+
+        result = Automation::Result(DO(app->Engine, "click pulse --wait"));
+        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("looping")));
         Close(app);
     }
 
@@ -2443,18 +2478,10 @@ namespace
     struct ExpandAllApp
     {
         static inline UI::TreeView::State* Tree = nullptr;
-        static inline UI::TreeView::Node Nodes[5] = {};
+        static inline UI::TreeView::Node* Nodes = nullptr;
+        static inline i64 NodeCount = 0;
 
-        static void Initialize(SArena*, SArena*, const SChar*)
-        {
-            Tree = UI::TreeView::MakeState();
-            Nodes[0] = { 1, 0, true };
-            Nodes[1] = { 2, 1, true };
-            Nodes[2] = { 3, 2, false };
-            Nodes[3] = { 4, 0, true };
-            Nodes[4] = { 5, 4, false };
-        }
-
+        static void Initialize(SArena*, SArena*, const SChar*) { Tree = UI::TreeView::MakeState(); }
         static void Shutdown() { UI::TreeView::ReleaseState(Tree); }
 
         static void Build()
@@ -2464,13 +2491,16 @@ namespace
             if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) UI::TreeView::CollapseAll(Tree);
             if (UI::Button(S("close_two"), SString_Literal(frame, S("Close 2"))).Activated()) UI::TreeView::SetExpanded(Tree, 2, false);
             static const u64 s_first = 1;
-            if (UI::Button(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated()) UI::TreeView::SetSubtreesExpanded(Tree, Nodes, 5, &s_first, 1, true);
-            if (UI::Button(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated()) UI::TreeView::SetSubtreesExpanded(Tree, Nodes, 5, &s_first, 1, false);
+            if (UI::Button(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated())
+                UI::TreeView::SetSubtreesExpanded(Tree, Nodes, NodeCount, &s_first, 1, true);
+            if (UI::Button(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated())
+                UI::TreeView::SetSubtreesExpanded(Tree, Nodes, NodeCount, &s_first, 1, false);
+            if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal 3"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
             UI::TreeView::Params params = {};
             params.Nodes = Nodes;
-            params.NodeCount = 5;
+            params.NodeCount = NodeCount;
             params.NodesRevision = 1;
-            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(240)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
                 UI::TreeView::BeginRow(Tree);
@@ -2478,16 +2508,24 @@ namespace
             }
             UI::TreeView::End(Tree);
         }
+
+        static Session* Open(UI::TreeView::Node* nodes, i64 count)
+        {
+            Nodes = nodes;
+            NodeCount = count;
+            Host::Config config = {};
+            config.AppName = S("LoopUIUiTests");
+            config.Initialize = Initialize;
+            config.Build = Build;
+            config.Shutdown = Shutdown;
+            return OpenApp(config, { 640, 480 });
+        }
     };
 
     void TreeExpandAllReachesUnseenNodes()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Initialize = ExpandAllApp::Initialize;
-        config.Build = ExpandAllApp::Build;
-        config.Shutdown = ExpandAllApp::Shutdown;
-        Session* app = OpenApp(config, { 640, 480 });
+        UI::TreeView::Node nodes[5] = { { 1, 0, true }, { 2, 1, true }, { 3, 2, false }, { 4, 0, true }, { 5, 4, false } };
+        Session* app = ExpandAllApp::Open(nodes, 5);
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
         DO(engine, "assert tree.count == 2");
@@ -2504,6 +2542,40 @@ namespace
         DO(engine, "assert tree.count == 4");
         DO(engine, "click close_first --wait");
         DO(engine, "assert tree.count == 2");
+        Close(app);
+    }
+
+    void TreeSupportsArbitraryNodeOrder()
+    {
+        // Grandchild before parent, interleaved siblings, unreachable 2-cycle, and self-parent.
+        UI::TreeView::Node nodes[9] = {
+            { 3, 2, false }, { 5, 4, false }, { 1, 0, true }, { 2, 1, true }, { 6, 1, false },
+            { 4, 0, true }, { 90, 91, true }, { 91, 90, true }, { 92, 92, true },
+        };
+        Session* app = ExpandAllApp::Open(nodes, 9);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "assert tree.count == 2");
+        CHECK(UI::TreeView::Row(ExpandAllApp::Tree, 0).NodeID == 1 && UI::TreeView::Row(ExpandAllApp::Tree, 1).NodeID == 4);
+
+        DO(engine, "click expand --wait");
+        DO(engine, "assert tree.count == 6");
+        const u64 expectedIDs[6] = { 1, 2, 3, 6, 4, 5 };
+        const u8 expectedDepths[6] = { 0, 1, 2, 1, 0, 1 };
+        for (i64 i = 0; i < 6; ++i)
+        {
+            const UI::TreeView::RowInfo row = UI::TreeView::Row(ExpandAllApp::Tree, i);
+            CHECK(row.NodeID == expectedIDs[i] && row.IndentLevel == expectedDepths[i]);
+        }
+
+        DO(engine, "click collapse --wait");
+        DO(engine, "click open_first --wait");
+        DO(engine, "assert tree.count == 5");
+        DO(engine, "click close_first --wait");
+        DO(engine, "assert tree.count == 2");
+        DO(engine, "click reveal --wait");
+        DO(engine, "assert tree.count == 5");
+        CHECK(UI::TreeView::CursorNodeID(ExpandAllApp::Tree) == 3);
         Close(app);
     }
 
@@ -7829,6 +7901,7 @@ namespace
         { "Conditions", Conditions },
         { "TargetErrors", TargetErrors },
         { "WaitReportsSettling", WaitReportsSettling },
+        { "LoopingAnimationsDoNotBlockSettle", LoopingAnimationsDoNotBlockSettle },
         { "Resize", Resize },
         { "Prefer", Prefer },
         { "TimersFollowVirtualTime", TimersFollowVirtualTime },
@@ -7852,6 +7925,7 @@ namespace
         { "AbsoluteTextWrapsToRoom", AbsoluteTextWrapsToRoom },
         { "ElementPoolHoldsManyElements", ElementPoolHoldsManyElements },
         { "TreeExpandAllReachesUnseenNodes", TreeExpandAllReachesUnseenNodes },
+        { "TreeSupportsArbitraryNodeOrder", TreeSupportsArbitraryNodeOrder },
         { "TreeDropsColumns", TreeDropsColumns },
         { "ComboBoxLosesTrigger", ComboBoxLosesTrigger },
         { "LargeDocumentHoldsFewArenas", LargeDocumentHoldsFewArenas },

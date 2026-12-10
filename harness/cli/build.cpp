@@ -168,7 +168,7 @@ namespace Harness::Cli
     {
         if (!Json::IsArray(&manifest.Sources) || !manifest.Sources.ArrayValue.Count) return false;
         Sources sources;
-        FindSources(manifest, S(""), &sources);
+        FindSources(manifest, nullptr, &sources);
         if (!sources.Count) return false;
         const Platform::Tree tree = Scan(sources);
         return tree.Newest > Platform::ModifiedTime(executable);
@@ -199,15 +199,48 @@ namespace Harness::Cli
         return FindApp(LoadManifest(), app, true, executable, name, nullptr);
     }
 
-    void FindSources(const Manifest& manifest, const SChar* app, Sources* sources)
+    namespace
+    {
+        bool IsSourceFile(const SChar* name)
+        {
+            if (!SStr_CompareIgnoreCaseAscii(name, S("CMakeLists.txt"))
+                || !SStr_CompareIgnoreCaseAscii(name, S("loopui.json")))
+                return true;
+            constexpr const SChar* c_extensions[] = {
+                S(".c"), S(".cc"), S(".cpp"), S(".cxx"),
+                S(".h"), S(".hh"), S(".hpp"), S(".hxx"), S(".inl"), S(".inc"),
+                S(".m"), S(".mm"),
+                S(".hlsl"), S(".metal"), S(".glsl"), S(".vert"), S(".frag"), S(".comp"),
+                S(".cmake"), S(".in"), S(".rc"), S(".manifest"), S(".plist"), S(".def"), S(".natvis"),
+                S(".ico"), S(".icns"),
+            };
+            for (const SChar* ext : c_extensions)
+                if (EndsWith(name, ext)) return true;
+            return false;
+        }
+    }
+
+    void FindSources(const Manifest& manifest, const SChar* appName, Sources* sources)
     {
         sources->Count = 0;
+        sources->Resources = nullptr;
         auto add = [&](const SChar* directory)
         {
-            if (directory[0] && sources->Count < 8 && Platform::FullPath(directory, sources->Roots[sources->Count], c_maxPath))
+            if (directory && directory[0] && sources->Count < 8 && Platform::FullPath(directory, sources->Roots[sources->Count], c_maxPath))
                 ++sources->Count;
         };
-        add(app);
+        if (appName && appName[0] && Json::IsObject(&manifest.Apps))
+        {
+            for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
+            {
+                const auto& member = manifest.Apps.ObjectValue.Members[i];
+                if (SStr_CompareIgnoreCaseAscii(member.Key, appName)) continue;
+                add(StringField(&member.Value, S("sources")));
+                if (const auto* resources = Field(&member.Value, S("resources")); Json::IsArray(resources))
+                    sources->Resources = resources;
+                break;
+            }
+        }
         for (u32 i = 0; Json::IsArray(&manifest.Sources) && i < manifest.Sources.ArrayValue.Count; ++i)
             if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));
         sources->HasSkip = manifest.BinaryDirectory[0] && Platform::FullPath(manifest.BinaryDirectory, sources->Skip, c_maxPath);
@@ -216,7 +249,13 @@ namespace Harness::Cli
     Platform::Tree Scan(const Sources& sources)
     {
         Platform::Tree tree;
-        for (u32 i = 0; i < sources.Count; ++i) Platform::ScanTree(sources.Roots[i], sources.HasSkip ? sources.Skip : nullptr, &tree);
+        for (u32 i = 0; i < sources.Count; ++i)
+            Platform::ScanTree(sources.Roots[i], sources.HasSkip ? sources.Skip : nullptr, IsSourceFile, &tree);
+        for (u32 i = 0; sources.Resources && i < sources.Resources->ArrayValue.Count; ++i)
+        {
+            const auto* item = &sources.Resources->ArrayValue.Items[i];
+            if (String(item)) Platform::ScanFile(Json::AsString(item), &tree);
+        }
         return tree;
     }
 
@@ -234,7 +273,7 @@ namespace Harness::Cli
                 continue;
             if (!CheckHarness(member.Value, full)) return false;
             static Sources s_sources;
-            FindSources(manifest, StringField(&member.Value, S("sources")), &s_sources);
+            FindSources(manifest, member.Key, &s_sources);
             const Platform::Tree tree = Scan(s_sources);
             if (tree.Newest <= Platform::ModifiedTime(full)) return true;
             SChar message[320];

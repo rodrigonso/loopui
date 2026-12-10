@@ -149,6 +149,7 @@ namespace Harness::Cli
     {
         SChar Roots[8][c_maxPath] = {};
         u32 Count = 0;
+        const Json::Value* Resources = nullptr;
         SChar Skip[c_maxPath] = {};
         bool HasSkip = false;
         u64 Built = 0;
@@ -162,7 +163,7 @@ namespace Harness::Cli
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
     bool IsPath(const SChar* app);
     bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
-    void FindSources(const Manifest& manifest, const SChar* app, Sources* sources);
+    void FindSources(const Manifest& manifest, const SChar* appName, Sources* sources);
     Platform::Tree Scan(const Sources& sources);
     bool CheckBuilt(const SChar* executable, const Manifest* manifest = nullptr);
     // Runs a build, writing its output to `output`. A failure reports the compiler's errors and

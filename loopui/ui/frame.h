@@ -15,6 +15,7 @@ namespace UI
             Animation = 1 << 1,
             Layout = 1 << 2,
             Window = 1 << 3,
+            Looping = 1 << 4,
         };
     }
 

@@ -104,7 +104,7 @@ namespace Harness::Automation
 
         struct Report
         {
-            u32 Reasons = 0;
+            Host::FrameOutput Output = {};
             bool Events = false;
             u32 Tasks = 0;
             u32 Requests = 0;
@@ -115,7 +115,7 @@ namespace Harness::Automation
         {
             Report report;
             EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
-            report.Reasons = Host::Offscreen::GetLastOutput(g->Host).Reasons;
+            report.Output = Host::Offscreen::GetLastOutput(g->Host);
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
             report.Requests = Http::InFlight(events);
@@ -552,7 +552,7 @@ namespace Harness::Automation
         }
         bool Follow()
         {
-            for (u32 i = 0; i < 8 && (Current().Reasons & FrameReason::Input); ++i)
+            for (u32 i = 0; i < 8 && (Current().Output.Reasons & FrameReason::Input); ++i)
                 if (!Step()) return false;
             return true;
         }
@@ -1301,22 +1301,56 @@ namespace Harness::Automation
             Failed,
         };
 
+        Json::Value ReasonNames(u32 reasons)
+        {
+            auto list = Json::MakeArray(g->Arena, 5);
+            auto add = [&](bool present, const SChar* name)
+            {
+                if (present) Json::ArrayPush(g->Arena, &list, Text(name));
+            };
+            add(reasons & FrameReason::Input, S("input"));
+            add(reasons & FrameReason::Animation, S("animation"));
+            add(reasons & FrameReason::Layout, S("layout"));
+            add(reasons & FrameReason::Window, S("window"));
+            add(reasons & FrameReason::Looping, S("looping"));
+            return list;
+        }
+
         Json::Value Busy(const Report& report)
         {
-            auto reasons = Json::MakeArray(g->Arena, 8);
+            auto reasons = ReasonNames(report.Output.Reasons);
             auto reason = [&](bool present, const SChar* name)
             {
                 if (present) Json::ArrayPush(g->Arena, &reasons, Text(name));
             };
-            reason(report.Reasons & FrameReason::Input, S("input"));
-            reason(report.Reasons & FrameReason::Animation, S("animation"));
-            reason(report.Reasons & FrameReason::Layout, S("layout"));
-            reason(report.Reasons & FrameReason::Window, S("window"));
             reason(report.Events, S("events"));
             reason(report.Tasks, S("tasks"));
             reason(report.Requests, S("requests"));
             reason(report.Timers, S("timers"));
             return reasons;
+        }
+
+        Json::Value DescribeRequesters(const Host::FrameOutput& output, u32 mask, bool includeReasons)
+        {
+            auto list = Json::MakeArray(g->Arena, output.RequesterCount);
+            for (u32 i = 0; i < output.RequesterCount; ++i)
+            {
+                const u32 reasons = output.Requesters[i].Reasons & mask;
+                if (!reasons) continue;
+                Json::Value entry = Object();
+                if (output.Requesters[i].ElementID)
+                {
+                    SChar idText[19];
+                    SStr_Format(idText, S("0x%016llx"), (unsigned long long)output.Requesters[i].ElementID);
+                    const Json::Value key = Text(idText);
+                    if (const auto* element = ByIdentity(&key)) entry = Describe(element);
+                    else Set(&entry, S("elementId"), key);
+                }
+                else Set(&entry, S("source"), Text(S("app")));
+                if (includeReasons) Set(&entry, S("reasons"), ReasonNames(reasons));
+                Json::ArrayPush(g->Arena, &list, entry);
+            }
+            return list;
         }
 
         Waited Until(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames, Report* busy)
@@ -1325,21 +1359,26 @@ namespace Harness::Automation
             for (u32 i = 0;;)
             {
                 const Report report = Current();
+                const u32 blocking = report.Output.Reasons & ~FrameReason::Looping;
                 const bool background = report.Tasks || report.Requests;
                 bool matches = false;
                 if (condition)
                 {
                     if (!Condition(condition, &matches)) return Waited::Failed;
                 }
-                else matches = !report.Reasons && !report.Events && !background && !report.Timers;
+                else matches = !blocking && !report.Events && !background && !report.Timers;
                 *frames = i;
-                if (matches) return Waited::Done;
+                if (matches)
+                {
+                    *busy = report;
+                    return Waited::Done;
+                }
                 if (i == maxFrames || Time::GetTickCountUs() >= deadline)
                 {
                     *busy = report;
                     return Waited::TimedOut;
                 }
-                const bool idle = !report.Reasons && !report.Events;
+                const bool idle = !blocking && !report.Events;
                 if (idle && background)
                 {
                     Platform::Pause(1);
@@ -1355,16 +1394,19 @@ namespace Harness::Automation
             }
         }
 
-        bool Wait(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames)
+        bool Wait(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames, Report* finalReport = nullptr)
         {
             Report busy;
             switch (Until(condition, maxFrames, timeoutMs, frames, &busy))
             {
-            case Waited::Done: return true;
+            case Waited::Done:
+                if (finalReport) *finalReport = busy;
+                return true;
             case Waited::Failed: return false;
             default: break;
             }
             Detail(S("reasons"), Busy(busy));
+            if (busy.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
             return Fail(condition ? S("condition_timeout") : S("settle_timeout"));
         }
 
@@ -1373,7 +1415,7 @@ namespace Harness::Automation
             for (u32 i = 0; i < 8; ++i)
             {
                 const Report report = Current();
-                if (!report.Events && !(report.Reasons & FrameReason::Window)) break;
+                if (!report.Events && !(report.Output.Reasons & FrameReason::Window)) break;
                 if (!Step()) return false;
             }
             return true;
@@ -1543,7 +1585,13 @@ namespace Harness::Automation
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (waited == Waited::TimedOut) Set(&g->Result, S("reasons"), Busy(busy));
+            if (waited == Waited::Done && (busy.Output.Reasons & FrameReason::Looping))
+                Set(&g->Result, S("looping"), DescribeRequesters(busy.Output, FrameReason::Looping, false));
+            if (waited == Waited::TimedOut)
+            {
+                Set(&g->Result, S("reasons"), Busy(busy));
+                if (busy.Output.RequesterCount) Set(&g->Result, S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
+            }
             return true;
         }
 
@@ -1757,14 +1805,17 @@ namespace Harness::Automation
         void WaitCommand(const Command& c)
         {
             u32 frames = 0;
+            Report report;
             if (c.Frames)
             {
                 while (frames < c.Frames && Step(c.DeltaUs)) ++frames;
                 if (frames < c.Frames) return;
             }
-            else if (!Wait(Target(c) ? &c.Condition : nullptr, c.MaxFrames, c.TimeoutMs, &frames)) return;
+            else if (!Wait(Target(c) ? &c.Condition : nullptr, c.MaxFrames, c.TimeoutMs, &frames, &report)) return;
             g->Result = Object();
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
+            if (!c.Frames && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
+                Set(&g->Result, S("looping"), DescribeRequesters(report.Output, FrameReason::Looping, false));
         }
 
         void ResizeCommand(const Command& c)

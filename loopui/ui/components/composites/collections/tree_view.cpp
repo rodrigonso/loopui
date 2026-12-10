@@ -58,27 +58,103 @@ namespace UI::TreeView
             if (map) IdTableRelease(&map->Table);
         }
 
+        struct TreeAdjacency
+        {
+            struct Slot
+            {
+                u64 ID;
+                i32 Index;
+            };
+
+            Slot* Table = nullptr;
+            u32 TableMask = 0;
+            i32* FirstChild = nullptr;
+            i32* NextSibling = nullptr;
+            i32 FirstRoot = -1;
+
+            Slot* Probe(u64 id) const
+            {
+                u32 slot = UI::Internal::IdTableHome(id, TableMask);
+                while (Table[slot].ID != 0 && Table[slot].ID != id) slot = (slot + 1) & TableMask;
+                return &Table[slot];
+            }
+
+            i32 FindIndex(u64 id) const
+            {
+                if (id == 0 || !Table) return -1;
+                const Slot* slot = Probe(id);
+                return slot->ID == id ? slot->Index : -1;
+            }
+        };
+
+        TreeAdjacency BuildTreeAdjacency(SArena* scratch, const Node* nodes, i64 nodeCount)
+        {
+            TreeAdjacency adj = {};
+            if (!nodes || nodeCount <= 0) return adj;
+            S_FAIL_IF(nodeCount > (1 << 30), S("UI::TreeView: node count exceeds maximum supported size"));
+            const i32 count = (i32)nodeCount;
+
+            u32 capacity = 16;
+            while ((u64)capacity < (u64)count * 2) capacity <<= 1;
+            adj.TableMask = capacity - 1;
+            adj.Table = SArena_PushArray<TreeAdjacency::Slot>(scratch, capacity);
+            adj.FirstChild = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
+            adj.NextSibling = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
+            i32* lastChild = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
+            memset(adj.FirstChild, 0xFF, sizeof(i32) * (size_t)count);
+            memset(adj.NextSibling, 0xFF, sizeof(i32) * (size_t)count);
+            memset(lastChild, 0xFF, sizeof(i32) * (size_t)count);
+
+            for (i32 i = 0; i < count; ++i)
+            {
+                const u64 id = nodes[i].ID;
+                if (id == 0) continue;
+                TreeAdjacency::Slot* slot = adj.Probe(id);
+                if (slot->ID == 0) *slot = { id, i };
+            }
+
+            i32 lastRoot = -1;
+            for (i32 i = 0; i < count; ++i)
+            {
+                const u64 parentID = nodes[i].ParentID;
+                if (parentID == 0)
+                {
+                    (lastRoot < 0 ? adj.FirstRoot : adj.NextSibling[lastRoot]) = i;
+                    lastRoot = i;
+                    continue;
+                }
+                const i32 parentIdx = adj.FindIndex(parentID);
+                if (parentIdx < 0 || parentIdx == i) continue;
+                (lastChild[parentIdx] < 0 ? adj.FirstChild[parentIdx] : adj.NextSibling[lastChild[parentIdx]]) = i;
+                lastChild[parentIdx] = i;
+            }
+            return adj;
+        }
+
         void ExpandMapSetSubtrees(ExpandMap* expandState, const Node* nodes, i64 nodeCount, const u64* rootIDs, i64 rootCount, bool expanded)
         {
             if (!expandState || !nodes || nodeCount <= 0 || !rootIDs || rootCount <= 0) return;
 
             const SArenaTemp scratch = SArena_BeginScratch();
-            IdTable roots = IdTableIn(scratch.Arena, "tree subtree roots");
-            IdTable descendants = IdTableIn(scratch.Arena, "tree subtree nodes");
-            for (i64 i = 0; i < rootCount; ++i)
-            {
-                if (rootIDs[i] != 0) IdTableSet(&roots, rootIDs[i], 1);
-            }
+            const TreeAdjacency adj = BuildTreeAdjacency(scratch.Arena, nodes, nodeCount);
+            u8* visited = SArena_PushArray<u8>(scratch.Arena, (size_t)nodeCount);
+            i32* stack = SArena_PushArrayRaw<i32>(scratch.Arena, (size_t)nodeCount);
+            i32 stackDepth = 0;
 
-            for (i64 i = 0; i < nodeCount; ++i)
+            auto push = [&](i32 idx)
             {
-                const Node& node = nodes[i];
-                const bool selectedRoot = IdTableGet(&roots, node.ID) != 0;
-                const bool selectedDescendant = node.ParentID != 0 && IdTableGet(&descendants, node.ParentID) != 0;
-                if (!selectedRoot && !selectedDescendant) continue;
-
-                IdTableSet(&descendants, node.ID, 1);
-                if (node.HasChildren) ExpandMapSet(expandState, node.ID, expanded);
+                if (idx >= 0 && !visited[idx])
+                {
+                    visited[idx] = 1;
+                    stack[stackDepth++] = idx;
+                }
+            };
+            for (i64 r = 0; r < rootCount; ++r) push(adj.FindIndex(rootIDs[r]));
+            while (stackDepth > 0)
+            {
+                const i32 idx = stack[--stackDepth];
+                if (nodes[idx].HasChildren) ExpandMapSet(expandState, nodes[idx].ID, expanded);
+                for (i32 child = adj.FirstChild[idx]; child >= 0; child = adj.NextSibling[child]) push(child);
             }
             SArena_EndScratch(scratch);
         }
@@ -92,80 +168,57 @@ namespace UI::TreeView
             u8 IsExpanded : 1;
         };
 
-        i64 FlattenTree(SArray<VisibleRow>* rows, SArena* scratch, const Node* nodes, i64 nodeCount, const ExpandMap* expandState,
+        i64 FlattenTree(SArray<VisibleRow>* rows, const Node* nodes, i64 nodeCount, const ExpandMap* expandState,
             VisibleRow** outRows, bool forceExpanded = false)
         {
             *outRows = nullptr;
-            if (nodeCount <= 0) return 0;
+            if (!nodes || nodeCount <= 0) return 0;
 
             SArray_Clear(rows);
 
-            struct AncestorEntry
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const TreeAdjacency adj = BuildTreeAdjacency(scratch.Arena, nodes, nodeCount);
+            u8* visited = SArena_PushArray<u8>(scratch.Arena, (size_t)nodeCount);
+
+            struct Frame
             {
-                u64 ID;
+                i32 NextChild;
                 u16 Depth;
-                bool ChildrenVisible;
             };
-            i64 stackCapacity = 64;
-            AncestorEntry* ancestorStack = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity);
-            i64 stackDepth = 0;
+            Frame* stack = SArena_PushArrayRaw<Frame>(scratch.Arena, (size_t)nodeCount);
+            i32 stackDepth = 0;
+            if (adj.FirstRoot >= 0) stack[stackDepth++] = { adj.FirstRoot, 0 };
 
-            for (i64 i = 0; i < nodeCount; ++i)
+            while (stackDepth > 0)
             {
+                Frame& top = stack[stackDepth - 1];
+                if (top.NextChild < 0)
+                {
+                    --stackDepth;
+                    continue;
+                }
+
+                const i32 i = top.NextChild;
+                top.NextChild = adj.NextSibling[i];
+                if (visited[i]) continue;
+                visited[i] = 1;
+
                 const Node& node = nodes[i];
-                u16 depth = 0;
-                bool visible = true;
+                const u16 depth = top.Depth;
+                const bool expanded = node.HasChildren && (forceExpanded || ExpandMapGet(expandState, node.ID));
+                SArray_Push(rows, VisibleRow{
+                    i,
+                    node.ID,
+                    depth > 0xFF ? (u8)0xFF : (u8)depth,
+                    node.HasChildren,
+                    (u8)expanded,
+                });
 
-                if (node.ParentID == 0)
-                {
-                    stackDepth = 0;
-                }
-                else
-                {
-                    i64 parentSlot = 0;
-                    for (i64 s = stackDepth; s > 0; --s)
-                    {
-                        if (ancestorStack[s - 1].ID == node.ParentID)
-                        {
-                            parentSlot = s;
-                            break;
-                        }
-                    }
-
-                    if (parentSlot == 0) continue;
-
-                    stackDepth = parentSlot;
-
-                    const AncestorEntry& parent = ancestorStack[parentSlot - 1];
-                    depth = parent.Depth < 0xFFFF ? (u16)(parent.Depth + 1) : parent.Depth;
-                    visible = parent.ChildrenVisible;
-                }
-
-                const bool expanded = visible && node.HasChildren && (forceExpanded || ExpandMapGet(expandState, node.ID));
-                if (visible)
-                {
-                    SArray_Push(rows, VisibleRow{
-                        i,
-                        node.ID,
-                        depth > 0xFF ? (u8)0xFF : (u8)depth,
-                        node.HasChildren,
-                        (u8)expanded,
-                    });
-                }
-
-                if (node.HasChildren)
-                {
-                    if (stackDepth == stackCapacity)
-                    {
-                        AncestorEntry* grown = SArena_PushArrayRaw<AncestorEntry>(scratch, (size_t)stackCapacity * 2);
-                        memcpy(grown, ancestorStack, sizeof(AncestorEntry) * stackCapacity);
-                        ancestorStack = grown;
-                        stackCapacity *= 2;
-                    }
-                    ancestorStack[stackDepth++] = { node.ID, depth, expanded };
-                }
+                if (expanded && adj.FirstChild[i] >= 0)
+                    stack[stackDepth++] = { adj.FirstChild[i], depth < 0xFFFF ? (u16)(depth + 1) : depth };
             }
 
+            SArena_EndScratch(scratch);
             *outRows = rows->Data;
             return rows->Count;
         }
@@ -589,7 +642,6 @@ namespace UI::TreeView
         state->_FrameIndentWidth = indentWidth;
         state->_FrameChevronWidth = (f32)Sp(Theme::Spacing::L);
 
-        SArena* frameArena = GetArena();
         const bool unchanged = params.NodesRevision != 0 && params.NodesRevision == state->FlattenedNodesRevision
             && params.Nodes == state->FlattenedNodes && params.NodeCount == state->FlattenedNodeCount
             && state->ExpandState.Revision == state->FlattenedExpansion && params.ForceExpanded == state->FlattenedForceExpanded;
@@ -597,7 +649,7 @@ namespace UI::TreeView
         {
             if (!state->Rows.OwnedArena) state->Rows = SArray_MakeOwned<VisibleRow>(1024, "tree rows");
             state->_FrameVisibleRowCount = FlattenTree(
-                &state->Rows, frameArena, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
+                &state->Rows, params.Nodes, params.NodeCount, &state->ExpandState, &state->_FrameVisibleRows, params.ForceExpanded);
             state->FlattenedNodes = params.Nodes;
             state->FlattenedNodeCount = params.NodeCount;
             state->FlattenedNodesRevision = params.NodesRevision;

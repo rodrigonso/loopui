@@ -29,6 +29,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
   session-scope diagnostics (`scope`, `scopeKind`, `activeSessions`, `hint`) on `not_running`, plus
   richer `clipped_target` error details (`border`, `scrollTarget`, `scrollDelta`) and `id`/`name`
   cross-suggestions on `missing_target`.
+- Added `UI::FrameReason::Looping` for indeterminate/continuous animations (`UI::Spinner` and
+  indeterminate `UI::ProgressBar`/`UI::ProgressRing`) and per-frame requester attribution in the
+  automation harness: `wait` / `--wait` now settles once finite animations finish (reporting active
+  looping controls in `looping`) and includes `requesters` (`id`, `type`, `path`, `reasons`) on
+  unsettled results and `settle_timeout` / `condition_timeout`.
+- Changed `loopui` `stale_build` source scanning from an ad-hoc blacklist to a source/build-file
+  allowlist plus explicit `RESOURCES` declared in `loopui_add_app(...)`, eliminating false
+  positives from PNG screenshots and scratch files saved inside the project directory.
+- Updated `UI::TreeView` flattening and `SetSubtreesExpanded` to build a scratch-arena adjacency
+  graph so nodes may be supplied in any order (BFS, child-before-parent, interleaved) while
+  preserving sibling order and guarding against `ParentID` cycles.
 - Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` / `loopui dev` to
   open a live LoopUI window showing the offscreen screen an agent is driving alongside the session's
   activity log, backed by a zero-overhead-when-unattached double-buffered memory-mapped frame

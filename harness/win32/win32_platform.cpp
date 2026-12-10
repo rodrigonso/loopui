@@ -178,7 +178,17 @@ namespace Harness::Platform
             return true;
         }
 
-        void AddToTree(const SChar* directory, const SChar* skip, Tree* tree)
+        void RecordTreeFile(const SChar* path, u64 modified, u64 size, Tree* tree)
+        {
+            tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
+            if (modified > tree->Newest)
+            {
+                tree->Newest = modified;
+                SStr_Copy(tree->NewestPath, path);
+            }
+        }
+
+        void AddToTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
         {
             ForEachEntry(directory, [&](const SChar* path, const WIN32_FIND_DATAW& entry)
             {
@@ -186,18 +196,13 @@ namespace Harness::Platform
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
                     if (!SStr_CompareIgnoreCaseAscii((const SChar*)entry.cFileName, S("tests"))) return;
-                    if (!skip || SStr_CompareIgnoreCaseAscii(path, skip)) AddToTree(path, skip, tree);
+                    if (!skip || SStr_CompareIgnoreCaseAscii(path, skip)) AddToTree(path, skip, accept, tree);
                     return;
                 }
-                if (EndsWith(entry.cFileName, S(".test")) || EndsWith(entry.cFileName, S(".md"))) return;
+                if (accept && !accept((const SChar*)entry.cFileName)) return;
                 const u64 modified = ((u64)entry.ftLastWriteTime.dwHighDateTime << 32) | entry.ftLastWriteTime.dwLowDateTime;
                 const u64 size = ((u64)entry.nFileSizeHigh << 32) | entry.nFileSizeLow;
-                tree->Stamp += (modified ^ (size << 20)) * 0x9E3779B97F4A7C15ull + 1;
-                if (modified > tree->Newest)
-                {
-                    tree->Newest = modified;
-                    SStr_Copy(tree->NewestPath, path);
-                }
+                RecordTreeFile(path, modified, size, tree);
             });
         }
 
@@ -752,7 +757,20 @@ namespace Harness::Platform
         return ok;
     }
 
-    void ScanTree(const SChar* directory, const SChar* skip, Tree* tree) { AddToTree(directory, skip, tree); }
+    void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
+    {
+        AddToTree(directory, skip, accept, tree);
+    }
+
+    void ScanFile(const SChar* path, Tree* tree)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA info;
+        if (!GetFileAttributesExW((LPCWSTR)path, GetFileExInfoStandard, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            return;
+        const u64 modified = ((u64)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
+        const u64 size = ((u64)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+        RecordTreeFile(path, modified, size, tree);
+    }
 
     u64 ModifiedTime(const SChar* path)
     {

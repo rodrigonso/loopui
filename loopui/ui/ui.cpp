@@ -322,10 +322,13 @@ namespace UI
             }
 
             if (hasOpacity) Renderer::PushOpacity(opacity);
+            Element* const prevRendering = g_Context->RenderingElement;
             if (paintsSelf && element->Style.RenderBackground)
             {
                 Perf::SetScope(element->PerfPlace);
+                g_Context->RenderingElement = element;
                 element->Style.RenderBackground(element);
+                g_Context->RenderingElement = prevRendering;
             }
             if (clipChildren)
             {
@@ -339,7 +342,9 @@ namespace UI
             if (paintsSelf && element->Style.RenderForeground)
             {
                 Perf::SetScope(element->PerfPlace);
+                g_Context->RenderingElement = element;
                 element->Style.RenderForeground(element);
+                g_Context->RenderingElement = prevRendering;
             }
             if (hasOpacity) Renderer::PopOpacity();
             if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
@@ -1007,6 +1012,15 @@ namespace UI
     Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
 
     void Internal::RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
+
+    u64 Internal::CurrentFrameElementID()
+    {
+        const Context* ctx = g_Context;
+        if (!ctx) return 0;
+        if (ctx->RenderingElement) return ctx->RenderingElement->ID.Value;
+        if (ctx->CurrentParent && ctx->CurrentParent != ctx->RootElement) return ctx->CurrentParent->ID.Value;
+        return 0;
+    }
 
     const Element* GetRootElement()
     {
