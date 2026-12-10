@@ -278,15 +278,7 @@ namespace UI::TableView
         if (state->_FrameBodyStarted) return;
         auto& params = state->_FrameParams;
         GridCore::BodyParams body = {};
-        body.ListParams = {
-            .ItemCount = params.ItemCount,
-            .RowHeight = params.RowHeight,
-            .DividerSpacing = params.DividerSpacing,
-            .DividerThickness = params.DividerThickness,
-            .DividerColor = params.DividerColor,
-            .AlternatingRows = params.AlternatingRows,
-            .RowSnap = params.RowSnap,
-        };
+        body.ListParams = GridCore::ListParamsOf(params, params.ItemCount);
         body.Rows = RowsOf(state);
         body.BodyPadding = params.BodyPadding;
         body.HandleKeyboard = HandleCoreKeyboard;
