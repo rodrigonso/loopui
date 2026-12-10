@@ -1050,11 +1050,16 @@ namespace UI
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(builder);
     }
 
+    static void SyncParentPerfScope(const Context* ctx)
+    {
+        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->PerfPlace : Perf::NoElement);
+    }
+
     void BeginParent(Element* element)
     {
         auto* ctx = g_Context;
         ctx->CurrentParent = ctx->CurrentLogicalParent = element;
-        Perf::SetScope(element->PerfPlace);
+        SyncParentPerfScope(ctx);
         auto& cc = ctx->ChildCursor;
         if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH)
         {
@@ -1071,7 +1076,7 @@ namespace UI
             S("An End call has no matching Begin: no element is open. Look for an End called twice, or a Begin that was skipped."));
         ctx->CurrentParent = VisualParentOf(ctx->CurrentParent);
         if (ctx->CurrentLogicalParent) ctx->CurrentLogicalParent = LogicalParentOf(ctx->CurrentLogicalParent);
-        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->PerfPlace : Perf::NoElement);
+        SyncParentPerfScope(ctx);
         if (ctx->ChildCursor.Depth > 1) ctx->ChildCursor.Depth--;
     }
 
@@ -1085,7 +1090,7 @@ namespace UI
         auto& cc = ctx->ChildCursor;
         f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer, cc.Depth };
         ctx->CurrentParent = ctx->RootElement;
-        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->PerfPlace : Perf::NoElement);
+        SyncParentPerfScope(ctx);
         f.CurrentLayer = layer;
         f.RootClaimID = UINT64_MAX;
         if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH) cc.Next[cc.Depth] = nullptr;
@@ -1104,7 +1109,7 @@ namespace UI
         f.CurrentLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
         ctx->CurrentLogicalParent = saved.LogicalParent;
-        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->PerfPlace : Perf::NoElement);
+        SyncParentPerfScope(ctx);
         ctx->ChildCursor.Depth = saved.CursorDepth;
     }
 

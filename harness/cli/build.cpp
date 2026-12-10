@@ -127,16 +127,24 @@ namespace Harness::Cli
         return LoadSelfManifest();
     }
 
+    namespace
+    {
+        const Json::Value* LookupManifestApp(const Manifest& manifest, const SChar* app)
+        {
+            if (!app || !app[0] || !Json::IsObject(&manifest.Apps)) return nullptr;
+            for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
+            {
+                const auto& member = manifest.Apps.ObjectValue.Members[i];
+                if (!SStr_CompareIgnoreCaseAscii(member.Key, app)) return &member.Value;
+            }
+            return nullptr;
+        }
+    }
+
     bool HasManifestApp(const Manifest& manifest, const SChar* app)
     {
-        if (!app || !app[0] || !Json::IsObject(&manifest.Apps)) return false;
-        for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
-        {
-            const auto& member = manifest.Apps.ObjectValue.Members[i];
-            if (!SStr_CompareIgnoreCaseAscii(member.Key, app) && String(Field(&member.Value, S("executable"))))
-                return true;
-        }
-        return false;
+        const Json::Value* entry = LookupManifestApp(manifest, app);
+        return entry && String(Field(entry, S("executable")));
     }
 
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
@@ -229,17 +237,11 @@ namespace Harness::Cli
             if (directory && directory[0] && sources->Count < 8 && Platform::FullPath(directory, sources->Roots[sources->Count], c_maxPath))
                 ++sources->Count;
         };
-        if (appName && appName[0] && Json::IsObject(&manifest.Apps))
+        if (const Json::Value* entry = LookupManifestApp(manifest, appName))
         {
-            for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
-            {
-                const auto& member = manifest.Apps.ObjectValue.Members[i];
-                if (SStr_CompareIgnoreCaseAscii(member.Key, appName)) continue;
-                add(StringField(&member.Value, S("sources")));
-                if (const auto* resources = Field(&member.Value, S("resources")); Json::IsArray(resources))
-                    sources->Resources = resources;
-                break;
-            }
+            add(StringField(entry, S("sources")));
+            if (const auto* resources = Field(entry, S("resources")); Json::IsArray(resources))
+                sources->Resources = resources;
         }
         for (u32 i = 0; Json::IsArray(&manifest.Sources) && i < manifest.Sources.ArrayValue.Count; ++i)
             if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));

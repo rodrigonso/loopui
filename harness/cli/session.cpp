@@ -90,9 +90,7 @@ namespace Harness::Cli
                         if (!ReadSessionJson(files[f], &value)) continue;
                         const u64 pid = (u64)Json::AsNumber(Field(&value, S("pid")));
                         if (!pid || !ProcessAlive(pid)) continue;
-                        const SChar* base = files[f];
-                        for (const SChar* c = base; *c; ++c)
-                            if (*c == u'/' || *c == u'\\') base = c + 1;
+                        const SChar* base = LastComponent(files[f]);
                         const u32 len = SStr_Length(base);
                         SChar name[64] = {};
                         SStr_CopyCounted(name, 64, base, len > 5 ? len - 5 : len);

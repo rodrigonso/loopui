@@ -187,9 +187,9 @@ namespace UI
                                              .Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left))
                                              .Width(distributed ? SizeFill() : SizeFit())
                                              .Height(SizeFill());
+        if (distributed) contentDefaults.JustifyContent(justify);
         ElementOptions content = MergeElementOptions(options.Content, contentDefaults);
         content.Layout.Direction = FlexDirection::Row;
-        if (distributed && !options.Content.Layout.JustifyContent) content.Layout.JustifyContent = justify;
         content.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
 
         BeginContainer(S("__content"), content);

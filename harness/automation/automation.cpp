@@ -726,6 +726,11 @@ namespace Harness::Automation
             const auto* hit = Field(geometry, S("hit"));
             return hit ? hit : Field(geometry, S("border"));
         }
+        bool IsClipped(const Json::Value* element)
+        {
+            const auto* hit = HitBox(element);
+            return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
+        }
         bool PointIn(Point32 point, const Json::Value* box)
         {
             const f64 x = Number(box, S("x")), y = Number(box, S("y"));
@@ -1109,10 +1114,8 @@ namespace Harness::Automation
 
                 // If the scrollable ancestor itself is clipped inside an outer scrollable container,
                 // scroll the outer container first so Aim() can reach the inner scroller.
-                for (u32 depth = 0; depth < 8; ++depth)
+                for (u32 depth = 0; depth < 8 && IsClipped(adj.Ancestor); ++depth)
                 {
-                    const auto* ahit = HitBox(adj.Ancestor);
-                    if (Number(ahit, S("width")) > 0 && Number(ahit, S("height")) > 0) break;
                     ScrollAdjustment outer;
                     if (!FindScrollAdjustment(adj.Ancestor, &outer)) break;
                     adj = outer;
@@ -1124,15 +1127,14 @@ namespace Harness::Automation
                 const f64 beforeY = Number(beforeScroll, S("y"));
                 if (!ScrollIdentity(ancestorId, (f32)adj.DeltaX, (f32)adj.DeltaY, Input::ScrollUnit::Pixel, Input::GesturePhase::None, 0))
                     return false;
-                for (u32 settle = 0; settle < 60; ++settle)
+                const Json::Value* afterScroll = nullptr;
+                for (u32 settle = 0; settle <= 60; ++settle)
                 {
                     const auto* anc = ByIdentity(&ancestorId);
-                    const auto* sc = anc ? Field(anc, S("scroll")) : nullptr;
-                    if (!Field(sc, S("targetX")) && !Field(sc, S("targetY"))) break;
+                    afterScroll = anc ? Field(anc, S("scroll")) : nullptr;
+                    if (settle == 60 || (!Field(afterScroll, S("targetX")) && !Field(afterScroll, S("targetY")))) break;
                     if (!Step()) return false;
                 }
-                const auto* afterAnc = ByIdentity(&ancestorId);
-                const auto* afterScroll = afterAnc ? Field(afterAnc, S("scroll")) : nullptr;
                 const f64 afterX = Number(afterScroll, S("x"));
                 const f64 afterY = Number(afterScroll, S("y"));
                 if (fabs(afterX - beforeX) < 0.5 && fabs(afterY - beforeY) < 0.5) break;
@@ -1143,8 +1145,7 @@ namespace Harness::Automation
 
             const auto* finalEl = ByIdentity(&identity);
             if (!finalEl) return Fail(S("missing_target"));
-            const auto* hit = HitBox(finalEl);
-            if (Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0)
+            if (IsClipped(finalEl))
             {
                 DescribeClipped(finalEl);
                 return Fail(S("clipped_target"));
@@ -1394,22 +1395,6 @@ namespace Harness::Automation
             }
         }
 
-        bool Wait(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames, Report* finalReport = nullptr)
-        {
-            Report busy;
-            switch (Until(condition, maxFrames, timeoutMs, frames, &busy))
-            {
-            case Waited::Done:
-                if (finalReport) *finalReport = busy;
-                return true;
-            case Waited::Failed: return false;
-            default: break;
-            }
-            Detail(S("reasons"), Busy(busy));
-            if (busy.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
-            return Fail(condition ? S("condition_timeout") : S("settle_timeout"));
-        }
-
         bool SettleWindow()
         {
             for (u32 i = 0; i < 8; ++i)
@@ -1593,14 +1578,6 @@ namespace Harness::Automation
                 if (busy.Output.RequesterCount) Set(&g->Result, S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
             }
             return true;
-        }
-
-        bool IsClipped(const Json::Value* element)
-        {
-            const auto* geometry = Field(element, S("geometry"));
-            const auto* hit = Field(geometry, S("hit"));
-            if (!hit) hit = Field(geometry, S("border"));
-            return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
         }
 
         bool HasScrollOverflow(const Json::Value* element)
@@ -1811,7 +1788,19 @@ namespace Harness::Automation
                 while (frames < c.Frames && Step(c.DeltaUs)) ++frames;
                 if (frames < c.Frames) return;
             }
-            else if (!Wait(Target(c) ? &c.Condition : nullptr, c.MaxFrames, c.TimeoutMs, &frames, &report)) return;
+            else
+            {
+                const Json::Value* condition = Target(c) ? &c.Condition : nullptr;
+                const Waited waited = Until(condition, c.MaxFrames, c.TimeoutMs, &frames, &report);
+                if (waited == Waited::Failed) return;
+                if (waited == Waited::TimedOut)
+                {
+                    Detail(S("reasons"), Busy(report));
+                    if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
+                    Fail(condition ? S("condition_timeout") : S("settle_timeout"));
+                    return;
+                }
+            }
             g->Result = Object();
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
             if (!c.Frames && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
