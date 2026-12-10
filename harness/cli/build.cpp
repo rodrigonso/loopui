@@ -261,6 +261,31 @@ namespace Harness::Cli
         return tree;
     }
 
+    bool ParseBuildOptions(BuildOptions* options)
+    {
+        *options = {};
+        options->HasConfig = Has(OConfig);
+        const SChar* config = options->HasConfig ? g_values[OConfig] : S("Debug");
+        if (SStr_CompareIgnoreCaseAscii(config, S("Debug")) && SStr_CompareIgnoreCaseAscii(config, S("Release")))
+            return Invalid(S("--config must be Debug or Release."));
+        options->IsRelease = !SStr_CompareIgnoreCaseAscii(config, S("Release"));
+        options->Config = options->IsRelease ? S("Release") : S("Debug");
+
+        options->HasArch = Has(OArch);
+        const SChar* arch = options->HasArch ? g_values[OArch] : DefaultArch();
+        if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
+            && SStr_CompareIgnoreCaseAscii(arch, S("arm64")))
+            return Invalid(S("--arch must be x64 or arm64."));
+        options->Arch = arch;
+
+        options->Sdk = g_values[OSdk];
+        options->ReleaseHarness = Has(OReleaseHarness);
+        options->NoBuild = Has(ONoBuild);
+        options->NoHotReload = Has(ONoHotReload);
+        options->KeepGoing = Has(OKeepGoing);
+        return true;
+    }
+
     bool CheckBuilt(const SChar* executable, const Manifest* manifestOverride)
     {
         const Manifest loaded = manifestOverride ? Manifest{} : LoadManifest();
@@ -280,8 +305,8 @@ namespace Harness::Cli
             if (tree.Newest <= Platform::ModifiedTime(full)) return true;
             SChar message[320];
             SStr_Format(message,
-                S("A source file changed after the app was built. Run loopui dev %s to build and start it. A build by "
-                  "tools/build that finds nothing to do leaves this as it is; loopui dev and loopui test mark the app current."),
+                S("A source file changed after the app was built. Run loopui start %s to build and start it. A build by "
+                  "tools/build that finds nothing to do leaves this as it is; loopui start and loopui test mark the app current."),
                 member.Key);
             Detail(S("executable"), Text(full));
             Detail(S("changed"), Text(tree.NewestPath));

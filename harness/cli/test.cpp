@@ -131,7 +131,8 @@ namespace Harness::Cli
             if (!ReadScript(file, &lines.Chars, &lines.Length))
             {
                 Detail(S("file"), Text(file));
-                return FailTransport(S("script_unreadable"));
+                Detail(S("message"), Text(S("Could not read test file.")));
+                return FailTransport(S("io_failed"));
             }
             SChar directory[c_maxPath];
             ParentDirectory(file, directory);
@@ -251,7 +252,7 @@ namespace Harness::Cli
             Reset();
             SChar dataDirectory[c_maxPath] = {};
             if (!TempPath(g_session.Name, S(""), dataDirectory)) FailTransport(S("launch_failed"));
-            else if (LoadSession()) StartApp(app, executable, dataDirectory, false, false, test.Launch);
+            else if (LoadSession()) StartApp(app, executable, dataDirectory, false, test.Launch);
             Record(test.Header.Arguments, g_session.Name);
             if (g_error) fail(&test.Header);
             for (u32 i = 0; ok && i < test.SetupCount + test.BodyCount; ++i)
@@ -308,28 +309,12 @@ namespace Harness::Cli
     {
         Reset();
         SArena_Reset(g_scriptArena);
-        g_session.Name = S("test");
-        const u32 allowed = Bit(OSession) | Bit(OOnly) | Bit(ONoBuild) | Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness);
-        if (!Parse(arguments, allowed, 0, c_maxPositionals)) return Usage();
+        const u32 allowed = Bit(OOnly) | Bit(ONoBuild) | c_buildOptions;
+        BuildOptions buildOpts;
+        if (!Parse(arguments, allowed, 0, c_maxPositionals) || !ParseBuildOptions(&buildOpts)) return Usage();
         const u64 started = Time::GetTickCountUs();
         const SChar* only = g_values[OOnly];
-        const bool build = !Has(ONoBuild);
-        const SChar* configArg = Has(OConfig) ? g_values[OConfig] : S("Debug");
-        if (SStr_CompareIgnoreCaseAscii(configArg, S("Debug")) && SStr_CompareIgnoreCaseAscii(configArg, S("Release")))
-        {
-            Invalid(S("--config must be Debug or Release."));
-            return Usage();
-        }
-        const bool isRelease = !SStr_CompareIgnoreCaseAscii(configArg, S("Release"));
-        const SChar* canonicalConfig = isRelease ? S("Release") : S("Debug");
-
-        const SChar* arch = Has(OArch) ? g_values[OArch] : DefaultArch();
-        if (SStr_CompareIgnoreCaseAscii(arch, S("x64")) && SStr_CompareIgnoreCaseAscii(arch, S("AMD64"))
-            && SStr_CompareIgnoreCaseAscii(arch, S("arm64")))
-        {
-            Invalid(S("--arch must be x64 or arm64."));
-            return Usage();
-        }
+        const bool build = !buildOpts.NoBuild;
 
         SChar executable[c_maxPath];
         const SChar* name = nullptr;
@@ -361,15 +346,15 @@ namespace Harness::Cli
             return Usage();
         }
 
-        if (isRelease && build && project.Found && !Has(OReleaseHarness))
+        if (buildOpts.IsRelease && build && project.Found && !buildOpts.ReleaseHarness)
         {
             Invalid(S("Release builds leave the harness out by default. Pass --release-harness with --config Release to build and test a harness-enabled Release binary, or --no-build to test an existing one."));
             return Usage();
         }
 
         Manifest manifest;
-        const SChar* manifestConfig = Has(OConfig) ? canonicalConfig : (project.Found ? S("Debug") : nullptr);
-        const SChar* manifestArch = Has(OArch) ? arch : nullptr;
+        const SChar* manifestConfig = buildOpts.HasConfig ? buildOpts.Config : (project.Found ? S("Debug") : nullptr);
+        const SChar* manifestArch = buildOpts.HasArch ? buildOpts.Arch : nullptr;
         bool ok = !IsPath(appArg) || Invalid(S("test builds an app, so it takes the app's name rather than a path."));
         bool prebuilt = false;
         if (ok && build && project.Found)
@@ -377,11 +362,12 @@ namespace Harness::Cli
             // Always build via BuildProject so loopui.json SDK changes take effect immediately.
             if (LoadSession()) StopApp();
             const u64 buildStarted = Platform::FileTimeNow();
-            ok = BuildProject(project, nullptr, canonicalConfig, arch, Has(OReleaseHarness), !isRelease, appArg, false, false, &buildMs);
+            ok = BuildProject(project, buildOpts.Sdk, buildOpts.Config, buildOpts.Arch, buildOpts.ReleaseHarness, !buildOpts.IsRelease,
+                appArg, false, false, &buildMs);
             prebuilt = ok;
             if (ok)
             {
-                manifest = LoadManifest(canonicalConfig, arch);
+                manifest = LoadManifest(buildOpts.Config, buildOpts.Arch);
                 ok = FindApp(manifest, appArg, true, executable, &name, &directory);
                 if (ok && Platform::ModifiedTime(executable) < buildStarted)
                     Platform::SetModifiedTime(executable, buildStarted);

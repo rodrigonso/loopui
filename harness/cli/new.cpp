@@ -37,7 +37,7 @@ namespace Harness::Cli
         {
             Detail(S("file"), Text(file));
             Detail(S("message"), Text(message));
-            return FailTransport(S("copy_failed"));
+            return FailTransport(S("io_failed"));
         }
 
         bool CopyTemplate(const SChar* const* files, u32 count, u32 templateLength, const SChar* destination, const SChar* name)
@@ -117,7 +117,8 @@ namespace Harness::Cli
                 || !Platform::ListFiles(templateDirectory, S(""), true, g_arena, &files, &fileCount) || !fileCount)
             {
                 Detail(S("template"), Text(joined));
-                return FailTransport(S("template_missing"));
+                Detail(S("message"), Text(S("The LoopUI SDK does not contain templates/app.")));
+                return FailTransport(S("sdk_missing"));
             }
 
             if (!FullDirectoryPath(path, destination))

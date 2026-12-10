@@ -42,9 +42,9 @@ key escape --wait
 assert color_presets.value == "#0090ffff"
 click color_presets --wait
 click __preset:0 --wait
-pointer move 1200 750
-pointer down 1200 750
-pointer up 1200 750
+pointer move 1200,750
+pointer down 1200,750
+pointer up 1200,750
 wait
 assert color_presets.expanded == false
 assert color_presets.value == "#e5484dff"
@@ -74,9 +74,9 @@ key escape --wait
 assert time_24.value == "14:30"
 click time_24 --wait
 key arrow-down --wait
-pointer move 1200 750
-pointer down 1200 750
-pointer up 1200 750
+pointer move 1200,750
+pointer down 1200,750
+pointer up 1200,750
 wait
 assert time_24.expanded == false
 assert time_24.value == "14:30"

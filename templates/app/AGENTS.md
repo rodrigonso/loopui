@@ -10,15 +10,16 @@ Don't ask the user to click through the app, and don't claim a UI change works u
 driven it.
 
 ```sh
-loopui dev                          # build the app and start it
+loopui start                        # build the app and start it
 loopui click increment
 loopui assert count.text == 1
 loopui test                         # build, then run every test in tests/
 loopui stop                         # always, including after a failure
 ```
 
-- After every code change, run `loopui dev` again: it hot-reloads the running app when only app
-  sources changed, or pass `loopui dev --restart` for a full rebuild and fresh process. A failed
+- After every code change, run `loopui start` again: it hot-reloads the running app when only app
+  sources changed, or pass `loopui start --restart` for a full rebuild and fresh process (or
+  `--no-build` to launch an existing binary without building). A failed
   build prints `build_failed` with `compilerErrors`: each error's `file`, `line`, `column` and
   `message`. A build that succeeds with warnings lists them the same way in `compilerWarnings`: fix
   them as you would an error.
@@ -27,7 +28,7 @@ loopui stop                         # always, including after a failure
 - Targets are the string ids the code passes to UI calls, such as `S("increment")` in
   `src/app.cpp`. Grep for the id rather than guessing it.
 - Leave each check behind as a test in a `.test` file in `tests/`. Each test runs in a fresh app
-  with fresh data. `loopui test` builds and runs them all. On Windows, stop any running `loopui dev`
+  with fresh data. `loopui test` builds and runs them all. On Windows, stop any running `loopui start`
   session first (or pass `loopui test --no-build`) so the build can overwrite the executable.
 - Run `loopui query --diagnostics` to check for layout issues (`zeroSize`, `clipped`, `overflow`,
   `truncated`) without dumping the full UI tree.

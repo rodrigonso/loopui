@@ -81,18 +81,18 @@ assert __tabs_item:13.state.keyboardFocus == hot
 assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
 click __tabs_item:13 --wait
 assert documents.activeKey == 13
-scroll --path page/documents_section/documents/__tabs_bar/__tabs_scroll --y -2000 --wait
+scroll --path page/documents_section/documents/__tabs_bar/__tabs_scroll --by 0,-2000 --wait
 assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
 # Dragging a tab to the edge scrolls the strip.
 key Primary+1 --wait
 assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
-pointer move 86 246
-pointer down 86 246
-pointer move 120 246
-pointer move 1205 246
+pointer move 86,246
+pointer down 86,246
+pointer move 120,246
+pointer move 1205,246
 wait --frames 40
 assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
-pointer up 1205 246
+pointer up 1205,246
 wait
 assert tabs_event.text contains "Moved document 1 to position"
 assert documents.activeKey == 1

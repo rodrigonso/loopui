@@ -111,19 +111,9 @@ namespace Harness::Cli
         }
 #endif
 
-        SChar home[c_maxPath] = {}, sdkBase[c_maxPath] = {};
+        SChar home[c_maxPath] = {};
         Platform::HomeDirectory(home, c_maxPath);
-        auto sdks = Json::MakeArray(g_arena, 8);
-        if (home[0] && FileSystem::JoinPath(home, S("sdk"), sdkBase, c_maxPath))
-        {
-            const SChar** dirs = nullptr;
-            u32 count = 0;
-            if (Platform::ListSubdirectories(sdkBase, g_arena, &dirs, &count))
-            {
-                for (u32 i = 0; i < count; ++i)
-                    if (dirs[i][0] != u'.') Json::ArrayPush(g_arena, &sdks, Text(dirs[i]));
-            }
-        }
+        auto sdks = ListInstalledSdks();
 
         g_result = Object();
         Set(&g_result, S("cliVersion"), Text(c_version));
@@ -142,16 +132,7 @@ namespace Harness::Cli
             if (project.SdkVersion[0]) Set(&proj, S("sdkVersion"), Text(project.SdkVersion));
             if (project.SdkPath[0]) Set(&proj, S("sdkPath"), Text(project.SdkPath));
             Set(&g_result, S("project"), proj);
-            if (project.SdkVersion[0] && CompareSemver(c_version, project.SdkVersion) < 0)
-            {
-                auto warnings = Json::MakeArray(g_arena, 1);
-                SChar msg[512];
-                SStr_Format(msg,
-                    S("The installed loopui CLI is v%s, which is older than this project's SDK v%s. Update the CLI with: %s"),
-                    c_version, project.SdkVersion, CliUpgradeCommand());
-                Json::ArrayPush(g_arena, &warnings, Text(msg));
-                Set(&g_result, S("warnings"), warnings);
-            }
+            MaybeWarnCliOlder(&g_result, project.SdkVersion, S("this project's SDK"));
         }
         return Emit(0);
     }

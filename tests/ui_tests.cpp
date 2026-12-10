@@ -608,9 +608,9 @@ namespace
         const Panel opened = SubmenuPanel(app->Engine);
         CHECK(opened.Open && opened.Opacity == 1.0);
 
-        DO(app->Engine, "pointer move 620 20");
-        DO(app->Engine, "pointer down 620 20");
-        DO(app->Engine, "pointer up 620 20");
+        DO(app->Engine, "pointer move 620,20");
+        DO(app->Engine, "pointer down 620,20");
+        DO(app->Engine, "pointer up 620,20");
         for (u32 frame = 0; frame < 30; ++frame)
         {
             const Panel panel = SubmenuPanel(app->Engine);
@@ -1509,7 +1509,7 @@ namespace
             || (IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_progress"))
                   && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_spinner"))));
 
-        DO(app->Engine, "pointer move 500 400 --wait");
+        DO(app->Engine, "pointer move 500,400 --wait");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "perf requested.looping >= 2");
@@ -1524,7 +1524,7 @@ namespace
     void Resize()
     {
         Session* app = Open<0>();
-        const Json::Value& reply = DO(app->Engine, "resize 320 200 --wait");
+        const Json::Value& reply = DO(app->Engine, "resize 320x200 --wait");
         const Json::Value* result = Automation::Result(reply);
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         {
@@ -1560,7 +1560,7 @@ namespace
             && Json::AsBool(Json::Get(result, S("themeOverridden"))) && text(result, S("appTheme"), S("Dark")));
         CHECK(UI::Settings::SetThemeId(S("System")));
 
-        DO(app->Engine, "resize 320 200");
+        DO(app->Engine, "resize 320x200");
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         {
@@ -1749,7 +1749,7 @@ namespace
         DO(app->Engine, "wait");
         const f32 viewport = UI::ListCore::ViewportExtent(list, UI::FlexDirection::Column);
         CHECK(viewport == 200.0f);
-        DO(app->Engine, "scroll list --y 5000 --wait");
+        DO(app->Engine, "scroll list --by 0,5000 --wait");
         const f32 end = ListApp::c_rows * ListApp::c_rowHeight - viewport;
         CHECK(UI::ListCore::ScrollPixels(list, UI::FlexDirection::Column) == end);
 
@@ -1834,14 +1834,14 @@ namespace
         {
             switch (next(7))
             {
-            case 0: SStr_Format(line, S("pointer move %u %u"), next(640), next(480)); break;
-            case 1: SStr_Format(line, S("pointer %s %u %u --button %s"), next(2) ? S("down") : S("up"), next(640), next(480),
+            case 0: SStr_Format(line, S("pointer move %u,%u"), next(640), next(480)); break;
+            case 1: SStr_Format(line, S("pointer %s %u,%u --button %s"), next(2) ? S("down") : S("up"), next(640), next(480),
                         next(4) ? S("left") : S("right"));
                 break;
             case 2: SStr_Format(line, S("key %s"), c_keys[next(sizeof(c_keys) / sizeof(c_keys[0]))]); break;
             case 3: SStr_Format(line, S("type \"r%u\""), next(1000)); break;
             case 4: SStr_Format(line, S("click %s"), c_targets[next(sizeof(c_targets) / sizeof(c_targets[0]))]); break;
-            case 5: SStr_Format(line, S("scroll root --y %d"), (i32)next(400) - 200); break;
+            case 5: SStr_Format(line, S("scroll root --by 0,%d"), (i32)next(400) - 200); break;
             default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
             }
             const Json::Value& reply = Automation::Run(app->Engine, line);
@@ -1853,7 +1853,7 @@ namespace
                 Print(reply);
             }
         }
-        DO(app->Engine, "pointer up 1 1");
+        DO(app->Engine, "pointer up 1,1");
         DO(app->Engine, "query --depth 1");
         Close(app);
     }
@@ -2105,7 +2105,7 @@ namespace
 
         UI::TextEditor::SetText(output, S("one\ntwo"), 7);
         DO(app->Engine, "wait --frames 2");
-        const Json::Value* scrolled = ErrorDetail(FAILS(app->Engine, "scroll output --y 300", "blocked_target"), S("blockedBy"));
+        const Json::Value* scrolled = ErrorDetail(FAILS(app->Engine, "scroll output --by 0,300", "blocked_target"), S("blockedBy"));
         const Json::Value* scrolledId = scrolled ? Json::Get(scrolled, S("id")) : nullptr;
         CHECK(scrolledId && Json::IsString(scrolledId) && !SStr_Compare(Json::AsString(scrolledId), S("page")));
 
@@ -2117,7 +2117,7 @@ namespace
             length += SStr_Format(text + length, c_capacity - length, i + 1 < c_lines ? S("line %u\n") : S("line %u"), i);
         UI::TextEditor::SetText(output, text, length);
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "scroll output --y 10000 --wait");
+        DO(app->Engine, "scroll output --by 0,10000 --wait");
         DO(app->Engine, "assert page.scroll.y == 0");
         const UI::TextEditor::ViewportInfo view = UI::TextEditor::Viewport(output);
         const f32 below = (f32)c_lines * view.LineHeight
@@ -2416,8 +2416,8 @@ namespace
         Session* app = OpenApp(config, { 640, 480 });
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
-        DO(engine, "pointer down 100 20");
-        DO(engine, "pointer up 100 20");
+        DO(engine, "pointer down 100,20");
+        DO(engine, "pointer up 100,20");
         CHECK(OutOfViewApp::Clicks == 1);
 
         OutOfViewApp::Pushed = true;
@@ -2425,8 +2425,8 @@ namespace
         DO(engine, "assert badge.geometry.border.width == 40");
         const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 30,30"))), S("color"));
         CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#ff0000ff")) == 0);
-        DO(engine, "pointer down 100 20");
-        DO(engine, "pointer up 100 20");
+        DO(engine, "pointer down 100,20");
+        DO(engine, "pointer up 100,20");
         CHECK(OutOfViewApp::Clicks == 1);
         Close(app);
     }
@@ -3149,8 +3149,8 @@ namespace
 
         DO(app->Engine, "click open_locked --wait");
         DO(app->Engine, "key escape --wait");
-        DO(app->Engine, "pointer down 20 100");
-        DO(app->Engine, "pointer up 20 100");
+        DO(app->Engine, "pointer down 20,100");
+        DO(app->Engine, "pointer up 20,100");
         DO(app->Engine, "wait");
         DO(app->Engine, "assert locked.open == true");
         DO(app->Engine, "click done --wait");
@@ -3830,8 +3830,8 @@ namespace
         CHECK(x != UINT64_MAX && y != UINT64_MAX && width != UINT64_MAX && height != UINT64_MAX);
         const unsigned long long cx = x + width / 2, cy = y + height / 2;
         SChar down[64], up[64];
-        SStr_Format(down, S("pointer down %llu %llu"), cx, cy);
-        SStr_Format(up, S("pointer up %llu %llu"), cx, cy);
+        SStr_Format(down, S("pointer down %llu,%llu"), cx, cy);
+        SStr_Format(up, S("pointer up %llu,%llu"), cx, cy);
 
         f32 lowest = 1.0f;
         for (const SChar* press : { (const SChar*)down, (const SChar*)up })
@@ -3845,7 +3845,7 @@ namespace
         }
         CHECK(lowest > 0.99f);
 
-        DO(app->Engine, "pointer move 620 460");
+        DO(app->Engine, "pointer move 620,460");
         DO(app->Engine, "wait --frames 2");
         CHECK(App::Engaged > 0.0f && App::Engaged < 1.0f);
         DO(app->Engine, "wait");
@@ -4002,7 +4002,7 @@ namespace
         const SChar* scroll = S("query __text_input_scrollbar --fields data.scrollPixels,data.contentExtent,data.viewportExtent");
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
 
-        DO(engine, "scroll notes --y 40 --wait");
+        DO(engine, "scroll notes --by 0,40 --wait");
         DO(engine, "wait --frames 5");
         const u64 wheeled = QueryNumber(engine, scroll, { S("data"), S("scrollPixels") });
         CHECK(wheeled > 0 && wheeled != UINT64_MAX);
@@ -4161,11 +4161,11 @@ namespace
             DO(engine, "wait --frames 30");
             colorAt(hovered);
             SChar down[48];
-            SStr_Format(down, S("pointer down %llu %llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            SStr_Format(down, S("pointer down %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
             Do(engine, down, __LINE__);
             DO(engine, "wait --frames 30");
             colorAt(pressed);
-            SStr_Format(down, S("pointer up %llu %llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
+            SStr_Format(down, S("pointer up %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
             Do(engine, down, __LINE__);
             CHECK(!SStr_Compare(rest, hovered) && !SStr_Compare(rest, pressed));
         }
@@ -4552,7 +4552,7 @@ namespace
         auto Pointer = [&](const SChar* action, u64 px, u64 py)
         {
             SChar command[64];
-            SStr_Format(command, S("pointer %s %llu %llu"), action, (unsigned long long)px, (unsigned long long)py);
+            SStr_Format(command, S("pointer %s %llu,%llu"), action, (unsigned long long)px, (unsigned long long)py);
             Do(app->Engine, command, __LINE__);
         };
         Pointer(S("move"), x, y);
@@ -4610,7 +4610,7 @@ namespace
         auto Pointer = [&](const SChar* action, i64 px)
         {
             SChar command[64];
-            SStr_Format(command, S("pointer %s %lld %lld"), action, (long long)px, (long long)y);
+            SStr_Format(command, S("pointer %s %lld,%lld"), action, (long long)px, (long long)y);
             Do(app->Engine, command, __LINE__);
         };
         Pointer(S("move"), 60);
@@ -4795,7 +4795,7 @@ namespace
             return QueryNumber(app->Engine, line, { S("scroll"), axis });
         };
 
-        DO(app->Engine, "pointer move 100 20");
+        DO(app->Engine, "pointer move 100,20");
         DO(app->Engine, "key page-down --wait");
         CHECK(Scroll(S("outer"), S("y")) > 100);
         DO(app->Engine, "key end --wait");
@@ -4803,10 +4803,10 @@ namespace
         DO(app->Engine, "key home --wait");
         CHECK(Scroll(S("outer"), S("y")) == 0);
 
-        DO(app->Engine, "scroll inner --y 2000 --wait");
+        DO(app->Engine, "scroll inner --by 0,2000 --wait");
         const u64 innerEnd = Scroll(S("inner"), S("y"));
         CHECK(innerEnd > 0 && Scroll(S("outer"), S("y")) == 0);
-        DO(app->Engine, "scroll inner --y 120 --wait");
+        DO(app->Engine, "scroll inner --by 0,120 --wait");
         CHECK(Scroll(S("inner"), S("y")) == innerEnd && Scroll(S("outer"), S("y")) > 0);
 
         CHECK(QueryCount(app->Engine, S("query --type scrollbar --in wide")) == 2);
@@ -4826,7 +4826,7 @@ namespace
         Do(app->Engine, drag, __LINE__);
         CHECK(Scroll(S("wide"), S("x")) > 0);
 
-        DO(app->Engine, "scroll strip --y 120 --wait");
+        DO(app->Engine, "scroll strip --by 0,120 --wait");
         CHECK(Scroll(S("strip"), S("y")) > 0 && Scroll(S("strip"), S("x")) == 0);
         Close(app);
     }
@@ -5025,17 +5025,17 @@ namespace
         CHECK(x != UINT64_MAX && y != UINT64_MAX && h != UINT64_MAX);
         const i32 cx = (i32)x + 20, cy = (i32)(y + h / 2);
         SChar line[64];
-        SStr_Format(line, S("pointer down %d %d"), cx, cy);
+        SStr_Format(line, S("pointer down %d,%d"), cx, cy);
         Do(engine, line, __LINE__);
         for (i32 step = 1; step <= 4; ++step)
         {
-            SStr_Format(line, S("pointer move %d %d"), cx, cy + dy * step / 4);
+            SStr_Format(line, S("pointer move %d,%d"), cx, cy + dy * step / 4);
             Do(engine, line, __LINE__);
         }
         DO(engine, "wait --frames 10");
         CHECK(RowTop(engine, key) == (f64)y + dy);
         CHECK(RowTop(engine, passedKey) == (f64)y);
-        SStr_Format(line, S("pointer up %d %d"), cx, cy + dy);
+        SStr_Format(line, S("pointer up %d,%d"), cx, cy + dy);
         Do(engine, line, __LINE__);
         DO(engine, "wait");
     }
@@ -5052,9 +5052,9 @@ namespace
         CHECK(App::IndexOf(2) == 2 && App::IndexOf(3) == 1);
         DO(engine, "assert __row:2.index == 2");
 
-        DO(engine, "scroll list --y 10000");
-        DO(engine, "scroll list --y 10000");
-        DO(engine, "scroll list --y 10000");
+        DO(engine, "scroll list --by 0,10000");
+        DO(engine, "scroll list --by 0,10000");
+        DO(engine, "scroll list --by 0,10000");
         DO(engine, "wait");
         const u64 first = QueryNumber(engine, S("query list --fields data.firstVisibleRow"), { S("data"), S("firstVisibleRow") });
         CHECK(first != UINT64_MAX && first > 500);
@@ -5277,8 +5277,8 @@ namespace
     void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"))
     {
         SChar line[96];
-        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d %d"), at.X, at.Y);
-        else SStr_Format(line, S("pointer %s %d %d --button %s"), action, at.X, at.Y, button);
+        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d,%d"), at.X, at.Y);
+        else SStr_Format(line, S("pointer %s %d,%d --button %s"), action, at.X, at.Y, button);
         Do(engine, line, __LINE__);
     }
 
@@ -5790,6 +5790,8 @@ namespace
 
         CHECK(QueryCount(engine, S("query spacer --diagnostics")) == 0);
         CHECK(QueryCount(engine, S("query collapsed --diagnostics")) == 1);
+        CHECK(QueryCount(engine, S("query root --diagnostics")) == 1);
+        CHECK(QueryCount(engine, S("query root --diagnostics --depth 0")) == 0);
 
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 2");
@@ -6159,7 +6161,7 @@ namespace
             CHECK(dyDown > 0);
 
             SChar scrollCmd[128];
-            SStr_Format(scrollCmd, S("scroll scroller --y %d --unit pixel --wait"), dyDown);
+            SStr_Format(scrollCmd, S("scroll scroller --by 0,%d --unit pixel --wait"), dyDown);
             CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
             DO(engine, "click bottom_btn");
             CHECK(AgentGuidanceApp::BottomClicks == 1);
@@ -6171,7 +6173,7 @@ namespace
             const i32 dyUp = scrollDeltaUp ? (i32)Json::AsNumber(Json::Get(scrollDeltaUp, S("y"))) : 0;
             CHECK(dyUp < 0);
 
-            SStr_Format(scrollCmd, S("scroll scroller --y %d --unit pixel --wait"), dyUp);
+            SStr_Format(scrollCmd, S("scroll scroller --by 0,%d --unit pixel --wait"), dyUp);
             CHECK(Automation::Succeeded(Automation::Run(engine, scrollCmd)));
             DO(engine, "click top_btn");
             CHECK(AgentGuidanceApp::TopClicks == 1);
@@ -6202,10 +6204,55 @@ namespace
             DO(engine, "scroll scroller up 1000 --wait");
             DO(engine, "assert scroller.scroll.y == 0");
 
-            FAILS(engine, "scroll --into-view bottom_btn --y 10", "invalid_arguments");
-            FAILS(engine, "scroll scroller down --y 10", "invalid_arguments");
+            FAILS(engine, "scroll --into-view bottom_btn --by 0,10", "invalid_arguments");
+            FAILS(engine, "scroll scroller down --by 0,10", "invalid_arguments");
             FAILS(engine, "scroll scroller sideways", "invalid_arguments");
             FAILS(engine, "scroll scroller down -5", "invalid_arguments");
+
+            // Canonical verb forms: resize WxH, pointer/touch X,Y, scroll --by DX,DY,
+            // prefer/clock --wait, and screenshot reference error codes.
+            const Json::Value* resized = Automation::Result(DO(engine, "resize 480x360 --wait"));
+            CHECK(resized && Json::AsNumber(Json::Get(resized, S("width"))) == 480
+                && Json::AsNumber(Json::Get(resized, S("height"))) == 360);
+            DO(engine, "pointer move 10,20");
+            DO(engine, "pointer down 10,20");
+            DO(engine, "pointer up 10,20");
+            DO(engine, "touch down 1 20,30");
+            DO(engine, "touch move 1 25,35");
+            DO(engine, "touch up 1 25,35");
+            FAILS(engine, "resize 480", "invalid_arguments");
+            FAILS(engine, "resize 480 360", "invalid_arguments");
+            FAILS(engine, "pointer move 10", "invalid_arguments");
+            FAILS(engine, "pointer move 10 20", "invalid_arguments");
+            FAILS(engine, "touch down 1 20", "invalid_arguments");
+            FAILS(engine, "touch down 1 20 30", "invalid_arguments");
+            FAILS(engine, "scroll scroller --y 10", "invalid_arguments");
+            FAILS(engine, "scroll scroller --x 10", "invalid_arguments");
+
+            const Json::Value* prefWait = Automation::Result(DO(engine, "prefer --wait"));
+            CHECK(prefWait && Json::AsBool(Json::Get(prefWait, S("settled"))));
+            const Json::Value* clockWait = Automation::Result(DO(engine, "clock --wait"));
+            CHECK(clockWait && Json::AsBool(Json::Get(clockWait, S("settled"))));
+
+            LoopTest::TempDir shotDir(S("ref_err"));
+            CHECK(shotDir.Ready);
+            SChar outPng[FileSystem::MaxPathLength];
+            SChar missingPng[FileSystem::MaxPathLength];
+            SChar badPng[FileSystem::MaxPathLength];
+            shotDir.Join(S("out.png"), outPng, FileSystem::MaxPathLength);
+            shotDir.Join(S("missing.png"), missingPng, FileSystem::MaxPathLength);
+            shotDir.Join(S("bad.png"), badPng, FileSystem::MaxPathLength);
+            const u8 garbage[] = { 'n', 'o', 't', 'p', 'n', 'g' };
+            CHECK(FileSystem::WriteEntireFileAtomic(badPng, garbage, sizeof(garbage)));
+
+            SChar shotCmd[FileSystem::MaxPathLength * 3];
+            SStr_Format(shotCmd, S("screenshot --out '%s' --reference '%s'"), outPng, missingPng);
+            const Json::Value& missingRef = Fails(engine, shotCmd, S("unreadable_file"), __LINE__);
+            CHECK(ErrorDetail(missingRef, S("path")) != nullptr);
+
+            SStr_Format(shotCmd, S("screenshot --out '%s' --reference '%s'"), outPng, badPng);
+            const Json::Value& badRef = Fails(engine, shotCmd, S("invalid_image"), __LINE__);
+            CHECK(ErrorDetail(badRef, S("path")) != nullptr);
         }
 
         Close(app);
@@ -6501,34 +6548,34 @@ namespace
         };
 
         // 1. Diagonal scroll chaining: even at inner's bottom Y edge, a diagonal swipe with X room stays on inner.
-        DO(engine, "scroll inner --y 5000 --wait");
+        DO(engine, "scroll inner --by 0,5000 --wait");
         const u64 innerBottom = ScrollPos(S("inner"), S("y"));
         CHECK(innerBottom > 0 && ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --x 60 --y 60 --wait");
+        DO(engine, "scroll inner --by 60,60 --wait");
         CHECK(ScrollPos(S("inner"), S("x")) > 0 && ScrollPos(S("outer"), S("y")) == 0);
 
         // 2. Scroll gesture latching: a touchpad gesture started inside inner stays latched on inner
         //    through Changed, Ended, and macOS-style follow-on Momentum, even after hitting inner's edge.
-        DO(engine, "scroll inner --y -5000 --wait");
+        DO(engine, "scroll inner --by 0,-5000 --wait");
         CHECK(ScrollPos(S("inner"), S("y")) == 0 && ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --phase began --x 0 --y 0");
-        DO(engine, "scroll inner --phase changed --y 40");
-        DO(engine, "scroll inner --phase changed --y 5000");
+        DO(engine, "scroll inner --phase began --by 0,0");
+        DO(engine, "scroll inner --phase changed --by 0,40");
+        DO(engine, "scroll inner --phase changed --by 0,5000");
         CHECK(ScrollPos(S("inner"), S("y")) == innerBottom && ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --phase ended --y 0");
-        DO(engine, "scroll inner --phase momentum --y 120");
+        DO(engine, "scroll inner --phase ended --by 0,0");
+        DO(engine, "scroll inner --phase momentum --by 0,120");
         CHECK(ScrollPos(S("outer"), S("y")) == 0);
-        DO(engine, "scroll inner --phase ended --y 0");
+        DO(engine, "scroll inner --phase ended --by 0,0");
         // Next distinct gesture at inner's bottom chains to outer.
-        DO(engine, "scroll inner --phase began --y 120");
-        DO(engine, "scroll inner --phase ended --y 0");
+        DO(engine, "scroll inner --phase began --by 0,120");
+        DO(engine, "scroll inner --phase ended --by 0,0");
         CHECK(ScrollPos(S("outer"), S("y")) > 0);
 
         // 3. Custom canvas receives precise vs line scroll, momentum phase, and pinch Magnify events.
-        DO(engine, "scroll canvas --x 15 --y 25 --unit pixel --phase began");
-        DO(engine, "scroll canvas --y 10 --unit pixel --phase momentum");
+        DO(engine, "scroll canvas --by 15,25 --unit pixel --phase began");
+        DO(engine, "scroll canvas --by 0,10 --unit pixel --phase momentum");
         DO(engine, "scroll canvas --unit pixel --phase ended");
-        DO(engine, "scroll canvas --y 3 --unit line");
+        DO(engine, "scroll canvas --by 0,3 --unit line");
         CHECK(TouchpadGesturesApp::SawPreciseScroll && TouchpadGesturesApp::SawLineScroll && TouchpadGesturesApp::SawMomentum);
         CHECK(TouchpadGesturesApp::CanvasScrollX == 15.0f && TouchpadGesturesApp::CanvasScrollY == 38.0f);
 
@@ -6541,7 +6588,7 @@ namespace
         CHECK(TouchpadGesturesApp::LastMagnifyPhase == Input::GesturePhase::Ended);
 
         // 4. TextEditor with RowSnap tracks pixel scrolls directly without snapping to a full row.
-        DO(engine, "scroll editor --y 5 --unit pixel --wait");
+        DO(engine, "scroll editor --by 0,5 --unit pixel --wait");
         const UI::TextEditor::ViewportInfo pixelView = UI::TextEditor::Viewport(TouchpadGesturesApp::Editor);
         CHECK(pixelView.FirstVisibleLine == 0 && pixelView.ScrollOffsetY > 0.0f && pixelView.ScrollOffsetY < pixelView.LineHeight);
 
@@ -6714,7 +6761,7 @@ namespace
         CHECK(!TouchGesturesApp::CanvasHovered);
 
         // 5. Real mouse movement restores hover after touch suppressed it.
-        DO(engine, "pointer move 450 150");
+        DO(engine, "pointer move 450,150");
         DO(engine, "wait --frames 2");
         CHECK(TouchGesturesApp::CanvasHovered);
 
@@ -7139,12 +7186,12 @@ namespace
         DO(engine, "perf draw.instances < 500");
 
         DO(engine, "perf --reset");
-        DO(engine, "resize 240 260");
+        DO(engine, "resize 240x260");
         DO(engine, "wait --frames 1");
         DO(engine, "perf text.shaped == 0");
         DO(engine, "perf draw.instances < 500");
 
-        DO(engine, "resize 360 260");
+        DO(engine, "resize 360x260");
         DO(engine, "wait --frames 1");
         const u64 overflowH = QueryNumber(engine, S("query scroll_box --fields scroll"), { S("scroll"), S("overflowHeight") });
         CHECK(overflowH > 1000 && overflowH != UINT64_MAX);
@@ -7152,7 +7199,7 @@ namespace
             const u64 targetY = ((overflowH + 100) * 100) / 121;
             const u64 scrollDelta = targetY > 30 ? targetY - 30 : 0;
             SChar scrollCmd[96];
-            SStr_Format(scrollCmd, S("scroll scroll_box --y %llu --unit pixel --wait"), (unsigned long long)scrollDelta);
+            SStr_Format(scrollCmd, S("scroll scroll_box --by 0,%llu --unit pixel --wait"), (unsigned long long)scrollDelta);
             Do(engine, scrollCmd, __LINE__);
         }
         DO(engine, "perf --reset");
@@ -7178,7 +7225,7 @@ namespace
 
         RichTextCullCacheApp::ShowStateless = false;
         RichTextCullCacheApp::ShowPlainText = true;
-        DO(engine, "scroll scroll_box --y -10000 --unit pixel --wait");
+        DO(engine, "scroll scroll_box --by 0,-10000 --unit pixel --wait");
         DO(engine, "wait --frames 2");
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 1");
@@ -7916,7 +7963,7 @@ namespace
     void LiveFrameTransport()
     {
         Session* app = Open<0>();
-        DO(app->Engine, "resize 320 240");
+        DO(app->Engine, "resize 320x240");
         DO(app->Engine, "wait --frames 2");
 
         LoopTest::TempDir dir(S("live_frame"));
@@ -7958,7 +8005,7 @@ namespace
         CHECK(sub.Read(&got, subArena));
         CHECK(got.FrameNumber == currentFrame());
 
-        DO(app->Engine, "resize 1600 1000");
+        DO(app->Engine, "resize 1600x1000");
         DO(app->Engine, "wait --frames 1");
         CHECK(pub.Publish(app->Host, true));
         SArena_Reset(subArena);

@@ -42,12 +42,28 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui upgrade`
 - Updated `UI::TreeView` flattening and `SetSubtreesExpanded` to build a scratch-arena adjacency
   graph so nodes may be supplied in any order (BFS, child-before-parent, interleaved) while
   preserving sibling order and guarding against `ParentID` cycles.
-- Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` / `loopui dev` to
+- Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` to
   open a live LoopUI window showing the offscreen screen an agent is driving alongside the session's
   activity log, backed by a zero-overhead-when-unattached double-buffered memory-mapped frame
   transport (`Harness::LiveFrame`).
 
 ### Changed
+
+- Simplified and unified the `loopui` CLI lifecycle and dispatch:
+  - Merged `loopui dev` into `loopui start [app|path]`, which now builds or hot-reloads by default
+    and accepts `--no-build`, `--restart`, `--config`, `--arch`, `--release-harness`, `--sdk`,
+    `--script`, and `--watch` alongside launch options; `loopui build [app]` now takes an optional
+    positional app target (removing `--target`), and `loopui test` accepts `--sdk`.
+  - Removed `loopui watch` and `--console` (superseded by `loopui view` / `--view`), along with
+    `Platform::OpenTerminal` and `Platform::EnableColors`.
+  - Unified CLI command dispatch and global `--session NAME` extraction so `--session` works
+    consistently before or after any session-scoped command and is rejected on non-session commands.
+  - Consolidated 18 single-use harness error codes into consistent families (`download_failed`,
+    `checksum_failed`, `sdk_install_failed`, `sdk_missing`, `docs_missing`, `io_failed`,
+    `protocol_error`, `unreadable_file`, `invalid_image`), folded active SDK `path`/`docs` into
+    `loopui sdk` (dropping `sdk path`), and enforced canonical 2D formats across automation verbs
+    (`resize WxH`, `pointer`/`touch` `X,Y`, `scroll --by DX,DY` replacing `--x`/`--y`,
+    `query <target> --diagnostics` traversing subtrees, and `--wait` working on read-only `prefer`/`clock`).
 
 - Rewrote `SArena` as a pointer-only, non-copyable, non-movable allocator (`SArena_Create` / `SArena_Release`)
   with a minimal zero-macro API: `SArena_Push<T>` and `SArena_PushArray<T>` zero-back and

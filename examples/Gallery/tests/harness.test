@@ -21,7 +21,7 @@ click --name Inputs --wait
 assert volume_slider.value == 40
 query --type textInput --fields data.value
 query --depth 2 --fields type,name
-resize 1024 700 --wait
+resize 1024x700 --wait
 assert --id __root .geometry.border.width == 1024
 screenshot
 ink volume_slider
@@ -33,24 +33,24 @@ test "touch scroll, momentum, and tap" --size 900x600
 click --name Inputs --wait
 assert page.scroll.y == 0
 # 1-finger drag scrolls 1:1, then flick release coasts with momentum to the bottom and settles.
-touch down 1 500 450
-touch move 1 500 390
-touch move 1 500 330
+touch down 1 500,450
+touch move 1 500,390
+touch move 1 500,330
 assert page.scroll.y == 120
-touch up 1 500 330 --wait
+touch up 1 500,330 --wait
 assert page.scroll.y > 120
 # Gentle drag back up scrolls cleanly, then flick back to the top.
-touch down 1 500 200
-touch move 1 500 250
-touch up 1 500 250 --wait
+touch down 1 500,200
+touch move 1 500,250
+touch up 1 500,250 --wait
 assert page.scroll.y < 501
-touch down 1 500 150
-touch move 1 500 250
-touch move 1 500 350
-touch up 1 500 350 --wait
+touch down 1 500,150
+touch move 1 500,250
+touch move 1 500,350
+touch up 1 500,350 --wait
 assert page.scroll.y == 0
 # 1-finger tap on the Collections tab switches pages.
-touch down 1 511 137
-touch up 1 511 137 --wait
+touch down 1 511,137
+touch up 1 511,137 --wait
 assert open_palette
 

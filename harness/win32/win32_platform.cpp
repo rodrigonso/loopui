@@ -859,31 +859,6 @@ namespace Harness::Platform
         return ok;
     }
 
-    bool OpenTerminal(const SChar* const* arguments, u32 count)
-    {
-        constexpr u32 c_lineCapacity = 32768;
-        const SArenaTemp scratch = SArena_BeginScratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
-        u32 length = 0;
-        line[0] = 0;
-        for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
-        STARTUPINFOW startup = {};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION information = {};
-        bool launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_BREAKAWAY_FROM_JOB,
-            nullptr, nullptr, &startup, &information) != FALSE;
-        if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
-            launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &startup,
-                &information) != FALSE;
-        if (launched)
-        {
-            CloseHandle(information.hThread);
-            CloseHandle(information.hProcess);
-        }
-        SArena_EndScratch(scratch);
-        return launched;
-    }
-
     bool OpenDetached(const SChar* const* arguments, u32 count)
     {
         constexpr u32 c_lineCapacity = 32768;
@@ -965,13 +940,6 @@ namespace Harness::Platform
         if (file->MapHandle) CloseHandle((HANDLE)file->MapHandle);
         if (file->FileHandle) CloseHandle((HANDLE)file->FileHandle);
         *file = {};
-    }
-
-    bool EnableColors()
-    {
-        const HANDLE output = ::GetStdHandle(STD_OUTPUT_HANDLE);
-        DWORD mode = 0;
-        return GetConsoleMode(output, &mode) && SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols)

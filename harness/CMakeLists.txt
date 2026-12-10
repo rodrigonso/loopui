@@ -40,12 +40,12 @@ if(LOOPUI_BUILD_CLI)
         cli/cli.cpp
         cli/activity.cpp
         cli/build.cpp
-        cli/dev.cpp
         cli/doctor.cpp
         cli/new.cpp
         cli/script.cpp
         cli/sdk.cpp
         cli/session.cpp
+        cli/start.cpp
         cli/test.cpp
         cli/upgrade.cpp
         cli/view.cpp)
@@ -78,9 +78,9 @@ if(LOOPUI_BUILD_CLI)
 endif()
 
 # Describes the build tree next to the CLI: every harness app's executable and source
-# directory, so `loopui start Gallery` finds the app, and what `loopui dev` needs to rebuild
-# one and to know when to: the command that builds a target, the framework's source
-# directories, and the build directory, which lies inside a source directory and is not source.
+# directory, so `loopui start Gallery` finds the app, rebuilds it when needed, and knows
+# when to: the command that builds a target, the framework's source directories, and the
+# build directory, which lies inside a source directory and is not source.
 # The framework's root is where `loopui new` finds the app template and the commit to pin.
 function(_loopui_json_escape value out_var)
     string(REPLACE "\\" "\\\\" _escaped "${value}")

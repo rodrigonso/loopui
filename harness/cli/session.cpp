@@ -110,7 +110,7 @@ namespace Harness::Cli
                 ? S("No app is running in this session; another --session is active in this scope.")
                 : otherScope
                 ? S("Sessions are scoped to the project directory (loopui.json) or CLI directory. Active sessions exist in other scopes; run from that directory or start one here.")
-                : S("Sessions are scoped to the project directory (loopui.json) or CLI directory. Start an app with 'loopui dev' or 'loopui start', or run from where it was started.");
+                : S("Sessions are scoped to the project directory (loopui.json) or CLI directory. Start an app with 'loopui start', or run from where it was started.");
             Detail(S("hint"), Text(hint));
             return FailTransport(S("not_running"));
         }
@@ -126,7 +126,6 @@ namespace Harness::Cli
             Set(&info, S("pid"), Json::MakeNumber((f64)g_session.Pid));
             Set(&info, S("endpoint"), Text(g_session.Endpoint));
             Set(&info, S("dataDir"), Text(g_session.DataDirectory));
-            Set(&info, S("console"), Json::MakeBool(g_session.Console));
             Set(&info, S("view"), Json::MakeBool(g_session.View));
             const LaunchOptions& launch = g_session.Launch;
             Set(&info, S("reducedMotion"), Json::MakeBool(launch.ReducedMotion));
@@ -193,7 +192,8 @@ namespace Harness::Cli
                 if (count > c_maxReplyBytes - total)
                 {
                     Disconnect();
-                    return FailTransport(S("reply_too_large"));
+                    Detail(S("message"), Text(S("The app's reply exceeded the maximum size.")));
+                    return FailTransport(S("protocol_error"));
                 }
                 auto* chunk = SArena_PushArrayRaw<char>(arena, count);
                 if (!start) start = chunk;
@@ -285,7 +285,6 @@ namespace Harness::Cli
     }
 
     Session g_session;
-    bool g_openConsole = false;
     bool g_openView = false;
     bool g_connected = false;
 
@@ -319,7 +318,6 @@ namespace Harness::Cli
         Json::Value value;
         if (!ReadSessionJson(g_session.File, &value)) return true;
         const auto* pid = Field(&value, S("pid"));
-        const auto* console = Field(&value, S("console"));
         const auto* view = Field(&value, S("view"));
         const auto* reducedMotion = Field(&value, S("reducedMotion"));
         const auto* scale = Field(&value, S("scale"));
@@ -332,7 +330,6 @@ namespace Harness::Cli
         g_session.Endpoint = StringField(&value, S("endpoint"));
         g_session.DataDirectory = StringField(&value, S("dataDir"));
         g_session.Pid = (u64)Json::AsNumber(pid);
-        g_session.Console = console && Json::AsBool(console);
         g_session.View = view && Json::AsBool(view);
         LaunchOptions& launch = g_session.Launch;
         launch.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
@@ -474,7 +471,7 @@ namespace Harness::Cli
         return result;
     }
 
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool console, bool view, const LaunchOptions& launch)
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool view, const LaunchOptions& launch)
     {
         StopApp();
         SChar directory[c_maxPath], endpoint[32], output[c_maxPath], livePrefix[c_maxPath], dimensions[32], scale[16];
@@ -531,7 +528,6 @@ namespace Harness::Cli
         g_session.Endpoint = Text(endpoint).StringValue.Chars;
         g_session.DataDirectory = Text(directory).StringValue.Chars;
         g_session.Pid = process.Id;
-        g_session.Console = console;
         g_session.View = view;
         g_session.Launch = launch;
         bool ok = SaveSession();
@@ -603,29 +599,6 @@ namespace Harness::Cli
         return true;
     }
 
-    void Start()
-    {
-        SChar executable[c_maxPath];
-        const SChar* app = nullptr;
-        const SChar* requested = g_positionalCount ? g_positionals[0] : nullptr;
-        if (!requested)
-        {
-            Project project;
-            if (FindProject(&project) && project.App[0]) requested = project.App;
-            else
-            {
-                Invalid(S("Name the app to start, or run inside a project with loopui.json."));
-                return;
-            }
-        }
-        LaunchOptions launch;
-        if (!ParseLaunchOptions(&launch)) return;
-        g_openConsole = Has(OConsole);
-        g_openView = Has(OView);
-        if (LoadSession() && ResolveApp(requested, executable, &app) && CheckBuilt(executable))
-            StartApp(app, executable, g_values[ODataDir], Has(OConsole), Has(OView), launch);
-    }
-
     void Stop()
     {
         if (LoadSession()) g_result = StopApp();
@@ -665,7 +638,7 @@ namespace Harness::Cli
         if (CrashReport(&crash)) Set(&g_result, S("crash"), crash);
     }
 
-    void Forward(const Platform::Arguments& arguments, bool script)
+    void Forward(const Platform::Arguments& arguments)
     {
         auto** words = SArena_PushArrayRaw<const SChar*>(g_arena, arguments.Count);
         u32 count = 0;
@@ -678,26 +651,6 @@ namespace Harness::Cli
             if (Is(word, S("--")))
             {
                 literal = true;
-                continue;
-            }
-            if (Is(word, S("--session")))
-            {
-                --count;
-                if (script)
-                {
-                    Detail(S("option"), Text(word));
-                    Invalid(S("This command does not take that option."));
-                    return;
-                }
-                if (Has(OSession)) { Invalid(S("An option was given twice.")); return; }
-                if (++i == arguments.Count || !arguments.Values[i][0]) { Invalid(S("The option needs a value.")); return; }
-                if (!ValidSessionName(arguments.Values[i]))
-                {
-                    Invalid(S("A session name has up to 32 letters, digits, '-' or '_'."));
-                    return;
-                }
-                g_values[OSession] = arguments.Values[i];
-                g_session.Name = arguments.Values[i];
                 continue;
             }
             if (!Automation::TakesValue(word) || i + 1 == arguments.Count) continue;

@@ -16,7 +16,7 @@ the `loopui` CLI (`build/cmake/<preset>/harness/<Config>/loopui.exe`, also in an
 LoopUI as a subdirectory) and, next to it,
 `loopui-apps.json`, which gives each `HARNESS` app's executable and source directory by its
 target name, and the command that builds a target. Build once with `tools/build.ps1` (or
-`tools/build.sh`), which also builds the CLI; after that `loopui dev` rebuilds an app.
+`tools/build.sh`), which also builds the CLI; after that `loopui start` rebuilds an app.
 
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
@@ -46,32 +46,32 @@ wait dialog
 ## Commands
 
 ```text
-loopui <command> [arguments] [--session NAME]
+loopui [--session NAME] <command> [arguments]
 ```
+
+(`--session NAME` may appear before or after the command on any session-scoped command.)
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--console] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Launches an app under the harness and waits for its first frame. `app` defaults to the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to the executable. The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale`, `--theme` and `--reduced-motion` set what the app sees of the system, as `prefer` does while it runs: a display scale from 1 to 4 (1 by default), a light or dark system theme (dark by default), and the platform's reduce-motion setting, which makes every change land in the frame it happens. `--clock` sets the local time it starts at, as `clock set` takes it. `--console` opens a console window that follows the session's activity, and `--view` opens a live window showing the screen the agent sees (see below). Stops the session's previous app first. An app from `loopui-apps.json` with a source file or declared resource newer than its executable fails with `stale_build`, naming the `changed` file, and leaves the previous app running: `dev` builds it. Only recognized source/build files and resources declared in `loopui_add_app(... RESOURCES ...)` are checked, so screenshots, notes, and scratch files in the tree do not trigger false positives. |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH] [--script FILE] [--watch] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. `--view` opens a live viewer window showing the screen the agent sees. See [Edit, build, look](#edit-build-look). |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
-| `build [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--target T] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the app. Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
-| `dev [app] [--script FILE] [--restart] [--watch]` and `start`'s options | Brings the app up to date with its source and runs the script. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); otherwise stops, rebuilds and restarts. `--restart` forces a full rebuild and fresh process. See [Edit, build, look](#edit-build-look). |
-| `test [app] [file\|dir ...] [--only TEXT] [--no-build]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
+| `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
+| `test [app] [file\|dir ...] [--only TEXT] [--no-build] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
 | `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Makes a new app from LoopUI's template with `loopui.json`, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
 | `upgrade [version]` | Installs a LoopUI SDK release (the newest unless named) and updates `loopui.json` with its version and SHA-256. It takes no session. See [Upgrading LoopUI](#upgrading-loopui). |
-| `sdk [list \| install [ver] \| remove <ver> \| path [ver]]` | Lists, installs (SHA-256 verified), removes or locates installed source SDKs under `LOOPUI_HOME`. |
+| `sdk [list \| install [ver] \| remove <ver>]` | Lists installed source SDKs under `LOOPUI_HOME` (along with the active SDK's `path` and `docs`), or installs (SHA-256 verified) / removes a release. |
 | `docs [topic\|symbol [query]] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory, reads a guide, filters its `##` sections by `query`, or searches the compiler-generated `api.md` reference directly when given a symbol/header name (for example `loopui docs TextInput --raw` or `loopui docs api TextInput --raw`). `--raw` prints plain text/Markdown instead of JSON. |
 | `doctor` | Checks the local toolchain (CMake, Ninja, LLVM/Windows SDK or Xcode, git, curl, tar) and installed SDKs. |
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
-| `watch [--tail N]` | Prints the last N commands (default 10) run in the session, then each new one as it runs, until stopped. For a person: it never returns on its own. |
 | `view [--tail N]` | Opens a live LoopUI window displaying the offscreen frames and recent activity log (default 50 entries) for the session until closed. For a person: it never returns on its own. |
-| `resize W H` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
-| `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` and `dev` take them as options. LoopUI has no text-size or locale setting to vary. |
+| `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
+| `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags and scalar values) of visible interactive elements unless `--fields` is specified. |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags and scalar values) of visible interactive elements unless `--fields` is specified. |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
@@ -83,11 +83,11 @@ loopui <command> [arguments] [--session NAME]
 | `type [id] <text>` | Clicks the id to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
 | `key <chord>` | Presses and releases a key: `enter`, `escape`, `arrow-down`, `a`, `A`, `+`, `Primary+s`, `Shift+Tab`. |
 | `key --action <id> [--modifiers M]` | Presses the chord an action is bound to on this platform, such as `edit.deleteWordPrevious` (Ctrl+Backspace on Windows, Option+Backspace on macOS); `--modifiers Shift` extends a selection. The result gives the `chord`. |
-| `scroll <target> [up\|down\|left\|right [N]] [--x N] [--y N] [--unit pixel\|line] [--phase P] [--modifiers M]` | Scrolls by pixel (default) or line deltas, positive right and down, or by a direction (`up`, `down`, `left`, `right`) with an optional positive distance (default 300 px or 3 lines), with optional gesture phase (`none`, `began`, `changed`, `momentum`, `ended`, `cancelled`). |
+| `scroll <target> [up\|down\|left\|right [N]] [--by DX,DY] [--unit pixel\|line] [--phase P] [--modifiers M]` | Scrolls by pixel (default) or line deltas (`--by DX,DY`, positive right and down), or by a direction (`up`, `down`, `left`, `right`) with an optional positive distance (default 300 px or 3 lines), with optional gesture phase (`none`, `began`, `changed`, `momentum`, `ended`, `cancelled`). |
 | `scroll --into-view <target>` | Scrolls scrollable ancestors so `<target>` is brought into view, returning `{"scrolled":bool,"delta":{"x":N,"y":N}}` (or `clipped_target` if it cannot be scrolled into view). Takes `--wait`. |
 | `magnify <target> [--delta F] [--phase P] [--modifiers M]` | Sends a pinch-to-zoom magnify event (`--delta` fractional scale change, e.g. `0.25`) with optional gesture phase. |
-| `pointer <move\|down\|up> X Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
-| `touch <down\|move\|up\|cancel> <id> X Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. |
+| `pointer <move\|down\|up> X,Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
+| `touch <down\|move\|up\|cancel> <id> X,Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. |
 | `wait [condition] [--max-frames N] [--timeout-ms N]` | Steps until the condition holds, or with none until the app settles. Returns `{"frames":N}`. |
 | `wait --frames N [--delta-us N]` | Steps exactly 1-600 frames of virtual time (default 16667 µs each), whatever happens. Takes no condition. Returns `{"frames":N}`. |
 | `assert <condition>` | Checks the condition once, without stepping. |
@@ -129,7 +129,7 @@ are separated by spaces; `"..."` quotes with the escapes `\"`, `\\`, `\n` and `\
 quotes literally. Blank lines and lines starting with `#` are skipped. Every line uses the
 script's `--session` and prints its own result with a `line` number. The script stops at the
 first failure unless `--keep-going`, and exits with the worst code of its lines. A script cannot
-`run` another, or `watch`, `view`, `dev`, `test` or `new`; neither can a test.
+`run` another, or `view`, `build`, `test`, `new`, `upgrade`, `sdk`, `docs`, `doctor`, or `version`; neither can a test.
 
 **Smaller output.** `--fields` keeps only the named element fields (a dotted path such as
 `data.value` keeps one nested value), always with `id` and `elementId`. `query --depth N` keeps
@@ -167,33 +167,33 @@ To see what it looks like, take a `screenshot`, or attach `loopui view` to watch
 
 **Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
 and the error or result payload) to the session's activity log, `LoopUI/sessions/KEY/NAME.log`
-next to the session file. `loopui watch` follows it in a terminal and prints each command as it
-runs; `start --console` opens a console window running `watch` for the session. `loopui view` opens
-a live LoopUI window showing the actual rendered frames from the offscreen app alongside an
-activity sidebar (with collapsible runs, filters, and expandable JSON payloads) and a footer bar
-with live frame metadata and a fit / 1:1 toggle; `start --view` and `dev --view` launch it detached
-unless a viewer is already open for the session. When no viewer is attached, frame publishing does
-zero readback work and never perturbs `perf` counts. Both windows stay open across `stop`,
-`reload`, and `start` until you close them.
+next to the session file. `loopui view` opens a live LoopUI window showing the actual rendered
+frames from the offscreen app alongside an activity sidebar (with collapsible runs, filters, and
+expandable JSON payloads) and a footer bar with live frame metadata and a fit / 1:1 toggle;
+`start --view` launches it detached unless a viewer is already open for the session. When no viewer
+is attached, frame publishing does zero readback work and never perturbs `perf` counts. The viewer
+stays open across `stop`, `reload`, and `start` until you close it.
 
 ## Edit, build, look
 
 After changing code, one command brings the running app up to date:
 
 ```powershell
-& $loopui dev Gallery --script nav.txt
+& $loopui start Gallery --script nav.txt
 ```
 
-`dev` brings the session's app up to date, starts or reloads it, and runs the script. In a
+`start` brings the session's app up to date, starts or reloads it, and runs the script. In a
 static build it stops the app (since a running executable cannot be replaced), builds the app's
 target and nothing else, and starts a fresh process. In a [hot-reload](#hot-reload) build it
 rebuilds only `<App>_module` and reloads the module inside the running process. Either way, the
 app's in-memory state resets (`App::Shutdown` → `App::Initialize`), so `--script` is how it gets
 back to the screen being worked on, using a few `click` and `type` lines that `run` would take.
 What the app saved survives, because an app the session has run before keeps its data directory,
-`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`, `--console` and `--view`; give an
-option to change it. Without a name, `dev` builds the app the session last ran. It takes an app's name, not
-a path: an app started from a path has no build to bring up to date.
+`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`, and `--view`; give an option to
+change it. Without a name, `start` builds the app the session last ran (or the project's `app` in
+`loopui.json`). Pass `--no-build` to launch an already-built binary without invoking the build, or
+pass a path to an executable directly (which skips building and checks staleness if registered in
+`loopui-apps.json`).
 
 ### Hot reload
 
@@ -204,7 +204,7 @@ app into a thin host executable (`<App>`) and a reloadable shared library (`<App
 Release builds always stay static with full LTO; pass `loopui build --no-hot-reload` if you want
 a static Debug build instead.
 
-When the same app is already running in the session and only app sources changed, `loopui dev`
+When the same app is already running in the session and only app sources changed, `loopui start`
 invokes `ninja` directly on `<App>_module`, copies the newly built library, and asks the running
 host to swap it in place:
 
@@ -213,12 +213,12 @@ host to swap it in place:
 3. It calls `App::Configure(...)` and `App::Initialize(...)` with the same data directory and
    environment, keeping the same PID and window/graphics device alive.
 
-A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildMs"`. `loopui dev`
+A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildMs"`. `loopui start`
 automatically falls back to a full stop, rebuild and restart when:
 
 - `--restart` is passed (for example after changing `.rc` resources, manifests or CMake files),
 - any launch option changed (`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`,
-  `--data-dir`, `--console`),
+  `--data-dir`),
 - a framework source file changed (in a framework checkout),
 - the previous process is no longer running, or
 - the in-process reload fails.
@@ -227,7 +227,7 @@ See [Hot reload in Writing an app](writing-an-app.md#hot-reload) for lifecycle c
 how CMake forwards libraries, includes, defines and `.rc` files between `<App>` and
 `<App>_module`.
 
-It prints what `start` prints, with `buildMs`, the time the build took, and, when the build
+When `start` builds, it adds `buildMs`, the time the build took, and, when the build
 printed warnings, `compilerWarnings` (up to 20, each once) and `compilerWarningCount`.
 Those are the warnings in what the build recompiled. Then it prints one line for
 each line of the script; its exit code is the worst of them. A build that fails prints
@@ -242,7 +242,7 @@ says. A failure with no error to point at, as when CMake or the build script fai
 end of the `output` instead. For the Gallery, a change to one of its files takes about
 two seconds from the command to the app running again.
 
-`dev --watch` does the same and then waits: whenever a file changes in the app's source
+`start --watch` does the same and then waits: whenever a file changes in the app's source
 directory or the framework's, it builds, restarts and runs the script again. A failed build is
 reported and the next change tried. It is for a person working beside an agent or alone, and
 never returns; between builds the app answers other commands as usual. An app that writes its
@@ -292,12 +292,12 @@ the tails of its log and output.
 Each test prints one line, `{"ok":true,"test":...,"file":...,"ms":N}`. A failure adds the `line`
 and `command` that failed, its `error`, a `screenshot` of the app at that moment and the
 `dataDir`, kept for a look at its log and output; a test that passes deletes its data. A last
-line sums up: `{"passed":N,"failed":N,"ms":N,"buildMs":N}`, with `compilerWarnings` as `dev` gives them, as the result, or as the details of
+line sums up: `{"passed":N,"failed":N,"ms":N,"buildMs":N}`, with `compilerWarnings` as `start` gives them, as the result, or as the details of
 `tests_failed` when any test failed. `test` exits with the worst code of its tests and summary,
 so a failed check gives 1 and an app that exited gives 2.
 
 Tests run one at a time in the session `test`, so they leave an agent's `default` session alone,
-and `loopui watch --session test` follows them. On Windows a running executable cannot be
+and `loopui view --session test` follows them. On Windows a running executable cannot be
 replaced, so a build fails with `build_failed` while another session runs the same app: stop it,
 or pass `--no-build`. CTest runs the Gallery's tests as `LoopUIGalleryTests`, and the app
 template's as `LoopUITemplateTests`.
@@ -340,7 +340,7 @@ builds the app and runs its tests:
 ```
 
 A failed build or test fails with `build_failed` and keeps the app, at the `path` it names. Any
-earlier failure removes what `new` made: `sdk_missing`, `template_missing`, or `copy_failed`.
+earlier failure removes what `new` made: `sdk_missing` or `io_failed`.
 
 ## Release builds
 
@@ -352,14 +352,14 @@ To drive a Release build, to measure it or to test what ships, build with the ha
 
 ```powershell
 .\tools\build.ps1 -Configuration Release -ReleaseHarness
-& .\build\cmake\windows-x64\harness\Release\loopui.exe dev Gallery
+& .\build\cmake\windows-x64\harness\Release\loopui.exe start Gallery
 ```
 
 ```sh
 ./tools/build.sh Release --release-harness
 ```
 
-The switch sets the CMake option `LOOPUI_RELEASE_HARNESS` for the build tree, and `loopui dev`
+The switch sets the CMake option `LOOPUI_RELEASE_HARNESS` for the build tree, and `loopui start`
 and `loopui test` keep it. A build script run without the switch takes the harness back out,
 so build what you ship without it. `tools/ci/verify-build` fails if the Release Gallery links the
 harness while the option is off.
@@ -395,8 +395,9 @@ SHA-256 checksum, installs the SDK under `LOOPUI_HOME/sdk/v<ver>/`, and rewrites
 `loopui` CLI is older than the upgraded SDK, the result includes a `warnings` hint showing how to
 update the CLI (`install.ps1` / `install.sh`). It fails with
 `no_project` when no `loopui.json` is found, `download_failed` when GitHub cannot be reached,
-`checksum_missing` or `checksum_mismatch` if verification fails, or `extract_failed` if extraction
-fails. `loopui version` reports the CLI version, `LOOPUI_HOME`, and the active app's SDK.
+`checksum_failed` if verification fails, `sdk_install_failed` if extraction/install fails, or
+`io_failed` if `loopui.json` cannot be written. `loopui version` reports the CLI version,
+`LOOPUI_HOME`, and the active app's SDK.
 
 ## Targets and conditions
 
@@ -547,7 +548,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_mismatch`, `script_unreadable`, `invalid_test`, `no_tests`, `destination_not_empty`, `template_missing`, `copy_failed`, `no_project`, `sdk_missing`, `download_failed`, `checksum_missing`, `checksum_mismatch`, `extract_failed`, `write_failed`. |
+| `2` | A CLI, session or transport error: `invalid_arguments` (usage goes to stderr), `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and

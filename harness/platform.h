@@ -89,9 +89,7 @@ namespace Harness::Platform
     };
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols);
 
-    bool OpenTerminal(const SChar* const* arguments, u32 count);
     bool OpenDetached(const SChar* const* arguments, u32 count);
-    bool EnableColors();
 
     struct MappedFile
     {

@@ -1884,8 +1884,9 @@ namespace Harness::Automation
                 case Preference::Motion: Host::Offscreen::SetReducedMotion(host, c.Reduced); break;
                 default: break;
                 }
-                if (!Step() || !SettleWindow() || !Settle(c)) return;
+                if (!Step() || !SettleWindow()) return;
             }
+            if (!Settle(c)) return;
             const UI::Environment& environment = Host::Offscreen::GetEnvironment(host);
             const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
             if (!Json::IsObject(&g->Result)) g->Result = Object();
@@ -1906,8 +1907,9 @@ namespace Harness::Automation
             if (c.SetClock)
             {
                 Host::Offscreen::SetClock(g->Host, c.Clock);
-                if (!Step() || !Settle(c)) return;
+                if (!Step()) return;
             }
+            if (!Settle(c)) return;
             const Time::DateTime now = Host::Offscreen::GetClock(g->Host);
             SChar text[32];
             SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
@@ -2003,12 +2005,14 @@ namespace Harness::Automation
             Image::Pixels expected;
             if (!FileSystem::ReadEntireFile(c.Reference, g->PixelArena, &encoded, &size, 256u << 20))
             {
-                Fail(S("reference_unreadable"));
+                Detail(S("path"), Text(c.Reference));
+                Fail(S("unreadable_file"));
                 return;
             }
             if (!Image::DecodePixels(g->PixelArena, encoded, (u32)size, &expected))
             {
-                Fail(S("reference_invalid"));
+                Detail(S("path"), Text(c.Reference));
+                Fail(S("invalid_image"));
                 return;
             }
             const bool cropped = expected.Width == frame.Width && expected.Height == frame.Height;
@@ -2016,6 +2020,14 @@ namespace Harness::Automation
             const i64 y = c.HasOrigin ? c.Origin.Y : cropped ? 0 : region.Top;
             if ((u64)x + frame.Width > expected.Width || (u64)y + frame.Height > expected.Height)
             {
+                auto expectedSize = Object();
+                Set(&expectedSize, S("width"), Json::MakeNumber(expected.Width));
+                Set(&expectedSize, S("height"), Json::MakeNumber(expected.Height));
+                auto actualSize = Object();
+                Set(&actualSize, S("width"), Json::MakeNumber(frame.Width));
+                Set(&actualSize, S("height"), Json::MakeNumber(frame.Height));
+                Detail(S("expected"), expectedSize);
+                Detail(S("actual"), actualSize);
                 Fail(S("size_mismatch"));
                 return;
             }
