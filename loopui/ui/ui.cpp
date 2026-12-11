@@ -1201,13 +1201,11 @@ namespace UI
         s.Stack[s.Depth++] = s.Current;
         InheritedStyle& cur = s.Current;
         cur.Size = style.Size.Or(cur.Size);
-        cur.FontColor = style.FontColor.Or(cur.FontColor);
-        if (style.FontFamily) cur.FontFamily = style.FontFamily;
-        cur.FontSize = style.FontSize.Or(cur.FontSize);
-        cur.StyleFlags = style.StyleFlags.Or(cur.StyleFlags);
-        cur.TextAlign = style.TextAlign.Or(cur.TextAlign);
-        cur.Wrapping = style.Wrapping.Or(cur.Wrapping);
-        cur.Overflow = style.Overflow.Or(cur.Overflow);
+        if (style.Text.HasInherited(true))
+        {
+            cur.Text = cur.HasText ? style.Text.WithDefaults(cur.Text) : style.Text;
+            cur.HasText = true;
+        }
     }
 
     void PopInheritedStyle()
@@ -1263,13 +1261,7 @@ namespace UI
         result.Style.Material = Style.Material.Or(defaults.Style.Material);
         result.Style.Shadow = Style.Shadow.Or(defaults.Style.Shadow);
 
-        result.Text.FontColor = Text.FontColor.Or(defaults.Text.FontColor);
-        result.Text.FontSize = Text.FontSize.Or(defaults.Text.FontSize);
-        result.Text.FontFamily = Text.FontFamily ? Text.FontFamily : defaults.Text.FontFamily;
-        result.Text.StyleFlags = Text.StyleFlags.Or(defaults.Text.StyleFlags);
-        result.Text.Overflow = Text.Overflow.Or(defaults.Text.Overflow);
-        result.Text.Alignment = Text.Alignment.Or(defaults.Text.Alignment);
-        result.Text.Wrapping = Text.Wrapping.Or(defaults.Text.Wrapping);
+        if (!defaults.Text.IsEmpty()) result.Text = Text.WithDefaults(defaults.Text);
 
         result.Behavior.Hoverable = Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
         result.Behavior.Draggable = Behavior.Draggable.Or(defaults.Behavior.Draggable);

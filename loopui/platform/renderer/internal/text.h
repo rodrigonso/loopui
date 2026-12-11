@@ -22,20 +22,23 @@ namespace Renderer::Text
         u32 GlyphStart;
         u32 GlyphCount;
         f32 FontSize;
-        u16 StyleFlags;
         u8 BidiLevel;
     };
 
     const SChar* ResolveFamily(const SChar* fontFamily);
     u16 ResolveSize(u16 fontSize);
+    FontSpec ResolveFont(const FontSpec& font);
+    FontSpec ResolveSpanFont(const FontSpec& base, const FontSpec& span);
     u16 SaturateDimension(f32 value);
 
     bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
     void ClearCache();
+    void OnFontsChanged();
     void BindGlyphRecords(ShapedText* text);
-    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, Color color, u16 decorations = TextStyle_None,
+    void Draw(ShapedText* text, const SChar* characters, f32 originX, f32 baselineY, Color color, u8 decorations = TextDecoration_None,
         const PaintSpan* paints = nullptr, u32 paintCount = 0, u32 rangeStart = 0, u32 rangeLength = UINT32_MAX,
-        const u32* visualClusters = nullptr, u32 visualClusterCount = 0);
+        const u32* visualClusters = nullptr, u32 visualClusterCount = 0, Opt<Color> decorationColor = {},
+        f32 decorationThickness = 0.0f);
 
     void AllocateShapeStorage(SArena* arena, u32 glyphCount, u32 clusterCount, u32 runCount, u32 textLength, bool allocateCaretOffsets,
         ShapedText* shaped);

@@ -23,6 +23,7 @@
 #include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
+#include "loopui/platform/text/text.h"
 
 namespace Renderer
 {
@@ -38,10 +39,28 @@ namespace Renderer
         IDWriteInMemoryFontFileLoader* InMemoryFontFileLoader = nullptr;
         IDWriteFontCollection* SystemFontCollection = nullptr;
         IDWriteFontCollection1* AppFontCollection = nullptr;
-        static constexpr u32 c_maxAppFontFiles = 8;
-        IDWriteFontFile* AppFontFiles[c_maxAppFontFiles] = {};
-        u32 AppFontFileCount = 0;
+        SArray<IDWriteFontFile*> AppFontFiles = {};
+
+        static constexpr u32 c_maxCachedFontFallbacks = 16;
+        struct CachedFontFallback
+        {
+            Typography::FontFamilyKey Chain;
+            IDWriteFontFallback* Fallback;
+            u32 LastUsedFrame;
+        };
+        CachedFontFallback FontFallbackCache[c_maxCachedFontFallbacks] = {};
+        u8 FontFallbackCount = 0;
     };
+
+    inline void ReleaseFontFallbackCache(ProcessResources* processResources)
+    {
+        if (!processResources) return;
+        for (u32 i = 0; i < processResources->FontFallbackCount; i++)
+        {
+            S_RELEASE_AND_NULL(processResources->FontFallbackCache[i].Fallback);
+        }
+        processResources->FontFallbackCount = 0;
+    }
 
     struct DeviceResources
     {
@@ -56,9 +75,10 @@ namespace Renderer
         static constexpr u32 c_maxCachedFontMetrics = 48;
         struct CachedFontMetrics
         {
-            SChar FontFamily[MAX_FONT_FAMILY_NAME];
+            Typography::FontFamilyKey FontFamily;
             u16 FontSize;
-            u16 StyleFlags;
+            u16 FontWeight;
+            u8 FontStyle;
             FontMetrics Metrics;
             u32 LastUsedFrame;
         };

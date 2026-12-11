@@ -16,8 +16,8 @@ namespace UI
 
     LinkResult Link(const SChar* id, SString label, const LinkOptions& options)
     {
-        const u16 styleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
-        const bool alwaysUnderlined = (styleFlags & Renderer::TextStyle_Underline) != 0;
+        const u8 decorations = options.Text.ResolvedDecorations();
+        const bool alwaysUnderlined = (decorations & Renderer::TextDecoration_Underline) != 0;
         const bool disabled = options.Behavior.Disabled.Or(false);
 
         ElementOptions defaults = ElementOptions{}
@@ -46,7 +46,7 @@ namespace UI
         TextOptions labelOptions = {};
         labelOptions.Text = options.Text;
         labelOptions.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
-        labelOptions.Text.StyleFlags = (u16)(underlined ? (styleFlags | Renderer::TextStyle_Underline) : styleFlags);
+        labelOptions.TextDecorations((u8)(underlined ? (decorations | Renderer::TextDecoration_Underline) : decorations));
         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
         LinkResult result = MakeResult<LinkResult>(EndContainer());

@@ -17,29 +17,56 @@ namespace UI
         static constexpr const SChar* TypeName = LOOPUI_S("text");
         struct Data
         {
-            Renderer::InlineMetrics Metrics = {};
-            bool MetricsResolved = false;
             SString String = {};
-            Color TextColor = {};
-            const SChar* FontFamily = nullptr;
-            u16 FontSize = 0;
-            u16 StyleFlags = 0;
-            Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
-            Renderer::TextOverflow Overflow = Renderer::TextOverflow::Hidden;
-            TextCore::Run* LabelRun = nullptr;
-            TextCore::PreparedRange* Prepared = nullptr;
+            union
+            {
+                TextCore::Run* LabelRun = nullptr;
+                TextCore::State* RetainedLines;
+            };
+            union
+            {
+                TextCore::PreparedRange* Prepared = nullptr;
+                struct
+                {
+                    u32 Cursor;
+                    u32 Mark;
+                } Selection;
+            };
             TextCore::CachedLayout* BlockLayout = nullptr;
-            TextCore::State* RetainedLines = nullptr;
+            Renderer::FontSpec Font = {};
+            Color TextColor = {};
             u32 LabelEpoch = 0;
             u32 BlockEpoch = 0;
-            TextWrap Wrapping = TextWrap::Wrap;
-            bool HasHardBreak = false;
-            bool HasBreakOpportunity = false;
-            bool HasTrailingSpace = false;
-            bool Truncated = false;
+            Color DecorationColor = {};
+            f32 DecorationThickness = 0.0f;
+            UI::LineHeight LineHeight = {};
+            Renderer::InlineMetrics Metrics = {};
+            u16 MaxLines = 0;
+            u8 Decorations = Renderer::TextDecoration_None;
+            Renderer::TextAlign Align : 4 = Renderer::TextAlign::MiddleLeft;
+            Renderer::TextOverflow Overflow : 2 = Renderer::TextOverflow::Hidden;
+            TextWrap Wrapping : 1 = TextWrap::Wrap;
+            u8 IsRetained : 1 = false;
+            u8 MetricsResolved : 1 = false;
+            u8 HasHardBreak : 1 = false;
+            u8 HasBreakOpportunity : 1 = false;
+            u8 HasTrailingSpace : 1 = false;
+            u8 Truncated : 1 = false;
+            u8 Selectable : 1 = false;
+            u8 HasDecorationColor : 1 = false;
+
+            TextCore::Run* GetLabelRun() const { return IsRetained ? nullptr : LabelRun; }
+            TextCore::State* GetRetainedLines() const { return IsRetained ? RetainedLines : nullptr; }
+            Opt<Color> DecorationColorOpt() const { return HasDecorationColor ? Opt<Color>{ DecorationColor } : Opt<Color>{}; }
         };
+        static_assert(sizeof(Data) == 96);
         static Json::Value CaptureData(const Data& data, SArena* arena);
+
+        u32 SelectionStart = 0;
+        u32 SelectionEnd = 0;
+        bool HasSelection() const { return SelectionStart != SelectionEnd; }
     };
 
-    TextResult Text(const SChar* id, SString string, const TextOptions& options = {});
+    TextResult Text(const SChar* id, SString string);
+    TextResult Text(const SChar* id, SString string, const TextOptions& options);
 }

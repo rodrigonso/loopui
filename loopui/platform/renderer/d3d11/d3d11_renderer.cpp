@@ -7,6 +7,7 @@
 #include "loopui/platform/renderer/internal/material.h"
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
+#include "loopui/platform/text/text_internal.h"
 
 #define S_CLOSEHANDLE_AND_NULL(handle)                                                                                                     \
     do                                                                                                                                     \
@@ -750,7 +751,7 @@ namespace Renderer
         bool RebuildAppFontCollection(ProcessResources* processResources)
         {
             if (!processResources || !processResources->DWriteFactory5) return false;
-            if (processResources->AppFontFileCount == 0) return false;
+            if (processResources->AppFontFiles.Count == 0) return false;
 
             IDWriteFontSetBuilder1* builder = nullptr;
             HRESULT hr = processResources->DWriteFactory5->CreateFontSetBuilder(&builder);
@@ -760,9 +761,9 @@ namespace Renderer
                 return false;
             }
 
-            for (u32 i = 0; i < processResources->AppFontFileCount; i++)
+            for (u32 i = 0; i < processResources->AppFontFiles.Count; i++)
             {
-                hr = builder->AddFontFile(processResources->AppFontFiles[i]);
+                hr = builder->AddFontFile(processResources->AppFontFiles.Data[i]);
                 if (FAILED(hr))
                 {
                     Log::Error("Renderer: Could not add bundled font file to DirectWrite font set: 0x%08X", (u32)hr);
@@ -791,6 +792,8 @@ namespace Renderer
 
             S_RELEASE_AND_NULL(processResources->AppFontCollection);
             processResources->AppFontCollection = collection;
+            ReleaseFontFallbackCache(processResources);
+            Typography::Internal::RefreshInstalledFamilies(collection);
             return true;
         }
 
@@ -906,11 +909,6 @@ namespace Renderer
 
         ProcessResources* processResources = &g_rendererState->ProcessResources;
         if (!EnsureInMemoryFontFileLoader(processResources)) return false;
-        if (processResources->AppFontFileCount >= ProcessResources::c_maxAppFontFiles)
-        {
-            Log::Error("Renderer: Too many bundled app font files");
-            return false;
-        }
 
         IDWriteFontFile* fontFile = nullptr;
         HRESULT hr = processResources->InMemoryFontFileLoader->CreateInMemoryFontFileReference(processResources->DWriteFactory, fontData,
@@ -921,19 +919,21 @@ namespace Renderer
             return false;
         }
 
-        u32 fontFileIndex = processResources->AppFontFileCount++;
-        processResources->AppFontFiles[fontFileIndex] = fontFile;
+        if (!processResources->AppFontFiles.OwnedArena)
+        {
+            processResources->AppFontFiles = SArray_MakeOwned<IDWriteFontFile*>(16, "app font files");
+        }
+        SArray_Push(&processResources->AppFontFiles, fontFile);
 
         if (!RebuildAppFontCollection(processResources))
         {
-            processResources->AppFontFileCount--;
-            processResources->AppFontFiles[fontFileIndex] = nullptr;
+            SArray_Pop(&processResources->AppFontFiles);
             fontFile->Release();
             return false;
         }
 
         g_rendererState->DeviceResources.FontMetricsCount = 0;
-        Text::ClearCache();
+        Text::OnFontsChanged();
         return true;
     }
 
@@ -950,12 +950,14 @@ namespace Renderer
             if (target.InUse) ReleaseTargetResources(&target);
         }
         ReleaseDeviceResources(&g_rendererState->DeviceResources);
+        ReleaseFontFallbackCache(&g_rendererState->ProcessResources);
+        Typography::Internal::RefreshInstalledFamilies(nullptr);
         S_RELEASE_AND_NULL(g_rendererState->ProcessResources.AppFontCollection);
-        for (u32 i = 0; i < g_rendererState->ProcessResources.AppFontFileCount; i++)
+        for (u32 i = 0; i < g_rendererState->ProcessResources.AppFontFiles.Count; i++)
         {
-            S_RELEASE_AND_NULL(g_rendererState->ProcessResources.AppFontFiles[i]);
+            S_RELEASE_AND_NULL(g_rendererState->ProcessResources.AppFontFiles.Data[i]);
         }
-        g_rendererState->ProcessResources.AppFontFileCount = 0;
+        SArray_ReleaseOwned(&g_rendererState->ProcessResources.AppFontFiles);
         if (g_rendererState->ProcessResources.InMemoryFontFileLoader)
         {
             if (g_rendererState->ProcessResources.DWriteFactory)

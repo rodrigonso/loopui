@@ -77,11 +77,19 @@ These follow CSS flexbox:
 | `linear-gradient(90deg, a, b)` | `Renderer::FillGradient(rect, { a, b, 0.0f })` from a `.RenderBackground(...)` callback |
 | `#336699`, `#33669980` | `Color(0x336699)` or `Color::Rgb(0x336699)`, `Color::Rgba(0x33669980)`: alpha last |
 | `rgba(51, 102, 153, 0.5)` | `Color(51, 102, 153, 128)` |
-| `color`, `font-size`, `font-family` | `.FontColor(c)`, `.FontSize(n)`, `.FontFamily(f)` on a text, a component, or a container, whose texts and icons inherit them |
-| `font-weight: bold`, `font-style: italic` | `.Bold()`, `.Italic()` |
+| `color`, `font-size`, `font-family` | `.FontColor(c)`, `.FontSize(n)`, `.FontFamily(f)` on a text, a component, or a container, whose texts and icons inherit them (`FontFamily` supports comma-separated fallback chains and generic tokens `system-ui`, `sans-serif`, `serif`, `monospace`, `emoji`) |
+| `font-weight: 100`–`900` / `bold`, `font-style: italic` | `.FontWeight(Renderer::FontWeight::SemiBold)` / `.FontWeight(600)`, `.Bold()`, `.Italic()` |
+| `line-height: 1.5` / `24px` | `.LineHeight(1.5f)` / `.LineHeightPixels(24.0f)` (inheritable, also on `TextEditor`) |
+| `letter-spacing: 1px` | `.LetterSpacing(1.0f)` (inheritable, also on `RichText::Span`) |
+| `font-variant-numeric: tabular-nums` / OpenType features | `.TabularNums()`, `.OldstyleNums()`, `.SmallCaps()`, `.Ligatures(false)`, `.DiscretionaryLigatures()`, `.SlashedZero()`, `.FontFeatures(...)` |
+| `text-decoration: underline wavy` / `dashed` | `.Underline()`, `.DoubleUnderline()`, `.WavyUnderline()`, `.DashedUnderline()`, `.Strikethrough()` |
+| `text-decoration-color`, `text-decoration-thickness` | `.DecorationColor(c)`, `.DecorationThickness(px)` (also on `RichText::Span`, `TextHighlight`, `Renderer::TextSpan`) |
+| `tab-size: 4` | `.TabWidth(4)` (1–16 spaces, inheritable) |
+| `user-select: text` | `.Selectable()` on `UI::Text` and `UI::RichText` |
 | `text-align: center` | `.TextAlign(Renderer::TextAlign::Center)` |
 | `white-space: nowrap` | `.TextWrap(UI::TextWrap::NoWrap)` |
 | `text-overflow: ellipsis` | `.TextOverflow(Renderer::TextOverflow::Ellipsis)` |
+| `-webkit-line-clamp: 2` | `.MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis)` |
 | `px` | A plain number: logical pixels |
 | `rem` | `UI::Sp(n)`: `n` design pixels, scaled with the user's UI size |
 | `em` font sizes | `UI::Em(1.5f)`: a multiple of the theme's font size |

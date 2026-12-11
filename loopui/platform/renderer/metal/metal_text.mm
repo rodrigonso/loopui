@@ -5,6 +5,7 @@
 #include "loopui/platform/renderer/metal/metal_renderer_internal.h"
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/text/text.h"
+#include "loopui/platform/text/text_internal.h"
 
 namespace Renderer
 {
@@ -14,7 +15,6 @@ namespace Renderer
 
         constexpr u32 c_maxCachedFonts = 64;
         constexpr u32 c_maxPhysicalFonts = 64;
-        constexpr u32 c_maxRegisteredFonts = 32;
         constexpr u32 c_initialScratchDimension = 128;
 
         constexpr u32 c_stagingBufferBytes = 1u << 20;
@@ -22,9 +22,11 @@ namespace Renderer
 
         struct FontCacheEntry
         {
-            SChar Family[MAX_FONT_FAMILY_NAME] = {};
+            Typography::FontFamilyKey Family = {};
             u16 Size = 0;
-            u16 StyleFlags = 0;
+            u16 FontWeight = 0;
+            u8 FontStyle = FontStyle_None;
+            u8 FontFeatures = FontFeature_None;
             void* FontHandle = nullptr;
             u64 FontId = 0;
             FontMetrics Metrics = {};
@@ -58,8 +60,7 @@ namespace Renderer
             void* StagingBuffers[c_maxFramesInFlight] = {};
             u32 StagingSlot = 0;
             u32 StagingUsed = 0;
-            void* RegisteredFonts[c_maxRegisteredFonts] = {};
-            u32 RegisteredFontCount = 0;
+            SArray<void*> RegisteredFonts = {};
         };
         static_assert(std::is_trivially_destructible_v<TextState>);
 
@@ -77,10 +78,20 @@ namespace Renderer
             return s_space;
         }
 
+        f32 MeasureSingleCharAdvance(CTFontRef font, UniChar ch)
+        {
+            CGGlyph glyph = 0;
+            if (!CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1)) return 0.0f;
+            CGSize advance = {};
+            CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
+            return (f32)advance.width;
+        }
+
         FontMetrics MetricsOfFont(CTFontRef font)
         {
             FontMetrics metrics = {};
             if (!font) return metrics;
+
             metrics.Ascent = (f32)CTFontGetAscent(font);
             metrics.Descent = (f32)CTFontGetDescent(font);
             metrics.Leading = max(0.0f, (f32)CTFontGetLeading(font));
@@ -90,15 +101,8 @@ namespace Renderer
             metrics.UnderlineThickness = max(1.0f, (f32)CTFontGetUnderlineThickness(font));
             metrics.StrikethroughOffset = -(f32)CTFontGetXHeight(font) * 0.5f;
             metrics.StrikethroughThickness = metrics.UnderlineThickness;
-
-            UniChar character = u'M';
-            CGGlyph glyph = 0;
-            if (CTFontGetGlyphsForCharacters(font, &character, &glyph, 1))
-            {
-                CGSize advance = {};
-                CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
-                metrics.CharWidth = (f32)advance.width;
-            }
+            metrics.CharWidth = MeasureSingleCharAdvance(font, u'M');
+            metrics.SpaceWidth = MeasureSingleCharAdvance(font, u' ');
             return metrics;
         }
 
@@ -129,12 +133,43 @@ namespace Renderer
         u64 HashFont(CTFontRef font)
         {
             if (!font) return 0;
-            CFStringRef name = CTFontCopyPostScriptName(font);
-            u64 hash = HashCFString(name);
-            if (name) CFRelease(name);
-            const CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
-            hash = Hash64Bytes(&traits, (u32)sizeof(traits), hash);
-            return hash;
+            @autoreleasepool
+            {
+                CFStringRef name = CTFontCopyPostScriptName(font);
+                u64 hash = HashCFString(name);
+                if (name) CFRelease(name);
+                const CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
+                hash = Hash64Bytes(&traits, (u32)sizeof(traits), hash);
+
+                CFDictionaryRef traitDict = CTFontCopyTraits(font);
+                if (traitDict)
+                {
+                    CFNumberRef weightNum = (CFNumberRef)CFDictionaryGetValue(traitDict, kCTFontWeightTrait);
+                    double weight = 0.0;
+                    if (weightNum && CFNumberGetValue(weightNum, kCFNumberDoubleType, &weight))
+                    {
+                        const i32 weightMilli = (i32)llround(weight * 1000.0);
+                        hash = Hash64Value(weightMilli, hash);
+                    }
+                    CFRelease(traitDict);
+                }
+
+                CFDictionaryRef variations = CTFontCopyVariation(font);
+                if (variations)
+                {
+                    NSDictionary* dict = (__bridge NSDictionary*)variations;
+                    for (id key in [[dict allKeys] sortedArrayUsingSelector:@selector(compare:)])
+                    {
+                        const u32 axis = [key respondsToSelector:@selector(unsignedIntValue)] ? [key unsignedIntValue] : 0u;
+                        id value = [dict objectForKey:key];
+                        const i64 coord = (i64)llround(([value respondsToSelector:@selector(doubleValue)] ? [value doubleValue] : 0.0) * 65536.0);
+                        hash = Hash64Value(axis, hash);
+                        hash = Hash64Value(coord, hash);
+                    }
+                    CFRelease(variations);
+                }
+                return hash;
+            }
         }
 
         void ReleaseFontEntry(FontCacheEntry* entry)
@@ -147,9 +182,14 @@ namespace Renderer
             *entry = {};
         }
 
-        void ClearPhysicalFontCache()
+        void ClearFontCaches()
         {
             if (!g_textState) return;
+            for (u32 index = 0; index < g_textState->FontCount; ++index)
+            {
+                ReleaseFontEntry(&g_textState->Fonts[index]);
+            }
+            g_textState->FontCount = 0;
             for (u32 index = 0; index < g_textState->PhysicalFontCount; ++index)
             {
                 if (g_textState->PhysicalFonts[index].FontHandle)
@@ -280,52 +320,217 @@ namespace Renderer
             return created;
         }
 
-        CTFontRef CreateFont(const SChar* family, u16 size, u16 styleFlags)
+        CGFloat CoreTextWeightOf(const FontSpec& font)
         {
-            NSString* familyName = StringFromSChars(family, (u32)SStr_Length(family));
-            CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)familyName, (CGFloat)size, nullptr);
+            const CGFloat stops[9] = {
+                NSFontWeightUltraLight, // 100 Thin
+                NSFontWeightThin,       // 200 ExtraLight
+                NSFontWeightLight,      // 300 Light
+                NSFontWeightRegular,    // 400 Regular
+                NSFontWeightMedium,     // 500 Medium
+                NSFontWeightSemibold,   // 600 SemiBold
+                NSFontWeightBold,       // 700 Bold
+                NSFontWeightHeavy,      // 800 ExtraBold
+                NSFontWeightBlack,      // 900 Black
+            };
+            const u16 w = font.ResolvedWeight();
+            const u32 idx = std::min<u32>((u32)(w - 100u) / 100u, 8u);
+            if (idx == 8u) return stops[8];
+            const CGFloat t = (CGFloat)((w - 100u) % 100u) / 100.0;
+            return stops[idx] + (stops[idx + 1] - stops[idx]) * t;
+        }
 
-            CFStringRef actualFamily = font ? CTFontCopyFamilyName(font) : nullptr;
-            const bool familyMatched =
-                actualFamily && [familyName caseInsensitiveCompare:(__bridge NSString*)actualFamily] == NSOrderedSame;
-            if (actualFamily) CFRelease(actualFamily);
-
-            if (!font || !familyMatched)
+        CTFontRef ApplyItalicIfNeeded(CTFontRef font, CGFloat size, bool italic)
+        {
+            if (!font || !italic) return font;
+            if ((CTFontGetSymbolicTraits(font) & kCTFontItalicTrait) != 0) return font;
+            CTFontRef italicFont = CTFontCreateCopyWithSymbolicTraits(font, size, nullptr, kCTFontItalicTrait, kCTFontItalicTrait);
+            if (italicFont)
             {
-                if (font) CFRelease(font);
-                const SChar* fallback = Typography::FamilyName(Typography::FontRole::UI);
-                NSString* fallbackName = StringFromSChars(fallback, (u32)SStr_Length(fallback));
-                font = CTFontCreateWithName((__bridge CFStringRef)fallbackName, (CGFloat)size, nullptr);
-                Log::Info("Metal renderer: font '%s' was not found; using the system UI font", familyName.UTF8String);
-            }
-            if (!font) font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, (CGFloat)size, nullptr);
-            if (!font) return nullptr;
-
-            CTFontSymbolicTraits desired = 0;
-            if (styleFlags & TextStyle_Bold) desired |= kCTFontBoldTrait;
-            if (styleFlags & TextStyle_Italic) desired |= kCTFontItalicTrait;
-            if (desired != 0)
-            {
-                CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(font, (CGFloat)size, nullptr, desired, desired);
-                if (styled)
-                {
-                    CFRelease(font);
-                    font = styled;
-                }
+                CFRelease(font);
+                return italicFont;
             }
             return font;
         }
 
-        FontCacheEntry* GetFont(const SChar* requestedFamily, u16 requestedSize, u16 requestedStyle)
+        CTFontRef CreateSystemUIFont(CGFloat size, CGFloat weight, bool italic)
         {
-            const SChar* family = Text::ResolveFamily(requestedFamily);
-            const u16 size = Text::ResolveSize(requestedSize);
-            const u16 style = Text::FontStyleFlags(requestedStyle);
+            NSFont* sysFont = [NSFont systemFontOfSize:size weight:weight];
+            CTFontRef font = sysFont ? (CTFontRef)CFRetain((__bridge CTFontRef)sysFont)
+                                     : CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, nullptr);
+            return ApplyItalicIfNeeded(font, size, italic);
+        }
+
+        CTFontDescriptorRef MatchFontDescriptor(CFStringRef nameAttribute, NSString* name, NSDictionary* traits)
+        {
+            NSMutableDictionary* attributes = [NSMutableDictionary dictionaryWithCapacity:2];
+            attributes[(__bridge NSString*)nameAttribute] = name;
+            if (traits) attributes[(__bridge NSString*)kCTFontTraitsAttribute] = traits;
+            CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attributes);
+            if (!descriptor) return nullptr;
+            NSSet* mandatory = [NSSet setWithObject:(__bridge NSString*)nameAttribute];
+            CTFontDescriptorRef matched = CTFontDescriptorCreateMatchingFontDescriptor(descriptor, (__bridge CFSetRef)mandatory);
+            CFRelease(descriptor);
+            return matched;
+        }
+
+        CTFontRef CreateDescriptorFont(NSString* familyName, CGFloat size, CGFloat weight, bool bold, bool italic)
+        {
+            NSDictionary* weightTraits = @{ (__bridge NSString*)kCTFontWeightTrait : @(weight) };
+            const CTFontSymbolicTraits symbolic = (bold ? kCTFontTraitBold : 0u) | (italic ? kCTFontTraitItalic : 0u);
+            NSDictionary* fullTraits = symbolic ? @{
+                (__bridge NSString*)kCTFontWeightTrait : @(weight),
+                (__bridge NSString*)kCTFontSymbolicTrait : @((uint32_t)symbolic),
+            } : weightTraits;
+
+            CTFontDescriptorRef matched = MatchFontDescriptor(kCTFontFamilyNameAttribute, familyName, fullTraits);
+            if (!matched && fullTraits != weightTraits)
+                matched = MatchFontDescriptor(kCTFontFamilyNameAttribute, familyName, weightTraits);
+            if (!matched)
+                matched = MatchFontDescriptor(kCTFontNameAttribute, familyName, nullptr);
+            if (!matched) return nullptr;
+
+            CTFontRef font = CTFontCreateWithFontDescriptor(matched, size, nullptr);
+            CFRelease(matched);
+            return ApplyItalicIfNeeded(font, size, italic);
+        }
+
+        NSArray* BuildFontFeatureSettings(u8 features)
+        {
+            features = SanitizeFontFeatures(features);
+            if (features == FontFeature_None) return nil;
+
+            NSMutableArray* settings = [NSMutableArray arrayWithCapacity:6];
+            auto add = [&](int type, int selector)
+            {
+                [settings addObject:@{
+                    (__bridge NSString*)kCTFontFeatureTypeIdentifierKey : @(type),
+                    (__bridge NSString*)kCTFontFeatureSelectorIdentifierKey : @(selector),
+                }];
+            };
+            if (features & FontFeature_TabularNums) add(kNumberSpacingType, kMonospacedNumbersSelector);
+            if (features & FontFeature_OldstyleNums) add(kNumberCaseType, kLowerCaseNumbersSelector);
+            if (features & FontFeature_SmallCaps) add(kLowerCaseType, kLowerCaseSmallCapsSelector);
+            if (features & FontFeature_DisableLigatures)
+            {
+                add(kLigaturesType, kCommonLigaturesOffSelector);
+                add(kContextualAlternatesType, kContextualAlternatesOffSelector);
+            }
+            else if (features & FontFeature_DiscretionaryLigatures)
+            {
+                add(kLigaturesType, kRareLigaturesOnSelector);
+            }
+            if (features & FontFeature_SlashedZero) add(kTypographicExtrasType, kSlashedZeroOnSelector);
+            return settings.count > 0 ? settings : nil;
+        }
+
+        CTFontRef CreateFont(const FontSpec& resolved)
+        {
+            @autoreleasepool
+            {
+                const CGFloat size = (CGFloat)resolved.Size;
+                const CGFloat weight = CoreTextWeightOf(resolved);
+                // Only request symbolic bold at 700 so 800/900 faces without the bold bit still match by weight trait.
+                const bool bold = resolved.ResolvedWeight() == (u16)FontWeight::Bold;
+                const bool italic = resolved.IsItalic();
+                const u8 features = resolved.ResolvedFeatures();
+
+                const SChar* uiFamily = Typography::FamilyName(Typography::FontRole::UI);
+                CTFontRef primary = nullptr;
+                NSMutableArray* cascade = nil;
+
+                const SChar* cursor = resolved.Family;
+                SChar token[MAX_FONT_FAMILY_NAME] = {};
+                while (Typography::NextFontFamilyToken(&cursor, token, MAX_FONT_FAMILY_NAME))
+                {
+                    const bool isSystemUI = SStr_CompareIgnoreCaseAscii(token, uiFamily) == 0;
+                    CTFontRef candidate = isSystemUI
+                        ? CreateSystemUIFont(size, weight, italic)
+                        : CreateDescriptorFont(StringFromSChars(token, (u32)SStr_Length(token)), size, weight, bold, italic);
+                    if (!candidate) continue;
+
+                    if (!primary)
+                    {
+                        primary = candidate;
+                    }
+                    else
+                    {
+                        CTFontDescriptorRef fallbackDesc = CTFontCopyFontDescriptor(candidate);
+                        CFRelease(candidate);
+                        if (fallbackDesc)
+                        {
+                            if (!cascade) cascade = [NSMutableArray arrayWithCapacity:4];
+                            [cascade addObject:(__bridge id)fallbackDesc];
+                            CFRelease(fallbackDesc);
+                        }
+                    }
+                }
+
+                if (!primary)
+                {
+                    if (resolved.Family && resolved.Family[0] != u'\0')
+                    {
+                        NSString* requested = StringFromSChars(resolved.Family, (u32)SStr_Length(resolved.Family));
+                        Log::Info("Metal renderer: font '%s' was not found; using the system UI font", requested.UTF8String);
+                    }
+                    primary = CreateSystemUIFont(size, weight, italic);
+                }
+
+                NSMutableDictionary* extraAttrs = nil;
+                if (primary && cascade && cascade.count > 0)
+                {
+                    // Preserve CoreText's language-aware default cascade behind the explicit fallback chain.
+                    CFArrayRef systemCascade = CTFontCopyDefaultCascadeListForLanguages(primary, nullptr);
+                    if (systemCascade)
+                    {
+                        [cascade addObjectsFromArray:(__bridge NSArray*)systemCascade];
+                        CFRelease(systemCascade);
+                    }
+                    extraAttrs = [NSMutableDictionary dictionaryWithCapacity:2];
+                    extraAttrs[(__bridge NSString*)kCTFontCascadeListAttribute] = cascade;
+                }
+                if (primary)
+                {
+                    if (NSArray* featureSettings = BuildFontFeatureSettings(features))
+                    {
+                        if (!extraAttrs) extraAttrs = [NSMutableDictionary dictionaryWithCapacity:1];
+                        extraAttrs[(__bridge NSString*)kCTFontFeatureSettingsAttribute] = featureSettings;
+                    }
+                }
+                if (primary && extraAttrs)
+                {
+                    CTFontDescriptorRef baseDesc = CTFontCopyFontDescriptor(primary);
+                    CTFontDescriptorRef updatedDesc = baseDesc
+                        ? CTFontDescriptorCreateCopyWithAttributes(baseDesc, (__bridge CFDictionaryRef)extraAttrs)
+                        : nullptr;
+                    if (baseDesc) CFRelease(baseDesc);
+                    if (updatedDesc)
+                    {
+                        CTFontRef updated = CTFontCreateCopyWithAttributes(primary, 0.0, nullptr, updatedDesc);
+                        CFRelease(updatedDesc);
+                        if (updated)
+                        {
+                            CFRelease(primary);
+                            primary = updated;
+                        }
+                    }
+                }
+
+                return primary;
+            }
+        }
+
+        FontCacheEntry* GetFont(FontSpec font)
+        {
+            const FontSpec resolved = Text::ResolveFont(font);
+            const u16 resolvedWeight = resolved.ResolvedWeight();
+            const u8 resolvedFeatures = resolved.ResolvedFeatures();
 
             for (u32 index = 0; index < g_textState->FontCount; ++index)
             {
                 FontCacheEntry* entry = &g_textState->Fonts[index];
-                if (entry->Size == size && entry->StyleFlags == style && SStr_Compare(entry->Family, family) == 0)
+                if (entry->Size == resolved.Size && entry->FontWeight == resolvedWeight && entry->FontStyle == resolved.Style
+                    && entry->FontFeatures == resolvedFeatures && entry->Family.Matches(resolved.Family))
                 {
                     return entry;
                 }
@@ -340,18 +545,20 @@ namespace Renderer
                 g_textState->FontCount = slot;
             }
 
-            CTFontRef font = CreateFont(family, size, style);
-            if (!font) S_FAIL(S("CoreText could not create a font"));
+            CTFontRef ctFont = CreateFont(resolved);
+            if (!ctFont) S_FAIL(S("CoreText could not create a font"));
 
             FontCacheEntry* entry = &g_textState->Fonts[g_textState->FontCount++];
             *entry = {};
-            SStr_Copy(entry->Family, family);
-            entry->Size = size;
-            entry->StyleFlags = style;
-            entry->FontHandle = (void*)font;
-            entry->FontId = HashFont(font);
-            entry->Metrics = MetricsOfFont(font);
-            entry->IsColor = IsColorFont(font);
+            entry->Family = Typography::FontFamilyKey::Make(resolved.Family);
+            entry->Size = resolved.Size;
+            entry->FontWeight = resolvedWeight;
+            entry->FontStyle = resolved.Style;
+            entry->FontFeatures = resolvedFeatures;
+            entry->FontHandle = (void*)ctFont;
+            entry->FontId = HashFont(ctFont);
+            entry->Metrics = MetricsOfFont(ctFont);
+            entry->IsColor = IsColorFont(ctFont);
             return entry;
         }
 
@@ -396,50 +603,44 @@ namespace Renderer
             CTFontRef BaseFont = nullptr;
         };
 
-        struct ResolvedTextStyle
+        struct SpanFontSlice
         {
-            const SChar* FontFamily = nullptr;
-            u16 FontSize = 0;
-            u16 StyleFlags = TextStyle_None;
+            FontSpec Font;
+            u32 NextBoundary;
         };
 
-        bool SameFontStyle(const ResolvedTextStyle& a, const ResolvedTextStyle& b)
+        struct SpanFontCursor
         {
-            if (a.FontSize != b.FontSize || Text::FontStyleFlags(a.StyleFlags) != Text::FontStyleFlags(b.StyleFlags)) return false;
-            if (a.FontFamily == b.FontFamily) return true;
-            if (!a.FontFamily || !b.FontFamily) return false;
-            return SStr_Compare(a.FontFamily, b.FontFamily) == 0;
-        }
+            const Text::ShapeRequest& Request;
+            const FontSpec& BaseFont;
+            u32 Index = 0;
+            u32 ClampedStart = 0;
 
-        ResolvedTextStyle ResolveTextStyle(const Text::ShapeRequest& request, u32 position)
-        {
-            ResolvedTextStyle result = { request.FontFamily, request.FontSize, request.StyleFlags };
-            if (!request.Spans) return result;
-
-            u32 cursor = 0;
-            for (u32 index = 0; index < request.SpanCount; ++index)
+            SpanFontSlice At(u32 position)
             {
-                u32 start = request.Spans[index].Start;
-                if (start >= request.Length) break;
-                const u64 rawEnd = (u64)start + request.Spans[index].Length;
-                u32 end = rawEnd > request.Length ? request.Length : (u32)rawEnd;
-                start = max(start, cursor);
-                if (start >= end) continue;
-                if (position < start) break;
-                if (position < end)
+                while (Index < Request.SpanCount)
                 {
-                    result.StyleFlags = request.Spans[index].StyleFlags;
-                    if (request.Spans[index].FontFamily && request.Spans[index].FontFamily[0] != u'\0')
+                    const Text::StyleSpan& span = Request.Spans[Index];
+                    if (span.Start >= Request.Length)
                     {
-                        result.FontFamily = request.Spans[index].FontFamily;
+                        Index = Request.SpanCount;
+                        break;
                     }
-                    if (request.Spans[index].FontSize > 0) result.FontSize = request.Spans[index].FontSize;
-                    return result;
+                    const u64 rawEnd = (u64)span.Start + span.Length;
+                    const u32 end = rawEnd > Request.Length ? Request.Length : (u32)rawEnd;
+                    const u32 start = max(span.Start, ClampedStart);
+                    if (start >= end || position >= end)
+                    {
+                        ClampedStart = max(ClampedStart, end);
+                        ++Index;
+                        continue;
+                    }
+                    if (position < start) return { BaseFont, start };
+                    return { Text::ResolveSpanFont(BaseFont, span.Font), end };
                 }
-                cursor = end;
+                return { BaseFont, Request.Length };
             }
-            return result;
-        }
+        };
 
         u32 NextComposedBoundary(CFStringRef string, u32 length, u32 index)
         {
@@ -472,7 +673,8 @@ namespace Renderer
 
         CoreTextShapedOwner* CreateCoreTextOwner(const Text::ShapeRequest& request, FontCacheEntry* outBaseFont)
         {
-            FontCacheEntry* baseFont = GetFont(request.FontFamily, request.FontSize, request.StyleFlags);
+            const FontSpec baseFontSpec = Text::ResolveFont(request.Font);
+            FontCacheEntry* baseFont = GetFont(baseFontSpec);
             if (!baseFont || !baseFont->FontHandle) return nullptr;
 
             CoreTextShapedOwner* owner = new CoreTextShapedOwner();
@@ -495,32 +697,88 @@ namespace Renderer
                 ReleaseCoreTextOwner(owner);
                 return nullptr;
             }
+            auto ligatureValue = [](u8 features) -> int
+            {
+                if (features & FontFeature_DisableLigatures) return 0;
+                return (features & FontFeature_DiscretionaryLigatures) ? 2 : 1;
+            };
+            const CFRange lastCluster = request.Length > 0
+                ? CFStringGetRangeOfComposedCharactersAtIndex(owner->String, request.Length - 1)
+                : CFRangeMake(0, 0);
+            const u32 maxSpacingEnd = lastCluster.location != kCFNotFound
+                ? (u32)lastCluster.location
+                : (request.Length > 0 ? request.Length - 1 : 0);
+            auto applyTracking = [&](u32 start, u32 end, f32 spacing, bool removeWhenZero)
+            {
+                if (maxSpacingEnd == 0 || start >= maxSpacingEnd) return;
+                const u32 clampedEnd = min(end, maxSpacingEnd);
+                if (clampedEnd <= start) return;
+                const CFRange trackingRange = CFRangeMake(start, clampedEnd - start);
+                if (spacing != 0.0f)
+                {
+                    CFAttributedStringSetAttribute(owner->Attributed, trackingRange, kCTTrackingAttributeName, (__bridge CFNumberRef) @(spacing));
+                }
+                else if (removeWhenZero)
+                {
+                    CFAttributedStringRemoveAttribute(owner->Attributed, trackingRange, kCTTrackingAttributeName);
+                }
+            };
+
             CFAttributedStringReplaceString(owner->Attributed, CFRangeMake(0, 0), owner->String);
-            CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(0, request.Length), kCTFontAttributeName, owner->BaseFont);
-            CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(0, request.Length), kCTLigatureAttributeName,
-                (__bridge CFNumberRef) @1);
+            const CFRange fullRange = CFRangeMake(0, request.Length);
+            CFAttributedStringSetAttribute(owner->Attributed, fullRange, kCTFontAttributeName, owner->BaseFont);
+            CFAttributedStringSetAttribute(owner->Attributed, fullRange, kCTLigatureAttributeName,
+                (__bridge CFNumberRef) @(ligatureValue(baseFontSpec.Features)));
+            applyTracking(0, request.Length, baseFontSpec.LetterSpacing, false);
+            if (baseFontSpec.TabSpaces > 0)
+            {
+                const CGFloat tabInterval = (CGFloat)Text::ResolveTabStop(baseFontSpec, baseFont->Metrics.SpaceWidth);
+                CFArrayRef emptyStops = (__bridge CFArrayRef)@[];
+                CTParagraphStyleSetting tabSettings[2] = {
+                    { kCTParagraphStyleSpecifierTabStops, sizeof(emptyStops), &emptyStops },
+                    { kCTParagraphStyleSpecifierDefaultTabInterval, sizeof(tabInterval), &tabInterval },
+                };
+                CTParagraphStyleRef paragraphStyle = CTParagraphStyleCreate(tabSettings, 2);
+                if (paragraphStyle)
+                {
+                    CFAttributedStringSetAttribute(owner->Attributed, fullRange, kCTParagraphStyleAttributeName, paragraphStyle);
+                    CFRelease(paragraphStyle);
+                }
+            }
 
             if (request.Spans && request.SpanCount > 0)
             {
-                const ResolvedTextStyle baseStyle = { request.FontFamily, request.FontSize, request.StyleFlags };
+                SpanFontCursor cursor = { request, baseFontSpec };
                 for (u32 start = 0; start < request.Length;)
                 {
-                    const ResolvedTextStyle style = ResolveTextStyle(request, start);
-                    u32 end = NextComposedBoundary(owner->String, request.Length, start);
+                    const SpanFontSlice slice = cursor.At(start);
+                    const FontSpec spanFont = slice.Font;
+                    u32 end = slice.NextBoundary;
+                    if (end < request.Length) end = NextComposedBoundary(owner->String, request.Length, end - 1);
                     while (end < request.Length)
                     {
-                        const ResolvedTextStyle next = ResolveTextStyle(request, end);
-                        if (!SameFontStyle(next, style)) break;
-                        end = NextComposedBoundary(owner->String, request.Length, end);
+                        const SpanFontSlice next = cursor.At(end);
+                        if (next.Font != spanFont) break;
+                        end = next.NextBoundary;
+                        if (end < request.Length) end = NextComposedBoundary(owner->String, request.Length, end - 1);
                     }
 
-                    if (!SameFontStyle(style, baseStyle))
+                    if (spanFont != baseFontSpec)
                     {
-                        FontCacheEntry* font = GetFont(style.FontFamily, style.FontSize, style.StyleFlags);
+                        const CFRange spanRange = CFRangeMake(start, end - start);
+                        FontCacheEntry* font = GetFont(spanFont);
                         if (font && font->FontHandle)
                         {
-                            CFAttributedStringSetAttribute(owner->Attributed, CFRangeMake(start, end - start), kCTFontAttributeName,
-                                font->FontHandle);
+                            CFAttributedStringSetAttribute(owner->Attributed, spanRange, kCTFontAttributeName, font->FontHandle);
+                        }
+                        if (spanFont.Features != baseFontSpec.Features)
+                        {
+                            CFAttributedStringSetAttribute(owner->Attributed, spanRange, kCTLigatureAttributeName,
+                                (__bridge CFNumberRef) @(ligatureValue(spanFont.Features)));
+                        }
+                        if (spanFont.LetterSpacing != baseFontSpec.LetterSpacing)
+                        {
+                            applyTracking(start, end, spanFont.LetterSpacing, true);
                         }
                     }
                     start = end;
@@ -646,8 +904,20 @@ namespace Renderer
                     + (nativeStringRange.location == kCFNotFound ? 0 : (u64)std::max<CFIndex>(0, nativeStringRange.length));
                 const u32 nativeEnd = min(request.Length, (u32)std::min<u64>(rawNativeEnd, UINT32_MAX));
                 u32 previousBoundary = nativeEnd;
-                u16 currentOutputRun = UINT16_MAX;
-                ResolvedTextStyle currentStyle = {};
+                if (runCount >= UINT16_MAX)
+                {
+                    SArena_EndTemp(temporary);
+                    return false;
+                }
+                const u16 currentOutputRun = (u16)runCount++;
+                Text::ShapedRun& outputRun = outText->Runs[currentOutputRun];
+                outputRun = {};
+                outputRun.FontHandle = font;
+                outputRun.FontId = fontId;
+                outputRun.Metrics = metrics;
+                outputRun.GlyphStart = glyphCount;
+                outputRun.FontSize = fontSize;
+                outputRun.BidiLevel = bidiLevel;
 
                 for (CFIndex groupStart = 0; groupStart < nativeGlyphCount;)
                 {
@@ -688,28 +958,6 @@ namespace Renderer
                         }
                         textEnd = min(request.Length, textEnd);
                         if (textEnd <= textStart) textEnd = min(request.Length, max(textStart + 1, composedEnd));
-                    }
-
-                    const ResolvedTextStyle style = ResolveTextStyle(request, textStart < request.Length ? textStart : nativeStart);
-                    const bool startsOutputRun = currentOutputRun == UINT16_MAX || style.StyleFlags != currentStyle.StyleFlags;
-                    if (startsOutputRun)
-                    {
-                        if (runCount >= UINT16_MAX)
-                        {
-                            SArena_EndTemp(temporary);
-                            return false;
-                        }
-                        currentOutputRun = (u16)runCount++;
-                        currentStyle = style;
-                        Text::ShapedRun& outputRun = outText->Runs[currentOutputRun];
-                        outputRun = {};
-                        outputRun.FontHandle = font;
-                        outputRun.FontId = fontId;
-                        outputRun.Metrics = metrics;
-                        outputRun.GlyphStart = glyphCount;
-                        outputRun.FontSize = fontSize;
-                        outputRun.StyleFlags = style.StyleFlags;
-                        outputRun.BidiLevel = bidiLevel;
                     }
 
                     const u32 groupGlyphStart = glyphCount;
@@ -975,25 +1223,20 @@ namespace Renderer
             if (!g_textState) return;
             LoopUIMetalOwner* owner = MetalOwner();
             Text::ClearCache();
-            for (u32 index = 0; index < g_textState->FontCount; ++index)
-            {
-                ReleaseFontEntry(&g_textState->Fonts[index]);
-            }
-            g_textState->FontCount = 0;
-            ClearPhysicalFontCache();
+            ClearFontCaches();
             ReleaseRasterScratch(&g_textState->GrayScratch);
             ReleaseRasterScratch(&g_textState->ColorScratch);
-            for (u32 index = g_textState->RegisteredFontCount; index > 0; --index)
+            for (u32 index = g_textState->RegisteredFonts.Count; index > 0; --index)
             {
-                CGFontRef font = (CGFontRef)g_textState->RegisteredFonts[index - 1];
+                CGFontRef font = (CGFontRef)g_textState->RegisteredFonts.Data[index - 1];
                 CFErrorRef error = nullptr;
                 CTFontManagerUnregisterGraphicsFont(font, &error);
                 if (error) CFRelease(error);
                 CGFontRelease(font);
-                g_textState->RegisteredFonts[index - 1] = nullptr;
             }
-            g_textState->RegisteredFontCount = 0;
+            SArray_ReleaseOwned(&g_textState->RegisteredFonts);
             [owner.RegisteredFontData removeAllObjects];
+            Typography::Internal::RefreshInstalledFamilies();
             GlyphAtlas::Shutdown();
             for (u32 index = 0; index < c_maxFramesInFlight; ++index)
             {
@@ -1019,35 +1262,29 @@ namespace Renderer
         {
             if (!g_rendererState || !g_textState || !fontData || fontDataSize == 0) return false;
             LoopUIMetalOwner* owner = MetalOwner();
-            if (g_textState->RegisteredFontCount >= c_maxRegisteredFonts)
-            {
-                Log::Error("Metal renderer: too many registered in-memory font files");
-                return false;
-            }
 
             NSData* data = [NSData dataWithBytes:fontData length:fontDataSize];
-            CGFontRef candidates[c_maxRegisteredFonts] = {};
+            const SArenaTemp scratch = SArena_BeginScratch();
+            CGFontRef* candidates = nullptr;
             u32 candidateCount = 0;
+
             CFArrayRef descriptors = CTFontManagerCreateFontDescriptorsFromData((__bridge CFDataRef)data);
             if (descriptors)
             {
                 const CFIndex descriptorCount = CFArrayGetCount(descriptors);
-                const u32 remainingCapacity = c_maxRegisteredFonts - g_textState->RegisteredFontCount;
-                if (descriptorCount > (CFIndex)remainingCapacity)
+                if (descriptorCount > 0)
                 {
-                    CFRelease(descriptors);
-                    Log::Error("Metal renderer: in-memory font collection exceeds the registered-face limit");
-                    return false;
-                }
-                for (CFIndex index = 0; index < descriptorCount && candidateCount < c_maxRegisteredFonts; ++index)
-                {
-                    CFTypeRef value = CFArrayGetValueAtIndex(descriptors, index);
-                    if (!value || CFGetTypeID(value) != CTFontDescriptorGetTypeID()) continue;
-                    CTFontRef font = CTFontCreateWithFontDescriptor((CTFontDescriptorRef)value, 0.0, nullptr);
-                    if (!font) continue;
-                    CGFontRef graphicsFont = CTFontCopyGraphicsFont(font, nullptr);
-                    CFRelease(font);
-                    if (graphicsFont) candidates[candidateCount++] = graphicsFont;
+                    candidates = SArena_PushArrayRaw<CGFontRef>(scratch.Arena, (size_t)descriptorCount);
+                    for (CFIndex index = 0; index < descriptorCount; ++index)
+                    {
+                        CFTypeRef value = CFArrayGetValueAtIndex(descriptors, index);
+                        if (!value || CFGetTypeID(value) != CTFontDescriptorGetTypeID()) continue;
+                        CTFontRef font = CTFontCreateWithFontDescriptor((CTFontDescriptorRef)value, 0.0, nullptr);
+                        if (!font) continue;
+                        CGFontRef graphicsFont = CTFontCopyGraphicsFont(font, nullptr);
+                        CFRelease(font);
+                        if (graphicsFont) candidates[candidateCount++] = graphicsFont;
+                    }
                 }
                 CFRelease(descriptors);
             }
@@ -1057,20 +1294,20 @@ namespace Renderer
                 CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
                 if (provider)
                 {
-                    candidates[0] = CGFontCreateWithDataProvider(provider);
+                    CGFontRef single = CGFontCreateWithDataProvider(provider);
                     CGDataProviderRelease(provider);
-                    candidateCount = candidates[0] ? 1 : 0;
+                    if (single)
+                    {
+                        candidates = SArena_PushArrayRaw<CGFontRef>(scratch.Arena, 1);
+                        candidates[0] = single;
+                        candidateCount = 1;
+                    }
                 }
             }
             if (candidateCount == 0)
             {
+                SArena_EndScratch(scratch);
                 Log::Error("Metal renderer: in-memory font data contains no usable font faces");
-                return false;
-            }
-            if (g_textState->RegisteredFontCount + candidateCount > c_maxRegisteredFonts)
-            {
-                for (u32 index = 0; index < candidateCount; ++index) CGFontRelease(candidates[index]);
-                Log::Error("Metal renderer: too many registered in-memory font faces");
                 return false;
             }
 
@@ -1098,29 +1335,31 @@ namespace Renderer
                     if (rollbackError) CFRelease(rollbackError);
                 }
                 for (u32 index = 0; index < candidateCount; ++index) CGFontRelease(candidates[index]);
+                SArena_EndScratch(scratch);
                 return false;
             }
 
+            if (!g_textState->RegisteredFonts.OwnedArena)
+            {
+                g_textState->RegisteredFonts = SArray_MakeOwned<void*>(32, "registered fonts");
+            }
             for (u32 index = 0; index < candidateCount; ++index)
             {
-                g_textState->RegisteredFonts[g_textState->RegisteredFontCount++] = (void*)candidates[index];
+                SArray_Push(&g_textState->RegisteredFonts, (void*)candidates[index]);
             }
+            SArena_EndScratch(scratch);
             [owner.RegisteredFontData addObject:data];
 
-            Text::ClearCache();
-            for (u32 index = 0; index < g_textState->FontCount; ++index)
-            {
-                ReleaseFontEntry(&g_textState->Fonts[index]);
-            }
-            g_textState->FontCount = 0;
-            ClearPhysicalFontCache();
+            ClearFontCaches();
+            Typography::Internal::RefreshInstalledFamilies();
+            Text::OnFontsChanged();
             return true;
         }
     }
 
-    FontMetrics MeasureFontMetrics(const SChar* fontFamily, u16 fontSize, u16 styleFlags)
+    FontMetrics MeasureFontMetrics(FontSpec font)
     {
-        return GetFont(fontFamily, fontSize, styleFlags)->Metrics;
+        return GetFont(font)->Metrics;
     }
 
     namespace GlyphAtlas::Backend

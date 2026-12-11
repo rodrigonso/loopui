@@ -60,6 +60,37 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   vertical orientation support (`ArrowNav::Vertical`, horizontal `ToolbarSeparator`, vertical
   `ToolbarSpacer`) to `UI::Toolbar`; and `.FallbackIcon(...)`/`.FallbackColor(...)` placeholder
   rendering to `UI::Image` (plus `Image::Status::Ready` fallback in `UI::Avatar`).
+- Added full 100–900 font weight support (`Renderer::FontWeight::Thin` through `Black` plus numeric
+  weights) on `Renderer::FontSpec`, `Renderer::TextSpan`, `UI::OptionsBase::FontWeight(...)`,
+  `UI::RichText::Span`, `UI::TextCore`, DirectWrite, and CoreText, exposed `fontWeight` in text
+  harness data, and decoupled `.Bold()` / `FontWeight` from `.Italic()` so weight and italic compose
+  independently across inheritance and component defaults.
+- Added comma-separated font fallback chains (e.g. `"Inter, Segoe UI, sans-serif"`) with primary
+  family resolution and per-glyph fallback (`IDWriteFontFallbackBuilder` on Windows DirectWrite,
+  `kCTFontCascadeListAttribute` on macOS CoreText), added `FontRole::Serif` and generic family
+  tokens (`sans-serif`, `serif`, `emoji`), and raised `MAX_FONT_FAMILY_NAME` from `32` to `128`.
+- Added `LineHeight` / `LineHeightPixels` (`UI::LineHeight`) and `LetterSpacing` (tracking in
+  logical pixels) across `Renderer::FontSpec`, DirectWrite and CoreText backends, `UI::OptionsBase`
+  (inheritable), `UI::Text`, `UI::RichText` (including per-span `LetterSpacing`), and `UI::TextEditor`.
+- Added OpenType font feature toggles (`Renderer::FontFeatureFlags` and `.TabularNums()`,
+  `.OldstyleNums()`, `.SmallCaps()`, `.Ligatures(bool)`, `.DiscretionaryLigatures()`,
+  `.SlashedZero()`, `.FontFeatures(...)`) across `Renderer::FontSpec`, DirectWrite (`IDWriteTypography`),
+  CoreText (`kCTFontFeatureSettingsAttribute`), `UI::OptionsBase` (inheritable), and `UI::RichText::Span`.
+- Added multi-line clamping and ellipsis via `.MaxLines(n)` on `UI::OptionsBase` (Paragraph group),
+  `UI::Text`, `UI::RichText`, and `UI::TextCore` (including extending the clamped last line across
+  the remainder of its paragraph before trimming with `…`, respecting hard line breaks, clamping
+  height-constrained wrapped `TextOverflow::Ellipsis`, and exposing `maxLines` in harness data).
+- Added `.Selectable(bool)` to `UI::Text` (matching `UI::RichText` with drag/word/line pointer
+  selection, `Ctrl/Cmd+A` & `Ctrl/Cmd+C`, `Escape` clear, `Cursor::IBeam`, `TextResult` selection
+  bounds, and harness `selectable`/`selectionStart`/`selectionEnd` capture).
+- Added wavy and dashed underline decorations (`Renderer::TextDecoration_WavyUnderline`,
+  `Renderer::TextDecoration_DashedUnderline`, `.WavyUnderline()`, `.DashedUnderline()`),
+  `DecorationColor`, and `DecorationThickness` (`0.25`–`32` px; `0` uses font metrics) across
+  `UI::OptionsBase`, `UI::RichText::Span`, `UI::TextHighlight`, `Renderer::TextSpan`, and
+  `Renderer::DrawString`.
+- Added configurable tab stop width (`.TabWidth(spaces)` / `FontSpec::TabSpaces`, 1–16 spaces) across
+  DirectWrite (`SetIncrementalTabStop`), CoreText (`kCTParagraphStyleSpecifierDefaultTabInterval`),
+  `UI::Text`, `UI::RichText`, and `UI::TextEditor`.
 
 ### Changed
 
@@ -82,6 +113,19 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `UI::CommandPalette::Result`, tightened `const`-correctness on read-only component getters and
   input arrays (`TreeView::Params::Nodes`, `Modal::Options::Buttons`, `Tabs::BeginBar`), and
   deferred all stateful component teardown through `StatePool` `DestroyState` callbacks.
+- Bundled font face parameters into `Renderer::FontSpec` (`Family`, `Size`, `Style`) and split
+  paint-only `Renderer::TextDecorationFlags` (`TextDecoration_Underline`,
+  `TextDecoration_DoubleUnderline`, `TextDecoration_Strikethrough`) from shaping
+  `Renderer::FontStyleFlags` (`FontStyle_Bold`, `FontStyle_Italic`) across `Renderer`, `UI::TextCore`,
+  `UI::OptionsBase` (`FontStyle`/`TextDecorations`), `UI::RichText::Span`, and `UI::TextHighlight`.
+- Removed fixed custom font registration and family-interning caps (D3D11 8-file limit, Metal 32-face
+  limit, and `UI::TextCore` 32-family limit that fell back to per-frame memory), invalidated renderer
+  and `UI::TextCore` font/layout caches on `Renderer::RegisterFontData` and `Renderer::SetDefaultFont`
+  (including mid-frame), and exposed app-registered families through
+  `Renderer::Typography::GetInstalledFamilies()`.
+- Upgraded macOS CoreText font creation to use `[NSFont systemFontOfSize:weight:]` for the system UI
+  font and `CTFontDescriptor` trait matching for named families, and included font weight and variation
+  axes in Metal's glyph-atlas font hash.
 
 ### Fixed
 

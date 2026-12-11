@@ -42,8 +42,8 @@ namespace UI
     {
         static const InheritedStyle s_none = {};
         const InheritedStyle& from = IsComponentPart(id) ? s_none : GetInheritedStyle();
-        u16 fontSize = options.Text.FontSize.Or(from.FontSize).Or((u16)Theme::FontSize());
-        Color iconColor = options.Text.FontColor.Or(from.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
+        u16 fontSize = options.Text.FontSize.Or(from.Text.FontSize).Or((u16)Theme::FontSize());
+        Color iconColor = options.Text.FontColor.Or(from.Text.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
 
         ElementOptions elementOptions = options;
         elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());

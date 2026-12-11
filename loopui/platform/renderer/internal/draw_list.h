@@ -200,6 +200,16 @@ namespace Renderer
         return left >= (f32)clip.ScissorRect.Left && right <= (f32)clip.ScissorRect.Right;
     }
 
+    inline bool LogicalHorizontalRangeIntersectsClip(const ClipEntry& clip, f32 logicalA, f32 logicalB)
+    {
+        if (!IsTranslationOnly(g_frameState->CurrentTransform)) return true;
+        f32 physicalA = (logicalA + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
+        f32 physicalB = (logicalB + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
+        const f32 left = LoopUI::Min(physicalA, physicalB);
+        const f32 right = LoopUI::Max(physicalA, physicalB);
+        return right > (f32)clip.ScissorRect.Left && left < (f32)clip.ScissorRect.Right;
+    }
+
     inline bool LogicalVerticalRangeInsideClip(const ClipEntry& clip, f32 logicalTop, f32 logicalBottom)
     {
         if (!IsTranslationOnly(g_frameState->CurrentTransform)) return false;

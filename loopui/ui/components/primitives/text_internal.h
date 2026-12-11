@@ -21,4 +21,10 @@ namespace UI::Internal
     Size32 MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextCore::FlattenedSpans& spans, Constraints constraints);
     u32 DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content, const Rect32& viewport,
         const TextCore::PaintLayers& layers = {});
+
+    void ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive, bool selectable);
+    void ApplySelectableTextPointer(Element& element, TextCore::Selection* selection, const ElementResult& result,
+        const TextResult::Data* data, const TextCore::Block& block, Point32 mouse);
+    void HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
+        const TextResult::Data* data, u32 textLength);
 }

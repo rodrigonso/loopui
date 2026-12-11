@@ -112,8 +112,8 @@ namespace UI
             co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
 
             Element& element = BeginContainer(id, co, type);
-            if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { {}, options._Variant, {}, {}, options._Loading, options._Toggled };
-            if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { {}, options._Variant, {}, {}, options._Loading, options._Toggled };
+            if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { .Variant = options._Variant, .Loading = options._Loading, .Toggled = options._Toggled };
+            if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { .Variant = options._Variant, .Loading = options._Loading, .Toggled = options._Toggled };
             return element;
         }
     }
@@ -137,6 +137,12 @@ namespace UI
     }
 
     ElementResult EndButton() { return EndContainer(); }
+
+    ButtonResult Button(const SChar* id, SString label)
+    {
+        static const ButtonOptions s_defaultOptions = {};
+        return Button(id, label, s_defaultOptions);
+    }
 
     ButtonResult Button(const SChar* id, SString label, const ButtonOptions& options)
     {

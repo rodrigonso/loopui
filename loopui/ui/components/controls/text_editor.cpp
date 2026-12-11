@@ -382,8 +382,8 @@ namespace UI::TextEditor
                     Rect32 row = TextCore::LineRect(block, i);
                     row.Left = gutter.Left;
                     row.Right = gutter.Right - (i32)d->GutterRightPad;
-                    Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->FontFamily, layout->FontSize,
-                        Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Visible, layout->StyleFlags);
+                    Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->Font,
+                        Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Visible);
                 }
             }
 
@@ -469,9 +469,16 @@ namespace UI::TextEditor
 
         ComponentSize specSize = EffectiveComponentSize(options._Size);
         ComponentMetrics metrics = GetComponentMetrics(specSize);
-        const SChar* fontFamily = options.Text.FontFamily;
-        u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        u16 styleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
+        const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
+        const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
+        const u8 decorations = options.Text.ResolvedDecorations();
+        f32 lineHeightOverride = 0.0f;
+        const UI::LineHeight resolvedLineHeight = mergedText.ResolvedLineHeight();
+        if (resolvedLineHeight.IsSet())
+        {
+            const f32 naturalLineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
+            lineHeightOverride = max(1.0f, ceilf(resolvedLineHeight.Resolve(naturalLineHeight, (f32)font.Size)));
+        }
 
         ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined, options._Status)
                                       .Width(SizeFill())
@@ -492,8 +499,7 @@ namespace UI::TextEditor
         BeginParent(&outer);
 
         f32 wrapWidth = options._WrapText ? max(0.0f, state->ViewportWidth) : 0.0f;
-        const TextCore::Layout* layout =
-            TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags, nullptr, 0, options._LineHeight);
+        const TextCore::Layout* layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
 
         f32 gutterWidth = 0.0f;
         const u16 defaultGutterPad = Sp(c_gutterGapDesign);
@@ -508,13 +514,16 @@ namespace UI::TextEditor
 
             SChar sample[16] = {};
             for (u32 i = 0; i < digits; i++) sample[i] = u'0';
-            Size16 measured = Renderer::MeasureString(sample, digits, fontFamily, fontSize, styleFlags);
+            Size16 measured = Renderer::MeasureString(sample, digits, font);
             gutterWidth = (f32)gutterLeftPad + (f32)measured.Width + (f32)gutterRightPad;
         }
 
         Result::Data* renderData = &outer.DataAs<Result>();
         *renderData = {};
         renderData->Edit.ReadOnly = options._ReadOnly;
+        renderData->Edit.Decorations = decorations;
+        renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
+        renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
 
         const ScrollCore::Metrics scrollMetrics = ScrollMetrics(state);
         ScrollCore::ClampState(scrollMetrics, &state->Scroll);
@@ -589,7 +598,7 @@ namespace UI::TextEditor
         }
         const bool changed = outcome.Changed;
 
-        if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags, nullptr, 0, options._LineHeight);
+        if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
         u32 cursor = TextCore::GetCursor(state->Edit);
 
         if (outcome.CaretMoved || state->RevealSelectionRequested)
@@ -599,7 +608,7 @@ namespace UI::TextEditor
         }
 
         renderData->Edit.EditorIdentity = content.ID;
-        renderData->Edit.Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+        renderData->Edit.Palette = TextCore::PaletteFor(mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
         renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
         renderData->GutterWidth = gutterWidth;
         renderData->GutterRightPad = gutterRightPad;

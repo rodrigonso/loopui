@@ -162,13 +162,13 @@ namespace UI
                 if (!isRange)
                 {
                     const SString label = FormatLabel(low, low, false, decimals);
-                    width = max(width, Renderer::MeasureString(label, nullptr, fontSize).Width);
+                    width = max(width, Renderer::MeasureString(label, { nullptr, fontSize }).Width);
                     continue;
                 }
                 for (f32 high : ends)
                 {
                     const SString label = FormatLabel(low, high, true, decimals);
-                    width = max(width, Renderer::MeasureString(label, nullptr, fontSize).Width);
+                    width = max(width, Renderer::MeasureString(label, { nullptr, fontSize }).Width);
                 }
             }
             return width;
@@ -238,7 +238,7 @@ namespace UI
             {
                 config.FontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
                 config.LabelWidth = MeasureLabelWidth(range, isRange, options._Decimals, config.FontSize);
-                config.LabelHeight = Renderer::MeasureInlineLineHeight(nullptr, config.FontSize);
+                config.LabelHeight = Renderer::MeasureInlineLineHeight({ nullptr, config.FontSize });
                 config.LabelGap = ComponentGap(size);
             }
             return config;
@@ -358,12 +358,12 @@ namespace UI
                 {
                     const Rect32 slot = { area.Left - track->Config.LabelWidth / 2, area.Bottom + track->Config.LabelGap,
                         area.Right + track->Config.LabelWidth / 2, area.Bottom + track->Config.LabelGap + track->Config.LabelHeight };
-                    Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), nullptr, track->Config.FontSize, Renderer::TextAlign::Center);
+                    Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), { nullptr, track->Config.FontSize }, Renderer::TextAlign::Center);
                 }
                 else if (!vertical && track->Config.LabelWidth > 0)
                 {
                     const Rect32 slot = { area.Right + track->Config.LabelGap, area.Top, area.Right + track->Config.LabelGap + track->Config.LabelWidth, area.Bottom };
-                    Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), nullptr, track->Config.FontSize, Renderer::TextAlign::MiddleLeft);
+                    Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), { nullptr, track->Config.FontSize }, Renderer::TextAlign::MiddleLeft);
                 }
             }
         }

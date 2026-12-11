@@ -101,12 +101,13 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
 | Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
 | Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `BeginButton`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
-| Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `Bold`, `Italic`, `Underline`, `DoubleUnderline`, `Strikethrough`, `TextStyleFlags`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. Single-line fields take Glyph and Face. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
+| Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` accepts a single family, generic token (`system-ui`, `sans-serif`, `serif`, `monospace`, `emoji`), or comma-separated fallback chain (e.g. `"Inter, Segoe UI, sans-serif"`). Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
 | Size | `Size`, `Small`, `Large` | Components whose metrics follow the component size, or which pass it to what is built inside. |
 
 `UI::ElementOptions`, which `BeginContainer` takes, has every group but Text, and the text style a
-container passes down: `FontColor`, `FontSize`, `FontFamily`, `Bold`, `Italic`, `TextAlign` and
+container passes down: `FontColor`, `FontSize`, `FontFamily`, `FontWeight`, `Bold`, `Italic`,
+`LetterSpacing`, `FontFeatures` (and its shorthands), `TabWidth`, `LineHeight`, `TextAlign` and
 `TextWrap`, the ones CSS inherits. The `UI::Text` and `UI::Icon` inside take them, each over
 what a further container set, unless they set their own. A component's own text, such as a button's
 label, keeps its styling, as a browser's form controls do: ids starting `__` are a component's
@@ -134,9 +135,9 @@ UI::CardHeader(S("head"), name, path, UI::CardHeaderOptions{}.Subtitle(UI::TextO
 An alert takes `.Title` and `.Message`, an empty state `.Title` and `.Description`, and a card
 header `.Title` and `.Subtitle`. `Modal::Build`'s message wraps to the dialog's width, and takes
 its `TextOptions` with the text: `.Message(path, UI::TextOptions{}.TextWrap(UI::TextWrap::NoWrap)
-.TextOverflow(Renderer::TextOverflow::Ellipsis))` keeps a path on one line. A style flag replaces
-the component's own, so `.Italic()` on an
-alert's title leaves it italic and no longer bold; `.Bold().Italic()` keeps both. A text given an
+.TextOverflow(Renderer::TextOverflow::Ellipsis))` keeps a path on one line. Weight and italic are
+independent, so `.Italic()` on an alert's title makes it bold italic while `.FontWeight(...)` or
+`.Bold(false)` replaces its weight. A text given an
 `AlignSelf` and no `Width` takes its own width rather than the component's, so that it has room
 to move in, and still wraps within the component. In a component given a `Height`, a text's
 `FlexGrow` takes the room its content leaves.
@@ -443,7 +444,7 @@ void Highlight(void* ctx, const UI::TextVisibleRange& range, UI::TextHighlightSi
         .Length = tokenLen,
         .TextColor = Color(0x569CD6),
         .BackgroundColor = Color::Rgba(0xFFD70040),
-        .Decorations = Renderer::TextStyle_Underline,
+        .Decorations = Renderer::TextDecoration_Underline,
         .DecorationColor = Color(0xF14C4C),
     });
 }
