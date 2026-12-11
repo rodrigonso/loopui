@@ -4,7 +4,7 @@
 
 namespace UI::Internal
 {
-    bool PrepareLabel(TextResult::Data* data, SString string, const ElementOptionsData& options);
+    bool PrepareLabel(TextResult::Data* data, SString string, const ElementText& text);
     Size32 MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints);
     void DrawLabel(TextResult::Data* data, const Rect32& rect);
 

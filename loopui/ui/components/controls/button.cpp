@@ -112,7 +112,15 @@ namespace UI
             co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
 
             Element& element = BeginContainer(id, co, type);
-            if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { .Variant = options._Variant, .Loading = options._Loading, .Toggled = options._Toggled };
+            if (element.Is<ButtonResult>())
+            {
+                ButtonResult::Data& data = element.DataAs<ButtonResult>();
+                data.Label = {};
+                data.Icon = {};
+                data.Variant = options._Variant;
+                data.Loading = options._Loading;
+                data.Toggled = options._Toggled;
+            }
             if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { .Variant = options._Variant, .Loading = options._Loading, .Toggled = options._Toggled };
             return element;
         }
@@ -133,7 +141,9 @@ namespace UI
 
     Element& BeginButton(const SChar* id, const ButtonOptions& options, const ElementType& type)
     {
-        return BeginButtonWithPaint(id, options, type, ResolvePaint(options));
+        Element& element = BeginButtonWithPaint(id, options, type, ResolvePaint(options));
+        if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>().LabelText = {};
+        return element;
     }
 
     ElementResult EndButton() { return EndContainer(); }
@@ -155,22 +165,24 @@ namespace UI
         data.Label = CopyFrameString(label);
 
         const Color partColor = options.Text.FontColor.Or(paint.Content);
-        TextOptions textOpts = TextOptions::Of(options, options._Label);
-        textOpts.Text.FontColor = options._Label.Text.FontColor.Or(partColor);
-        textOpts.Text.FontSize = options._Label.Text.FontSize.Or(fontSize);
+        ElementText labelText = options._Label.Text.WithDefaults(options.Text);
+        labelText.Wrapping = labelText.Wrapping.Or(TextWrap::NoWrap);
+        labelText.FontColor = options._Label.Text.FontColor.Or(partColor);
+        labelText.FontSize = options._Label.Text.FontSize.Or(fontSize);
 
         const LayoutSpec& layout = button.Layout;
         const bool loneLabel = !options._Loading && !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && OnlyText(options._Label) &&
-                               textOpts.Text.Overflow.Or(Renderer::TextOverflow::Hidden) == Renderer::TextOverflow::Hidden;
+                               labelText.Overflow.Or(Renderer::TextOverflow::Hidden) == Renderer::TextOverflow::Hidden;
         const bool simpleLayout = layout.Direction == FlexDirection::Row && !layout.Reverse && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center &&
                                   layout.AlignContent == AlignContent::Stretch && (layout.Overflow == Overflow::Visible || layout.Overflow == Overflow::Hidden);
-        if (loneLabel && simpleLayout && !options.Style.RenderBackground && !options.Style.MeasureContent && Internal::PrepareLabel(&data.LabelText, data.Label, textOpts))
+        if (loneLabel && simpleLayout && !options.Style.RenderBackground && !options.Style.MeasureContent && Internal::PrepareLabel(&data.LabelText, data.Label, labelText))
         {
             button.Style.RenderBackground = RenderLabelButton;
             button.Measure = MeasureLabelButton;
         }
         else
         {
+            data.LabelText = {};
             if (options._Loading)
             {
                 Spinner(S("__spinner"), SpinnerOptions{}.Diameter(fontSize).Color(partColor));
@@ -182,7 +194,9 @@ namespace UI
                                                       .FontSize(options._Leading._FontSize.Or(fontSize)));
             }
 
-            Text(S("__label"), label, TextOptions(textOpts).TextWrap(textOpts.Text.Wrapping.Or(TextWrap::NoWrap)));
+            TextOptions textOpts(options._Label);
+            textOpts.Text = labelText;
+            Text(S("__label"), label, textOpts);
 
             if (options._Trailing._AffixIcon)
             {

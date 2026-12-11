@@ -35,7 +35,8 @@ namespace UI
             style.Text.Decorations = Renderer::TextDecoration_None;
             style.Text.DecorationColor = {};
             style.Text.DecorationThickness = 0.0f;
-            style.Text.ExtMask &= (u8)~(ElementText::Ext_Decorations | ElementText::Ext_DecorationColor);
+            style.Text.ExtMask &= (u8)~(ElementText::Ext_Decorations | ElementText::Ext_DecorationColor
+                                        | ElementText::Ext_DecorationThickness | ElementText::Ext_MaxLines);
             if (!inheritOverflow) style.Text.Overflow = {};
             // Copied for the frame: the family the caller named may not outlive this call.
             if (options.Text.FontFamily) style.Text.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), options.Text.FontFamily));

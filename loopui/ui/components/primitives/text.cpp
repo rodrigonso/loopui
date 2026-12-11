@@ -81,15 +81,16 @@ namespace UI
 
         ResolvedTextProps ResolveTextPropsFrom(const ElementText& src, const ElementText& local)
         {
-            Renderer::FontSpec font = src.ToFontSpec(Theme::FontSize());
+            const u16 fontSize = src.FontSize.Set ? src.FontSize.Value : Theme::FontSize();
+            Renderer::FontSpec font = src.ToFontSpec(fontSize);
             if (font.Family) font.Family = TextCore::InternFontFamily(font.Family);
             return {
                 .Font = font,
-                .TextColor = src.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)),
+                .TextColor = src.FontColor.Set ? src.FontColor.Value : Theme::GetColor(Theme::ColorToken::Text),
                 .DecorationColor = local.DecorationColor,
                 .DecorationThickness = local.ResolvedDecorationThickness(),
                 .LineHeight = src.ResolvedLineHeight(),
-                .MaxLines = (u16)min(local.MaxLines, (u32)UINT16_MAX),
+                .MaxLines = (local.ExtMask & ElementText::Ext_MaxLines) ? (u16)min(local.MaxLines, (u32)UINT16_MAX) : (u16)0,
                 .Decorations = (local.ExtMask & ElementText::Ext_Decorations)
                                    ? Renderer::Text::SanitizeDecorations(local.Decorations)
                                    : (u8)Renderer::TextDecoration_None,
@@ -100,14 +101,14 @@ namespace UI
             };
         }
 
-        ResolvedTextProps ResolveTextProps(const ElementOptionsData& options, const InheritedStyle* inherited)
+        ResolvedTextProps ResolveTextProps(const ElementText& text, const InheritedStyle* inherited)
         {
             if (inherited && inherited->HasText)
             {
-                const ElementText merged = options.Text.WithDefaults(inherited->Text);
-                return ResolveTextPropsFrom(merged, options.Text);
+                const ElementText merged = text.WithDefaults(inherited->Text);
+                return ResolveTextPropsFrom(merged, text);
             }
-            return ResolveTextPropsFrom(options.Text, options.Text);
+            return ResolveTextPropsFrom(text, text);
         }
 
         void ApplyTextProps(TextResult::Data* data, const ResolvedTextProps& props)
@@ -125,12 +126,82 @@ namespace UI
             data->LineHeight = props.LineHeight;
         }
 
-        void InitData(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
+        void InitData(TextResult::Data* data, SString frameString, const ElementText& text, const InheritedStyle* inherited)
         {
             *data = {};
             data->String = frameString;
-            ApplyTextProps(data, ResolveTextProps(options, inherited));
+            ApplyTextProps(data, ResolveTextProps(text, inherited));
             data->HasHardBreak = ContainsNewline(frameString);
+        }
+
+        void FinishReusedLabel(TextResult::Data* slot, const ResolvedTextProps& props, const TextCore::LabelMetrics& label)
+        {
+            if (slot->Overflow != props.Overflow) slot->Prepared = nullptr;
+            slot->String = {};
+            slot->TextColor = props.TextColor;
+            slot->Decorations = props.Decorations;
+            slot->DecorationColor = props.DecorationColor;
+            slot->HasDecorationColor = props.HasDecorationColor;
+            slot->DecorationThickness = props.DecorationThickness;
+            slot->Align = props.Align;
+            slot->Overflow = props.Overflow;
+            slot->Wrapping = props.Wrapping;
+            slot->MaxLines = props.MaxLines;
+            slot->LineHeight = props.LineHeight;
+            slot->Metrics = label.Face;
+            if (props.LineHeight.IsSet()) ApplyLineHeightOverride(&slot->Metrics, slot->Font, props.LineHeight);
+            slot->MetricsResolved = true;
+            slot->HasHardBreak = false;
+            slot->HasBreakOpportunity = label.HasBreakOpportunity;
+            slot->HasTrailingSpace = label.HasTrailingSpace;
+            slot->Truncated = false;
+        }
+
+        bool TryReuseLabelData(TextResult::Data* slot, SString string, const ElementText& text, const InheritedStyle* inherited)
+        {
+            TextCore::Run* run = slot->GetLabelRun();
+            if (!run || slot->Selectable || slot->BlockLayout) return false;
+
+            const u32 textLen = string.Data ? string.Data->Length : 0;
+            const SChar* textBase = textLen ? string.Data->Base : nullptr;
+
+            if ((!inherited || !inherited->HasText) && !text.HasExtendedStyle())
+            {
+                const u16 fontSize = text.FontSize.Set ? text.FontSize.Value : Theme::FontSize();
+                if (slot->Font.Size != fontSize || slot->Font.Family != nullptr || !slot->Font.HasDefaultStyle()) return false;
+
+                TextCore::LabelMetrics label = {};
+                if (!TextCore::TryReuseLabelRun(run, slot->LabelEpoch, textBase, textLen, &label)) return false;
+
+                const Renderer::TextOverflow overflow = text.Overflow.Or(Renderer::TextOverflow::Hidden);
+                if (slot->Overflow != overflow) slot->Prepared = nullptr;
+                slot->String = {};
+                slot->TextColor = text.FontColor.Set ? text.FontColor.Value : Theme::GetColor(Theme::ColorToken::Text);
+                slot->Decorations = Renderer::TextDecoration_None;
+                slot->HasDecorationColor = false;
+                slot->DecorationThickness = 0.0f;
+                slot->Align = text.Alignment.Or(Renderer::TextAlign::MiddleLeft);
+                slot->Overflow = overflow;
+                slot->Wrapping = text.Wrapping.Or(TextWrap::Wrap);
+                slot->MaxLines = 0;
+                slot->LineHeight = {};
+                slot->Metrics = label.Face;
+                slot->MetricsResolved = true;
+                slot->HasHardBreak = false;
+                slot->HasBreakOpportunity = label.HasBreakOpportunity;
+                slot->HasTrailingSpace = label.HasTrailingSpace;
+                slot->Truncated = false;
+                return true;
+            }
+
+            const ResolvedTextProps props = ResolveTextProps(text, inherited);
+            if (slot->Font != props.Font) return false;
+
+            TextCore::LabelMetrics label = {};
+            if (!TextCore::TryReuseLabelRun(run, slot->LabelEpoch, textBase, textLen, &label)) return false;
+
+            FinishReusedLabel(slot, props, label);
+            return true;
         }
 
         const TextCore::Layout* ResolveLines(TextResult::Data* data, f32 wrapWidth, const TextCore::FlattenedSpans& spans = {})
@@ -317,7 +388,7 @@ namespace UI
 
     void Internal::InitText(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited)
     {
-        InitData(data, frameString, options, inherited);
+        InitData(data, frameString, options.Text, inherited);
     }
 
     void Internal::InitRetainedText(TextResult::Data* data, TextCore::State* retained, const ElementOptionsData& options,
@@ -327,7 +398,7 @@ namespace UI
         const bool prevMetricsResolved = data->MetricsResolved;
         const Renderer::FontSpec prevFont = data->Font;
         const UI::LineHeight prevLineHeight = data->LineHeight;
-        InitData(data, {}, options, inherited);
+        InitData(data, {}, options.Text, inherited);
         data->RetainedLines = retained;
         data->IsRetained = retained != nullptr;
         TextCore::MarkFrameUsed(retained);
@@ -343,7 +414,7 @@ namespace UI
         const InheritedStyle* inherited, const TextCore::FlattenedSpans& spans)
     {
         if (!slot->BlockLayout) return false;
-        const ResolvedTextProps props = ResolveTextProps(options, inherited);
+        const ResolvedTextProps props = ResolveTextProps(options.Text, inherited);
         const u32 textLen = string.Data ? string.Data->Length : 0;
         const SChar* textBase = textLen ? string.Data->Base : nullptr;
 
@@ -448,9 +519,9 @@ namespace UI
         return block.LineCount;
     }
 
-    bool Internal::PrepareLabel(TextResult::Data* data, SString string, const ElementOptionsData& options)
+    bool Internal::PrepareLabel(TextResult::Data* data, SString string, const ElementText& text)
     {
-        InitData(data, string, options, nullptr);
+        if (!TryReuseLabelData(data, string, text, nullptr)) InitData(data, string, text, nullptr);
         return !UsesLineLayout(data);
     }
 
@@ -506,59 +577,6 @@ namespace UI
 
     namespace
     {
-        void FinishReusedLabel(TextResult::Data* slot, const ResolvedTextProps& props, const TextCore::LabelMetrics& label)
-        {
-            if (slot->Overflow != props.Overflow) slot->Prepared = nullptr;
-            slot->String = {};
-            ApplyTextProps(slot, props);
-            slot->Metrics = label.Face;
-            if (props.LineHeight.IsSet()) ApplyLineHeightOverride(&slot->Metrics, slot->Font, props.LineHeight);
-            slot->MetricsResolved = true;
-            if (slot->BlockLayout)
-            {
-                slot->BlockLayout = nullptr;
-                slot->BlockEpoch = 0;
-            }
-            slot->HasHardBreak = false;
-            slot->HasBreakOpportunity = label.HasBreakOpportunity;
-            slot->HasTrailingSpace = label.HasTrailingSpace;
-            slot->Truncated = false;
-        }
-
-        bool TryReuseLabelInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options, const InheritedStyle* inherited)
-        {
-            TextCore::Run* run = slot->GetLabelRun();
-            if (!run || slot->Selectable) return false;
-
-            const u32 textLen = string.Data ? string.Data->Length : 0;
-            const SChar* textBase = textLen ? string.Data->Base : nullptr;
-
-            if ((!inherited || !inherited->HasText) && options.Text.IsEmpty())
-            {
-                const u16 fontSize = Theme::FontSize();
-                if (slot->Font.Size != fontSize || slot->Font.Family != nullptr || !slot->Font.HasDefaultStyle()) return false;
-
-                TextCore::LabelMetrics label = {};
-                if (!TextCore::TryReuseLabelRun(run, slot->LabelEpoch, textBase, textLen, &label)) return false;
-
-                const ResolvedTextProps defaults = {
-                    .Font = { nullptr, fontSize },
-                    .TextColor = Theme::GetColor(Theme::ColorToken::Text),
-                };
-                FinishReusedLabel(slot, defaults, label);
-                return true;
-            }
-
-            const ResolvedTextProps props = ResolveTextProps(options, inherited);
-            if (slot->Font != props.Font) return false;
-
-            TextCore::LabelMetrics label = {};
-            if (!TextCore::TryReuseLabelRun(run, slot->LabelEpoch, textBase, textLen, &label)) return false;
-
-            FinishReusedLabel(slot, props, label);
-            return true;
-        }
-
         Element& MakeSelectableTextElement(const SChar* id, const TextOptions& options, bool disabled)
         {
             TextOptions resolved(options);
@@ -674,10 +692,10 @@ namespace UI
         }
         const bool reused = slot.BlockLayout
                                 ? Internal::TryReuseTextBlockInPlace(&slot, string, options, inherited, {})
-                                : (!selectable && TryReuseLabelInPlace(&slot, string, options, inherited));
+                                : (!selectable && TryReuseLabelData(&slot, string, options.Text, inherited));
         if (!reused)
         {
-            InitData(&slot, CopyFrameString(string), options, inherited);
+            InitData(&slot, CopyFrameString(string), options.Text, inherited);
             slot.Selectable = selectable;
             if (selectable)
             {
