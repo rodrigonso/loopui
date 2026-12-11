@@ -101,16 +101,9 @@ namespace UI::TextInput
         BuildFrame _Frame = {};
     };
 
-    f32 ComputeHeightNoBorder(ComponentSize size, bool hasButtonAffordance)
+    f32 ComputeHeightNoBorder(ComponentSize size, bool)
     {
-        f32 content = ComputeControlHeightNoBorder(size);
-        if (hasButtonAffordance)
-        {
-            Padding padding = ComponentPadding(size);
-            f32 tallest = max(ComputeControlHeight(c_affixButtonSize), (f32)Sp(c_affixDividerHeightDesign));
-            content = max(content, tallest + (f32)padding.Top + (f32)padding.Bottom);
-        }
-        return content;
+        return ComputeControlHeightNoBorder(size);
     }
 
     namespace
@@ -295,7 +288,7 @@ namespace UI::TextInput
             Icons::Icon measured = trailingLayoutIcon ? trailingLayoutIcon : options._LeadingButton;
             Padding padding = metrics.Insets;
 
-            if (!multiline && options._Style == FieldStyle::Outlined && !options.Layout.Height.Set)
+            if (!multiline && !options.Layout.Height.Set)
             {
                 const AffixFit fit = FitAffixButton(measured, fontSize, size, c_affixButtonSize);
                 padding.Top = padding.Bottom = fit.FieldPadV;

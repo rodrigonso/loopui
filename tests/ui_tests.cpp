@@ -11195,6 +11195,93 @@ namespace
         Close(app);
     }
 
+    struct CommandPaletteFilterHeightApp
+    {
+        static inline UI::CommandPalette::State* Palette = nullptr;
+        static inline UI::TextInput::State* BareClearable = nullptr;
+        static inline bool ShowCloseButton = true;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Palette = UI::CommandPalette::MakeState();
+            BareClearable = UI::TextInput::MakeState(64);
+            ShowCloseButton = true;
+            UI::CommandPalette::Open(Palette, 0);
+        }
+
+        static void Shutdown()
+        {
+            UI::CommandPalette::ReleaseState(Palette);
+            UI::TextInput::ReleaseState(BareClearable);
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(8));
+            TextInput::Build(S("bare_clearable"), BareClearable,
+                TextInput::Options{}.Bare().Clearable().Width(SizePixels(240)).Border(Border(0, 0, 1, 0)));
+            EndContainer();
+
+            const bool tall = CommandPalette::CurrentPage(Palette) == 1;
+            const u32 count = tall ? 20 : 2;
+            ListView::RowInfo* rows = SArena_PushArray<ListView::RowInfo>(arena, count);
+            for (u32 i = 0; i < count; ++i)
+            {
+                rows[i] = { .Key = i + 1, .Height = ListView::DefaultRowHeight(ComponentSize::Medium) };
+            }
+
+            CommandPalette::Params params = {};
+            params.Rows = { rows, count };
+            params.MaxHeightPx = 180;
+            if (ListView::State* list = CommandPalette::Begin(S("palette"), Palette, params,
+                    CommandPalette::Options{}.ShowCloseButton(ShowCloseButton)))
+            {
+                for (i64 row = ListView::FirstVisibleRow(list); row < ListView::LastVisibleRow(list) && row < (i64)count; ++row)
+                {
+                    ListView::BeginRow(list);
+                    Text(S("label"), SString_Literal(arena, S("Item")));
+                    ListView::EndRow(list);
+                }
+            }
+            CommandPalette::End(Palette);
+        }
+    };
+
+    void CommandPaletteFilterHeightStable()
+    {
+        Session* app = OpenFor<CommandPaletteFilterHeightApp>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        DO(engine, "assert __cp_filter.layout.flexShrink == 0");
+        const u64 filterHeight = QueryBorderDim(engine, S("__cp_filter"), S("height"));
+        CHECK(filterHeight != UINT64_MAX && filterHeight > 0);
+
+        UI::CommandPalette::DrillIn(CommandPaletteFilterHeightApp::Palette, 1);
+        DO(engine, "wait --frames 2");
+        CHECK(QueryBorderDim(engine, S("__cp_filter"), S("height")) == filterHeight);
+        CHECK(QueryBorderDim(engine, S("__cp_content"), S("height")) == 180);
+
+        CommandPaletteFilterHeightApp::ShowCloseButton = false;
+        UI::CommandPalette::DrillOut(CommandPaletteFilterHeightApp::Palette);
+        DO(engine, "wait --frames 2");
+        CHECK(QueryBorderDim(engine, S("__cp_filter"), S("height")) == filterHeight);
+
+        UI::CommandPalette::DrillIn(CommandPaletteFilterHeightApp::Palette, 1);
+        DO(engine, "wait --frames 2");
+        CHECK(QueryBorderDim(engine, S("__cp_filter"), S("height")) == filterHeight);
+
+        UI::CommandPalette::Close(CommandPaletteFilterHeightApp::Palette);
+        DO(engine, "wait --frames 2");
+        CHECK(QueryBorderDim(engine, S("bare_clearable"), S("height")) == filterHeight);
+        DO(engine, "type bare_clearable hello --wait");
+        CHECK(QueryBorderDim(engine, S("bare_clearable"), S("height")) == filterHeight);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -11337,6 +11424,7 @@ namespace
         { "FormFieldAndFileDropZone", FormFieldAndFileDropZone },
         { "PaginationAndStepper", PaginationAndStepper },
         { "MultiSelectAndTreeSelect", MultiSelectAndTreeSelect },
+        { "CommandPaletteFilterHeightStable", CommandPaletteFilterHeightStable },
         { "Options", RunOptionsTests },
     };
 }

@@ -13,6 +13,7 @@ namespace UI::FilterCore
         TextInput::Options inputOpts = {};
         inputOpts._Size = params.Size;
         inputOpts.Layout.Width = SizeFill();
+        inputOpts.Layout.FlexShrink = 0;
         inputOpts._Style = FieldStyle::Bare;
         inputOpts.Style.BorderRadius = params.Radius;
         inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
