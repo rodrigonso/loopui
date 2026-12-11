@@ -841,6 +841,11 @@ namespace Renderer::GlyphAtlas
         }
     }
 
+    void InvalidateMetrics()
+    {
+        if (g_atlas) g_atlas->MetricsGeneration++;
+    }
+
     void BeginFrame(SArena* frameArena, f32 dpiScale)
     {
         if (!g_atlas) return;

@@ -86,10 +86,18 @@ namespace
         o.TextOverflow(Renderer::TextOverflow::Visible))                                                                                   \
     X(TextAlign, o.Width(UI::SizePixels(300)), o.TextAlign(Renderer::TextAlign::MiddleRight), o.TextAlign(Renderer::TextAlign::Center))    \
     X(TextWrap, o.Width(UI::SizePixels(24)), o.TextWrap(UI::TextWrap::Wrap), o.TextWrap(UI::TextWrap::NoWrap))                             \
+    X(MaxLines, o.Width(UI::SizePixels(24)).TextWrap(UI::TextWrap::Wrap), o.MaxLines(1), o.MaxLines(2))                                    \
+    X(LineHeight, (void)o, o.LineHeight(3.5f), o.LineHeight(1.0f))                                                                         \
+    X(LetterSpacing, (void)o, o.LetterSpacing(6.0f), o.LetterSpacing(0.0f))                                                                \
     X(Bold, (void)o, o.Bold(true), o.Bold(false))                                                                                          \
+    X(FontWeight, (void)o, o.FontWeight(Renderer::FontWeight::Light), o.FontWeight(Renderer::FontWeight::Black))                           \
     X(Italic, (void)o, o.Italic(true), o.Italic(false))                                                                                    \
     X(Underline, (void)o, o.Underline(true), o.Underline(false))                                                                           \
+    X(WavyUnderline, (void)o, o.WavyUnderline(true), o.WavyUnderline(false))                                                               \
+    X(DashedUnderline, (void)o, o.DashedUnderline(true), o.DashedUnderline(false))                                                         \
     X(Strikethrough, (void)o, o.Strikethrough(true), o.Strikethrough(false))                                                               \
+    X(DecorationColor, o.Underline(true), o.DecorationColor(Color::Rgb(0xFF0000)), o.DecorationColor(Color::Rgb(0x00FF00)))                \
+    X(DecorationThickness, o.Underline(true), o.DecorationThickness(1.0f), o.DecorationThickness(4.0f))                                    \
     X(Hoverable, (void)o, o.Hoverable(true), o.Hoverable(false))                                                                           \
     X(Clickable, (void)o, o.Clickable(true), o.Clickable(false))                                                                           \
     X(Draggable, (void)o, o.Draggable(true), o.Draggable(false))                                                                           \
@@ -549,9 +557,9 @@ namespace
 
     constexpr Exemption c_exemptions[] = {
         { "Divider", "Height MaxHeight", "A rule owns its thin axis. Height is a vertical rule's length." },
-        { "IconButton", "Gap Direction Wrap Reverse FontFamily TextOverflow TextAlign TextWrap Bold Italic Underline Strikethrough",
+        { "IconButton", "Gap Direction Wrap Reverse FontFamily TextOverflow TextAlign TextWrap MaxLines LineHeight LetterSpacing Bold FontWeight Italic Underline WavyUnderline DashedUnderline Strikethrough DecorationColor DecorationThickness",
             "ButtonOptions is Button's and BeginButton's too. An icon button has one part, and an icon only a colour and a size." },
-        { "BeginButton", "TextOverflow Underline Strikethrough",
+        { "BeginButton", "TextOverflow MaxLines Underline WavyUnderline DashedUnderline Strikethrough DecorationColor DecorationThickness",
             "ButtonOptions is Button's too, whose label these style. The content the caller builds takes the inherited text style, which these are not part of." },
         { "Sheet", "MinHeight", "A side sheet runs the height of the window." },
         { "Modal", "JustifyContent", "A dialog is as tall as its content, so its body has no free space to distribute." },

@@ -81,13 +81,11 @@ namespace UI::TextInput
             Element* TextArea = nullptr;
             Element* Scrollbar = nullptr;
             const TextCore::Layout* Layout = nullptr;
-            const SChar* FontFamily = nullptr;
+            Renderer::FontSpec Font = {};
             const SChar* Placeholder = nullptr;
             TextHighlightCallback Highlights = nullptr;
             void* HighlightsUserData = nullptr;
             f32 WrapWidth = 0.0f;
-            u16 FontSize = 0;
-            u16 StyleFlags = Renderer::TextStyle_None;
             u16 LineHeight = 0;
             u16 MinLines = 1;
             u16 MaxLines = 0;
@@ -179,14 +177,12 @@ namespace UI::TextInput
             TextCore::PaintEdit(owner->DataAs<Result>().Edit, element->Geometry.ContentRect);
         }
 
-        Size FitToTextWidth(const TextCore::Layout* layout, u32 textLength, const SChar* placeholder, const SChar* fontFamily,
-            u16 fontSize, u16 styleFlags)
+        Size FitToTextWidth(const TextCore::Layout* layout, u32 textLength, const SChar* placeholder, Renderer::FontSpec font)
         {
             f32 contentWidth = layout ? layout->ContentWidth : 0.0f;
             if (textLength == 0 && placeholder)
             {
-                contentWidth =
-                    (f32)Renderer::MeasureString(placeholder, (u32)SStr_Length(placeholder), fontFamily, fontSize, styleFlags).Width;
+                contentWidth = (f32)Renderer::MeasureString(placeholder, (u32)SStr_Length(placeholder), font).Width;
             }
 
             f32 width = ceilf(max(contentWidth, 0.0f)) + 2.0f;
@@ -226,15 +222,14 @@ namespace UI::TextInput
 
         constexpr SChar c_maskGlyph = (SChar)0x2022;
 
-        const TextCore::Layout* ResolveDisplayLayout(State* state, bool masked, f32 wrapWidth, const SChar* fontFamily,
-            u16 fontSize, u16 styleFlags)
+        const TextCore::Layout* ResolveDisplayLayout(State* state, bool masked, f32 wrapWidth, Renderer::FontSpec font)
         {
-            if (!masked) return TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
+            if (!masked) return TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font);
             const u32 length = TextCore::GetText(state->Edit).Data->Length;
             SChar* bullets = length ? SArena_PushArray<SChar>(GetArena(), length) : nullptr;
             for (u32 i = 0; i < length; ++i) bullets[i] = c_maskGlyph;
             return TextCore::LayoutOf(TextCore::AcquireLayout(
-                { bullets, length, fontFamily, fontSize, styleFlags, 0.0f, nullptr, 0 }, GetArena()));
+                { bullets, length, font, 0.0f, nullptr, 0 }, GetArena()));
         }
 
     }
@@ -251,11 +246,12 @@ namespace UI::TextInput
 
         ComponentSize size = EffectiveComponentSize(options._Size);
         ComponentMetrics metrics = GetComponentMetrics(size);
-        const SChar* fontFamily = options.Text.FontFamily;
-        u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        u16 styleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
+        const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
+        const u16 fontSize = mergedText.FontSize.Or((u16)Theme::FontSize());
+        const Renderer::FontSpec font = mergedText.ToFontSpec(fontSize);
+        const u8 decorations = options.Text.ResolvedDecorations();
 
-        u16 lineHeight = Renderer::MeasureInlineLineHeight(fontFamily, fontSize, styleFlags);
+        u16 lineHeight = Renderer::MeasureInlineLineHeight(font);
 
         bool fitToText = options.Layout.Width.Set && options.Layout.Width.Value.Kind == SizeKind::Fit;
 
@@ -327,7 +323,7 @@ namespace UI::TextInput
 
         Element& container = BeginContainer<Result>(id, co);
 
-        const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, fontFamily, fontSize, styleFlags);
+        const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, font);
         state->_Frame.Layout = layout;
 
         IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
@@ -348,8 +344,11 @@ namespace UI::TextInput
         Result::Data* renderData = &container.DataAs<Result>();
         *renderData = {};
         renderData->Edit.ReadOnly = options._ReadOnly;
+        renderData->Edit.Decorations = decorations;
+        renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
+        renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
         renderData->Edit.EditorIdentity = container.ID;
-        renderData->Edit.Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+        renderData->Edit.Palette = TextCore::PaletteFor(mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
         renderData->Status = options._Status;
         renderData->Password = password;
         renderData->Masked = masked;
@@ -357,7 +356,7 @@ namespace UI::TextInput
         ElementOptions textAreaOpts = {};
         if (fitToText)
         {
-            textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, options._Placeholder, fontFamily, fontSize, styleFlags);
+            textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, options._Placeholder, font);
         }
         else
         {
@@ -435,9 +434,7 @@ namespace UI::TextInput
 
         state->_Frame.Container = &container;
         state->_Frame.TextArea = &textArea;
-        state->_Frame.FontFamily = fontFamily;
-        state->_Frame.FontSize = fontSize;
-        state->_Frame.StyleFlags = styleFlags;
+        state->_Frame.Font = font;
         state->_Frame.Highlights = options._Highlights;
         state->_Frame.HighlightsUserData = options._HighlightsUserData;
 
@@ -454,9 +451,7 @@ namespace UI::TextInput
         state->_Frame = {};
         Element& container = *frame.Container;
         Element& textArea = *frame.TextArea;
-        const SChar* fontFamily = frame.FontFamily;
-        u16 fontSize = frame.FontSize;
-        u16 styleFlags = frame.StyleFlags;
+        const Renderer::FontSpec font = frame.Font;
         bool multiline = frame.Multiline;
         TextCore::State* edit = state->Edit;
 
@@ -477,7 +472,7 @@ namespace UI::TextInput
                        : TextCore::GetLayout(edit) == frame.Layout);
         const TextCore::Layout* layout = layoutValid
             ? frame.Layout
-            : ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
+            : ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
 
         TextCore::EditView view = {};
         view.FocusTarget = container.ID;
@@ -502,13 +497,13 @@ namespace UI::TextInput
         const bool backspaceAtStart = caretAtStart && containerResult.Edit.Valid
             && containerResult.Edit.Op == Input::EditOp::Delete && containerResult.Edit.DeltaX < 0;
 
-        if (changed) layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, fontFamily, fontSize, styleFlags);
+        if (changed) layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
 
         u32 cursor = TextCore::GetCursor(edit);
 
         if (frame.FitToText)
         {
-            textArea.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Placeholder, fontFamily, fontSize, styleFlags);
+            textArea.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Placeholder, font);
         }
         Perf::SetScope(prevPerfScope);
         u16 textAreaHeight = TextAreaHeight(layout, frame.LineHeight, frame.MinLines, frame.MaxLines);

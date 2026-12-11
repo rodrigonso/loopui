@@ -8,6 +8,7 @@
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/text.h"
+#include "loopui/platform/text/text.h"
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/windowing/windowing_internal.h"
@@ -2283,7 +2284,7 @@ namespace
                 { .Start = 0, .Length = 2, .TextColor = first },
                 { .Start = 2, .Length = 2, .TextColor = second },
             };
-            Renderer::DrawString(SString_FromCStr(UI::GetArena(), Blocks), { c_left, top, c_left + 400, top + 60 }, first, spans, 2, nullptr, 40,
+            Renderer::DrawString(SString_FromCStr(UI::GetArena(), Blocks), { c_left, top, c_left + 400, top + 60 }, first, spans, 2, { nullptr, 40 },
                 Renderer::TextAlign::TopLeft);
         }
 
@@ -2298,7 +2299,7 @@ namespace
 
         static void Render(UI::Element*)
         {
-            const Size16 size = Renderer::MeasureString(Blocks, 4, nullptr, 40);
+            const Size16 size = Renderer::MeasureString(Blocks, 4, { nullptr, 40 });
             CellWidth = size.Width / 4.0f;
             LineHeight = size.Height;
             DrawBlocks(10, Color(255, 0, 0), Color(0, 0, 255));
@@ -2306,14 +2307,14 @@ namespace
 
             const SChar* keptText = S("Borrowed until the frame ends");
             Renderer::Text::ShapedText kept = {};
-            Renderer::Text::Shape({ keptText, SStr_Length(keptText), nullptr, 14, 0, nullptr, 0 }, UI::GetArena(), &kept);
+            Renderer::Text::Shape({ keptText, SStr_Length(keptText), { nullptr, 14 }, nullptr, 0 }, UI::GetArena(), &kept);
             const u64 before = Checksum(kept);
 
             SChar line[64];
             for (u32 i = 0; i < c_stressCount; i++)
             {
                 SStr_Format(line, S("Row %u of a list long enough to be cut"), i);
-                Renderer::DrawString(SString_FromCStr(UI::GetArena(), line), { c_left, 300, c_left + 60, 320 }, Color(200, 200, 200), nullptr, 14,
+                Renderer::DrawString(SString_FromCStr(UI::GetArena(), line), { c_left, 300, c_left + 60, 320 }, Color(200, 200, 200), { nullptr, 14 },
                     Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
             }
 
@@ -2863,7 +2864,7 @@ namespace
             Arena = SArena_Create({ .Name = "prepared ranges" });
             UI::TextCore::State* state = UI::TextCore::MakeState();
             UI::TextCore::SetText(state, S("prepared"), 8);
-            const UI::TextCore::Layout* layout = UI::TextCore::ResolveLayout(state, UI::GetArena(), 0.0f, nullptr, 14, Renderer::TextStyle_None);
+            const UI::TextCore::Layout* layout = UI::TextCore::ResolveLayout(state, UI::GetArena(), 0.0f, { nullptr, 14 });
             UI::TextCore::PreparedLines prepared = {};
             UI::TextCore::PrepareLines(layout, 0, layout ? layout->LineCount : 0, &prepared, Arena);
             UI::TextCore::ShapedRange before = {};
@@ -2930,22 +2931,22 @@ namespace
             {
                 // The kept state rebuilds from its previous layout, reusing unchanged paragraphs' lines.
                 UI::TextCore::SetText(kept, text, SStr_Length(text));
-                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, nullptr, 14, 0);
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, { nullptr, 14 });
                 UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
-                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, nullptr, 14, 0);
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, { nullptr, 14 });
                 Matched = Matched && expected->LineCount > 3 && SameLines(reused, expected);
                 UI::TextCore::ReleaseState(fresh);
             }
 
-            const Renderer::Text::StyleSpan spans[] = { { 50, 12, Renderer::TextStyle_None, nullptr, 30 } };
+            const Renderer::Text::StyleSpan spans[] = { { 50, 12, { nullptr, 30, Renderer::FontStyle_None } } };
             for (const SChar* text : texts)
             {
                 UI::TextCore::SetText(kept, text, SStr_Length(text));
-                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, nullptr, 14, 0, spans, 1);
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, { nullptr, 14 }, spans, 1);
                 UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
-                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, nullptr, 14, 0, spans, 1);
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, { nullptr, 14 }, spans, 1);
                 bool sameWidths = SameLines(reused, expected);
                 for (u32 i = 0; sameWidths && i < expected->LineCount; i++)
                     sameWidths = fabsf(reused->Lines[i].Width - expected->Lines[i].Width) < 0.01f;
@@ -2986,12 +2987,12 @@ namespace
             for (u32 i = 0; i < c_lines; i++) breaks[i] = '\n';
             UI::TextCore::State* state = UI::TextCore::MakeState();
             UI::TextCore::SetText(state, S("a"), 1);
-            const u32 small = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, nullptr, 14, 0)->LineCount;
+            const u32 small = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, { nullptr, 14 })->LineCount;
             // Its layout now needs more than a small state reserves, so the next half is made bigger.
             UI::TextCore::SetText(state, breaks, c_lines);
-            const u32 large = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, nullptr, 14, 0)->LineCount;
+            const u32 large = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, { nullptr, 14 })->LineCount;
             UI::TextCore::SetText(state, S("b"), 1);
-            const u32 again = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, nullptr, 14, 0)->LineCount;
+            const u32 again = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, { nullptr, 14 })->LineCount;
             Grew = small == 1 && large == c_lines + 1 && again == 1;
             UI::TextCore::ReleaseState(state);
             SArena_EndScratch(scratch);
@@ -3333,6 +3334,29 @@ namespace
         const Json::Value* value = &result->ArrayValue.Items[0];
         for (const SChar* key : path) value = value ? Json::Get(value, key) : nullptr;
         return value ? Json::AsUInt(value) : 0;
+    }
+
+    u64 QueryBorderDim(Automation::Engine* engine, const SChar* id, const SChar* dim)
+    {
+        SChar cmd[128];
+        SStr_Format(cmd, S("query %s --fields geometry.border"), id);
+        return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
+    }
+
+    bool FrameBoxesEqual(Automation::Engine* engine, const Renderer::FramePixels& frame, const SChar* aId, const SChar* bId)
+    {
+        const u64 ax = QueryBorderDim(engine, aId, S("x")), ay = QueryBorderDim(engine, aId, S("y"));
+        const u64 aw = QueryBorderDim(engine, aId, S("width")), ah = QueryBorderDim(engine, aId, S("height"));
+        const u64 bx = QueryBorderDim(engine, bId, S("x")), by = QueryBorderDim(engine, bId, S("y"));
+        const u64 bw = QueryBorderDim(engine, bId, S("width")), bh = QueryBorderDim(engine, bId, S("height"));
+        if (aw != bw || ah != bh) return false;
+        for (u64 dy = 0; dy < ah; ++dy)
+        {
+            const byte* ra = frame.Pixels + (ay + dy) * frame.Stride + ax * 4;
+            const byte* rb = frame.Pixels + (by + dy) * frame.Stride + bx * 4;
+            if (memcmp(ra, rb, (size_t)aw * 4) != 0) return false;
+        }
+        return true;
     }
 
     template <int Instance>
@@ -3967,6 +3991,7 @@ namespace
                 UI::BeginContainer(S("styled"), UI::ElementOptions{}.FontColor(Color(0xFF0000)).FontSize(20).Bold().TextWrap(UI::TextWrap::NoWrap));
                 UI::Text(S("plain"), SString_Literal(frame, S("Plain")));
                 UI::Text(S("own"), SString_Literal(frame, S("Own")), UI::TextOptions{}.FontColor(Color(0x0000FF)).FontSize(12));
+                UI::Text(S("underlined"), SString_Literal(frame, S("Underlined")), UI::TextOptions{}.Underline());
                 UI::BeginContainer(S("inner"), UI::ElementOptions{}.FontSize(16));
                 UI::Text(S("nested"), SString_Literal(frame, S("Nested")));
                 UI::EndContainer();
@@ -3997,6 +4022,67 @@ namespace
         DO(app->Engine, "assert own.fontSize == 12");
         DO(app->Engine, "assert own.data.style contains bold");
 
+        // Adding a paint-only decoration must not clobber inherited FontStyle.
+        DO(app->Engine, "assert underlined.data.style contains bold");
+        DO(app->Engine, "assert underlined.data.style contains underline");
+
+        // FontSpec equality and hashing normalize empty family strings and unknown style bits.
+        {
+            const Renderer::FontSpec a = { nullptr, 14, Renderer::FontStyle_Bold };
+            const Renderer::FontSpec b = { S(""), 14, (u8)(Renderer::FontStyle_Bold | 0xF0) };
+            const Renderer::FontSpec c = { nullptr, 14, Renderer::FontStyle_Italic };
+            CHECK(a == b);
+            CHECK(Renderer::Text::HashFontSpec(a) == Renderer::Text::HashFontSpec(b));
+            CHECK(a != c);
+        }
+
+        // FlattenSpans keeps FontStyle and Decorations independent, preserves base Italic on Bold spans, and resets on FontStyle_None.
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const UI::TextCore::SpanInput inputs[] = {
+                { .Start = 0, .Length = 4, .Decorations = Renderer::TextDecoration_Underline },
+                { .Start = 5, .Length = 4, .FontStyle = Renderer::FontStyle_Italic },
+            };
+            UI::TextCore::FlattenedSpans flat = {};
+            UI::TextCore::FlattenSpans(scratch.Arena, 0, 10, { nullptr, 0, Renderer::FontStyle_Bold }, {}, inputs, 2, true, &flat);
+            CHECK(flat.StyleCount == 1);
+            CHECK(flat.Styles[0].Start == 5 && flat.Styles[0].Length == 4);
+            CHECK(flat.Styles[0].Font.Style == Renderer::FontStyle_Italic);
+            CHECK(flat.PaintCount == 1);
+            CHECK(flat.Paints[0].Start == 0 && flat.Paints[0].Length == 4);
+            CHECK(flat.Paints[0].Decorations.Set && flat.Paints[0].Decorations.Value == Renderer::TextDecoration_Underline);
+
+            const UI::TextCore::SpanInput boldOnItalic[] = {
+                { .Start = 0, .Length = 4, .FontStyle = Renderer::FontStyle_Bold },
+                { .Start = 4, .Length = 4, .FontStyle = Renderer::FontStyle_None },
+            };
+            UI::TextCore::FlattenedSpans flat2 = {};
+            UI::TextCore::FlattenSpans(scratch.Arena, 0, 8, { nullptr, 0, Renderer::FontStyle_Italic, Renderer::FontWeight::Bold }, {},
+                boldOnItalic, 2, true, &flat2);
+            CHECK(flat2.StyleCount == 1);
+            CHECK(flat2.Styles[0].Start == 4 && flat2.Styles[0].Length == 4);
+            CHECK(flat2.Styles[0].Font.Style == Renderer::FontStyle_None);
+            CHECK(flat2.Styles[0].Font.Weight == Renderer::FontWeight::Regular);
+
+            UI::TextCore::FlattenedSpans flat3 = {};
+            UI::TextCore::FlattenSpans(scratch.Arena, 0, 4, { nullptr, 0, Renderer::FontStyle_Italic }, {}, boldOnItalic, 1, true, &flat3);
+            CHECK(flat3.StyleCount == 1);
+            CHECK(flat3.Styles[0].Font.Style == Renderer::FontStyle_Italic);
+            CHECK(flat3.Styles[0].Font.Weight == Renderer::FontWeight::Bold);
+            SArena_EndScratch(scratch);
+
+            // Per-bit FontFeatures inheritance and Bold/Light canonicalization in ElementText.
+            const UI::ElementOptions parent = UI::ElementOptions{}.TabularNums().FontWeight(Renderer::FontWeight::Light).Italic();
+            const UI::ElementText merged1 = UI::TextOptions{}.SmallCaps().Text.WithDefaults(parent.Text);
+            CHECK(merged1.ResolvedFontFeatures() == (Renderer::FontFeature_TabularNums | Renderer::FontFeature_SmallCaps));
+            const UI::ElementText merged2 = UI::TextOptions{}.TabularNums(false).Text.WithDefaults(parent.Text);
+            CHECK(merged2.ResolvedFontFeatures() == Renderer::FontFeature_None);
+            const UI::ElementText merged3 = UI::TextOptions{}.FontFeatures(Renderer::FontFeature_None).Text.WithDefaults(parent.Text);
+            CHECK(merged3.ResolvedFontFeatures() == Renderer::FontFeature_None);
+            const Renderer::FontSpec boldChild = UI::TextOptions{}.FontStyle(Renderer::FontStyle_Bold).Text.WithDefaults(parent.Text).ToFontSpec(14);
+            CHECK(boldChild.Weight == Renderer::FontWeight::Bold && boldChild.IsItalic());
+        }
+
         DO(app->Engine, "assert nested.fontSize == 16");
         DO(app->Engine, "assert nested.color == #ff0000ff");
 
@@ -4011,6 +4097,1053 @@ namespace
         FAILS(app->Engine, "assert outside.color == #ff0000ff", "assertion_failed");
         CHECK(QueryNumber(app->Engine, S("query --path root/styled/badge/__label --fields data.fontSize"), { S("data"), S("fontSize") }) != 20);
         FAILS(app->Engine, "assert --path root/styled/badge/__label .color == #ff0000ff", "assertion_failed");
+        Close(app);
+    }
+
+    struct FontWeightsApp
+    {
+        static void Initialize(SArena*, SArena*, const SChar*) {}
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).BackgroundColor(Color(0xFFFFFF)).Padding(UI::Padding(8)).Gap(4));
+            {
+                UI::BeginContainer(S("bold_scope"), UI::ElementOptions{}.Bold());
+                UI::Text(S("bold_italic"), SString_Literal(frame, S("Bold italic")), UI::TextOptions{}.Italic());
+                UI::Text(S("light_override"), SString_Literal(frame, S("Light")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Light));
+                UI::Text(S("regular_override"), SString_Literal(frame, S("Regular")), UI::TextOptions{}.Bold(false));
+                UI::Text(S("numeric_weight"), SString_Literal(frame, S("Numeric")), UI::TextOptions{}.FontWeight(550));
+                UI::EndContainer();
+
+                UI::BeginContainer(S("semibold_scope"), UI::ElementOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
+                UI::Text(S("inherited_semibold"), SString_Literal(frame, S("SemiBold")));
+                UI::EndContainer();
+
+                const SString sample = SString_Literal(frame, S("HHHMMM"));
+                const auto sampleOpts = [](Renderer::FontWeight w)
+                {
+                    return UI::TextOptions{}
+                        .Width(UI::SizePixels(220))
+                        .Height(UI::SizePixels(40))
+                        .FontSize(24)
+                        .FontColor(Color(0x000000))
+                        .FontWeight(w);
+                };
+                UI::Text(S("w_light"), sample, sampleOpts(Renderer::FontWeight::Light));
+                UI::Text(S("w_regular"), sample, sampleOpts(Renderer::FontWeight::Regular));
+                UI::Text(S("w_semibold"), sample, sampleOpts(Renderer::FontWeight::SemiBold));
+                UI::Text(S("w_bold"), sample, sampleOpts(Renderer::FontWeight::Bold));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void FontWeights()
+    {
+        // Canonical FontSpec equivalence, clamping, and distinct weight identity.
+        {
+            const Renderer::FontSpec boldByFlag = { nullptr, 14, Renderer::FontStyle_Bold };
+            const Renderer::FontSpec boldByWeight = { nullptr, 14, Renderer::FontStyle_None, Renderer::FontWeight::Bold };
+            const Renderer::FontSpec semiBold = { nullptr, 14, Renderer::FontStyle_None, Renderer::FontWeight::SemiBold };
+            const Renderer::FontSpec clampedLow = { nullptr, 14, Renderer::FontStyle_None, (Renderer::FontWeight)10 };
+            const Renderer::FontSpec clampedHigh = { nullptr, 14, Renderer::FontStyle_None, (Renderer::FontWeight)1200 };
+            const Renderer::FontSpec defaultSpec = { nullptr, 14 };
+            CHECK(boldByFlag == boldByWeight);
+            CHECK(Renderer::Text::HashFontSpec(boldByFlag) == Renderer::Text::HashFontSpec(boldByWeight));
+            CHECK(boldByFlag.ResolvedWeight() == 700 && boldByWeight.IsBold());
+            CHECK(semiBold != boldByWeight && !semiBold.IsBold() && semiBold.ResolvedWeight() == 600);
+            CHECK(Renderer::ClampFontWeight(10) == 100 && Renderer::ClampFontWeight(1200) == 900);
+            CHECK(clampedLow.ResolvedWeight() == 100 && clampedHigh.ResolvedWeight() == 900);
+            CHECK(defaultSpec.ResolvedWeight() == 400);
+        }
+
+        // FlattenSpans preserves base FontWeight when a span only adds Italic, and applies span FontWeight independently.
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const UI::TextCore::SpanInput inputs[] = {
+                { .Start = 0, .Length = 4, .FontStyle = Renderer::FontStyle_Italic },
+                { .Start = 5, .Length = 4, .FontWeight = Renderer::FontWeight::Black },
+            };
+            UI::TextCore::FlattenedSpans flat = {};
+            UI::TextCore::FlattenSpans(scratch.Arena, 0, 10, { nullptr, 0, Renderer::FontStyle_None, Renderer::FontWeight::SemiBold }, {}, inputs,
+                2, true, &flat);
+            CHECK(flat.StyleCount == 2);
+            CHECK(flat.Styles[0].Font.Style == Renderer::FontStyle_Italic && flat.Styles[0].Font.Weight == Renderer::FontWeight::SemiBold);
+            CHECK(flat.Styles[1].Font.Style == Renderer::FontStyle_None && flat.Styles[1].Font.Weight == Renderer::FontWeight::Black);
+            SArena_EndScratch(scratch);
+        }
+
+        Session* app = OpenFor<FontWeightsApp>({ 400, 400 });
+        DO(app->Engine, "wait --frames 2");
+
+        DO(app->Engine, "assert bold_italic.fontWeight == 700");
+        DO(app->Engine, "assert bold_italic.data.style contains bold");
+        DO(app->Engine, "assert bold_italic.data.style contains italic");
+        DO(app->Engine, "assert light_override.fontWeight == 300");
+        DO(app->Engine, "assert regular_override.fontWeight == 400");
+        DO(app->Engine, "assert numeric_weight.fontWeight == 550");
+        DO(app->Engine, "assert inherited_semibold.fontWeight == 600");
+        FAILS(app->Engine, "assert inherited_semibold.data.style contains bold", "assertion_failed");
+
+        // Verify the rasterized ink mass increases monotonically across Light < Regular < SemiBold < Bold.
+        const SArenaTemp pixels = SArena_BeginScratch();
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        auto inkMass = [&](const SChar* id) -> u64
+        {
+            SChar cmd[128];
+            SStr_Format(cmd, S("query %s --fields geometry.border"), id);
+            const u64 x = QueryNumber(app->Engine, cmd, { S("geometry"), S("border"), S("x") });
+            const u64 y = QueryNumber(app->Engine, cmd, { S("geometry"), S("border"), S("y") });
+            const u64 w = QueryNumber(app->Engine, cmd, { S("geometry"), S("border"), S("width") });
+            const u64 h = QueryNumber(app->Engine, cmd, { S("geometry"), S("border"), S("height") });
+            u64 mass = 0;
+            for (u64 py = y; py < y + h && py < frame.Height; ++py)
+            {
+                const byte* row = frame.Pixels + py * frame.Stride;
+                for (u64 px = x; px < x + w && px < frame.Width; ++px)
+                    mass += (u64)(255 - row[px * 4]);
+            }
+            return mass;
+        };
+        const u64 lightMass = inkMass(S("w_light"));
+        const u64 regularMass = inkMass(S("w_regular"));
+        const u64 semiboldMass = inkMass(S("w_semibold"));
+        const u64 boldMass = inkMass(S("w_bold"));
+        CHECK(lightMass > 0);
+        CHECK(lightMass < regularMass);
+        CHECK(regularMass < semiboldMass);
+        CHECK(semiboldMass < boldMass);
+        SArena_EndScratch(pixels);
+
+        Close(app);
+    }
+
+    struct MaxLinesApp
+    {
+        static void Initialize(SArena*, SArena*, const SChar*) {}
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            const SString prose = SString_Literal(frame,
+                S("One two three four five six seven eight nine ten eleven twelve"));
+            const SString hardBreaks = SString_Literal(frame, S("First\nSecond\nThird"));
+            const SString emptySecond = SString_Literal(frame, S("First\n\nThird"));
+            const u16 lineH = Renderer::MeasureInlineFaceMetrics({ nullptr, 14 }).LineBox.Height;
+
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).BackgroundColor(Color(0xFFFFFF)).Padding(UI::Padding(8)).Gap(4));
+            {
+                const auto base = [] { return UI::TextOptions{}.FontSize(14).FontColor(Color(0x000000)); };
+                UI::Text(S("single"), SString_Literal(frame, S("Single")), base().Width(UI::SizePixels(120)));
+                UI::Text(S("clamped_2"), prose, base().Width(UI::SizePixels(120)).MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis));
+                UI::Text(S("clamped_2_hidden"), prose, base().Width(UI::SizePixels(120)).MaxLines(2).TextOverflow(Renderer::TextOverflow::Hidden));
+                UI::Text(S("height_clamped"), prose,
+                    base().Width(UI::SizePixels(120)).Height(UI::SizePixels((u16)(lineH * 2))).TextOverflow(Renderer::TextOverflow::Ellipsis));
+                UI::Text(S("fits_2"), SString_Literal(frame, S("Short line")),
+                    base().Width(UI::SizePixels(120)).MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis));
+                UI::Text(S("hard_2"), hardBreaks,
+                    base().Width(UI::SizePixels(200)).MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis));
+                UI::Text(S("hard_2_hidden"), hardBreaks,
+                    base().Width(UI::SizePixels(200)).MaxLines(2).TextOverflow(Renderer::TextOverflow::Hidden));
+                UI::Text(S("empty_2"), emptySecond,
+                    base().Width(UI::SizePixels(200)).MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis));
+
+                const UI::RichText::Span richSpans[] = {
+                    { .Start = 0, .Length = 7, .TextColor = Color(0x0000FF) },
+                    { .Start = 45, .Length = 10, .LinkId = 1u },
+                };
+                UI::RichText::Build(S("rich_2"), prose, richSpans, 2,
+                    UI::RichText::Options{}
+                        .Width(UI::SizePixels(120))
+                        .FontSize(14)
+                        .FontColor(Color(0x000000))
+                        .MaxLines(2)
+                        .TextOverflow(Renderer::TextOverflow::Ellipsis));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void MaxLinesAndMultilineEllipsis()
+    {
+        Session* app = OpenFor<MaxLinesApp>({ 320, 480 });
+        DO(app->Engine, "wait --frames 2");
+
+        const u64 singleH = QueryNumber(app->Engine, S("query single --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        const u64 clampedH = QueryNumber(app->Engine, S("query clamped_2 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        const u64 fitsH = QueryNumber(app->Engine, S("query fits_2 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        const u64 hardH = QueryNumber(app->Engine, S("query hard_2 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        const u64 richH = QueryNumber(app->Engine, S("query rich_2 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        CHECK(singleH > 0);
+        CHECK(clampedH == singleH * 2);
+        CHECK(fitsH == singleH);
+        CHECK(hardH == singleH * 2);
+        CHECK(richH == singleH * 2);
+
+        DO(app->Engine, "assert clamped_2.data.maxLines == 2");
+        DO(app->Engine, "assert clamped_2.data.truncated == true");
+        DO(app->Engine, "assert clamped_2_hidden.data.truncated == true");
+        DO(app->Engine, "assert height_clamped.data.truncated == true");
+        DO(app->Engine, "assert fits_2.data.truncated == false");
+        DO(app->Engine, "assert hard_2.data.truncated == true");
+        DO(app->Engine, "assert empty_2.data.truncated == true");
+        DO(app->Engine, "assert rich_2.data.lineCount == 2");
+        DO(app->Engine, "assert rich_2.data.maxLines == 2");
+        DO(app->Engine, "assert rich_2.data.truncated == true");
+
+        // Compare rendered ink of clamped boxes to verify ellipsis placement, paragraph extension,
+        // hard-break boundary preservation, empty-line ellipsis, and height-clamped parity.
+        const SArenaTemp pixels = SArena_BeginScratch();
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        auto rowInkMass = [&](const SChar* id, u64 yStart, u64 yEnd) -> u64
+        {
+            const u64 x = QueryBorderDim(app->Engine, id, S("x"));
+            const u64 y = QueryBorderDim(app->Engine, id, S("y"));
+            const u64 w = QueryBorderDim(app->Engine, id, S("width"));
+            const u64 h = QueryBorderDim(app->Engine, id, S("height"));
+            u64 mass = 0;
+            for (u64 dy = yStart; dy < yEnd && dy < h; ++dy)
+            {
+                const byte* row = frame.Pixels + (y + dy) * frame.Stride + x * 4;
+                for (u64 dx = 0; dx < w; ++dx) mass += (u64)(255 - row[dx * 4]);
+            }
+            return mass;
+        };
+
+        // Clamped ellipsis differs from Hidden, and height-constrained Ellipsis matches MaxLines(2).
+        CHECK(!FrameBoxesEqual(app->Engine, frame, S("clamped_2"), S("clamped_2_hidden")));
+        CHECK(FrameBoxesEqual(app->Engine, frame, S("clamped_2"), S("height_clamped")));
+        // Hard-break second line appends ellipsis (more ink than hidden) without pulling line 3 across '\n'.
+        const u64 hardEllipsisLine2 = rowInkMass(S("hard_2"), singleH, singleH * 2);
+        const u64 hardHiddenLine2 = rowInkMass(S("hard_2_hidden"), singleH, singleH * 2);
+        CHECK(hardEllipsisLine2 > hardHiddenLine2);
+        // Empty clamped second line ("First\n\nThird") still draws the ellipsis marker on line 2.
+        CHECK(rowInkMass(S("empty_2"), singleH, singleH * 2) > 0);
+        SArena_EndScratch(pixels);
+
+        Close(app);
+    }
+
+    struct TypographyFeaturesApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::TextInput::State* PasteTarget = nullptr;
+        static inline bool TextSelectable = true;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            TextSelectable = true;
+            Editor = UI::TextEditor::MakeState();
+            UI::TextEditor::SetText(Editor, S("first\tline\nsecond line"), 22);
+            PasteTarget = UI::TextInput::MakeState(64);
+        }
+
+        static void Shutdown()
+        {
+            UI::TextEditor::ReleaseState(Editor);
+            UI::TextInput::ReleaseState(PasteTarget);
+            Editor = nullptr;
+            PasteTarget = nullptr;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).AlignItems(UI::AlignItems::Start).BackgroundColor(Color(0xFFFFFF)).Padding(UI::Padding(8)).Gap(4));
+            {
+                const auto base = [] { return UI::TextOptions{}.FontSize(16).FontColor(Color(0x000000)).TextWrap(UI::TextWrap::NoWrap); };
+
+                // 1. LineHeight & LetterSpacing
+                UI::Text(S("lh_two_lines"), SString_Literal(frame, S("Line A\nLine B")), base().LineHeightPixels(32.0f));
+                UI::Text(S("lh_mult"), SString_Literal(frame, S("Line A\nLine B")), base().LineHeight(2.5f));
+                UI::RichText::Build(S("lh_rich"), SString_Literal(frame, S("Rich A\nRich B")), nullptr, 0,
+                    UI::RichText::Options{}.FontSize(16).FontColor(Color(0x000000)).LineHeightPixels(30.0f));
+
+                UI::Text(S("ls_tight"), SString_Literal(frame, S("Typography")), base().LetterSpacing(-1.0f));
+                UI::Text(S("ls_normal"), SString_Literal(frame, S("Typography")), base());
+                UI::Text(S("ls_wide"), SString_Literal(frame, S("Typography")), base().LetterSpacing(5.0f));
+
+                UI::BeginContainer(S("ls_inherited_box"),
+                    UI::ElementOptions{}.AlignItems(UI::AlignItems::Start).LetterSpacing(4.0f).LineHeightPixels(36.0f));
+                UI::Text(S("ls_inherited"), SString_Literal(frame, S("Typography")), base());
+                UI::EndContainer();
+
+                // 2. OpenType features (tabular numbers + small caps)
+                const SChar* smcpFamily = S("Calibri, Baskerville, Palatino, system-ui");
+                UI::Text(S("ot_smcp_plain"), SString_Literal(frame, S("Hello")), base().FontFamily(smcpFamily).FontSize(22));
+                UI::Text(S("ot_smcp_on"), SString_Literal(frame, S("Hello")), base().FontFamily(smcpFamily).FontSize(22).SmallCaps());
+                UI::Text(S("ot_tnum_1"), SString_Literal(frame, S("1111")), base().TabularNums());
+                UI::Text(S("ot_tnum_8"), SString_Literal(frame, S("8888")), base().TabularNums());
+
+                // 3. Wavy & dashed underlines
+                UI::Text(S("deco_none"), SString_Literal(frame, S("Spelling")), base());
+                UI::Text(S("deco_solid"), SString_Literal(frame, S("Spelling")), base().Underline());
+                UI::Text(S("deco_wavy"), SString_Literal(frame, S("Spelling")), base().WavyUnderline());
+                UI::Text(S("deco_dashed"), SString_Literal(frame, S("Spelling")), base().DashedUnderline());
+
+                // 4. Selectable UI::Text + clipboard target
+                UI::Text(S("sel_text"), SString_Literal(frame, S("Hello world")), base().Selectable(TextSelectable));
+                UI::TextInput::Build(S("paste_target"), PasteTarget, UI::TextInput::Options{}.Width(UI::SizePixels(180)));
+
+                // 5. TabWidth on UI::Text & TextEditor + LineHeight on TextEditor
+                UI::Text(S("tab_2"), SString_Literal(frame, S("a\tb")), base().TabWidth(2));
+                UI::Text(S("tab_8"), SString_Literal(frame, S("a\tb")), base().TabWidth(8));
+                UI::TextEditor::Build(S("ed"), Editor,
+                    UI::TextEditor::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(80)).FontSize(16).LineHeightPixels(34.0f).TabWidth(4));
+
+                // 6. Regressions: TopLeft LineHeight parity, MaxLines width, Wrap+Ellipsis unbreakable word, RichText Ellipsis shrink
+                UI::BeginContainer(S("lh_top_row"), UI::ElementOptions{}.Row().Gap(8));
+                UI::Text(S("lh_top_single"), SString_Literal(frame, S("Top")),
+                    base().LineHeightPixels(40.0f).TextAlign(Renderer::TextAlign::TopLeft).Width(UI::SizePixels(60)).Height(UI::SizePixels(80)));
+                UI::Text(S("lh_top_multi"), SString_Literal(frame, S("Top\nBot")),
+                    base().LineHeightPixels(40.0f).TextAlign(Renderer::TextAlign::TopLeft).Width(UI::SizePixels(60)).Height(UI::SizePixels(80)));
+                UI::EndContainer();
+
+                UI::Text(S("maxlines_narrow"), SString_Literal(frame, S("Hi\nSuperLongHiddenLineThatShouldNotInflateWidth")),
+                    base().MaxLines(1));
+                UI::Text(S("wrap_unbreakable"), SString_Literal(frame, S("Supercalifragilisticexpialidocious")),
+                    UI::TextOptions{}.FontSize(16).FontColor(Color(0x000000)).Width(UI::SizePixels(80))
+                        .TextWrap(UI::TextWrap::Wrap).TextOverflow(Renderer::TextOverflow::Ellipsis));
+
+                UI::BeginContainer(S("rt_ellipsis_row"), UI::ElementOptions{}.Row().Width(UI::SizePixels(80)));
+                UI::RichText::Build(S("rt_ellipsis"), SString_Literal(frame, S("Very long rich text content that should shrink")), nullptr, 0,
+                    UI::RichText::Options{}.FontSize(16).FontColor(Color(0x000000)).TextWrap(UI::TextWrap::NoWrap)
+                        .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TypographyExtendedFeatures()
+    {
+        // FontSpec sanitization, equality, hashing, and FlattenSpans propagation.
+        {
+            const Renderer::FontSpec negZero = { nullptr, 14, 0, Renderer::FontWeight::Default, Renderer::FontFeature_None, 0, -0.0f };
+            const Renderer::FontSpec posZero = { nullptr, 14, 0, Renderer::FontWeight::Default, Renderer::FontFeature_None, 0, 0.0f };
+            const Renderer::FontSpec withFeatures = { nullptr, 14, 0, Renderer::FontWeight::Default, Renderer::FontFeature_TabularNums, 4, 2.0f };
+            CHECK(negZero == posZero);
+            CHECK(Renderer::Text::HashFontSpec(negZero) == Renderer::Text::HashFontSpec(posZero));
+            CHECK(withFeatures != posZero);
+            CHECK(Renderer::SanitizeTabSpaces(99) == 16);
+            CHECK(Renderer::SanitizeLetterSpacing(999.0f) == 256.0f);
+            CHECK(Renderer::SanitizeLetterSpacing(-999.0f) == -64.0f);
+
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const UI::TextCore::SpanInput spans[] = {
+                { .Start = 0, .Length = 4, .FontFeatures = Renderer::FontFeature_TabularNums, .LetterSpacing = 3.0f },
+            };
+            UI::TextCore::FlattenedSpans flat = {};
+            UI::TextCore::FlattenSpans(scratch.Arena, 0, 8, { nullptr, 14 }, {}, spans, 1, true, &flat);
+            CHECK(flat.StyleCount == 1);
+            CHECK(flat.Styles[0].Font.Features == Renderer::FontFeature_TabularNums);
+            CHECK(flat.Styles[0].Font.LetterSpacing == 3.0f);
+            SArena_EndScratch(scratch);
+        }
+
+        Session* app = OpenFor<TypographyFeaturesApp>({ 480, 1120 });
+        DO(app->Engine, "wait --frames 2");
+
+        // 1. LineHeight & LetterSpacing
+        CHECK(QueryBorderDim(app->Engine, S("lh_two_lines"), S("height")) == 64);
+        CHECK(QueryBorderDim(app->Engine, S("lh_mult"), S("height")) == 80); // 16 * 2.5 = 40px * 2 lines
+        CHECK(QueryBorderDim(app->Engine, S("lh_rich"), S("height")) == 60);
+        CHECK(UI::TextEditor::Viewport(TypographyFeaturesApp::Editor).LineHeight == 34.0f);
+
+        const u64 tightW = QueryBorderDim(app->Engine, S("ls_tight"), S("width"));
+        const u64 normalW = QueryBorderDim(app->Engine, S("ls_normal"), S("width"));
+        const u64 wideW = QueryBorderDim(app->Engine, S("ls_wide"), S("width"));
+        const u64 inheritedW = QueryBorderDim(app->Engine, S("ls_inherited"), S("width"));
+        CHECK(tightW < normalW);
+        CHECK(normalW < wideW);
+        CHECK(inheritedW > normalW);
+        CHECK(QueryBorderDim(app->Engine, S("ls_inherited"), S("height")) == 36);
+
+        // 2. OpenType features (tnum makes "1111" and "8888" equal width)
+        CHECK(QueryBorderDim(app->Engine, S("ot_tnum_1"), S("width")) == QueryBorderDim(app->Engine, S("ot_tnum_8"), S("width")));
+
+        // 3. Wavy & dashed underlines (metadata + distinct rendered pixels)
+        DO(app->Engine, "assert deco_wavy.data.style contains wavyUnderline");
+        DO(app->Engine, "assert deco_dashed.data.style contains dashedUnderline");
+        {
+            const SArenaTemp pixels = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_none")));
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_solid")));
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_dashed"), S("deco_none")));
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_dashed"), S("deco_solid")));
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_dashed"), S("deco_wavy")));
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("ot_smcp_plain"), S("ot_smcp_on")));
+
+            // Single-line and multi-line TopLeft text with explicit LineHeight must render line 0 at the exact same Y.
+            const u64 sx = QueryBorderDim(app->Engine, S("lh_top_single"), S("x"));
+            const u64 sy = QueryBorderDim(app->Engine, S("lh_top_single"), S("y"));
+            const u64 mx = QueryBorderDim(app->Engine, S("lh_top_multi"), S("x"));
+            const u64 my = QueryBorderDim(app->Engine, S("lh_top_multi"), S("y"));
+            const u64 sw = QueryBorderDim(app->Engine, S("lh_top_single"), S("width"));
+            bool topRowMatches = true;
+            for (u64 dy = 0; dy < 40; ++dy)
+            {
+                const byte* ra = frame.Pixels + (sy + dy) * frame.Stride + sx * 4;
+                const byte* rb = frame.Pixels + (my + dy) * frame.Stride + mx * 4;
+                if (memcmp(ra, rb, (size_t)sw * 4) != 0) { topRowMatches = false; break; }
+            }
+            CHECK(topRowMatches);
+            SArena_EndScratch(pixels);
+        }
+
+        // 4. Selectable UI::Text (double-click word, copy/paste, select all, escape clear)
+        DO(app->Engine, "assert sel_text.data.selectable == true");
+        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+        DO(app->Engine, "click sel_text --offset 12,8 --count 2 --wait");
+        DO(app->Engine, "assert sel_text.data.selectionStart == 0");
+        DO(app->Engine, "assert sel_text.data.selectionEnd == 5");
+        DO(app->Engine, "key Primary+c --wait");
+        DO(app->Engine, "click paste_target --wait");
+        DO(app->Engine, "key Primary+v --wait");
+        DO(app->Engine, "assert paste_target.value == Hello");
+        DO(app->Engine, "click sel_text --wait");
+        DO(app->Engine, "key Primary+a --wait");
+        DO(app->Engine, "assert sel_text.data.selectionStart == 0");
+        DO(app->Engine, "assert sel_text.data.selectionEnd == 11");
+        DO(app->Engine, "key escape --wait");
+        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+
+        // Regression: toggling Selectable true -> false -> true clears selection instead of resurrecting it.
+        DO(app->Engine, "click sel_text --wait");
+        DO(app->Engine, "key Primary+a --wait");
+        DO(app->Engine, "assert sel_text.data.selectionEnd == 11");
+        TypographyFeaturesApp::TextSelectable = false;
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+        TypographyFeaturesApp::TextSelectable = true;
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+
+        // 5. Configurable TabWidth
+        CHECK(QueryBorderDim(app->Engine, S("tab_8"), S("width")) > QueryBorderDim(app->Engine, S("tab_2"), S("width")));
+        {
+            const Size16 s2 = Renderer::MeasureString(S("a\tb"), 3, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 2, 0.0f });
+            const Size16 s8 = Renderer::MeasureString(S("a\tb"), 3, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 8, 0.0f });
+            CHECK(s8.Width > s2.Width);
+        }
+
+        // 6. Regressions: MaxLines width, Wrap+Ellipsis unbreakable word, RichText Ellipsis shrink, trailing cluster letter-spacing
+        CHECK(QueryBorderDim(app->Engine, S("maxlines_narrow"), S("width")) < 60);
+        DO(app->Engine, "assert wrap_unbreakable.data.truncated == true");
+        CHECK(QueryBorderDim(app->Engine, S("rt_ellipsis"), S("width")) <= 80);
+        DO(app->Engine, "assert rt_ellipsis.data.truncated == true");
+        {
+            const SChar surrogate[3] = { 0xD83D, 0xDE00, 0 }; // U+1F600
+            const SChar combining[3] = { u'e', 0x0301, 0 };   // e + combining acute
+            const Size16 sur0 = Renderer::MeasureString(surrogate, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 0.0f });
+            const Size16 sur12 = Renderer::MeasureString(surrogate, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 12.0f });
+            const Size16 comb0 = Renderer::MeasureString(combining, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 0.0f });
+            const Size16 comb12 = Renderer::MeasureString(combining, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 12.0f });
+            CHECK(sur0.Width == sur12.Width);
+            CHECK(comb0.Width == comb12.Width);
+        }
+
+        Close(app);
+    }
+
+    // Builds a minimal valid TrueType font in memory with the given ASCII family name so
+    // RegisterFontData can be exercised across arbitrary counts without external font assets.
+    u32 BuildMinimalTrueTypeFont(const char* familyAscii, u8* out, u32 capacity, u16 glyphChar = 0x0041, u16 advanceWidth = 500)
+    {
+        auto put16 = [](u8* p, u16 v) { p[0] = (u8)(v >> 8); p[1] = (u8)(v & 0xFF); };
+        auto put32 = [](u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)(v & 0xFF); };
+        auto checksum = [](const u8* data, u32 len) -> u32
+        {
+            u32 sum = 0;
+            const u32 padded = (len + 3u) & ~3u;
+            for (u32 i = 0; i < padded; i += 4)
+            {
+                u32 w = 0;
+                for (u32 b = 0; b < 4; ++b) w = (w << 8) | (i + b < len ? data[i + b] : 0u);
+                sum += w;
+            }
+            return sum;
+        };
+
+        const u32 famLen = (u32)strlen(familyAscii);
+        // Tables sorted alphabetically by 4-byte tag as required by SFNT.
+        u8 os2[96] = {};
+        put16(os2 + 0, 3);      // version 3
+        put16(os2 + 2, advanceWidth); // xAvgCharWidth
+        put16(os2 + 4, 400);    // usWeightClass (Regular)
+        put16(os2 + 6, 5);      // usWidthClass (Medium)
+        put16(os2 + 62, 0x0040);// fsSelection = REGULAR
+        put16(os2 + 64, 0x0020);// usFirstCharIndex
+        put16(os2 + 66, glyphChar); // usLastCharIndex
+        put16(os2 + 68, 800);   // sTypoAscender
+        put16(os2 + 70, (u16)(i16)-200); // sTypoDescender
+        put16(os2 + 74, 800);   // usWinAscent
+        put16(os2 + 76, 200);   // usWinDescent
+        put32(os2 + 78, 1);     // ulCodePageRange1 (Latin 1)
+        put16(os2 + 86, 500);   // sxHeight
+        put16(os2 + 88, 700);   // sCapHeight
+        put16(os2 + 92, 0x0020);// usBreakChar
+        put16(os2 + 94, 1);     // usMaxContext
+
+        // cmap: 1 subtable (platform 3, encoding 1, format 4) mapping ' ' and glyphChar -> glyph 1
+        u8 cmap[52] = {};
+        put16(cmap + 0, 0);     // version
+        put16(cmap + 2, 1);     // numTables
+        put16(cmap + 4, 3);     // platformID = Windows
+        put16(cmap + 6, 1);     // encodingID = Unicode BMP
+        put32(cmap + 8, 12);    // offset
+        u8* sub = cmap + 12;
+        put16(sub + 0, 4);      // format 4
+        put16(sub + 2, 40);     // length
+        put16(sub + 4, 0);      // language
+        put16(sub + 6, 6);      // segCountX2 (3 segments: ' ', glyphChar, 0xFFFF)
+        put16(sub + 8, 4);      // searchRange
+        put16(sub + 10, 1);     // entrySelector
+        put16(sub + 12, 2);     // rangeShift
+        put16(sub + 14, 0x0020); put16(sub + 16, glyphChar); put16(sub + 18, 0xFFFF); // endCode
+        put16(sub + 20, 0);     // reservedPad
+        put16(sub + 22, 0x0020); put16(sub + 24, glyphChar); put16(sub + 26, 0xFFFF); // startCode
+        put16(sub + 28, (u16)(i16)(1 - 0x0020));
+        put16(sub + 30, (u16)(i16)(1 - (i32)glyphChar));
+        put16(sub + 32, 1);     // idDelta
+        // idRangeOffset = 0, 0, 0 (bytes 34..39, already zeroed)
+
+        u8 glyf[4] = {};        // empty glyph outlines
+
+        u8 head[54] = {};
+        put32(head + 0, 0x00010000);  // version 1.0
+        put32(head + 4, 0x00010000);  // fontRevision
+        put32(head + 12, 0x5F0F3CF5); // magicNumber
+        put16(head + 16, 0x000B);     // flags
+        put16(head + 18, 1000);       // unitsPerEm
+        put16(head + 40, advanceWidth); // xMax
+        put16(head + 42, 800);        // yMax
+        put16(head + 46, 8);          // lowestRecPPEM
+        put16(head + 48, 2);          // fontDirectionHint
+        put16(head + 50, 0);          // indexToLocFormat (short)
+
+        u8 hhea[36] = {};
+        put32(hhea + 0, 0x00010000);
+        put16(hhea + 4, 800);
+        put16(hhea + 6, (u16)(i16)-200);
+        put16(hhea + 10, advanceWidth); // advanceWidthMax
+        put16(hhea + 34, 2);    // numberOfHMetrics
+
+        u8 hmtx[8] = {};
+        put16(hmtx + 0, advanceWidth);
+        put16(hmtx + 4, advanceWidth);
+
+        u8 loca[6] = {};        // 3 offsets = 0 (2 empty glyphs)
+
+        u8 maxp[32] = {};
+        put32(maxp + 0, 0x00010000);
+        put16(maxp + 4, 2);     // numGlyphs
+        put16(maxp + 14, 2);    // maxZones
+
+        // name table: 8 records (MacRoman + Windows UTF-16BE for nameIDs 1, 2, 4, 6)
+        u8 nameBuf[512] = {};
+        const char* subFam = "Regular";
+        const u32 subLen = 7;
+        const u16 recCount = 8;
+        const u16 strOffset = (u16)(6 + recCount * 12);
+        put16(nameBuf + 0, 0);
+        put16(nameBuf + 2, recCount);
+        put16(nameBuf + 4, strOffset);
+        u32 strPos = 0;
+        const u16 famMacOff = (u16)strPos;
+        memcpy(nameBuf + strOffset + strPos, familyAscii, famLen); strPos += famLen;
+        const u16 subMacOff = (u16)strPos;
+        memcpy(nameBuf + strOffset + strPos, subFam, subLen); strPos += subLen;
+        const u16 famWinOff = (u16)strPos;
+        for (u32 i = 0; i < famLen; ++i) { nameBuf[strOffset + strPos++] = 0; nameBuf[strOffset + strPos++] = (u8)familyAscii[i]; }
+        const u16 subWinOff = (u16)strPos;
+        for (u32 i = 0; i < subLen; ++i) { nameBuf[strOffset + strPos++] = 0; nameBuf[strOffset + strPos++] = (u8)subFam[i]; }
+        struct NameRec { u16 plat, enc, lang, id, len, off; };
+        const NameRec recs[8] = {
+            { 1, 0, 0,      1, (u16)famLen,       famMacOff },
+            { 1, 0, 0,      2, (u16)subLen,       subMacOff },
+            { 1, 0, 0,      4, (u16)famLen,       famMacOff },
+            { 1, 0, 0,      6, (u16)famLen,       famMacOff },
+            { 3, 1, 0x0409, 1, (u16)(famLen * 2), famWinOff },
+            { 3, 1, 0x0409, 2, (u16)(subLen * 2), subWinOff },
+            { 3, 1, 0x0409, 4, (u16)(famLen * 2), famWinOff },
+            { 3, 1, 0x0409, 6, (u16)(famLen * 2), famWinOff },
+        };
+        for (u32 i = 0; i < 8; ++i)
+        {
+            u8* r = nameBuf + 6 + i * 12;
+            put16(r + 0, recs[i].plat); put16(r + 2, recs[i].enc); put16(r + 4, recs[i].lang);
+            put16(r + 6, recs[i].id);   put16(r + 8, recs[i].len); put16(r + 10, recs[i].off);
+        }
+        const u32 nameLen = strOffset + strPos;
+
+        u8 post[32] = {};
+        put32(post + 0, 0x00030000); // version 3.0 (no glyph names)
+
+        struct Table { const char tag[4]; const u8* data; u32 len; };
+        const Table tables[10] = {
+            { { 'O', 'S', '/', '2' }, os2, sizeof(os2) },
+            { { 'c', 'm', 'a', 'p' }, cmap, sizeof(cmap) },
+            { { 'g', 'l', 'y', 'f' }, glyf, sizeof(glyf) },
+            { { 'h', 'e', 'a', 'd' }, head, sizeof(head) },
+            { { 'h', 'h', 'e', 'a' }, hhea, sizeof(hhea) },
+            { { 'h', 'm', 't', 'x' }, hmtx, sizeof(hmtx) },
+            { { 'l', 'o', 'c', 'a' }, loca, sizeof(loca) },
+            { { 'm', 'a', 'x', 'p' }, maxp, sizeof(maxp) },
+            { { 'n', 'a', 'm', 'e' }, nameBuf, nameLen },
+            { { 'p', 'o', 's', 't' }, post, sizeof(post) },
+        };
+
+        const u32 headerBytes = 12 + 10 * 16;
+        u32 total = headerBytes;
+        for (u32 i = 0; i < 10; ++i) total += (tables[i].len + 3u) & ~3u;
+        if (total > capacity) return 0;
+
+        memset(out, 0, total);
+        put32(out + 0, 0x00010000); // sfntVersion (TrueType)
+        put16(out + 4, 10);         // numTables
+        put16(out + 6, 128);        // searchRange
+        put16(out + 8, 3);          // entrySelector
+        put16(out + 10, 32);        // rangeShift
+
+        u32 offset = headerBytes;
+        u32 headOffset = 0;
+        for (u32 i = 0; i < 10; ++i)
+        {
+            u8* dir = out + 12 + i * 16;
+            memcpy(dir, tables[i].tag, 4);
+            put32(dir + 4, checksum(tables[i].data, tables[i].len));
+            put32(dir + 8, offset);
+            put32(dir + 12, tables[i].len);
+            if (memcmp(tables[i].tag, "head", 4) == 0) headOffset = offset;
+            memcpy(out + offset, tables[i].data, tables[i].len);
+            offset += (tables[i].len + 3u) & ~3u;
+        }
+        put32(out + headOffset + 8, 0xB1B0AFBAu - checksum(out, total));
+        return total;
+    }
+
+    struct FontRegistryApp
+    {
+        static constexpr u32 c_internCount = 48;
+        static inline u32 Phase = 0;
+        static inline const SChar* Interned[c_internCount] = {};
+        static inline UI::TextCore::State* TextState = nullptr;
+        static inline bool InternStable = false;
+        static inline bool FlowInvalidated = false;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Phase = 0;
+            InternStable = false;
+            FlowInvalidated = false;
+            memset(Interned, 0, sizeof(Interned));
+            TextState = UI::TextCore::MakeState();
+            UI::TextCore::SetText(TextState, S("Font cache invalidation check"), 29);
+        }
+
+        static void Shutdown()
+        {
+            UI::TextCore::ReleaseState(TextState);
+            TextState = nullptr;
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::Text(S("sample"), SString_Literal(frame, S("Sample")));
+            UI::EndContainer();
+
+            if (Phase == 0)
+            {
+                // Intern more than the old 32-family cap using transient stack buffers.
+                for (u32 i = 0; i < c_internCount; ++i)
+                {
+                    SChar name[32];
+                    SStr_Format(name, S("InternedFamily_%02u"), i);
+                    Interned[i] = UI::TextCore::InternFontFamily(name);
+                }
+                Phase = 1;
+            }
+            else if (Phase == 1)
+            {
+                // On the next frame (after UI::GetArena() was reset), every interned pointer must still hold its string.
+                bool ok = true;
+                for (u32 i = 0; i < c_internCount; ++i)
+                {
+                    SChar expected[32];
+                    SStr_Format(expected, S("InternedFamily_%02u"), i);
+                    const SChar* again = UI::TextCore::InternFontFamily(expected);
+                    if (!Interned[i] || again != Interned[i] || SStr_Compare(Interned[i], expected) != 0) ok = false;
+                }
+                InternStable = ok;
+
+                // Resolve a retained FlowCache layout, then verify SetDefaultFont invalidates GetLayout immediately.
+                const UI::TextCore::Layout* before = UI::TextCore::ResolveLayout(TextState, frame, 200.0f, { nullptr, 14 });
+                const bool hadBefore = before != nullptr && UI::TextCore::GetLayout(TextState) == before;
+                const Renderer::FontSpec originalDefault = Renderer::Text::ResolveFont({});
+                SChar savedFamily[MAX_FONT_FAMILY_NAME] = {};
+                if (originalDefault.Family) SStr_Copy(savedFamily, MAX_FONT_FAMILY_NAME, originalDefault.Family);
+                Renderer::SetDefaultFont(S("Consolas"), originalDefault.Size);
+                const bool invalidatedByDefault = UI::TextCore::GetLayout(TextState) == nullptr;
+                Renderer::SetDefaultFont(savedFamily[0] ? savedFamily : nullptr, originalDefault.Size);
+                FlowInvalidated = hadBefore && invalidatedByDefault;
+                Phase = 2;
+            }
+        }
+    };
+
+    void FontRegistryAndCacheInvalidation()
+    {
+        Session* app = OpenFor<FontRegistryApp>({ 640, 480 });
+        DO(app->Engine, "wait --frames 3");
+        CHECK(FontRegistryApp::InternStable);
+        CHECK(FontRegistryApp::FlowInvalidated);
+
+        // Register 12 distinct custom fonts (> old D3D11 cap of 8) and verify metrics invalidation + discovery.
+        constexpr u32 c_fontCount = 12;
+        u8 ttf[2048] = {};
+        for (u32 i = 0; i < c_fontCount; ++i)
+        {
+            char familyAscii[32];
+            snprintf(familyAscii, sizeof(familyAscii), "LoopUICustom%02u", i);
+            const u32 size = BuildMinimalTrueTypeFont(familyAscii, ttf, (u32)sizeof(ttf));
+            CHECK(size > 0);
+            const u32 genBefore = Renderer::GetFontMetricsGeneration();
+            const bool registered = Renderer::RegisterFontData(ttf, size);
+            CHECK(registered);
+            CHECK(Renderer::GetFontMetricsGeneration() != genBefore);
+        }
+
+        // All registered families must appear in GetInstalledFamilies(), sorted and deduplicated.
+        const Renderer::Typography::FontFamily* families = nullptr;
+        const u32 familyCount = Renderer::Typography::GetInstalledFamilies(&families);
+        CHECK(families != nullptr && familyCount >= c_fontCount);
+        for (u32 i = 1; i < familyCount; ++i)
+        {
+            CHECK(SStr_CompareIgnoreCaseAscii(families[i - 1].Name, families[i].Name) < 0);
+        }
+        for (u32 i = 0; i < c_fontCount; ++i)
+        {
+            SChar expected[32];
+            SStr_Format(expected, S("LoopUICustom%02u"), i);
+            bool found = false;
+            for (u32 j = 0; j < familyCount; ++j)
+            {
+                if (SStr_CompareIgnoreCaseAscii(families[j].Name, expected) == 0)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            CHECK(found);
+        }
+
+        Close(app);
+    }
+
+    struct DecorationFallbackApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState();
+            UI::TextEditor::SetText(Editor, S("Diagnostic"), 10);
+        }
+
+        static void Shutdown()
+        {
+            if (Editor) UI::TextEditor::ReleaseState(Editor);
+            Editor = nullptr;
+        }
+
+        static void Highlights(void*, const UI::TextVisibleRange&, UI::TextHighlightSink* sink)
+        {
+            UI::TextHighlight h = {};
+            h.Start = 0;
+            h.Length = 10;
+            h.Decorations = Renderer::TextDecoration_WavyUnderline;
+            h.DecorationColor = Color::Rgb(0xFF0000);
+            h.DecorationThickness = 2.0f;
+            sink->Add(h);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Column().AlignItems(UI::AlignItems::Start).Gap(8).Padding(12)
+                    .BackgroundColor(Color::Rgb(0xFFFFFF)).Width(UI::SizeFill()).Height(UI::SizeFill()));
+
+            const Color black = Color::Rgb(0x000000);
+            const Color red = Color::Rgb(0xFF0000);
+            const Color blue = Color::Rgb(0x0000FF);
+
+            UI::Text(S("deco_default"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).Underline().TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_red"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).Underline().DecorationColor(red).TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_thick1"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).Underline().DecorationColor(red).DecorationThickness(1.0f)
+                    .TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_thick4"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).Underline().DecorationColor(red).DecorationThickness(4.0f)
+                    .TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_wavy_red"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).WavyUnderline().DecorationColor(red).DecorationThickness(2.5f)
+                    .TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_wavy_sub1"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).WavyUnderline().DecorationColor(red).DecorationThickness(0.4f)
+                    .TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_wavy_1"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(black).WavyUnderline().DecorationColor(red).DecorationThickness(1.0f)
+                    .TextWrap(UI::TextWrap::NoWrap));
+            UI::Text(S("deco_transparent_text"), SString_Literal(frame, S("Underline")),
+                UI::TextOptions{}.FontSize(18).FontColor(Color::Rgba(0x00000000)).Underline().DecorationColor(red)
+                    .TextWrap(UI::TextWrap::NoWrap));
+
+            const UI::RichText::Span richSpans[] = {
+                { .Start = 0, .Length = 4, .DecorationColor = red, .DecorationThickness = 1.0f,
+                  .Decorations = Renderer::TextDecoration_Underline },
+                { .Start = 5, .Length = 4, .DecorationColor = blue, .DecorationThickness = 4.0f,
+                  .Decorations = Renderer::TextDecoration_Underline },
+            };
+            UI::RichText::Build(S("deco_rich"), SString_Literal(frame, S("Left Blue")), richSpans, 2,
+                UI::RichText::Options{}.FontSize(18).FontColor(black).TextWrap(UI::TextWrap::NoWrap));
+
+            UI::BeginContainer(S("ed_inherit"), UI::ElementOptions{}.LineHeightPixels(32.0f).LetterSpacing(2.0f).TabWidth(6));
+            UI::TextEditor::Build(S("deco_editor"), Editor,
+                UI::TextEditor::Options{}.FontSize(18).FontColor(black).Highlights(Highlights)
+                    .Width(UI::SizePixels(220)).Height(UI::SizePixels(48)));
+            UI::EndContainer();
+
+            // Regression checks: tighter LineHeight with style spans, and span resets of LetterSpacing / FontFeatures.
+            const UI::RichText::Span tightSpans[] = {
+                { .Start = 0, .Length = 4, .FontWeight = Renderer::FontWeight::Bold },
+            };
+            UI::RichText::Build(S("rt_tight_lh"), SString_Literal(frame, S("Line1\nLine2")), tightSpans, 1,
+                UI::RichText::Options{}.FontSize(18).FontColor(black).LineHeightPixels(14.0f));
+
+            const UI::RichText::Span resetLsSpans[] = {
+                { .Start = 0, .Length = 4, .LetterSpacing = 0.0f },
+            };
+            UI::RichText::Build(S("rt_ls_plain"), SString_Literal(frame, S("ABCD")), nullptr, 0,
+                UI::RichText::Options{}.FontSize(16).FontColor(black).TextWrap(UI::TextWrap::NoWrap));
+            UI::RichText::Build(S("rt_ls_reset"), SString_Literal(frame, S("ABCD")), resetLsSpans, 1,
+                UI::RichText::Options{}.FontSize(16).FontColor(black).LetterSpacing(8.0f).TextWrap(UI::TextWrap::NoWrap));
+
+            const SChar* smcpFamily = S("Calibri, Baskerville, Palatino, system-ui");
+            const UI::RichText::Span resetFeatSpans[] = {
+                { .Start = 0, .Length = 5, .FontFeatures = Renderer::FontFeature_None },
+            };
+            UI::RichText::Build(S("rt_feat_reset"), SString_Literal(frame, S("Hello")), resetFeatSpans, 1,
+                UI::RichText::Options{}.FontFamily(smcpFamily).FontSize(22).FontColor(black).SmallCaps()
+                    .TextWrap(UI::TextWrap::NoWrap));
+            UI::RichText::Build(S("rt_feat_plain"), SString_Literal(frame, S("Hello")), nullptr, 0,
+                UI::RichText::Options{}.FontFamily(smcpFamily).FontSize(22).FontColor(black).TextWrap(UI::TextWrap::NoWrap));
+            UI::RichText::Build(S("rt_feat_on"), SString_Literal(frame, S("Hello")), nullptr, 0,
+                UI::RichText::Options{}.FontFamily(smcpFamily).FontSize(22).FontColor(black).SmallCaps()
+                    .TextWrap(UI::TextWrap::NoWrap));
+
+            UI::EndContainer();
+        }
+    };
+
+    void DecorationStyleAndFontFallback()
+    {
+        // Unit checks: SanitizeDecorationThickness, generic family resolution, chain tokenization, FontFamilyKey, FlattenSpans thickness split.
+        {
+            CHECK(Renderer::SanitizeDecorationThickness(0.0f) == 0.0f);
+            CHECK(Renderer::SanitizeDecorationThickness(-2.0f) == 0.0f);
+            CHECK(Renderer::SanitizeDecorationThickness(0.1f) == 0.25f);
+            CHECK(Renderer::SanitizeDecorationThickness(99.0f) == 32.0f);
+            CHECK(Renderer::SanitizeDecorationThickness(3.0f) == 3.0f);
+
+            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("sans-serif")),
+                Renderer::Typography::FamilyName(Renderer::Typography::FontRole::UI)) == 0);
+            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("serif")),
+                Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
+            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("monospace")),
+                Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Monospace)) == 0);
+            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("Foo, Bar")), S("Foo, Bar")) == 0);
+
+            const SChar* cursor = S("  'Custom Font' , , \"Consolas\" , serif  ");
+            SChar tok[MAX_FONT_FAMILY_NAME] = {};
+            CHECK(Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME)
+                && SStr_Compare(tok, S("Custom Font")) == 0);
+            CHECK(Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME)
+                && SStr_Compare(tok, S("Consolas")) == 0);
+            CHECK(Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME)
+                && SStr_Compare(tok, Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
+            CHECK(!Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME));
+
+            // FontFamilyKey handles chains >= MAX_FONT_FAMILY_NAME without truncating identity.
+            const SChar* longChainA = S(
+                "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
+                "MissingFamilyNameFive, MissingFamilyNameSix, FontAlpha");
+            const SChar* longChainB = S(
+                "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
+                "MissingFamilyNameFive, MissingFamilyNameSix, FontBeta");
+            const auto keyA1 = Renderer::Typography::FontFamilyKey::Make(longChainA);
+            const auto keyA2 = Renderer::Typography::FontFamilyKey::Make(longChainA);
+            const auto keyB = Renderer::Typography::FontFamilyKey::Make(longChainB);
+            CHECK(keyA1.Length >= MAX_FONT_FAMILY_NAME);
+            CHECK(keyA1.Matches(keyA2));
+            CHECK(!keyA1.Matches(keyB));
+            CHECK(keyA1.Matches(longChainA));
+            CHECK(!keyA1.Matches(longChainB));
+            const auto shortKey = Renderer::Typography::FontFamilyKey::Make(S("Segoe UI"));
+            CHECK(shortKey.Matches(S("Segoe UI")));
+            CHECK(!shortKey.Matches(S("Segoe UI Light")));
+            CHECK(!shortKey.Matches(longChainA));
+
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const UI::TextCore::SpanInput spans[] = {
+                { .Start = 0, .Length = 4, .DecorationColor = Color::Rgb(0xFF0000), .DecorationThickness = 1.0f,
+                  .Decorations = Renderer::TextDecoration_Underline },
+                { .Start = 4, .Length = 4, .DecorationColor = Color::Rgb(0xFF0000), .DecorationThickness = 4.0f,
+                  .Decorations = Renderer::TextDecoration_Underline },
+            };
+            UI::TextCore::FlattenedSpans flat = {};
+            UI::TextCore::FlattenSpans(scratch.Arena, 0, 8, { nullptr, 14 }, {}, spans, 2, false, &flat);
+            CHECK(flat.PaintCount == 2);
+            CHECK(flat.Paints[0].DecorationThickness == 1.0f);
+            CHECK(flat.Paints[1].DecorationThickness == 4.0f);
+            SArena_EndScratch(scratch);
+        }
+
+        Session* app = OpenFor<DecorationFallbackApp>({ 480, 760 });
+        DO(app->Engine, "wait --frames 2");
+
+        // 1. Decoration color & thickness pixel verification across UI::Text, UI::RichText, and UI::TextEditor.
+        {
+            const SArenaTemp pixels = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            auto countColor = [&](const SChar* id, bool redChannel) -> u32
+            {
+                const u64 x = QueryBorderDim(app->Engine, id, S("x")), y = QueryBorderDim(app->Engine, id, S("y"));
+                const u64 w = QueryBorderDim(app->Engine, id, S("width")), h = QueryBorderDim(app->Engine, id, S("height"));
+                u32 count = 0;
+                for (u64 dy = 0; dy < h; ++dy)
+                {
+                    const byte* row = frame.Pixels + (y + dy) * frame.Stride + x * 4;
+                    for (u64 dx = 0; dx < w; ++dx)
+                    {
+                        const byte b = row[dx * 4 + 0];
+                        const byte g = row[dx * 4 + 1];
+                        const byte r = row[dx * 4 + 2];
+                        if (redChannel ? (r > 180 && g < 80 && b < 80) : (b > 180 && r < 80 && g < 80)) count++;
+                    }
+                }
+                return count;
+            };
+
+            CHECK(countColor(S("deco_default"), true) == 0);
+            CHECK(countColor(S("deco_red"), true) > 20);
+            const u32 thinRed = countColor(S("deco_thick1"), true);
+            const u32 thickRed = countColor(S("deco_thick4"), true);
+            CHECK(thinRed > 20);
+            CHECK(thickRed > thinRed * 2);
+            CHECK(countColor(S("deco_wavy_red"), true) > 20);
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy_sub1"), S("deco_wavy_1")));
+            CHECK(countColor(S("deco_transparent_text"), true) > 20);
+            CHECK(countColor(S("deco_rich"), true) > 10);
+            CHECK(countColor(S("deco_rich"), false) > 40);
+            CHECK(countColor(S("deco_editor"), true) > 20);
+            CHECK(UI::TextEditor::Viewport(DecorationFallbackApp::Editor).LineHeight == 32.0f);
+
+            // Tighter LineHeight on RichText with style spans, and span resets of LetterSpacing & FontFeatures.
+            CHECK(QueryBorderDim(app->Engine, S("rt_tight_lh"), S("height")) == 28);
+            CHECK(QueryBorderDim(app->Engine, S("rt_ls_reset"), S("width")) == QueryBorderDim(app->Engine, S("rt_ls_plain"), S("width")));
+            CHECK(FrameBoxesEqual(app->Engine, frame, S("rt_feat_reset"), S("rt_feat_plain")));
+            CHECK(!FrameBoxesEqual(app->Engine, frame, S("rt_feat_reset"), S("rt_feat_on")));
+            SArena_EndScratch(pixels);
+        }
+
+        // 2. Font fallback chains: family-level resolution, quoted tokens, generic tokens, long chains, and per-glyph / per-span fallback.
+        {
+            const SChar* monoName = Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Monospace);
+            const SChar* serifName = Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif);
+            SChar monoChain[MAX_FONT_FAMILY_NAME] = {};
+            SStr_Format(monoChain, S("NonExistentFontXYZ, %s, monospace"), monoName);
+            const Size16 directMono = Renderer::MeasureString(S("Hello 0123"), 10, { monoName, 16 });
+            const Size16 chainMono = Renderer::MeasureString(S("Hello 0123"), 10, { monoChain, 16 });
+            CHECK(chainMono.Width == directMono.Width && chainMono.Height == directMono.Height);
+
+            const Size16 directSerif = Renderer::MeasureString(S("Hello 0123"), 10, { serifName, 16 });
+            const Size16 genericSerif = Renderer::MeasureString(S("Hello 0123"), 10, { S("serif"), 16 });
+            const Size16 quotedSerif = Renderer::MeasureString(S("Hello 0123"), 10, { S(" 'MissingOne' , \"serif\" "), 16 });
+            CHECK(genericSerif.Width == directSerif.Width && genericSerif.Height == directSerif.Height);
+            CHECK(quotedSerif.Width == directSerif.Width && quotedSerif.Height == directSerif.Height);
+
+            // Per-glyph fallback across dynamically registered custom fonts with disjoint glyph coverage and distinct advances:
+            // LoopUIFallbackA covers 'A' (400/1000 em = 8px at 20px), LoopUIFallbackB covers 'B' (1200/1000 em = 24px at 20px),
+            // LoopUIFallbackC covers 'C' (500/1000 em = 10px at 20px), LoopUIFallbackD covers 'D' (1500/1000 em = 30px at 20px).
+            u8 ttfA[2048] = {}, ttfB[2048] = {}, ttfC[2048] = {}, ttfD[2048] = {};
+            const u32 sizeA = BuildMinimalTrueTypeFont("LoopUIFallbackA", ttfA, (u32)sizeof(ttfA), 0x0041, 400);
+            const u32 sizeB = BuildMinimalTrueTypeFont("LoopUIFallbackB", ttfB, (u32)sizeof(ttfB), 0x0042, 1200);
+            const u32 sizeC = BuildMinimalTrueTypeFont("LoopUIFallbackC", ttfC, (u32)sizeof(ttfC), 0x0043, 500);
+            const u32 sizeD = BuildMinimalTrueTypeFont("LoopUIFallbackD", ttfD, (u32)sizeof(ttfD), 0x0044, 1500);
+            CHECK(sizeA > 0 && sizeB > 0 && sizeC > 0 && sizeD > 0);
+            CHECK(Renderer::RegisterFontData(ttfA, sizeA));
+            CHECK(Renderer::RegisterFontData(ttfB, sizeB));
+            CHECK(Renderer::RegisterFontData(ttfC, sizeC));
+            CHECK(Renderer::RegisterFontData(ttfD, sizeD));
+
+            const Size16 wChain = Renderer::MeasureString(S("AB"), 2, { S("LoopUIFallbackA, LoopUIFallbackB"), 20 });
+            const Size16 wSingle = Renderer::MeasureString(S("AB"), 2, { S("LoopUIFallbackA"), 20 });
+            const Size16 wSkipped = Renderer::MeasureString(S("AB"), 2, { S("MissingXYZ, LoopUIFallbackA, LoopUIFallbackB"), 20 });
+            const Size16 wQuoted = Renderer::MeasureString(S("AB"), 2, { S(" 'LoopUIFallbackA' , \"LoopUIFallbackB\" "), 20 });
+            const SChar* longChain = S(
+                "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
+                "MissingFamilyNameFive, LoopUIFallbackA, LoopUIFallbackB");
+            const Size16 wLong = Renderer::MeasureString(S("AB"), 2, { longChain, 20 });
+            CHECK(wChain.Width == 32);
+            CHECK(wSingle.Width < wChain.Width);
+            CHECK(wSkipped.Width == wChain.Width);
+            CHECK(wQuoted.Width == wChain.Width);
+            CHECK(wLong.Width == wChain.Width);
+
+            // Per-span fallback chains: base uses A->B (32px) and span uses C->D (40px) simultaneously,
+            // and a span chain does not leak onto an unchained base family.
+            const SArenaTemp scratch = SArena_BeginScratch();
+            {
+                const Renderer::Text::StyleSpan spans[] = {
+                    { 2, 2, { S("LoopUIFallbackC, LoopUIFallbackD"), 20 } },
+                };
+                Renderer::Text::ShapedText shaped = {};
+                const Renderer::Text::ShapeRequest req = { S("ABCD"), 4, { S("LoopUIFallbackA, LoopUIFallbackB"), 20 }, spans, 1 };
+                CHECK(Renderer::Text::Shape(req, scratch.Arena, &shaped));
+                CHECK((i32)lroundf(shaped.Width) == 72); // 8 + 24 + 10 + 30
+                Renderer::Text::Release(&shaped);
+            }
+            {
+                const Renderer::Text::StyleSpan spans[] = {
+                    { 2, 2, { S("LoopUIFallbackA, LoopUIFallbackB"), 20 } },
+                };
+                Renderer::Text::ShapedText shaped = {};
+                const Renderer::Text::ShapeRequest req = { S("CBAB"), 4, { S("LoopUIFallbackC"), 20 }, spans, 1 };
+                CHECK(Renderer::Text::Shape(req, scratch.Arena, &shaped));
+                // Base "CB" uses LoopUIFallbackC + system fallback for 'B' (NOT LoopUIFallbackB's 24px),
+                // while span "AB" gets LoopUIFallbackA (8px) + LoopUIFallbackB (24px) = 32px.
+                Renderer::Text::ShapedText baseCB = {};
+                const Renderer::Text::ShapeRequest baseReq = { S("CB"), 2, { S("LoopUIFallbackC"), 20 } };
+                CHECK(Renderer::Text::Shape(baseReq, scratch.Arena, &baseCB));
+                CHECK(fabsf(shaped.Width - (baseCB.Width + 32.0f)) < 0.5f);
+                CHECK(shaped.Width < 60.0f);
+                Renderer::Text::Release(&baseCB);
+                Renderer::Text::Release(&shaped);
+            }
+            SArena_EndScratch(scratch);
+        }
+
         Close(app);
     }
 
@@ -7057,7 +8190,7 @@ namespace
                 {
                     const SChar* fitStr = S("Status: ready inline_code ok");
                     const UI::RichText::Span fitSpans[] = {
-                        { .Start = 0, .Length = 7, .StyleFlags = Renderer::TextStyle_Bold },
+                        { .Start = 0, .Length = 7, .FontStyle = Renderer::FontStyle_Bold },
                         { .Start = 8, .Length = 5, .TextColor = Color(40, 180, 90) },
                         { .Start = 14, .Length = 11, .BackgroundColor = Color(60, 60, 75), .FontFamily = S("Consolas"), .CornerRadius = 4, .HorizontalPadding = 3 },
                     };
@@ -7069,7 +8202,7 @@ namespace
                 const SChar* docStr = S("Open link now\nSecond paragraph has bold colored words that wrap cleanly");
                 const UI::RichText::Span docSpans[] = {
                     { .Start = 5, .Length = 4, .LinkId = 42u },
-                    { .Start = 35, .Length = 12, .StyleFlags = Renderer::TextStyle_Bold },
+                    { .Start = 35, .Length = 12, .FontStyle = Renderer::FontStyle_Bold },
                     { .Start = 40, .Length = 13, .TextColor = Color(220, 80, 60) },
                 };
                 const UI::RichText::Result r = UI::RichText::Build(S("wrapped"), SString_FromCStr(arena, docStr), docSpans, 3,
@@ -7100,8 +8233,8 @@ namespace
                 UI::Text(S("underlined_spaces"), SString_Literal(arena, S("        ")), UI::TextOptions{}.Underline());
 
                 const UI::RichText::Span twoColors[] = {
-                    { .Start = 0, .Length = 6, .TextColor = Color(255, 0, 0), .StyleFlags = Renderer::TextStyle_Underline },
-                    { .Start = 6, .Length = 6, .TextColor = Color(0, 0, 255), .StyleFlags = Renderer::TextStyle_Underline },
+                    { .Start = 0, .Length = 6, .TextColor = Color(255, 0, 0), .Decorations = Renderer::TextDecoration_Underline },
+                    { .Start = 6, .Length = 6, .TextColor = Color(0, 0, 255), .Decorations = Renderer::TextDecoration_Underline },
                 };
                 UI::RichText::Build(S("two_color_underline"), SString_Literal(arena, S("            ")), twoColors, 2);
             }
@@ -7265,7 +8398,7 @@ namespace
             InitDoc();
             Retained = UI::RichText::MakeState();
             const UI::RichText::Span spans[] = {
-                { .Start = 0, .Length = 5, .StyleFlags = Renderer::TextStyle_Bold },
+                { .Start = 0, .Length = 5, .FontStyle = Renderer::FontStyle_Bold },
                 { .Start = MarkerStart, .Length = MarkerLen, .TextColor = Color(0, 220, 40) },
             };
             UI::RichText::Set(Retained, SString_Make(perm, BigDocLen + 1, BigDoc, BigDocLen), spans, 2);
@@ -7292,7 +8425,7 @@ namespace
                 {
                     const SString doc = SString_Make(arena, BigDocLen + 1, BigDoc, BigDocLen);
                     const UI::RichText::Span spans[] = {
-                        { .Start = 0, .Length = 5, .StyleFlags = Renderer::TextStyle_Bold },
+                        { .Start = 0, .Length = 5, .FontStyle = Renderer::FontStyle_Bold },
                         { .Start = MarkerStart, .Length = MarkerLen, .TextColor = Color(0, 220, 40) },
                     };
                     if (ShowStateless)
@@ -7430,10 +8563,10 @@ namespace
             const u32 before = Renderer::g_frameState->DrawList.Instances.Count;
             const SArenaTemp scratch = SArena_BeginScratch();
             const SString sample = SString_Literal(scratch.Arena, S("Vertically culled line of text"));
-            Renderer::DrawString(sample, { 0, 0, 200, 20 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
-            Renderer::DrawString(sample, { 0, 140, 200, 160 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
+            Renderer::DrawString(sample, { 0, 0, 200, 20 }, Color{ 255, 255, 255, 255 }, { nullptr, 14 });
+            Renderer::DrawString(sample, { 0, 140, 200, 160 }, Color{ 255, 255, 255, 255 }, { nullptr, 14 });
             CHECK(Renderer::g_frameState->DrawList.Instances.Count == before);
-            Renderer::DrawString(sample, { 0, 60, 200, 80 }, Color{ 255, 255, 255, 255 }, (const SChar*)nullptr, 14);
+            Renderer::DrawString(sample, { 0, 60, 200, 80 }, Color{ 255, 255, 255, 255 }, { nullptr, 14 });
             CHECK(Renderer::g_frameState->DrawList.Instances.Count > before);
             SArena_EndScratch(scratch);
             Renderer::PopClipRect();
@@ -7741,7 +8874,7 @@ namespace
             Editor = UI::TextEditor::MakeState(256);
             UI::TextEditor::SetText(Editor, S("line 1\nline 2"), 13);
             Rich = UI::RichText::MakeState();
-            const UI::RichText::Span span = { .Start = 0, .Length = 6, .StyleFlags = Renderer::TextStyle_Bold };
+            const UI::RichText::Span span = { .Start = 0, .Length = 6, .FontStyle = Renderer::FontStyle_Bold };
             {
                 const SArenaTemp tmp = SArena_BeginScratch();
                 UI::RichText::Set(Rich, SString_Literal(tmp.Arena, S("styled text")), &span, 1);
@@ -7948,7 +9081,7 @@ namespace
                 .Start = 6,
                 .Length = 4,
                 .TextColor = Color(0, 110, 255, 255),
-                .Decorations = Renderer::TextStyle_Underline,
+                .Decorations = Renderer::TextDecoration_Underline,
                 .DecorationColor = Color(255, 30, 30, 255),
             });
             sink->AddLineBackground(1, Color(140, 20, 160, 255));
@@ -8020,7 +9153,7 @@ namespace
                     .Start = 2,
                     .Length = 6,
                     .DecorationColor = Color(255, 130, 0, 255),
-                    .StyleFlags = Renderer::TextStyle_Underline,
+                    .Decorations = Renderer::TextDecoration_Underline,
                 },
             };
             UI::RichText::Build(S("hl_rich"), SString_Literal(frame, S("underlined")), richSpans, 2,
@@ -10093,6 +11226,11 @@ namespace
         { "TaskCompletion", TaskCompletion },
         { "CssFlexLayout", CssFlexLayout },
         { "TextStyleInherits", TextStyleInherits },
+        { "FontWeights", FontWeights },
+        { "MaxLinesAndMultilineEllipsis", MaxLinesAndMultilineEllipsis },
+        { "TypographyExtendedFeatures", TypographyExtendedFeatures },
+        { "FontRegistryAndCacheInvalidation", FontRegistryAndCacheInvalidation },
+        { "DecorationStyleAndFontFallback", DecorationStyleAndFontFallback },
         { "GridCellTextDefaults", GridCellTextDefaults },
         { "Enhancements", Enhancements },
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },

@@ -63,7 +63,7 @@ namespace UI
             MergeTextOptions(options._Message, TextOptions(text).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)));
 
         const TextOptions& first = SString_IsEmpty(title) ? messageOptions : titleOptions;
-        const u16 lineHeight = Renderer::MeasureInlineLineHeight(first.Text.FontFamily, first.Text.FontSize.Or((u16)Theme::FontSize()));
+        const u16 lineHeight = Renderer::MeasureInlineLineHeight(first.Text.ToFontSpec((u16)Theme::FontSize()));
 
         const u16 textPadV = (u16)(metrics.Insets.Top + metrics.Gap);
         const bool trailing = hasAction || options._Dismissible;

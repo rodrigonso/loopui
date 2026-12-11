@@ -447,16 +447,137 @@ namespace UI
         Opt<u8> Reverse = {};
     };
 
+    struct LineHeight
+    {
+        // 0 = Auto, > 0 = Pixels, < 0 = -Multiplier.
+        f32 Encoded = 0.0f;
+
+        static constexpr LineHeight Auto() { return {}; }
+        static constexpr LineHeight Multiplier(f32 factor) { return { factor > 0.0f ? -factor : 0.0f }; }
+        static constexpr LineHeight Pixels(f32 px) { return { px > 0.0f ? px : 0.0f }; }
+
+        bool IsSet() const { return Encoded != 0.0f; }
+        f32 Resolve(f32 naturalLineHeight, f32 fontSize) const
+        {
+            if (Encoded > 0.0f) return Encoded;
+            if (Encoded < 0.0f)
+            {
+                const f32 factor = -Encoded;
+                return fontSize > 0.0f ? fontSize * factor : naturalLineHeight * factor;
+            }
+            return naturalLineHeight;
+        }
+        bool operator==(const LineHeight& other) const = default;
+    };
+    static_assert(sizeof(LineHeight) == 4);
+
     struct ElementText
     {
-        Opt<Color> FontColor = {};
+        enum ExtFlag : u8
+        {
+            Ext_FontStyle           = 1 << 0,
+            Ext_Decorations         = 1 << 1,
+            Ext_DecorationColor     = 1 << 2,
+            Ext_LetterSpacing       = 1 << 3,
+            Ext_LineHeight          = 1 << 4,
+            Ext_TabWidth            = 1 << 5,
+            Ext_DecorationThickness = 1 << 6,
+            Ext_MaxLines            = 1 << 7,
+        };
+
         const SChar* FontFamily = nullptr;
+        Opt<Color> FontColor = {};
+        Color DecorationColor = {};
+        f32 DecorationThickness = 0.0f;
+        f32 LetterSpacing = 0.0f;
+        UI::LineHeight LineHeight = {};
+        u32 MaxLines = 0;
         Opt<u16> FontSize = {};
+        Renderer::FontWeight FontWeight = Renderer::FontWeight::Default;
         Opt<Renderer::TextAlign> Alignment = {};
         Opt<Renderer::TextOverflow> Overflow = {};
         Opt<TextWrap> Wrapping = {};
-        Opt<u16> StyleFlags = {};
+        u8 FontStyle = Renderer::FontStyle_None;
+        u8 Decorations = Renderer::TextDecoration_None;
+        u8 FontFeatures = Renderer::FontFeature_None;
+        u8 FontFeaturesMask = 0;
+        u8 TabWidth = 0;
+        u8 ExtMask = 0;
+
+        u8 ResolvedFontFeatures() const { return Renderer::SanitizeFontFeatures((u8)(FontFeatures & FontFeaturesMask)); }
+        bool HasDecorationColor() const { return (ExtMask & Ext_DecorationColor) != 0; }
+        Opt<Color> DecorationColorOpt() const { return HasDecorationColor() ? Opt<Color>{ DecorationColor } : Opt<Color>{}; }
+        u8 ResolvedDecorations() const { return (ExtMask & Ext_Decorations) ? Decorations : Renderer::TextDecoration_None; }
+        f32 ResolvedDecorationThickness() const
+        {
+            return (ExtMask & Ext_DecorationThickness) ? Renderer::SanitizeDecorationThickness(DecorationThickness) : 0.0f;
+        }
+        UI::LineHeight ResolvedLineHeight() const { return (ExtMask & Ext_LineHeight) ? LineHeight : UI::LineHeight::Auto(); }
+
+        bool HasExtendedStyle() const
+        {
+            return FontFamily != nullptr || FontWeight != Renderer::FontWeight::Default || FontFeaturesMask != 0 || ExtMask != 0;
+        }
+
+        bool IsEmpty() const
+        {
+            return !FontColor.Set && !FontSize.Set && !HasExtendedStyle() && !Alignment.Set && !Overflow.Set && !Wrapping.Set;
+        }
+
+        bool HasInherited(bool includeOverflow) const
+        {
+            constexpr u8 c_inheritedExtMask = Ext_FontStyle | Ext_LetterSpacing | Ext_LineHeight | Ext_TabWidth;
+            return FontColor || FontSize || FontFamily || (ExtMask & c_inheritedExtMask) != 0
+                   || FontWeight != Renderer::FontWeight::Default || FontFeaturesMask != 0
+                   || Alignment || Wrapping || (includeOverflow && Overflow);
+        }
+
+        ElementText WithDefaults(const ElementText& defaults) const
+        {
+            if (defaults.IsEmpty()) return *this;
+            if (IsEmpty()) return defaults;
+            return {
+                .FontFamily = FontFamily ? FontFamily : defaults.FontFamily,
+                .FontColor = FontColor.Or(defaults.FontColor),
+                .DecorationColor = (ExtMask & Ext_DecorationColor) ? DecorationColor : defaults.DecorationColor,
+                .DecorationThickness = (ExtMask & Ext_DecorationThickness) ? DecorationThickness : defaults.DecorationThickness,
+                .LetterSpacing = (ExtMask & Ext_LetterSpacing) ? LetterSpacing : defaults.LetterSpacing,
+                .LineHeight = (ExtMask & Ext_LineHeight) ? LineHeight : defaults.LineHeight,
+                .MaxLines = (ExtMask & Ext_MaxLines) ? MaxLines : defaults.MaxLines,
+                .FontSize = FontSize.Or(defaults.FontSize),
+                .FontWeight = FontWeight != Renderer::FontWeight::Default ? FontWeight : defaults.FontWeight,
+                .Alignment = Alignment.Or(defaults.Alignment),
+                .Overflow = Overflow.Or(defaults.Overflow),
+                .Wrapping = Wrapping.Or(defaults.Wrapping),
+                .FontStyle = (ExtMask & Ext_FontStyle) ? FontStyle : defaults.FontStyle,
+                .Decorations = (ExtMask & Ext_Decorations) ? Decorations : defaults.Decorations,
+                .FontFeatures = (u8)((FontFeatures & FontFeaturesMask) | (defaults.FontFeatures & (u8)~FontFeaturesMask)),
+                .FontFeaturesMask = (u8)(FontFeaturesMask | defaults.FontFeaturesMask),
+                .TabWidth = (ExtMask & Ext_TabWidth) ? TabWidth : defaults.TabWidth,
+                .ExtMask = (u8)(ExtMask | defaults.ExtMask),
+            };
+        }
+
+        Renderer::FontSpec ToFontSpec(u16 fallbackSize) const
+        {
+            const u16 size = FontSize.Or(fallbackSize);
+            if (!FontFamily && FontWeight == Renderer::FontWeight::Default && FontFeaturesMask == 0
+                && (ExtMask & (Ext_FontStyle | Ext_LetterSpacing | Ext_TabWidth)) == 0)
+            {
+                return Renderer::FontSpec{ nullptr, size };
+            }
+            return Renderer::FontSpec{
+                FontFamily,
+                size,
+                (ExtMask & Ext_FontStyle) ? FontStyle : (u8)Renderer::FontStyle_None,
+                FontWeight,
+                ResolvedFontFeatures(),
+                (ExtMask & Ext_TabWidth) ? TabWidth : (u8)0,
+                (ExtMask & Ext_LetterSpacing) ? LetterSpacing : 0.0f,
+            }.Sanitized();
+        }
     };
+    static_assert(sizeof(ElementText) == 56);
 
     struct ElementStyleOptions
     {
@@ -505,6 +626,7 @@ namespace UI
             InheritedText = 1u << 8,
             Interaction   = 1u << 9,
             Size          = 1u << 10,
+            LineHeight    = 1u << 11,
             Control       = Box | Place | Surface | Interaction | Size,
             TextControl   = Control | Text,
             Element       = Control | Flow | InheritedText,
@@ -584,15 +706,68 @@ namespace UI
         Derived& FontColor(Color c) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontColor = c; return static_cast<Derived&>(*this); }
         Derived& FontSize(u16 s) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontSize = s; return static_cast<Derived&>(*this); }
         Derived& FontFamily(const SChar* f) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontFamily = f; return static_cast<Derived&>(*this); }
-        Derived& TextStyleFlags(u16 flags) requires ((Caps & OptionCap::Face) != 0) { this->Text.StyleFlags = flags; return static_cast<Derived&>(*this); }
-        Derived& Bold(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Bold) : (u16)(f & (u16)~Renderer::TextStyle_Bold); return static_cast<Derived&>(*this); }
-        Derived& Italic(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Italic) : (u16)(f & (u16)~Renderer::TextStyle_Italic); return static_cast<Derived&>(*this); }
-        Derived& Underline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Underline) : (u16)(f & (u16)~Renderer::TextStyle_Underline); return static_cast<Derived&>(*this); }
-        Derived& DoubleUnderline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_DoubleUnderline) : (u16)(f & (u16)~Renderer::TextStyle_DoubleUnderline); return static_cast<Derived&>(*this); }
-        Derived& Strikethrough(bool v = true) requires ((Caps & OptionCap::Face) != 0) { const u16 f = this->Text.StyleFlags.Or(Renderer::TextStyle_None); this->Text.StyleFlags = v ? (u16)(f | Renderer::TextStyle_Strikethrough) : (u16)(f & (u16)~Renderer::TextStyle_Strikethrough); return static_cast<Derived&>(*this); }
+        Derived& FontWeight(Renderer::FontWeight w) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontWeight = Renderer::SanitizeFontWeight(w); return static_cast<Derived&>(*this); }
+        Derived& FontWeight(u16 w) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontWeight = Renderer::SanitizeFontWeight((Renderer::FontWeight)w); return static_cast<Derived&>(*this); }
+        Derived& FontStyle(u8 flags) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0)
+        {
+            if (flags & Renderer::FontStyle_Bold) this->Text.FontWeight = Renderer::FontWeight::Bold;
+            if (flags == Renderer::FontStyle_None)
+            {
+                this->Text.FontStyle = Renderer::FontStyle_None;
+                this->Text.ExtMask |= ElementText::Ext_FontStyle;
+                if (this->Text.FontWeight == Renderer::FontWeight::Default) this->Text.FontWeight = Renderer::FontWeight::Regular;
+            }
+            else if (flags & Renderer::FontStyle_Italic)
+            {
+                this->Text.FontStyle = Renderer::FontStyle_Italic;
+                this->Text.ExtMask |= ElementText::Ext_FontStyle;
+            }
+            return static_cast<Derived&>(*this);
+        }
+        Derived& TextDecorations(u8 flags) requires ((Caps & OptionCap::Face) != 0)
+        {
+            this->Text.Decorations = flags;
+            this->Text.ExtMask |= ElementText::Ext_Decorations;
+            return static_cast<Derived&>(*this);
+        }
+        Derived& Bold(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontWeight = v ? Renderer::FontWeight::Bold : Renderer::FontWeight::Regular; return static_cast<Derived&>(*this); }
+        Derived& Italic(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetMaskFlag(this->Text.FontStyle, ElementText::Ext_FontStyle, Renderer::FontStyle_Italic, v); }
+        Derived& Underline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { return SetMaskFlag(this->Text.Decorations, ElementText::Ext_Decorations, Renderer::TextDecoration_Underline, v); }
+        Derived& DoubleUnderline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { return SetMaskFlag(this->Text.Decorations, ElementText::Ext_Decorations, Renderer::TextDecoration_DoubleUnderline, v); }
+        Derived& WavyUnderline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { return SetMaskFlag(this->Text.Decorations, ElementText::Ext_Decorations, Renderer::TextDecoration_WavyUnderline, v); }
+        Derived& DashedUnderline(bool v = true) requires ((Caps & OptionCap::Face) != 0) { return SetMaskFlag(this->Text.Decorations, ElementText::Ext_Decorations, Renderer::TextDecoration_DashedUnderline, v); }
+        Derived& Strikethrough(bool v = true) requires ((Caps & OptionCap::Face) != 0) { return SetMaskFlag(this->Text.Decorations, ElementText::Ext_Decorations, Renderer::TextDecoration_Strikethrough, v); }
+        Derived& DecorationColor(Color c) requires ((Caps & OptionCap::Face) != 0) { this->Text.DecorationColor = c; this->Text.ExtMask |= ElementText::Ext_DecorationColor; return static_cast<Derived&>(*this); }
+        Derived& DecorationThickness(f32 px) requires ((Caps & OptionCap::Face) != 0)
+        {
+            const f32 sanitized = Renderer::SanitizeDecorationThickness(px);
+            this->Text.DecorationThickness = sanitized;
+            if (sanitized > 0.0f) this->Text.ExtMask |= ElementText::Ext_DecorationThickness;
+            else this->Text.ExtMask &= (u8)~ElementText::Ext_DecorationThickness;
+            return static_cast<Derived&>(*this);
+        }
+        Derived& LetterSpacing(f32 px) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.LetterSpacing = Renderer::SanitizeLetterSpacing(px); this->Text.ExtMask |= ElementText::Ext_LetterSpacing; return static_cast<Derived&>(*this); }
+        Derived& FontFeatures(u8 flags) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontFeatures = Renderer::SanitizeFontFeatures(flags); this->Text.FontFeaturesMask = 0xFF; return static_cast<Derived&>(*this); }
+        Derived& TabularNums(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetFeature(Renderer::FontFeature_TabularNums, v); }
+        Derived& OldstyleNums(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetFeature(Renderer::FontFeature_OldstyleNums, v); }
+        Derived& SmallCaps(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetFeature(Renderer::FontFeature_SmallCaps, v); }
+        Derived& Ligatures(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetFeature(Renderer::FontFeature_DisableLigatures, !v); }
+        Derived& DiscretionaryLigatures(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetFeature(Renderer::FontFeature_DiscretionaryLigatures, v); }
+        Derived& SlashedZero(bool v = true) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { return SetFeature(Renderer::FontFeature_SlashedZero, v); }
+        Derived& TabWidth(u8 spaces) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.TabWidth = Renderer::SanitizeTabSpaces(spaces); this->Text.ExtMask |= ElementText::Ext_TabWidth; return static_cast<Derived&>(*this); }
         Derived& TextOverflow(Renderer::TextOverflow o) requires ((Caps & OptionCap::Paragraph) != 0) { this->Text.Overflow = o; return static_cast<Derived&>(*this); }
         Derived& TextAlign(Renderer::TextAlign a) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText)) != 0) { this->Text.Alignment = a; return static_cast<Derived&>(*this); }
         Derived& TextWrap(UI::TextWrap v) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText)) != 0) { this->Text.Wrapping = v; return static_cast<Derived&>(*this); }
+        Derived& MaxLines(u32 lines) requires ((Caps & OptionCap::Paragraph) != 0)
+        {
+            this->Text.MaxLines = lines;
+            if (lines > 0) this->Text.ExtMask |= ElementText::Ext_MaxLines;
+            else this->Text.ExtMask &= (u8)~ElementText::Ext_MaxLines;
+            return static_cast<Derived&>(*this);
+        }
+        Derived& LineHeight(f32 multiplier) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText | OptionCap::LineHeight)) != 0) { this->Text.LineHeight = UI::LineHeight::Multiplier(multiplier); this->Text.ExtMask |= ElementText::Ext_LineHeight; return static_cast<Derived&>(*this); }
+        Derived& LineHeightPixels(f32 px) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText | OptionCap::LineHeight)) != 0) { this->Text.LineHeight = UI::LineHeight::Pixels(px); this->Text.ExtMask |= ElementText::Ext_LineHeight; return static_cast<Derived&>(*this); }
+        Derived& LineHeight(UI::LineHeight lh) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText | OptionCap::LineHeight)) != 0) { this->Text.LineHeight = lh; this->Text.ExtMask |= ElementText::Ext_LineHeight; return static_cast<Derived&>(*this); }
 
         // Interaction
         Derived& Hoverable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Hoverable = v; return static_cast<Derived&>(*this); }
@@ -618,6 +793,21 @@ namespace UI
         Derived& Size(UI::ComponentSize s) requires ((Caps & OptionCap::Size) != 0) { this->_Size = s; return static_cast<Derived&>(*this); }
         Derived& Small() requires ((Caps & OptionCap::Size) != 0) { this->_Size = UI::ComponentSize::Small; return static_cast<Derived&>(*this); }
         Derived& Large() requires ((Caps & OptionCap::Size) != 0) { this->_Size = UI::ComponentSize::Large; return static_cast<Derived&>(*this); }
+
+      private:
+        Derived& SetMaskFlag(u8& field, u8 extBit, u8 bit, bool on)
+        {
+            const u8 f = (this->Text.ExtMask & extBit) ? field : (u8)0;
+            field = on ? (u8)(f | bit) : (u8)(f & (u8)~bit);
+            this->Text.ExtMask |= extBit;
+            return static_cast<Derived&>(*this);
+        }
+        Derived& SetFeature(u8 bit, bool on)
+        {
+            this->Text.FontFeaturesMask |= bit;
+            this->Text.FontFeatures = on ? (u8)(this->Text.FontFeatures | bit) : (u8)(this->Text.FontFeatures & (u8)~bit);
+            return static_cast<Derived&>(*this);
+        }
     };
 
     struct ElementOptions : OptionsBase<ElementOptions, OptionCap::Element>
@@ -629,8 +819,15 @@ namespace UI
 
     struct TextOptions : OptionsBase<TextOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Text | OptionCap::Interaction>
     {
+        u8 _Selectable : 1 = false;
+
         TextOptions() = default;
         explicit TextOptions(const ElementOptionsData& options) : OptionsBase(options) {}
+        TextOptions& Selectable(bool v = true)
+        {
+            _Selectable = v;
+            return *this;
+        }
         static TextOptions Of(const ElementOptionsData& owner)
         {
             TextOptions options;
@@ -641,13 +838,8 @@ namespace UI
         static TextOptions Of(const ElementOptionsData& owner, const ElementOptionsData& label)
         {
             TextOptions options(label);
-            options.Text.FontColor = label.Text.FontColor.Or(owner.Text.FontColor);
-            options.Text.FontSize = label.Text.FontSize.Or(owner.Text.FontSize);
-            options.Text.Overflow = label.Text.Overflow.Or(owner.Text.Overflow);
-            options.Text.StyleFlags = label.Text.StyleFlags.Or(owner.Text.StyleFlags);
-            if (!label.Text.FontFamily) options.Text.FontFamily = owner.Text.FontFamily;
-            options.Text.Alignment = label.Text.Alignment.Or(owner.Text.Alignment);
-            options.Text.Wrapping = label.Text.Wrapping.Or(owner.Text.Wrapping.Or(TextWrap::NoWrap));
+            options.Text = label.Text.WithDefaults(owner.Text);
+            options.Text.Wrapping = options.Text.Wrapping.Or(TextWrap::NoWrap);
             return options;
         }
     };
@@ -721,16 +913,9 @@ namespace UI
     struct InheritedStyle
     {
         Opt<ComponentSize> Size;
-
-        Opt<Color> FontColor;
-        const SChar* FontFamily = nullptr;
-        Opt<u16> FontSize;
-        Opt<u16> StyleFlags;
-        Opt<Renderer::TextAlign> TextAlign;
-        Opt<TextWrap> Wrapping;
-        Opt<Renderer::TextOverflow> Overflow;
+        ElementText Text;
+        bool HasText = false;
     };
-    inline constexpr u16 InheritedStyleFlags = Renderer::TextStyle_Bold | Renderer::TextStyle_Italic;
     inline bool IsComponentPart(const SChar* id) { return id && id[0] == u'_' && id[1] == u'_'; }
     void PushInheritedStyle(const InheritedStyle& style);
     void PopInheritedStyle();
@@ -831,14 +1016,35 @@ namespace UI
     DropState GetDropState();
     const ::Input::DropPayload* GetDropPayload(ElementID id);
 
+    struct TextSpan
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        Opt<Color> TextColor = {};
+        Opt<Color> BackgroundColor = {};
+        Opt<Color> DecorationColor = {};
+        f32 DecorationThickness = 0.0f;
+        Opt<u8> FontStyle = {};
+        Opt<Renderer::FontWeight> FontWeight = {};
+        Opt<u8> FontFeatures = {};
+        Opt<f32> LetterSpacing = {};
+        Opt<u8> Decorations = {};
+        const SChar* FontFamily = nullptr;
+        u16 FontSize = 0;
+        u16 CornerRadius = 0;
+        u16 HorizontalPadding = 0;
+        Opt<u32> LinkId = {};
+    };
+
     struct TextHighlight
     {
         u32 Start = 0;
         u32 Length = 0;
         Opt<Color> TextColor = {};
         Opt<Color> BackgroundColor = {};
-        Opt<u16> Decorations = {};
+        Opt<u8> Decorations = {};
         Opt<Color> DecorationColor = {};
+        f32 DecorationThickness = 0.0f;
         u16 CornerRadius = 0;
         u16 HorizontalPadding = 0;
     };

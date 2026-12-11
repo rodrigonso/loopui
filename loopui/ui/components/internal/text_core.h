@@ -39,7 +39,8 @@ namespace UI::TextCore
 
     void Draw(const PreparedRange* range, Rect32 rect, Color color,
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u16 decorations = 0);
+        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u8 decorations = Renderer::TextDecoration_None,
+        Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);
 
     const SChar* InternFontFamily(const SChar* family);
 
@@ -50,7 +51,7 @@ namespace UI::TextCore
         u8 HasTrailingSpace : 1 = false;
     };
     Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics);
-    bool TryReuseLabelRun(Run* run, u32 epoch, const Renderer::Text::ShapeRequest& request, LabelMetrics* outMetrics);
+    bool TryReuseLabelRun(Run* run, u32 epoch, const SChar* text, u32 length, LabelMetrics* outMetrics);
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
 
     struct Config
@@ -98,9 +99,7 @@ namespace UI::TextCore
         u32 ParagraphCount = 0;
         const SChar* Text = nullptr;
         u32 TextLength = 0;
-        const SChar* FontFamily = nullptr;
-        u16 FontSize = 0;
-        u16 StyleFlags = 0;
+        Renderer::FontSpec Font = {};
         const Renderer::Text::StyleSpan* Spans = nullptr;
         u32 SpanCount = 0;
     };
@@ -109,9 +108,7 @@ namespace UI::TextCore
     {
         const SChar* Text = nullptr;
         u32 Length = 0;
-        const SChar* FontFamily = nullptr;
-        u16 FontSize = 0;
-        u16 StyleFlags = 0;
+        Renderer::FontSpec Font = {};
         f32 WrapWidth = 0.0f;
         const Renderer::Text::StyleSpan* Spans = nullptr;
         u32 SpanCount = 0;
@@ -122,23 +119,24 @@ namespace UI::TextCore
     bool TryReuseLayoutWidth(CachedLayout* cached, u32 epoch, f32 wrapWidth);
     const Layout* LayoutOf(const CachedLayout* cached);
 
-    const Layout* ResolveLayout(State* state, SArena* scratch, f32 wrapWidth, const SChar* fontFamily,
-        u16 fontSize, u16 styleFlags, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0,
-        f32 lineHeightMultiplier = 0.0f);
+    const Layout* ResolveLayout(State* state, SArena* scratch, f32 wrapWidth, Renderer::FontSpec font,
+        const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0, f32 lineHeightOverride = 0.0f);
     const Layout* GetLayout(const State* state);
 
-    f32 UnwrappedContentWidth(const Layout* layout);
+    f32 UnwrappedContentWidth(const Layout* layout, u32 maxParagraphs = 0);
+    f32 VisibleContentWidth(const Layout* layout, u32 maxLines = 0);
 
     struct PreparedLines
     {
         const Layout* Layout = nullptr;
         u32 FirstLine = 0;
         u32 LineCount = 0;
+        u32 EllipsizedLine = UINT32_MAX;
         PreparedRange** Leases = nullptr;
     };
     // Prepares each line's range in arena, which must outlive prepared; release with ReleasePreparedLines.
     void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* prepared, SArena* arena,
-        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible);
+        Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u32 ellipsizedLine = UINT32_MAX);
     void ReleasePreparedLines(PreparedLines* prepared);
     bool GetShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, ShapedRange* range);
     f32 XFromIndex(const ShapedRange& range, u32 lineOffset);
@@ -152,10 +150,20 @@ namespace UI::TextCore
         Rect32 Viewport = {};
         i32 Top = 0;
         u32 FirstLine = 0;
+        u32 LineCount = 0;
         f32 LineHeight = 0.0f;
         f32 ScrollX = 0.0f;
         f32 ScrollY = 0.0f;
         Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
+        Renderer::TextOverflow Overflow = Renderer::TextOverflow::Hidden;
+        u32 EllipsizedLine = UINT32_MAX;
+    };
+
+    struct VisibleLine
+    {
+        ShapedRange Range = {};
+        f32 Left = 0.0f;
+        bool Ellipsized = false;
     };
 
     struct BackgroundBand
@@ -193,23 +201,12 @@ namespace UI::TextCore
         u32 SelectionStart = 0;
         u32 SelectionEnd = 0;
         Color SelectionColor = {};
+        Opt<Color> DecorationColor = {};
+        f32 DecorationThickness = 0.0f;
         bool MarkSelectionNewline = false;
     };
 
-    struct SpanInput
-    {
-        u32 Start = 0;
-        u32 Length = 0;
-        Opt<Color> TextColor = {};
-        Opt<Color> BackgroundColor = {};
-        Opt<Color> DecorationColor = {};
-        Opt<u16> StyleFlags = {};
-        const SChar* FontFamily = nullptr;
-        u16 FontSize = 0;
-        u16 CornerRadius = 0;
-        u16 HorizontalPadding = 0;
-        Opt<u32> LinkId = {};
-    };
+    using SpanInput = UI::TextSpan;
 
     struct FlattenedSpans
     {
@@ -223,19 +220,20 @@ namespace UI::TextCore
         u32 LinkCount = 0;
     };
 
-    void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, u16 baseStyleFlags, Opt<Color> defaultLinkColor,
-        const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
+    void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
+        Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
 
     Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
-        const Rect32* viewport = nullptr);
+        const Rect32* viewport = nullptr, u32 maxLines = 0);
     Rect32 LineRect(const Block& block, u32 lineIndex);
     f32 LineLeft(const Block& block, const ShapedRange& range);
+    VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
-        const PaintLayers& layers = {}, u16 decorations = 0);
+        const PaintLayers& layers = {}, u8 decorations = Renderer::TextDecoration_None);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
-        Constraints constraints);
+        Constraints constraints, u32 maxLines = 0);
 
     struct Selection
     {
@@ -289,6 +287,9 @@ namespace UI::TextCore
         Frame Frame = {};
         Palette Palette = {};
         ElementID EditorIdentity = {};
+        u8 Decorations = Renderer::TextDecoration_None;
+        Opt<Color> DecorationColor = {};
+        f32 DecorationThickness = 0.0f;
         bool ReadOnly = false;
         PaintLayers Highlights = {};
     };

@@ -11,23 +11,6 @@ namespace UI::RichText
 {
     namespace
     {
-        TextCore::SpanInput ToSpanInput(const Span& span)
-        {
-            return {
-                span.Start,
-                span.Length,
-                span.TextColor,
-                span.BackgroundColor,
-                span.DecorationColor,
-                span.StyleFlags,
-                TextCore::InternFontFamily(span.FontFamily),
-                span.FontSize,
-                span.CornerRadius,
-                span.HorizontalPadding,
-                span.LinkId,
-            };
-        }
-
         TextCore::Config CoreConfig()
         {
             TextCore::Config config = {};
@@ -51,7 +34,7 @@ namespace UI::RichText
 
         SArena* FlatArena = nullptr;
         u32 FlatRevision = 0;
-        u16 FlatStyleFlags = 0;
+        Renderer::FontSpec FlatBaseFace = {};
         Color FlatLinkColor = {};
         TextCore::FlattenedSpans Flattened = {};
         u8 FlatValid : 1 = false;
@@ -103,8 +86,13 @@ namespace UI::RichText
         if (spans && spanCount > 0)
         {
             if (!state->SpanArena) state->SpanArena = SArena_Create({ .Name = "rich text state spans", .Reserve = 16ull << 20 });
-            auto* copied = SArena_PushArray<TextCore::SpanInput>(state->SpanArena, spanCount);
-            for (u32 i = 0; i < spanCount; i++) copied[i] = ToSpanInput(spans[i]);
+            auto* copied = SArena_PushArray<Span>(state->SpanArena, spanCount);
+            for (u32 i = 0; i < spanCount; i++)
+            {
+                copied[i] = spans[i];
+                copied[i].FontFamily = TextCore::InternFontFamily(spans[i].FontFamily);
+                copied[i].DecorationThickness = Renderer::SanitizeDecorationThickness(spans[i].DecorationThickness);
+            }
             state->InputSpans = copied;
             state->InputSpanCount = spanCount;
         }
@@ -131,9 +119,9 @@ namespace UI::RichText
 
     namespace
     {
-        void EnsureStateFlattened(State* state, u16 baseStyleFlags, Color linkColor)
+        void EnsureStateFlattened(State* state, const Renderer::FontSpec& baseFace, Color linkColor)
         {
-            if (state->FlatValid && state->FlatRevision == state->SpanRevision && state->FlatStyleFlags == baseStyleFlags
+            if (state->FlatValid && state->FlatRevision == state->SpanRevision && state->FlatBaseFace == baseFace
                 && state->FlatLinkColor == linkColor)
             {
                 return;
@@ -146,11 +134,11 @@ namespace UI::RichText
             if (state->InputSpans && state->InputSpanCount > 0 && state->TextLength > 0)
             {
                 if (!state->FlatArena) state->FlatArena = SArena_Create({ .Name = "rich text flattened", .Reserve = 16ull << 20 });
-                TextCore::FlattenSpans(state->FlatArena, 0, state->TextLength, baseStyleFlags, linkColor, state->InputSpans,
+                TextCore::FlattenSpans(state->FlatArena, 0, state->TextLength, baseFace, linkColor, state->InputSpans,
                     state->InputSpanCount, true, &state->Flattened);
             }
             state->FlatRevision = state->SpanRevision;
-            state->FlatStyleFlags = baseStyleFlags;
+            state->FlatBaseFace = baseFace;
             state->FlatLinkColor = linkColor;
             state->FlatValid = true;
         }
@@ -163,14 +151,14 @@ namespace UI::RichText
             return len;
         }
 
-        bool LinkBounds(const TextCore::LinkMark& mark, const TextCore::Line& line, const TextCore::ShapedRange& range, f32 left,
+        bool LinkBounds(const TextCore::LinkMark& mark, const TextCore::Line& line, const TextCore::VisibleLine& visible,
             f32* outLeft, f32* outRight)
         {
             const u32 start = max(mark.Start, line.Start);
-            const u32 end = min(mark.Start + mark.Length, line.Start + line.Length);
+            const u32 end = min(mark.Start + mark.Length, line.Start + visible.Range.Length);
             if (end <= start) return false;
-            const f32 x0 = left + TextCore::XFromIndex(range, start - line.Start);
-            const f32 x1 = left + TextCore::XFromIndex(range, end - line.Start);
+            const f32 x0 = visible.Left + TextCore::XFromIndex(visible.Range, start - line.Start);
+            const f32 x1 = visible.Left + TextCore::XFromIndex(visible.Range, end - line.Start);
             *outLeft = min(x0, x1) - (f32)mark.HorizontalPadding;
             *outRight = max(x0, x1) + (f32)mark.HorizontalPadding;
             return true;
@@ -181,21 +169,21 @@ namespace UI::RichText
             const TextCore::Layout* layout = block.Layout;
             if (data.Spans.LinkCount == 0 || !layout || point.Y < block.Top || block.LineHeight <= 0.0f) return {};
             const u32 lineIndex = (u32)((f32)(point.Y - block.Top) / block.LineHeight);
-            if (lineIndex >= layout->LineCount) return {};
+            if (lineIndex >= block.LineCount) return {};
 
             const SArenaTemp scratch = SArena_BeginScratch();
             TextCore::PreparedLines prepared = {};
-            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch.Arena);
+            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch.Arena, block.Overflow, block.EllipsizedLine);
             TextCore::ShapedRange range = {};
             Opt<u32> hit = {};
             if (TextCore::GetShapedRange(layout, lineIndex, &prepared, &range))
             {
-                const f32 left = TextCore::LineLeft(block, range);
+                const TextCore::VisibleLine visible = TextCore::ResolveVisibleLine(block, lineIndex, range);
                 for (u32 i = 0; i < data.Spans.LinkCount && !hit; i++)
                 {
                     f32 x0 = 0.0f;
                     f32 x1 = 0.0f;
-                    if (LinkBounds(data.Spans.Links[i], layout->Lines[lineIndex], range, left, &x0, &x1)
+                    if (LinkBounds(data.Spans.Links[i], layout->Lines[lineIndex], visible, &x0, &x1)
                         && (f32)point.X >= x0 && (f32)point.X <= x1)
                     {
                         hit = data.Spans.Links[i].LinkId;
@@ -205,19 +193,6 @@ namespace UI::RichText
             TextCore::ReleasePreparedLines(&prepared);
             SArena_EndScratch(scratch);
             return hit;
-        }
-
-        TextCore::SelectionText SelectionTextOf(const Result::Data& data, const TextCore::Layout* layout)
-        {
-            const SChar* base = nullptr;
-            u32 len = 0;
-            Internal::TextSliceOf(&data.Text, &base, &len);
-            TextCore::SelectionText text = {};
-            text.Text = base;
-            text.Length = len;
-            text.Layout = layout;
-            text.Multiline = true;
-            return text;
         }
 
         Size32 MeasureRichText(LayoutNode* node, Constraints constraints)
@@ -264,9 +239,7 @@ namespace UI::RichText
             }
             if (data->Selectable && (flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked)))
             {
-                if (flags & (LeftPressed | LeftDoubleClicked | LeftTripleClicked)) SetKeyboardFocus(element.ID, KeyboardFocusState::Active);
-                TextCore::ApplyPointer(&data->Selection, *result, SelectionTextOf(*data, block.Layout), TextCore::IndexAt(block, mouse),
-                    true);
+                Internal::ApplySelectableTextPointer(element, &data->Selection, *result, &data->Text, block, mouse);
                 const bool wordOrLine = (flags & (LeftDoubleClicked | LeftTripleClicked)) != 0;
                 const bool dragged = (flags & LeftDragging) && !(flags & LeftPressed) && !data->Selection.IsEmpty();
                 if (wordOrLine || dragged) data->DragMovedSelection = true;
@@ -282,8 +255,14 @@ namespace UI::RichText
         Result FinishRichText(Element& element, Result::Data& data, const Options& options, bool interactive,
             bool selectable, bool disabled)
         {
+            if (data.Text.Overflow == Renderer::TextOverflow::Ellipsis)
+            {
+                if (!options.Layout.MinWidth) element.Layout.MinWidth = SizePixels(0);
+                if (!options.Layout.Overflow) element.Layout.Overflow = Overflow::Hidden;
+            }
             const u32 length = TextLength(data);
-            TextCore::Select(&data.Selection, data.Selection.Cursor, data.Selection.Mark, length);
+            if (!selectable) data.Selection = {};
+            else TextCore::Select(&data.Selection, data.Selection.Cursor, data.Selection.Mark, length);
             data.SelectionColor = Theme::GetColor(Theme::ColorToken::Selection);
             data.Selectable = selectable;
             data.HoveredLink = {};
@@ -291,15 +270,7 @@ namespace UI::RichText
             Result result = MakeResult<Result>(ResultFromElement(&element));
             if (interactive) ProcessPointer(element, &data, &result);
 
-            if (selectable && !disabled)
-            {
-                if (result.Cancelled) data.Selection.Mark = data.Selection.Cursor;
-                if (result.IsKeyboardActive() && result.Edit.Valid)
-                {
-                    if (result.Edit.Op == Input::EditOp::SelectAll) TextCore::Select(&data.Selection, length, 0, length);
-                    else if (result.Edit.Op == Input::EditOp::Copy) TextCore::CopySelection(data.Selection, SelectionTextOf(data, nullptr));
-                }
-            }
+            if (selectable && !disabled) Internal::HandleSelectableTextKeys(&data.Selection, result, &data.Text, length);
 
             const bool hasLinks = data.Spans.LinkCount > 0;
             if (!disabled && hasLinks && result.KeyboardFocus != KeyboardFocusState::None)
@@ -346,8 +317,7 @@ namespace UI::RichText
                     const bool matchFocus = data.FocusedLink && mark.LinkId == data.FocusedLink.Value;
                     if ((!matchHover && !matchFocus) || mark.PaintIndex == UINT32_MAX) continue;
                     Renderer::Text::PaintSpan& paint = paints[mark.PaintIndex];
-                    paint.Decorations = (u16)(paint.Decorations.Or(Renderer::Text::DecorationStyleFlags(data.Text.StyleFlags))
-                        | Renderer::TextStyle_Underline);
+                    paint.Decorations = (u8)(paint.Decorations.Or(data.Text.Decorations) | Renderer::TextDecoration_Underline);
                 }
                 data.Spans.Paints = paints;
             }
@@ -375,6 +345,7 @@ namespace UI::RichText
         Json::ObjectSet(arena, &value, S("text"), base ? Json::MakeString(arena, base) : Json::MakeString(arena, S("")));
         Json::ObjectSet(arena, &value, S("spanCount"), Json::MakeNumber(data.InputSpanCount));
         Json::ObjectSet(arena, &value, S("lineCount"), Json::MakeNumber(data.LineCount));
+        Json::ObjectSet(arena, &value, S("maxLines"), Json::MakeNumber(data.Text.MaxLines));
         Json::ObjectSet(arena, &value, S("selectable"), Json::MakeBool(data.Selectable));
         Json::ObjectSet(arena, &value, S("selectionStart"), selection ? Json::MakeNumber(data.Selection.Low()) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("selectionEnd"), selection ? Json::MakeNumber(data.Selection.High()) : Json::MakeNull());
@@ -395,18 +366,7 @@ namespace UI::RichText
             *outInteractive = interactive;
 
             ElementOptions resolved(options);
-            if (interactive)
-            {
-                resolved.Behavior.Hoverable = resolved.Behavior.Hoverable.Or(true);
-                resolved.Behavior.MouseClickable = resolved.Behavior.MouseClickable.Or(true);
-                resolved.Behavior.SuppressHoverOverlay = true;
-                resolved.Behavior.SuppressPressedOverlay = true;
-                if (selectable || hasLinks)
-                {
-                    resolved.Behavior.KeyboardFocusable = resolved.Behavior.KeyboardFocusable.Or(true);
-                    resolved.Behavior.KeyboardActivatable = resolved.Behavior.KeyboardActivatable.Or(true);
-                }
-            }
+            Internal::ApplyTextInteractionBehavior(&resolved.Behavior, interactive, selectable || hasLinks);
 
             Element& element = MakeElement<Result>(id, resolved);
             element.Style.RenderBackground = RenderRichText;
@@ -415,11 +375,12 @@ namespace UI::RichText
             return element;
         }
 
-        u16 ResolveBaseStyleFlags(const Options& options, const InheritedStyle* inherited)
+        Renderer::FontSpec ResolveBaseFace(const Options& options, const InheritedStyle* inherited)
         {
-            static const InheritedStyle s_none = {};
-            const InheritedStyle& from = inherited ? *inherited : s_none;
-            return options.Text.StyleFlags.Or(from.StyleFlags).Or(Renderer::TextStyle_None);
+            const ElementText merged = inherited ? options.Text.WithDefaults(inherited->Text) : options.Text;
+            Renderer::FontSpec face = merged.ToFontSpec(0);
+            face.Family = nullptr;
+            return face;
         }
     }
 
@@ -431,20 +392,14 @@ namespace UI::RichText
         bool interactive = false;
         Element& element = BeginRichTextElement(id, options, hasLinks, &interactive);
         const InheritedStyle* inherited = IsComponentPart(id) ? nullptr : &GetInheritedStyle();
-        const u16 baseStyleFlags = ResolveBaseStyleFlags(options, inherited);
+        const Renderer::FontSpec baseFace = ResolveBaseFace(options, inherited);
         const Color linkColor = Theme::GetColor(Theme::ColorToken::Accent);
         const u32 textLen = text.Data ? text.Data->Length : 0;
 
         auto& data = element.DataAs<Result>();
         data.Spans = {};
         if (spans && spanCount > 0 && textLen > 0)
-        {
-            const SArenaTemp scratch = SArena_BeginScratch();
-            auto* input = SArena_PushArray<TextCore::SpanInput>(scratch.Arena, spanCount);
-            for (u32 i = 0; i < spanCount; i++) input[i] = ToSpanInput(spans[i]);
-            TextCore::FlattenSpans(GetArena(), 0, textLen, baseStyleFlags, linkColor, input, spanCount, true, &data.Spans);
-            SArena_EndScratch(scratch);
-        }
+            TextCore::FlattenSpans(GetArena(), 0, textLen, baseFace, linkColor, spans, spanCount, true, &data.Spans);
         data.InputSpanCount = spanCount;
 
         if (!Internal::TryReuseTextBlockInPlace(&data.Text, text, options, inherited, data.Spans))
@@ -459,7 +414,7 @@ namespace UI::RichText
     {
         S_FAIL_IF(!state || !state->Core);
         const InheritedStyle* inherited = IsComponentPart(id) ? nullptr : &GetInheritedStyle();
-        EnsureStateFlattened(state, ResolveBaseStyleFlags(options, inherited), Theme::GetColor(Theme::ColorToken::Accent));
+        EnsureStateFlattened(state, ResolveBaseFace(options, inherited), Theme::GetColor(Theme::ColorToken::Accent));
 
         bool interactive = false;
         Element& element = BeginRichTextElement(id, options, state->Flattened.LinkCount > 0, &interactive);

@@ -1,5 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/text/text.h"
+#include "loopui/platform/text/text_internal.h"
 #include "loopui/core/types/arena.h"
 
 #include <dwrite_3.h>
@@ -40,37 +41,11 @@ namespace
         u32 Count = 0;
     };
 
-    InstalledFamilyList EnumerateInstalledFamilies()
+    void AppendCollectionFamilies(IDWriteFontCollection* collection, SArena* storage, Renderer::Typography::FontFamily* items,
+        u32* count, bool deduplicate)
     {
-        InstalledFamilyList result = {};
-
-        IDWriteFactory* factory = nullptr;
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&factory)))
-            || !factory)
-        {
-            Log::Error("Typography: could not create a DirectWrite factory to enumerate fonts");
-            return result;
-        }
-
-        IDWriteFontCollection* collection = nullptr;
-        if (FAILED(factory->GetSystemFontCollection(&collection, false)) || !collection)
-        {
-            Log::Error("Typography: could not obtain the system font collection");
-            factory->Release();
-            return result;
-        }
-
-        u32 familyCount = collection->GetFontFamilyCount();
-        if (familyCount == 0)
-        {
-            collection->Release();
-            factory->Release();
-            return result;
-        }
-
-        result.Storage = SArena_Create({ .Name = "font list", .Reserve = 64ull << 20, .Flags = SArenaFlag::Untracked });
-        result.Items = SArena_PushArrayRaw<Renderer::Typography::FontFamily>(result.Storage, familyCount);
-
+        if (!collection) return;
+        const u32 familyCount = collection->GetFontFamilyCount();
         for (u32 i = 0; i < familyCount; i++)
         {
             IDWriteFontFamily* family = nullptr;
@@ -93,7 +68,7 @@ namespace
             UINT32 length = 0;
             if (SUCCEEDED(names->GetStringLength(localeIndex, &length)) && length > 0)
             {
-                SChar* name = SArena_PushArrayRaw<SChar>(result.Storage, (size_t)length + 1);
+                SChar* name = SArena_PushArrayRaw<SChar>(storage, (size_t)length + 1);
                 if (SUCCEEDED(names->GetString(localeIndex, ToWide(name), length + 1)))
                 {
                     bool isMonospaced = false;
@@ -116,26 +91,58 @@ namespace
                         font->Release();
                     }
 
-                    Renderer::Typography::FontFamily& info = result.Items[result.Count++];
-                    info.Name = name;
-                    info.IsMonospaced = isMonospaced;
+                    bool merged = false;
+                    if (deduplicate)
+                    {
+                        for (u32 j = 0; j < *count; j++)
+                        {
+                            if (SStr_CompareIgnoreCaseAscii(items[j].Name, name) == 0)
+                            {
+                                items[j].IsMonospaced = isMonospaced;
+                                merged = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!merged)
+                    {
+                        items[(*count)++] = { .Name = name, .IsMonospaced = isMonospaced };
+                    }
                 }
             }
 
             names->Release();
             family->Release();
         }
+    }
 
-        for (u32 i = 1; i < result.Count; i++)
+    InstalledFamilyList EnumerateSystemFamilies()
+    {
+        InstalledFamilyList result = {};
+
+        IDWriteFactory* factory = nullptr;
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&factory)))
+            || !factory)
         {
-            Renderer::Typography::FontFamily value = result.Items[i];
-            u32 j = i;
-            while (j > 0 && SStr_CompareIgnoreCaseAscii(value.Name, result.Items[j - 1].Name) < 0)
-            {
-                result.Items[j] = result.Items[j - 1];
-                j--;
-            }
-            result.Items[j] = value;
+            Log::Error("Typography: could not create a DirectWrite factory to enumerate fonts");
+            return result;
+        }
+
+        IDWriteFontCollection* collection = nullptr;
+        if (FAILED(factory->GetSystemFontCollection(&collection, false)) || !collection)
+        {
+            Log::Error("Typography: could not obtain the system font collection");
+            factory->Release();
+            return result;
+        }
+
+        const u32 familyCount = collection->GetFontFamilyCount();
+        if (familyCount > 0)
+        {
+            result.Storage = SArena_Create({ .Name = "system font list", .Reserve = 64ull << 20, .Flags = SArenaFlag::Untracked });
+            result.Items = SArena_PushArrayRaw<Renderer::Typography::FontFamily>(result.Storage, familyCount);
+            AppendCollectionFamilies(collection, result.Storage, result.Items, &result.Count, false);
+            Renderer::Typography::Internal::SortFamilies(result.Items, result.Count);
         }
 
         collection->Release();
@@ -143,12 +150,61 @@ namespace
         return result;
     }
 
-    const InstalledFamilyList& InstalledFamilies()
+    const InstalledFamilyList& SystemFamilies()
     {
-        static const InstalledFamilyList families = EnumerateInstalledFamilies();
+        static const InstalledFamilyList families = EnumerateSystemFamilies();
         return families;
     }
 
+    struct AppFontListState
+    {
+        IDWriteFontCollection* AppCollection = nullptr;
+        InstalledFamilyList Merged = {};
+        bool Dirty = false;
+    };
+
+    AppFontListState& AppFontState()
+    {
+        static AppFontListState state = {};
+        return state;
+    }
+
+    const InstalledFamilyList& InstalledFamilies()
+    {
+        AppFontListState& state = AppFontState();
+        if (!state.AppCollection) return SystemFamilies();
+        if (!state.Dirty) return state.Merged;
+
+        const InstalledFamilyList& system = SystemFamilies();
+        if (!state.Merged.Storage)
+        {
+            state.Merged.Storage = SArena_Create({ .Name = "merged font list", .Reserve = 4ull << 20, .Flags = SArenaFlag::Untracked });
+        }
+        else
+        {
+            SArena_Reset(state.Merged.Storage);
+        }
+
+        const u32 capacity = system.Count + state.AppCollection->GetFontFamilyCount();
+        state.Merged.Items = capacity ? SArena_PushArrayRaw<Renderer::Typography::FontFamily>(state.Merged.Storage, capacity) : nullptr;
+        state.Merged.Count = system.Count;
+        if (system.Count) memcpy(state.Merged.Items, system.Items, system.Count * sizeof(Renderer::Typography::FontFamily));
+
+        AppendCollectionFamilies(state.AppCollection, state.Merged.Storage, state.Merged.Items, &state.Merged.Count, true);
+        Renderer::Typography::Internal::SortFamilies(state.Merged.Items, state.Merged.Count);
+        state.Dirty = false;
+        return state.Merged;
+    }
+}
+
+void Renderer::Typography::Internal::RefreshInstalledFamilies(void* appCollection)
+{
+    AppFontListState& state = AppFontState();
+    auto* next = (IDWriteFontCollection*)appCollection;
+    if (next) next->AddRef();
+    if (state.AppCollection) state.AppCollection->Release();
+    state.AppCollection = next;
+    state.Dirty = next != nullptr;
 }
 
 const SChar* Renderer::Typography::FamilyName(FontRole role)
@@ -161,18 +217,12 @@ const SChar* Renderer::Typography::FamilyName(FontRole role)
         return S("Segoe UI Emoji");
     case FontRole::Monospace:
         return S("Consolas");
+    case FontRole::Serif:
+        return S("Georgia");
     }
 
     S_FAIL_IF(true);
     return SystemUIFamily();
-}
-
-const SChar* Renderer::Typography::ResolveFamily(const SChar* requested)
-{
-    if (!requested || requested[0] == u'\0') return SystemUIFamily();
-    if (SStr_Compare(requested, SystemUIFamilyToken) == 0) return SystemUIFamily();
-    if (SStr_Compare(requested, MonospaceFamilyToken) == 0) return FamilyName(FontRole::Monospace);
-    return requested;
 }
 
 u32 Renderer::Typography::GetInstalledFamilies(const FontFamily** outFamilies)

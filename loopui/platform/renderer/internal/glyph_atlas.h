@@ -106,6 +106,7 @@ namespace Renderer::GlyphAtlas
     void OnDeviceLost();
 
     void OnRasterizationParamsChanged();
+    void InvalidateMetrics();
 
     void BeginFrame(SArena* frameArena, f32 dpiScale);
 

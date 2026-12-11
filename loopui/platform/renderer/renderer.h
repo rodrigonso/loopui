@@ -23,17 +23,17 @@ namespace Renderer
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color);
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth);
     void DrawPath(PathView path, const PathStyle& style);
-    void DrawString(SString string, Rect32 rect, Color color, const SChar* fontFamily = nullptr, u16 fontSize = 0, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u16 styleFlags = TextStyle_None);
-    void DrawString(SString string, Rect32 rect, Color defaultColor, const TextSpan* spans, u32 spanCount, const SChar* fontFamily = nullptr, u16 fontSize = 0, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u16 styleFlags = TextStyle_None);
+    void DrawString(SString string, Rect32 rect, Color color, FontSpec font = {}, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u8 decorations = TextDecoration_None, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);
+    void DrawString(SString string, Rect32 rect, Color defaultColor, const TextSpan* spans, u32 spanCount, FontSpec font = {}, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u8 decorations = TextDecoration_None, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);
     void DrawIcon(Icons::Icon icon, Rect32 position, Color color, u16 fontSize = 0, TextAlign align = TextAlign::Center);
 
-    FontMetrics MeasureFontMetrics(const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
-    Size16 MeasureString(SString string, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
-    Size16 MeasureString(const SChar* chars, u32 length, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
-    InlineMetrics MeasureInlineText(SString string, const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
+    FontMetrics MeasureFontMetrics(FontSpec font = {});
+    Size16 MeasureString(SString string, FontSpec font = {});
+    Size16 MeasureString(const SChar* chars, u32 length, FontSpec font = {});
+    InlineMetrics MeasureInlineText(SString string, FontSpec font = {});
     InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize = 0);
-    u16 MeasureInlineLineHeight(const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
-    InlineMetrics MeasureInlineFaceMetrics(const SChar* fontFamily = nullptr, u16 fontSize = 0, u16 styleFlags = TextStyle_None);
+    u16 MeasureInlineLineHeight(FontSpec font = {});
+    InlineMetrics MeasureInlineFaceMetrics(FontSpec font = {});
 
     void PushClipRect(Rect32 rect, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void PopClipRect();

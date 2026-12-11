@@ -4,20 +4,7 @@
 
 namespace UI::RichText
 {
-    struct Span
-    {
-        u32 Start = 0;
-        u32 Length = 0;
-        Opt<Color> TextColor = {};
-        Opt<Color> BackgroundColor = {};
-        Opt<Color> DecorationColor = {};
-        Opt<u16> StyleFlags = {};
-        const SChar* FontFamily = nullptr;
-        u16 FontSize = 0;
-        u16 CornerRadius = 0;
-        u16 HorizontalPadding = 0;
-        Opt<u32> LinkId = {};
-    };
+    using Span = UI::TextSpan;
 
     struct Options : OptionsBase<Options,
         OptionCap::Text | OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>

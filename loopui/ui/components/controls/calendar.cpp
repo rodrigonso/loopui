@@ -539,17 +539,28 @@ namespace UI::Calendar
                     u64 key = (u64)(i64)day.Year * 10000 + (u64)day.Month * 100 + day.Day;
                     Element& cellElement = BeginContainer<DayResult>(KeyedID(id, key), cellOptions);
                     DayResult::Data& cellData = cellElement.DataAs<DayResult>();
-                    cellData = { label, day, isEndpoint, inSpan, isToday, outside };
-                    const TextOptions labelOptions =
-                        TextOptions{}.FontSize(fontSize).FontColor(textColor).TextAlign(Renderer::TextAlign::Center);
-                    if (Internal::PrepareLabel(&cellData.LabelText, label, labelOptions))
+                    cellData.Label = label;
+                    cellData.Day = day;
+                    cellData.Selected = isEndpoint;
+                    cellData.InRange = inSpan;
+                    cellData.Today = isToday;
+                    cellData.Outside = outside;
+                    ElementText labelText = {};
+                    labelText.FontSize = fontSize;
+                    labelText.FontColor = textColor;
+                    labelText.Alignment = Renderer::TextAlign::Center;
+                    if (Internal::PrepareLabel(&cellData.LabelText, label, labelText))
                     {
                         cellElement.Style.RenderBackground = RenderDayCell;
                         cellElement.Measure = MeasureDayCell;
                     }
                     else
                     {
-                        Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
+                        cellData.LabelText = {};
+                        TextOptions labelOptions;
+                        labelOptions.Text = labelText;
+                        labelOptions.Text.Wrapping = labelOptions.Text.Wrapping.Or(TextWrap::NoWrap);
+                        Text(S("__label"), label, labelOptions);
                     }
                     const ElementResult cellResult = EndContainer();
                     if (enabled)

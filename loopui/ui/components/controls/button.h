@@ -80,10 +80,10 @@ namespace UI
         static constexpr const SChar* TypeName = LOOPUI_S("button");
         struct Data
         {
-            SString Label = {};
-            ButtonVariant Variant = ButtonVariant::Secondary;
-            Icons::Icon Icon = {};
             TextResult::Data LabelText = {};
+            SString Label = {};
+            Icons::Icon Icon = {};
+            ButtonVariant Variant = ButtonVariant::Secondary;
             bool Loading = false;
             bool Toggled = false;
         };
@@ -95,7 +95,8 @@ namespace UI
         static constexpr const SChar* TypeName = LOOPUI_S("iconButton");
     };
 
-    ButtonResult Button(const SChar* id, SString label, const ButtonOptions& options = {});
+    ButtonResult Button(const SChar* id, SString label);
+    ButtonResult Button(const SChar* id, SString label, const ButtonOptions& options);
     IconButtonResult IconButton(const SChar* id, Icons::Icon icon, const ButtonOptions& options = {});
 
     Element& BeginButton(const SChar* id, const ButtonOptions& options = {},

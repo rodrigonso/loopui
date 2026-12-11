@@ -21,7 +21,7 @@ namespace UI
         {
             const u16 iconSize = (u16)((f32)fontSize * Theme::Type::Caption / Theme::Type::Compact + 0.5f);
             const Renderer::InlineMetrics icon = Renderer::MeasureIcon(IconId::Close, iconSize);
-            const u16 lineHeight = Renderer::MeasureInlineLineHeight(fontFamily, fontSize);
+            const u16 lineHeight = Renderer::MeasureInlineLineHeight({ fontFamily, fontSize });
             const Padding pad = FitAffixPadding(icon.Natural.Width, icon.LineBox.Height, Sp(Theme::Spacing::XXS), lineHeight);
             const u16 radius = ClampCornerRadius(ControlCornerRadius(size), (f32)lineHeight, (f32)lineHeight);
             return IconButton(S("__remove"), IconId::Close,
@@ -55,7 +55,7 @@ namespace UI
     u16 ChipHeight(Opt<ComponentSize> size)
     {
         const ComponentSize resolved = EffectiveComponentSize(size);
-        const u16 lineHeight = Renderer::MeasureInlineLineHeight(nullptr, BadgeFontSize(resolved));
+        const u16 lineHeight = Renderer::MeasureInlineLineHeight({ nullptr, BadgeFontSize(resolved) });
         return (u16)(lineHeight + 2 * RowVerticalPadding(resolved) + c_controlBorderFrame);
     }
 

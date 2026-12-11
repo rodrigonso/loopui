@@ -6,13 +6,12 @@ namespace UI::TextEditor
 {
     inline constexpr size_t BufferReserve = 256ull * 1024ull * 1024ull;
 
-    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face>
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face | OptionCap::LineHeight>
     {
         const SChar* _Placeholder = nullptr;
         TextHighlightCallback _Highlights = nullptr;
         void* _HighlightsUserData = nullptr;
 
-        f32 _LineHeight = 0.0f;
         u32 _MaxLength = 0;
         u32 _GutterMinDigits = 1;
         Opt<u16> _GutterLeftPad = {};
@@ -63,11 +62,6 @@ namespace UI::TextEditor
         Options& ScrollPastEnd(bool v = true)
         {
             _ScrollPastEnd = v;
-            return *this;
-        }
-        Options& LineHeight(f32 multiplier)
-        {
-            _LineHeight = multiplier;
             return *this;
         }
         Options& GutterMinDigits(u32 digits)

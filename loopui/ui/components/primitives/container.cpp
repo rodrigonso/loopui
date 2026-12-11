@@ -8,9 +8,7 @@ namespace UI
 {
     void Internal::ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow)
     {
-        const ElementText& text = options.Text;
-        const bool hasText = text.FontColor || text.FontFamily || text.FontSize || text.StyleFlags || text.Alignment || text.Wrapping
-                             || (inheritOverflow && text.Overflow);
+        const bool hasText = options.Text.HasInherited(inheritOverflow);
         if (!options._Size && !hasText)
         {
             element.PushedInheritedStyle = false;
@@ -32,14 +30,16 @@ namespace UI
 
         if (hasText)
         {
-            style.FontColor = text.FontColor;
+            style.Text = options.Text;
+            style.Text.MaxLines = 0;
+            style.Text.Decorations = Renderer::TextDecoration_None;
+            style.Text.DecorationColor = {};
+            style.Text.DecorationThickness = 0.0f;
+            style.Text.ExtMask &= (u8)~(ElementText::Ext_Decorations | ElementText::Ext_DecorationColor
+                                        | ElementText::Ext_DecorationThickness | ElementText::Ext_MaxLines);
+            if (!inheritOverflow) style.Text.Overflow = {};
             // Copied for the frame: the family the caller named may not outlive this call.
-            if (text.FontFamily) style.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), text.FontFamily));
-            style.FontSize = text.FontSize;
-            if (text.StyleFlags) style.StyleFlags = (u16)(*text.StyleFlags & InheritedStyleFlags);
-            style.TextAlign = text.Alignment;
-            style.Wrapping = text.Wrapping;
-            if (inheritOverflow) style.Overflow = text.Overflow;
+            if (options.Text.FontFamily) style.Text.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), options.Text.FontFamily));
         }
 
         PushInheritedStyle(style);

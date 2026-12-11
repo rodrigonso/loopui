@@ -168,9 +168,8 @@ namespace UI::TagInput
                                            .Border(Border(0))
                                            .FontSize(fontSize)
                                            .SuppressKeyboardFocusRing();
-            field.Text.FontFamily = options.Text.FontFamily;
-            field.Text.FontColor = options.Text.FontColor;
-            field.Text.StyleFlags = options.Text.StyleFlags;
+            field.Text = options.Text.WithDefaults(field.Text);
+            field.Text.FontSize = fontSize;
             return field;
         }
     }
@@ -268,7 +267,7 @@ namespace UI::TagInput
 
         bool removed = false;
 
-        const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.FontFamily, fontSize);
+        const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.ToFontSpec(fontSize));
         const u16 tallest = max(ChipHeight(size), lineHeight);
         const f32 inner = ComputeControlHeightNoBorder(size);
         const u16 padV = inner > (f32)tallest ? (u16)((inner - (f32)tallest) / 2.0f) : (u16)0;

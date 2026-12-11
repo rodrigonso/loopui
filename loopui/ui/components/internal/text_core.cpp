@@ -133,11 +133,10 @@ namespace UI::TextCore
         u32 ParagraphCount = 0;
         u32 TextRevision = 0;
         f32 WrapWidth = 0.0f;
-        f32 LineHeightMultiplier = 0.0f;
-        const SChar* FontFamily = nullptr; // the current layout's copy
-        u16 FontSize = 0;
-        u16 StyleFlags = 0;
+        f32 LineHeightOverride = 0.0f;
+        Renderer::FontSpec Font = {}; // Font.Family is the current layout's copy
         u32 MetricsGeneration = 0;
+        u32 FontGeneration = 0;
         u64 SpansHash = 0;
         u8 Invalid : 1 = false;
     };
@@ -205,7 +204,7 @@ namespace UI::TextCore
                 state->Flow.Shapes = nullptr;
                 state->Flow.Storage = {};
                 state->Flow.Current = nullptr;
-                state->Flow.FontFamily = nullptr;
+                state->Flow.Font.Family = nullptr;
                 state->Flow.Paragraphs = nullptr;
                 state->Flow.ParagraphCount = 0;
                 UI::Internal::DeferFrameCleanup(ReleaseRetiredLayout, retired);
@@ -268,20 +267,18 @@ namespace UI::TextCore
         };
         constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
         constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
-        constexpr u32 c_fontFamilyCapacity = 32;
 
         SArena* g_frameTextArena = nullptr;
         SArray<Run*> g_frameRuns = {};
 
         RunCache g_labelRuns = {};
         bool g_labelsInitialized = false;
-        u32 g_labelCheckedFrame = 0;
+        u32 g_labelCheckedMetricsGen = 0;
+        u32 g_labelCheckedFontGen = 0;
         LayoutCache g_layoutCache = {};
 
         SArena* g_fontFamilyArena = nullptr;
-        const SChar* g_fontFamilies[c_fontFamilyCapacity] = {};
-        u32 g_fontFamilyCount = 0;
-        const SChar* g_lastFontFamilyIn = nullptr;
+        SArray<const SChar*> g_fontFamilies = {};
         const SChar* g_lastFontFamilyOut = nullptr;
         bool g_textCleanupRegistered = false;
 
@@ -312,7 +309,7 @@ namespace UI::TextCore
 
         size_t StorageBytesFor(const Renderer::Text::ShapeRequest& request)
         {
-            const size_t units = (size_t)request.Length + request.SpanCount + (request.FontFamily ? SStr_Length(request.FontFamily) : 0);
+            const size_t units = (size_t)request.Length + request.SpanCount + (request.Font.Family ? SStr_Length(request.Font.Family) : 0);
             return c_storageSlackBytes + units * c_storageBytesPerUnit;
         }
 
@@ -499,7 +496,8 @@ namespace UI::TextCore
             run.Storage = storage;
             run.Request = request;
             run.Request.Text = CopyText(arena, request.Text, request.Length);
-            run.Request.FontFamily = request.FontFamily ? CopyText(arena, request.FontFamily, SStr_Length(request.FontFamily)) : nullptr;
+            run.Request.Font = request.Font.Sanitized();
+            run.Request.Font.Family = request.Font.Family ? CopyText(arena, request.Font.Family, SStr_Length(request.Font.Family)) : nullptr;
             if (request.SpanCount)
             {
                 auto* spans = SArena_PushArrayRaw<Renderer::Text::StyleSpan>(arena, request.SpanCount);
@@ -508,8 +506,9 @@ namespace UI::TextCore
                     spans[i] = request.Spans[i];
                     spans[i].Start = min(spans[i].Start, request.Length);
                     spans[i].Length = min(spans[i].Length, request.Length - spans[i].Start);
-                    spans[i].FontFamily = spans[i].FontFamily
-                        ? CopyText(arena, spans[i].FontFamily, SStr_Length(spans[i].FontFamily)) : nullptr;
+                    spans[i].Font = spans[i].Font.Sanitized();
+                    spans[i].Font.Family = spans[i].Font.Family
+                        ? CopyText(arena, spans[i].Font.Family, SStr_Length(spans[i].Font.Family)) : nullptr;
                 }
                 run.Request.Spans = spans;
             }
@@ -628,11 +627,12 @@ namespace UI::TextCore
         }
 
         void DrawNative(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
-            u16 decorations, const Renderer::Text::PaintSpan* paints, u32 paintCount)
+            u8 decorations, const Renderer::Text::PaintSpan* paints, u32 paintCount, Opt<Color> decorationColor = {},
+            f32 decorationThickness = 0.0f)
         {
             Run* run = range.Text;
             Renderer::Text::DrawRange(&run->Shaped, run->Request.Text, range.Start, range.Length, rect, color, align, overflow,
-                range.VisualClusters, range.VisualClusterCount, decorations, paints, paintCount);
+                range.VisualClusters, range.VisualClusterCount, decorations, paints, paintCount, decorationColor, decorationThickness);
         }
 
         bool EnsureOverflowMarker(Run* run, Renderer::TextOverflow overflow)
@@ -665,11 +665,6 @@ namespace UI::TextCore
             return prepared;
         }
 
-        bool SameString(const SChar* a, const SChar* b)
-        {
-            return a == b || (a && b && SStr_Compare(a, b) == 0);
-        }
-
         u64 HashSpans(const Renderer::Text::StyleSpan* spans, u32 spanCount, u32 maxLength = UINT32_MAX)
         {
             u64 hash = 14695981039346656037ull;
@@ -681,27 +676,19 @@ namespace UI::TextCore
                 const u32 start = min(span.Start, maxLength);
                 add(start);
                 add(min(span.Length, maxLength - start));
-                add(Renderer::Text::FontStyleFlags(span.StyleFlags));
-                add(span.FontSize);
-                if (span.FontFamily)
-                    for (const SChar* c = span.FontFamily; *c; c++) add((u16)*c);
-                add(span.FontFamily != nullptr);
+                hash = Renderer::Text::HashFontSpec(span.Font, hash);
             }
             return hash;
         }
 
-        u64 HashTextSpec(const SChar* text, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags,
+        u64 HashTextSpec(const SChar* text, u32 length, const Renderer::FontSpec& font,
             const Renderer::Text::StyleSpan* spans, u32 spanCount)
         {
             u64 hash = 14695981039346656037ull;
             const auto add = [&hash](u32 value) { hash = (hash ^ value) * 1099511628211ull; };
             for (u32 i = 0; i < length; i++) add((u16)text[i]);
             add(length);
-            if (fontFamily)
-                for (const SChar* c = fontFamily; *c; c++) add((u16)*c);
-            add(fontFamily != nullptr);
-            add(fontSize);
-            add(Renderer::Text::FontStyleFlags(styleFlags));
+            hash = Renderer::Text::HashFontSpec(font, hash);
             if (spanCount)
             {
                 const u64 sh = HashSpans(spans, spanCount, length);
@@ -711,35 +698,31 @@ namespace UI::TextCore
             return hash;
         }
 
-        bool SameTextSpec(const SChar* textA, u32 lenA, const SChar* fontA, u16 sizeA, u16 styleA,
-            const Renderer::Text::StyleSpan* spansA, u32 spanCountA, const SChar* textB, u32 lenB, const SChar* fontB, u16 sizeB,
-            u16 styleB, const Renderer::Text::StyleSpan* spansB, u32 spanCountB)
+        bool SameTextSpec(const SChar* textA, u32 lenA, const Renderer::FontSpec& fontA,
+            const Renderer::Text::StyleSpan* spansA, u32 spanCountA, const SChar* textB, u32 lenB, const Renderer::FontSpec& fontB,
+            const Renderer::Text::StyleSpan* spansB, u32 spanCountB)
         {
-            if (lenA != lenB || sizeA != sizeB
-                || Renderer::Text::FontStyleFlags(styleA) != Renderer::Text::FontStyleFlags(styleB)
-                || spanCountA != spanCountB || !SameString(fontA, fontB)) return false;
+            if (lenA != lenB || fontA != fontB || spanCountA != spanCountB) return false;
             if (lenA && textA != textB && memcmp(textA, textB, (size_t)lenA * sizeof(SChar)) != 0) return false;
             for (u32 i = 0; i < spanCountA; i++)
             {
                 const auto& x = spansA[i];
                 const auto& y = spansB[i];
                 const u32 start = min(y.Start, lenB);
-                if (x.Start != start || x.Length != min(y.Length, lenB - start)
-                    || Renderer::Text::FontStyleFlags(x.StyleFlags) != Renderer::Text::FontStyleFlags(y.StyleFlags)
-                    || x.FontSize != y.FontSize || !SameString(x.FontFamily, y.FontFamily)) return false;
+                if (x.Start != start || x.Length != min(y.Length, lenB - start) || x.Font != y.Font) return false;
             }
             return true;
         }
 
         u64 RequestHash(const Renderer::Text::ShapeRequest& r)
         {
-            return HashTextSpec(r.Text, r.Length, r.FontFamily, r.FontSize, r.StyleFlags, r.Spans, r.SpanCount);
+            return HashTextSpec(r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
         }
 
         bool SameRequest(const Renderer::Text::ShapeRequest& a, const Renderer::Text::ShapeRequest& b)
         {
-            return SameTextSpec(a.Text, a.Length, a.FontFamily, a.FontSize, a.StyleFlags, a.Spans, a.SpanCount,
-                b.Text, b.Length, b.FontFamily, b.FontSize, b.StyleFlags, b.Spans, b.SpanCount);
+            return SameTextSpec(a.Text, a.Length, a.Font, a.Spans, a.SpanCount,
+                b.Text, b.Length, b.Font, b.Spans, b.SpanCount);
         }
     }
 
@@ -758,28 +741,40 @@ namespace UI::TextCore
 
     namespace
     {
-        void DrawShaped(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
-            u16 decorations, const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0)
+        struct EllipsisLayout
         {
-            if (!range.Text || !range.Length || (!color.A && !paintCount)) return;
+            ShapedRange Prefix = {};
+            ShapedRange Marker = {};
+            Rect32 PrefixRect = {};
+            Rect32 MarkerRect = {};
+            Renderer::TextAlign LeftAlign = Renderer::TextAlign::MiddleLeft;
+            bool Ellipsized = false;
+        };
+
+        bool ResolveEllipsisLayout(const ShapedRange& range, Rect32 rect, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+            bool forceEllipsis, EllipsisLayout* out)
+        {
+            *out = {};
+            if (!range.Text || (!range.Length && !forceEllipsis)) return false;
             Run* run = range.Text;
             const f32 available = (f32)max(0, rect.Right - rect.Left);
-            if (overflow != Renderer::TextOverflow::Ellipsis || range.Width <= available)
-            {
-                DrawNative(range, rect, color, align,
-                    overflow == Renderer::TextOverflow::Ellipsis ? Renderer::TextOverflow::Hidden : overflow, decorations, paints, paintCount);
-                return;
-            }
+            const bool needsEllipsis = overflow == Renderer::TextOverflow::Ellipsis && (forceEllipsis || range.Width > available + 0.01f);
+            if (!needsEllipsis) return false;
             if (!run->Ellipsis)
             {
                 Log::Error("TextCore: ellipsis must be prepared before drawing");
-                return;
+                return false;
             }
 
             Run* marker = run->Ellipsis;
             const ShapedRange markerRange = PrepareGeometry(marker, 0, marker->Request.Length);
             const i32 markerWidth = (i32)ceilf(markerRange.Width);
-            const u32 end = Fit(*run, range.Start, range.Length, max(0.0f, available - (f32)markerWidth));
+            u32 end = range.Length ? Fit(*run, range.Start, range.Length, max(0.0f, available - (f32)markerWidth)) : range.Start;
+            if (forceEllipsis)
+            {
+                while (end > range.Start && (run->Request.Text[end - 1] == u' ' || run->Request.Text[end - 1] == u'\t'))
+                    end--;
+            }
             const ShapedRange prefix = PrepareGeometry(run, range.Start, end - range.Start);
             const i32 prefixWidth = (i32)ceilf(prefix.Width);
             const i32 slack = max(0, (i32)available - prefixWidth - markerWidth);
@@ -794,37 +789,81 @@ namespace UI::TextCore
             case Renderer::TextAlign::BottomRight: left += slack; break;
             default: break;
             }
+            Renderer::TextAlign leftAlign = align;
             switch (align)
             {
             case Renderer::TextAlign::TopCenter:
-            case Renderer::TextAlign::TopRight: align = Renderer::TextAlign::TopLeft; break;
+            case Renderer::TextAlign::TopRight: leftAlign = Renderer::TextAlign::TopLeft; break;
             case Renderer::TextAlign::BottomCenter:
-            case Renderer::TextAlign::BottomRight: align = Renderer::TextAlign::BottomLeft; break;
+            case Renderer::TextAlign::BottomRight: leftAlign = Renderer::TextAlign::BottomLeft; break;
             case Renderer::TextAlign::Center:
-            case Renderer::TextAlign::MiddleRight: align = Renderer::TextAlign::MiddleLeft; break;
+            case Renderer::TextAlign::MiddleRight: leftAlign = Renderer::TextAlign::MiddleLeft; break;
             default: break;
             }
-            const u32 logical = run->Boundaries[BoundaryIndex(*run, range.Start)].LogicalCluster;
-            const bool rtl = logical < run->Shaped.ClusterCount
-                && (run->Shaped.Clusters[run->Shaped.LogicalClusters[logical]].BidiLevel & 1);
+            bool rtl = false;
+            if (range.Length > 0)
+            {
+                const u32 logical = run->Boundaries[BoundaryIndex(*run, range.Start)].LogicalCluster;
+                rtl = logical < run->Shaped.ClusterCount
+                    && (run->Shaped.Clusters[run->Shaped.LogicalClusters[logical]].BidiLevel & 1);
+            }
             Rect32 prefixRect = rect;
             Rect32 markerRect = rect;
             prefixRect.Left = left + (rtl ? markerWidth : 0);
             prefixRect.Right = min(rect.Right, prefixRect.Left + prefixWidth);
             markerRect.Left = rtl ? left : prefixRect.Right;
             markerRect.Right = min(rect.Right, markerRect.Left + markerWidth);
-            Color markerColor = color;
-            u16 markerDecorations = decorations;
-            const u32 last = end > range.Start ? end - 1 : range.Start;
-            for (u32 i = 0; i < paintCount; i++)
+
+            out->Prefix = prefix;
+            out->Marker = markerRange;
+            out->PrefixRect = prefixRect;
+            out->MarkerRect = markerRect;
+            out->LeftAlign = leftAlign;
+            out->Ellipsized = true;
+            return true;
+        }
+
+        void DrawShaped(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+            u8 decorations, const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, bool forceEllipsis = false,
+            Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
+        {
+            if (!range.Text || (!range.Length && !forceEllipsis)
+                || !Renderer::Text::HasVisiblePaint(color, decorations, decorationColor, paintCount)) return;
+            EllipsisLayout el = {};
+            if (!ResolveEllipsisLayout(range, rect, align, overflow, forceEllipsis, &el))
             {
-                if (last < paints[i].Start || last - paints[i].Start >= paints[i].Length) continue;
-                markerColor = paints[i].TextColor.Or(color);
-                markerDecorations = paints[i].Decorations.Or(decorations);
+                if (overflow == Renderer::TextOverflow::Ellipsis && (forceEllipsis || range.Width > (f32)max(0, rect.Right - rect.Left) + 0.01f))
+                    return;
+                DrawNative(range, rect, color, align,
+                    overflow == Renderer::TextOverflow::Ellipsis ? Renderer::TextOverflow::Hidden : overflow, decorations, paints, paintCount,
+                    decorationColor, decorationThickness);
+                return;
             }
-            if (prefix.Length)
-                DrawNative(prefix, prefixRect, color, align, Renderer::TextOverflow::Hidden, decorations, paints, paintCount);
-            DrawNative(markerRange, markerRect, markerColor, align, Renderer::TextOverflow::Hidden, markerDecorations, nullptr, 0);
+
+            Color markerColor = color;
+            u8 markerDecorations = decorations;
+            Opt<Color> markerDecoColor = decorationColor;
+            f32 markerDecoThickness = decorationThickness;
+            const u32 end = el.Prefix.Start + el.Prefix.Length;
+            if (end > range.Start)
+            {
+                const u32 last = end - 1;
+                for (u32 i = 0; i < paintCount; i++)
+                {
+                    if (last < paints[i].Start || last - paints[i].Start >= paints[i].Length) continue;
+                    markerColor = paints[i].TextColor.Or(color);
+                    markerDecorations = paints[i].Decorations.Or(decorations);
+                    if (paints[i].DecorationColor) markerDecoColor = paints[i].DecorationColor;
+                    if (paints[i].DecorationThickness > 0.0f) markerDecoThickness = paints[i].DecorationThickness;
+                }
+            }
+            if (el.Prefix.Length)
+            {
+                DrawNative(el.Prefix, el.PrefixRect, color, el.LeftAlign, Renderer::TextOverflow::Hidden, decorations, paints, paintCount,
+                    decorationColor, decorationThickness);
+            }
+            DrawNative(el.Marker, el.MarkerRect, markerColor, el.LeftAlign, Renderer::TextOverflow::Hidden, markerDecorations, nullptr, 0,
+                markerDecoColor, markerDecoThickness);
         }
 
         PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena, Renderer::TextOverflow overflow)
@@ -920,12 +959,12 @@ namespace UI::TextCore
                 g_labelRuns.Cache.ClearEpoch = 1;
                 g_labelsInitialized = true;
             }
-            const u32 frame = GetCurrentFrame();
-            if (g_labelCheckedFrame != frame)
+            const u32 metricsGen = Renderer::GetFontMetricsGeneration();
+            const u32 fontGen = Renderer::GetDefaultFontGeneration();
+            if (g_labelCheckedMetricsGen != metricsGen || g_labelCheckedFontGen != fontGen)
             {
-                g_labelCheckedFrame = frame;
-                const u32 metricsGen = Renderer::GetFontMetricsGeneration();
-                const u32 fontGen = Renderer::GetDefaultFontGeneration();
+                g_labelCheckedMetricsGen = metricsGen;
+                g_labelCheckedFontGen = fontGen;
                 if (g_layoutCache.Cache.OwnedArena && (g_layoutCache.Generation != metricsGen || g_layoutCache.FontGeneration != fontGen))
                 {
                     ClearCachedLayouts();
@@ -958,13 +997,13 @@ namespace UI::TextCore
             if (g_labelsInitialized) ClearRuns(&g_labelRuns);
             g_labelRuns = {};
             g_labelsInitialized = false;
-            g_labelCheckedFrame = 0;
+            g_labelCheckedMetricsGen = 0;
+            g_labelCheckedFontGen = 0;
             SArena_Release(g_frameTextArena);
             g_frameTextArena = nullptr;
             SArena_Release(g_fontFamilyArena);
             g_fontFamilyArena = nullptr;
-            g_fontFamilyCount = 0;
-            g_lastFontFamilyIn = nullptr;
+            g_fontFamilies = {};
             g_lastFontFamilyOut = nullptr;
             g_textCleanupRegistered = false;
             ReleaseStoragePool();
@@ -973,37 +1012,35 @@ namespace UI::TextCore
     }
 
     void Draw(const PreparedRange* range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
-        u16 decorations)
+        u8 decorations, Opt<Color> decorationColor, f32 decorationThickness)
     {
-        if (range) DrawShaped(range->View, rect, color, align, overflow, decorations);
+        if (range) DrawShaped(range->View, rect, color, align, overflow, decorations, nullptr, 0, false, decorationColor, decorationThickness);
     }
 
     const SChar* InternFontFamily(const SChar* family)
     {
         if (!family || !family[0]) return nullptr;
-        if (family == g_lastFontFamilyIn || family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
+        if (family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
         CheckThread();
         EnsureTextCleanup();
-        for (u32 i = 0; i < g_fontFamilyCount; ++i)
+        for (u32 i = 0; i < g_fontFamilies.Count; ++i)
         {
-            if (g_fontFamilies[i] == family || SStr_Compare(g_fontFamilies[i], family) == 0)
+            if (g_fontFamilies.Data[i] == family || SStr_Compare(g_fontFamilies.Data[i], family) == 0)
             {
-                g_lastFontFamilyIn = family;
-                g_lastFontFamilyOut = g_fontFamilies[i];
+                g_lastFontFamilyOut = g_fontFamilies.Data[i];
                 return g_lastFontFamilyOut;
             }
         }
         const size_t length = SStr_Length(family);
-        if (g_fontFamilyCount < c_fontFamilyCapacity)
+        if (!g_fontFamilyArena)
         {
-            if (!g_fontFamilyArena) g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 64u * 1024u });
-            SChar* copy = CopyText(g_fontFamilyArena, family, length);
-            g_fontFamilies[g_fontFamilyCount++] = copy;
-            g_lastFontFamilyIn = family;
-            g_lastFontFamilyOut = copy;
-            return copy;
+            g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 1024u * 1024u });
+            g_fontFamilies = SArray_Make<const SChar*>(g_fontFamilyArena, 32);
         }
-        return CopyText(GetArena(), family, length);
+        SChar* copy = CopyText(g_fontFamilyArena, family, length);
+        SArray_Push(&g_fontFamilies, (const SChar*)copy);
+        g_lastFontFamilyOut = copy;
+        return copy;
     }
 
     Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics)
@@ -1013,7 +1050,7 @@ namespace UI::TextCore
         if (!run) return nullptr;
         if (!run->HasWholeMetrics)
         {
-            run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(request.FontFamily, request.FontSize, request.StyleFlags);
+            run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(request.Font);
             run->WholeMetrics.Natural.Width = run->WholeMetrics.LineBox.Width =
                 (u16)min(ceilf(Measure(*run, 0, run->Request.Length)), (f32)UINT16_MAX);
             bool hasBreak = false;
@@ -1044,12 +1081,12 @@ namespace UI::TextCore
         return run;
     }
 
-    bool TryReuseLabelRun(Run* run, u32 epoch, const Renderer::Text::ShapeRequest& request, LabelMetrics* outMetrics)
+    bool TryReuseLabelRun(Run* run, u32 epoch, const SChar* text, u32 length, LabelMetrics* outMetrics)
     {
         if (!run) return false;
         RunCache* labels = Labels();
-        if (epoch != labels->Cache.ClearEpoch || !run->HasWholeMetrics || run->Request.Length != request.Length
-            || (request.Length && memcmp(run->Request.Text, request.Text, (size_t)request.Length * sizeof(SChar)) != 0))
+        if (epoch != labels->Cache.ClearEpoch || !run->HasWholeMetrics || run->Request.Length != length
+            || (length && memcmp(run->Request.Text, text, (size_t)length * sizeof(SChar)) != 0))
         {
             return false;
         }
@@ -1445,10 +1482,10 @@ namespace UI::TextCore
             return count;
         }
 
-        Renderer::Text::ShapeRequest ShapeRequestFor(const SChar* text, u32 length, const SChar* fontFamily, u16 fontSize, u16 styleFlags,
+        Renderer::Text::ShapeRequest ShapeRequestFor(const SChar* text, u32 length, const Renderer::FontSpec& font,
             const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0)
         {
-            return { text, length, fontFamily, fontSize, styleFlags, spans, spanCount };
+            return { text, length, font, spans, spanCount };
         }
 
         void SliceParagraphSpans(SArena* arena, const Renderer::Text::StyleSpan* spans, u32 spanCount, u32 paraStart, u32 paraLength,
@@ -1506,11 +1543,11 @@ namespace UI::TextCore
             outShape->HasMetrics = true;
         }
 
-        bool AnalyzeParagraph(const SChar* text, u32 length, const SChar* fontFamily, u16 fontSize,
-            u16 styleFlags, const Renderer::Text::StyleSpan* spans, u32 spanCount, ParagraphShape* outShape)
+        bool AnalyzeParagraph(const SChar* text, u32 length, const Renderer::FontSpec& font,
+            const Renderer::Text::StyleSpan* spans, u32 spanCount, ParagraphShape* outShape)
         {
             *outShape = {};
-            Run* run = MakeRun(ShapeRequestFor(text, length, fontFamily, fontSize, styleFlags, spans, spanCount));
+            Run* run = MakeRun(ShapeRequestFor(text, length, font, spans, spanCount));
             if (!run) return false;
             BindRunToShape(run, outShape);
             return true;
@@ -1717,7 +1754,7 @@ namespace UI::TextCore
         }
 
         Layout* CreateLayout(SArena* arena, Paragraph* paragraphs, u32 paragraphCount, f32 lineHeight, const SChar* text,
-            const SChar* fontFamily, u16 fontSize, u16 styleFlags, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0)
+            Renderer::FontSpec font, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0)
         {
             Layout* layout = SArena_Push<Layout>(arena);
             layout->Paragraphs = paragraphs;
@@ -1729,20 +1766,18 @@ namespace UI::TextCore
             layout->LineCount = lineCount;
             layout->Text = text;
             layout->TextLength = paragraphCount ? paragraphs[paragraphCount - 1].Start + paragraphs[paragraphCount - 1].Length : 0;
-            if (fontFamily)
-            {
-                layout->FontFamily = SArena_PushCopy<SChar>(arena, fontFamily, (size_t)SStr_Length(fontFamily) + 1);
-            }
-            layout->FontSize = fontSize;
-            layout->StyleFlags = styleFlags;
+            layout->Font = font.Sanitized();
+            layout->Font.Family = font.Family
+                ? SArena_PushCopy<SChar>(arena, font.Family, (size_t)SStr_Length(font.Family) + 1) : nullptr;
             if (spans && spanCount > 0)
             {
                 auto* copied = SArena_PushArray<Renderer::Text::StyleSpan>(arena, spanCount);
                 for (u32 i = 0; i < spanCount; i++)
                 {
                     copied[i] = spans[i];
-                    copied[i].FontFamily = spans[i].FontFamily
-                        ? CopyText(arena, spans[i].FontFamily, SStr_Length(spans[i].FontFamily)) : nullptr;
+                    copied[i].Font = spans[i].Font.Sanitized();
+                    copied[i].Font.Family = spans[i].Font.Family
+                        ? CopyText(arena, spans[i].Font.Family, SStr_Length(spans[i].Font.Family)) : nullptr;
                 }
                 layout->Spans = copied;
                 layout->SpanCount = spanCount;
@@ -1787,7 +1822,7 @@ namespace UI::TextCore
             ReleasePair(&cache->Flow.Storage);
             cache->Flow.Shapes = nullptr;
             cache->Flow.Current = nullptr;
-            cache->Flow.FontFamily = nullptr;
+            cache->Flow.Font.Family = nullptr;
             cache->Flow.Paragraphs = nullptr;
             cache->Flow.ParagraphCount = 0;
         }
@@ -1824,8 +1859,8 @@ namespace UI::TextCore
                 WrapParagraph(&paragraphs[i], nextArena, scratch, wrapWidth, shapes[i], BreaksWords(cache));
             }
 
-            Layout* layout = CreateLayout(nextArena, paragraphs, count, cache->Flow.Current->LineHeight, text, cache->Flow.FontFamily,
-                cache->Flow.FontSize, cache->Flow.StyleFlags, cache->Flow.Current->Spans, cache->Flow.Current->SpanCount);
+            Layout* layout = CreateLayout(nextArena, paragraphs, count, cache->Flow.Current->LineHeight, text, cache->Flow.Font,
+                cache->Flow.Current->Spans, cache->Flow.Current->SpanCount);
 
             cache->Flow.Paragraphs = paragraphs;
             cache->Flow.ParagraphCount = count;
@@ -1836,12 +1871,11 @@ namespace UI::TextCore
             return true;
         }
 
-        void Rebuild(State* cache, SArena* scratch, const SChar* text, u32 length, f32 wrapWidth, const SChar* fontFamily, u16 fontSize,
-            u16 styleFlags, const Renderer::Text::StyleSpan* spans, u32 spanCount, f32 lineHeightMultiplier, bool shapeUsable, bool linesUsable)
+        void Rebuild(State* cache, SArena* scratch, const SChar* text, u32 length, f32 wrapWidth, Renderer::FontSpec font,
+            const Renderer::Text::StyleSpan* spans, u32 spanCount, bool shapeUsable, bool linesUsable, f32 lineHeightOverride)
         {
-            const Renderer::FontMetrics metrics = Renderer::MeasureFontMetrics(fontFamily, fontSize, styleFlags);
+            const Renderer::FontMetrics metrics = Renderer::MeasureFontMetrics(font);
             f32 lineHeight = metrics.LineHeight;
-            if (lineHeightMultiplier > 0.0f) lineHeight = max(lineHeight, ceilf((f32)fontSize * lineHeightMultiplier));
             text = NormalizeText(text, &length);
 
             Paragraph* ownedPrevious = cache->Flow.Paragraphs;
@@ -1906,8 +1940,7 @@ namespace UI::TextCore
                 u32 paraSpanCount = 0;
                 SliceParagraphSpans(scratch, spans, spanCount, paragraphs[i].Start, paragraphs[i].Length, &paraSpans, &paraSpanCount);
                 ParagraphShape analyzed = {};
-                if (AnalyzeParagraph(text + paragraphs[i].Start, paragraphs[i].Length, fontFamily, fontSize, styleFlags,
-                        paraSpans, paraSpanCount, &analyzed))
+                if (AnalyzeParagraph(text + paragraphs[i].Start, paragraphs[i].Length, font, paraSpans, paraSpanCount, &analyzed))
                 {
                     analyzedHere[i] = 1;
                     if (spanCount) lineHeight = max(lineHeight, analyzed.LineHeight);
@@ -1932,8 +1965,8 @@ namespace UI::TextCore
                 if (sourceShape->Retained) RetainFullShape(sourceShape->Retained, &fullShapeBytes, &shapes[i]);
             }
 
-            Layout* layout =
-                CreateLayout(nextArena, paragraphs, count, lineHeight, text, fontFamily, fontSize, styleFlags, spans, spanCount);
+            if (lineHeightOverride > 0.0f) lineHeight = lineHeightOverride;
+            Layout* layout = CreateLayout(nextArena, paragraphs, count, lineHeight, text, font, spans, spanCount);
 
             cache->Flow.Paragraphs = paragraphs;
             cache->Flow.ParagraphCount = count;
@@ -1993,54 +2026,48 @@ namespace UI::TextCore
         }
     }
 
-    const Layout* ResolveLayout(State* cache, SArena* scratch, f32 wrapWidth, const SChar* fontFamily, u16 fontSize, u16 styleFlags,
-        const Renderer::Text::StyleSpan* spans, u32 spanCount, f32 lineHeightMultiplier)
+    const Layout* ResolveLayout(State* cache, SArena* scratch, f32 wrapWidth, Renderer::FontSpec font,
+        const Renderer::Text::StyleSpan* spans, u32 spanCount, f32 lineHeightOverride)
     {
         if (!cache || !scratch) return nullptr;
+        font = font.Sanitized();
+        const f32 resolvedLineHeightOverride = lineHeightOverride > 0.0f ? lineHeightOverride : 0.0f;
         const SString content = GetText(cache);
         const SChar* text = content.Data->Base;
         const u32 length = content.Data->Length;
         const u32 revision = SString_Revision(content);
         const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
+        const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
         const u64 spansHash = spanCount ? HashSpans(spans, spanCount, length) : 0;
-        const f32 normalizedLineHeight = lineHeightMultiplier > 0.0f ? lineHeightMultiplier : 0.0f;
         const bool sameText =
             !cache->Flow.Invalid && cache->Flow.Current && cache->Flow.Current->TextLength == length
             && cache->Flow.Current->Text == text && cache->Flow.TextRevision == revision;
-        const bool sameFont = cache->Flow.FontFamily == fontFamily
-            || (cache->Flow.FontFamily && fontFamily && SStr_Compare(cache->Flow.FontFamily, fontFamily) == 0);
-        const bool sameShape = sameFont && cache->Flow.FontSize == fontSize
-                               && cache->Flow.LineHeightMultiplier == normalizedLineHeight
-                               && Renderer::Text::FontStyleFlags(cache->Flow.StyleFlags) == Renderer::Text::FontStyleFlags(styleFlags)
-                               && cache->Flow.MetricsGeneration == metricsGeneration && cache->Flow.SpansHash == spansHash;
+        const bool sameShape = cache->Flow.Font == font && cache->Flow.MetricsGeneration == metricsGeneration
+                               && cache->Flow.FontGeneration == fontGeneration && cache->Flow.SpansHash == spansHash;
         const bool sameWrap = cache->Flow.WrapWidth == wrapWidth;
+        const bool sameLineHeight = cache->Flow.LineHeightOverride == resolvedLineHeightOverride;
 
-        if (sameText && sameShape && sameWrap)
-        {
-            cache->Flow.StyleFlags = cache->Flow.Current->StyleFlags = styleFlags;
-            return cache->Flow.Current;
-        }
+        if (sameText && sameShape && sameWrap && sameLineHeight) return cache->Flow.Current;
 
         const SArenaTemp scratchTemp = SArena_BeginTemp(scratch);
-        const bool widthOnly = sameText && sameShape && !sameWrap;
+        const bool widthOnly = sameText && sameShape && !sameWrap && sameLineHeight;
         const bool rewrapped = widthOnly && RewrapWidth(cache, scratch, text, length, wrapWidth);
         if (!rewrapped)
         {
-            Rebuild(cache, scratch, text, length, wrapWidth, fontFamily, fontSize, styleFlags, spans, spanCount, normalizedLineHeight,
-                sameShape && cache->Flow.Current != nullptr, sameShape && sameWrap && cache->Flow.Current != nullptr);
+            Rebuild(cache, scratch, text, length, wrapWidth, font, spans, spanCount,
+                sameShape && cache->Flow.Current != nullptr, sameShape && sameWrap && cache->Flow.Current != nullptr,
+                resolvedLineHeightOverride);
         }
         SArena_EndTemp(scratchTemp);
 
         cache->Flow.TextRevision = revision;
         cache->Flow.Invalid = false;
         cache->Flow.WrapWidth = wrapWidth;
-        cache->Flow.LineHeightMultiplier = normalizedLineHeight;
-        cache->Flow.FontFamily = cache->Flow.Current->FontFamily;
-        cache->Flow.FontSize = fontSize;
-        cache->Flow.StyleFlags = styleFlags;
+        cache->Flow.LineHeightOverride = resolvedLineHeightOverride;
+        cache->Flow.Font = cache->Flow.Current->Font;
         cache->Flow.MetricsGeneration = metricsGeneration;
+        cache->Flow.FontGeneration = fontGeneration;
         cache->Flow.SpansHash = spansHash;
-        cache->Flow.Current->StyleFlags = styleFlags;
         return cache->Flow.Current;
     }
 
@@ -2091,7 +2118,7 @@ namespace UI::TextCore
 
         u64 LayoutRequestHash(const LayoutRequest& r)
         {
-            u64 hash = HashTextSpec(r.Text, r.Length, r.FontFamily, r.FontSize, r.StyleFlags, r.Spans, r.SpanCount);
+            u64 hash = HashTextSpec(r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
             const f32 wrapWidth = NormalizeWrapWidth(r.WrapWidth);
             u32 widthBits = 0;
             memcpy(&widthBits, &wrapWidth, sizeof(widthBits));
@@ -2101,8 +2128,8 @@ namespace UI::TextCore
         bool SameLayoutContent(const CachedLayout& entry, const LayoutRequest& r)
         {
             const Layout& l = entry.Value;
-            return SameTextSpec(l.Text, l.TextLength, l.FontFamily, l.FontSize, l.StyleFlags, l.Spans, l.SpanCount,
-                r.Text, r.Length, r.FontFamily, r.FontSize, r.StyleFlags, r.Spans, r.SpanCount);
+            return SameTextSpec(l.Text, l.TextLength, l.Font, l.Spans, l.SpanCount,
+                r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
         }
 
         bool SameLayoutRequest(const CachedLayout& entry, const LayoutRequest& request)
@@ -2127,7 +2154,7 @@ namespace UI::TextCore
         }
 
         const size_t before = arena->Used;
-        const u16 fontStyleFlags = Renderer::Text::FontStyleFlags(request.StyleFlags);
+        const Renderer::FontSpec font = request.Font.Sanitized();
         const f32 wrapWidth = NormalizeWrapWidth(request.WrapWidth);
         const SChar* ownedText = CopyText(arena, request.Text ? request.Text : S(""), request.Length);
 
@@ -2137,7 +2164,7 @@ namespace UI::TextCore
         ParagraphShape* shapes = SArena_PushArray<ParagraphShape>(arena, paragraphCount);
         InitializeParagraphs(ownedText, request.Length, paragraphs, shapes, paragraphCount);
 
-        f32 lineHeight = Renderer::MeasureFontMetrics(request.FontFamily, request.FontSize, fontStyleFlags).LineHeight;
+        f32 lineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
         for (u32 i = 0; i < paragraphCount; i++)
         {
             const SArenaTemp temp = SArena_BeginTemp(scratch);
@@ -2146,7 +2173,7 @@ namespace UI::TextCore
             SliceParagraphSpans(scratch, request.Spans, request.SpanCount, paragraphs[i].Start, paragraphs[i].Length,
                 &paraSpans, &paraSpanCount);
             const Renderer::Text::ShapeRequest shapeReq = ShapeRequestFor(ownedText + paragraphs[i].Start, paragraphs[i].Length,
-                request.FontFamily, request.FontSize, fontStyleFlags, paraSpans, paraSpanCount);
+                font, paraSpans, paraSpanCount);
             Run* run = RetainRun(labels, shapeReq);
             if (run)
             {
@@ -2162,8 +2189,8 @@ namespace UI::TextCore
         CachedLayout* entry = SArena_Push<CachedLayout>(arena);
         entry->Shapes = shapes;
         entry->WrapWidth = wrapWidth;
-        Layout* built = CreateLayout(arena, paragraphs, paragraphCount, lineHeight, ownedText, request.FontFamily, request.FontSize,
-            fontStyleFlags, request.Spans, request.SpanCount);
+        Layout* built = CreateLayout(arena, paragraphs, paragraphCount, lineHeight, ownedText, font,
+            request.Spans, request.SpanCount);
         entry->Value = *built;
         entry->Bytes = arena->Used - before;
         Internal::ArenaCache_Insert(&g_layoutCache.Cache, hash, entry);
@@ -2190,17 +2217,29 @@ namespace UI::TextCore
 
     const Layout* LayoutOf(const CachedLayout* layout) { return layout ? &layout->Value : nullptr; }
 
-    f32 UnwrappedContentWidth(const Layout* layout)
+    f32 UnwrappedContentWidth(const Layout* layout, u32 maxParagraphs)
     {
         f32 width = 0.0f;
         if (layout)
-            for (u32 i = 0; i < layout->ParagraphCount; i++)
+        {
+            const u32 count = maxParagraphs > 0 ? min(layout->ParagraphCount, maxParagraphs) : layout->ParagraphCount;
+            for (u32 i = 0; i < count; i++)
             {
                 const ParagraphShape* shape = layout->Paragraphs[i].Shape;
                 if (shape && shape->Retained) width = max(width, shape->Retained->Shaped.Width);
                 else if (shape && shape->WrapUnitCount)
                     width = max(width, fabsf(shape->WrapUnits[shape->WrapUnitCount - 1].BoundaryX - shape->InitialCaret));
             }
+        }
+        return width;
+    }
+
+    f32 VisibleContentWidth(const Layout* layout, u32 maxLines)
+    {
+        if (!layout || layout->LineCount == 0) return 0.0f;
+        if (maxLines == 0 || maxLines >= layout->LineCount) return layout->ContentWidth;
+        f32 width = 0.0f;
+        for (u32 i = 0; i < maxLines; i++) width = max(width, layout->Lines[i].Width);
         return width;
     }
 
@@ -2233,7 +2272,7 @@ namespace UI::TextCore
     }
 
     void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* outPrepared, SArena* arena,
-        Renderer::TextOverflow overflow)
+        Renderer::TextOverflow overflow, u32 ellipsizedLine)
     {
         if (!outPrepared) return;
         *outPrepared = {};
@@ -2246,6 +2285,7 @@ namespace UI::TextCore
         outPrepared->Layout = layout;
         outPrepared->FirstLine = firstLine;
         outPrepared->LineCount = lineCount;
+        outPrepared->EllipsizedLine = ellipsizedLine;
         Run* temporary = nullptr;
         u32 temporaryParagraph = UINT32_MAX;
         for (u32 i = firstLine; i < lastLine; i++)
@@ -2265,13 +2305,17 @@ namespace UI::TextCore
                     SliceParagraphSpans(sliceScratch.Arena, layout->Spans, layout->SpanCount, paragraph.Start, paragraph.Length,
                         &paraSpans, &paraSpanCount);
                     temporary = MakeRun(ShapeRequestFor(layout->Text + paragraph.Start,
-                        paragraph.Length, layout->FontFamily, layout->FontSize, layout->StyleFlags, paraSpans, paraSpanCount));
+                        paragraph.Length, layout->Font, paraSpans, paraSpanCount));
                     SArena_EndScratch(sliceScratch);
                     temporaryParagraph = line.ParagraphIndex;
                 }
                 run = temporary;
             }
-            PreparedRange* range = PrepareRange(run, line.Start - paragraph.Start, line.Length, arena, overflow);
+            const bool clampLine = (i == ellipsizedLine);
+            const u32 paraOffset = line.Start - paragraph.Start;
+            const u32 rangeLength = clampLine ? (paragraph.Length - paraOffset) : line.Length;
+            const Renderer::TextOverflow lineOverflow = clampLine ? Renderer::TextOverflow::Ellipsis : overflow;
+            PreparedRange* range = PrepareRange(run, paraOffset, rangeLength, arena, lineOverflow);
             if (!range) continue;
             if (!outPrepared->Leases) outPrepared->Leases = SArena_PushArray<PreparedRange*>(arena, lineCount);
             outPrepared->Leases[i - firstLine] = range;
@@ -2323,14 +2367,18 @@ namespace UI::TextCore
     {
         void DrawLineRange(const Layout* layout, u32 lineIndex, const ShapedRange& range, Rect32 rect, Color color,
             Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount,
-            u16 decorations)
+            u8 decorations, bool forceEllipsis = false, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
         {
-            const u16 deco = Renderer::Text::DecorationStyleFlags(decorations);
-            if (!paints || paintCount == 0) return DrawShaped(range, rect, color, align, overflow, deco);
+            const u8 deco = Renderer::Text::SanitizeDecorations(decorations);
+            if (!paints || paintCount == 0)
+            {
+                return DrawShaped(range, rect, color, align, overflow, deco, nullptr, 0, forceEllipsis, decorationColor,
+                    decorationThickness);
+            }
 
             const Line& line = layout->Lines[lineIndex];
             const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
-            const u32 lineEnd = line.Start + line.Length;
+            const u32 rangeEnd = paragraphStart + range.Start + range.Length;
             u32 lo = 0;
             u32 hi = paintCount;
             while (lo < hi)
@@ -2339,24 +2387,27 @@ namespace UI::TextCore
                 if (paints[mid].Start + paints[mid].Length <= line.Start) lo = mid + 1;
                 else hi = mid;
             }
-            if (lo >= paintCount || paints[lo].Start >= lineEnd)
-                return DrawShaped(range, rect, color, align, overflow, deco);
+            if (lo >= paintCount || paints[lo].Start >= rangeEnd)
+            {
+                return DrawShaped(range, rect, color, align, overflow, deco, nullptr, 0, forceEllipsis, decorationColor,
+                    decorationThickness);
+            }
 
             const SArenaTemp scratch = SArena_BeginScratch();
             auto* local = SArena_PushArray<Renderer::Text::PaintSpan>(scratch.Arena, paintCount - lo);
             u32 localCount = 0;
             for (u32 i = lo; i < paintCount; i++)
             {
-                if (paints[i].Start >= lineEnd) break;
+                if (paints[i].Start >= rangeEnd) break;
                 const u32 start = max(paints[i].Start, line.Start);
-                const u32 end = min(paints[i].Start + paints[i].Length, lineEnd);
+                const u32 end = min(paints[i].Start + paints[i].Length, rangeEnd);
                 if (end > start)
                 {
                     local[localCount++] = { start - paragraphStart, end - start, paints[i].TextColor, paints[i].Decorations,
-                        paints[i].DecorationColor };
+                        paints[i].DecorationColor, paints[i].DecorationThickness };
                 }
             }
-            DrawShaped(range, rect, color, align, overflow, deco, local, localCount);
+            DrawShaped(range, rect, color, align, overflow, deco, local, localCount, forceEllipsis, decorationColor, decorationThickness);
             SArena_EndScratch(scratch);
         }
 
@@ -2404,7 +2455,8 @@ namespace UI::TextCore
     const Layout* GetLayout(const State* state)
     {
         if (!state || state->Flow.Invalid || !state->Flow.Current
-            || state->Flow.MetricsGeneration != Renderer::GetFontMetricsGeneration()) return nullptr;
+            || state->Flow.MetricsGeneration != Renderer::GetFontMetricsGeneration()
+            || state->Flow.FontGeneration != Renderer::GetDefaultFontGeneration()) return nullptr;
         if (SString_Revision(state->Buffer) != state->Flow.TextRevision) return nullptr;
         return state->Flow.Current;
     }
@@ -2426,7 +2478,8 @@ namespace UI::TextCore
         }
     }
 
-    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align, const Rect32* viewport)
+    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align, const Rect32* viewport,
+        u32 maxLines)
     {
         constexpr Renderer::TextAlign c_lineAligns[] = {
             Renderer::TextAlign::MiddleLeft, Renderer::TextAlign::Center, Renderer::TextAlign::MiddleRight };
@@ -2435,11 +2488,12 @@ namespace UI::TextCore
         block.Content = content;
         block.Viewport = viewport ? *viewport : content;
         block.Top = content.Top;
+        block.LineCount = layout ? (maxLines > 0 ? min(layout->LineCount, maxLines) : layout->LineCount) : 0;
         block.LineHeight = lineHeight;
         block.Align = c_lineAligns[HorizontalOf(align)];
         if (!layout) return block;
 
-        const i32 slack = (content.Bottom - content.Top) - (i32)((f32)layout->LineCount * lineHeight);
+        const i32 slack = (content.Bottom - content.Top) - (i32)((f32)block.LineCount * lineHeight);
         switch (BaselineAnchorOf(align))
         {
         case BaselineAnchor::Center: block.Top += slack / 2; break;
@@ -2465,10 +2519,20 @@ namespace UI::TextCore
         return (f32)block.Content.Left + (horizontal == 1 ? slack / 2.0f : horizontal == 2 ? slack : 0.0f);
     }
 
+    VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range)
+    {
+        const bool forceEllipsis = (lineIndex == block.EllipsizedLine);
+        const Renderer::TextOverflow overflow = forceEllipsis ? Renderer::TextOverflow::Ellipsis : block.Overflow;
+        EllipsisLayout el = {};
+        if (ResolveEllipsisLayout(range, LineRect(block, lineIndex), block.Align, overflow, forceEllipsis, &el))
+            return { el.Prefix, (f32)el.PrefixRect.Left, true };
+        return { range, LineLeft(block, range), false };
+    }
+
     void VisibleLines(const Block& block, u32* outFirst, u32* outLast)
     {
         const Layout* layout = block.Layout;
-        const u32 count = layout ? layout->LineCount : 0;
+        const u32 count = layout ? (block.LineCount > 0 ? min(layout->LineCount, block.LineCount) : layout->LineCount) : 0;
         *outFirst = 0;
         *outLast = count;
         if (!layout || block.LineHeight <= 0.0f) return;
@@ -2492,17 +2556,28 @@ namespace UI::TextCore
     u32 IndexAt(const Block& block, Point32 point)
     {
         const Layout* layout = block.Layout;
-        if (!layout || layout->LineCount == 0 || block.LineHeight <= 0.0f) return 0;
+        const u32 count = layout ? (block.LineCount > 0 ? min(layout->LineCount, block.LineCount) : layout->LineCount) : 0;
+        if (!layout || count == 0 || block.LineHeight <= 0.0f) return 0;
         const f32 y = (f32)point.Y + block.ScrollY - (f32)block.Top;
         i64 line = (i64)block.FirstLine + (i64)floorf(y / block.LineHeight);
-        line = max(0LL, min(line, (i64)layout->LineCount - 1));
+        line = max(0LL, min(line, (i64)count - 1));
+
+        const Line& lineInfo = layout->Lines[line];
+        if (lineInfo.Length == 0) return lineInfo.Start;
 
         const SArenaTemp scratch = SArena_BeginScratch();
         PreparedLines prepared = {};
-        PrepareLines(layout, (u32)line, (u32)line + 1, &prepared, scratch.Arena);
+        PrepareLines(layout, (u32)line, (u32)line + 1, &prepared, scratch.Arena, block.Overflow, block.EllipsizedLine);
         ShapedRange range = {};
-        const f32 left = GetShapedRange(layout, (u32)line, &prepared, &range) ? LineLeft(block, range) : (f32)block.Content.Left;
-        const u32 index = IndexFromLineX(layout, (u32)line, max((f32)point.X + block.ScrollX - left, 0.0f), &prepared);
+        u32 index = lineInfo.Start;
+        if (GetShapedRange(layout, (u32)line, &prepared, &range))
+        {
+            const VisibleLine visible = ResolveVisibleLine(block, (u32)line, range);
+            const u32 offset = visible.Range.Length > 0
+                ? HitTest(*visible.Range.Text, visible.Range.Start, visible.Range.Length, max((f32)point.X + block.ScrollX - visible.Left, 0.0f))
+                : visible.Range.Start;
+            index = layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset;
+        }
         ReleasePreparedLines(&prepared);
         SArena_EndScratch(scratch);
         return index;
@@ -2510,20 +2585,19 @@ namespace UI::TextCore
 
     namespace
     {
-        void FillLineRange(const Block& block, u32 lineIndex, const ShapedRange& range, u32 start, u32 end, Color color,
+        void FillLineRange(const Block& block, u32 lineIndex, const VisibleLine& visible, u32 start, u32 end, Color color,
             u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false)
         {
             if (!block.Layout || lineIndex >= block.Layout->LineCount) return;
             const Line& line = block.Layout->Lines[lineIndex];
-            const u32 lineEnd = line.Start + line.Length;
+            const u32 visibleEnd = line.Start + visible.Range.Length;
             const u32 from = max(start, line.Start);
-            const u32 to = min(end, lineEnd);
-            const bool pastEnd = markNewline && end > lineEnd;
+            const u32 to = min(end, visibleEnd);
+            const bool pastEnd = markNewline && !visible.Ellipsized && end > visibleEnd;
             if (to < from || (to == from && !pastEnd)) return;
 
-            const f32 left = LineLeft(block, range);
-            const f32 x0 = left + XFromIndex(range, from - line.Start);
-            const f32 x1 = left + XFromIndex(range, to - line.Start);
+            const f32 x0 = visible.Left + XFromIndex(visible.Range, from - line.Start);
+            const f32 x1 = visible.Left + XFromIndex(visible.Range, to - line.Start);
             Rect32 rect = LineRect(block, lineIndex);
             rect.Left = (i32)floorf(min(x0, x1) - (f32)padding);
             rect.Right = (i32)ceilf(max(x0, x1) + (f32)padding);
@@ -2552,7 +2626,7 @@ namespace UI::TextCore
     }
 
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
-        const PaintLayers& layers, u16 decorations)
+        const PaintLayers& layers, u8 decorations)
     {
         const Layout* layout = block.Layout;
         if (!layout || prepared.Layout != layout) return;
@@ -2570,16 +2644,19 @@ namespace UI::TextCore
         for (u32 i = prepared.FirstLine; i < endLine; i++)
         {
             const Line& line = layout->Lines[i];
-            const u32 lineEnd = line.Start + line.Length;
-            const bool drawText = line.Length > 0;
-            const bool drawSelection = hasSelection && layers.SelectionStart <= lineEnd
-                && (drawText ? layers.SelectionEnd > line.Start : (layers.MarkSelectionNewline && layers.SelectionEnd > lineEnd));
-            if (!drawText && !drawSelection) continue;
+            const bool forceEllipsis = (i == prepared.EllipsizedLine);
+            const bool drawText = line.Length > 0 || forceEllipsis;
+            const bool maybeSelection = hasSelection && layers.SelectionEnd > line.Start
+                && (line.Length > 0 || forceEllipsis || (layers.MarkSelectionNewline && layers.SelectionStart <= line.Start));
+            if (!drawText && !maybeSelection) continue;
 
             ShapedRange range = {};
             if (!GetShapedRange(layout, i, &prepared, &range)) continue;
 
-            if (drawText && layers.Backgrounds && layers.BackgroundCount > 0)
+            const VisibleLine visible = ResolveVisibleLine(block, i, range);
+            const u32 visibleEnd = line.Start + visible.Range.Length;
+
+            if (visible.Range.Length > 0 && layers.Backgrounds && layers.BackgroundCount > 0)
             {
                 while (bgCursor < layers.BackgroundCount
                     && layers.Backgrounds[bgCursor].Start + layers.Backgrounds[bgCursor].Length <= line.Start)
@@ -2589,34 +2666,39 @@ namespace UI::TextCore
                 for (u32 b = bgCursor; b < layers.BackgroundCount; b++)
                 {
                     const BackgroundBand& band = layers.Backgrounds[b];
-                    if (band.Start >= lineEnd) break;
-                    FillLineRange(block, i, range, band.Start, band.Start + band.Length, band.Fill,
+                    if (band.Start >= visibleEnd) break;
+                    FillLineRange(block, i, visible, band.Start, band.Start + band.Length, band.Fill,
                         band.CornerRadius, band.HorizontalPadding);
                 }
             }
 
-            if (drawSelection)
+            if (hasSelection && layers.SelectionStart <= visibleEnd
+                && (visible.Range.Length > 0 ? layers.SelectionEnd > line.Start
+                                             : (layers.MarkSelectionNewline && !visible.Ellipsized && layers.SelectionEnd > visibleEnd)))
             {
-                FillLineRange(block, i, range, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, 0, 0,
+                FillLineRange(block, i, visible, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, 0, 0,
                     layers.MarkSelectionNewline);
             }
 
             if (drawText)
             {
-                DrawLineRange(layout, i, range, LineRect(block, i), color, block.Align, overflow, layers.Paints, layers.PaintCount,
-                    decorations);
+                DrawLineRange(layout, i, range, LineRect(block, i), color, block.Align,
+                    forceEllipsis ? Renderer::TextOverflow::Ellipsis : overflow, layers.Paints, layers.PaintCount,
+                    decorations, forceEllipsis, layers.DecorationColor, layers.DecorationThickness);
             }
         }
     }
 
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
-        Constraints constraints)
+        Constraints constraints, u32 maxLines)
     {
         if (!layout) return {};
-        SetContentMaxSize(node, { (u32)ceilf(UnwrappedContentWidth(layout)), layout->ParagraphCount * lineHeight });
-        SetContentBaseline(node, baseline, layout->LineCount * lineHeight, BaselineAnchorOf(align));
-        const u32 width = (u32)ceilf(layout->ContentWidth);
-        const u32 height = layout->LineCount * lineHeight;
+        const u32 lineCount = maxLines > 0 ? min(layout->LineCount, maxLines) : layout->LineCount;
+        const u32 maxParagraphLines = maxLines > 0 ? min(layout->ParagraphCount, maxLines) : layout->ParagraphCount;
+        SetContentMaxSize(node, { (u32)ceilf(UnwrappedContentWidth(layout, maxLines)), maxParagraphLines * lineHeight });
+        SetContentBaseline(node, baseline, lineCount * lineHeight, BaselineAnchorOf(align));
+        const u32 width = (u32)ceilf(VisibleContentWidth(layout, maxLines));
+        const u32 height = lineCount * lineHeight;
         return { constraints.MinContent ? width : min(width, constraints.MaxWidth),
             constraints.MinContent ? height : min(height, constraints.MaxHeight) };
     }
@@ -3336,6 +3418,7 @@ namespace UI::TextCore
         block.Viewport = content;
         block.Top = content.Top;
         block.FirstLine = frame.Multiline ? frame.ScrollLine : 0;
+        block.LineCount = frame.Layout ? frame.Layout->LineCount : 0;
         block.LineHeight = frame.Multiline ? (frame.Layout ? frame.Layout->LineHeight : 0.0f) : (f32)(content.Bottom - content.Top);
         block.ScrollX = frame.ScrollX;
         block.ScrollY = frame.ScrollOffsetY;
@@ -3384,12 +3467,16 @@ namespace UI::TextCore
         }
     }
 
-    void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, u16 baseStyleFlags, Opt<Color> defaultLinkColor,
-        const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out)
+    void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
+        Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out)
     {
         if (!out) return;
         *out = {};
         if (!arena || !spans || spanCount == 0 || rangeEnd <= rangeStart) return;
+        const u8 baseItalic = baseFont.IsItalic() ? Renderer::FontStyle_Italic : Renderer::FontStyle_None;
+        const Renderer::FontWeight baseWeight = (Renderer::FontWeight)baseFont.ResolvedWeight();
+        const u8 baseFeatures = baseFont.ResolvedFeatures();
+        const f32 baseSpacing = baseFont.ResolvedLetterSpacing();
 
         const SArenaTemp scratch = SArena_BeginScratch(arena);
         SweepEvent* events = SArena_PushArray<SweepEvent>(scratch.Arena, spanCount * 2);
@@ -3453,7 +3540,12 @@ namespace UI::TextCore
             Opt<Color> textColor = {};
             Opt<Color> backgroundColor = {};
             Opt<Color> decorationColor = {};
-            Opt<u16> styleFlags = {};
+            f32 decorationThickness = 0.0f;
+            Opt<u8> fontStyle = {};
+            Opt<Renderer::FontWeight> fontWeight = {};
+            Opt<u8> fontFeatures = {};
+            Opt<f32> letterSpacing = {};
+            Opt<u8> decorations = {};
             const SChar* fontFamily = nullptr;
             u16 fontSize = 0;
             u16 cornerRadius = 0;
@@ -3466,7 +3558,27 @@ namespace UI::TextCore
                 if (span.TextColor) textColor = span.TextColor;
                 if (span.BackgroundColor) backgroundColor = span.BackgroundColor;
                 if (span.DecorationColor) decorationColor = span.DecorationColor;
-                if (span.StyleFlags) styleFlags = (u16)(styleFlags.Or(Renderer::TextStyle_None) | span.StyleFlags.Value);
+                if (span.DecorationThickness > 0.0f) decorationThickness = Renderer::SanitizeDecorationThickness(span.DecorationThickness);
+                if (span.FontStyle)
+                {
+                    if (span.FontStyle.Value == Renderer::FontStyle_None)
+                    {
+                        fontStyle = Renderer::FontStyle_None;
+                        fontWeight = Renderer::FontWeight::Regular;
+                    }
+                    else
+                    {
+                        if (span.FontStyle.Value & Renderer::FontStyle_Italic) fontStyle = Renderer::FontStyle_Italic;
+                        if (span.FontStyle.Value & Renderer::FontStyle_Bold) fontWeight = Renderer::FontWeight::Bold;
+                    }
+                }
+                if (span.FontWeight && span.FontWeight.Value != Renderer::FontWeight::Default)
+                {
+                    fontWeight = Renderer::SanitizeFontWeight(span.FontWeight.Value);
+                }
+                if (collectStyles && span.FontFeatures) fontFeatures = Renderer::SanitizeFontFeatures(span.FontFeatures.Value);
+                if (collectStyles && span.LetterSpacing) letterSpacing = Renderer::SanitizeLetterSpacing(span.LetterSpacing.Value);
+                if (span.Decorations) decorations = (u8)(decorations.Or(Renderer::TextDecoration_None) | span.Decorations.Value);
                 if (collectStyles && span.FontFamily && span.FontFamily[0] != u'\0') fontFamily = span.FontFamily;
                 if (collectStyles && span.FontSize > 0) fontSize = span.FontSize;
                 if (span.CornerRadius > 0) cornerRadius = span.CornerRadius;
@@ -3474,23 +3586,30 @@ namespace UI::TextCore
                 if (collectStyles && span.LinkId) linkId = span.LinkId;
             }
 
-            const u16 flags = styleFlags.Or(baseStyleFlags);
+            const u8 resolvedFontStyle =
+                ((fontStyle.Or(baseItalic) & Renderer::FontStyle_Italic) != 0) ? Renderer::FontStyle_Italic : Renderer::FontStyle_None;
+            const Renderer::FontWeight resolvedFontWeight = fontWeight.Or(baseWeight);
+            const u8 resolvedFeatures = fontFeatures.Or(baseFeatures);
+            const f32 resolvedSpacing = letterSpacing.Or(baseSpacing);
             if (linkId && !textColor && defaultLinkColor) textColor = defaultLinkColor;
 
-            if (collectStyles
-                && (Renderer::Text::FontStyleFlags(flags) != Renderer::Text::FontStyleFlags(baseStyleFlags) || fontFamily || fontSize))
+            if (collectStyles && (resolvedFontStyle != baseItalic || resolvedFontWeight != baseWeight || fontFamily || fontSize
+                || resolvedFeatures != baseFeatures || resolvedSpacing != baseSpacing))
             {
-                styles[styleCount++] = { start, end - start, Renderer::Text::FontStyleFlags(flags),
-                    InternFontFamily(fontFamily), fontSize };
+                styles[styleCount++] = { start, end - start,
+                    { InternFontFamily(fontFamily), fontSize, resolvedFontStyle, resolvedFontWeight, resolvedFeatures,
+                        baseFont.ResolvedTabSpaces(), resolvedSpacing } };
             }
 
             u32 paintIndex = UINT32_MAX;
-            if (textColor || styleFlags || decorationColor || linkId)
+            if (textColor || decorations || decorationColor || decorationThickness > 0.0f || linkId)
             {
-                const Opt<u16> decorations = styleFlags ? Opt<u16>(Renderer::Text::DecorationStyleFlags(flags)) : Opt<u16>{};
+                const Opt<u8> paintDecorations =
+                    decorations ? Opt<u8>(Renderer::Text::SanitizeDecorations(decorations.Value)) : Opt<u8>{};
                 Renderer::Text::PaintSpan* previous = (!linkId && !lastPaintHadLink && paintCount > 0) ? &paints[paintCount - 1] : nullptr;
                 if (previous && previous->Start + previous->Length == start && OptEqual(previous->TextColor, textColor)
-                    && OptEqual(previous->Decorations, decorations) && OptEqual(previous->DecorationColor, decorationColor))
+                    && OptEqual(previous->Decorations, paintDecorations) && OptEqual(previous->DecorationColor, decorationColor)
+                    && previous->DecorationThickness == decorationThickness)
                 {
                     previous->Length += end - start;
                     paintIndex = paintCount - 1;
@@ -3498,7 +3617,7 @@ namespace UI::TextCore
                 else
                 {
                     paintIndex = paintCount;
-                    paints[paintCount++] = { start, end - start, textColor, decorations, decorationColor };
+                    paints[paintCount++] = { start, end - start, textColor, paintDecorations, decorationColor, decorationThickness };
                     lastPaintHadLink = (bool)linkId;
                 }
             }
@@ -3586,6 +3705,8 @@ namespace UI::TextCore
         PaintLayers layers = data.Highlights;
         layers.LineBands = nullptr;
         layers.LineBandCount = 0;
+        if (!layers.DecorationColor) layers.DecorationColor = data.DecorationColor;
+        if (layers.DecorationThickness <= 0.0f) layers.DecorationThickness = data.DecorationThickness;
         if (frame.Focused && hasText && hasSelection)
         {
             layers.SelectionStart = min(frame.Cursor, frame.Mark);
@@ -3596,14 +3717,14 @@ namespace UI::TextCore
 
         if (hasText)
         {
-            DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, layers, layout->StyleFlags);
+            DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, layers, data.Decorations);
         }
         if (!hasText && frame.Placeholder)
         {
             u32 placeholderLength = (u32)SStr_Length(frame.Placeholder);
             Renderer::DrawString(SString_Make(GetArena(), placeholderLength + 1, frame.Placeholder, placeholderLength),
-                LineRect(block, 0), data.Palette.Placeholder, layout->FontFamily, layout->FontSize, block.Align,
-                Renderer::TextOverflow::Visible, layout->StyleFlags);
+                LineRect(block, 0), data.Palette.Placeholder, layout->Font, block.Align,
+                Renderer::TextOverflow::Visible, data.Decorations, data.DecorationColor, data.DecorationThickness);
         }
 
         if (frame.Focused)
@@ -3816,8 +3937,9 @@ namespace UI::TextCore
                 if (h.Length == 0 || self->RangeEnd <= self->RangeStart || h.Start >= self->RangeEnd) return;
                 const u64 rawEnd = (u64)h.Start + h.Length;
                 if (rawEnd <= self->RangeStart) return;
-                const Opt<u16> decorations = h.Decorations ? Opt<u16>(Renderer::Text::DecorationStyleFlags(h.Decorations.Value)) : Opt<u16>{};
-                if (!h.TextColor && !h.BackgroundColor && !decorations && !h.DecorationColor) return;
+                const Opt<u8> decorations = h.Decorations ? Opt<u8>(Renderer::Text::SanitizeDecorations(h.Decorations.Value)) : Opt<u8>{};
+                const f32 decorationThickness = Renderer::SanitizeDecorationThickness(h.DecorationThickness);
+                if (!h.TextColor && !h.BackgroundColor && !decorations && !h.DecorationColor && decorationThickness <= 0.0f) return;
 
                 SpanInput input = {};
                 input.Start = h.Start;
@@ -3825,7 +3947,8 @@ namespace UI::TextCore
                 input.TextColor = h.TextColor;
                 input.BackgroundColor = h.BackgroundColor;
                 input.DecorationColor = h.DecorationColor;
-                input.StyleFlags = decorations;
+                input.DecorationThickness = decorationThickness;
+                input.Decorations = decorations;
                 input.CornerRadius = h.CornerRadius;
                 input.HorizontalPadding = h.HorizontalPadding;
                 self->Spans.Push(self->Scratch, input);
@@ -3851,6 +3974,7 @@ namespace UI::TextCore
         Block visBlock = {};
         visBlock.Layout = layout;
         visBlock.FirstLine = data->Frame.ScrollLine;
+        visBlock.LineCount = layout->LineCount;
         visBlock.LineHeight = layout->LineHeight;
         visBlock.ScrollY = max(0.0f, data->Frame.ScrollOffsetY);
         const f32 visHeight = viewportHeight > 0.0f
@@ -3901,7 +4025,7 @@ namespace UI::TextCore
         if (collector.Spans.Count > 0)
         {
             FlattenedSpans flattened = {};
-            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->StyleFlags, {}, collector.Spans.CopyTo(scratch.Arena),
+            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {}, collector.Spans.CopyTo(scratch.Arena),
                 collector.Spans.Count, false, &flattened);
             data->Highlights.Paints = flattened.Paints;
             data->Highlights.PaintCount = flattened.PaintCount;
