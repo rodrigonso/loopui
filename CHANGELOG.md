@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-11
+
 ### Changed
 
 - Refreshed the built-in Dark and Light themes with deeper neutral dark surfaces, translucent
@@ -28,7 +30,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
-- Fixed `UI::CommandPalette`, `UI::FilterableListView`, and searchable picker filter bars shrinking or changing height when their list overflows `MaxHeight` or when bare `UI::TextInput` affix buttons toggle.
+- Fixed `UI::CommandPalette`, `UI::FilterableListView`, and searchable picker filter bars shrinking
+  or changing height when their list overflows `MaxHeight` or when bare `UI::TextInput` affix
+  buttons toggle.
+- Aligned framed `UI::Checkbox` box-side horizontal padding with its vertical box inset and sized
+  checkbox boxes to even dimensions for symmetric centering.
 
 ## [0.6.1] - 2026-12-11
 
