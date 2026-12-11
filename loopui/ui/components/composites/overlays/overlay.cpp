@@ -673,4 +673,12 @@ namespace UI::Overlay
 
     u16 DefaultMinWidth() { return Em(DefaultMinWidthEm); }
     u16 DefaultMaxWidth() { return Em(DefaultMaxWidthEm); }
+
+    bool Internal::PointerOver(const Element* element)
+    {
+        if (!element) return false;
+        const Point32 point = GetMousePositionInScrollSpace(element);
+        const Rect32& rect = element->Geometry.BorderRect;
+        return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
+    }
 }

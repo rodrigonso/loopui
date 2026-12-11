@@ -131,17 +131,7 @@ namespace UI::TextEditor
         bool MatchesAt(const SChar* buf, u32 len, u32 at, const SChar* query, u32 queryLen, const FindOptions& options)
         {
             if (at + queryLen > len) return false;
-            for (u32 j = 0; j < queryLen; ++j)
-            {
-                SChar a = buf[at + j];
-                SChar b = query[j];
-                if (!options.CaseSensitive)
-                {
-                    a = SChar_ToLowerAscii(a);
-                    b = SChar_ToLowerAscii(b);
-                }
-                if (a != b) return false;
-            }
+            if (!SStr_EqualsCounted(buf + at, queryLen, query, queryLen, options.CaseSensitive)) return false;
             if (options.WholeWord)
             {
                 if (at > 0 && IsWordChar(buf[at - 1])) return false;

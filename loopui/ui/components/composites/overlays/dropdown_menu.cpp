@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -137,14 +138,6 @@ namespace UI::DropdownMenu
                 state->DragStart = GetMousePosition();
                 return;
             }
-        }
-
-        bool PointerOver(const Element* element)
-        {
-            if (!element) return false;
-            const Point32 point = GetMousePositionInScrollSpace(element);
-            const Rect32& rect = element->Geometry.BorderRect;
-            return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
         }
 
         void CloseOpenChild(State* state)
@@ -787,7 +780,7 @@ namespace UI::DropdownMenu
             ElementResult elementResult = EndContainer();
             elementResult.Box->DataAs<ItemResult>().Submenu = isTrigger;
             State* root = RootOf(menu);
-            const bool dragOver = root->DragArmed && !item.Disabled && PointerOver(elementResult.Box);
+            const bool dragOver = root->DragArmed && !item.Disabled && Overlay::Internal::PointerOver(elementResult.Box);
             if (dragOver)
             {
                 root->_FrameDragHit = true;

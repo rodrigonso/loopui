@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/input/actions.h"
-#include "loopui/ui/components/composites/collections/filterable_list_view_internal.h"
+#include "loopui/ui/components/composites/internal/filter_bar.h"
 
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
@@ -32,7 +32,7 @@ namespace UI::CommandPalette
         u32 PageStack[MaxPageDepth] = {};
         u32 PageDepth = 1;
 
-        FilterableListView::Internal::FilterSession FilterSession = {};
+        FilterBar::Session FilterSession = {};
 
         u8 _FrameBackRequested : 1 = false;
         u8 _FrameBackspaceOnEmpty : 1 = false;
@@ -207,7 +207,7 @@ namespace UI::CommandPalette
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
         bool drilledIn = state->PageDepth > 1;
 
-        const FilterableListView::Internal::FilterBarResult bar = FilterableListView::Internal::BuildFilterBar(
+        const FilterBar::Result bar = FilterBar::Build(
             S("__cp_filter"), state->Filter, &state->FilterSession,
             {
                 .Size = options._Size,
@@ -232,8 +232,7 @@ namespace UI::CommandPalette
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
         // CommandPalette callers compute params.Rows from FilterText before Begin() runs, so defer reseeding
         // until the next frame whenever this frame's keystroke changed the filter text.
-        const bool reseeded = FilterableListView::Internal::ApplyPendingCursorReseed(
-            &state->FilterSession, state->List, params.Rows, bar.Input.Changed);
+        const bool reseeded = FilterBar::ApplyPendingCursorReseed(&state->FilterSession, state->List, params.Rows, bar.Input.Changed);
 
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;

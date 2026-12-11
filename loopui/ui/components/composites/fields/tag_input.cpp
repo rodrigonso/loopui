@@ -58,17 +58,6 @@ namespace UI::TagInput
             state->MaxTags = newCap;
         }
 
-        bool EqualsIgnoringAsciiCase(SString held, const SChar* text, u32 length)
-        {
-            if (SString_Length(held) != length) return false;
-            const SChar* chars = SString_Cstr(held);
-            for (u32 i = 0; i < length; i++)
-            {
-                if (SChar_ToLowerAscii(chars[i]) != SChar_ToLowerAscii(text[i])) return false;
-            }
-            return true;
-        }
-
         enum class AddOutcome : u8
         {
             Added,
@@ -98,7 +87,7 @@ namespace UI::TagInput
             {
                 for (u32 i = 0; i < state->Count; i++)
                 {
-                    if (EqualsIgnoringAsciiCase(state->Tags[i], text, length)) return AddOutcome::Duplicate;
+                    if (SString_EqualsIgnoreCaseAscii(state->Tags[i], text, length)) return AddOutcome::Duplicate;
                 }
             }
             if (state->Count >= state->MaxTags)

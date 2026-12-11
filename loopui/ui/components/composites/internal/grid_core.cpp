@@ -64,6 +64,7 @@ namespace UI::GridCore
         u32 _FrameFrozenCount = 0;
         f32 _FrameFrozenWidth = 0.0f;
         Color _FrameHeaderBackground = {};
+        Color _FrameRowBackground = {};
         Params _FrameParams = {};
 
         i32 _FrameSortClickedColumn = -1;
@@ -206,7 +207,7 @@ namespace UI::GridCore
         }
     }
 
-    void EmitFrozenSpacer(State* state)
+    static void EmitFrozenSpacer(State* state)
     {
         if (state->_FrameFrozenCount == 0) return;
         MakeElement(S("__frozen_spacer"), ElementOptions{}.Width(SizePixels((u16)state->_FrameFrozenWidth)).Height(SizePixels(0)));
@@ -1002,7 +1003,57 @@ namespace UI::GridCore
         return cellResult;
     }
 
-    Element& BeginCell(State* state, i32 col, Color opaqueBase, const ElementOptions& options, bool horizontalContent)
+    Element& BeginRow(State* state, ListCore::State* list, const RowParams& params, const ElementOptions& options)
+    {
+        const f32 rowHeight = ListCore::RowHeight(list);
+        ElementOptions defaults = {};
+        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(rowHeight));
+        if (!params.HasColumns)
+        {
+            defaults.Layout.Width = SizeFill();
+            defaults.Layout.Padding = CollectionRowPadding();
+            defaults.Layout.Direction = FlexDirection::Row;
+            defaults.Layout.AlignItems = AlignItems::Center;
+        }
+        if (params.Selected)
+        {
+            defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
+            defaults.Behavior.Selected = true;
+        }
+
+        ElementOptions merged = MergeElementOptions(options, defaults);
+        merged.Layout.Height = SizePixels((u16)max(0.0f, rowHeight));
+        if (params.HasColumns)
+        {
+            merged.Layout.Width = FixedColumns(state) ? SizePixels(RowWidthPixels(state)) : SizeFill();
+            merged.Layout.Direction = FlexDirection::Row;
+            merged.Layout.AlignItems = AlignItems::Stretch;
+            if (!options.Layout.Padding) merged.Layout.Padding = Padding{};
+        }
+        merged.Behavior.Hoverable = params.Selectable;
+        merged.Behavior.MouseClickable = true;
+
+        if (state && params.HasColumns && FrozenCount(state) > 0)
+        {
+            const Color rowBase = ListCore::OpaqueRowColor(params.OuterBackground, params.AlternatingRows, params.Index);
+            state->_FrameRowBackground = ListCore::CompositeOver(rowBase, merged.Style.BackgroundColor.Or(Color{}));
+        }
+
+        Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), params.Key), merged);
+        row.DataAs<Collections::RowResult>() = { params.Key, params.Index, params.Selected, params.Expanded, params.Depth };
+        BeginParent(&row);
+        if (params.HasColumns) EmitFrozenSpacer(state);
+        return row;
+    }
+
+    ElementResult EndRow()
+    {
+        Element* row = GetCurrentParent();
+        EndParent();
+        return ResultFromElement(row);
+    }
+
+    Element& BeginCell(State* state, i32 col, const ElementOptions& options, bool horizontalContent)
     {
         Renderer::TextAlign align = (col >= 0 && col < (i32)state->_FrameColumnCount) ? state->_FrameParams.Columns[col].Alignment : Renderer::TextAlign::MiddleLeft;
 
@@ -1023,7 +1074,7 @@ namespace UI::GridCore
             merged.Layout.AlignItems = AlignItems::Center;
             merged.Layout.JustifyContent = JustifyContent::Start;
         }
-        ApplyCellColumnLayout(merged, state, col, opaqueBase);
+        ApplyCellColumnLayout(merged, state, col, state->_FrameRowBackground);
 
         Element& cell = MakeElement<CellResult>(KeyedID(S("__cell"), (u64)col), merged);
         cell.DataAs<CellResult>() = { col,
@@ -1376,6 +1427,12 @@ namespace UI::SelectionCore
         state->DragSelecting = true;
         state->DragAnchor = id;
         state->Anchor = id;
+    }
+
+    void HandleRowResult(State* state, const Rows& rows, i64 index, const ElementResult& result, bool multiSelect)
+    {
+        if (result.Activated()) Click(state, rows, index, result.Modifiers, multiSelect);
+        if (result.Activating()) PressRow(state, rows, index, result.Modifiers, multiSelect);
     }
 
     void CursorMoved(State* state, const Rows& rows, u64 previousCursor, u16 modifiers, bool multiSelect)

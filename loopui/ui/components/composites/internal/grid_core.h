@@ -40,6 +40,7 @@ namespace UI::SelectionCore
 
     void Click(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);
     void PressRow(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);
+    void HandleRowResult(State* state, const Rows& rows, i64 index, const ElementResult& result, bool multiSelect);
     void CursorMoved(State* state, const Rows& rows, u64 previousCursor, u16 modifiers, bool multiSelect);
     void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect);
     void ClearOnEmptyClick(State* state, const ElementResult& bodyResult);
@@ -147,9 +148,24 @@ namespace UI::GridCore
     ElementResult EndHeaderCell(State* state);
     void EmitDefaultHeader(State* state);
 
-    Element& BeginCell(State* state, i32 col, Color opaqueBase, const ElementOptions& options = {}, bool horizontalContent = false);
+    struct RowParams
+    {
+        u64 Key = 0;
+        i64 Index = 0;
+        Color OuterBackground = {};
+        u32 Depth = 0;
+        u8 Selected : 1 = false;
+        u8 Selectable : 1 = true;
+        u8 Expanded : 1 = false;
+        u8 AlternatingRows : 1 = false;
+        u8 HasColumns : 1 = true;
+    };
+
+    Element& BeginRow(State* state, ListCore::State* list, const RowParams& params, const ElementOptions& options = {});
+    ElementResult EndRow();
+
+    Element& BeginCell(State* state, i32 col, const ElementOptions& options = {}, bool horizontalContent = false);
     ElementResult EndCell(State* state, i32 col);
-    void EmitFrozenSpacer(State* state);
 
     struct HeaderEvent
     {

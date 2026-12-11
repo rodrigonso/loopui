@@ -49,4 +49,5 @@ namespace UI::Overlay::Internal
         bool dismissable, bool lightDismiss, f32* outPresence);
     void AttachPanel(PanelState* state, PanelFrame* frame, Element* panel);
     bool EndScrimPanel(PanelState* state, ElementResult* outBase);
+    bool PointerOver(const Element* element);
 }

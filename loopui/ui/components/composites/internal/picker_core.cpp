@@ -34,6 +34,18 @@ namespace UI::PickerCore
         Icon(S("__icon"), icon, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize));
     }
 
+    bool ClearButton(u16 fontSize)
+    {
+        return IconButton(S("__clear"), IconId::Clear,
+            ButtonOptions{}
+                .Ghost()
+                .Padding(Padding(0))
+                .FontSize(fontSize)
+                .FontColor(Chrome::FieldAffixColor())
+                .KeyboardFocusable(false))
+            .Activated();
+    }
+
     Overlay::FlyoutParams FlyoutParams(const Element* trigger, Overlay::Anchor anchor)
     {
         Overlay::FlyoutParams params = {};

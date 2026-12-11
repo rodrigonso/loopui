@@ -167,6 +167,20 @@ inline u32 SString_Length(SString str) { return str.Data->Length; }
 
 inline SChar* SString_Cstr(SString str) { return SString_IsEmpty(str) ? (SChar*)LOOPUI_S("") : str.Data->Base; }
 
+inline bool SString_EqualsIgnoreCaseAscii(SString a, const SChar* b, u32 bLength)
+{
+    const u32 aLength = SString_IsEmpty(a) ? 0 : SString_Length(a);
+    return SStr_EqualsCountedIgnoreCaseAscii(SString_Cstr(a), aLength, b, bLength);
+}
+
+inline bool SString_ContainsIgnoreCaseAscii(SString haystack, SString needle)
+{
+    const u32 needleLength = SString_IsEmpty(needle) ? 0 : SString_Length(needle);
+    if (needleLength == 0) return true;
+    const u32 haystackLength = SString_IsEmpty(haystack) ? 0 : SString_Length(haystack);
+    return SStr_ContainsCountedIgnoreCaseAscii(SString_Cstr(haystack), haystackLength, SString_Cstr(needle), needleLength);
+}
+
 inline void SString_InsertChar(SString str, u32 offset, SChar c)
 {
     S_FAIL_IF(str.Data == nullptr);

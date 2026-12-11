@@ -15,6 +15,7 @@ namespace UI::PickerCore
     void Label(SString text, u16 fontSize, Color color, const ElementOptions& options = {});
     void Placeholder(SString text, u16 fontSize);
     void TrailingIcon(IconId icon, u16 fontSize);
+    bool ClearButton(u16 fontSize);
 
     Overlay::FlyoutParams FlyoutParams(const Element* trigger, Overlay::Anchor anchor);
     inline Overlay::FlyoutParams FlyoutParams(const ElementResult& trigger, Overlay::Anchor anchor) { return FlyoutParams(trigger.Box, anchor); }

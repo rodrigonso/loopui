@@ -1,9 +1,10 @@
 #pragma once
-#include "loopui/ui/components/composites/collections/filterable_list_view.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/composites/collections/list_view.h"
 
-namespace UI::FilterableListView::Internal
+namespace UI::FilterBar
 {
-    struct FilterSession
+    struct Session
     {
         u32 LastFrameBuilt = 0;
         u8 AppearanceApplied : 1 = false;
@@ -11,7 +12,7 @@ namespace UI::FilterableListView::Internal
         u8 ReseedPending : 1 = false;
     };
 
-    struct FilterBarParams
+    struct Params
     {
         Opt<ComponentSize> Size = {};
         const SChar* Placeholder = nullptr;
@@ -19,17 +20,18 @@ namespace UI::FilterableListView::Internal
         Icons::Icon LeadingButton = {};
         BorderRadius Radius = {};
         u8 ShowCloseButton : 1 = false;
+        u8 Clearable : 1 = false;
         u8 AutoFocus : 1 = false;
         u8 SuppressKeyboardFocusRing : 1 = false;
         u8 CaptureTab : 1 = false;
     };
 
-    struct FilterBarResult
+    struct Result
     {
         TextInput::Result Input = {};
         Input::NavigateInfo Navigate = {};
     };
 
-    FilterBarResult BuildFilterBar(const SChar* id, TextInput::State* input, FilterSession* session, const FilterBarParams& params);
-    bool ApplyPendingCursorReseed(FilterSession* session, ListView::State* list, const ListView::Model& rows, bool defer);
+    Result Build(const SChar* id, TextInput::State* input, Session* session, const Params& params);
+    bool ApplyPendingCursorReseed(Session* session, ListView::State* list, const ListView::Model& rows, bool defer);
 }

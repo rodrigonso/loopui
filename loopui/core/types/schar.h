@@ -101,3 +101,38 @@ inline void SStr_CopyRaw(SChar* dest, const SChar* src, u32 count)
 {
     for (u32 i = 0; i < count; i++) dest[i] = src[i];
 }
+
+inline bool SStr_EqualsCounted(const SChar* a, u32 aLength, const SChar* b, u32 bLength, bool caseSensitive = true)
+{
+    if (aLength != bLength) return false;
+    if (aLength == 0) return true;
+    if (!a || !b) return false;
+    for (u32 i = 0; i < aLength; ++i)
+    {
+        SChar ca = a[i];
+        SChar cb = b[i];
+        if (!caseSensitive)
+        {
+            ca = SChar_ToLowerAscii(ca);
+            cb = SChar_ToLowerAscii(cb);
+        }
+        if (ca != cb) return false;
+    }
+    return true;
+}
+
+inline bool SStr_EqualsCountedIgnoreCaseAscii(const SChar* a, u32 aLength, const SChar* b, u32 bLength)
+{
+    return SStr_EqualsCounted(a, aLength, b, bLength, false);
+}
+
+inline bool SStr_ContainsCountedIgnoreCaseAscii(const SChar* haystack, u32 haystackLength, const SChar* needle, u32 needleLength)
+{
+    if (needleLength == 0) return true;
+    if (!haystack || !needle || needleLength > haystackLength) return false;
+    for (u32 i = 0; i <= haystackLength - needleLength; ++i)
+    {
+        if (SStr_EqualsCountedIgnoreCaseAscii(haystack + i, needleLength, needle, needleLength)) return true;
+    }
+    return false;
+}

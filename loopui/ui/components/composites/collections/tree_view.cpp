@@ -760,63 +760,37 @@ namespace UI::TreeView
         const VisibleRow* visibleRow = VisibleRowAt(state, state->_FrameCurrentRow);
         S_FAIL_IF(!visibleRow, S("Tree row must have a model key"));
 
+        const bool hasColumns = state->_FrameParams.ColumnCount > 0;
         const bool isSelected = visibleRow->NodeID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, visibleRow->NodeID);
         state->_FrameChevronClicked = false;
         state->_FrameChevronModifiers = 0;
 
-        const f32 rowHeight = ListCore::RowHeight(state->Core);
-        const u16 rowCR = CornerRadiusForHeight(rowHeight);
+        Element& row = GridCore::BeginRow(state->GridState, state->Core,
+            {
+                .Key = visibleRow->NodeID,
+                .Index = state->_FrameCurrentRow,
+                .OuterBackground = state->_FrameOuter ? state->_FrameOuter->Style.BackgroundColor : Color{},
+                .Depth = visibleRow->IndentLevel,
+                .Selected = isSelected,
+                .Selectable = true,
+                .Expanded = visibleRow->IsExpanded != 0,
+                .AlternatingRows = state->_FrameParams.AlternatingRows,
+                .HasColumns = hasColumns,
+            },
+            options);
+        state->_FrameCurrentColumn = hasColumns ? 0 : -1;
 
-        ElementOptions defaults = {};
-        defaults.Layout.Width = SizeFill();
-        defaults.Layout.Padding = CollectionRowPadding();
-        defaults.Layout.Direction = FlexDirection::Row;
-        defaults.Layout.AlignItems = AlignItems::Center;
-        defaults.Style.BorderRadius = BorderRadius(rowCR);
-        if (isSelected)
-        {
-            defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
-            defaults.Behavior.Selected = true;
-        }
-
-        ElementOptions merged = MergeElementOptions(options, defaults);
-        merged.Layout.Height = SizePixels((u16)max(0.0f, rowHeight));
-        if (state->_FrameParams.ColumnCount > 0)
-        {
-            merged.Layout.Width =
-                GridCore::FixedColumns(state->GridState) ? SizePixels(GridCore::RowWidthPixels(state->GridState)) : SizeFill();
-            merged.Layout.Padding = Padding{};
-            merged.Layout.Direction = FlexDirection::Row;
-            merged.Layout.AlignItems = AlignItems::Stretch;
-        }
-        merged.Behavior.Hoverable = true;
-        merged.Behavior.MouseClickable = true;
-
-        Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), visibleRow->NodeID), merged);
-        row.DataAs<Collections::RowResult>() = { visibleRow->NodeID, state->_FrameCurrentRow, isSelected,
-            visibleRow->IsExpanded != 0, visibleRow->IndentLevel };
-        BeginParent(&row);
-        state->_FrameCurrentColumn = state->_FrameParams.ColumnCount > 0 ? 0 : -1;
-
-        if (state->_FrameParams.ColumnCount > 0)
-        {
-            GridCore::EmitFrozenSpacer(state->GridState);
-            return row;
-        }
-
-        EmitIndentAndChevron(state);
+        if (!hasColumns) EmitIndentAndChevron(state);
         return row;
     }
 
     ElementResult EndRow(State* state)
     {
-        Element* row = GetCurrentParent();
         const i64 visibleIndex = state->_FrameCurrentRow;
         const VisibleRow* visibleRow = VisibleRowAt(state, visibleIndex);
         state->_FrameCurrentRow++;
         state->_FrameCurrentColumn = -1;
-        EndParent();
-        ElementResult result = ResultFromElement(row);
+        const ElementResult result = GridCore::EndRow();
         if (!visibleRow) return result;
 
         if (state->_FrameChevronClicked)
@@ -828,20 +802,15 @@ namespace UI::TreeView
             return result;
         }
 
-        const SelectionCore::Rows rows = RowsOf(state);
-        const bool multiSelect = state->_FrameParams.MultiSelect;
-        if (result.Activated()) SelectionCore::Click(&state->Sel, rows, visibleIndex, result.Modifiers, multiSelect);
+        SelectionCore::HandleRowResult(&state->Sel, RowsOf(state), visibleIndex, result, state->_FrameParams.MultiSelect);
         if (result.MouseDoubleClicked(::Input::PointerButton::Left) && visibleRow->HasChildren) Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
-        if (result.Activating()) SelectionCore::PressRow(&state->Sel, rows, visibleIndex, result.Modifiers, multiSelect);
         return result;
     }
 
     Element& BeginCell(State* state, const ElementOptions& options)
     {
         const i32 col = state->_FrameCurrentColumn;
-        const Color rowBase = ListCore::OpaqueRowColor(state->_FrameOuter ? state->_FrameOuter->Style.BackgroundColor : Color{},
-            state->_FrameParams.AlternatingRows, state->_FrameCurrentRow);
-        Element& cell = GridCore::BeginCell(state->GridState, col, rowBase, options, col == 0);
+        Element& cell = GridCore::BeginCell(state->GridState, col, options, col == 0);
         if (col == 0) EmitIndentAndChevron(state);
         state->_FrameCurrentColumn = col + 1;
         return cell;

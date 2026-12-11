@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
@@ -65,14 +66,6 @@ namespace UI::MenuBar
                 if (entry->TriggerID == focus.TargetID) return true;
             }
             return false;
-        }
-
-        bool PointerOver(const Element* element)
-        {
-            if (!element) return false;
-            const Point32 point = GetMousePositionInScrollSpace(element);
-            const Rect32& rect = element->Geometry.BorderRect;
-            return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
         }
 
         void RestoreFocus(State* state)
@@ -165,7 +158,7 @@ namespace UI::MenuBar
             for (Entry* entry = state->First; entry; entry = entry->Next)
             {
                 if (entry == openAtStart) continue;
-                if (PointerOver(GetElement(entry->TriggerID)))
+                if (Overlay::Internal::PointerOver(GetElement(entry->TriggerID)))
                 {
                     SwitchTo(state, entry);
                     return entry;

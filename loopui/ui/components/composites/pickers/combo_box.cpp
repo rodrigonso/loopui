@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
+#include "loopui/ui/components/composites/internal/filter_bar.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -28,6 +29,7 @@ namespace UI::ComboBox
         Overlay::FlyoutState Core = {};
         ListView::State* List = nullptr;
         TextInput::State* Search = nullptr;
+        FilterBar::Session SearchSession = {};
         i64 SelectedIndex = -1;
 
         Element* _FrameTriggerBox = nullptr;
@@ -75,23 +77,6 @@ namespace UI::ComboBox
     {
         u64 RowKey(i64 index) { return index >= 0 ? (u64)index + 1 : ListView::InvalidRowKey; }
 
-        bool ContainsIgnoreCase(SString haystack, SString needle)
-        {
-            const u32 nLen = SString_IsEmpty(needle) ? 0 : SString_Length(needle);
-            if (nLen == 0) return true;
-            const u32 hLen = SString_IsEmpty(haystack) ? 0 : SString_Length(haystack);
-            if (nLen > hLen) return false;
-            const SChar* h = SString_Cstr(haystack);
-            const SChar* n = SString_Cstr(needle);
-            for (u32 i = 0; i <= hLen - nLen; i++)
-            {
-                u32 j = 0;
-                while (j < nLen && SChar_ToLowerAscii(h[i + j]) == SChar_ToLowerAscii(n[j])) j++;
-                if (j == nLen) return true;
-            }
-            return false;
-        }
-
         void CommitSelection(State* state, Result& result)
         {
             i64 cursor = ListView::CursorIndex(state->List);
@@ -128,6 +113,7 @@ namespace UI::ComboBox
     {
         if (!state) return;
         Overlay::Close(&state->Core);
+        state->SearchSession = {};
         if (state->Search) TextInput::Clear(state->Search);
     }
 
@@ -195,17 +181,7 @@ namespace UI::ComboBox
             PickerCore::Label(options._SelectedLabel, fontSize, PickerCore::TextColor(btnOpts, triggerElement), btnOpts);
         }
         bool clearClicked = false;
-        if (options._Clearable && !disabled && state->SelectedIndex >= 0)
-        {
-            clearClicked = IconButton(S("__clear"), IconId::Clear,
-                ButtonOptions{}
-                    .Ghost()
-                    .Padding(Padding(0))
-                    .FontSize(fontSize)
-                    .FontColor(Chrome::FieldAffixColor())
-                    .KeyboardFocusable(false))
-                               .Activated();
-        }
+        if (options._Clearable && !disabled && state->SelectedIndex >= 0) clearClicked = PickerCore::ClearButton(fontSize);
         if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
         ElementResult trigger = EndButton();
         state->_FrameTriggerBox = trigger.Box;
@@ -296,25 +272,23 @@ namespace UI::ComboBox
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
         i64 displayCount = params.ItemCount;
+        Input::NavigateInfo searchNavigate = {};
+        bool revealCursor = Overlay::IsFreshOpen(&state->Core);
         if (searchable)
         {
             if (!state->Search) state->Search = TextInput::MakeState(128);
-            if (Overlay::IsFreshOpen(&state->Core)) TextInput::RequestFocus(state->Search, false);
+            if (Overlay::IsFreshOpen(&state->Core)) state->SearchSession.FocusRequested = true;
 
-            BeginContainer(S("__cb_search_bar"),
-                ElementOptions{}
-                    .Width(SizeFill())
-                    .Height(SizeFit())
-                    .Border(Border(0, 0, 1, 0))
-                    .BorderColor(Theme::GetColor(Theme::ColorToken::Border)));
-            const TextInput::Result searchRes = TextInput::Build(S("__cb_search"), state->Search,
-                TextInput::Options{}
-                    .Bare()
-                    .Size(state->_FrameSize)
-                    .LeadingIcon(IconId::Search)
-                    .Clearable()
-                    .Placeholder(options._SearchPlaceholder ? options._SearchPlaceholder : S("Search...")));
-            EndContainer();
+            const FilterBar::Result bar = FilterBar::Build(S("__cb_search"), state->Search, &state->SearchSession,
+                {
+                    .Size = state->_FrameSize,
+                    .Placeholder = options._SearchPlaceholder ? options._SearchPlaceholder : S("Search..."),
+                    .LeadingIcon = IconId::Search,
+                    .Radius = BorderRadius(0),
+                    .Clearable = true,
+                    .AutoFocus = true,
+                    .SuppressKeyboardFocusRing = true,
+                });
 
             const SString query = TextInput::Text(state->Search);
             state->_FrameSearchText = CopyFrameString(query);
@@ -324,7 +298,7 @@ namespace UI::ComboBox
             i64* filtered = params.ItemCount > 0 ? SArena_PushArray<i64>(GetArena(), (u64)params.ItemCount) : nullptr;
             for (i64 i = 0; i < params.ItemCount; i++)
             {
-                if (ContainsIgnoreCase(params.LabelAt(i, params.LabelContext), query))
+                if (SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query))
                 {
                     filtered[matchCount++] = i;
                 }
@@ -333,15 +307,14 @@ namespace UI::ComboBox
             state->_FrameFilteredCount = matchCount;
             displayCount = matchCount;
 
-            if (searchRes.Cancelled) Close(state);
-            if (searchRes.Changed && matchCount > 0) ListView::SetCursorKey(state->List, RowKey(0));
-            if (searchRes.Navigate.Valid && searchRes.Navigate.DeltaY != 0 && matchCount > 0)
+            if (bar.Input.Cancelled) Close(state);
+            if (bar.Input.Changed && matchCount > 0)
             {
-                const i64 cur = ListView::CursorIndex(state->List);
-                const i64 next = clamp(cur < 0 ? 0 : cur + searchRes.Navigate.DeltaY, 0LL, matchCount - 1);
-                ListView::SetCursorKey(state->List, RowKey(next));
+                ListView::SetCursorKey(state->List, RowKey(0));
+                revealCursor = true;
             }
-            if (searchRes.Submitted && matchCount > 0) state->_FrameSearchSubmitted = true;
+            searchNavigate = bar.Navigate;
+            if (bar.Input.Submitted && matchCount > 0) state->_FrameSearchSubmitted = true;
 
             if (matchCount == 0)
             {
@@ -358,9 +331,10 @@ namespace UI::ComboBox
 
         ListView::Begin(S("__cb_list"), state->List,
             ListView::Params{ .Rows = { .Count = displayCount, .UniformRowHeight = state->_FrameRowHeight },
+                .InitialNavigation = searchNavigate,
                 .LabelAt = searchable ? nullptr : params.LabelAt,
                 .LabelContext = searchable ? nullptr : params.LabelContext,
-                .RevealCursor = Overlay::IsFreshOpen(&state->Core) },
+                .RevealCursor = revealCursor },
             ListView::Options{}
                 .Width(SizeFill())
                 .Height(SizeFill())
