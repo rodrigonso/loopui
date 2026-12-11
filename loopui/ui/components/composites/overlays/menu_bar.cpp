@@ -170,18 +170,18 @@ namespace UI::MenuBar
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::MenuBar::State");
+        void DestroyState(State* state)
+        {
+            for (Entry* entry = state->First; entry; entry = entry->Next) DropdownMenu::ReleaseState(entry->Menu);
+            SArena_Release(state->Arena);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::MenuBar::State");
     }
 
     State* MakeState() { return g_statePool.Alloc(); }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        for (Entry* entry = state->First; entry; entry = entry->Next) DropdownMenu::ReleaseState(entry->Menu);
-        SArena_Release(state->Arena);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && OpenEntry(state) != nullptr; }
 

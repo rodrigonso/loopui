@@ -105,7 +105,6 @@ namespace UI::TextEditor
 
     struct State;
 
-    // The arena must outlive every frame that builds the editor, until the next frame begins.
     State* MakeState(u32 initialCapacity = 64 * 1024);
     void ReleaseState(State* state);
 
@@ -129,9 +128,9 @@ namespace UI::TextEditor
         bool Found = false;
     };
 
-    Match FindNext(State* state, const SChar* query, u32 queryLength, u32 fromOffset = 0, const FindOptions& options = {});
-    Match FindPrevious(State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options = {});
-    u32 CountMatches(State* state, const SChar* query, u32 queryLength, const FindOptions& options = {});
+    Match FindNext(const State* state, const SChar* query, u32 queryLength, u32 fromOffset = 0, const FindOptions& options = {});
+    Match FindPrevious(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options = {});
+    u32 CountMatches(const State* state, const SChar* query, u32 queryLength, const FindOptions& options = {});
     u32 ReplaceAll(State* state, const SChar* query, u32 queryLength, const SChar* replacement, u32 replacementLength,
         const FindOptions& options = {});
 
@@ -141,7 +140,7 @@ namespace UI::TextEditor
         u32 End = 0;
     };
 
-    SelectionRange Selection(State* state);
+    SelectionRange Selection(const State* state);
 
     enum class RevealAlignment : u8
     {
@@ -151,7 +150,7 @@ namespace UI::TextEditor
     void SelectRange(State* state, u32 start, u32 end, bool focus = true, RevealAlignment alignment = RevealAlignment::Nearest);
 
     void RequestFocus(State* state, bool selectAll = false);
-    bool IsFocused(State* state);
+    bool IsFocused(const State* state);
 
     struct ViewportInfo
     {
@@ -159,7 +158,7 @@ namespace UI::TextEditor
         f32 ScrollOffsetY = 0.0f;
         f32 LineHeight = 0.0f;
     };
-    ViewportInfo Viewport(State* state);
+    ViewportInfo Viewport(const State* state);
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 

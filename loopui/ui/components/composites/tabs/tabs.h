@@ -258,12 +258,11 @@ namespace UI::Tabs
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
 
-    Element& BeginBar(State* state, Item* tabs, u32 count, i32 activeIndex);
+    Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex);
     BarResult EndBar(State* state);
-
     Result End(State* state);
 
-    HitTestResult HitTestBar(State* state, Point32 point);
+    HitTestResult HitTestBar(const State* state, Point32 point);
 
     u16 DefaultBarHeight(Opt<ComponentSize> size = {});
 

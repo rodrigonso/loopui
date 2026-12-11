@@ -64,6 +64,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   control heights with roomier horizontal padding, and dedicated `Modal` dialog insets.
 - Updated `UI::BeginGrid` to compute exact pixel track widths after initial layout measurement so
   multi-column grids with gaps align to the full container width without fractional percentage drift.
+- Unified overlay `Open(State*)` across `UI::Overlay`, `UI::Modal`, `UI::Sheet`, and `UI::Popover`
+  to return `void` (matching all other overlays and pickers), inherited `UI::ElementResult` on
+  `UI::CommandPalette::Result`, tightened `const`-correctness on read-only component getters and
+  input arrays (`TreeView::Params::Nodes`, `Modal::Options::Buttons`, `Tabs::BeginBar`), and
+  deferred all stateful component teardown through `StatePool` `DestroyState` callbacks.
 
 ### Fixed
 

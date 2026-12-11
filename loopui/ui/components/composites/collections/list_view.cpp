@@ -340,7 +340,9 @@ namespace UI::ListView
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::ListView::State");
+        void DestroyState(State* state) { ListCore::ReleaseState(state->Core); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ListView::State");
     }
 
     State* MakeState()
@@ -356,7 +358,6 @@ namespace UI::ListView
     {
         if (!state) return;
         CancelDrag(state->SourceElementID);
-        ListCore::ReleaseState(state->Core);
         g_statePool.Free(state);
     }
 

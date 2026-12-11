@@ -71,7 +71,9 @@ namespace UI::TextEditor
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TextEditor::State");
+        void DestroyState(State* state) { TextCore::ReleaseState(state->Edit); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TextEditor::State");
     }
 
     State* MakeState(u32 initialCapacity)
@@ -86,12 +88,7 @@ namespace UI::TextEditor
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextCore::ReleaseState(state->Edit);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     SString Text(State* state) { return state ? TextCore::GetText(state->Edit) : SString{}; }
 
@@ -141,7 +138,7 @@ namespace UI::TextEditor
         }
     }
 
-    Match FindNext(State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
+    Match FindNext(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
     {
         if (!state || !query || queryLength == 0) return {};
         const SString text = TextCore::PeekText(state->Edit);
@@ -166,7 +163,7 @@ namespace UI::TextEditor
         return {};
     }
 
-    Match FindPrevious(State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
+    Match FindPrevious(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
     {
         if (!state || !query || queryLength == 0) return {};
         const SString text = TextCore::PeekText(state->Edit);
@@ -197,7 +194,7 @@ namespace UI::TextEditor
         return {};
     }
 
-    u32 CountMatches(State* state, const SChar* query, u32 queryLength, const FindOptions& options)
+    u32 CountMatches(const State* state, const SChar* query, u32 queryLength, const FindOptions& options)
     {
         if (!state || !query || queryLength == 0) return 0;
         FindOptions noWrap = options;
@@ -275,7 +272,7 @@ namespace UI::TextEditor
         return state ? TextCore::GetRevision(state->Edit) : 0;
     }
 
-    SelectionRange Selection(State* state)
+    SelectionRange Selection(const State* state)
     {
         if (!state) return {};
         const u32 cursor = TextCore::GetCursor(state->Edit);
@@ -307,7 +304,7 @@ namespace UI::TextEditor
         if (state) TextCore::RequestEditFocus(&state->Session, selectAll);
     }
 
-    bool IsFocused(State* state) { return state && state->Session.WasKeyboardActive; }
+    bool IsFocused(const State* state) { return state && state->Session.WasKeyboardActive; }
 
     namespace
     {
@@ -456,7 +453,7 @@ namespace UI::TextEditor
 
     }
 
-    ViewportInfo Viewport(State* state)
+    ViewportInfo Viewport(const State* state)
     {
         return state ? state->FrameViewport : ViewportInfo{};
     }
@@ -736,7 +733,13 @@ namespace UI::TextEditor
 
     namespace
     {
-        UI::Internal::StatePool<FindBarState> g_findBarPool("UI::TextEditor::FindBarState");
+        void DestroyFindBarState(FindBarState* bar)
+        {
+            TextInput::ReleaseState(bar->Query);
+            TextInput::ReleaseState(bar->Replace);
+        }
+
+        UI::Internal::StatePool<FindBarState, DestroyFindBarState> g_findBarPool("UI::TextEditor::FindBarState");
     }
 
     FindBarState* MakeFindBarState()
@@ -747,15 +750,7 @@ namespace UI::TextEditor
         return bar;
     }
 
-    void ReleaseFindBarState(FindBarState* bar)
-    {
-        if (!bar) return;
-        TextInput::ReleaseState(bar->Query);
-        TextInput::ReleaseState(bar->Replace);
-        bar->Query = nullptr;
-        bar->Replace = nullptr;
-        g_findBarPool.Free(bar);
-    }
+    void ReleaseFindBarState(FindBarState* bar) { g_findBarPool.Free(bar); }
 
     void OpenFindBar(FindBarState* bar, bool showReplace)
     {

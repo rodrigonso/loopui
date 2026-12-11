@@ -34,7 +34,13 @@ namespace UI::FilterableListView
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::FilterableListView::State");
+        void DestroyState(State* state)
+        {
+            TextInput::ReleaseState(state->FilterInput);
+            ListView::ReleaseState(state->InnerList);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::FilterableListView::State");
     }
 
     State* MakeState(u32 inputCapacity)
@@ -45,13 +51,7 @@ namespace UI::FilterableListView
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextInput::ReleaseState(state->FilterInput);
-        ListView::ReleaseState(state->InnerList);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     f32 ComputeHeight(const Options& options, const ListView::Model& rows, f32 dividerThickness)
     {

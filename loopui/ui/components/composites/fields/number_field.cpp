@@ -48,7 +48,9 @@ namespace UI::NumberField
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::NumberField::State");
+        void DestroyState(State* state) { TextInput::ReleaseState(state->Field); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::NumberField::State");
     }
 
     State* MakeState()
@@ -58,12 +60,7 @@ namespace UI::NumberField
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextInput::ReleaseState(state->Field);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsFocused(const State* state) { return state && TextInput::IsFocused(state->Field); }
 

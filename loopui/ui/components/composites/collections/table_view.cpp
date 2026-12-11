@@ -51,7 +51,16 @@ namespace UI::TableView
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TableView::State");
+        void DestroyState(State* state)
+        {
+            ListCore::ReleaseState(state->Core);
+            SelectionCore::Release(&state->Sel);
+            GridCore::ReleaseState(state->GridState);
+            SArray_ReleaseOwned(&state->RowIDStore);
+            SArray_ReleaseOwned(&state->RowSelectableStore);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TableView::State");
     }
 
     State* MakeState()
@@ -62,16 +71,7 @@ namespace UI::TableView
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        ListCore::ReleaseState(state->Core);
-        SelectionCore::Release(&state->Sel);
-        GridCore::ReleaseState(state->GridState);
-        SArray_ReleaseOwned(&state->RowIDStore);
-        SArray_ReleaseOwned(&state->RowSelectableStore);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     static i64 FindRowIndex(const State* state, u64 rowID)
     {

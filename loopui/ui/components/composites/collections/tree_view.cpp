@@ -378,7 +378,16 @@ namespace UI::TreeView
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TreeView::State");
+        void DestroyState(State* state)
+        {
+            ListCore::ReleaseState(state->Core);
+            SelectionCore::Release(&state->Sel);
+            GridCore::ReleaseState(state->GridState);
+            ExpandMapRelease(&state->ExpandState);
+            SArray_ReleaseOwned(&state->Rows);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TreeView::State");
     }
 
     State* MakeState()
@@ -389,16 +398,7 @@ namespace UI::TreeView
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        ListCore::ReleaseState(state->Core);
-        SelectionCore::Release(&state->Sel);
-        GridCore::ReleaseState(state->GridState);
-        ExpandMapRelease(&state->ExpandState);
-        SArray_ReleaseOwned(&state->Rows);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     u64 CursorNodeID(const State* state) { return state ? state->Sel.Cursor : 0; }
 

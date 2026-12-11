@@ -253,7 +253,18 @@ namespace UI::DropdownMenu
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::DropdownMenu::State");
+        void DestroyState(State* state)
+        {
+            for (State* child = state->FirstChild; child;)
+            {
+                State* next = child->NextSibling;
+                ReleaseState(child);
+                child = next;
+            }
+            Overlay::Reset(&state->Core);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::DropdownMenu::State");
     }
 
     State* MakeState()
@@ -267,18 +278,7 @@ namespace UI::DropdownMenu
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        for (State* child = state->FirstChild; child;)
-        {
-            State* next = child->NextSibling;
-            ReleaseState(child);
-            child = next;
-        }
-        Overlay::Reset(&state->Core);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
     bool IsShowing(const State* state) { return state && Overlay::IsShowing(&state->Core); }

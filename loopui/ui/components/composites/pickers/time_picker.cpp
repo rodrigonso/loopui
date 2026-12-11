@@ -86,7 +86,9 @@ namespace UI::TimePicker
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TimePicker::State");
+        void DestroyState(State* state) { Overlay::Reset(&state->Core); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TimePicker::State");
     }
 
     State* MakeState()
@@ -96,12 +98,7 @@ namespace UI::TimePicker
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Overlay::Reset(&state->Core);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
 

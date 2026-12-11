@@ -54,7 +54,14 @@ namespace UI::ComboBox
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::ComboBox::State");
+        void DestroyState(State* state)
+        {
+            Overlay::Reset(&state->Core);
+            ListView::ReleaseState(state->List);
+            if (state->Search) TextInput::ReleaseState(state->Search);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ComboBox::State");
     }
 
     State* MakeState()
@@ -64,14 +71,7 @@ namespace UI::ComboBox
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Overlay::Reset(&state->Core);
-        ListView::ReleaseState(state->List);
-        if (state->Search) TextInput::ReleaseState(state->Search);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     namespace
     {

@@ -117,7 +117,9 @@ namespace UI::TextInput
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TextInput::State");
+        void DestroyState(State* state) { TextCore::ReleaseState(state->Edit); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TextInput::State");
     }
 
     State* MakeState(u32 initialCapacity)
@@ -129,12 +131,7 @@ namespace UI::TextInput
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextCore::ReleaseState(state->Edit);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     SString Text(State* state)
     {

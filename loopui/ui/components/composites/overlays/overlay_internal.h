@@ -13,7 +13,7 @@
     }                                                                                      \
     State* MakeState() { return g_statePool.Alloc(); }                                     \
     void ReleaseState(State* state) { g_statePool.Free(state); }                           \
-    bool Open(State* state) { return Overlay::Open(state); }                               \
+    void Open(State* state) { Overlay::Open(state); }                                      \
     void Close(State* state) { Overlay::Close(state); }                                    \
     void Toggle(State* state) { Overlay::Toggle(state); }                                  \
     void Reset(State* state) { Overlay::Reset(state); }                                    \

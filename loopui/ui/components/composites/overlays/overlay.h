@@ -23,7 +23,7 @@ namespace UI::Overlay
         AnimFloat Presence = {};
     };
 
-    bool Open(State* state);
+    void Open(State* state);
     void Close(State* state);
     void Toggle(State* state);
     void Reset(State* state);

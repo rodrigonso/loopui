@@ -66,7 +66,13 @@ namespace UI::DatePicker
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::DatePicker::State");
+        void DestroyState(State* state)
+        {
+            Overlay::Reset(&state->Core);
+            Calendar::ReleaseState(state->Calendar);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::DatePicker::State");
     }
 
     State* MakeState()
@@ -76,13 +82,7 @@ namespace UI::DatePicker
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Overlay::Reset(&state->Core);
-        Calendar::ReleaseState(state->Calendar);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
 

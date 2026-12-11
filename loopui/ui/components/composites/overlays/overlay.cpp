@@ -162,16 +162,15 @@ namespace UI::Overlay
         }
     }
 
-    bool Open(State* state)
+    void Open(State* state)
     {
-        if (!state || (state->IsOpen && !state->PendingClose)) return false;
+        if (!state || (state->IsOpen && !state->PendingClose)) return;
         const bool reopening = state->IsOpen;
         if (!reopening) Snap(&state->Presence, 0.0f);
         state->IsOpen = true;
         state->PendingClose = false;
         if (reopening) state->PanelID = {};
         UI::RequestNextFrame(UI::FrameReason::Animation);
-        return reopening;
     }
 
     void Close(State* state)

@@ -46,7 +46,14 @@ namespace UI::CommandPalette
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::CommandPalette::State");
+        void DestroyState(State* state)
+        {
+            Modal::ReleaseState(state->Modal);
+            TextInput::ReleaseState(state->Filter);
+            ListView::ReleaseState(state->List);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::CommandPalette::State");
         constexpr u16 c_defaultWidthDesign = 800;
         constexpr u16 c_viewportMarginDesign = 140;
         constexpr i32 c_viewportHeightPercent = 80;
@@ -63,16 +70,9 @@ namespace UI::CommandPalette
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Modal::ReleaseState(state->Modal);
-        TextInput::ReleaseState(state->Filter);
-        ListView::ReleaseState(state->List);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
-    bool IsOpen(State* state) { return state && Modal::IsOpen(state->Modal); }
+    bool IsOpen(const State* state) { return state && Modal::IsOpen(state->Modal); }
 
     u32 CurrentPage(const State* state)
     {
@@ -261,6 +261,7 @@ namespace UI::CommandPalette
         {
             Modal::Result modalResult = Modal::End(state->Modal);
             Result closed = {};
+            static_cast<ElementResult&>(closed) = modalResult;
             closed.Cancelled = modalResult.Closed;
             return closed;
         }
@@ -274,6 +275,10 @@ namespace UI::CommandPalette
         data.Open = IsOpen(state);
 
         Result result = state->_FrameResult;
+        content.Submitted = result.Submitted;
+        content.SubmitModifiers = result.SubmitModifiers;
+        content.Cancelled = result.Cancelled;
+        static_cast<ElementResult&>(result) = content;
         result.ActivatedIndex = listResult.ActivatedIndex;
         result.CompletionRequested = state->_FrameCompletionRequested;
 

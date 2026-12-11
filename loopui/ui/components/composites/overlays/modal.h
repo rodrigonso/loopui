@@ -28,7 +28,7 @@ namespace UI::Modal
         const SChar* _Title = nullptr;
         const SChar* _Message = nullptr;
         TextOptions _MessageText = {};
-        Button* _Buttons = nullptr;
+        const Button* _Buttons = nullptr;
         i32 _ButtonCount = 0;
         u8 _Scrim : 1 = true;
         u8 _LightDismiss : 1 = true;
@@ -47,7 +47,7 @@ namespace UI::Modal
             _MessageText = text;
             return *this;
         }
-        Options& Buttons(Button* buttons, i32 count)
+        Options& Buttons(const Button* buttons, i32 count)
         {
             _Buttons = buttons;
             _ButtonCount = count;
@@ -89,7 +89,7 @@ namespace UI::Modal
     State* MakeState();
     void ReleaseState(State* state);
 
-    bool Open(State* state);
+    void Open(State* state);
     void Close(State* state);
     void Toggle(State* state);
     void Reset(State* state);

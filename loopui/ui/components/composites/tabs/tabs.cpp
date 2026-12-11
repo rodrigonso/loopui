@@ -45,7 +45,7 @@ namespace UI::Tabs
         Options _FrameOptions = {};
 
         BarResult _BarResult = {};
-        Item* _BarTabs = nullptr;
+        const Item* _BarTabs = nullptr;
         u32 _BarCount = 0;
         i32 _BarActiveIndex = -1;
         u32 _BarDragKey = 0;
@@ -892,7 +892,7 @@ namespace UI::Tabs
             return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
 
-        void EnsureDragModel(Item* tabs, u32 count, DragFrame* frame)
+        void EnsureDragModel(const Item* tabs, u32 count, DragFrame* frame)
         {
             if (frame->Model.Items || count == 0) return;
             auto* items = SArena_PushArrayRaw<ReorderCore::Item>(GetArena(), count);
@@ -901,7 +901,7 @@ namespace UI::Tabs
             frame->Model = { items, count };
         }
 
-        bool DragSync(State* state, Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
+        bool DragSync(State* state, const Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
         {
             State::DragMachine* drag = &state->Drag;
             const bool open = drag->Core.Active();
@@ -925,7 +925,7 @@ namespace UI::Tabs
             return snap;
         }
 
-        void DragBegin(State* state, Item* tabs, u32 count, DragFrame* frame, ElementID tabID, u32 index, u32 stableID)
+        void DragBegin(State* state, const Item* tabs, u32 count, DragFrame* frame, ElementID tabID, u32 index, u32 stableID)
         {
             state->Drag = {};
             Element* tab = GetElement(tabID);
@@ -1240,7 +1240,7 @@ namespace UI::Tabs
             }
         }
 
-        i32 FindTabIndexByStableID(Item* tabs, u32 count, u32 stableID)
+        i32 FindTabIndexByStableID(const Item* tabs, u32 count, u32 stableID)
         {
             for (u32 i = 0; i < count; ++i) if (tabs[i].StableID == stableID) return (i32)i;
             return -1;
@@ -1251,7 +1251,7 @@ namespace UI::Tabs
             const u32 seeded = state->ContentSeededStableID;
             state->ContentSeededStableID = 0;
 
-            Item* tabs = state->_BarTabs;
+            const Item* tabs = state->_BarTabs;
             const u32 count = state->_BarCount;
             const i32 activeIndex = state->_BarActiveIndex;
             if (!options._AnimateTransitions || state->_BarSnapFrame || !tabs || count == 0) return;
@@ -1276,7 +1276,7 @@ namespace UI::Tabs
 
         struct BarBuild
         {
-            Item* Tabs = nullptr;
+            const Item* Tabs = nullptr;
             u32 Count = 0;
             i32 ActiveIndex = -1;
             ElementID* TabElements = nullptr;
@@ -1513,7 +1513,7 @@ namespace UI::Tabs
         return root;
     }
 
-    Element& BeginBar(State* state, Item* tabs, u32 count, i32 activeIndex)
+    Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex)
     {
         const Options& options = state->_FrameOptions;
         const bool enabled = !options.Behavior.Disabled.Or(false);
@@ -1581,7 +1581,7 @@ namespace UI::Tabs
         return result;
     }
 
-    HitTestResult HitTestBar(State* state, Point32 point)
+    HitTestResult HitTestBar(const State* state, Point32 point)
     {
         HitTestResult result = {};
         if (!state) return result;

@@ -40,7 +40,9 @@ namespace UI::Accordion
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::Accordion::State");
+        void DestroyState(State* state) { SArena_Release(state->KeyArena); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::Accordion::State");
 
         i32 FindKey(const State* state, u64 key)
         {
@@ -170,12 +172,7 @@ namespace UI::Accordion
 
     State* MakeState() { return g_statePool.Alloc(); }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        SArena_Release(state->KeyArena);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsExpanded(const State* state, u64 key) { return state && FindKey(state, key) >= 0; }
 

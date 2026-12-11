@@ -9522,6 +9522,161 @@ namespace
         Close(app);
     }
 
+    struct MidFrameReleaseApp
+    {
+        static constexpr const SChar* c_items[] = { S("One"), S("Two") };
+        static inline UI::Accordion::State* Acc = nullptr;
+        static inline UI::TableView::State* Table = nullptr;
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::DropdownMenu::State* Menu = nullptr;
+        static inline UI::MenuBar::State* Bar = nullptr;
+        static inline UI::ColorPicker::State* PickerColor = nullptr;
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline UI::DatePicker::State* PickerDate = nullptr;
+        static inline UI::TimePicker::State* PickerTime = nullptr;
+        static inline Color Col = Color(0x3366CC);
+        static inline UI::Calendar::Date DateVal = { 2024, 5, 17 };
+        static inline UI::TimePicker::TimeOfDay TimeVal = { 10, 15 };
+        static inline bool Alive = true;
+        static inline bool ReleaseNextFrame = false;
+
+        static SString ItemAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_items[i]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Acc = UI::Accordion::MakeState();
+            Table = UI::TableView::MakeState();
+            Tree = UI::TreeView::MakeState();
+            Menu = UI::DropdownMenu::MakeState();
+            Bar = UI::MenuBar::MakeState();
+            PickerColor = UI::ColorPicker::MakeState();
+            Combo = UI::ComboBox::MakeState();
+            PickerDate = UI::DatePicker::MakeState();
+            PickerTime = UI::TimePicker::MakeState();
+            Alive = true;
+            ReleaseNextFrame = false;
+            UI::DropdownMenu::Open(Menu);
+            UI::ColorPicker::Open(PickerColor);
+            UI::ComboBox::Open(Combo);
+            UI::DatePicker::Open(PickerDate);
+            UI::TimePicker::Open(PickerTime);
+        }
+
+        static void ReleaseAll()
+        {
+            if (!Alive) return;
+            Alive = false;
+            UI::Accordion::ReleaseState(Acc); Acc = nullptr;
+            UI::TableView::ReleaseState(Table); Table = nullptr;
+            UI::TreeView::ReleaseState(Tree); Tree = nullptr;
+            UI::DropdownMenu::ReleaseState(Menu); Menu = nullptr;
+            UI::MenuBar::ReleaseState(Bar); Bar = nullptr;
+            UI::ColorPicker::ReleaseState(PickerColor); PickerColor = nullptr;
+            UI::ComboBox::ReleaseState(Combo); Combo = nullptr;
+            UI::DatePicker::ReleaseState(PickerDate); PickerDate = nullptr;
+            UI::TimePicker::ReleaseState(PickerTime); PickerTime = nullptr;
+        }
+
+        static void Shutdown() { ReleaseAll(); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(UI::Sp(4)));
+            if (Alive)
+            {
+                UI::MenuBar::Begin(S("bar"), Bar);
+                if (UI::DropdownMenu::State* fileMenu = UI::MenuBar::BeginMenu(S("file"), Bar, SString_Literal(frame, S("File"))))
+                {
+                    UI::DropdownMenu::Item(S("new"), fileMenu, SString_Literal(frame, S("New")));
+                    UI::MenuBar::EndMenu(Bar);
+                }
+                UI::MenuBar::End(Bar);
+
+                UI::Accordion::Begin(S("acc"), Acc, UI::Accordion::Options{}.Width(UI::SizePixels(200)));
+                if (UI::Accordion::BeginItem(Acc, 1, SString_Literal(frame, S("Section")), UI::Accordion::ItemOptions{}.Expanded(true)))
+                {
+                    UI::Text(S("sec_body"), SString_Literal(frame, S("Body")));
+                }
+                UI::Accordion::EndItem(Acc);
+                UI::Accordion::End(Acc);
+
+                static UI::TableView::Column cols[] = { { S("Col"), 100.0f } };
+                static const u64 rowIds[] = { 1, 2 };
+                UI::TableView::Params tp = {};
+                tp.Columns = cols;
+                tp.ColumnCount = 1;
+                tp.ItemCount = 2;
+                tp.RowIDs = rowIds;
+                UI::TableView::Begin(S("tbl"), Table, tp, UI::TableView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)));
+                for (i64 r = UI::TableView::FirstVisibleRow(Table); r < UI::TableView::LastVisibleRow(Table); ++r)
+                {
+                    UI::TableView::BeginRow(Table, rowIds[r]);
+                    UI::TableView::BeginCell(Table);
+                    UI::Text(S("cell"), SString_Literal(frame, S("Row")));
+                    UI::TableView::EndCell(Table);
+                    UI::TableView::EndRow(Table);
+                }
+                UI::TableView::End(Table);
+
+                static UI::TreeView::Node nodes[] = { { 1, 0, true }, { 2, 1, false } };
+                UI::TreeView::Params trp = {};
+                trp.Nodes = nodes;
+                trp.NodeCount = 2;
+                trp.ForceExpanded = true;
+                UI::TreeView::Begin(S("tree"), Tree, trp, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)));
+                for (i64 r = UI::TreeView::FirstVisibleRow(Tree); r < UI::TreeView::LastVisibleRow(Tree); ++r)
+                {
+                    UI::TreeView::BeginRow(Tree);
+                    UI::Text(S("node"), SString_Literal(frame, S("Node")));
+                    UI::TreeView::EndRow(Tree);
+                }
+                UI::TreeView::End(Tree);
+
+                UI::ColorPicker::Build(S("cp"), PickerColor, Col);
+                UI::ComboBox::Params cbp = { .ItemCount = 2, .LabelAt = ItemAt };
+                UI::ComboBox::Trigger(S("cb_trig"), Combo, cbp);
+                UI::ComboBox::Begin(S("cb"), Combo, UI::ComboBox::Options{}.Searchable());
+                if (UI::ComboBox::AcceptsContent(Combo))
+                {
+                    for (i64 r = UI::ComboBox::FirstVisibleRow(Combo); r < UI::ComboBox::LastVisibleRow(Combo); ++r)
+                        UI::ComboBox::Item(Combo, UI::ComboBox::ItemIndex(Combo, r), ItemAt(UI::ComboBox::ItemIndex(Combo, r), nullptr));
+                }
+                UI::ComboBox::End(Combo);
+                UI::DatePicker::Build(S("dp"), PickerDate, DateVal);
+                UI::TimePicker::Build(S("tp"), PickerTime, TimeVal);
+
+                UI::DropdownMenu::Begin(S("dd"), Menu, {});
+                UI::DropdownMenu::Item(S("dd_a"), Menu, SString_Literal(frame, S("Alpha")));
+                UI::DropdownMenu::BeginSubmenu(S("dd_sub"), Menu, SString_Literal(frame, S("More")));
+                UI::DropdownMenu::Item(S("dd_b"), Menu, SString_Literal(frame, S("Beta")));
+                UI::DropdownMenu::EndSubmenu(Menu);
+                UI::DropdownMenu::End(Menu);
+
+                // Release every state mid-Build right after referencing them in frame data.
+                if (ReleaseNextFrame) ReleaseAll();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void MidFrameStateRelease()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MidFrameReleaseApp::Initialize;
+        config.Shutdown = MidFrameReleaseApp::Shutdown;
+        config.Build = MidFrameReleaseApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        CHECK(MidFrameReleaseApp::Alive);
+        MidFrameReleaseApp::ReleaseNextFrame = true;
+        DO(engine, "wait --frames 3");
+        CHECK(!MidFrameReleaseApp::Alive);
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -9655,6 +9810,7 @@ namespace
         { "Phase2TabsToastAndEditorFind", Phase2TabsToastAndEditorFind },
         { "Phase3GridAndTable", Phase3GridAndTable },
         { "Phase3RadioSheetAndFindBar", Phase3RadioSheetAndFindBar },
+        { "MidFrameStateRelease", MidFrameStateRelease },
         { "Options", RunOptionsTests },
     };
 }

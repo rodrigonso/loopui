@@ -174,7 +174,13 @@ namespace UI::ColorPicker
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::ColorPicker::State");
+        void DestroyState(State* state)
+        {
+            Overlay::Reset(&state->Core);
+            TextInput::ReleaseState(state->Hex);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ColorPicker::State");
     }
 
     State* MakeState()
@@ -184,13 +190,7 @@ namespace UI::ColorPicker
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Overlay::Reset(&state->Core);
-        TextInput::ReleaseState(state->Hex);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
 
