@@ -6,10 +6,10 @@
 
 namespace UI::PickerCore
 {
-    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth)
+    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth, ValidationState status)
     {
         ButtonOptions trigger = {};
-        static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style));
+        static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style, status));
         trigger.Layout.Width = options.Layout.Width.Or(defaultWidth);
         trigger._Variant = ButtonVariant::Ghost;
         return trigger;

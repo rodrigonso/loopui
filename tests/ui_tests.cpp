@@ -44,6 +44,8 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
+#include "loopui/ui/components/composites/pickers/date_picker.h"
+#include "loopui/ui/components/composites/pickers/time_picker.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
@@ -8910,6 +8912,343 @@ namespace
         Close(app);
     }
 
+    struct Phase2PickersApp
+    {
+        static constexpr const SChar* c_fruits[] = { S("Apple"), S("Apricot"), S("Banana"), S("Blueberry"), S("Cherry") };
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline UI::Calendar::State* RangeCal = nullptr;
+        static inline UI::DatePicker::State* RangePicker = nullptr;
+        static inline UI::DatePicker::State* ErrDate = nullptr;
+        static inline UI::TimePicker::State* WarnTime = nullptr;
+        static inline UI::ColorPicker::State* OkColor = nullptr;
+        static inline UI::TextEditor::State* ErrEditor = nullptr;
+        static inline UI::Calendar::DateRange CalRange = {};
+        static inline UI::Calendar::DateRange PickerRange = {};
+        static inline UI::Calendar::Date ErrDateVal = { 2024, 5, 17 };
+        static inline UI::TimePicker::TimeOfDay WarnTimeVal = { 9, 30 };
+        static inline Color OkColorVal = Color(0x0090FF);
+        static inline bool ComboCleared = false;
+        static inline i64 ComboLastFiltered = -1;
+
+        static SString FruitAt(i64 index, void*) { return SString_FromCStr(UI::GetArena(), c_fruits[index]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Combo = UI::ComboBox::MakeState();
+            UI::ComboBox::SetSelectedIndex(Combo, 2);
+            RangeCal = UI::Calendar::MakeState();
+            UI::Calendar::SetCursor(RangeCal, { 2024, 5, 10 });
+            RangePicker = UI::DatePicker::MakeState();
+            ErrDate = UI::DatePicker::MakeState();
+            WarnTime = UI::TimePicker::MakeState();
+            OkColor = UI::ColorPicker::MakeState();
+            ErrEditor = UI::TextEditor::MakeState(256);
+            CalRange = {};
+            PickerRange = { { 2024, 5, 10 }, {} };
+            ErrDateVal = { 2024, 5, 17 };
+            WarnTimeVal = { 9, 30 };
+            OkColorVal = Color(0x0090FF);
+            ComboCleared = false;
+            ComboLastFiltered = -1;
+        }
+
+        static void Shutdown()
+        {
+            UI::ComboBox::ReleaseState(Combo);
+            UI::Calendar::ReleaseState(RangeCal);
+            UI::DatePicker::ReleaseState(RangePicker);
+            UI::DatePicker::ReleaseState(ErrDate);
+            UI::TimePicker::ReleaseState(WarnTime);
+            UI::ColorPicker::ReleaseState(OkColor);
+            UI::TextEditor::ReleaseState(ErrEditor);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(10));
+            {
+                UI::BeginContainer(S("row"), UI::ElementOptions{}.Row().Gap(10).AlignItems(UI::AlignItems::Center));
+                {
+                    const i64 sel = UI::ComboBox::SelectedIndex(Combo);
+                    const SString selLabel = sel >= 0 ? SString_FromCStr(frame, c_fruits[sel]) : SString{};
+                    UI::ComboBox::Params cbParams = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
+                    UI::ComboBox::Trigger(S("cb"), Combo, cbParams,
+                        UI::ComboBox::TriggerOptions{}
+                            .Width(UI::SizePixels(180))
+                            .SelectedLabel(selLabel)
+                            .Placeholder(SString_Literal(frame, S("Pick fruit")))
+                            .Clearable()
+                            .Status(UI::ValidationState::Error));
+                    UI::ComboBox::Begin(S("cb_popup"), Combo,
+                        UI::ComboBox::Options{}.Searchable().SearchPlaceholder(S("Filter fruits...")));
+                    if (UI::ComboBox::AcceptsContent(Combo))
+                    {
+                        ComboLastFiltered = UI::ComboBox::FilteredCount(Combo);
+                        for (i64 row = UI::ComboBox::FirstVisibleRow(Combo); row <= UI::ComboBox::LastVisibleRow(Combo); ++row)
+                        {
+                            const i64 idx = UI::ComboBox::ItemIndex(Combo, row);
+                            if (idx >= 0) UI::ComboBox::Item(Combo, idx, SString_FromCStr(frame, c_fruits[idx]));
+                        }
+                    }
+                    const UI::ComboBox::Result cbRes = UI::ComboBox::End(Combo);
+                    if (cbRes.Cleared) ComboCleared = true;
+
+                    UI::DatePicker::BuildRange(S("dp_range"), RangePicker, &PickerRange,
+                        UI::DatePicker::Options{}.Placeholder(SString_Literal(frame, S("Pick range"))).Status(UI::ValidationState::Success));
+                    UI::DatePicker::Build(S("dp_err"), ErrDate, &ErrDateVal, UI::DatePicker::Options{}.Status(UI::ValidationState::Error));
+                    UI::TimePicker::Build(S("tp_warn"), WarnTime, &WarnTimeVal, UI::TimePicker::Options{}.Status(UI::ValidationState::Warning));
+                    UI::ColorPicker::Build(S("cp_ok"), OkColor, &OkColorVal, UI::ColorPicker::Options{}.Status(UI::ValidationState::Success));
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("row2"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Start));
+                {
+                    UI::Calendar::BuildRange(S("range_cal"), RangeCal, &CalRange);
+                    UI::TextEditor::Build(S("ed_err"), ErrEditor,
+                        UI::TextEditor::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)).Status(UI::ValidationState::Error));
+                }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Phase2PickersAndDateRange()
+    {
+        // Calendar::DateRange utility checks
+        const UI::Calendar::DateRange reversed = { { 2024, 5, 20 }, { 2024, 5, 10 } };
+        const UI::Calendar::DateRange normalized = UI::Calendar::Normalize(reversed);
+        CHECK(normalized.Start == (UI::Calendar::Date{ 2024, 5, 10 }) && normalized.End == (UI::Calendar::Date{ 2024, 5, 20 }));
+        CHECK(UI::Calendar::IsComplete(normalized));
+        CHECK(!UI::Calendar::IsComplete({ { 2024, 5, 10 }, {} }));
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase2PickersApp::Initialize;
+        config.Build = Phase2PickersApp::Build;
+        config.Shutdown = Phase2PickersApp::Shutdown;
+        Session* app = OpenApp(config, { 960, 640 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Validation statuses across all pickers and TextEditor
+        DO(engine, "assert cb.status == error");
+        DO(engine, "assert dp_range.status == success");
+        DO(engine, "assert dp_err.status == error");
+        DO(engine, "assert tp_warn.status == warning");
+        DO(engine, "assert cp_ok.status == success");
+        DO(engine, "assert ed_err.status == error");
+
+        // Clearable ComboBox clears via inline clear button without opening popup
+        DO(engine, "assert cb.selectedIndex == 2");
+        DO(engine, "click --in cb __clear --wait");
+        DO(engine, "assert cb.selectedIndex == -1");
+        DO(engine, "assert cb.expanded == false");
+        CHECK(Phase2PickersApp::ComboCleared);
+
+        // Searchable ComboBox filters case-insensitively and maps row -> real index
+        DO(engine, "click cb --wait");
+        DO(engine, "assert cb.expanded == true");
+        DO(engine, "type __cb_search blu --wait");
+        CHECK(Phase2PickersApp::ComboLastFiltered == 1);
+        CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 1);
+        DO(engine, "key enter --wait");
+        DO(engine, "assert cb.expanded == false");
+        DO(engine, "assert cb.selectedIndex == 3");
+        CHECK(SString_IsEmpty(UI::ComboBox::SearchText(Phase2PickersApp::Combo)));
+
+        // Delete key also clears Clearable ComboBox
+        DO(engine, "click cb --wait");
+        DO(engine, "key escape --wait");
+        DO(engine, "key delete --wait");
+        DO(engine, "assert cb.selectedIndex == -1");
+
+        // Search with no matches renders empty state safely
+        DO(engine, "click cb --wait");
+        DO(engine, "type __cb_search zzz --wait");
+        DO(engine, "assert __cb_empty");
+        DO(engine, "key escape --wait");
+
+        // Calendar::BuildRange: 2-click reversed selection normalizes and marks inRange days
+        DO(engine, "click range_cal:20240518 --wait");
+        CHECK(Phase2PickersApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 18 }) && !UI::Calendar::IsValid(Phase2PickersApp::CalRange.End));
+        DO(engine, "click range_cal:20240512 --wait");
+        CHECK(Phase2PickersApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 12 }) && Phase2PickersApp::CalRange.End == (UI::Calendar::Date{ 2024, 5, 18 }));
+        DO(engine, "assert range_cal:20240512.selected == true");
+        DO(engine, "assert range_cal:20240515.inRange == true");
+        DO(engine, "assert range_cal:20240515.selected == false");
+        DO(engine, "assert range_cal:20240518.selected == true");
+        DO(engine, "assert range_cal:20240520.inRange == false");
+        // Third click starts a fresh range
+        DO(engine, "click range_cal:20240522 --wait");
+        CHECK(Phase2PickersApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 22 }) && !UI::Calendar::IsValid(Phase2PickersApp::CalRange.End));
+
+        // DatePicker::BuildRange: first click stays open, second click commits & closes, Delete clears
+        DO(engine, "click dp_range --wait");
+        DO(engine, "assert dp_range.expanded == true");
+        DO(engine, "click dp_range_calendar:20240514 --wait");
+        DO(engine, "assert dp_range.expanded == false");
+        DO(engine, "assert dp_range.start == 2024-05-10");
+        DO(engine, "assert dp_range.end == 2024-05-14");
+        DO(engine, "key delete --wait");
+        DO(engine, "assert dp_range.start == null");
+        DO(engine, "assert dp_range.end == null");
+
+        Close(app);
+    }
+
+    struct Phase2TabsToastApp
+    {
+        static inline UI::Tabs::State* Tabs = nullptr;
+        static inline UI::Toast::State* Toasts = nullptr;
+        static inline UI::Toast::Handle ToastHandle = {};
+        static inline i32 ActiveTab = 0;
+        static inline i32 ClosedTab = -1;
+        static inline bool UpdatedOk = false;
+        static inline bool UpdatedAfterDismiss = true;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Tabs = UI::Tabs::MakeState();
+            Toasts = UI::Toast::MakeState(4);
+            ToastHandle = {};
+            ActiveTab = 0;
+            ClosedTab = -1;
+            UpdatedOk = false;
+            UpdatedAfterDismiss = true;
+        }
+
+        static void Shutdown()
+        {
+            UI::Tabs::ReleaseState(Tabs);
+            UI::Toast::ReleaseState(Toasts);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(12));
+            {
+                UI::Tabs::Item items[3] = {};
+                items[0] = { .Label = SString_Literal(frame, S("Pinned")), .StableID = 1, .Icon = UI::IconId::Home, .Closable = true, .Pinned = true };
+                items[1] = { .Label = SString_Literal(frame, S("Disabled")), .StableID = 2, .Closable = true, .Disabled = true };
+                items[2] = { .Label = SString_Literal(frame, S("Regular")), .StableID = 3, .Closable = true };
+
+                UI::Tabs::Begin(S("tabs"), Tabs,
+                    UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).ShowCloseButtons().AllowReorder());
+                UI::Tabs::BeginBar(Tabs, items, 3, ActiveTab);
+                const UI::Tabs::BarResult bar = UI::Tabs::EndBar(Tabs);
+                if (bar.ClickedIndex >= 0) ActiveTab = bar.ClickedIndex;
+                if (bar.ClosedIndex >= 0) ClosedTab = bar.ClosedIndex;
+                UI::Tabs::BeginContent(Tabs, S("tab_body"));
+                UI::Text(S("tab_text"), SString_Literal(frame, S("Body")));
+                UI::Tabs::EndContent(Tabs);
+                UI::Tabs::End(Tabs);
+
+                UI::BeginContainer(S("toast_btns"), UI::ElementOptions{}.Row().Gap(8));
+                if (UI::Button(S("show_toast"), SString_Literal(frame, S("Show"))).Activated())
+                {
+                    ToastHandle = UI::Toast::Show(Toasts,
+                        { .Title = SString_Literal(frame, S("Saving...")), .Message = SString_Literal(frame, S("Working")), .Kind = UI::Toast::Kind::Info, .DurationMs = 5000 });
+                }
+                if (UI::Button(S("update_toast"), SString_Literal(frame, S("Update"))).Activated())
+                {
+                    UpdatedOk = UI::Toast::Update(Toasts, ToastHandle,
+                        { .Title = SString_Literal(frame, S("Saved")), .Message = SString_Literal(frame, S("All done")), .Kind = UI::Toast::Kind::Success, .DurationMs = 5000 });
+                }
+                if (UI::Button(S("dismiss_toast"), SString_Literal(frame, S("Dismiss"))).Activated())
+                {
+                    UI::Toast::Dismiss(Toasts, ToastHandle);
+                    UpdatedAfterDismiss = UI::Toast::Update(Toasts, ToastHandle, { .Title = SString_Literal(frame, S("Late")) });
+                }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+
+            UI::Toast::Build(S("toasts"), Toasts);
+        }
+    };
+
+    void Phase2TabsToastAndEditorFind()
+    {
+        // TextEditor FindNext / FindPrevious / CountMatches / ReplaceAll
+        UI::TextEditor::State* ed = UI::TextEditor::MakeState(1024);
+        const SChar* sample = S("cat Catalog cat_1 CAT cat");
+        UI::TextEditor::SetText(ed, sample, (u32)SStr_Length(sample));
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3) == 5);
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3, { .CaseSensitive = true }) == 3);
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3, { .WholeWord = true }) == 3);
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3, { .CaseSensitive = true, .WholeWord = true }) == 2);
+
+        const UI::TextEditor::Match m1 = UI::TextEditor::FindNext(ed, S("cat"), 3, 0, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(m1.Found && m1.Start == 0 && m1.End == 3);
+        const UI::TextEditor::Match m2 = UI::TextEditor::FindNext(ed, S("cat"), 3, m1.End, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(m2.Found && m2.Start == 22 && m2.End == 25);
+        const UI::TextEditor::Match mWrap = UI::TextEditor::FindNext(ed, S("cat"), 3, m2.End, { .CaseSensitive = true, .WholeWord = true, .WrapAround = true });
+        CHECK(mWrap.Found && mWrap.Start == 0);
+        const UI::TextEditor::Match mNoWrap = UI::TextEditor::FindNext(ed, S("cat"), 3, m2.End, { .CaseSensitive = true, .WholeWord = true, .WrapAround = false });
+        CHECK(!mNoWrap.Found);
+        const UI::TextEditor::Match prev = UI::TextEditor::FindPrevious(ed, S("cat"), 3, m2.Start, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(prev.Found && prev.Start == 0);
+        const UI::TextEditor::Match prevWrap = UI::TextEditor::FindPrevious(ed, S("cat"), 3, 0, { .CaseSensitive = true, .WholeWord = true, .WrapAround = true });
+        CHECK(prevWrap.Found && prevWrap.Start == 22);
+
+        // ReplaceAll where replacement contains the query must terminate cleanly
+        const u32 replaced = UI::TextEditor::ReplaceAll(ed, S("cat"), 3, S("cats"), 4, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(replaced == 2);
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ed)), S("cats Catalog cat_1 CAT cats")) == 0);
+        UI::TextEditor::ReleaseState(ed);
+
+        // Tabs disabled & pinned + Toast::Update
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase2TabsToastApp::Initialize;
+        config.Build = Phase2TabsToastApp::Build;
+        config.Shutdown = Phase2TabsToastApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Pinned tab has no close button, is compact, and cannot be closed
+        DO(engine, "assert __tabs_item:1.pinned == true");
+        DO(engine, "assert __tabs_item:1.closable == false");
+        DO(engine, "assert __tabs_item:2.disabled == true");
+        DO(engine, "assert __tabs_item:3.closable == true");
+        const u64 pinnedW = QueryNumber(engine, S("query __tabs_item:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 regularW = QueryNumber(engine, S("query __tabs_item:3 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        CHECK(pinnedW < regularW);
+
+        // Disabled tab cannot be clicked and NextTab hotkey skips it from 0 -> 2
+        FAILS(engine, "click __tabs_item:2", "disabled_target");
+        CHECK(Phase2TabsToastApp::ActiveTab == 0);
+        DO(engine, "click __tabs_item:1 --wait");
+        DO(engine, "key --action tabs.next --wait");
+        CHECK(Phase2TabsToastApp::ActiveTab == 2);
+        // CloseTab on pinned tab does not close it
+        DO(engine, "click __tabs_item:1 --wait");
+        DO(engine, "key --action tabs.close --wait");
+        CHECK(Phase2TabsToastApp::ClosedTab == -1);
+
+        // Toast::Update updates active toast in-place without changing count
+        DO(engine, "click show_toast --wait");
+        DO(engine, "assert toasts.count == 1");
+        DO(engine, "assert toast:1.title == \"Saving...\"");
+        DO(engine, "assert toast:1.kind == info");
+        DO(engine, "click update_toast --wait");
+        CHECK(Phase2TabsToastApp::UpdatedOk);
+        DO(engine, "assert toasts.count == 1");
+        DO(engine, "assert toast:1.title == Saved");
+        DO(engine, "assert toast:1.kind == success");
+        DO(engine, "click dismiss_toast --wait");
+        CHECK(!Phase2TabsToastApp::UpdatedAfterDismiss);
+        CHECK(!UI::Toast::Update(Phase2TabsToastApp::Toasts, UI::Toast::Handle{}, {}));
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -9039,6 +9378,8 @@ namespace
         { "IconInkCentersVertically", IconInkCentersVertically },
         { "Phase1ControlsAndInputs", Phase1ControlsAndInputs },
         { "Phase1InteractiveAndLayout", Phase1InteractiveAndLayout },
+        { "Phase2PickersAndDateRange", Phase2PickersAndDateRange },
+        { "Phase2TabsToastAndEditorFind", Phase2TabsToastAndEditorFind },
         { "Options", RunOptionsTests },
     };
 }

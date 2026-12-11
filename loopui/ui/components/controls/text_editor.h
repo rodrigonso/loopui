@@ -17,6 +17,7 @@ namespace UI::TextEditor
         u32 _GutterMinDigits = 1;
         Opt<u16> _GutterLeftPad = {};
         Opt<u16> _GutterRightPad = {};
+        ValidationState _Status = ValidationState::None;
         u8 _AutoFocus : 1 = false;
         u8 _WrapText : 1 = true;
         u8 _LineNumbers : 1 = false;
@@ -86,6 +87,11 @@ namespace UI::TextEditor
             _HighlightsUserData = userData;
             return *this;
         }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -108,6 +114,26 @@ namespace UI::TextEditor
     void SetText(State* state, const SChar* text, u32 length);
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length);
     void Clear(State* state);
+
+    struct FindOptions
+    {
+        u8 CaseSensitive : 1 = false;
+        u8 WholeWord : 1 = false;
+        u8 WrapAround : 1 = true;
+    };
+
+    struct Match
+    {
+        u32 Start = 0;
+        u32 End = 0;
+        bool Found = false;
+    };
+
+    Match FindNext(State* state, const SChar* query, u32 queryLength, u32 fromOffset = 0, const FindOptions& options = {});
+    Match FindPrevious(State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options = {});
+    u32 CountMatches(State* state, const SChar* query, u32 queryLength, const FindOptions& options = {});
+    u32 ReplaceAll(State* state, const SChar* query, u32 queryLength, const SChar* replacement, u32 replacementLength,
+        const FindOptions& options = {});
 
     struct SelectionRange
     {

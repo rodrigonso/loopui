@@ -18,16 +18,18 @@ namespace UI::TextEditor
         Color GutterColor = {};
         f32 GutterWidth = 0.0f;
         u16 GutterRightPad = 0;
+        ValidationState Status = ValidationState::None;
         bool LineNumbers = false;
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 8);
+        Json::Value value = Json::MakeObject(arena, 9);
         TextCore::CaptureEditData(arena, &value, data.Edit);
         Json::ObjectSet(arena, &value, S("lineNumbers"), Json::MakeBool(data.LineNumbers));
         Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Edit.Frame.ScrollLine));
         Json::ObjectSet(arena, &value, S("scrollOffsetY"), Json::MakeNumber(data.Edit.Frame.ScrollOffsetY));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -113,6 +115,165 @@ namespace UI::TextEditor
     void Clear(State* state)
     {
         SetText(state, nullptr, 0);
+    }
+
+    namespace
+    {
+        bool IsWordChar(SChar c)
+        {
+            return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'_';
+        }
+
+        bool MatchesAt(const SChar* buf, u32 len, u32 at, const SChar* query, u32 queryLen, const FindOptions& options)
+        {
+            if (at + queryLen > len) return false;
+            for (u32 j = 0; j < queryLen; ++j)
+            {
+                SChar a = buf[at + j];
+                SChar b = query[j];
+                if (!options.CaseSensitive)
+                {
+                    a = SChar_ToLowerAscii(a);
+                    b = SChar_ToLowerAscii(b);
+                }
+                if (a != b) return false;
+            }
+            if (options.WholeWord)
+            {
+                if (at > 0 && IsWordChar(buf[at - 1])) return false;
+                if (at + queryLen < len && IsWordChar(buf[at + queryLen])) return false;
+            }
+            return true;
+        }
+    }
+
+    Match FindNext(State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0) return {};
+        const SString text = TextCore::PeekText(state->Edit);
+        const u32 len = text.Data ? text.Data->Length : 0;
+        if (queryLength > len) return {};
+        const SChar* buf = SString_Cstr(text);
+        const u32 maxStart = len - queryLength;
+        const u32 start = min(fromOffset, len);
+
+        for (u32 i = start; i <= maxStart; ++i)
+        {
+            if (MatchesAt(buf, len, i, query, queryLength, options)) return { i, i + queryLength, true };
+        }
+        if (options.WrapAround)
+        {
+            const u32 wrapEnd = min(start, maxStart + 1);
+            for (u32 i = 0; i < wrapEnd; ++i)
+            {
+                if (MatchesAt(buf, len, i, query, queryLength, options)) return { i, i + queryLength, true };
+            }
+        }
+        return {};
+    }
+
+    Match FindPrevious(State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0) return {};
+        const SString text = TextCore::PeekText(state->Edit);
+        const u32 len = text.Data ? text.Data->Length : 0;
+        if (queryLength > len) return {};
+        const SChar* buf = SString_Cstr(text);
+        const u32 maxStart = len - queryLength;
+        const u32 limit = min(fromOffset, len);
+
+        if (limit >= queryLength)
+        {
+            const u32 first = min(limit - queryLength, maxStart);
+            for (u32 i = first + 1; i > 0; --i)
+            {
+                const u32 at = i - 1;
+                if (MatchesAt(buf, len, at, query, queryLength, options)) return { at, at + queryLength, true };
+            }
+        }
+        if (options.WrapAround)
+        {
+            const u32 stop = limit >= queryLength ? min(limit - queryLength, maxStart) + 1 : 0;
+            for (u32 i = maxStart + 1; i > stop; --i)
+            {
+                const u32 at = i - 1;
+                if (MatchesAt(buf, len, at, query, queryLength, options)) return { at, at + queryLength, true };
+            }
+        }
+        return {};
+    }
+
+    u32 CountMatches(State* state, const SChar* query, u32 queryLength, const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0) return 0;
+        FindOptions noWrap = options;
+        noWrap.WrapAround = false;
+        u32 count = 0;
+        u32 pos = 0;
+        while (true)
+        {
+            const Match m = FindNext(state, query, queryLength, pos, noWrap);
+            if (!m.Found) break;
+            count++;
+            pos = m.End;
+        }
+        return count;
+    }
+
+    u32 ReplaceAll(State* state, const SChar* query, u32 queryLength, const SChar* replacement, u32 replacementLength,
+        const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0 || (replacementLength > 0 && !replacement)) return 0;
+        const SString text = TextCore::PeekText(state->Edit);
+        const u32 len = text.Data ? text.Data->Length : 0;
+        if (queryLength > len) return 0;
+        const SChar* buf = SString_Cstr(text);
+
+        FindOptions noWrap = options;
+        noWrap.WrapAround = false;
+
+        u32 count = 0;
+        u32 firstStart = 0;
+        u32 lastEnd = 0;
+        for (u32 pos = 0;;)
+        {
+            const Match m = FindNext(state, query, queryLength, pos, noWrap);
+            if (!m.Found) break;
+            if (count == 0) firstStart = m.Start;
+            lastEnd = m.End;
+            count++;
+            pos = m.End;
+        }
+        if (count == 0) return 0;
+
+        const u64 spanLen = (u64)(lastEnd - firstStart);
+        const u64 outLen64 = spanLen - (u64)count * queryLength + (u64)count * replacementLength;
+        if (outLen64 > UINT32_MAX) return 0;
+        const u32 outLen = (u32)outLen64;
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        SChar* out = outLen > 0 ? SArena_PushArray<SChar>(scratch.Arena, outLen) : nullptr;
+        u32 write = 0;
+        u32 cursor = firstStart;
+        for (u32 n = 0; n < count; ++n)
+        {
+            const Match m = FindNext(state, query, queryLength, cursor, noWrap);
+            if (m.Start > cursor)
+            {
+                const u32 gap = m.Start - cursor;
+                memcpy(out + write, buf + cursor, gap * sizeof(SChar));
+                write += gap;
+            }
+            if (replacementLength > 0)
+            {
+                memcpy(out + write, replacement, replacementLength * sizeof(SChar));
+                write += replacementLength;
+            }
+            cursor = m.End;
+        }
+        const bool ok = ReplaceRange(state, firstStart, lastEnd, out, outLen);
+        SArena_EndScratch(scratch);
+        return ok ? count : 0;
     }
 
     u64 Revision(const State* state)
@@ -321,7 +482,7 @@ namespace UI::TextEditor
         u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         u16 styleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
 
-        ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined)
+        ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined, options._Status)
                                       .Width(SizeFill())
                                       .Height(SizeFill())
                                       .Row()
@@ -451,6 +612,7 @@ namespace UI::TextEditor
         renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
         renderData->GutterWidth = gutterWidth;
         renderData->GutterRightPad = gutterRightPad;
+        renderData->Status = options._Status;
         renderData->LineNumbers = options._LineNumbers;
 
         const ScrollCore::Pt framePt = ScrollPt(state);

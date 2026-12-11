@@ -23,6 +23,8 @@ namespace UI::Tabs
         u32 StableID = 0;
         Icons::Icon Icon = {};
         u8 Closable : 1 = true;
+        u8 Disabled : 1 = false;
+        u8 Pinned : 1 = false;
     };
 
     struct Result : ElementResult
@@ -57,6 +59,8 @@ namespace UI::Tabs
             u32 Key = 0;
             bool Selected = false;
             bool Closable = false;
+            bool Disabled = false;
+            bool Pinned = false;
             bool IsLifted = false;
             bool Built = false;
         };

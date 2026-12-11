@@ -26,10 +26,12 @@ namespace Gallery
             UI::DatePicker::State* EmptyDate = nullptr;
             UI::DatePicker::State* IsoDate = nullptr;
             UI::DatePicker::State* LongDate = nullptr;
+            UI::DatePicker::State* RangeDate = nullptr;
             UI::DatePicker::State* DisabledDate = nullptr;
             UI::Calendar::Date EmptyDateValue = {};
             UI::Calendar::Date IsoDateValue = {};
             UI::Calendar::Date LongDateValue = {};
+            UI::Calendar::DateRange RangeDateValue = {};
 
             UI::TimePicker::State* Time24 = nullptr;
             UI::TimePicker::State* Time12 = nullptr;
@@ -96,6 +98,8 @@ namespace Gallery
                     UI::DatePicker::Options{}.Min(c_firstDay).Max(c_lastDay));
                 UI::DatePicker::Build(S("date_long"), p->LongDate, &p->LongDateValue,
                     UI::DatePicker::Options{}.Format(UI::DatePicker::Format::Long).FirstDayOfWeek(UI::Calendar::Weekday::Monday));
+                UI::DatePicker::BuildRange(S("date_range"), p->RangeDate, &p->RangeDateValue,
+                    UI::DatePicker::Options{}.Placeholder(Label(S("Pick a range"))));
                 UI::DatePicker::Build(S("date_disabled"), p->DisabledDate, c_day, UI::DatePicker::Options{}.Disabled());
             }
             UI::EndContainer();
@@ -143,9 +147,11 @@ namespace Gallery
             p->EmptyDate = UI::DatePicker::MakeState();
             p->IsoDate = UI::DatePicker::MakeState();
             p->LongDate = UI::DatePicker::MakeState();
+            p->RangeDate = UI::DatePicker::MakeState();
             p->DisabledDate = UI::DatePicker::MakeState();
             p->IsoDateValue = c_day;
             p->LongDateValue = c_day;
+            p->RangeDateValue = { { 2024, 5, 10 }, { 2024, 5, 17 } };
 
             p->Time24 = UI::TimePicker::MakeState();
             p->Time12 = UI::TimePicker::MakeState();
@@ -181,6 +187,7 @@ namespace Gallery
             UI::DatePicker::ReleaseState(p->EmptyDate);
             UI::DatePicker::ReleaseState(p->IsoDate);
             UI::DatePicker::ReleaseState(p->LongDate);
+            UI::DatePicker::ReleaseState(p->RangeDate);
             UI::DatePicker::ReleaseState(p->DisabledDate);
             UI::TimePicker::ReleaseState(p->Time24);
             UI::TimePicker::ReleaseState(p->Time12);

@@ -174,6 +174,19 @@ namespace UI::Calendar
         return at;
     }
 
+    bool IsComplete(DateRange range) { return IsValid(range.Start) && IsValid(range.End); }
+
+    DateRange Normalize(DateRange range)
+    {
+        if (IsComplete(range) && Compare(range.Start, range.End) > 0)
+        {
+            const Date tmp = range.Start;
+            range.Start = range.End;
+            range.End = tmp;
+        }
+        return range;
+    }
+
     bool ParseDateIso(const SChar* text, u32 length, Date* outDate)
     {
         if (!text || length != 10 || text[4] != u'-' || text[7] != u'-') return false;
@@ -200,6 +213,7 @@ namespace UI::Calendar
         Date Month = {};
         Date Cursor = {};
         Date LastSelected = {};
+        Date Hovered = {};
         u8 FocusRequested : 1 = false;
         u8 Keyed : 1 = false;
     };
@@ -399,23 +413,34 @@ namespace UI::Calendar
             EndContainer();
         }
 
-        Result BuildImpl(const SChar* id, State* state, Date value, const Options& options)
+        DateRange ApplyPick(DateRange current, Date picked, bool rangeMode)
+        {
+            if (!rangeMode) return { picked, {} };
+            if (!IsValid(current.Start) || IsValid(current.End)) return { picked, {} };
+            return Normalize({ current.Start, picked });
+        }
+
+        ElementResult BuildCore(const SChar* id, State* state, DateRange value, bool rangeMode, const Options& options, DateRange* outRange,
+            bool* outChanged, bool* outCancelled)
         {
             S_FAIL_IF(!id || !id[0]);
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
             const bool disabled = options.Behavior.Disabled.Or(false);
-            const Range range = { options._Min, options._Max };
+            const Range bounds = { options._Min, options._Max };
             const Date today = Today();
-            const Date selected = IsValid(value) ? value : Date{};
-            FollowSelection(state, selected, today, range);
+            DateRange initial = { IsValid(value.Start) ? value.Start : Date{},
+                rangeMode && IsValid(value.End) ? value.End : Date{} };
+            if (rangeMode) initial = Normalize(initial);
+            FollowSelection(state, initial.Start, today, bounds);
 
             const u16 cell = Sp(DesignControlHeight(size));
             const u16 cellGap = Sp(Theme::Spacing::XS);
             const u16 cellRadius = SquareCornerRadius((f32)cell);
             const u16 fontSize = (u16)Theme::FontSize();
             const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
+            const Color spanBg = Theme::GetColor(Theme::ColorToken::Selection);
 
             ElementOptions rootDefaults = ElementOptions{}.Column().Gap(Sp(Theme::Spacing::S)).Width(SizeFit()).Height(SizeFit());
             ElementOptions rootOptions = MergeElementOptions(options, rootDefaults);
@@ -424,7 +449,7 @@ namespace UI::Calendar
 
             const f32 childDisabledOpacity = disabled ? 1.0f : Theme::DisabledOpacity;
 
-            BuildHeader(state, range, size, (u16)(7 * cell + 6 * cellGap), fontSize, disabled, childDisabledOpacity);
+            BuildHeader(state, bounds, size, (u16)(7 * cell + 6 * cellGap), fontSize, disabled, childDisabledOpacity);
             BuildWeekdays(options._FirstDayOfWeek, cell, cellGap);
 
             ElementOptions gridOptions =
@@ -439,29 +464,44 @@ namespace UI::Calendar
             }
             state->FocusRequested = false;
 
-            Date newSelected = selected;
+            DateRange updated = initial;
+            bool pickedAny = false;
             const bool gridFocused = !disabled && grid.State.IsKeyboardActive() && GetKeyboardFocus().TargetID == grid.ID;
             if (!gridFocused) state->Keyed = false;
             const KeyboardInput kb = gridFocused ? TakeKeyboardInput(&grid) : KeyboardInput{};
             if (kb.Navigate.Valid)
             {
-                MoveCursor(state, kb.Navigate, options._FirstDayOfWeek, range);
+                MoveCursor(state, kb.Navigate, options._FirstDayOfWeek, bounds);
                 state->Keyed = true;
             }
-            if ((kb.Submitted || kb.SpacePressed) && InRange(state->Cursor, range)) newSelected = state->Cursor;
+            if ((kb.Submitted || kb.SpacePressed) && InRange(state->Cursor, bounds))
+            {
+                updated = ApplyPick(updated, state->Cursor, rangeMode);
+                pickedAny = true;
+            }
+
+            DateRange span = {};
+            if (rangeMode && IsValid(updated.Start))
+            {
+                if (IsValid(updated.End)) span = updated;
+                else if (IsValid(state->Hovered) && InRange(state->Hovered, bounds)) span = Normalize({ updated.Start, state->Hovered });
+            }
 
             const Date first = state->Month;
             const i32 leading = (i32)FloorMod((i32)DayOfWeek(first) - (i32)options._FirstDayOfWeek, 7);
             Date day = AddDays(first, -leading);
             Date clicked = {};
+            Date hovered = {};
             for (u32 week = 0; week < 6; week++)
             {
                 BeginContainer(KeyedID(S("__week"), week), ElementOptions{}.Row().Height(SizeFit()).Gap(cellGap));
                 for (u32 column = 0; column < 7; column++, day = AddDays(day, 1))
                 {
                     const bool outside = !SameMonth(day, first);
-                    const bool enabled = !disabled && InRange(day, range);
-                    const bool isSelected = IsValid(newSelected) && day == newSelected;
+                    const bool enabled = !disabled && InRange(day, bounds);
+                    const bool isEndpoint = (IsValid(updated.Start) && day == updated.Start)
+                                            || (rangeMode && IsValid(updated.End) && day == updated.End);
+                    const bool inSpan = rangeMode && IsComplete(span) && Compare(day, span.Start) >= 0 && Compare(day, span.End) <= 0;
                     const bool isToday = day == today;
 
                     Color textColor = Theme::GetColor(outside ? Theme::ColorToken::TextMuted : Theme::ColorToken::Text);
@@ -481,10 +521,14 @@ namespace UI::Calendar
                     {
                         cellOptions.Disabled().Opacity(childDisabledOpacity);
                     }
-                    if (isSelected)
+                    if (isEndpoint)
                     {
                         cellOptions.BackgroundColor(accent).Selected();
                         textColor = Chrome::ContentOn(accent);
+                    }
+                    else if (inSpan)
+                    {
+                        cellOptions.BackgroundColor(spanBg);
                     }
                     if (isToday) cellOptions.BorderColor(accent);
 
@@ -495,7 +539,7 @@ namespace UI::Calendar
                     u64 key = (u64)(i64)day.Year * 10000 + (u64)day.Month * 100 + day.Day;
                     Element& cellElement = BeginContainer<DayResult>(KeyedID(id, key), cellOptions);
                     DayResult::Data& cellData = cellElement.DataAs<DayResult>();
-                    cellData = { label, day, isSelected, isToday, outside };
+                    cellData = { label, day, isEndpoint, inSpan, isToday, outside };
                     const TextOptions labelOptions =
                         TextOptions{}.FontSize(fontSize).FontColor(textColor).TextAlign(Renderer::TextAlign::Center);
                     if (Internal::PrepareLabel(&cellData.LabelText, label, labelOptions))
@@ -507,14 +551,21 @@ namespace UI::Calendar
                     {
                         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
                     }
-                    if (EndContainer().Activated() && enabled) clicked = day;
+                    const ElementResult cellResult = EndContainer();
+                    if (enabled)
+                    {
+                        if (cellResult.Hovering()) hovered = day;
+                        if (cellResult.Activated()) clicked = day;
+                    }
                 }
                 EndContainer();
             }
+            state->Hovered = hovered;
 
             if (IsValid(clicked))
             {
-                newSelected = clicked;
+                updated = ApplyPick(updated, clicked, rangeMode);
+                pickedAny = true;
                 state->Cursor = clicked;
                 state->Keyed = false;
                 ShowCursorMonth(state);
@@ -524,26 +575,26 @@ namespace UI::Calendar
             grid.DataAs<GridResult>() = { state->Month, state->Cursor, (bool)state->Keyed };
             const ElementResult gridResult = EndContainer();
 
-            const bool changed = newSelected != selected && IsValid(newSelected);
-            const Date chosen = changed ? newSelected : selected;
-            if (changed) state->LastSelected = newSelected;
+            const bool changed = pickedAny && updated != initial;
+            const DateRange chosen = changed ? updated : initial;
+            if (changed) state->LastSelected = chosen.Start;
 
-            root.DataAs<Result>() = { state->Month, chosen, range.Min, range.Max };
+            root.DataAs<Result>() = { state->Month, chosen.Start, chosen.End, bounds.Min, bounds.Max };
             const ElementResult rootResult = EndContainer();
 
-            Result result = MakeResult<Result>(rootResult);
-            result.Selected = chosen;
-            result.Changed = changed;
-            result.Cancelled = rootResult.Cancelled || gridResult.Cancelled;
-            return result;
+            *outRange = chosen;
+            *outChanged = changed;
+            *outCancelled = rootResult.Cancelled || gridResult.Cancelled;
+            return rootResult;
         }
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 4);
+        Json::Value value = Json::MakeObject(arena, 5);
         Json::ObjectSet(arena, &value, S("month"), CaptureMonth(arena, data.Month));
         Json::ObjectSet(arena, &value, S("selected"), CaptureDate(arena, data.Selected));
+        Json::ObjectSet(arena, &value, S("selectedEnd"), CaptureDate(arena, data.SelectedEnd));
         Json::ObjectSet(arena, &value, S("min"), CaptureDate(arena, data.Min));
         Json::ObjectSet(arena, &value, S("max"), CaptureDate(arena, data.Max));
         return value;
@@ -551,10 +602,11 @@ namespace UI::Calendar
 
     Json::Value DayResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 5);
+        Json::Value value = Json::MakeObject(arena, 6);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("date"), CaptureDate(arena, data.Day));
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
+        Json::ObjectSet(arena, &value, S("inRange"), Json::MakeBool(data.InRange));
         Json::ObjectSet(arena, &value, S("today"), Json::MakeBool(data.Today));
         Json::ObjectSet(arena, &value, S("outside"), Json::MakeBool(data.Outside));
         return value;
@@ -593,15 +645,45 @@ namespace UI::Calendar
         if (state) state->FocusRequested = true;
     }
 
+    Result Build(const SChar* id, State* state, Date selected, const Options& options)
+    {
+        DateRange chosen = {};
+        bool changed = false;
+        bool cancelled = false;
+        const ElementResult rootResult = BuildCore(id, state, { selected, {} }, false, options, &chosen, &changed, &cancelled);
+        Result result = MakeResult<Result>(rootResult);
+        result.Selected = chosen.Start;
+        result.Changed = changed;
+        result.Cancelled = cancelled;
+        return result;
+    }
+
     Result Build(const SChar* id, State* state, Date* selected, const Options& options)
     {
-        Result result = BuildImpl(id, state, selected ? *selected : Date{}, options);
+        Result result = Build(id, state, selected ? *selected : Date{}, options);
         if (selected && result.Changed) *selected = result.Selected;
         return result;
     }
 
-    Result Build(const SChar* id, State* state, Date selected, const Options& options)
+    RangeResult BuildRange(const SChar* id, State* state, DateRange selected, const Options& options)
     {
-        return BuildImpl(id, state, selected, options);
+        DateRange chosen = {};
+        bool changed = false;
+        bool cancelled = false;
+        const ElementResult rootResult = BuildCore(id, state, selected, true, options, &chosen, &changed, &cancelled);
+        RangeResult result = {};
+        static_cast<ElementResult&>(result) = rootResult;
+        result.Range = chosen;
+        result.Changed = changed;
+        result.Complete = IsComplete(chosen);
+        result.Cancelled = cancelled;
+        return result;
+    }
+
+    RangeResult BuildRange(const SChar* id, State* state, DateRange* selected, const Options& options)
+    {
+        RangeResult result = BuildRange(id, state, selected ? *selected : DateRange{}, options);
+        if (selected && result.Changed) *selected = result.Range;
+        return result;
     }
 }

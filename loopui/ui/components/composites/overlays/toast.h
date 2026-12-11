@@ -105,6 +105,7 @@ namespace UI::Toast
     void ReleaseState(State* state);
 
     Handle Show(State* state, const Params& params);
+    bool Update(State* state, Handle handle, const Params& params);
     void Dismiss(State* state, Handle handle);
     void Clear(State* state);
     u32 Count(const State* state);

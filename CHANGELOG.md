@@ -13,8 +13,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 ### Added
 
 - Added shared `UI::ValidationState` (`None`, `Error`, `Warning`, `Success`) and semantic border
-  styling across `UI::TextInput::Options::Status(...)`, `UI::NumberField::Options::Status(...)`, and
-  `UI::TagInput::Options::Status(...)`.
+  styling across `UI::TextInput`, `UI::NumberField`, `UI::TagInput`, `UI::TextEditor`, `UI::ComboBox`,
+  `UI::DatePicker`, `UI::TimePicker`, and `UI::ColorPicker`.
+- Added `.Placeholder(...)`, `.Clearable(bool)`, and `.Searchable(bool)` / `.SearchPlaceholder(...)`
+  (with `ItemIndex`, `FilteredCount`, `SearchText`, `ClearSearch`) to `UI::ComboBox`.
+- Added date-range selection (`UI::Calendar::DateRange`, `UI::Calendar::BuildRange`,
+  `UI::DatePicker::BuildRange`) with span highlighting and hover preview.
+- Added per-tab `Disabled` and `Pinned` flags to `UI::Tabs::Item` (respecting keyboard focus,
+  hotkeys, close rules, compact pinned rendering, and pinned reorder boundaries) and in-place
+  `UI::Toast::Update(state, handle, params)`.
+- Added `FindNext`, `FindPrevious`, `CountMatches`, and `ReplaceAll` search helpers (supporting
+  case-sensitive, whole-word, and wrap-around options) to `UI::TextEditor`.
 - Added tri-state `UI::CheckState` (`Unchecked`, `Checked`, `Indeterminate`) overloads to
   `UI::Checkbox`, `.Loading(bool)` and `.Toggled(bool)` to `UI::ButtonOptions` (`UI::Button` and
   `UI::IconButton`), and semantic variants (`.Success()`, `.Warning()`, `.Info()`), `.Dot(bool)`,

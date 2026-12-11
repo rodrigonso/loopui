@@ -68,11 +68,12 @@ namespace UI::TimePicker
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
+        Json::Value value = Json::MakeObject(arena, 3);
         SChar buffer[8];
         FormatTime24(data.Value, buffer, 8);
         Json::ObjectSet(arena, &value, S("value"), IsValid(data.Value) ? Json::MakeString(arena, buffer) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -399,7 +400,8 @@ namespace UI::TimePicker
             if (!IsValid(value)) value = NoTime;
             const bool hasValue = IsValid(value);
 
-            const ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
+            const ButtonOptions buttonOptions =
+                PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
             Element& trigger = BeginButton<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
@@ -471,7 +473,7 @@ namespace UI::TimePicker
             }
             Overlay::EndFlyout(&state->Core);
 
-            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state), options._Status);
         }
     }
 

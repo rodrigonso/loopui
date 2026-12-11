@@ -292,6 +292,21 @@ namespace UI::Toast
         return entry.ID;
     }
 
+    bool Update(State* state, Handle handle, const Params& params)
+    {
+        State::Entry* entry = Find(state, handle);
+        if (!entry || entry->Leaving) return false;
+        CopyInto(state->Arena, entry->Title, params.Title, c_titleLimit);
+        CopyInto(state->Arena, entry->Message, params.Message, c_messageLimit);
+        CopyInto(state->Arena, entry->Action, params.ActionLabel, c_actionLimit);
+        entry->Kind = params.Kind;
+        entry->DurationMs = params.DurationMs;
+        entry->RemainingUs = (u64)params.DurationMs * 1000;
+        entry->LastTickUs = 0;
+        UI::RequestNextFrame(UI::FrameReason::Input);
+        return true;
+    }
+
     void Dismiss(State* state, Handle handle) { BeginLeaving(Find(state, handle)); }
 
     void Clear(State* state)

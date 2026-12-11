@@ -139,9 +139,10 @@ namespace UI::ColorPicker
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
+        Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("value"), CaptureColor(arena, data.Value));
         Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -570,7 +571,7 @@ namespace UI::ColorPicker
             const u16 swatchInset = Sp(Theme::Spacing::XS);
             const Size defaultWidth =
                 options._SwatchOnly ? SizePixels(controlHeight) : SizePixels(Em(showAlpha ? c_defaultAlphaWidthEm : c_defaultWidthEm));
-            ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, defaultWidth);
+            ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, defaultWidth, options._Status);
             if (options._SwatchOnly)
             {
                 buttonOptions.Layout.Padding = Padding(swatchInset);
@@ -629,7 +630,7 @@ namespace UI::ColorPicker
             if (changed) state->Last = picked;
             Overlay::EndFlyout(&state->Core);
 
-            return PickerCore::FinishResult<Result>(trigger, triggerResult, picked, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<Result>(trigger, triggerResult, picked, changed, committed, IsOpen(state), options._Status);
         }
     }
 

@@ -30,6 +30,7 @@ namespace UI::DatePicker
         Calendar::Weekday _FirstDayOfWeek = Calendar::Weekday::Sunday;
         Overlay::Anchor _Anchor = Overlay::Anchor::Auto;
         FieldStyle _Style = FieldStyle::Outlined;
+        ValidationState _Status = ValidationState::None;
         u8 _Required : 1 = false;
 
         Options& Placeholder(SString p)
@@ -72,6 +73,11 @@ namespace UI::DatePicker
             _Required = v;
             return *this;
         }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -81,6 +87,7 @@ namespace UI::DatePicker
         {
             Calendar::Date Value = {};
             bool Expanded = false;
+            ValidationState Status = ValidationState::None;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -90,6 +97,25 @@ namespace UI::DatePicker
         u8 Open : 1 = false;
     };
 
+    struct RangeResult : ElementResult
+    {
+        static constexpr const SChar* TypeName = LOOPUI_S("dateRangePicker");
+        struct Data
+        {
+            Calendar::DateRange Value = {};
+            bool Expanded = false;
+            ValidationState Status = ValidationState::None;
+        };
+        static Json::Value CaptureData(const Data& data, SArena* arena);
+
+        Calendar::DateRange Value = {};
+        u8 Changed : 1 = false;
+        u8 Committed : 1 = false;
+        u8 Open : 1 = false;
+    };
+
     Result Build(const SChar* id, State* state, Calendar::Date* value, const Options& options = {});
     Result Build(const SChar* id, State* state, Calendar::Date value, const Options& options = {});
+    RangeResult BuildRange(const SChar* id, State* state, Calendar::DateRange* value, const Options& options = {});
+    RangeResult BuildRange(const SChar* id, State* state, Calendar::DateRange value, const Options& options = {});
 }
