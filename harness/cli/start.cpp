@@ -10,7 +10,6 @@ namespace Harness::Cli
             const SChar* App = nullptr;
             const SChar* Script = nullptr;
             const SChar* DataDirectory = nullptr;
-            bool View = false;
             bool Restart = false;
             BuildOptions Build = {};
             LaunchOptions Launch = {};
@@ -45,7 +44,7 @@ namespace Harness::Cli
         }
 
         bool InheritSessionLaunch(const SChar* executable, const StartOptions& options, const SChar** dataDirectory,
-            LaunchOptions* launch, bool* view)
+            LaunchOptions* launch)
         {
             const bool same = g_session.Exists && Is(g_session.Executable, executable);
             *dataDirectory = options.DataDirectory ? options.DataDirectory
@@ -61,8 +60,6 @@ namespace Harness::Cli
                 if (!launch->Clock) launch->Clock = kept.Clock;
                 launch->ReducedMotion = launch->ReducedMotion || kept.ReducedMotion;
             }
-            *view = options.View || (same && g_session.View);
-            g_openView = *view;
             return same;
         }
 
@@ -84,7 +81,6 @@ namespace Harness::Cli
             options->App = g_positionalCount ? g_positionals[0] : nullptr;
             options->Script = g_values[OScript];
             options->DataDirectory = g_values[ODataDir];
-            options->View = Has(OView);
             options->Restart = Has(ORestart);
             if (Has(OScript) && Is(g_values[OScript], S("-")))
                 return Invalid(S("--script takes a file."));
@@ -111,9 +107,8 @@ namespace Harness::Cli
             // Raw executable path: verify staleness and launch directly without building.
             if (app && IsPath(app))
             {
-                g_openView = options.View;
                 if (ResolveApp(app, executable, &name) && CheckBuilt(executable))
-                    StartApp(name, executable, options.DataDirectory, options.View, options.Launch);
+                    StartApp(name, executable, options.DataDirectory, options.Launch);
                 return;
             }
 
@@ -156,9 +151,8 @@ namespace Harness::Cli
                 if (!FindApp(manifest, app, true, executable, &name, nullptr) || !CheckBuilt(executable, &manifest)) return;
                 const SChar* dataDirectory = nullptr;
                 LaunchOptions launch = {};
-                bool view = false;
-                InheritSessionLaunch(executable, options, &dataDirectory, &launch, &view);
-                StartApp(name, executable, dataDirectory, view, launch);
+                InheritSessionLaunch(executable, options, &dataDirectory, &launch);
+                StartApp(name, executable, dataDirectory, launch);
                 return;
             }
 
@@ -214,8 +208,7 @@ namespace Harness::Cli
 
             const SChar* dataDirectory = nullptr;
             LaunchOptions launch = {};
-            bool view = false;
-            const bool same = InheritSessionLaunch(executable, options, &dataDirectory, &launch, &view);
+            const bool same = InheritSessionLaunch(executable, options, &dataDirectory, &launch);
 
             const bool canHotReload = !prebuilt && !options.Restart && !build.IsRelease && same
                 && hotModule && hotModule[0] && hotLibrary && hotLibrary[0]
@@ -236,7 +229,7 @@ namespace Harness::Cli
                         ClearError();
                         StopApp();
                         g_frame = 0;
-                        ready = StartApp(name, executable, dataDirectory, view, launch);
+                        ready = StartApp(name, executable, dataDirectory, launch);
                     }
                 }
             }
@@ -248,7 +241,7 @@ namespace Harness::Cli
                     g_frame = 0;
                 }
                 const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);
-                if (built) ready = StartApp(name, executable, dataDirectory, view, launch);
+                if (built) ready = StartApp(name, executable, dataDirectory, launch);
             }
 
             if (ready)
@@ -268,13 +261,12 @@ namespace Harness::Cli
     int StartCmd(const Platform::Arguments& arguments)
     {
         Reset();
-        const u32 allowed = Bit(ONoBuild) | Bit(ORestart) | Bit(OScript) | Bit(ODataDir) | Bit(OView)
+        const u32 allowed = Bit(ONoBuild) | Bit(ORestart) | Bit(OScript) | Bit(ODataDir)
             | c_buildOptions | c_launchOptions;
         StartOptions options;
         if (!Parse(arguments, allowed, 0, 1) || !ParseStartOptions(&options)) return Usage();
         RunStart(options);
         Record(arguments, g_session.Name);
-        if (g_openView) OpenView(g_session.Name);
         int code = Emit(0);
         if (!code && options.Script) code = RunLines(options.Script, false);
         Disconnect();

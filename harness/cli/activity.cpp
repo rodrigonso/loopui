@@ -43,16 +43,6 @@ namespace Harness::Cli
 
         Json::Value DetailJson(const Json::Value& value) { return Shorten(Json::Serialize(g_arena, value, false), c_maxDetail); }
 
-        u64 SessionPid(const SChar* session, const SChar* extension)
-        {
-            SChar path[c_maxPath];
-            byte* data = nullptr;
-            u64 size = 0, pid = 0;
-            if (!SessionFile(session, extension, path) || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 64)) return 0;
-            for (u64 i = 0; i < size && data[i] >= '0' && data[i] <= '9'; ++i) pid = pid * 10 + (data[i] - '0');
-            return pid;
-        }
-
         u32 CompleteLines(const char* bytes, u32 length)
         {
             while (length && bytes[length - 1] != '\n') --length;
@@ -71,15 +61,6 @@ namespace Harness::Cli
                 start = stop + 1;
             }
         }
-    }
-
-    void WriteSessionPid(const SChar* path)
-    {
-        SChar pid[32];
-        u32 pidLength = 0;
-        SStr_Format(pid, S("%llu"), (unsigned long long)Platform::CurrentProcessID());
-        const char* pidBytes = Utf8(g_arena, pid, &pidLength);
-        FileSystem::WriteEntireFileAtomic(path, pidBytes, pidLength);
     }
 
     void ReadActivityTail(const SChar* path, u32 tailLines, SArena* arena, u64* offset,
@@ -137,14 +118,5 @@ namespace Harness::Cli
         u32 length = 0;
         const char* text = Protocol::Encode(g_arena, entry, &length);
         Platform::AppendFile(path, text, length);
-    }
-
-    void OpenView(const SChar* session)
-    {
-        if (!session || ProcessAlive(SessionPid(session, S(".view")))) return;
-        SChar self[c_maxPath];
-        const SChar* arguments[] = { self, S("view"), S("--session"), session };
-        if (Platform::ExecutablePath(self, c_maxPath) && Platform::OpenDetached(arguments, 4)) return;
-        if (Json::IsObject(&g_result)) Set(&g_result, S("view"), Json::MakeBool(false));
     }
 }

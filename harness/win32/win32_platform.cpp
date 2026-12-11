@@ -856,32 +856,6 @@ namespace Harness::Platform
         return ok;
     }
 
-    bool OpenDetached(const SChar* const* arguments, u32 count)
-    {
-        constexpr u32 c_lineCapacity = 32768;
-        const SArenaTemp scratch = SArena_BeginScratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
-        u32 length = 0;
-        line[0] = 0;
-        for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
-        STARTUPINFOW startup = {};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION information = {};
-        const DWORD flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
-        bool launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB,
-            nullptr, nullptr, &startup, &information) != FALSE;
-        if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
-            launched = CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup,
-                &information) != FALSE;
-        if (launched)
-        {
-            CloseHandle(information.hThread);
-            CloseHandle(information.hProcess);
-        }
-        SArena_EndScratch(scratch);
-        return launched;
-    }
-
     bool OpenMappedFile(const SChar* path, u64 size, bool create, bool writable, MappedFile* out)
     {
         *out = {};

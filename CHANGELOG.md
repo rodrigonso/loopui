@@ -50,10 +50,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Updated `UI::TreeView` flattening and `SetSubtreesExpanded` to build a scratch-arena adjacency
   graph so nodes may be supplied in any order (BFS, child-before-parent, interleaved) while
   preserving sibling order and guarding against `ParentID` cycles.
-- Added `loopui view [--session NAME] [--tail N]` and `--view` on `loopui start` to
-  open a live LoopUI window showing the offscreen screen an agent is driving alongside the session's
-  activity log, backed by a zero-overhead-when-unattached double-buffered memory-mapped frame
-  transport (`Harness::LiveFrame`).
+- Added `loopui view [--session NAME] [--tail N]` to open a live LoopUI window that discovers and
+  switches between active sessions across scopes (or attaches directly to `--session NAME`), showing
+  the offscreen screen an agent is driving alongside the session's activity log, backed by a
+  zero-overhead-when-unattached double-buffered memory-mapped frame transport (`Harness::LiveFrame`).
 
 ### Changed
 
@@ -62,7 +62,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
     and accepts `--no-build`, `--restart`, `--config`, `--arch`, `--release-harness`, `--sdk`,
     and `--script` alongside launch options; `loopui build [app]` now takes an optional
     positional app target (removing `--target`), and `loopui test` accepts `--sdk`.
-  - Removed `loopui watch`, `--watch`, and `--console` (superseded by `loopui view` / `--view`),
+  - Removed `loopui watch`, `--watch`, and `--console` (superseded by `loopui view`),
     along with `Platform::OpenTerminal` and `Platform::EnableColors`.
   - Unified CLI command dispatch and global `--session NAME` extraction so `--session` works
     consistently before or after any session-scoped command and is rejected on non-session commands.

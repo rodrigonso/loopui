@@ -53,7 +53,7 @@ loopui [--session NAME] <command> [arguments]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH] [--script FILE] [--view] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. `--view` opens a live viewer window showing the screen the agent sees. See [Edit, build, look](#edit-build-look). |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. See [Edit, build, look](#edit-build-look). |
 | `stop` | Quits the app through normal shutdown and waits for it to exit. Ends it after 10 s (`forced: true`). |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
@@ -65,7 +65,7 @@ loopui [--session NAME] <command> [arguments]
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
-| `view [--tail N]` | Opens a live LoopUI window displaying the offscreen frames and recent activity log (default 50 entries) for the session until closed. For a person: it never returns on its own. |
+| `view [--tail N]` | Opens a live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. For a person: it never returns on its own. |
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
@@ -166,12 +166,14 @@ To see what it looks like, take a `screenshot`, or attach `loopui view` to watch
 
 **Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
 and the error or result payload) to the session's activity log, `LoopUI/sessions/KEY/NAME.log`
-next to the session file. `loopui view` opens a live LoopUI window showing the actual rendered
-frames from the offscreen app alongside an activity sidebar (with collapsible runs, filters, and
-expandable JSON payloads) and a footer bar with live frame metadata and a fit / 1:1 toggle;
-`start --view` launches it detached unless a viewer is already open for the session. When no viewer
-is attached, frame publishing does zero readback work and never perturbs `perf` counts. The viewer
-stays open across `stop`, `reload`, and `start` until you close it.
+next to the session file. `loopui view` opens a live LoopUI window that discovers active sessions
+across all scopes (auto-attaching when only one is active, or letting you pick and switch sessions
+from the title bar dropdown or picker list; pass `--session NAME` to pre-attach to a specific session
+in the current scope). It shows the actual rendered frames from the offscreen app alongside an
+activity sidebar (with collapsible runs, filters, and expandable JSON payloads) and a footer bar
+with live frame metadata and a fit / 1:1 toggle. When no viewer is attached, frame publishing does
+zero readback work and never perturbs `perf` counts. The viewer stays open across `stop`, `reload`,
+and `start` until you close it.
 
 ## Edit, build, look
 
@@ -188,7 +190,7 @@ rebuilds only `<App>_module` and reloads the module inside the running process. 
 app's in-memory state resets (`App::Shutdown` → `App::Initialize`), so `--script` is how it gets
 back to the screen being worked on, using a few `click` and `type` lines that `run` would take.
 What the app saved survives, because an app the session has run before keeps its data directory,
-`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`, and `--view`; give an option to
+`--size`, `--scale`, `--theme`, `--clock`, and `--reduced-motion`; give an option to
 change it. Without a name, `start` builds the app the session last ran (or the project's `app` in
 `loopui.json`). Pass `--no-build` to launch an already-built binary without invoking the build, or
 pass a path to an executable directly (which skips building and checks staleness if registered in

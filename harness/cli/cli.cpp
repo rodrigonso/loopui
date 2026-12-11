@@ -9,7 +9,7 @@ namespace Harness::Cli
         constexpr Automation::OptionInfo c_options[OptionCount] = {
             { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
             { S("--theme"), true }, { S("--clock"), true },
-            { S("--tail"), true }, { S("--keep-going"), false }, { S("--view"), false }, { S("--reduced-motion"), false },
+            { S("--tail"), true }, { S("--keep-going"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
@@ -33,7 +33,7 @@ namespace Harness::Cli
             { S("start"), StartCmd, true, S("default") },
             { S("run"), RunScript, true, S("default") },
             { S("test"), Test, true, S("test") },
-            { S("view"), View, true, S("default") },
+            { S("view"), View, true, nullptr },
             { S("build"), BuildCmd, false, S("default") },
             { S("new"), New, false, S("default") },
             { S("sdk"), Sdk, false, S("default") },
@@ -58,7 +58,7 @@ namespace Harness::Cli
             u32 MaxPositionals;
         };
         constexpr Command c_commands[] = {
-            { S("start"), StartInScript, Bit(ONoBuild) | Bit(ORestart) | Bit(ODataDir) | Bit(OView) | c_buildOptions | c_launchOptions, 0, 1 },
+            { S("start"), StartInScript, Bit(ONoBuild) | Bit(ORestart) | Bit(ODataDir) | c_buildOptions | c_launchOptions, 0, 1 },
             { S("stop"), Stop, 0, 0, 0 },
             { S("reload"), Reload, 0, 0, 0 },
             { S("status"), Status, 0, 0, 0 },
@@ -76,7 +76,7 @@ namespace Harness::Cli
             "\n"
             "Session (--session NAME may appear before or after the command)\n"
             "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
-            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--view] [--data-dir DIR]\n"
+            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--data-dir DIR]\n"
             "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
             "                                                Build (or hot-reload if running) and launch the app\n"
             "                                                offscreen at WxH logical pixels (1280x800 by default).\n"
@@ -85,17 +85,16 @@ namespace Harness::Cli
             "                                                sources changed. --restart forces a full rebuild and\n"
             "                                                fresh process; --no-build launches an existing binary\n"
             "                                                without building (failing with stale_build if sources\n"
-            "                                                are newer). --view opens a live viewer window.\n"
-            "                                                --scale, --theme and --reduced-motion set the display\n"
-            "                                                scale (1 by default), system theme (dark) and motion;\n"
-            "                                                --clock sets local time (e.g. 2026-01-15T09:30).\n"
+            "                                                are newer). --scale, --theme and --reduced-motion set\n"
+            "                                                the display scale (1 by default), system theme (dark)\n"
+            "                                                and motion; --clock sets local time (e.g. 2026-01-15T09:30).\n"
             "  stop                                          Quit the app.\n"
             "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
             "                                                keeping the same process and data directory; unloads and\n"
             "                                                reloads the module in hot-reload builds).\n"
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
-            "  view [--tail N]                               Open a live window showing the session's screen and activity.\n"
+            "  view [--tail N]                               Open a live window to watch and switch between active sessions.\n"
             "  resize WxH [--wait]                           Resize the app's viewport, in logical pixels.\n"
             "  prefer [theme light|dark | scale N | motion full|reduced] [--wait]\n"
             "                                                Change a system setting while the app runs, or\n"
@@ -425,7 +424,6 @@ namespace Harness::Cli
         g_hint = Json::MakeNull();
         g_result = Json::MakeNull();
         g_positionalCount = 0;
-        g_openView = false;
         for (auto& value : g_values) value = nullptr;
         const SChar* name = g_session.Name;
         g_session = Session();
@@ -455,7 +453,6 @@ namespace Harness::Cli
         else if (Parse(arguments, command->Options, command->MinPositionals, command->MaxPositionals))
             command->Run();
         Record(arguments, g_session.Name);
-        if (g_openView) OpenView(g_session.Name);
     }
 
     int Execute(const Platform::Arguments& arguments, u32 line)
