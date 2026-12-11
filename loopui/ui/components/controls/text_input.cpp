@@ -299,12 +299,9 @@ namespace UI::TextInput
         {
             defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
         }
-        // A bare field is part of something larger, as a palette's filter is: it draws no state of its own.
-        if (options._Style == FieldStyle::Bare)
-        {
-            defaults.Behavior.SuppressHoverOverlay = true;
-            defaults.Behavior.SuppressPressedOverlay = true;
-        }
+        // Hover/press states on text inputs use interactive border transitions rather than fill washes over text.
+        defaults.Behavior.SuppressHoverOverlay = true;
+        defaults.Behavior.SuppressPressedOverlay = true;
 
         ElementOptions co = MergeElementOptions(options, defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);

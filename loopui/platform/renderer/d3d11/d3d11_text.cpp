@@ -899,11 +899,13 @@ namespace Renderer
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForDraw(run.FontSize); }
         u32 MonochromeShading(bool translationOnly) { return (u32)ResolveMonochromeGlyphShading(translationOnly); }
 
-        bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outRight)
+        bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom)
         {
             bool found = false;
             f32 left = 0.0f;
+            f32 top = 0.0f;
             f32 right = 0.0f;
+            f32 bottom = 0.0f;
             for (u32 i = 0; i < shaped.GlyphCount; i++)
             {
                 const ShapedGlyph& glyph = shaped.Glyphs[i];
@@ -922,14 +924,21 @@ namespace Renderer
                 const f32 scale = (f32)run.FontSize / (f32)fontMetrics.designUnitsPerEm;
                 const f32 glyphLeft = glyph.X + (f32)glyphMetrics.leftSideBearing * scale;
                 const f32 glyphRight = glyph.X + ((f32)glyphMetrics.advanceWidth - (f32)glyphMetrics.rightSideBearing) * scale;
+                const f32 glyphTop = glyph.Y - ((f32)glyphMetrics.verticalOriginY - (f32)glyphMetrics.topSideBearing) * scale;
+                const f32 glyphBottom =
+                    glyph.Y - ((f32)glyphMetrics.verticalOriginY - (f32)glyphMetrics.advanceHeight + (f32)glyphMetrics.bottomSideBearing) * scale;
                 left = found ? min(left, glyphLeft) : glyphLeft;
+                top = found ? min(top, glyphTop) : glyphTop;
                 right = found ? max(right, glyphRight) : glyphRight;
+                bottom = found ? max(bottom, glyphBottom) : glyphBottom;
                 found = true;
             }
             if (found)
             {
                 *outLeft = left;
+                *outTop = top;
                 *outRight = right;
+                *outBottom = bottom;
             }
             return found;
         }

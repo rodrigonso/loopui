@@ -22,9 +22,9 @@ namespace UI
     };
 
     inline constexpr DesignMetrics c_sizeMetrics[(u32)ComponentSize::Count] = {
-        { Theme::Spacing::S, Theme::Spacing::XXS, Theme::Spacing::XS },
-        { Theme::Spacing::M, Theme::Spacing::XS, Theme::Spacing::S },
-        { Theme::Spacing::ML, Theme::Spacing::S, Theme::Spacing::M },
+        { Theme::Spacing::M, Theme::Spacing::XXS, Theme::Spacing::XS },
+        { Theme::Spacing::ML, Theme::Spacing::XS, Theme::Spacing::S },
+        { 14, Theme::Spacing::S, Theme::Spacing::M },
     };
 
     inline constexpr u16 c_designLineHeight = 18;
@@ -62,16 +62,16 @@ namespace UI
     };
 
     inline constexpr CheckboxScale c_checkboxScaleEm[(u32)ComponentSize::Count] = {
-        { 0.90f, 0.56f },
-        { 1.05f, 0.63f },
-        { 1.20f, 0.80f },
+        { 1.00f, 0.60f },
+        { 1.15f, 0.68f },
+        { 1.30f, 0.78f },
     };
 
     inline CheckboxMetrics GetCheckboxMetrics(ComponentSize size, u16 fontSize = 0)
     {
         const CheckboxScale& m = c_checkboxScaleEm[(u32)size];
         const f32 font = (f32)(fontSize > 0 ? fontSize : (u16)Theme::FontSize());
-        return { (u16)(font * m.Box), (u16)(font * m.Glyph) };
+        return { (u16)(font * m.Box + 0.5f), (u16)(font * m.Glyph + 0.5f) };
     }
 
     inline u16 CornerRadiusForHeight(f32 heightPixels)
@@ -184,7 +184,7 @@ namespace UI
     {
         switch (size)
         {
-        case ComponentSize::Small: return Em(Theme::Type::Small);
+        case ComponentSize::Small: return Em(Theme::Type::Caption);
         case ComponentSize::Large: return Em(Theme::Type::Body);
         default: return Em(Theme::Type::Compact);
         }
@@ -286,8 +286,8 @@ namespace UI
         {
             switch (edge)
             {
-            case Edge::Quiet:
-            case Edge::Control: return Theme::GetColor(Theme::ColorToken::BorderSubtle);
+            case Edge::Quiet: return Theme::GetColor(Theme::ColorToken::BorderSubtle);
+            case Edge::Control: return Theme::GetColor(Theme::ColorToken::Border);
             default: return {};
             }
         }
@@ -297,7 +297,7 @@ namespace UI
             return fill == Theme::GetColor(Theme::ColorToken::Accent) ? Theme::GetColor(Theme::ColorToken::AccentForeground) : Theme::TextOn(fill);
         }
 
-        inline Color DividerColor() { return Theme::GetColor(Theme::ColorToken::Border); }
+        inline Color DividerColor() { return Theme::GetColor(Theme::ColorToken::BorderSubtle); }
 
         enum class Emphasis : u8
         {
@@ -330,9 +330,9 @@ namespace UI
                 const Color fill = Theme::GetColor(Theme::ColorToken::Danger);
                 return { fill, ContentOn(fill), {} };
             }
-            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Quiet) };
+            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Control) };
             case Emphasis::Quiet: return { {}, text, {} };
-            default: return { Theme::GetColor(Theme::ColorToken::SurfaceMuted), text, EdgeColor(Edge::Quiet) };
+            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Quiet) };
             }
         }
 
@@ -346,7 +346,7 @@ namespace UI
                                        .BorderRadius(BorderRadius(ControlCornerRadius(size)));
             if (style == FieldStyle::Outlined)
             {
-                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted)).BorderColor(EdgeColor(Edge::Control));
+                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken)).BorderColor(EdgeColor(Edge::Control));
             }
             return frame;
         }
@@ -406,6 +406,17 @@ namespace UI
             case Status::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
             case Status::Danger: return Theme::GetColor(Theme::ColorToken::Danger);
             default: return Theme::GetColor(Theme::ColorToken::Info);
+            }
+        }
+
+        inline Color StatusSubtleColor(Status status)
+        {
+            switch (status)
+            {
+            case Status::Success: return Theme::GetColor(Theme::ColorToken::SuccessSubtle);
+            case Status::Warning: return Theme::GetColor(Theme::ColorToken::WarningSubtle);
+            case Status::Danger: return Theme::GetColor(Theme::ColorToken::DangerSubtle);
+            default: return Theme::GetColor(Theme::ColorToken::InfoSubtle);
             }
         }
 

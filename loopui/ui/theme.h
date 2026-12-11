@@ -20,26 +20,35 @@ namespace UI::Theme
     enum class ColorToken : u8
     {
         Background,
+        SurfaceSunken,
         Surface,
+        SurfaceSubtle,
+        SurfaceControl,
         SurfaceRaised,
-        SurfaceMuted,
 
         Text,
         TextSecondary,
         TextMuted,
 
-        Border,
         BorderSubtle,
+        Border,
+        BorderHover,
+        BorderFocus,
         BorderStrong,
+        BorderHighlight,
 
         Accent,
         AccentSubtle,
         AccentForeground,
 
         Success,
+        SuccessSubtle,
         Warning,
+        WarningSubtle,
         Danger,
+        DangerSubtle,
         Info,
+        InfoSubtle,
 
         Hover,
         Pressed,
@@ -75,9 +84,18 @@ namespace UI::Theme
     enum class Elevation : u8
     {
         None,
+        Control,
         Raised,
         Floating,
         Count
+    };
+
+    struct ElevationShadow
+    {
+        Renderer::ShadowStyle Key = { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f };
+        Renderer::ShadowStyle Ambient = { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f };
+
+        constexpr bool IsVisible() const { return Key.ShadowColor.A > 0 || Ambient.ShadowColor.A > 0; }
     };
 
     struct Radii
@@ -108,12 +126,12 @@ namespace UI::Theme
 
     namespace Type
     {
-        inline constexpr f32 Caption = 0.75f;
-        inline constexpr f32 Small = 0.85f;
+        inline constexpr f32 Caption = 0.85f;
+        inline constexpr f32 Small = 0.92f;
         inline constexpr f32 Compact = 0.92f;
         inline constexpr f32 Body = 1.0f;
         inline constexpr f32 Large = 1.15f;
-        inline constexpr f32 Title = 1.25f;
+        inline constexpr f32 Title = 1.38f;
     }
 
     struct Definition
@@ -123,17 +141,17 @@ namespace UI::Theme
 
         Color Colors[(u8)ColorToken::Count] = {};
 
-        u32 FontSize = 14;
+        u32 FontSize = 13;
         SChar FontFamily[MAX_FONT_FAMILY_NAME] = LOOPUI_S("system-ui");
         SChar MonoFontFamily[MAX_FONT_FAMILY_NAME] = LOOPUI_S("monospace");
 
         Radii Radii = {};
 
-        Renderer::ShadowStyle Shadows[(u8)Elevation::Count] = {};
+        ElevationShadow Shadows[(u8)Elevation::Count] = {};
         Renderer::MaterialStyle FrostMaterial;
 
-        // The user's accent replaces Accent, AccentSubtle, AccentForeground and FocusRing. The
-        // built-in Dark and Light themes always follow it.
+        // The user's accent replaces Accent, AccentSubtle, AccentForeground, FocusRing, and
+        // BorderFocus. The built-in Dark and Light themes always follow it.
         bool FollowsAccent = false;
     };
 
@@ -166,7 +184,7 @@ namespace UI::Theme
     u16 ControlRadius();
     u16 PanelRadius();
     u16 SurfaceRadius();
-    const Renderer::ShadowStyle& Shadow(Elevation elevation);
+    const ElevationShadow& Shadow(Elevation elevation);
     const Renderer::MaterialStyle& FrostMaterial();
     f32 MaxOverlayOpacity();
 
@@ -185,7 +203,7 @@ namespace UI::Theme
 
 namespace UI
 {
-    inline constexpr f32 DesignFontSize = 14.0f;
-    inline u16 Em(f32 multiplier) { return (u16)(Theme::FontSize() * multiplier); }
+    inline constexpr f32 DesignFontSize = 13.0f;
+    inline u16 Em(f32 multiplier) { return (u16)(Theme::FontSize() * multiplier + 0.5f); }
     inline u16 Sp(u16 designPixels) { return (u16)(Theme::FontSize() * designPixels / DesignFontSize + 0.5f); }
 }

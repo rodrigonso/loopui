@@ -26,7 +26,7 @@ namespace UI
                                            .AlignItems(AlignItems::Center)
                                            .FlexShrink(0)
                                            .Margin(Margin(0, 0, gap, 0))
-                                           .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted))
+                                           .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSubtle))
                                            .BorderRadius(BorderRadius((u16)(art / 2))));
             Icon(S("__icon"), icon,
                 IconOptions{}.FontSize((u16)((f32)art * c_glyphScale + 0.5f)).FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)));

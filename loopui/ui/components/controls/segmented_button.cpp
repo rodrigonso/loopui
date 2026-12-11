@@ -60,20 +60,19 @@ namespace UI
         f32 segmentHeight = ComputeControlHeightNoBorder(segPad);
         u16 tileCR = min(CornerRadiusForHeight(segmentHeight), cr);
 
-        Color activeBg = options._ActiveBgColor.Or(Theme::GetColor(Theme::ColorToken::Selection));
+        Color activeBg = options._ActiveBgColor.Or(Theme::GetColor(Theme::ColorToken::SurfaceControl));
         Color activeFont = options._ActiveFontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
-        Color inactiveFont = options._InactiveFontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
+        Color inactiveFont = options._InactiveFontColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary));
 
-        const Chrome::Paint track = Chrome::FillFor(Chrome::Emphasis::Neutral);
         ElementOptions trackDefaults = ElementOptions{}
                                            .Width(SizeFit())
                                            .Height(SizeFit())
                                            .Row()
                                            .AlignItems(AlignItems::Stretch)
                                            .Padding(Padding(trackInset))
-                                           .BackgroundColor(track.Fill)
+                                           .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken))
                                            .Border(ControlBorder())
-                                           .BorderColor(track.Outline)
+                                           .BorderColor(Chrome::EdgeColor(Chrome::Edge::Quiet))
                                            .BorderRadius(BorderRadius(cr));
 
         if (!options.Layout.Height.Set)
@@ -114,6 +113,7 @@ namespace UI
                 {
                     segOpts.Style.BackgroundColor = activeBg;
                     segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
+                    if (activeBg.A == 255) segOpts.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
                     segOpts.Behavior.Selected = true;
                 }
                 else

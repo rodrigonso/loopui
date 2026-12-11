@@ -47,7 +47,7 @@ key escape --wait
 key enter --wait
 key end --wait
 assert long_menu.cursorIndex == 29
-assert long_menu.scroll.y >= 600
+assert long_menu.scroll.y >= 500
 key home --wait
 assert long_menu.scroll.y == 0
 

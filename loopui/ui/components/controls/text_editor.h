@@ -6,7 +6,7 @@ namespace UI::TextEditor
 {
     inline constexpr size_t BufferReserve = 256ull * 1024ull * 1024ull;
 
-    struct Options : OptionsBase<Options, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face>
     {
         const SChar* _Placeholder = nullptr;
         TextHighlightCallback _Highlights = nullptr;

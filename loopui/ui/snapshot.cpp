@@ -155,12 +155,20 @@ namespace UI
                 Name(&r, S("material"), mats, (u32)s.Material);
                 if (s.HasShadow || Defaults)
                 {
-                    Json::Value sh = Json::MakeObject(Arena, 5);
-                    Set(&sh, S("color"), CaptureColor(Arena, Defaults ? Color{} : s.Shadow.ShadowColor));
-                    Num(&sh, S("blurRadius"), s.Shadow.BlurRadius);
-                    Num(&sh, S("offsetX"), s.Shadow.OffsetX);
-                    Num(&sh, S("offsetY"), s.Shadow.OffsetY);
-                    Num(&sh, S("spread"), s.Shadow.Spread);
+                    const auto encodeShadow = [&](const Renderer::ShadowStyle& layer)
+                    {
+                        Json::Value sh = Json::MakeObject(Arena, 6);
+                        Set(&sh, S("color"), CaptureColor(Arena, Defaults ? Color{} : layer.ShadowColor));
+                        Num(&sh, S("blurRadius"), layer.BlurRadius);
+                        Num(&sh, S("offsetX"), layer.OffsetX);
+                        Num(&sh, S("offsetY"), layer.OffsetY);
+                        Num(&sh, S("spread"), layer.Spread);
+                        return sh;
+                    };
+                    const Theme::ElevationShadow empty = {};
+                    const Theme::ElevationShadow& shadow = s.Shadow ? *s.Shadow : empty;
+                    Json::Value sh = encodeShadow(shadow.Key);
+                    if (!Defaults && shadow.Ambient.ShadowColor.A > 0) Set(&sh, S("ambient"), encodeShadow(shadow.Ambient));
                     Set(&r, S("boxShadow"), sh);
                 }
                 return r;

@@ -16,7 +16,11 @@ namespace UI
                                                                                      : Chrome::Emphasis::Neutral;
             Chrome::Paint paint = Chrome::FillFor(emphasis);
 
-            if (emphasis == Chrome::Emphasis::Neutral) paint.Content = Theme::GetColor(Theme::ColorToken::TextSecondary);
+            if (emphasis == Chrome::Emphasis::Neutral)
+            {
+                paint.Fill = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
+                paint.Content = Theme::GetColor(Theme::ColorToken::TextSecondary);
+            }
 
             if (options.Style.BackgroundColor)
             {

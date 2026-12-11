@@ -65,9 +65,10 @@ namespace UI::Modal
             options._LightDismiss, &presence);
         if (!frame) return false;
 
-        const ComponentMetrics metrics = GetComponentMetrics(frame->Size);
-        frame->Inset = options.Layout.Padding.Or(Padding(max(metrics.Insets.Left, metrics.Insets.Top)));
-        frame->Gap = metrics.Gap;
+        constexpr u16 c_modalPadding[(u32)ComponentSize::Count] = { Theme::Spacing::XL, 20, Theme::Spacing::XXL };
+        constexpr u16 c_modalGap[(u32)ComponentSize::Count] = { Theme::Spacing::M, Theme::Spacing::L, Theme::Spacing::XL };
+        frame->Inset = options.Layout.Padding.Or(Padding(Sp(c_modalPadding[(u32)frame->Size])));
+        frame->Gap = Sp(c_modalGap[(u32)frame->Size]);
 
         Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, frame->Size, GetWindowSize()));
         Overlay::ApplyPresence(&panel, presence);

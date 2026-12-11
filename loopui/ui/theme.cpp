@@ -16,7 +16,7 @@ namespace UI::Theme
 
         constexpr AccentColors c_darkAccents[(u8)Accent::Count] = {
             { Color(0xececee), Color(255, 255, 255, 22), Color(0x18181b) },
-            { Color(0x2563eb), Color(37, 99, 235, 46), Color(0xffffff) },
+            { Color(0x2c6bed), Color(44, 107, 237, 46), Color(0xffffff) },
             { Color(0x7c3aed), Color(124, 58, 237, 46), Color(0xffffff) },
             { Color(0x22c55e), Color(34, 197, 94, 40), Color(0x05210f) },
             { Color(0xf59e0b), Color(245, 158, 11, 40), Color(0x1f1300) },
@@ -81,10 +81,12 @@ namespace UI::Theme
 
         void ApplyAccent(Definition* theme, const AccentColors& colors)
         {
+            const Color focus = WithContrast(colors.Accent, theme->Colors[(u8)ColorToken::Background], 3.0f);
             theme->Colors[(u8)ColorToken::Accent] = colors.Accent;
             theme->Colors[(u8)ColorToken::AccentSubtle] = colors.Subtle;
             theme->Colors[(u8)ColorToken::AccentForeground] = colors.Foreground;
-            theme->Colors[(u8)ColorToken::FocusRing] = WithContrast(colors.Accent, theme->Colors[(u8)ColorToken::Background], 3.0f);
+            theme->Colors[(u8)ColorToken::FocusRing] = focus;
+            theme->Colors[(u8)ColorToken::BorderFocus] = focus;
         }
 
         Definition MakeDarkTheme()
@@ -93,35 +95,51 @@ namespace UI::Theme
             SStr_Copy(t.Name, S("Dark"));
             t.Appearance = Appearance::Dark;
 
-            t.Colors[(u8)ColorToken::Background] = Color(0x0f0f11);
-            t.Colors[(u8)ColorToken::Surface] = Color(0x161618);
-            t.Colors[(u8)ColorToken::SurfaceRaised] = Color(0x1d1d21);
-            t.Colors[(u8)ColorToken::SurfaceMuted] = Color(255, 255, 255, 14);
-            t.Colors[(u8)ColorToken::Text] = Color(0xececee);
-            t.Colors[(u8)ColorToken::TextSecondary] = Color(0xa9a9b0);
-            t.Colors[(u8)ColorToken::TextMuted] = Color(0x7c7c84);
-            t.Colors[(u8)ColorToken::Border] = Color(255, 255, 255, 28);
-            t.Colors[(u8)ColorToken::BorderSubtle] = Color(255, 255, 255, 16);
-            t.Colors[(u8)ColorToken::BorderStrong] = Color(255, 255, 255, 90);
+            t.Colors[(u8)ColorToken::Background] = Color(0x161619);
+            t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0, 0, 0, 56);
+            t.Colors[(u8)ColorToken::Surface] = Color(0x1d1d21);
+            t.Colors[(u8)ColorToken::SurfaceSubtle] = Color(255, 255, 255, 11);
+            t.Colors[(u8)ColorToken::SurfaceControl] = Color(255, 255, 255, 22);
+            t.Colors[(u8)ColorToken::SurfaceRaised] = Color(0x25252a);
+            t.Colors[(u8)ColorToken::Text] = Color(0xf4f4f6);
+            t.Colors[(u8)ColorToken::TextSecondary] = Color(0xa6a6b0);
+            t.Colors[(u8)ColorToken::TextMuted] = Color(0x767680);
+            t.Colors[(u8)ColorToken::BorderSubtle] = Color(255, 255, 255, 14);
+            t.Colors[(u8)ColorToken::Border] = Color(255, 255, 255, 24);
+            t.Colors[(u8)ColorToken::BorderHover] = Color(255, 255, 255, 48);
+            t.Colors[(u8)ColorToken::BorderStrong] = Color(255, 255, 255, 84);
+            t.Colors[(u8)ColorToken::BorderHighlight] = Color(255, 255, 255, 16);
             t.Colors[(u8)ColorToken::Success] = Color(0x4ade80);
+            t.Colors[(u8)ColorToken::SuccessSubtle] = Color(74, 222, 128, 26);
             t.Colors[(u8)ColorToken::Warning] = Color(0xfbbf24);
+            t.Colors[(u8)ColorToken::WarningSubtle] = Color(251, 191, 36, 26);
             t.Colors[(u8)ColorToken::Danger] = Color(0xf87171);
+            t.Colors[(u8)ColorToken::DangerSubtle] = Color(248, 113, 113, 26);
             t.Colors[(u8)ColorToken::Info] = Color(0x60a5fa);
-            t.Colors[(u8)ColorToken::Hover] = Color(255, 255, 255, 12);
-            t.Colors[(u8)ColorToken::Pressed] = Color(255, 255, 255, 18);
-            t.Colors[(u8)ColorToken::Selection] = Color(255, 255, 255, 24);
-            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 77); // WinUI's SmokeFillColorDefault
-            t.Colors[(u8)ColorToken::ControlTrack] = Color(255, 255, 255, 40);
-            t.Colors[(u8)ColorToken::ControlThumb] = Color(0xa9a9b0);
+            t.Colors[(u8)ColorToken::InfoSubtle] = Color(96, 165, 250, 26);
+            t.Colors[(u8)ColorToken::Hover] = Color(255, 255, 255, 14);
+            t.Colors[(u8)ColorToken::Pressed] = Color(255, 255, 255, 24);
+            t.Colors[(u8)ColorToken::Selection] = Color(255, 255, 255, 28);
+            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 88);
+            t.Colors[(u8)ColorToken::ControlTrack] = Color(255, 255, 255, 42);
+            t.Colors[(u8)ColorToken::ControlThumb] = Color(0xd4d4d8);
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
-            t.FontSize = 14;
+            t.FontSize = 13;
             SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
             SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
-            t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 56), 8.0f, 0.0f, 2.0f, 0.0f };
-            t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 64), 16.0f, 0.0f, 4.0f, -2.0f };
-            // WinUI's AcrylicInAppFillColorDefaultBrush.
-            t.FrostMaterial = { .TintColor = Color(0x2c2c2c), .TintOpacity = 0.15f, .LuminosityOpacity = 0.96f, .BlurSigma = 30.0f };
+            t.Shadows[(u8)Elevation::Control] = {
+                .Key = { Color(0, 0, 0, 44), 2.0f, 0.0f, 1.0f, 0.0f },
+            };
+            t.Shadows[(u8)Elevation::Raised] = {
+                .Key = { Color(0, 0, 0, 68), 4.0f, 0.0f, 1.0f, 0.0f },
+                .Ambient = { Color(0, 0, 0, 88), 14.0f, 0.0f, 5.0f, -2.0f },
+            };
+            t.Shadows[(u8)Elevation::Floating] = {
+                .Key = { Color(0, 0, 0, 84), 6.0f, 0.0f, 2.0f, 0.0f },
+                .Ambient = { Color(0, 0, 0, 120), 28.0f, 0.0f, 10.0f, -4.0f },
+            };
+            t.FrostMaterial = { .TintColor = Color(0x222227), .TintOpacity = 0.20f, .LuminosityOpacity = 0.80f, .BlurSigma = 30.0f };
             return t;
         }
 
@@ -132,34 +150,50 @@ namespace UI::Theme
             t.Appearance = Appearance::Light;
 
             t.Colors[(u8)ColorToken::Background] = Color(0xf6f6f7);
+            t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0, 0, 0, 11);
             t.Colors[(u8)ColorToken::Surface] = Color(0xffffff);
+            t.Colors[(u8)ColorToken::SurfaceSubtle] = Color(0, 0, 0, 10);
+            t.Colors[(u8)ColorToken::SurfaceControl] = Color(0xffffff);
             t.Colors[(u8)ColorToken::SurfaceRaised] = Color(0xffffff);
-            t.Colors[(u8)ColorToken::SurfaceMuted] = Color(0, 0, 0, 10);
             t.Colors[(u8)ColorToken::Text] = Color(0x18181b);
             t.Colors[(u8)ColorToken::TextSecondary] = Color(0x52525b);
             t.Colors[(u8)ColorToken::TextMuted] = Color(0x71717a);
-            t.Colors[(u8)ColorToken::Border] = Color(0, 0, 0, 28);
             t.Colors[(u8)ColorToken::BorderSubtle] = Color(0, 0, 0, 16);
-            t.Colors[(u8)ColorToken::BorderStrong] = Color(0, 0, 0, 112);
+            t.Colors[(u8)ColorToken::Border] = Color(0, 0, 0, 28);
+            t.Colors[(u8)ColorToken::BorderHover] = Color(0, 0, 0, 52);
+            t.Colors[(u8)ColorToken::BorderStrong] = Color(0, 0, 0, 96);
+            t.Colors[(u8)ColorToken::BorderHighlight] = Color(255, 255, 255, 72);
             t.Colors[(u8)ColorToken::Success] = Color(0x15803d);
+            t.Colors[(u8)ColorToken::SuccessSubtle] = Color(21, 128, 61, 22);
             t.Colors[(u8)ColorToken::Warning] = Color(0xb45309);
+            t.Colors[(u8)ColorToken::WarningSubtle] = Color(180, 83, 9, 22);
             t.Colors[(u8)ColorToken::Danger] = Color(0xdc2626);
+            t.Colors[(u8)ColorToken::DangerSubtle] = Color(220, 38, 38, 22);
             t.Colors[(u8)ColorToken::Info] = Color(0x2563eb);
-            t.Colors[(u8)ColorToken::Hover] = Color(0, 0, 0, 9);
-            t.Colors[(u8)ColorToken::Pressed] = Color(0, 0, 0, 14);
-            t.Colors[(u8)ColorToken::Selection] = Color(0, 0, 0, 16);
-            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 77); // WinUI's SmokeFillColorDefault
-            t.Colors[(u8)ColorToken::ControlTrack] = Color(0, 0, 0, 36);
+            t.Colors[(u8)ColorToken::InfoSubtle] = Color(37, 99, 235, 22);
+            t.Colors[(u8)ColorToken::Hover] = Color(0, 0, 0, 10);
+            t.Colors[(u8)ColorToken::Pressed] = Color(0, 0, 0, 18);
+            t.Colors[(u8)ColorToken::Selection] = Color(0, 0, 0, 20);
+            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 64);
+            t.Colors[(u8)ColorToken::ControlTrack] = Color(0, 0, 0, 38);
             t.Colors[(u8)ColorToken::ControlThumb] = Color(0x71717a);
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
-            t.FontSize = 14;
+            t.FontSize = 13;
             SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
             SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
-            t.Shadows[(u8)Elevation::Raised] = { Color(0, 0, 0, 16), 6.0f, 0.0f, 2.0f, 0.0f };
-            t.Shadows[(u8)Elevation::Floating] = { Color(0, 0, 0, 24), 16.0f, 0.0f, 4.0f, -4.0f };
-            // WinUI's AcrylicInAppFillColorDefaultBrush.
-            t.FrostMaterial = { .TintColor = Color(0xfcfcfc), .TintOpacity = 0.0f, .LuminosityOpacity = 0.85f, .BlurSigma = 30.0f };
+            t.Shadows[(u8)Elevation::Control] = {
+                .Key = { Color(0, 0, 0, 14), 2.0f, 0.0f, 1.0f, 0.0f },
+            };
+            t.Shadows[(u8)Elevation::Raised] = {
+                .Key = { Color(0, 0, 0, 14), 3.0f, 0.0f, 1.0f, 0.0f },
+                .Ambient = { Color(0, 0, 0, 20), 12.0f, 0.0f, 4.0f, -2.0f },
+            };
+            t.Shadows[(u8)Elevation::Floating] = {
+                .Key = { Color(0, 0, 0, 18), 4.0f, 0.0f, 2.0f, 0.0f },
+                .Ambient = { Color(0, 0, 0, 30), 24.0f, 0.0f, 10.0f, -4.0f },
+            };
+            t.FrostMaterial = { .TintColor = Color(0xfafafa), .TintOpacity = 0.05f, .LuminosityOpacity = 0.85f, .BlurSigma = 30.0f };
             return t;
         }
 
@@ -473,7 +507,7 @@ namespace UI::Theme
 
     u16 SurfaceRadius() { return ScaledRadius(g_theme->Active.Radii.Surface); }
 
-    const Renderer::ShadowStyle& Shadow(Elevation elevation) { return g_theme->Active.Shadows[(u8)elevation]; }
+    const ElevationShadow& Shadow(Elevation elevation) { return g_theme->Active.Shadows[(u8)elevation]; }
 
     const Renderer::MaterialStyle& FrostMaterial() { return g_theme->Active.FrostMaterial; }
 

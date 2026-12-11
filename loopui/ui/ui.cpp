@@ -59,6 +59,25 @@ namespace UI
             return node;
         }
 
+        static bool ShadowStylesEqual(const Renderer::ShadowStyle& a, const Renderer::ShadowStyle& b)
+        {
+            return a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.BlurRadius == b.BlurRadius
+                && a.Spread == b.Spread && a.ShadowColor == b.ShadowColor;
+        }
+
+        static const Theme::ElevationShadow* ResolveShadow(const Theme::ElevationShadow& target)
+        {
+            for (u8 i = 0; i < (u8)Theme::Elevation::Count; i++)
+            {
+                const Theme::ElevationShadow& preset = Theme::Shadow((Theme::Elevation)i);
+                if (ShadowStylesEqual(preset.Key, target.Key) && ShadowStylesEqual(preset.Ambient, target.Ambient))
+                    return &preset;
+            }
+            Theme::ElevationShadow* shadow = SArena_Push<Theme::ElevationShadow>(GetArena());
+            *shadow = target;
+            return shadow;
+        }
+
         void DrainDeferredCleanups(Context* ctx)
         {
             if (!ctx) return;
@@ -286,15 +305,21 @@ namespace UI
 
         bool ElementIsClippedOut(const Element* el)
         {
-            Rect32 b = LayoutMarginRect(el->Geometry);
-            if (el->Style.HasShadow)
+            const Rect32 margin = LayoutMarginRect(el->Geometry);
+            Rect32 b = margin;
+            if (el->Style.HasShadow && el->Style.Shadow)
             {
-                const auto& s = el->Style.Shadow;
-                const f32 e = s.BlurRadius + s.Spread;
-                b.Left -= max(0, (i32)ceilf(e - s.OffsetX));
-                b.Top -= max(0, (i32)ceilf(e - s.OffsetY));
-                b.Right += max(0, (i32)ceilf(e + s.OffsetX));
-                b.Bottom += max(0, (i32)ceilf(e + s.OffsetY));
+                const auto expand = [&](const Renderer::ShadowStyle& s)
+                {
+                    if (s.ShadowColor.A == 0) return;
+                    const f32 e = s.BlurRadius + s.Spread;
+                    b.Left = min(b.Left, margin.Left - max(0, (i32)ceilf(e - s.OffsetX)));
+                    b.Top = min(b.Top, margin.Top - max(0, (i32)ceilf(e - s.OffsetY)));
+                    b.Right = max(b.Right, margin.Right + max(0, (i32)ceilf(e + s.OffsetX)));
+                    b.Bottom = max(b.Bottom, margin.Bottom + max(0, (i32)ceilf(e + s.OffsetY)));
+                };
+                expand(el->Style.Shadow->Key);
+                expand(el->Style.Shadow->Ambient);
             }
             if (el->State.FocusT > 0.0f) { b.Left -= 2; b.Top -= 2; b.Right += 2; b.Bottom += 2; }
             if (b.Right <= b.Left || b.Bottom <= b.Top) return false;
@@ -550,7 +575,7 @@ namespace UI
             style.Material = so.Material.Or(Material::Solid);
             style.HasShadow = so.Shadow.Set;
             style.PixelSnapping = so.PixelSnapping.Set ? (so.PixelSnapping.Value ? 2u : 1u) : 0u;
-            if (style.HasShadow) style.Shadow = *so.Shadow;
+            if (style.HasShadow) style.Shadow = Internal::ResolveShadow(*so.Shadow);
             style.SurfaceMaterial = ctx->CurrentParent ? ctx->CurrentParent->Style.Material : Material::Solid;
 
             const ElementBehaviorOptions& bo = options.Behavior;
@@ -929,10 +954,17 @@ namespace UI
         const bool frosted = element->Style.Material == Material::Frost && frost;
         const bool onFrost = element->Style.SurfaceMaterial == Material::Frost && frost;
 
-        if (element->Style.HasShadow && Settings::IsShadowsEnabled())
+        if (element->Style.HasShadow && element->Style.Shadow && Settings::IsShadowsEnabled())
         {
             const bool fillsOwnRect = element->Style.BackgroundColor.A == 255 && !frosted && !onFrost;
-            Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
+            if (element->Style.Shadow->Ambient.ShadowColor.A > 0)
+            {
+                Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow->Ambient, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
+            }
+            if (element->Style.Shadow->Key.ShadowColor.A > 0)
+            {
+                Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow->Key, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
+            }
         }
         if (frosted)
         {
@@ -953,7 +985,42 @@ namespace UI
     {
         const BorderRadius cr = element->Style.BorderRadius;
         const Border bw = element->Layout.Border;
-        Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, element->Style.BorderColor, bw.Left, bw.Top, bw.Right, bw.Bottom,
+        Color borderColor = element->Style.BorderColor;
+        if (borderColor.A > 0 && !element->Behavior.Disabled)
+        {
+            const Color controlBorder = Theme::GetColor(Theme::ColorToken::Border);
+            const Color subtleBorder = Theme::GetColor(Theme::ColorToken::BorderSubtle);
+            const bool standardEdge = borderColor == controlBorder || borderColor == subtleBorder;
+            if (standardEdge && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive())
+            {
+                borderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
+            }
+            else if (standardEdge && element->Behavior.Hoverable)
+            {
+                const f32 hotT = element->State.SampleHotT();
+                if (hotT > 0.0f) borderColor = Color::Lerp(borderColor, Theme::GetColor(Theme::ColorToken::BorderHover), hotT);
+            }
+        }
+
+        const Color bg = element->Style.BackgroundColor;
+        const Color highlight = Theme::GetColor(Theme::ColorToken::BorderHighlight);
+        const bool visibleHighlight = highlight.A > 0 && bg.A > 0
+            && !(bg == Color(255, 255, 255, 255) && highlight.R == 255 && highlight.G == 255 && highlight.B == 255);
+        if (visibleHighlight
+            && (bg == Theme::GetColor(Theme::ColorToken::SurfaceRaised) || bg == Theme::GetColor(Theme::ColorToken::SurfaceControl)
+                || bg == Theme::GetColor(Theme::ColorToken::Accent) || bg == Theme::GetColor(Theme::ColorToken::Danger)))
+        {
+            const Rect32 r = element->Geometry.BorderRect;
+            const i32 inset = borderColor.A > 0 ? bw.Top : 0;
+            const Rect32 inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
+            if (inner.Right - inner.Left >= 6 && inner.Bottom - inner.Top >= 6)
+            {
+                const auto sub = [&](u16 rad) { return rad > (u16)inset ? (u16)(rad - inset) : (u16)0; };
+                Renderer::DrawBorder(inner, Color{}, highlight, 0, 1, 0, 0, sub(cr.TopLeft), sub(cr.TopRight), sub(cr.BottomRight), sub(cr.BottomLeft));
+            }
+        }
+
+        Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom,
             cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
 
         if (!element->Behavior.Hoverable) return;
