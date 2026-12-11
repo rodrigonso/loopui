@@ -52,7 +52,7 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OView, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
+        ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
         OSdk, OConfig, OArch, OReleaseHarness, ORestart, ONoHotReload, ORaw,
         OptionCount
     };
@@ -124,15 +124,24 @@ namespace Harness::Cli
         const SChar* Endpoint = S("");
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
-        bool View = false;
         LaunchOptions Launch = {};
     };
     extern Session g_session;
-    extern bool g_openView;
     extern bool g_connected;
+
+    struct ActiveSession
+    {
+        SChar Name[64] = {};
+        SChar App[128] = {};
+        SChar Scope[c_maxPath] = {};
+        SChar Prefix[c_maxPath] = {};
+        u64 Pid = 0;
+        bool CurrentScope = false;
+    };
 
     bool ValidSessionName(const SChar* name);
     bool SessionFile(const SChar* name, const SChar* extension, SChar* path);
+    u32 ListActiveSessions(SArena* scratch, ActiveSession* out, u32 capacity);
     bool LoadSession();
     bool ProcessAlive(u64 pid);
     Json::Value Tail(const SChar* path, u32 count);
@@ -140,7 +149,7 @@ namespace Harness::Cli
     void Disconnect();
     void DetailError(const Json::Value* error);
     Json::Value StopApp();
-    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, bool view, const LaunchOptions& launch);
+    bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, const LaunchOptions& launch);
     bool ReloadApp(const SChar* libraryPath);
     void StartInScript();
     void Stop();
@@ -176,12 +185,10 @@ namespace Harness::Cli
     void AddCompilerWarnings(Json::Value* result);
 
     void Record(const Platform::Arguments& arguments, const SChar* session);
-    void WriteSessionPid(const SChar* path);
     void ReadActivityTail(const SChar* path, u32 tailLines, SArena* arena, u64* offset,
         void (*onLine)(const char* bytes, u32 length, void* user), void* user);
     void PollActivityLog(const SChar* path, SArena* arena, u64* offset,
         void (*onLine)(const char* bytes, u32 length, void* user), void* user);
-    void OpenView(const SChar* session);
     int View(const Platform::Arguments& arguments);
 
     struct ScriptLines

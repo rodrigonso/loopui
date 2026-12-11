@@ -283,7 +283,12 @@ namespace Harness
                 }
                 u32 count = 0;
                 const auto read = Platform::ReadSome(connection, server->Line + length, sizeof(server->Line) - length, &count, 100);
-                if (read != Result::Success && read != Result::Timeout) return;
+                if (read == Result::Timeout)
+                {
+                    PublishLatestFrame(server);
+                    continue;
+                }
+                if (read != Result::Success) return;
                 length += count;
             }
         }

@@ -5,6 +5,7 @@
 #include "loopui/host/host.h"
 #include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/image/image.h"
+#include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
 #include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/controls/app_bar.h"
@@ -14,11 +15,13 @@
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/toolbar.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/image.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/theme.h"
 #include "loopui/ui/ui.h"
 #include <atomic>
+#include <mutex>
 #include <string.h>
 #include <thread>
 
@@ -27,6 +30,7 @@ namespace Harness::Cli
     namespace
     {
         constexpr u32 c_maxLogEntries = 200;
+        constexpr u32 c_maxSessions = 32;
 
         enum class LogCategory : u8
         {
@@ -71,8 +75,6 @@ namespace Harness::Cli
         {
             SChar SessionName[64] = {};
             SChar LivePrefix[c_maxPath] = {};
-            SChar LogPath[c_maxPath] = {};
-            SChar SessionFilePath[c_maxPath] = {};
             u32 InitialTail = 50;
         };
 
@@ -80,9 +82,22 @@ namespace Harness::Cli
 
         struct ViewerState
         {
+            std::mutex Lock;
             LiveFrame::Subscriber Subscriber = {};
+            u32 SwitchGeneration = 0;
             SArena* PixelArena = nullptr;
             SArena* ScratchArena = nullptr;
+
+            bool Attached = false;
+            SChar SessionName[64] = {};
+            SChar LivePrefix[c_maxPath] = {};
+            SChar LogPath[c_maxPath] = {};
+            SChar SessionFilePath[c_maxPath] = {};
+
+            ActiveSession Sessions[c_maxSessions] = {};
+            u32 SessionCount = 0;
+            u64 LastSessionScanUs = 0;
+            UI::DropdownMenu::State* SessionMenu = nullptr;
 
             Image::Handle FrameImage = {};
             u32 FrameNumber = 0;
@@ -189,7 +204,7 @@ namespace Harness::Cli
             {
                 const SChar* t = rawTokens[i];
                 if (Is(t, S("--session")) && i + 1 < rawCount) { ++i; continue; }
-                if (Is(t, S("--wait")) || Is(t, S("--view")) || Is(t, S("--raw"))) continue;
+                if (Is(t, S("--wait")) || Is(t, S("--raw"))) continue;
                 if (Is(t, S("--frames")) && i + 1 < rawCount) { framesArg = rawTokens[++i]; continue; }
                 if (Is(t, S("--action")) && i + 1 < rawCount) { actionArg = rawTokens[++i]; continue; }
                 args[argCount++] = t;
@@ -450,22 +465,70 @@ namespace Harness::Cli
 
         void LoadInitialLog(ViewerState* state)
         {
+            if (!state->LogPath[0]) return;
             SArena_Reset(state->ScratchArena);
-            ReadActivityTail(g_launch.LogPath, g_launch.InitialTail, state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
+            ReadActivityTail(state->LogPath, g_launch.InitialTail, state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
         }
 
         void PollLog(ViewerState* state)
         {
+            if (!state->LogPath[0]) return;
             SArena_Reset(state->ScratchArena);
-            PollActivityLog(g_launch.LogPath, state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
+            PollActivityLog(state->LogPath, state->ScratchArena, &state->LogOffset, PushLogLineCb, state);
+        }
+
+        void ClearLog(ViewerState* state, bool resetOffset)
+        {
+            FreeAllEntryDetails(state);
+            state->EntryHead = 0;
+            state->EntryCount = 0;
+            memset(state->Runs, 0, sizeof(state->Runs));
+            if (state->RunsAccordion) UI::Accordion::ReleaseState(state->RunsAccordion);
+            state->RunsAccordion = UI::Accordion::MakeState();
+            state->CurrentRun = 1;
+            state->LastLoggedFrame = 0;
+            if (resetOffset) state->LogOffset = 0;
+        }
+
+        void FormatShortScope(const SChar* scope, SChar* out, u32 capacity)
+        {
+            if (!capacity) return;
+            out[0] = 0;
+            if (!scope || !scope[0]) return;
+            u32 end = SStr_Length(scope);
+            while (end > 1 && (scope[end - 1] == u'/' || scope[end - 1] == u'\\')) --end;
+            u32 slashes = 0;
+            u32 start = end;
+            while (start > 0)
+            {
+                const SChar c = scope[start - 1];
+                if ((c == u'/' || c == u'\\') && ++slashes == 2) break;
+                --start;
+            }
+            const u32 len = end - start;
+            SStr_CopyCounted(out, capacity, scope + start, len < capacity ? len : capacity - 1);
+            for (SChar* c = out; *c; ++c)
+                if (*c == u'\\') *c = u'/';
+        }
+
+        void RefreshSessions(ViewerState* state)
+        {
+            SArena_Reset(state->ScratchArena);
+            state->SessionCount = ListActiveSessions(state->ScratchArena, state->Sessions, c_maxSessions);
+            state->LastSessionScanUs = Time::GetTickCountUs();
         }
 
         void RefreshSessionMetadata(ViewerState* state)
         {
+            if (!state->SessionFilePath[0])
+            {
+                state->AppAlive = false;
+                return;
+            }
             SArena_Reset(state->ScratchArena);
             byte* data = nullptr;
             u64 size = 0;
-            if (FileSystem::ReadEntireFile(g_launch.SessionFilePath, state->ScratchArena, &data, &size, 1 << 20))
+            if (FileSystem::ReadEntireFile(state->SessionFilePath, state->ScratchArena, &data, &size, 1 << 20))
             {
                 Json::Value value;
                 if (Protocol::Decode(state->ScratchArena, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
@@ -473,11 +536,42 @@ namespace Harness::Cli
                     const SChar* app = StringField(&value, S("app"));
                     if (app && app[0]) SStr_Copy(state->AppName, app);
                     const auto* pid = Field(&value, S("pid"));
-                    const u64 sessionPid = pid && Json::IsNumber(pid) ? (u64)Json::AsNumber(pid) : 0;
-                    if (!state->AppPid && sessionPid) state->AppPid = sessionPid;
+                    state->AppPid = pid && Json::IsNumber(pid) ? (u64)Json::AsNumber(pid) : 0;
                 }
             }
             state->AppAlive = state->AppPid != 0 && ProcessAlive(state->AppPid);
+        }
+
+        void AttachSession(ViewerState* state, const ActiveSession& session)
+        {
+            if (!session.Prefix[0]) return;
+            if (state->Attached && !SStr_CompareIgnoreCaseAscii(state->LivePrefix, session.Prefix)) return;
+
+            if (Image::IsValid(state->FrameImage)) Image::Release(&state->FrameImage);
+            state->FrameNumber = 0;
+            state->Width = 0;
+            state->Height = 0;
+            state->Scale = 1.0f;
+            state->AppDark = true;
+            state->AppPid = session.Pid;
+            SStr_Copy(state->SessionName, session.Name);
+            SStr_Copy(state->AppName, session.App);
+            ClearLog(state, true);
+
+            {
+                std::lock_guard<std::mutex> guard(state->Lock);
+                SStr_Copy(state->LivePrefix, session.Prefix);
+                SStr_Format(state->LogPath, S("%s.log"), session.Prefix);
+                SStr_Format(state->SessionFilePath, S("%s.json"), session.Prefix);
+                state->Subscriber.Open(state->LivePrefix);
+                state->Attached = true;
+                ++state->SwitchGeneration;
+            }
+
+            LoadInitialLog(state);
+            RefreshSessionMetadata(state);
+            state->Dirty.store(true, std::memory_order_release);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void OnWake(void*)
@@ -489,33 +583,49 @@ namespace Harness::Cli
 
         void WatcherLoop(ViewerState* state)
         {
+            u32 seenGeneration = 0;
             u32 lastSeq = 0;
-            u64 lastLogSize = FileSystem::GetSize(g_launch.LogPath);
+            u64 lastLogSize = 0;
             u64 lastHeartbeatUs = 0;
             u64 lastAliveCheckUs = 0;
 
             while (!state->Stop.load(std::memory_order_acquire))
             {
                 const u64 nowUs = Time::GetTickCountUs();
-                if (!lastHeartbeatUs || nowUs - lastHeartbeatUs >= 250000ull)
+                bool changed = false;
+
                 {
-                    state->Subscriber.TouchHeartbeat(nowUs);
-                    lastHeartbeatUs = nowUs;
+                    std::lock_guard<std::mutex> guard(state->Lock);
+                    if (state->SwitchGeneration != seenGeneration)
+                    {
+                        seenGeneration = state->SwitchGeneration;
+                        lastSeq = 0;
+                        lastLogSize = state->LogPath[0] ? FileSystem::GetSize(state->LogPath) : 0;
+                        lastHeartbeatUs = 0;
+                        changed = true;
+                    }
+                    if (state->Attached)
+                    {
+                        if (!lastHeartbeatUs || nowUs - lastHeartbeatUs >= 250000ull)
+                        {
+                            state->Subscriber.TouchHeartbeat(nowUs);
+                            lastHeartbeatUs = nowUs;
+                        }
+                        const u32 seq = state->Subscriber.LatestSeq();
+                        if (seq != lastSeq)
+                        {
+                            lastSeq = seq;
+                            changed = true;
+                        }
+                        const u64 logSize = FileSystem::GetSize(state->LogPath);
+                        if (logSize != lastLogSize)
+                        {
+                            lastLogSize = logSize;
+                            changed = true;
+                        }
+                    }
                 }
 
-                bool changed = false;
-                const u32 seq = state->Subscriber.LatestSeq();
-                if (seq != lastSeq)
-                {
-                    lastSeq = seq;
-                    changed = true;
-                }
-                const u64 logSize = FileSystem::GetSize(g_launch.LogPath);
-                if (logSize != lastLogSize)
-                {
-                    lastLogSize = logSize;
-                    changed = true;
-                }
                 if (!lastAliveCheckUs || nowUs - lastAliveCheckUs >= 1000000ull)
                 {
                     lastAliveCheckUs = nowUs;
@@ -537,10 +647,22 @@ namespace Harness::Cli
             g_view->PixelArena = SArena_Create({ .Name = "viewer_pixels" });
             g_view->ScratchArena = SArena_Create({ .Name = "viewer_scratch" });
             g_view->RunsAccordion = UI::Accordion::MakeState();
+            g_view->SessionMenu = UI::DropdownMenu::MakeState();
             g_view->Queue = EventQueue::Current();
-            g_view->Subscriber.Open(g_launch.LivePrefix);
-            LoadInitialLog(g_view);
-            RefreshSessionMetadata(g_view);
+
+            RefreshSessions(g_view);
+            if (g_launch.LivePrefix[0])
+            {
+                ActiveSession target = {};
+                SStr_Copy(target.Name, g_launch.SessionName);
+                SStr_Copy(target.Prefix, g_launch.LivePrefix);
+                AttachSession(g_view, target);
+            }
+            else if (g_view->SessionCount == 1)
+            {
+                AttachSession(g_view, g_view->Sessions[0]);
+            }
+
             g_view->Watcher = std::thread(WatcherLoop, g_view);
         }
 
@@ -548,32 +670,44 @@ namespace Harness::Cli
         {
             if (!g_view || !g_view->Dirty.exchange(false, std::memory_order_acq_rel)) return;
 
-            SArena_Reset(g_view->PixelArena);
-            LiveFrame::Frame frame = {};
-            if (g_view->Subscriber.Read(&frame, g_view->PixelArena))
+            if (g_view->Attached)
             {
-                Image::LoadOptions opts = {};
-                opts.ApplyOrientation = false;
-                opts.ManageColor = false;
-                opts.GenerateMipmaps = false;
-                opts.DiscardPixels = true;
-                const Image::LoadResult loaded = Image::LoadFromPixels(
-                    frame.Width, frame.Height, frame.Stride, frame.Pixels, Image::PixelFormat::BGRA8Premultiplied, opts);
-                if (loaded.Succeeded())
+                SArena_Reset(g_view->PixelArena);
+                LiveFrame::Frame frame = {};
+                bool gotFrame = false;
                 {
-                    if (Image::IsValid(g_view->FrameImage)) Image::Release(&g_view->FrameImage);
-                    g_view->FrameImage = loaded.Image;
-                    g_view->FrameNumber = frame.FrameNumber;
-                    g_view->Width = frame.Width;
-                    g_view->Height = frame.Height;
-                    g_view->Scale = frame.Scale;
-                    g_view->AppDark = frame.Dark;
-                    g_view->AppPid = frame.Pid;
+                    std::lock_guard<std::mutex> guard(g_view->Lock);
+                    gotFrame = g_view->Subscriber.Read(&frame, g_view->PixelArena);
                 }
+                if (gotFrame)
+                {
+                    Image::LoadOptions opts = {};
+                    opts.ApplyOrientation = false;
+                    opts.ManageColor = false;
+                    opts.GenerateMipmaps = false;
+                    opts.DiscardPixels = true;
+                    const Image::LoadResult loaded = Image::LoadFromPixels(
+                        frame.Width, frame.Height, frame.Stride, frame.Pixels, Image::PixelFormat::BGRA8Premultiplied, opts);
+                    if (loaded.Succeeded())
+                    {
+                        if (Image::IsValid(g_view->FrameImage)) Image::Release(&g_view->FrameImage);
+                        g_view->FrameImage = loaded.Image;
+                        g_view->FrameNumber = frame.FrameNumber;
+                        g_view->Width = frame.Width;
+                        g_view->Height = frame.Height;
+                        g_view->Scale = frame.Scale;
+                        g_view->AppDark = frame.Dark;
+                        g_view->AppPid = frame.Pid;
+                    }
+                }
+
+                PollLog(g_view);
+                RefreshSessionMetadata(g_view);
             }
 
-            PollLog(g_view);
-            RefreshSessionMetadata(g_view);
+            const u64 nowUs = Time::GetTickCountUs();
+            if (!g_view->LastSessionScanUs || nowUs - g_view->LastSessionScanUs >= 1000000ull)
+                RefreshSessions(g_view);
         }
 
         struct ViewerPalette
@@ -631,25 +765,99 @@ namespace Harness::Cli
             return true;
         }
 
-        void BuildAppBar(bool hasFrame)
+        UI::ElementResult BuildAppBar(bool hasFrame, const ViewerPalette& p)
         {
             SChar title[192];
-            if (g_view->AppName[0]) SStr_Format(title, S("%s - %s"), g_view->AppName, g_launch.SessionName);
-            else SStr_Format(title, S("LoopUI View - %s"), g_launch.SessionName);
+            if (g_view->Attached)
+            {
+                if (g_view->AppName[0]) SStr_Format(title, S("%s \u00b7 %s"), g_view->AppName, g_view->SessionName);
+                else SStr_Format(title, S("Session \u00b7 %s"), g_view->SessionName);
+            }
+            else if (g_view->SessionCount > 0)
+            {
+                SStr_Format(title, S("Select session (%u)"), g_view->SessionCount);
+            }
+            else
+            {
+                SStr_Copy(title, S("LoopUI View"));
+            }
 
+            UI::ElementResult pickerBtn = {};
             UI::BeginAppBar(S("app_bar"));
             {
-                UI::Text(S("title"), Label(title));
-                const UI::Margin badgeMargin = UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::S));
-                if (hasFrame && g_view->AppAlive)
-                    UI::Badge(S("status_badge"), Label(S("Live")), UI::BadgeOptions{}.Accent().Small().Margin(badgeMargin));
-                else if (hasFrame)
-                    UI::Badge(S("status_badge"), Label(S("Stopped")), UI::BadgeOptions{}.Neutral().Small().Margin(badgeMargin));
-                else
-                    UI::Badge(S("status_badge"), Label(S("Waiting")), UI::BadgeOptions{}.Neutral().Small().Margin(badgeMargin));
+                UI::BeginButton(S("session_picker"),
+                    UI::ButtonOptions{}
+                        .Ghost()
+                        .Small()
+                        .Row()
+                        .AlignItems(UI::AlignItems::Center)
+                        .Gap(UI::Sp(UI::Theme::Spacing::XS)));
+                {
+                    UI::Text(S("title"), Label(title));
+                    UI::Icon(S("session_chevron"), Icons::Id::ChevronDownSmall,
+                        UI::IconOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)));
+                }
+                pickerBtn = UI::EndButton();
+                if (pickerBtn.Box) UI::AddAppBarControlArea(pickerBtn.Box->Geometry.BorderRect);
+                if (pickerBtn.Activated())
+                {
+                    RefreshSessions(g_view);
+                    UI::DropdownMenu::Open(g_view->SessionMenu);
+                }
+
+                if (g_view->Attached)
+                {
+                    const UI::Margin badgeMargin = UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::XS));
+                    if (hasFrame && g_view->AppAlive)
+                        UI::Badge(S("status_badge"), Label(S("Live")), UI::BadgeOptions{}.Accent().Small().Margin(badgeMargin));
+                    else if (hasFrame)
+                        UI::Badge(S("status_badge"), Label(S("Stopped")), UI::BadgeOptions{}.Neutral().Small().Margin(badgeMargin));
+                    else
+                        UI::Badge(S("status_badge"), Label(S("Waiting")), UI::BadgeOptions{}.Neutral().Small().Margin(badgeMargin));
+                }
                 UI::AppBarPlatformControls();
             }
             UI::EndAppBar();
+            return pickerBtn;
+        }
+
+        void BuildSessionMenu(const UI::ElementResult& anchor)
+        {
+            UI::DropdownMenu::Begin(S("session_menu"), g_view->SessionMenu,
+                UI::DropdownMenu::Params::FromResult(anchor),
+                UI::DropdownMenu::Options{}.PanelMinWidth(UI::Sp(280)).PanelMaxHeight(UI::Sp(360)));
+            {
+                if (g_view->SessionCount == 0)
+                {
+                    UI::DropdownMenu::Item(S("no_sessions"), g_view->SessionMenu, Label(S("No active sessions")),
+                        UI::DropdownMenu::ItemOptions{}.Disabled());
+                }
+                else
+                {
+                    for (u32 i = 0; i < g_view->SessionCount; ++i)
+                    {
+                        const ActiveSession& s = g_view->Sessions[i];
+                        SChar itemId[32];
+                        SStr_Format(itemId, S("session_%u"), i);
+                        SChar shortScope[128];
+                        FormatShortScope(s.Scope, shortScope, 128);
+                        SChar label[320];
+                        const SChar* app = s.App[0] ? s.App : S("App");
+                        if (shortScope[0] && !s.CurrentScope)
+                            SStr_Format(label, S("%s \u00b7 %s (%s)"), app, s.Name, shortScope);
+                        else
+                            SStr_Format(label, S("%s \u00b7 %s"), app, s.Name);
+                        const bool active = g_view->Attached && !SStr_CompareIgnoreCaseAscii(g_view->LivePrefix, s.Prefix);
+                        if (UI::DropdownMenu::Item(itemId, g_view->SessionMenu, Label(label),
+                                UI::DropdownMenu::ItemOptions{}.Checked(active))
+                                .Activated())
+                        {
+                            AttachSession(g_view, s);
+                        }
+                    }
+                }
+            }
+            UI::DropdownMenu::End(g_view->SessionMenu);
         }
 
         constexpr u32 c_sidebarWidth = 420u;
@@ -722,17 +930,93 @@ namespace Harness::Cli
                     }
                     UI::EndContainer();
                 }
+                else if (!g_view->Attached && g_view->SessionCount > 0)
+                {
+                    UI::BeginContainer(S("picker_state"), UI::ElementOptions{}
+                                                              .Width(UI::SizePixels(UI::Sp(460)))
+                                                              .MaxWidth(UI::SizeFill())
+                                                              .Column()
+                                                              .Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    {
+                        UI::Text(S("picker_title"), Label(S("Select a session to watch")),
+                            UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Large)));
+                        UI::Text(S("picker_hint"), Label(S("Choose an active session below, or switch anytime from the title bar.")),
+                            UI::TextOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)));
+
+                        for (u32 i = 0; i < g_view->SessionCount; ++i)
+                        {
+                            const ActiveSession& s = g_view->Sessions[i];
+                            SChar shortScope[128];
+                            FormatShortScope(s.Scope, shortScope, 128);
+
+                            UI::BeginButton(UI::KeyedID(S("pick_session"), i),
+                                UI::ButtonOptions{}
+                                    .Outline()
+                                    .Width(UI::SizeFill())
+                                    .Height(UI::SizeFit())
+                                    .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S), UI::Sp(UI::Theme::Spacing::M)))
+                                    .Row()
+                                    .AlignItems(UI::AlignItems::Center)
+                                    .Gap(UI::Sp(UI::Theme::Spacing::S)));
+                            {
+                                UI::BeginContainer(S("pick_meta"), UI::ElementOptions{}
+                                                                       .Width(UI::SizeFill())
+                                                                       .Height(UI::SizeFit())
+                                                                       .Column()
+                                                                       .Gap(UI::Sp(2)));
+                                {
+                                    SChar nameLine[200];
+                                    SStr_Format(nameLine, S("%s \u00b7 %s"), s.App[0] ? s.App : S("App"), s.Name);
+                                    UI::Text(S("pick_name"), Label(nameLine),
+                                        UI::TextOptions{}
+                                            .TextWrap(UI::TextWrap::NoWrap)
+                                            .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                                    if (shortScope[0])
+                                    {
+                                        UI::Text(S("pick_scope"), Label(shortScope),
+                                            UI::TextOptions{}
+                                                .FontColor(p.TextMuted)
+                                                .FontSize(UI::Em(UI::Theme::Type::Caption))
+                                                .TextWrap(UI::TextWrap::NoWrap)
+                                                .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                                    }
+                                }
+                                UI::EndContainer();
+
+                                SChar pidText[32];
+                                SStr_Format(pidText, S("PID %llu"), (unsigned long long)s.Pid);
+                                UI::Badge(S("pick_pid"), Label(pidText), UI::BadgeOptions{}.Neutral().Small().FlexShrink(0));
+                            }
+                            if (UI::EndButton().Activated())
+                            {
+                                AttachSession(g_view, s);
+                                break;
+                            }
+                        }
+                    }
+                    UI::EndContainer();
+                }
                 else
                 {
+                    SChar heading[128];
+                    const SChar* hint = nullptr;
+                    if (g_view->Attached)
+                    {
+                        SStr_Format(heading, S("Waiting for frames in session '%s'"), g_view->SessionName);
+                        hint = S("Run `loopui start` in this session to view the live screen.");
+                    }
+                    else
+                    {
+                        SStr_Copy(heading, S("No active sessions"));
+                        hint = S("Start an app with `loopui start` — active sessions appear here automatically.");
+                    }
                     UI::BeginContainer(S("empty_state"), UI::ElementOptions{}
                                                              .Column()
                                                              .AlignItems(UI::AlignItems::Center)
                                                              .Gap(UI::Sp(UI::Theme::Spacing::S)));
                     {
-                        SChar heading[128];
-                        SStr_Format(heading, S("Waiting for frames in session '%s'"), g_launch.SessionName);
                         UI::Text(S("empty_title"), Label(heading), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Large)));
-                        UI::Text(S("empty_hint"), Label(S("Run `loopui start` in this session to view the live screen.")),
+                        UI::Text(S("empty_hint"), Label(hint),
                             UI::TextOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)));
                     }
                     UI::EndContainer();
@@ -926,14 +1210,7 @@ namespace Harness::Cli
                     if (g_view->EntryCount > 0
                         && UI::Button(S("log_clear"), Label(S("Clear")), UI::ButtonOptions{}.Ghost().Small()).Activated())
                     {
-                        FreeAllEntryDetails(g_view);
-                        g_view->EntryHead = 0;
-                        g_view->EntryCount = 0;
-                        memset(g_view->Runs, 0, sizeof(g_view->Runs));
-                        UI::Accordion::ReleaseState(g_view->RunsAccordion);
-                        g_view->RunsAccordion = UI::Accordion::MakeState();
-                        g_view->CurrentRun = 1;
-                        g_view->LastLoggedFrame = 0;
+                        ClearLog(g_view, false);
                         UI::RequestNextFrame(UI::FrameReason::Input);
                     }
                 }
@@ -1101,11 +1378,15 @@ namespace Harness::Cli
                             g_view->FrameNumber, g_view->AppDark ? S("dark") : S("light"));
                         UI::StatusBarText(S("frame_info"), Label(info));
                     }
-                    else
+                    else if (g_view->Attached)
                     {
                         SChar waiting[128];
-                        SStr_Format(waiting, S("Session '%s'"), g_launch.SessionName);
+                        SStr_Format(waiting, S("Session '%s'"), g_view->SessionName);
                         UI::StatusBarText(S("frame_info"), Label(waiting), UI::TextOptions{}.FontColor(p.TextMuted));
+                    }
+                    else
+                    {
+                        UI::StatusBarText(S("frame_info"), Label(S("No session selected")), UI::TextOptions{}.FontColor(p.TextMuted));
                     }
                 }
                 UI::EndContainer();
@@ -1164,7 +1445,8 @@ namespace Harness::Cli
             const bool hasFrame = Image::IsValid(g_view->FrameImage);
             const ViewerPalette p = ReadPalette();
 
-            BuildAppBar(hasFrame);
+            const UI::ElementResult pickerBtn = BuildAppBar(hasFrame, p);
+            BuildSessionMenu(pickerBtn);
 
             UI::BeginContainer(S("root"), UI::ElementOptions{}
                                               .Width(UI::SizeFill())
@@ -1198,6 +1480,8 @@ namespace Harness::Cli
             FreeAllEntryDetails(g_view);
             UI::Accordion::ReleaseState(g_view->RunsAccordion);
             g_view->RunsAccordion = nullptr;
+            UI::DropdownMenu::ReleaseState(g_view->SessionMenu);
+            g_view->SessionMenu = nullptr;
             SArena_Release(g_view->PixelArena);
             SArena_Release(g_view->ScratchArena);
             g_view->~ViewerState();
@@ -1214,20 +1498,16 @@ namespace Harness::Cli
             return Usage();
 
         g_launch = {};
-        SStr_Copy(g_launch.SessionName, g_session.Name);
         g_launch.InitialTail = (u32)tail;
-
-        SChar viewPidPath[c_maxPath];
-        if (!SessionFile(g_session.Name, S(""), g_launch.LivePrefix)
-            || !SessionFile(g_session.Name, S(".log"), g_launch.LogPath)
-            || !SessionFile(g_session.Name, S(".json"), g_launch.SessionFilePath)
-            || !SessionFile(g_session.Name, S(".view"), viewPidPath))
+        if (g_session.Name && g_session.Name[0])
         {
-            FailTransport(S("session_failed"));
-            return Emit(0);
+            SStr_Copy(g_launch.SessionName, g_session.Name);
+            if (!SessionFile(g_session.Name, S(""), g_launch.LivePrefix))
+            {
+                FailTransport(S("session_failed"));
+                return Emit(0);
+            }
         }
-
-        WriteSessionPid(viewPidPath);
 
         Host::Config config = {};
         config.AppName = S("LoopUI View");
@@ -1236,8 +1516,6 @@ namespace Harness::Cli
         config.Begin = ViewBegin;
         config.Build = ViewBuild;
         config.Shutdown = ViewShutdown;
-        const int exitCode = Host::RunWindow(config);
-        FileSystem::RemoveFile(viewPidPath);
-        return exitCode;
+        return Host::RunWindow(config);
     }
 }
