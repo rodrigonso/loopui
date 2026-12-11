@@ -225,7 +225,7 @@ namespace UI
             const u16 cr = rounded ? (u16)(diameter / 2) : (u16)0;
 
             Renderer::FillRect(thumb, Theme::GetColor(Theme::ColorToken::ControlThumb), cr, cr, cr, cr);
-            const Element* owner = track.ThumbIDs[index].IsValid() ? GetElement(track.ThumbIDs[index]) : nullptr;
+            const Element* owner = GetElement(track.ThumbIDs[index]);
             if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr);
             if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr);
 

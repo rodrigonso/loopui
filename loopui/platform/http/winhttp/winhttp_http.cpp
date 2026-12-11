@@ -244,7 +244,7 @@ namespace Http
 
         void CALLBACK WinHTTPContinuation(PTP_CALLBACK_INSTANCE, PVOID context)
         {
-            const RequestId requestId = (RequestId)(uintptr_t)context;
+            const RequestId requestId((u32)(uintptr_t)context);
             if (!Internal::IsShuttingDown())
             {
                 u32 errorCode = 0;
@@ -264,7 +264,7 @@ namespace Http
         {
             if (Internal::IsShuttingDown()) return;
             HoldOutstanding();
-            if (!::TrySubmitThreadpoolCallback(WinHTTPContinuation, (void*)(uintptr_t)requestId, nullptr))
+            if (!::TrySubmitThreadpoolCallback(WinHTTPContinuation, (void*)(uintptr_t)requestId.Value, nullptr))
             {
                 S_FAIL_IF(true);
             }
@@ -418,7 +418,7 @@ namespace Http
                 return;
             }
 
-            const RequestId requestId = (RequestId)context;
+            const RequestId requestId((u32)context);
             Internal::Slot* slot = AcquireSlotForCallback(requestId, requestHandle);
             if (!slot) return;
 
@@ -555,7 +555,7 @@ namespace Http
             }
 
             const BOOL sent = ::WinHttpSendRequest(native.RequestHandle, headers ? ToWide(headers) : WINHTTP_NO_ADDITIONAL_HEADERS,
-                headerLength, slot->RequestBody, slot->RequestBodyLength, slot->RequestBodyLength, (DWORD_PTR)slot->Public.Id);
+                headerLength, slot->RequestBody, slot->RequestBodyLength, slot->RequestBodyLength, (DWORD_PTR)slot->Public.Id.Value);
             if (!sent)
             {
                 ClaimCompletion(slot, true, Error::Transport, ::GetLastError());

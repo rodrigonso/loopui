@@ -19,7 +19,7 @@ namespace UI::Tabs
         struct DragMachine
         {
             ReorderCore::State Core = {};
-            ElementID ElemID = 0;
+            ElementID ElemID = {};
             u8 Outside : 1 = false;
             i16 TabMainSize = 0;
             AnimFloat HideAnim = {};
@@ -41,7 +41,7 @@ namespace UI::Tabs
         u32 ContentActiveStableID;
         u32 ContentSeededStableID;
 
-        ElementID _FrameRootElementID = 0;
+        ElementID _FrameRootElementID = {};
         Options _FrameOptions = {};
 
         BarResult _BarResult = {};
@@ -51,9 +51,9 @@ namespace UI::Tabs
         u32 _BarDragKey = 0;
         u8 _BarSnapFrame : 1;
 
-        ElementID BarElementID = 0;
-        ElementID ListElementID = 0;
-        ElementID NewTabElementID = 0;
+        ElementID BarElementID = {};
+        ElementID ListElementID = {};
+        ElementID NewTabElementID = {};
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -144,7 +144,7 @@ namespace UI::Tabs
 
         struct TabBuildResult
         {
-            ElementID ID = 0;
+            ElementID ID = {};
             u8 Clicked : 1 = false;
             u8 RightClicked : 1 = false;
             u8 MiddleClicked : 1 = false;
@@ -1530,7 +1530,7 @@ namespace UI::Tabs
         S_FAIL_IF(!state);
         S_FAIL_IF(!state->_FrameRootElementID.IsValid());
 
-        state->_FrameRootElementID = 0;
+        state->_FrameRootElementID = {};
 
         return MakeResult<Result>(EndContainer());
     }

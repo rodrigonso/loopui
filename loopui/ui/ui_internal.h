@@ -109,16 +109,18 @@ namespace UI::Internal
     struct FloatingState
     {
         static constexpr u32 MAX_DEPTH = 16;
-        struct Entry { Element* Parent; Element* LogicalParent; ElementID FloatingRootID; Layer FloatingLayer; u32 CursorDepth; };
+        struct Entry { Element* Parent; Element* LogicalParent; ElementID FloatingRootID; Layer FloatingLayer; u32 CursorDepth; bool AwaitingRootClaim; };
         Entry Stack[MAX_DEPTH] = {};
         u8 Depth = 0;
-        ElementID RootClaimID = 0;
+        ElementID RootClaimID = {};
+        bool AwaitingRootClaim = false;
         Layer CurrentLayer = Layer::Normal;
 
         void Reset()
         {
             Depth = 0;
-            RootClaimID = 0;
+            RootClaimID = {};
+            AwaitingRootClaim = false;
             CurrentLayer = Layer::Normal;
         }
     };
@@ -169,10 +171,10 @@ namespace UI::Internal
         bool Active = false;
         Point32 Position = {};
         ::Input::DropSummary Summary = {};
-        ElementID TargetID = 0;
+        ElementID TargetID = {};
         u32 TargetKinds = 0;
-        ElementID HitID = 0;
-        ElementID DroppedID = 0;
+        ElementID HitID = {};
+        ElementID DroppedID = {};
         ::Input::DropPayload* Payload = nullptr;
         u32 EventsRead = 0;
         ::Input::DropPayload* FrameDrops[MAX_FRAME_DROPS] = {};
@@ -185,22 +187,22 @@ namespace UI::Internal
 
         struct FocusScope
         {
-            u64 ScopeID = 0;
-            u64 SavedFocusID = 0;
+            ElementID ScopeID = {};
+            ElementID SavedFocusID = {};
             KeyboardFocusState SavedFocusState = KeyboardFocusState::None;
             u8 HoldsCancel : 1 = false;
             u8 Initialized : 1 = false;
         };
 
-        u64 FocusID = 0;
+        ElementID FocusID = {};
         KeyboardFocusState FocusState = KeyboardFocusState::None;
         u8 RootInitialized : 1 = false;
         u8 CancelPressed : 1 = false;
-        ElementID CancelledScopeID = 0;
+        ElementID CancelledScopeID = {};
         FocusScope Scopes[MAX_SCOPES] = {};
         u32 ScopeCount = 0;
 
-        u64 KeyboardInputTargetID = 0;
+        ElementID KeyboardInputTargetID = {};
         KeyboardInput CachedKeyboardInput = {};
     };
 
@@ -212,23 +214,23 @@ namespace UI::Internal
 
         struct GestureLatch
         {
-            ElementID Active = 0;
-            ElementID Handoff = 0;
+            ElementID Active = {};
+            ElementID Handoff = {};
             bool InMomentum = false;
-            void Reset() { Active = 0; Handoff = 0; InMomentum = false; }
+            void Reset() { Active = {}; Handoff = {}; InMomentum = false; }
         };
         struct MouseEdges { u8 Pressed : 1 = false; u8 Down : 1 = false; };
 
         Element* HoverTarget = nullptr;
-        ElementID PressTargetID = 0;
-        ElementID ScrollTargetID = 0;
+        ElementID PressTargetID = {};
+        ElementID ScrollTargetID = {};
         GestureLatch ScrollGesture = {};
         GestureLatch MagnifyGesture = {};
         u8 RoutingValid : 1 = false;
         u8 HoverSuppressed : 1 = false;
 
         ElementID ActiveID[MOUSE_BUTTON_COUNT] = {};
-        ElementID HotID = 0;
+        ElementID HotID = {};
         Point32 Position = {};
         MouseEdges Mouse[MOUSE_BUTTON_COUNT] = {};
         TouchState* Touch = nullptr;
@@ -291,13 +293,6 @@ namespace UI::Internal
 
     extern Context* g_Context;
 
-    S_FORCEINLINE ElementID LiveID(ElementID id)
-    {
-        if (!id.Value) return id;
-        Element* el = SSparseSet_Find(&g_Context->ElementPool, id.Value);
-        return { id.Value, el ? el->ID.Text : nullptr };
-    }
-
     S_FORCEINLINE bool DefersScrollExemptChildren(const Element* el) { return el->Internal.Scrollable && el->HasScrollExemptChild; }
 
     template <bool Reverse, typename Func> S_FORCEINLINE bool ForEachChildInPaintOrder(Element* element, ScrollChildren which, Func&& visit)
@@ -339,7 +334,7 @@ namespace UI::Internal
     void DestroyInput(Context* ctx);
     void BeginFrameInput(u32 doubleClickTimeMs);
     void ResolveKeyEvents();
-    u64 CurrentFrameElementID();
+    ElementID CurrentFrameElementID();
     void BeginBuildInput();
     void SyncElementInput(Element* element);
     void FinishBuildInput();

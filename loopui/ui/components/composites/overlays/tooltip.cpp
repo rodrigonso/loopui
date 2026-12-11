@@ -120,7 +120,7 @@ namespace UI
 
         if (data.Phase != c_phaseHidden)
         {
-            const Element* measured = data.BubbleID.IsValid() ? GetElement(data.BubbleID) : nullptr;
+            const Element* measured = GetElement(data.BubbleID);
             const Size32 size = measured ? measured->Geometry.DesiredSize : Size32{};
             TooltipPlacement placement = options._Placement;
             const ElementOptions bubbleOptions =

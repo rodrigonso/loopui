@@ -46,7 +46,7 @@ namespace UI
             bool Open = false;
 
             u64 EngagedAtUs = 0;
-            ElementID BubbleID = 0;
+            ElementID BubbleID = {};
             AnimFloat Presence = {};
             u8 Phase = 0;
             u8 Engaged : 1 = false;

@@ -1419,10 +1419,10 @@ namespace Harness::Automation
                 const u32 reasons = output.Requesters[i].Reasons & mask;
                 if (!reasons) continue;
                 Json::Value entry = Object();
-                if (output.Requesters[i].ElementID)
+                if (output.Requesters[i].ElementID.IsValid())
                 {
                     SChar idText[19];
-                    SStr_Format(idText, S("0x%016llx"), (unsigned long long)output.Requesters[i].ElementID);
+                    SStr_Format(idText, S("0x%016llx"), (unsigned long long)output.Requesters[i].ElementID.Value);
                     const Json::Value key = Text(idText);
                     if (const auto* element = ByIdentity(&key)) entry = Describe(element);
                     else Set(&entry, S("elementId"), key);

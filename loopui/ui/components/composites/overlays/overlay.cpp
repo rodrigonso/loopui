@@ -105,6 +105,7 @@ namespace UI::Overlay
             struct Node { const StateT* Key; FrameT Data; Node* Next; };
             const Element* Root = nullptr;
             SArena* Arena = nullptr;
+            u32 ArenaId = 0;
             u32 Frame = 0;
             size_t LastArenaUsed = 0;
             Node* Head = nullptr;
@@ -113,11 +114,13 @@ namespace UI::Overlay
             {
                 const Element* root = GetRootElement();
                 SArena* arena = GetArena();
+                const u32 arenaId = arena ? arena->Id : 0;
                 const u32 frame = GetCurrentFrame();
-                if (Root != root || Arena != arena || Frame != frame || (arena && arena->Used < LastArenaUsed))
+                if (Root != root || Arena != arena || ArenaId != arenaId || Frame != frame || (arena && arena->Used < LastArenaUsed))
                 {
                     Root = root;
                     Arena = arena;
+                    ArenaId = arenaId;
                     Frame = frame;
                     LastArenaUsed = 0;
                     Head = nullptr;
@@ -155,7 +158,7 @@ namespace UI::Overlay
         {
             overlay->IsOpen = false;
             overlay->PendingClose = false;
-            overlay->PanelID = 0;
+            overlay->PanelID = {};
         }
     }
 
@@ -166,7 +169,7 @@ namespace UI::Overlay
         if (!reopening) Snap(&state->Presence, 0.0f);
         state->IsOpen = true;
         state->PendingClose = false;
-        if (reopening) state->PanelID = 0;
+        if (reopening) state->PanelID = {};
         UI::RequestNextFrame(UI::FrameReason::Animation);
         return reopening;
     }
@@ -192,7 +195,7 @@ namespace UI::Overlay
         PopFocusScope(state->PanelID);
         state->IsOpen = false;
         state->PendingClose = false;
-        state->PanelID = 0;
+        state->PanelID = {};
         Snap(&state->Presence, 0.0f);
     }
 
@@ -281,7 +284,7 @@ namespace UI::Overlay
             frame->LightDismiss = lightDismiss;
 
             if (!state->IsOpen) return nullptr;
-            if (!state->PendingClose && state->PanelID != 0 && WasFocusScopeCancelled(state->PanelID)) Close(state);
+            if (!state->PendingClose && state->PanelID.IsValid() && WasFocusScopeCancelled(state->PanelID)) Close(state);
 
             f32 presence = 0.0f;
             if (!StepPresence(state, &presence, Motion::Dialog))
@@ -512,7 +515,7 @@ namespace UI::Overlay
         frame->Dismissed = state->BackdropDismissed;
         state->BackdropDismissed = false;
 
-        if (state->IsOpen && !state->PendingClose && state->PanelID != 0 && !IsFocusScopeActive(state->PanelID))
+        if (state->IsOpen && !state->PendingClose && state->PanelID.IsValid() && !IsFocusScopeActive(state->PanelID))
         {
             frame->Dismissed = true;
             frame->Cancelled = WasFocusScopeCancelled(state->PanelID);
@@ -540,7 +543,7 @@ namespace UI::Overlay
                 : nullptr;
 
         Size32 measured = {};
-        if (const Element* surface = state->SurfaceID.IsValid() ? GetElement(state->SurfaceID) : nullptr)
+        if (const Element* surface = GetElement(state->SurfaceID))
         {
             measured = surface->Geometry.DesiredSize;
         }
@@ -561,13 +564,13 @@ namespace UI::Overlay
 
         Element& flyout = BeginContainer(id, flyoutOptions, type);
 
-        const bool freshOpen = state->IsOpen && state->PanelID == 0;
+        const bool freshOpen = state->IsOpen && !state->PanelID.IsValid();
         f32 presence = 0.0f;
         const bool alive = StepPresence(state, &presence, Motion::Enter);
         ApplyPresence(&flyout, presence);
         if (!alive)
         {
-            state->SurfaceID = 0;
+            state->SurfaceID = {};
             frame->Result.IsOpen = false;
             frame->Result.Closed = true;
             return flyout;
@@ -651,7 +654,7 @@ namespace UI::Overlay
     Rect32 PanelRect(const FlyoutState* state)
     {
         if (!state || !state->IsOpen) return {};
-        const Element* surface = state->SurfaceID.IsValid() ? GetElement(state->SurfaceID) : nullptr;
+        const Element* surface = GetElement(state->SurfaceID);
         return surface ? surface->Geometry.BorderRect : Rect32{};
     }
 

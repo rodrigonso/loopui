@@ -76,8 +76,8 @@ namespace UI::Tabs
         Rect32 Bar = {};
         Rect32 List = {};
         i32 ContentEnd = 0;
-        ElementID BarID = 0;
-        ElementID ListID = 0;
+        ElementID BarID = {};
+        ElementID ListID = {};
     };
 
     struct BarResult

@@ -59,7 +59,7 @@ namespace Host
 
     struct FrameRequester
     {
-        u64 ElementID = 0;
+        UI::ElementID ElementID = {};
         u32 Reasons = 0;
     };
 

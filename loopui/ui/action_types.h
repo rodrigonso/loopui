@@ -12,6 +12,7 @@ namespace UI::Input
         constexpr bool operator==(const ActionHandle& other) const { return Value == other.Value; }
         constexpr bool operator!=(const ActionHandle& other) const { return Value != other.Value; }
     };
+    static_assert(sizeof(ActionHandle) == 4);
 
     enum class ActionScope : u8 { ActiveElement, NavRoot, Global };
     enum class Semantic : u8 { None, Navigate, Edit, Accept, Cancel };

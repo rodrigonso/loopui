@@ -16,7 +16,6 @@ namespace UI
         using Internal::InputModality;
         using Internal::ScrollChildren;
         using Internal::g_Context;
-        using Internal::LiveID;
         using Internal::DefersScrollExemptChildren;
         using Internal::ForEachChildInPaintOrder;
         using Internal::WindowRect;
@@ -100,16 +99,16 @@ namespace UI
         {
             if (!element) return false;
             const auto& input = g_Context->Input;
-            if (!input.RoutingValid) return element->State.FloatingRootID == 0;
+            if (!input.RoutingValid) return !element->State.FloatingRootID.IsValid();
             for (u8 button = 0; button < PointerState::MOUSE_BUTTON_COUNT; button++)
             {
                 const ElementID id = input.ActiveID[button];
                 if (!id.IsValid()) continue;
-                if (Element* active = SSparseSet_Find(&g_Context->ElementPool, id.Value))
+                if (Element* active = GetElement(id))
                     if (element->State.FloatingRootID == active->State.FloatingRootID) return true;
             }
             const Element* hover = input.HoverTarget;
-            return element->State.FloatingRootID == (hover ? hover->State.FloatingRootID : 0);
+            return element->State.FloatingRootID == (hover ? hover->State.FloatingRootID : ElementID{});
         }
 
         struct PointerTargets { Element* Hover = nullptr; Element* Press = nullptr; Element* Scroll = nullptr; bool TouchActionNone = false; };
@@ -167,7 +166,7 @@ namespace UI
                     const bool interactive = b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable;
                     if (!interactive && !b.TouchActionNone) return true;
                     if (!PointInRect(position, HitRect(el))) return true;
-                    if (inAppBarControl && el->State.FloatingRootID == el->ID.Value && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
+                    if (inAppBarControl && el->State.FloatingRootID == el->ID && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
                         return true;
                     if (b.TouchActionNone && !targets.Hover) targets.TouchActionNone = true;
                     if (!interactive) return true;
@@ -216,7 +215,7 @@ namespace UI
         Element* ChainScrollTarget(const PointerTargets& targets, const Event& evt)
         {
             if (!targets.Scroll) return nullptr;
-            const u64 floating = targets.Hover ? targets.Hover->State.FloatingRootID : 0;
+            const ElementID floating = targets.Hover ? targets.Hover->State.FloatingRootID : ElementID{};
             for (Element* el = targets.Scroll; el; el = VisualParentOf(el))
             {
                 if (!el->Internal.Scrollable) continue;
@@ -235,7 +234,7 @@ namespace UI
 
         Element* ActiveGestureTarget(ElementID id, bool requireScrollable)
         {
-            if (id == 0) return nullptr;
+            if (!id.IsValid()) return nullptr;
             Element* el = GetElement(id);
             if (!el || el->State.LastFrameUsed + 1 < g_Context->CurrentFrame) return nullptr;
             if (requireScrollable && !el->Internal.Scrollable) return nullptr;
@@ -256,36 +255,36 @@ namespace UI
             {
                 latch.Reset();
                 Element* target = resolve();
-                if (allowLatch) latch.Active = target ? target->ID : 0;
+                if (allowLatch) latch.Active = target ? target->ID : ElementID{};
                 return target;
             }
             case GesturePhase::Changed:
             {
-                latch.Handoff = 0;
+                latch.Handoff = {};
                 latch.InMomentum = false;
                 Element* target = ActiveGestureTarget(latch.Active, requireScrollable);
-                if (!target) { target = resolve(); if (allowLatch) latch.Active = target ? target->ID : 0; }
+                if (!target) { target = resolve(); if (allowLatch) latch.Active = target ? target->ID : ElementID{}; }
                 return target;
             }
             case GesturePhase::Momentum:
             {
                 latch.InMomentum = true;
                 Element* target = ActiveGestureTarget(latch.Active, requireScrollable);
-                if (!target && latch.Handoff != 0)
+                if (!target && latch.Handoff.IsValid())
                 {
                     target = ActiveGestureTarget(latch.Handoff, requireScrollable);
                     if (target) latch.Active = target->ID;
                 }
-                latch.Handoff = 0;
-                if (!target) { target = resolve(); if (allowLatch) latch.Active = target ? target->ID : 0; }
+                latch.Handoff = {};
+                if (!target) { target = resolve(); if (allowLatch) latch.Active = target ? target->ID : ElementID{}; }
                 return target;
             }
             case GesturePhase::Ended:
             {
                 Element* target = ActiveGestureTarget(latch.Active, requireScrollable);
                 if (!target) target = endFallback();
-                latch.Handoff = latch.InMomentum ? ElementID(0) : latch.Active;
-                latch.Active = 0;
+                latch.Handoff = latch.InMomentum ? ElementID{} : latch.Active;
+                latch.Active = {};
                 latch.InMomentum = false;
                 return target;
             }
@@ -306,15 +305,15 @@ namespace UI
             auto& input = ctx->Input;
             input.RoutingValid = false;
             input.HoverTarget = nullptr;
-            input.PressTargetID = input.ScrollTargetID = 0;
+            input.PressTargetID = input.ScrollTargetID = {};
             if (!ctx->RootElement) return;
 
             input.RoutingValid = true;
             Point32 resolvedAt = input.Position;
             PointerTargets targets = FindPointerTargets(resolvedAt);
             input.HoverTarget = targets.Hover;
-            input.PressTargetID = targets.Press ? targets.Press->ID : 0;
-            input.ScrollTargetID = targets.Scroll ? targets.Scroll->ID : 0;
+            input.PressTargetID = targets.Press ? targets.Press->ID : ElementID{};
+            input.ScrollTargetID = targets.Scroll ? targets.Scroll->ID : ElementID{};
 
             auto targetsAt = [&](Point32 pos) -> const PointerTargets&
             {
@@ -334,28 +333,28 @@ namespace UI
                     Element* target = RouteGesture(input.ScrollGesture, evt->GesturePhase, true, hasDelta,
                         [&]() { return ChainScrollTarget(targetsAt(evt->Position), *evt); },
                         [&]() { return targetsAt(evt->Position).Scroll; });
-                    evt->TargetID = target ? target->ID : 0;
+                    evt->TargetID = target ? target->ID : ElementID{};
                     continue;
                 }
                 if (evt->Kind == EventKind::Magnify)
                 {
                     auto resolveMagnify = [&]() { const PointerTargets& hit = targetsAt(evt->Position); return hit.Scroll ? hit.Scroll : hit.Hover; };
                     Element* target = RouteGesture(input.MagnifyGesture, evt->GesturePhase, false, true, resolveMagnify, resolveMagnify);
-                    evt->TargetID = target ? target->ID : 0;
+                    evt->TargetID = target ? target->ID : ElementID{};
                     continue;
                 }
                 if (!IsMouseButton(evt->PointerButton) || (evt->Kind != EventKind::PointerDown && evt->Kind != EventKind::PointerUp)) continue;
                 if (evt->Kind == EventKind::PointerDown) { SetInputModality(InputModality::Pointer); input.ResetGestures(); }
 
                 const u8 btnIdx = MouseButtonIndex(evt->PointerButton);
-                if (evt->Kind == EventKind::PointerUp && routedActive[btnIdx] != 0)
+                if (evt->Kind == EventKind::PointerUp && routedActive[btnIdx].IsValid())
                 {
                     evt->TargetID = routedActive[btnIdx];
-                    routedActive[btnIdx] = 0;
+                    routedActive[btnIdx] = {};
                     continue;
                 }
                 Element* target = targetsAt(evt->Position).Press;
-                evt->TargetID = target ? target->ID : 0;
+                evt->TargetID = target ? target->ID : ElementID{};
                 if (evt->Kind == EventKind::PointerDown) routedActive[btnIdx] = evt->TargetID;
             }
         }
@@ -392,12 +391,12 @@ namespace UI
                     if (last) last->Next = sample;
                     else drag.Samples = sample;
                     last = sample;
-                    if (evt->Kind == EventKind::PointerUp) { drag.Released = true; drag.DragID = 0; }
+                    if (evt->Kind == EventKind::PointerUp) { drag.Released = true; drag.DragID = {}; }
                 }
                 if (evt->Kind == EventKind::InputReset || (evt->Kind == EventKind::Action && evt->Semantics.Kind == Input::Semantic::Cancel))
                 {
                     drag.Cancelled = true;
-                    drag.DragID = 0;
+                    drag.DragID = {};
                 }
             }
             if (drag.Cancelled) CancelDrag(drag.SourceID);
@@ -467,7 +466,7 @@ namespace UI
         Element* ActiveFocusScope()
         {
             auto* ctx = g_Context;
-            if (ctx->Nav.ScopeCount > 0) return SSparseSet_Find(&ctx->ElementPool, ctx->Nav.Scopes[ctx->Nav.ScopeCount - 1].ScopeID);
+            if (ctx->Nav.ScopeCount > 0) return GetElement(ctx->Nav.Scopes[ctx->Nav.ScopeCount - 1].ScopeID);
             return ctx->RootElement;
         }
 
@@ -479,7 +478,7 @@ namespace UI
             return false;
         }
 
-        i32 FindFocusScope(u64 id)
+        i32 FindFocusScope(ElementID id)
         {
             const auto& nav = g_Context->Nav;
             for (u32 i = 0; i < nav.ScopeCount; ++i)
@@ -501,7 +500,7 @@ namespace UI
             auto& nav = g_Context->Nav;
             if (!IsValidFocusTarget(target, state, false)) return false;
             if (nav.ScopeCount > 0 && !IsDescendantOf(target, ActiveFocusScope())) return false;
-            nav.FocusID = target->ID.Value;
+            nav.FocusID = target->ID;
             nav.FocusState = state;
             if (nav.ScopeCount > 0) nav.Scopes[nav.ScopeCount - 1].Initialized = true;
             else nav.RootInitialized = true;
@@ -649,7 +648,7 @@ namespace UI
             {
                 const auto& top = nav.Scopes[nav.ScopeCount - 1];
                 if (top.HoldsCancel || !TakeRootNavAction(Input::Builtins::Cancel)) return;
-                nav.CancelledScopeID = LiveID(top.ScopeID);
+                nav.CancelledScopeID = top.ScopeID;
                 PopFocusScope(nav.CancelledScopeID);
             }
             else if (nav.FocusState == KeyboardFocusState::Hot && TakeRootNavAction(Input::Builtins::Cancel))
@@ -674,7 +673,7 @@ namespace UI
                     if (Element* first = FindFirstKeyboardFocusCandidate(scope)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
             }
 
-            Element* focusBox = nav.FocusState != KeyboardFocusState::None ? SSparseSet_Find(&ctx->ElementPool, nav.FocusID) : nullptr;
+            Element* focusBox = nav.FocusState != KeyboardFocusState::None ? GetElement(nav.FocusID) : nullptr;
             if (focusBox && !IsDescendantOf(focusBox, scope)) focusBox = nullptr;
 
             bool restoreActiveFocus = false;
@@ -755,7 +754,7 @@ namespace UI
                 result.Modifiers |= evt->Modifiers;
                 if (evt->Kind == EventKind::InputReset)
                     for (ElementID& active : input.ActiveID)
-                        if (active == element->ID) active = 0;
+                        if (active == element->ID) active = {};
 
                 const bool isMouse = IsMouseButton(evt->PointerButton);
                 const bool needsGeometry = isMouse || evt->Kind == EventKind::Scroll;
@@ -794,8 +793,8 @@ namespace UI
                     }
                     else if (evt->Kind == EventKind::PointerUp && input.ActiveID[btnIdx] == element->ID)
                     {
-                        input.ActiveID[btnIdx] = 0;
-                        if (!inBounds) input.HotID = 0;
+                        input.ActiveID[btnIdx] = {};
+                        if (!inBounds) input.HotID = {};
                         if (activates)
                         {
                             result.Flags |= (LeftReleased << btnIdx);
@@ -967,7 +966,7 @@ namespace UI
             static void CancelDirectDrag()
             {
                 PointerState& input = g_Context->Input;
-                for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++) { input.ActiveID[k] = 0; input.Mouse[k] = {}; }
+                for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++) { input.ActiveID[k] = {}; input.Mouse[k] = {}; }
                 if (input.Drag.SourceID.IsValid()) CancelDrag(input.Drag.SourceID);
             }
 
@@ -1215,9 +1214,9 @@ namespace UI
 
             void StepMomentum(u64 nowUs)
             {
-                const ElementID targetID = g_Context->Input.ScrollGesture.Active != 0 ? g_Context->Input.ScrollGesture.Active
-                                                                                      : g_Context->Input.ScrollGesture.Handoff;
-                Element* target = targetID != 0 ? GetElement(targetID) : nullptr;
+                const ElementID targetID = g_Context->Input.ScrollGesture.Active.IsValid() ? g_Context->Input.ScrollGesture.Active
+                                                                                           : g_Context->Input.ScrollGesture.Handoff;
+                Element* target = GetElement(targetID);
                 if (Settings::IsMotionReduced() || !target || !target->Internal.Scrollable) { StopMomentum(nullptr, nowUs); return; }
 
                 bool canX = false, canY = false;
@@ -1254,7 +1253,7 @@ namespace UI
 
             void ResetPointer(PointerState& input)
             {
-                for (ElementID& active : input.ActiveID) active = 0;
+                for (ElementID& active : input.ActiveID) active = {};
                 for (PointerState::MouseEdges& edges : input.Mouse) edges = {};
                 input.ResetGestures();
                 ResetTouchState(input.Touch);
@@ -1332,10 +1331,10 @@ namespace UI
             input.DeferredEventCount = 0;
             for (u32 i = 0; i < deferredCount; i++) PushEvent(input.DeferredEvents[i]);
 
-            input.HotID = 0;
+            input.HotID = {};
             ctx->FrameCursor = Cursor::Arrow;
             for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
-                if (input.ActiveID[k] != 0 && !input.Mouse[k].Down) input.ActiveID[k] = 0;
+                if (input.ActiveID[k].IsValid() && !input.Mouse[k].Down) input.ActiveID[k] = {};
             for (PointerState::MouseEdges& edges : input.Mouse) edges.Pressed = false;
 
             if (input.Drag.Released || input.Drag.Cancelled) input.Drag = {};
@@ -1344,11 +1343,11 @@ namespace UI
             for (u32 i = 0; i < drop.FrameDropCount; ++i) ::Input::Internal::Drop::Release(drop.FrameDrops[i]);
             drop.FrameDropCount = 0;
             drop.Payload = nullptr;
-            drop.DroppedID = 0;
+            drop.DroppedID = {};
 
             input.RoutingValid = false;
             input.HoverTarget = nullptr;
-            input.PressTargetID = input.ScrollTargetID = 0;
+            input.PressTargetID = input.ScrollTargetID = {};
             input.UnconsumedEventMask = 0;
             input.FrameModifiers = 0;
         }
@@ -1390,8 +1389,8 @@ namespace UI
             RoutePointerInput();
             ResolveDragInput();
             ResolveDropInput();
-            nav.CancelledScopeID = 0;
-            nav.KeyboardInputTargetID = 0;
+            nav.CancelledScopeID = {};
+            nav.KeyboardInputTargetID = {};
             nav.CachedKeyboardInput = {};
             ProcessKeyboardNavFocus();
             input.UnconsumedEventMask = 0;
@@ -1455,7 +1454,7 @@ namespace UI
                 ConsumeEvent(evt);
             }
 
-            if (ctx->Input.Mouse[0].Pressed && ctx->Input.ActiveID[0] == 0) ClearKeyboardFocus();
+            if (ctx->Input.Mouse[0].Pressed && !ctx->Input.ActiveID[0].IsValid()) ClearKeyboardFocus();
         }
 
         void UpdatePostLayoutDrop()
@@ -1468,7 +1467,7 @@ namespace UI
         {
             auto* ctx = g_Context;
             if (ctx->Input.Modality != InputModality::Keyboard || ctx->Nav.FocusState == KeyboardFocusState::None) return nullptr;
-            Element* target = SSparseSet_Find(&ctx->ElementPool, ctx->Nav.FocusID);
+            Element* target = GetElement(ctx->Nav.FocusID);
             return IsValidFocusTarget(target, ctx->Nav.FocusState, false) ? target : nullptr;
         }
 
@@ -1478,16 +1477,16 @@ namespace UI
             auto& nav = ctx->Nav;
             for (u32 i = nav.ScopeCount; i-- > 0;)
             {
-                Element* scopeEl = SSparseSet_Find(&ctx->ElementPool, nav.Scopes[i].ScopeID);
+                Element* scopeEl = GetElement(nav.Scopes[i].ScopeID);
                 if (!scopeEl || scopeEl->State.LastFrameUsed != ctx->CurrentFrame)
                 {
-                    PopFocusScope({ nav.Scopes[i].ScopeID, nullptr });
+                    PopFocusScope(nav.Scopes[i].ScopeID);
                     UI::RequestNextFrame(UI::FrameReason::Input);
                 }
             }
             if (nav.FocusState != KeyboardFocusState::None)
             {
-                Element* target = SSparseSet_Find(&ctx->ElementPool, nav.FocusID);
+                Element* target = GetElement(nav.FocusID);
                 if (!IsValidFocusTarget(target, nav.FocusState, true))
                 {
                     ClearKeyboardFocus();
@@ -1500,12 +1499,12 @@ namespace UI
         {
             auto& nav = g_Context->Nav;
             auto& input = g_Context->Input;
-            if (nav.FocusID == id.Value) ClearKeyboardFocus();
-            if (FindFocusScope(id.Value) >= 0) PopFocusScope(id);
+            if (nav.FocusID == id) ClearKeyboardFocus();
+            if (FindFocusScope(id) >= 0) PopFocusScope(id);
             if (input.Drag.DragID == id) CancelDrag(id);
-            if (input.HotID == id) input.HotID = 0;
+            if (input.HotID == id) input.HotID = {};
             for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
-                if (input.ActiveID[k] == id) input.ActiveID[k] = 0;
+                if (input.ActiveID[k] == id) input.ActiveID[k] = {};
         }
     }
 
@@ -1513,15 +1512,15 @@ namespace UI
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};
         auto& nav = g_Context->Nav;
-        if (nav.FocusID != element->ID.Value || nav.FocusState == KeyboardFocusState::None) return {};
-        if (nav.KeyboardInputTargetID == element->ID.Value) return nav.CachedKeyboardInput;
+        if (nav.FocusID != element->ID || nav.FocusState == KeyboardFocusState::None) return {};
+        if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
         KeyboardInput out = {};
         const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
             ProcessKeyboardResultEvents(out, element, nav.FocusState, !element->Behavior.Disabled);
 
-        nav.KeyboardInputTargetID = element->ID.Value;
+        nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;
         return out;
     }
@@ -1569,7 +1568,7 @@ namespace UI
         };
 
         KeyboardFocusState keyboardFocus =
-            (elFlags.KeyboardFocusable && ctx->Nav.FocusID == element->ID.Value) ? ctx->Nav.FocusState : KeyboardFocusState::None;
+            (elFlags.KeyboardFocusable && ctx->Nav.FocusID == element->ID) ? ctx->Nav.FocusState : KeyboardFocusState::None;
 
         if (isClickable || element->Internal.Scrollable || keyboardFocus != KeyboardFocusState::None)
         {
@@ -1614,11 +1613,11 @@ namespace UI
         {
             result.Flags |= MouseOver;
             if ((isClickable || elFlags.Hoverable) && (!input.RoutingValid || input.HoverTarget == element)
-                && (input.HotID == 0 || input.HotID == element->ID))
+                && (!input.HotID.IsValid() || input.HotID == element->ID))
             {
                 bool noOtherCapture = true;
                 for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
-                    if (input.ActiveID[k] != 0 && input.ActiveID[k] != element->ID) { noOtherCapture = false; break; }
+                    if (input.ActiveID[k].IsValid() && input.ActiveID[k] != element->ID) { noOtherCapture = false; break; }
                 if (noOtherCapture)
                 {
                     input.HotID = element->ID;
@@ -1666,21 +1665,21 @@ namespace UI
     void ClearKeyboardFocus()
     {
         if (!g_Context) return;
-        g_Context->Nav.FocusID = 0;
+        g_Context->Nav.FocusID = {};
         g_Context->Nav.FocusState = KeyboardFocusState::None;
     }
 
     KeyboardFocusInfo GetKeyboardFocus()
     {
         if (!g_Context || g_Context->Nav.FocusState == KeyboardFocusState::None) return {};
-        return { LiveID(g_Context->Nav.FocusID), g_Context->Nav.FocusState };
+        return { g_Context->Nav.FocusID, g_Context->Nav.FocusState };
     }
 
     void PushFocusScope(ElementID scopeID, bool holdsCancel)
     {
         if (!g_Context || !scopeID.IsValid()) return;
         auto& nav = g_Context->Nav;
-        const i32 existing = FindFocusScope(scopeID.Value);
+        const i32 existing = FindFocusScope(scopeID);
         if (existing >= 0)
         {
             nav.Scopes[existing].HoldsCancel = holdsCancel;
@@ -1690,8 +1689,8 @@ namespace UI
         Element* scopeEl = GetElement(scopeID);
         const bool alreadyInside = scopeEl && nav.FocusState != KeyboardFocusState::None && IsDescendantOf(GetElement(nav.FocusID), scopeEl);
         nav.Scopes[nav.ScopeCount++] = {
-            scopeID.Value,
-            alreadyInside ? 0 : nav.FocusID,
+            scopeID,
+            alreadyInside ? ElementID{} : nav.FocusID,
             alreadyInside ? KeyboardFocusState::None : nav.FocusState,
             holdsCancel,
             alreadyInside,
@@ -1703,7 +1702,7 @@ namespace UI
     {
         if (!g_Context || !scopeID.IsValid()) return;
         auto& nav = g_Context->Nav;
-        const i32 idx = FindFocusScope(scopeID.Value);
+        const i32 idx = FindFocusScope(scopeID);
         if (idx < 0) return;
         const auto popped = nav.Scopes[idx];
         const bool wasTop = (u32)idx == nav.ScopeCount - 1;
@@ -1716,17 +1715,17 @@ namespace UI
             return;
         }
         --nav.ScopeCount;
-        Element* saved = popped.SavedFocusID ? SSparseSet_Find(&g_Context->ElementPool, popped.SavedFocusID) : nullptr;
+        Element* saved = GetElement(popped.SavedFocusID);
         if (IsValidFocusTarget(saved, popped.SavedFocusState, false)
             && (nav.ScopeCount == 0 || IsDescendantOf(saved, ActiveFocusScope())))
         {
-            nav.FocusID = saved->ID.Value;
+            nav.FocusID = saved->ID;
             nav.FocusState = popped.SavedFocusState;
         }
         else ClearKeyboardFocus();
     }
 
-    bool IsFocusScopeActive(ElementID scopeID) { return g_Context && scopeID.IsValid() && FindFocusScope(scopeID.Value) >= 0; }
+    bool IsFocusScopeActive(ElementID scopeID) { return g_Context && scopeID.IsValid() && FindFocusScope(scopeID) >= 0; }
 
     bool WasFocusScopeCancelled(ElementID scopeID) { return g_Context && scopeID.IsValid() && g_Context->Nav.CancelledScopeID == scopeID; }
 
@@ -1829,8 +1828,8 @@ namespace UI
 
     Point32 GetMousePosition() { return g_Context->Input.Position; }
     Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->Input.Position, el->Geometry.CumulativeScrollTransform); }
-    ElementID GetHotID() { return LiveID(g_Context->Input.HotID); }
-    ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? LiveID(g_Context->Input.ActiveID[MouseButtonIndex(button)]) : ElementID{}; }
+    ElementID GetHotID() { return g_Context->Input.HotID; }
+    ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? g_Context->Input.ActiveID[MouseButtonIndex(button)] : ElementID{}; }
     bool IsMouseButtonDown(::Input::PointerButton button) { return IsMouseButton(button) && g_Context->Input.Mouse[MouseButtonIndex(button)].Down; }
 
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
@@ -1867,9 +1866,9 @@ namespace UI
         auto& input = g_Context->Input;
         auto& drag = input.Drag;
         if (!drag.Released) drag.Cancelled = true;
-        drag.DragID = 0;
-        if (input.ActiveID[0] == id) input.ActiveID[0] = 0;
-        if (input.HotID == id) input.HotID = 0;
+        drag.DragID = {};
+        if (input.ActiveID[0] == id) input.ActiveID[0] = {};
+        if (input.HotID == id) input.HotID = {};
         for (Event* e = nullptr; NextEvent(&e);)
             if (e->TargetID == id && e->PointerButton == ::Input::PointerButton::Left && (e->Kind == EventKind::PointerDown || e->Kind == EventKind::PointerUp))
                 ConsumeEvent(e);
@@ -1879,7 +1878,7 @@ namespace UI
     DropState GetDropState()
     {
         const auto& d = g_Context->Drop;
-        return { d.Active, d.Position, d.Summary, LiveID(d.TargetID) };
+        return { d.Active, d.Position, d.Summary, d.TargetID };
     }
 
     const ::Input::DropPayload* GetDropPayload(ElementID id)

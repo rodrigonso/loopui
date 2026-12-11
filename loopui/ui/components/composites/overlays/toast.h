@@ -20,7 +20,18 @@ namespace UI::Toast
         TopLeft
     };
 
-    using Handle = u32;
+    struct Handle
+    {
+        u32 Value = 0;
+
+        constexpr Handle() = default;
+        constexpr explicit Handle(u32 value) : Value(value) {}
+        constexpr bool IsValid() const { return Value != 0; }
+        constexpr explicit operator bool() const { return Value != 0; }
+        constexpr bool operator==(Handle other) const { return Value == other.Value; }
+        constexpr bool operator!=(Handle other) const { return Value != other.Value; }
+    };
+    static_assert(sizeof(Handle) == 4);
 
     inline constexpr u32 DefaultDurationMs = 4000;
 
@@ -52,7 +63,7 @@ namespace UI::Toast
 
     struct Item
     {
-        Toast::Handle Handle = 0;
+        Toast::Handle Handle = {};
         SString Title = {};
         SString Message = {};
         SString Action = {};
@@ -70,7 +81,7 @@ namespace UI::Toast
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
-        Handle ActionToast = 0;
+        Handle ActionToast = {};
     };
 
     struct ItemResult : ElementResult
@@ -82,7 +93,7 @@ namespace UI::Toast
             SString Message = {};
             SString Action = {};
             Toast::Kind Kind = Toast::Kind::Info;
-            Toast::Handle Handle = 0;
+            Toast::Handle Handle = {};
             bool Sticky = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

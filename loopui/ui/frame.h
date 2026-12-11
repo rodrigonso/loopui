@@ -7,6 +7,19 @@ struct SArena;
 
 namespace UI
 {
+    struct ElementID
+    {
+        u64 Value = 0;
+
+        constexpr ElementID() = default;
+        constexpr explicit ElementID(u64 value) : Value(value) {}
+        constexpr bool IsValid() const { return Value != 0; }
+        constexpr explicit operator bool() const { return Value != 0; }
+        constexpr bool operator==(ElementID other) const { return Value == other.Value; }
+        constexpr bool operator!=(ElementID other) const { return Value != other.Value; }
+    };
+    static_assert(sizeof(ElementID) == 8);
+
     namespace FrameReason
     {
         enum : u32

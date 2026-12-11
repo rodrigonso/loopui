@@ -10,6 +10,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- Made `UI::ElementID` an 8-byte explicit strong handle (removing implicit integer conversion and
+  moving the interned UTF-16 name off `ElementID` onto `UI::Element::IDText` with safe live lookup
+  via `UI::GetElementIDText(ElementID)`), replaced raw `u64` element IDs across UI/input/host
+  state (`FloatingRootID`, keyboard focus/scopes, `FrameRequester`), and upgraded
+  `UI::Toast::Handle` and `Http::RequestId` from `u32` aliases to distinct explicit strong handles.
+
 ### Added
 
 - Added generic per-range and per-line text highlighting (`UI::TextHighlight`, `UI::TextVisibleRange`,

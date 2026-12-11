@@ -21,17 +21,6 @@ namespace Icons
 namespace UI
 {
     struct Element;
-    struct ElementID
-    {
-        u64 Value = 0;
-        const SChar* Text = nullptr;
-
-        constexpr ElementID() = default;
-        constexpr ElementID(u64 value, const SChar* text = nullptr) : Value(value), Text(text) {}
-        constexpr bool IsValid() const { return Value != 0; }
-        constexpr bool operator==(ElementID other) const { return Value == other.Value; }
-        constexpr bool operator!=(ElementID other) const { return Value != other.Value; }
-    };
 
     struct ElementType
     {
@@ -175,7 +164,7 @@ namespace UI
 
     struct ElementState
     {
-        u64 FloatingRootID = 0;
+        ElementID FloatingRootID = {};
 
         u32 LastFrameUsed = 0;
         f32 HotT = 0.0f;
@@ -222,7 +211,8 @@ namespace UI
 
     struct Element : LayoutNode
     {
-        ElementID ID = 0;
+        ElementID ID = {};
+        const SChar* IDText = nullptr;
         const ElementType* Type = nullptr;
         void* Data = nullptr;
         Element* LogicalParent = nullptr;
@@ -275,7 +265,7 @@ namespace UI
         Input::ActionHandle Action = {};
         Input::ActionScope ActionScope = Input::ActionScope::Global;
         Input::ActionSemantics Semantics = {};
-        ElementID TargetID = 0;
+        ElementID TargetID = {};
 
         Event* Next = nullptr;
         Event* Prev = nullptr;
@@ -397,7 +387,7 @@ namespace UI
 
     struct KeyboardFocusInfo
     {
-        ElementID TargetID = 0;
+        ElementID TargetID = {};
         KeyboardFocusState State = KeyboardFocusState::None;
     };
 
@@ -688,6 +678,7 @@ namespace UI
     };
     PropertyLookup FindProperty(const FrameSnapshot& snapshot, const Json::Value* element, const Json::Value* path);
     Element* GetElement(ElementID ID);
+    const SChar* GetElementIDText(ElementID ID);
     ElementResult ResultFromElement(Element* element);
     KeyboardInput TakeKeyboardInput(Element* element);
 
@@ -799,9 +790,9 @@ namespace UI
 
     struct DragState
     {
-        ElementID DragID = 0;
+        ElementID DragID = {};
         f32 DragStartValue = 0.0f;
-        ElementID SourceID = 0;
+        ElementID SourceID = {};
         Point32 PressPosition = {};
         Point32 Position = {};
         const DragSample* Samples = nullptr;
@@ -809,7 +800,7 @@ namespace UI
         u8 Released : 1 = false;
         u8 Cancelled : 1 = false;
     };
-    DragState GetDragState(ElementID id = 0);
+    DragState GetDragState(ElementID id = {});
     void CancelDrag(ElementID id);
     void SetDragStartValue(ElementID id, f32 value);
 
@@ -818,7 +809,7 @@ namespace UI
         bool Active = false;
         Point32 Position = {};
         ::Input::DropSummary Summary = {};
-        ElementID TargetID = 0;
+        ElementID TargetID = {};
     };
     DropState GetDropState();
     const ::Input::DropPayload* GetDropPayload(ElementID id);
