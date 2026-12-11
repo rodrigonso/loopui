@@ -179,6 +179,7 @@ namespace UI
         {
             button.Style.RenderBackground = RenderLabelButton;
             button.Measure = MeasureLabelButton;
+            button.ContentMinHeightIsNatural = 1;
         }
         else
         {

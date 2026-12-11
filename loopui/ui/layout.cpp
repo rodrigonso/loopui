@@ -1114,20 +1114,30 @@ namespace UI
             return result;
         }
 
+        S_FORCEINLINE u8 NonPixelMask(const LayoutNode* node)
+        {
+            u8 mask = 0;
+            if (node->Layout.Width.Kind != SizeKind::Pixels) mask |= c_axisX;
+            if (node->Layout.Height.Kind != SizeKind::Pixels) mask |= c_axisY;
+            return mask;
+        }
+
         S_FORCEINLINE SubtreeFlags PrepareLeaf(LayoutNode* node, u32& cachedCount)
         {
             node->HasAbsoluteChild = node->HasAutoMarginChild = 0;
             node->Internal.HasBaselineChild = node->Internal.SizeSensitive = 0;
             const u8 selfDef = DependsOnDefiniteSizeMask(node);
-            u8 shrinkable = (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | selfDef | ExplicitMinMask(node);
+            u8 contentShrink = 0;
             if (node->Measure)
             {
                 node->MeasureIndex = cachedCount++;
-                shrinkable |= node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes;
+                contentShrink = node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes;
             }
             else node->MeasureIndex = c_noCache;
-            node->Internal.Shrinkable = shrinkable;
-            return { selfDef, shrinkable };
+            contentShrink &= NonPixelMask(node);
+            node->Internal.Shrinkable =
+                contentShrink | selfDef | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | ExplicitMinMask(node);
+            return { selfDef, contentShrink };
         }
 
         SubtreeFlags PrepareSubtree(LayoutNode* node, u32& cachedCount)
@@ -1136,9 +1146,10 @@ namespace UI
 
             const u8 mainAxis = MainAxisOf(node);
             const u8 crossAxis = mainAxis ^ 1;
-            u8 sensitive = node->Layout.Wrap ? (u8)(1u << mainAxis) : 0;
-            u8 shrinkable = sensitive | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | ExplicitMinMask(node)
-                            | (node->Measure ? (node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes) : 0);
+            const u8 mainBit = (u8)(1u << mainAxis);
+            const u8 crossBit = (u8)(1u << crossAxis);
+            u8 sensitive = node->Layout.Wrap ? mainBit : 0;
+            u8 contentShrink = sensitive | (node->Measure ? (node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes) : 0);
 
             bool hasAbsolute = false, hasAutoMargin = false, hasBaseline = false;
             node->MeasureIndex = cachedCount++;
@@ -1151,7 +1162,10 @@ namespace UI
                 else
                 {
                     sensitive |= cf.SizeSensitive;
-                    shrinkable |= cf.Shrinkable;
+                    // On a SizeFit container probed with MinContent=1, mainAxis probes children with Unbounded
+                    // (so only X-axis MinContent text or Wrap shrinks mainAxis), while crossAxis passes Max=1.
+                    contentShrink |= (cf.Shrinkable & crossBit);
+                    if (mainAxis == 0) contentShrink |= (cf.Shrinkable & c_axisX);
                     if (!hasAutoMargin
                         && (IsMarginAuto(EdgeLeading(child->Layout.Margin, mainAxis))
                             || IsMarginAuto(EdgeTrailing(child->Layout.Margin, mainAxis))))
@@ -1166,10 +1180,11 @@ namespace UI
             node->HasAutoMarginChild = hasAutoMargin ? 1 : 0;
             node->Internal.HasBaselineChild = hasBaseline ? 1 : 0;
             const u8 selfDef = DependsOnDefiniteSizeMask(node);
-            shrinkable |= selfDef;
+            contentShrink &= NonPixelMask(node);
             node->Internal.SizeSensitive = sensitive;
-            node->Internal.Shrinkable = shrinkable;
-            return { (u8)(sensitive | selfDef), shrinkable };
+            node->Internal.Shrinkable =
+                contentShrink | selfDef | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | ExplicitMinMask(node);
+            return { (u8)(sensitive | selfDef), contentShrink };
         }
 
         void SettleSubtree(PassState& pass, LayoutNode* element)

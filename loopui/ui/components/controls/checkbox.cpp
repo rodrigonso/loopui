@@ -116,6 +116,7 @@ namespace UI
             }
 
             Element& outer = BeginContainer<CheckboxResult>(id, outerOpts);
+            if (folded) outer.ContentMinHeightIsNatural = 1;
             auto& data = outer.DataAs<CheckboxResult>();
             data.CheckedColor = checkedColor;
             data.UncheckedColor = uncheckedColor;
