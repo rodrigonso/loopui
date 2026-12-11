@@ -63,9 +63,30 @@ namespace UI
             u16 fontSize = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
             CheckboxMetrics metrics = GetCheckboxMetrics(size, fontSize);
 
+            const bool hasLabel = label && label->Data && label->Data->Length > 0;
+            const bool labelLeft = hasLabel && options._LabelSide == CheckboxLabelSide::Left;
+
             ElementOptions checkboxDefaults = framed
                 ? Chrome::FieldFrame(size, FieldStyle::Outlined).Width(SizeFit()).Height(SizeFit()).KeyboardFocusable()
                 : ElementOptions{}.Width(SizeFit()).Height(SizeFit()).KeyboardFocusable();
+            if (framed && !options.Layout.Padding && checkboxDefaults.Layout.Padding)
+            {
+                const u16 innerHeight = (u16)(ComputeControlHeightNoBorder(size) + 0.5f);
+                const u16 boxInset = innerHeight > metrics.Box ? (u16)((innerHeight - metrics.Box) / 2) : (u16)0;
+                if (!hasLabel)
+                {
+                    checkboxDefaults.Layout.Padding->Left = boxInset;
+                    checkboxDefaults.Layout.Padding->Right = boxInset;
+                }
+                else if (labelLeft)
+                {
+                    checkboxDefaults.Layout.Padding->Right = boxInset;
+                }
+                else
+                {
+                    checkboxDefaults.Layout.Padding->Left = boxInset;
+                }
+            }
             if (!options.Layout.Height.Set) checkboxDefaults.Layout.MinHeight = ControlMinHeight(size);
 
             ElementOptions outerOpts = MergeElementOptions(options, checkboxDefaults);
@@ -85,8 +106,6 @@ namespace UI
             const Overflow overflow = layout.Overflow.Or(Overflow::Visible);
             const bool folded = layout.JustifyContent.Or(JustifyContent::Start) == JustifyContent::Start && layout.AlignContent.Or(AlignContent::Stretch) == AlignContent::Stretch &&
                                 !layout.Wrap.Or(0) && !layout.Reverse.Or(0) && (overflow == Overflow::Visible || overflow == Overflow::Hidden) && !outerOpts.Style.MeasureContent;
-            const bool hasLabel = label && label->Data && label->Data->Length > 0;
-            const bool labelLeft = hasLabel && options._LabelSide == CheckboxLabelSide::Left;
             if (folded)
             {
                 Padding padding = layout.Padding.Or(outerOpts._Size ? GetComponentMetrics(*outerOpts._Size).Insets : Padding(0));

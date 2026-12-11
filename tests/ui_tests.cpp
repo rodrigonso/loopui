@@ -9745,6 +9745,10 @@ namespace
                     const UI::CheckboxResult cb = UI::Checkbox(S("cb_ind"), Check, SString_Literal(frame, S("Select all")));
                     if (cb.Toggled) Check = (Check == UI::CheckState::Checked) ? UI::CheckState::Unchecked : UI::CheckState::Checked;
 
+                    UI::Checkbox(S("cb_framed"), false, SString_Literal(frame, S("Starred")), UI::CheckboxOptions{}.Framed());
+                    UI::Checkbox(S("cb_framed_left"), false, SString_Literal(frame, S("Pinned")),
+                        UI::CheckboxOptions{}.Framed().LabelSide(UI::CheckboxLabelSide::Left));
+
                     if (UI::Button(S("btn_load"), SString_Literal(frame, S("Saving")), UI::ButtonOptions{}.Primary().Loading()).Activated())
                         ++LoadingClicks;
                     if (UI::Button(S("btn_tog"), SString_Literal(frame, S("Bold")), UI::ButtonOptions{}.Toggled(Toggled)).Activated())
@@ -9796,6 +9800,31 @@ namespace
         DO(engine, "assert cb_ind.indeterminate == false");
         DO(engine, "assert cb_ind.checkState == checked");
         DO(engine, "assert cb_ind.checked == true");
+
+        // Framed checkbox aligns box-side inset with equal top/bottom box insets
+        {
+            const u64 gap = QueryNumber(engine, S("query cb_ind --fields layout.columnGap"), { S("layout"), S("columnGap") });
+            const u64 indBX = QueryNumber(engine, S("query cb_ind --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+            const u64 indCX = QueryNumber(engine, S("query cb_ind --fields geometry.content"), { S("geometry"), S("content"), S("x") });
+            const u64 box = (indCX - indBX) - gap;
+
+            const u64 bX = QueryNumber(engine, S("query cb_framed --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+            const u64 bH = QueryNumber(engine, S("query cb_framed --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+            const u64 cX = QueryNumber(engine, S("query cb_framed --fields geometry.content"), { S("geometry"), S("content"), S("x") });
+            const u64 innerH = bH - 2;
+            const u64 topInset = (innerH - box) / 2;
+            const u64 bottomInset = innerH - box - topInset;
+            const u64 leftInset = (cX - bX - 1) - box - gap;
+            CHECK(topInset == bottomInset);
+            CHECK(leftInset == topInset);
+
+            const u64 lbX = QueryNumber(engine, S("query cb_framed_left --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+            const u64 lbW = QueryNumber(engine, S("query cb_framed_left --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            const u64 lcX = QueryNumber(engine, S("query cb_framed_left --fields geometry.content"), { S("geometry"), S("content"), S("x") });
+            const u64 lcW = QueryNumber(engine, S("query cb_framed_left --fields geometry.content"), { S("geometry"), S("content"), S("width") });
+            const u64 rightInset = (lbX + lbW - 1) - (lcX + lcW) - gap - box;
+            CHECK(rightInset == topInset);
+        }
 
         // Button loading (non-activatable, looping spinner does not block settle) & toggled
         DO(engine, "assert btn_load.loading == true");

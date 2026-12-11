@@ -63,9 +63,9 @@ namespace UI
     };
 
     inline constexpr CheckboxScale c_checkboxScaleEm[(u32)ComponentSize::Count] = {
-        { 1.00f, 0.60f },
-        { 1.15f, 0.68f },
-        { 1.30f, 0.78f },
+        { 1.08f, 0.62f },
+        { 1.23f, 0.74f },
+        { 1.38f, 0.90f },
     };
 
     inline CheckboxMetrics GetCheckboxMetrics(ComponentSize size, u16 fontSize = 0)
