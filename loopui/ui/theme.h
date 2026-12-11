@@ -126,12 +126,12 @@ namespace UI::Theme
 
     namespace Type
     {
-        inline constexpr f32 Caption = 0.75f;
-        inline constexpr f32 Small = 0.85f;
+        inline constexpr f32 Caption = 0.85f;
+        inline constexpr f32 Small = 0.92f;
         inline constexpr f32 Compact = 0.92f;
         inline constexpr f32 Body = 1.0f;
         inline constexpr f32 Large = 1.15f;
-        inline constexpr f32 Title = 1.25f;
+        inline constexpr f32 Title = 1.38f;
     }
 
     struct Definition
@@ -141,7 +141,7 @@ namespace UI::Theme
 
         Color Colors[(u8)ColorToken::Count] = {};
 
-        u32 FontSize = 14;
+        u32 FontSize = 13;
         SChar FontFamily[MAX_FONT_FAMILY_NAME] = LOOPUI_S("system-ui");
         SChar MonoFontFamily[MAX_FONT_FAMILY_NAME] = LOOPUI_S("monospace");
 
@@ -203,7 +203,7 @@ namespace UI::Theme
 
 namespace UI
 {
-    inline constexpr f32 DesignFontSize = 14.0f;
-    inline u16 Em(f32 multiplier) { return (u16)(Theme::FontSize() * multiplier); }
+    inline constexpr f32 DesignFontSize = 13.0f;
+    inline u16 Em(f32 multiplier) { return (u16)(Theme::FontSize() * multiplier + 0.5f); }
     inline u16 Sp(u16 designPixels) { return (u16)(Theme::FontSize() * designPixels / DesignFontSize + 0.5f); }
 }

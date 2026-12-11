@@ -65,17 +65,17 @@ Translucent roles are white (dark) or slate `#0f172a` (light) at the alpha shown
 
 ## Size, spacing, type & shape
 
-All design pixels are authored at 14 px base font and scale with the user's font size via
+All design pixels are authored at 13 px base font and scale with the user's font size via
 `UI::Sp(px)` and `UI::Em(mult)`:
 
 | `ComponentSize` | Control height | Padding (h × v) | Gap |
 |---|---|---|---|
-| `Small` | 24 | 6 × 2 | 4 |
-| `Medium` | 28 | 8 × 4 | 6 |
-| `Large` | 32 | 10 × 6 | 8 |
+| `Small` | 24 | 8 × 2 | 4 |
+| `Medium` | 28 | 10 × 4 | 6 |
+| `Large` | 32 | 14 × 6 | 8 |
 
 - **Spacing (`Theme::Spacing`):** `XXS` 2, `XS` 4, `S` 6, `M` 8, `ML` 10, `L` 12, `XL` 16, `XXL` 24, `XXXL` 32.
-- **Type (`Theme::Type`):** `Caption` 0.75, `Small` 0.85, `Compact` 0.92, `Body` 1.0, `Large` 1.15, `Title` 1.25. Monospace uses `Theme::MonoFontFamily()`.
+- **Type (`Theme::Type`):** `Caption` 0.85, `Small` 0.92, `Compact` 0.92, `Body` 1.0, `Large` 1.15, `Title` 1.38. Monospace uses `Theme::MonoFontFamily()`.
 - **Radii (design px, 0 when rounded corners are off):** `Control` 6 (rescaled per `ComponentSize` via `ControlCornerRadius`), `Panel` 10, `Surface` 12. Clipping elements mask children along their inner padding curve (`InnerClipRadii`).
 - **Elevation (`BoxShadow` / `ElevationShadow`):** `None` (resting panels), `Control` (filled buttons, active segmented pills), `Raised` (elevated cards, dragging), `Floating` (flyouts, menus, dialogs) — each elevation carries `Key` + `Ambient` shadow layers.
 - **Control floor:** Controls declare `Height(SizeFit())` and pin `MinHeight(ControlMinHeight(size, border))` instead of manually summing line-height + padding + border.

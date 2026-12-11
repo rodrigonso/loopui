@@ -22,9 +22,9 @@ namespace UI
     };
 
     inline constexpr DesignMetrics c_sizeMetrics[(u32)ComponentSize::Count] = {
-        { Theme::Spacing::S, Theme::Spacing::XXS, Theme::Spacing::XS },
-        { Theme::Spacing::M, Theme::Spacing::XS, Theme::Spacing::S },
-        { Theme::Spacing::ML, Theme::Spacing::S, Theme::Spacing::M },
+        { Theme::Spacing::M, 2, Theme::Spacing::XS },
+        { Theme::Spacing::ML, 4, Theme::Spacing::S },
+        { 14, 6, Theme::Spacing::M },
     };
 
     inline constexpr u16 c_designLineHeight = 18;
@@ -62,16 +62,16 @@ namespace UI
     };
 
     inline constexpr CheckboxScale c_checkboxScaleEm[(u32)ComponentSize::Count] = {
-        { 0.90f, 0.56f },
-        { 1.05f, 0.63f },
-        { 1.20f, 0.80f },
+        { 1.00f, 0.60f },
+        { 1.15f, 0.68f },
+        { 1.30f, 0.78f },
     };
 
     inline CheckboxMetrics GetCheckboxMetrics(ComponentSize size, u16 fontSize = 0)
     {
         const CheckboxScale& m = c_checkboxScaleEm[(u32)size];
         const f32 font = (f32)(fontSize > 0 ? fontSize : (u16)Theme::FontSize());
-        return { (u16)(font * m.Box), (u16)(font * m.Glyph) };
+        return { (u16)(font * m.Box + 0.5f), (u16)(font * m.Glyph + 0.5f) };
     }
 
     inline u16 CornerRadiusForHeight(f32 heightPixels)
@@ -184,7 +184,7 @@ namespace UI
     {
         switch (size)
         {
-        case ComponentSize::Small: return Em(Theme::Type::Small);
+        case ComponentSize::Small: return Em(Theme::Type::Caption);
         case ComponentSize::Large: return Em(Theme::Type::Body);
         default: return Em(Theme::Type::Compact);
         }
@@ -332,7 +332,7 @@ namespace UI
             }
             case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Control) };
             case Emphasis::Quiet: return { {}, text, {} };
-            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Control) };
+            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Quiet) };
             }
         }
 

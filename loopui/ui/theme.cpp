@@ -95,20 +95,20 @@ namespace UI::Theme
             SStr_Copy(t.Name, S("Dark"));
             t.Appearance = Appearance::Dark;
 
-            t.Colors[(u8)ColorToken::Background] = Color(0x111113);
-            t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0, 0, 0, 62);
-            t.Colors[(u8)ColorToken::Surface] = Color(0x18181b);
+            t.Colors[(u8)ColorToken::Background] = Color(0x161619);
+            t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0, 0, 0, 56);
+            t.Colors[(u8)ColorToken::Surface] = Color(0x1d1d21);
             t.Colors[(u8)ColorToken::SurfaceSubtle] = Color(255, 255, 255, 11);
-            t.Colors[(u8)ColorToken::SurfaceControl] = Color(255, 255, 255, 18);
-            t.Colors[(u8)ColorToken::SurfaceRaised] = Color(0x212125);
-            t.Colors[(u8)ColorToken::Text] = Color(0xf4f4f5);
-            t.Colors[(u8)ColorToken::TextSecondary] = Color(0xa1a1aa);
-            t.Colors[(u8)ColorToken::TextMuted] = Color(0x71717a);
-            t.Colors[(u8)ColorToken::BorderSubtle] = Color(255, 255, 255, 15);
-            t.Colors[(u8)ColorToken::Border] = Color(255, 255, 255, 23);
-            t.Colors[(u8)ColorToken::BorderHover] = Color(255, 255, 255, 46);
+            t.Colors[(u8)ColorToken::SurfaceControl] = Color(255, 255, 255, 22);
+            t.Colors[(u8)ColorToken::SurfaceRaised] = Color(0x25252a);
+            t.Colors[(u8)ColorToken::Text] = Color(0xf4f4f6);
+            t.Colors[(u8)ColorToken::TextSecondary] = Color(0xa6a6b0);
+            t.Colors[(u8)ColorToken::TextMuted] = Color(0x767680);
+            t.Colors[(u8)ColorToken::BorderSubtle] = Color(255, 255, 255, 14);
+            t.Colors[(u8)ColorToken::Border] = Color(255, 255, 255, 24);
+            t.Colors[(u8)ColorToken::BorderHover] = Color(255, 255, 255, 48);
             t.Colors[(u8)ColorToken::BorderStrong] = Color(255, 255, 255, 84);
-            t.Colors[(u8)ColorToken::BorderHighlight] = Color(255, 255, 255, 18);
+            t.Colors[(u8)ColorToken::BorderHighlight] = Color(255, 255, 255, 16);
             t.Colors[(u8)ColorToken::Success] = Color(0x4ade80);
             t.Colors[(u8)ColorToken::SuccessSubtle] = Color(74, 222, 128, 26);
             t.Colors[(u8)ColorToken::Warning] = Color(0xfbbf24);
@@ -117,15 +117,15 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::DangerSubtle] = Color(248, 113, 113, 26);
             t.Colors[(u8)ColorToken::Info] = Color(0x60a5fa);
             t.Colors[(u8)ColorToken::InfoSubtle] = Color(96, 165, 250, 26);
-            t.Colors[(u8)ColorToken::Hover] = Color(255, 255, 255, 13);
-            t.Colors[(u8)ColorToken::Pressed] = Color(255, 255, 255, 22);
+            t.Colors[(u8)ColorToken::Hover] = Color(255, 255, 255, 14);
+            t.Colors[(u8)ColorToken::Pressed] = Color(255, 255, 255, 24);
             t.Colors[(u8)ColorToken::Selection] = Color(255, 255, 255, 28);
-            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 96);
+            t.Colors[(u8)ColorToken::Scrim] = Color(0, 0, 0, 88);
             t.Colors[(u8)ColorToken::ControlTrack] = Color(255, 255, 255, 42);
             t.Colors[(u8)ColorToken::ControlThumb] = Color(0xd4d4d8);
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
-            t.FontSize = 14;
+            t.FontSize = 13;
             SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
             SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Control] = {
@@ -139,7 +139,7 @@ namespace UI::Theme
                 .Key = { Color(0, 0, 0, 84), 6.0f, 0.0f, 2.0f, 0.0f },
                 .Ambient = { Color(0, 0, 0, 120), 28.0f, 0.0f, 10.0f, -4.0f },
             };
-            t.FrostMaterial = { .TintColor = Color(0x1e1e22), .TintOpacity = 0.22f, .LuminosityOpacity = 0.84f, .BlurSigma = 30.0f };
+            t.FrostMaterial = { .TintColor = Color(0x222227), .TintOpacity = 0.20f, .LuminosityOpacity = 0.80f, .BlurSigma = 30.0f };
             return t;
         }
 
@@ -179,7 +179,7 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::ControlThumb] = Color(0x71717a);
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
-            t.FontSize = 14;
+            t.FontSize = 13;
             SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
             SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Control] = {

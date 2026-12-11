@@ -112,7 +112,7 @@ namespace UI
                 if (isActive)
                 {
                     segOpts.Style.BackgroundColor = activeBg;
-                    segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Control);
+                    segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
                     if (activeBg.A == 255) segOpts.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
                     segOpts.Behavior.Selected = true;
                 }
