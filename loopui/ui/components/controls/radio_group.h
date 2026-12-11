@@ -9,6 +9,7 @@ namespace UI
     {
         SString Label = {};
         bool Disabled = false;
+        SString Description = {};
     };
 
     struct RadioGroupOptions : OptionsBase<RadioGroupOptions, OptionCap::TextControl | OptionCap::Flow>
@@ -28,6 +29,7 @@ namespace UI
         struct Data
         {
             SString Label = {};
+            SString Description = {};
             Color SelectedColor = {};
             ElementID Group = {};
             u16 CircleSize = 0;

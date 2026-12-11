@@ -59,7 +59,7 @@ namespace UI
             const Rect32 content = item->Geometry.ContentRect;
             const i32 circle = data.CircleSize;
             const i32 left = content.Left - item->Layout.Gap - circle;
-            const i32 top = content.Top + max(0, content.Bottom - content.Top - circle) / 2;
+            const i32 top = !SString_IsEmpty(data.Description) ? content.Top : (content.Top + max(0, content.Bottom - content.Top - circle) / 2);
             const Rect32 box = { left, top, left + circle, top + circle };
             const u16 radius = (u16)(circle / 2);
 
@@ -88,16 +88,17 @@ namespace UI
             return { 0, data.CircleSize };
         }
 
-        ElementOptions ItemOptions(ComponentSize size, u16 circle, u16 gap, bool disabled, bool groupDisabled)
+        ElementOptions ItemOptions(ComponentSize size, u16 circle, u16 gap, bool disabled, bool groupDisabled, bool hasDescription)
         {
+            const u16 padY = hasDescription ? Sp(Theme::Spacing::XS) : 0;
             ElementOptions item = ElementOptions{}
                                       .Row()
-                                      .AlignItems(AlignItems::Center)
+                                      .AlignItems(hasDescription ? AlignItems::Start : AlignItems::Center)
                                       .Width(SizeFit())
                                       .Height(SizeFit())
                                       .MinHeight(ControlMinHeight(size))
                                       .Gap(gap)
-                                      .Padding(Padding(0, 0, 0, (u16)(circle + gap)))
+                                      .Padding(Padding(padY, 0, padY, (u16)(circle + gap)))
                                       .Clickable()
                                       .Hoverable()
                                       .SuppressHoverOverlay()
@@ -113,9 +114,10 @@ namespace UI
 
     Json::Value RadioItemResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
+        Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
+        Json::ObjectSet(arena, &value, S("description"), CaptureString(arena, data.Description));
         return value;
     }
 
@@ -161,13 +163,29 @@ namespace UI
         for (u32 i = 0; i < count; ++i)
         {
             const bool itemDisabled = groupDisabled || items[i].Disabled;
-            Element& item = BeginContainer<RadioItemResult>(KeyedID(S("__item"), i), ItemOptions(size, metrics.Box, itemGap, itemDisabled, groupDisabled));
+            const bool hasDescription = !SString_IsEmpty(items[i].Description);
+            Element& item = BeginContainer<RadioItemResult>(KeyedID(S("__item"), i),
+                ItemOptions(size, metrics.Box, itemGap, itemDisabled, groupDisabled, hasDescription));
             auto& itemData = item.DataAs<RadioItemResult>();
             itemData.Label = CopyFrameString(items[i].Label);
+            itemData.Description = CopyFrameString(items[i].Description);
             itemData.SelectedColor = selectedColor;
             itemData.Group = root.ID;
             itemData.CircleSize = metrics.Box;
-            if (!SString_IsEmpty(items[i].Label)) Text(S("__label"), items[i].Label, TextOptions::Of(options).FontColor(fontColor).FontSize(fontSize));
+            if (hasDescription)
+            {
+                BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizeFit()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
+                if (!SString_IsEmpty(items[i].Label)) Text(S("__label"), items[i].Label, TextOptions::Of(options).FontColor(fontColor).FontSize(fontSize));
+                Text(S("__description"), items[i].Description,
+                    TextOptions::Of(options)
+                        .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
+                        .FontSize((u16)max(10.0f, floorf((f32)fontSize * Theme::Type::Caption))));
+                EndContainer();
+            }
+            else if (!SString_IsEmpty(items[i].Label))
+            {
+                Text(S("__label"), items[i].Label, TextOptions::Of(options).FontColor(fontColor).FontSize(fontSize));
+            }
             const ElementResult itemResult = EndContainer();
             built[i] = &item;
 

@@ -133,6 +133,16 @@ namespace UI::TableView
 
     i64 SelectionCount(const State* state) { return state ? SelectionCore::Count(&state->Sel) : 0; }
 
+    void ClearSelection(State* state)
+    {
+        if (state) SelectionCore::Clear(&state->Sel);
+    }
+
+    void SelectAll(State* state)
+    {
+        if (state) SelectionCore::SelectAll(&state->Sel, RowsOf(state));
+    }
+
     void RequestFocus(State* state)
     {
         if (state) state->_FocusRequested = true;
@@ -269,7 +279,7 @@ namespace UI::TableView
         }
         else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && params.MultiSelect)
         {
-            SelectionCore::SelectAll(&state->Sel, RowsOf(state));
+            SelectAll(state);
         }
     }
 

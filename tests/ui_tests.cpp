@@ -22,6 +22,7 @@
 #include "loopui/ui/components/controls/card.h"
 #include "loopui/ui/components/controls/checkbox.h"
 #include "loopui/ui/components/controls/chip.h"
+#include "loopui/ui/components/controls/radio_group.h"
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
@@ -9249,6 +9250,278 @@ namespace
         Close(app);
     }
 
+    struct Phase3GridTableApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline u32 Order[4] = { 0, 1, 2, 3 };
+        static inline const u64 RowIDs[4] = { 1, 2, 3, 4 };
+        static inline bool HideSecond = true;
+        static inline i32 LastReorderFrom = -1;
+        static inline i32 LastReorderTo = -1;
+        static inline u32 ReorderCount = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
+        static void Shutdown()
+        {
+            UI::TableView::ReleaseState(Table);
+            Table = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            const SChar* names[4] = { S("Col0"), S("Col1"), S("Col2"), S("Col3") };
+            Collections::Column cols[4] = {};
+            for (u32 i = 0; i < 4; i++)
+            {
+                const u32 id = Order[i];
+                cols[i].Header = names[id];
+                cols[i].ColumnKey = id + 1;
+                cols[i].SizeKind = Collections::ColumnSizeKind::Pixels;
+                cols[i].PixelWidth = 120;
+                cols[i].Hidden = (id == 1) && HideSecond;
+            }
+
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(8));
+
+            BeginContainer(S("actions"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
+            if (Button(S("select_all"), SString_Literal(arena, S("Select All"))).Activated()) TableView::SelectAll(Table);
+            if (Button(S("clear_sel"), SString_Literal(arena, S("Clear"))).Activated()) TableView::ClearSelection(Table);
+            if (Button(S("toggle_hide"), SString_Literal(arena, S("Toggle Hide"))).Activated()) HideSecond = !HideSecond;
+            EndContainer();
+
+            TableView::Params params = {};
+            params.Columns = cols;
+            params.ColumnCount = 4;
+            params.ItemCount = 4;
+            params.RowIDs = RowIDs;
+            params.MultiSelect = true;
+            params.FrozenColumnCount = 1;
+            params.AllowColumnReorder = true;
+
+            TableView::Begin(S("tbl"), Table, params, TableView::Options{}.Width(SizeFill()).Height(SizePixels(240)));
+            for (i64 r = TableView::FirstVisibleRow(Table); r < TableView::LastVisibleRow(Table); r++)
+            {
+                TableView::BeginRow(Table, RowIDs[r]);
+                for (u32 c = 0; c < 4; c++)
+                {
+                    TableView::BeginCell(Table);
+                    SChar buf[24] = {};
+                    SStr_Format(buf, S("R%uC%u"), (u32)r, Order[c]);
+                    Text(S("v"), SString_FromCStr(arena, buf));
+                    TableView::EndCell(Table);
+                }
+                TableView::EndRow(Table);
+            }
+            const TableView::Result endRes = TableView::End(Table);
+            if (endRes.ColumnsReordered && endRes.ReorderFromColumn >= 0 && endRes.ReorderToColumn >= 0)
+            {
+                LastReorderFrom = endRes.ReorderFromColumn;
+                LastReorderTo = endRes.ReorderToColumn;
+                ReorderCount++;
+                const u32 from = (u32)endRes.ReorderFromColumn;
+                const u32 to = (u32)endRes.ReorderToColumn;
+                const u32 moved = Order[from];
+                if (from < to)
+                {
+                    for (u32 i = from; i < to; i++) Order[i] = Order[i + 1];
+                }
+                else
+                {
+                    for (u32 i = from; i > to; i--) Order[i] = Order[i - 1];
+                }
+                Order[to] = moved;
+            }
+
+            EndContainer();
+        }
+    };
+
+    void Phase3GridAndTable()
+    {
+        Phase3GridTableApp::Order[0] = 0;
+        Phase3GridTableApp::Order[1] = 1;
+        Phase3GridTableApp::Order[2] = 2;
+        Phase3GridTableApp::Order[3] = 3;
+        Phase3GridTableApp::HideSecond = true;
+        Phase3GridTableApp::LastReorderFrom = -1;
+        Phase3GridTableApp::LastReorderTo = -1;
+        Phase3GridTableApp::ReorderCount = 0;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase3GridTableApp::Initialize;
+        config.Build = Phase3GridTableApp::Build;
+        config.Shutdown = Phase3GridTableApp::Shutdown;
+        Session* app = OpenApp(config, { 720, 420 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Hidden column 1 should not emit a header cell, while 0, 2, 3 are present.
+        DO(engine, "assert __col_hdr:0.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:1 missing");
+        DO(engine, "assert __col_hdr:2.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:3.geometry.border.width > 0");
+
+        // SelectAll and ClearSelection.
+        DO(engine, "click select_all");
+        CHECK(UI::TableView::SelectionCount(Phase3GridTableApp::Table) == 4);
+        DO(engine, "click clear_sel");
+        CHECK(UI::TableView::SelectionCount(Phase3GridTableApp::Table) == 0);
+
+        // Dragging unfrozen header 2 onto unfrozen header 3 reorders columns 2 <-> 3.
+        DO(engine, "drag __col_hdr:2 --to __col_hdr:3");
+        CHECK(Phase3GridTableApp::ReorderCount == 1);
+        CHECK(Phase3GridTableApp::LastReorderFrom == 2);
+        CHECK(Phase3GridTableApp::LastReorderTo == 3);
+        CHECK(Phase3GridTableApp::Order[2] == 3);
+        CHECK(Phase3GridTableApp::Order[3] == 2);
+
+        // Frozen boundary: dragging frozen column 0 over unfrozen column 2 must NOT reorder.
+        DO(engine, "drag __col_hdr:0 --to __col_hdr:2");
+        CHECK(Phase3GridTableApp::ReorderCount == 1);
+        CHECK(Phase3GridTableApp::Order[0] == 0);
+
+        // Unhiding column 1 makes its header appear.
+        DO(engine, "click toggle_hide");
+        DO(engine, "assert __col_hdr:1 exists");
+        DO(engine, "assert __col_hdr:1.geometry.border.width > 0");
+
+        Close(app);
+    }
+
+    struct Phase3RadioSheetFindApp
+    {
+        static inline i32 RadioSel = 0;
+        static inline UI::Sheet::State* TopSheet = nullptr;
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::TextEditor::FindBarState* FindBar = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            TopSheet = UI::Sheet::MakeState();
+            Editor = UI::TextEditor::MakeState();
+            FindBar = UI::TextEditor::MakeFindBarState();
+            const SChar* doc = S("foo Foo foobar foo");
+            UI::TextEditor::SetText(Editor, doc, (u32)SStr_Length(doc));
+        }
+
+        static void Shutdown()
+        {
+            UI::Sheet::ReleaseState(TopSheet);
+            UI::TextEditor::ReleaseFindBarState(FindBar);
+            UI::TextEditor::ReleaseState(Editor);
+            TopSheet = nullptr;
+            FindBar = nullptr;
+            Editor = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(10));
+
+            const RadioGroupItem items[] = {
+                { .Label = SString_Literal(arena, S("Fast")), .Description = SString_Literal(arena, S("Runs locally in milliseconds")) },
+                { .Label = SString_Literal(arena, S("Thorough")), .Description = SString_Literal(arena, S("Full verification suite")) },
+            };
+            const RadioGroupResult rr = RadioGroup(S("modes"), items, 2, RadioSel);
+            if (rr.Changed) RadioSel = rr.Selected;
+
+            BeginContainer(S("bar_btns"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
+            if (Button(S("open_sheet"), SString_Literal(arena, S("Top Sheet"))).Activated()) Sheet::Open(TopSheet);
+            if (Button(S("open_find"), SString_Literal(arena, S("Find"))).Activated()) TextEditor::OpenFindBar(FindBar, false);
+            EndContainer();
+
+            TextEditor::BuildFindBar(S("find_bar"), Editor, FindBar);
+            TextEditor::Build(S("editor"), Editor, TextEditor::Options{}.Width(SizeFill()).Height(SizePixels(160)));
+
+            if (Sheet::Begin(S("top_sheet"), TopSheet, Sheet::Options{}.Side(Sheet::Side::Top).Title(S("Announcements")).Height(SizePixels(140))))
+            {
+                Text(S("sheet_msg"), SString_Literal(arena, S("Anchored to top")));
+            }
+            Sheet::End(TopSheet);
+
+            EndContainer();
+        }
+    };
+
+    void Phase3RadioSheetAndFindBar()
+    {
+        Phase3RadioSheetFindApp::RadioSel = 0;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase3RadioSheetFindApp::Initialize;
+        config.Build = Phase3RadioSheetFindApp::Build;
+        config.Shutdown = Phase3RadioSheetFindApp::Shutdown;
+        Session* app = OpenApp(config, { 760, 520 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // RadioGroup item descriptions captured and selectable.
+        DO(engine, "assert __item:0.description == \"Runs locally in milliseconds\"");
+        DO(engine, "assert __item:1.description == \"Full verification suite\"");
+        DO(engine, "click __item:1");
+        CHECK(Phase3RadioSheetFindApp::RadioSel == 1);
+
+        // Sheet::Side::Top opens anchored to top edge and spans full width.
+        DO(engine, "click open_sheet --wait");
+        DO(engine, "assert top_sheet.open == true");
+        DO(engine, "assert top_sheet.side == top");
+        DO(engine, "assert top_sheet.geometry.border.y == 0");
+        DO(engine, "assert top_sheet.geometry.border.width == 760");
+        DO(engine, "click __close --in top_sheet --wait");
+        DO(engine, "assert top_sheet missing");
+
+        // TextEditor FindBar: open, type query, navigate next/prev, toggle Aa & W, replace & replace all, Escape closes.
+        CHECK(!UI::TextEditor::IsFindBarOpen(Phase3RadioSheetFindApp::FindBar));
+        DO(engine, "click open_find");
+        CHECK(UI::TextEditor::IsFindBarOpen(Phase3RadioSheetFindApp::FindBar));
+        DO(engine, "type __find_query foo");
+        DO(engine, "assert find_bar.matchCount == 4");
+        DO(engine, "assert find_bar.currentMatch == 1");
+
+        // Enter advances to match 2; Shift+Enter returns to match 1 (including live counter text).
+        DO(engine, "key Enter --wait");
+        DO(engine, "assert find_bar.currentMatch == 2");
+        DO(engine, "assert __find_count.text == \"2 of 4\"");
+        DO(engine, "key Shift+Enter --wait");
+        DO(engine, "assert find_bar.currentMatch == 1");
+        DO(engine, "assert __find_count.text == \"1 of 4\"");
+
+        // Case-sensitive narrows 4 -> 3 ("foo", "foobar", "foo"); WholeWord narrows 3 -> 2 ("foo", "foo").
+        DO(engine, "click __find_case");
+        DO(engine, "assert find_bar.caseSensitive == true");
+        DO(engine, "assert find_bar.matchCount == 3");
+        DO(engine, "click __find_word");
+        DO(engine, "assert find_bar.wholeWord == true");
+        DO(engine, "assert find_bar.matchCount == 2");
+
+        // Expand replace row, replace one match, then replace remaining via All.
+        DO(engine, "click __toggle_replace");
+        DO(engine, "assert find_bar.showReplace == true");
+        DO(engine, "type __replace_input baz");
+        DO(engine, "click __replace_one");
+        DO(engine, "assert find_bar.matchCount == 1");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(Phase3RadioSheetFindApp::Editor)), S("baz Foo foobar foo")) == 0);
+        DO(engine, "click __replace_all");
+        DO(engine, "assert find_bar.matchCount == 0");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(Phase3RadioSheetFindApp::Editor)), S("baz Foo foobar baz")) == 0);
+
+        // Escape closes FindBar and returns focus to editor; reopening with showReplace=false collapses replace row.
+        DO(engine, "click __find_query");
+        DO(engine, "key Escape --wait");
+        CHECK(!UI::TextEditor::IsFindBarOpen(Phase3RadioSheetFindApp::FindBar));
+        DO(engine, "assert find_bar missing");
+        DO(engine, "click open_find");
+        DO(engine, "assert find_bar.showReplace == false");
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -9380,6 +9653,8 @@ namespace
         { "Phase1InteractiveAndLayout", Phase1InteractiveAndLayout },
         { "Phase2PickersAndDateRange", Phase2PickersAndDateRange },
         { "Phase2TabsToastAndEditorFind", Phase2TabsToastAndEditorFind },
+        { "Phase3GridAndTable", Phase3GridAndTable },
+        { "Phase3RadioSheetAndFindBar", Phase3RadioSheetAndFindBar },
         { "Options", RunOptionsTests },
     };
 }

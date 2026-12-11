@@ -68,6 +68,7 @@ namespace UI::GridCore
         ElementOptions HeaderOptions = {};
         Opt<ComponentSize> ComponentSize = {};
         Color OpaqueBaseColor = {};
+        u8 AllowColumnReorder : 1 = false;
     };
 
     template <typename ViewParams>
@@ -85,6 +86,7 @@ namespace UI::GridCore
         params.HeaderOptions = view.HeaderOptions;
         params.ComponentSize = componentSize;
         params.OpaqueBaseColor = opaqueBase;
+        params.AllowColumnReorder = view.AllowColumnReorder;
         return params;
     }
 
@@ -153,8 +155,11 @@ namespace UI::GridCore
     {
         i32 SortColumn = -1;
         SortDirection SortDirection = SortDirection::None;
+        i32 ReorderFromColumn = -1;
+        i32 ReorderToColumn = -1;
         u8 SortChanged : 1 = false;
         u8 HeaderRightClicked : 1 = false;
+        u8 ColumnsReordered : 1 = false;
     };
 
     struct BodyParams
@@ -188,5 +193,8 @@ namespace UI::GridCore
         result->SortDirection = header.SortDirection;
         result->SortChanged = header.SortChanged;
         result->HeaderRightClicked = header.HeaderRightClicked;
+        result->ReorderFromColumn = header.ReorderFromColumn;
+        result->ReorderToColumn = header.ReorderToColumn;
+        result->ColumnsReordered = header.ColumnsReordered;
     }
 }

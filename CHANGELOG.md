@@ -12,6 +12,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- Added column hiding (`UI::Collections::Column::Hidden`) and header drag-reorder
+  (`AllowColumnReorder`, `ReorderFromColumn`, `ReorderToColumn`, `ColumnsReordered`, respecting
+  `FrozenColumnCount`) to `UI::TableView` and `UI::TreeView`, plus `UI::TableView::SelectAll` and
+  `UI::TableView::ClearSelection`.
+- Added per-option muted `Description` text to `UI::RadioGroupItem`, `UI::Sheet::Side::Top`
+  support to `UI::Sheet`, and an opt-in find/replace bar (`UI::TextEditor::FindBarState` /
+  `UI::TextEditor::BuildFindBar`) to `UI::TextEditor`.
 - Added shared `UI::ValidationState` (`None`, `Error`, `Warning`, `Success`) and semantic border
   styling across `UI::TextInput`, `UI::NumberField`, `UI::TagInput`, `UI::TextEditor`, `UI::ComboBox`,
   `UI::DatePicker`, `UI::TimePicker`, and `UI::ColorPicker`.

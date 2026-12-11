@@ -22,6 +22,8 @@ namespace UI::TableView
     void RevealRow(State* state, u64 rowID, bool select = true);
     bool IsRowSelected(const State* state, u64 rowID);
     i64 SelectionCount(const State* state);
+    void ClearSelection(State* state);
+    void SelectAll(State* state);
     void RequestFocus(State* state);
     void Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav);
     f32 RowHeight(const State* state);
@@ -57,6 +59,7 @@ namespace UI::TableView
         u8 ShowHeader : 1 = true;
         u8 CustomHeader : 1 = false;
         u8 MultiSelect : 1 = false;
+        u8 AllowColumnReorder : 1 = false;
     };
 
     struct Options : OptionsBase<Options, OptionCap::Control>
@@ -71,8 +74,11 @@ namespace UI::TableView
 
         i32 SortColumn = -1;
         SortDirection SortDirection = SortDirection::None;
+        i32 ReorderFromColumn = -1;
+        i32 ReorderToColumn = -1;
         u8 SortChanged : 1 = false;
         u8 HeaderRightClicked : 1 = false;
+        u8 ColumnsReordered : 1 = false;
     };
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});

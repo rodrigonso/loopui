@@ -93,6 +93,7 @@ namespace UI::TreeView
         u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
         u8 ForceExpanded : 1 = false;
+        u8 AllowColumnReorder : 1 = false;
     };
 
     struct Options : OptionsBase<Options, OptionCap::Control>
@@ -110,10 +111,13 @@ namespace UI::TreeView
         u64 ToggledNodeID = 0;
         i32 SortColumn = -1;
         SortDirection SortDirection = SortDirection::None;
+        i32 ReorderFromColumn = -1;
+        i32 ReorderToColumn = -1;
         u8 Toggled : 1 = false;
         u8 Expanded : 1 = false;
         u8 SortChanged : 1 = false;
         u8 HeaderRightClicked : 1 = false;
+        u8 ColumnsReordered : 1 = false;
     };
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});

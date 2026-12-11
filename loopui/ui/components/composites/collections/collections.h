@@ -47,6 +47,7 @@ namespace UI::Collections
         Renderer::TextAlign Alignment = Renderer::TextAlign::MiddleLeft;
         u8 Resizable : 1 = true;
         u8 Sortable : 1 = false;
+        u8 Hidden : 1 = false;
         ElementOptions HeaderCellOptions = {};
     };
 

@@ -9,7 +9,8 @@ namespace UI::Sheet
     {
         Right = 0,
         Left,
-        Bottom
+        Bottom,
+        Top
     };
 
     struct Options : OptionsBase<Options, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Size>

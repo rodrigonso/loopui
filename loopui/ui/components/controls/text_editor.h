@@ -165,4 +165,41 @@ namespace UI::TextEditor
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
     Result End(State* state);
+
+    struct FindBarOptions : OptionsBase<FindBarOptions, OptionCap::Control>
+    {
+        u8 _AllowReplace : 1 = true;
+
+        FindBarOptions& AllowReplace(bool v = true)
+        {
+            _AllowReplace = v;
+            return *this;
+        }
+    };
+
+    struct FindBarResult : ElementResult
+    {
+        static constexpr const SChar* TypeName = LOOPUI_S("findBar");
+        struct Data;
+        static Json::Value CaptureData(const Data& data, SArena* arena);
+
+        u32 MatchCount = 0;
+        u32 CurrentMatch = 0;
+        u8 Open : 1 = false;
+        u8 Navigated : 1 = false;
+        u8 Replaced : 1 = false;
+        u8 Closed : 1 = false;
+    };
+
+    struct FindBarState;
+
+    FindBarState* MakeFindBarState();
+    void ReleaseFindBarState(FindBarState* bar);
+
+    void OpenFindBar(FindBarState* bar, bool showReplace = false);
+    void CloseFindBar(FindBarState* bar);
+    bool IsFindBarOpen(const FindBarState* bar);
+    SString FindBarQuery(const FindBarState* bar);
+
+    FindBarResult BuildFindBar(const SChar* id, State* editor, FindBarState* bar, const FindBarOptions& options = {});
 }
