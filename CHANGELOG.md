@@ -12,14 +12,24 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
-- Refreshed the built-in `Dark` and `Light` themes with a cleaner obsidian/porcelain palette,
-  dual-layer (`Key` + `Ambient`) `UI::Theme::ElevationShadow` depth (`None`, `Control`, `Raised`,
-  `Floating`), subtle top specular highlights (`BorderHighlight`), and interactive hover/focus
-  border states (`BorderHover`, `BorderFocus`).
+- Refreshed the built-in `Dark` and `Light` themes with neutral graphite/zinc palettes, translucent
+  relative controls and recessed wells, quiet tonal resting borders, dual-layer (`Key` + `Ambient`)
+  `UI::Theme::ElevationShadow` depth (`None`, `Control`, `Raised`, `Floating`), subtle top specular
+  highlights (`BorderHighlight`), and interactive hover/focus border states (`BorderHover`,
+  `BorderFocus`).
 - Expanded and unified `UI::Theme::ColorToken`: renamed `SurfaceMuted` to `SurfaceSubtle`, added
   `SurfaceSunken`, `SurfaceControl`, `BorderHover`, `BorderFocus`, `BorderHighlight`, and subtle
   status fill tokens (`SuccessSubtle`, `WarningSubtle`, `DangerSubtle`, `InfoSubtle`), and clarified
   `BorderSubtle` (quiet panels/dividers) vs. `Border` (resting control/input outlines).
+- Updated default typography and sizing tokens for desktop density: `13 px` base font
+  (`DesignFontSize = 13.0f`), rounded `UI::Em()` scaling, `24 / 28 / 32 px` `Small / Medium / Large`
+  control heights with roomier horizontal padding, and dedicated `Modal` dialog insets.
+
+### Fixed
+
+- Vertically center font-glyph icons (`Renderer::DrawIcon`) using actual glyph ink bounds in both
+  DirectWrite and CoreText instead of font-wide `Ascent`/`LineHeight`, matching bitmap icons and
+  macOS SF Symbols.
 
 ## [0.6.0] - 2026-12-10
 

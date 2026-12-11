@@ -1199,19 +1199,33 @@ namespace Renderer
         }
 
         f32 originX = (f32)rect.Left;
-        const f32 baselineY = ResolveIconBaselineY(rect, shaped.PrimaryMetrics, vAlign);
-        if (hAlign != 0)
+        f32 baselineY = ResolveIconBaselineY(rect, shaped.PrimaryMetrics, vAlign);
+        if (hAlign != 0 || vAlign != 0)
         {
             f32 inkLeft = 0.0f;
+            f32 inkTop = -shaped.PrimaryMetrics.Ascent;
             f32 inkRight = shaped.Width;
-            Text::Backend::ShapeInkBounds(shaped, &inkLeft, &inkRight);
-            if (hAlign == 1)
+            f32 inkBottom = shaped.PrimaryMetrics.LineHeight - shaped.PrimaryMetrics.Ascent;
+            if (Text::Backend::ShapeInkBounds(shaped, &inkLeft, &inkTop, &inkRight, &inkBottom))
             {
-                originX = ((f32)rect.Left + (f32)rect.Right) * 0.5f - (inkLeft + inkRight) * 0.5f;
+                if (inkRight > inkLeft)
+                {
+                    if (hAlign == 1) originX = ((f32)rect.Left + (f32)rect.Right) * 0.5f - (inkLeft + inkRight) * 0.5f;
+                    else if (hAlign == 2) originX = (f32)rect.Right - inkRight;
+                }
+                if (inkBottom > inkTop)
+                {
+                    if (vAlign == 1) baselineY = ((f32)rect.Top + (f32)rect.Bottom) * 0.5f - (inkTop + inkBottom) * 0.5f;
+                    else if (vAlign == 2) baselineY = (f32)rect.Bottom - inkBottom;
+                }
+            }
+            else if (hAlign == 1)
+            {
+                originX = ((f32)rect.Left + (f32)rect.Right) * 0.5f - shaped.Width * 0.5f;
             }
             else if (hAlign == 2)
             {
-                originX = (f32)rect.Right - inkRight;
+                originX = (f32)rect.Right - shaped.Width;
             }
         }
 

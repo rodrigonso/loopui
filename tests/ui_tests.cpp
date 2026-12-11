@@ -8506,6 +8506,58 @@ namespace
         Close(app);
     }
 
+    struct IconCenteringApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Padding(UI::Padding(16)).Gap(16));
+            {
+                UI::Icon(S("close_icon"), UI::IconId::Close, UI::IconOptions{}.Width(UI::SizePixels(64)).Height(UI::SizePixels(64)).FontSize(48));
+                UI::Icon(S("info_icon"), UI::IconId::Info, UI::IconOptions{}.Width(UI::SizePixels(64)).Height(UI::SizePixels(64)).FontSize(48));
+                UI::Icon(S("remove_icon"), UI::IconId::Remove, UI::IconOptions{}.Width(UI::SizePixels(64)).Height(UI::SizePixels(64)).FontSize(48));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void IconInkCentersVertically()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = IconCenteringApp::Build;
+        Session* app = OpenApp(config, { 320, 120 });
+        DO(app->Engine, "wait --frames 2");
+
+        const SChar* ids[] = { S("close_icon"), S("info_icon"), S("remove_icon") };
+        for (const SChar* id : ids)
+        {
+            SChar q[64], inkCmd[64];
+            SStr_Format(q, S("query %s --fields geometry.border"), id);
+            SStr_Format(inkCmd, S("ink %s"), id);
+            const i64 boxX = (i64)QueryNumber(app->Engine, q, { S("geometry"), S("border"), S("x") });
+            const i64 boxY = (i64)QueryNumber(app->Engine, q, { S("geometry"), S("border"), S("y") });
+            const i64 boxW = (i64)QueryNumber(app->Engine, q, { S("geometry"), S("border"), S("width") });
+            const i64 boxH = (i64)QueryNumber(app->Engine, q, { S("geometry"), S("border"), S("height") });
+
+            const Json::Value* bounds = Json::Get(Automation::Result(Automation::Run(app->Engine, inkCmd)), S("bounds"));
+            CHECK(Json::IsObject(bounds));
+            const i64 inkX = (i64)Json::AsUInt(Json::Get(bounds, S("x")), 0);
+            const i64 inkY = (i64)Json::AsUInt(Json::Get(bounds, S("y")), 0);
+            const i64 inkW = (i64)Json::AsUInt(Json::Get(bounds, S("width")), 0);
+            const i64 inkH = (i64)Json::AsUInt(Json::Get(bounds, S("height")), 0);
+            CHECK(inkW > 0 && inkH > 0);
+
+            const i64 leftMargin = inkX - boxX;
+            const i64 rightMargin = (boxX + boxW) - (inkX + inkW);
+            const i64 topMargin = inkY - boxY;
+            const i64 bottomMargin = (boxY + boxH) - (inkY + inkH);
+            CHECK(leftMargin - rightMargin >= -1 && leftMargin - rightMargin <= 1);
+            CHECK(topMargin - bottomMargin >= -1 && topMargin - bottomMargin <= 1);
+        }
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -8632,6 +8684,7 @@ namespace
         { "TextEditorReplaceRangeIsUndoable", TextEditorReplaceRangeIsUndoable },
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
+        { "IconInkCentersVertically", IconInkCentersVertically },
         { "Options", RunOptionsTests },
     };
 }

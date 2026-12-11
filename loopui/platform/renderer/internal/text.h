@@ -49,7 +49,7 @@ namespace Renderer::Text::Backend
     void ReleaseOwner(void* owner);
     u16 PhysicalSize64(const ShapedRun& run);
     u32 MonochromeShading(bool translationOnly);
-    bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outRight);
+    bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom);
     bool DrawSystemSymbol(const SChar* systemName, Rect32 rect, Color color, u16 size, u8 horizontalAlign, u8 verticalAlign);
     bool MeasureSystemSymbol(const SChar* systemName, u16 size, Size16* outNatural);
 }

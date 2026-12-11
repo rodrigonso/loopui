@@ -911,13 +911,15 @@ namespace Renderer
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForLogicalSize(run.FontSize); }
         u32 MonochromeShading(bool) { return LoopUIShadingTypeGlyphGrayscale; }
 
-        bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outRight)
+        bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom)
         {
             CoreTextShapedOwner* owner = (CoreTextShapedOwner*)shaped.BackendOwner;
             if (!owner || !owner->Line) return false;
             const CGRect inkBounds = CTLineGetBoundsWithOptions(owner->Line, kCTLineBoundsUseGlyphPathBounds);
             *outLeft = (f32)CGRectGetMinX(inkBounds);
+            *outTop = -(f32)CGRectGetMaxY(inkBounds);
             *outRight = (f32)CGRectGetMaxX(inkBounds);
+            *outBottom = -(f32)CGRectGetMinY(inkBounds);
             return true;
         }
 
