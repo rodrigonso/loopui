@@ -8914,7 +8914,6 @@ namespace
         CHECK(Phase1InteractiveApp::BreadcrumbOverflow);
         DO(engine, "click --in bc __crumb:0 --wait");
         CHECK(Phase1InteractiveApp::BreadcrumbClicked == 0);
->>>>>>> 396c7b7 (Close Phase 1 core UI component gaps across controls, inputs, and layout)
 
         Close(app);
     }

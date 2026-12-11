@@ -91,11 +91,16 @@ namespace UI::Sheet
             return extent;
         }
 
+        constexpr u16 c_sheetPadding[(u32)ComponentSize::Count] = { Theme::Spacing::XL, 20, Theme::Spacing::XXL };
+        constexpr u16 c_sheetGap[(u32)ComponentSize::Count] = { Theme::Spacing::M, Theme::Spacing::L, Theme::Spacing::XL };
+
         void BuildHeader(State* state, const Overlay::Internal::PanelFrame* frame)
         {
             const bool hasTitle = !SString_IsEmpty(frame->Title);
             if (!hasTitle && !frame->Dismissable) return;
 
+            const u16 padH = Sp(c_sheetPadding[(u32)frame->Size]);
+            const u16 padV = Sp(Theme::Spacing::L);
             BeginContainer(S("__header"), ElementOptions{}
                                               .Width(SizeFill())
                                               .Height(SizeFit())
@@ -104,7 +109,7 @@ namespace UI::Sheet
                                               .JustifyContent(JustifyContent::End)
                                               .Gap(Sp(Theme::Spacing::M))
                                               .FlexShrink(0)
-                                              .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                              .Padding(Padding(padV, padH))
                                               .Border(Border(0, 0, c_controlBorderWidth, 0))
                                               .BorderColor(Chrome::DividerColor()));
             if (hasTitle)
@@ -148,14 +153,16 @@ namespace UI::Sheet
         Overlay::Internal::AttachPanel(state, frame, &panel);
         BuildHeader(state, frame);
 
+        const u16 pad = Sp(c_sheetPadding[(u32)size]);
+        const u16 gap = Sp(c_sheetGap[(u32)size]);
         ElementOptions body = ElementOptions{}
                                   .Width(SizeFill())
                                   .Height(SizeFill())
                                   .Column()
                                   .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
-                                  .Padding(Padding(Sp(Theme::Spacing::XL)));
+                                  .Padding(Padding(pad));
         body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
-        ElementOptions content = Overlay::Internal::BodyContent(options, ComponentGap(size));
+        ElementOptions content = Overlay::Internal::BodyContent(options, gap);
         content.MinHeight(SizePercent(100));
         Overlay::Internal::BeginBody(frame, body, content);
         return true;
@@ -166,6 +173,7 @@ namespace UI::Sheet
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
         if (!frame || !frame->Emitted || frame->FooterOpen) return;
         const ComponentSize size = frame->Size;
+        const u16 padH = Sp(c_sheetPadding[(u32)size]);
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(SizeFit())
@@ -174,7 +182,7 @@ namespace UI::Sheet
                                             .AlignItems(AlignItems::Center)
                                             .Gap(ComponentGap(size))
                                             .FlexShrink(0)
-                                            .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                            .Padding(Padding(Sp(Theme::Spacing::L), padH))
                                             .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
         Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));

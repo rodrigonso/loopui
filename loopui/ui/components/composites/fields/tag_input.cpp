@@ -299,7 +299,7 @@ namespace UI::TagInput
         const i32 removeIndex = BuildChips(state, size, disabled);
         Element& field = TextInput::Begin(S("__tag_input_field"), state->Field, FieldOptions(options, state->Count > 0, fontSize, fieldInset, disabled));
         const TextInput::Result fieldResult = TextInput::End(state->Field);
-        if (!options.Style.BorderColor && !disabled && field.State.IsKeyboardActive())
+        if (!options.Style.BorderColor && options._Status == ValidationState::None && !disabled && field.State.IsKeyboardActive())
         {
             frame.Style.BorderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
         }

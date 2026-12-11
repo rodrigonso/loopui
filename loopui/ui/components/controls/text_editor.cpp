@@ -583,7 +583,7 @@ namespace UI::TextEditor
         view.ViewportHeight = state->ViewportHeight;
         view.SelectLineOnTripleClick = true;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
-        if (!options.Style.BorderColor && !options.Behavior.Disabled.Or(false) && state->Session.WasKeyboardActive)
+        if (!options.Style.BorderColor && options._Status == ValidationState::None && !options.Behavior.Disabled.Or(false) && state->Session.WasKeyboardActive)
         {
             outer.Style.BorderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
         }

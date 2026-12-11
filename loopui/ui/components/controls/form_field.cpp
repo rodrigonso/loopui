@@ -37,7 +37,7 @@ namespace UI
         {
             switch (size)
             {
-            case ComponentSize::Small: return Em(Theme::Type::Small);
+            case ComponentSize::Small: return Em(Theme::Type::Caption);
             case ComponentSize::Large: return Em(Theme::Type::Body);
             default: return Em(Theme::Type::Compact);
             }
@@ -45,7 +45,7 @@ namespace UI
 
         u16 MessageFontSize(ComponentSize size)
         {
-            return size == ComponentSize::Large ? Em(Theme::Type::Compact) : Em(Theme::Type::Small);
+            return size == ComponentSize::Large ? Em(Theme::Type::Small) : Em(Theme::Type::Caption);
         }
 
         void EmitMessageRow(const ActiveField& field)

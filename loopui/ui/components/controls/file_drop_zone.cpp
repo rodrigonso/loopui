@@ -49,16 +49,24 @@ namespace UI
             const f32 right = (f32)r.Right - half;
             const f32 bottom = (f32)r.Bottom - half;
 
+            Color strokeColor = data.DashColor;
+            if (!data.DragOver && !element->Behavior.Disabled && element->Behavior.Hoverable
+                && strokeColor == Theme::GetColor(Theme::ColorToken::Border))
+            {
+                const f32 hotT = element->State.SampleHotT();
+                if (hotT > 0.0f) strokeColor = Color::Lerp(strokeColor, Theme::GetColor(Theme::ColorToken::BorderHover), hotT);
+            }
+
             if (data.DragOver)
             {
                 const u16 cr = element->Style.BorderRadius.TopLeft;
-                Renderer::DrawRect(r, data.DashColor, (i16)stroke, cr, cr, cr, cr);
+                Renderer::DrawRect(r, strokeColor, (i16)stroke, cr, cr, cr, cr);
                 return;
             }
 
             const f32 cr = (f32)ClampCornerRadius(element->Style.BorderRadius.TopLeft, w, h);
-            const f32 dash = (f32)Sp(6);
-            const f32 gap = (f32)Sp(4);
+            const f32 dash = (f32)Sp(Theme::Spacing::S);
+            const f32 gap = (f32)Sp(Theme::Spacing::XS);
 
             Renderer::PathBuilder builder(GetArena(), 64);
             DrawDashedLine(builder, left + cr, top, right - cr, top, dash, gap);
@@ -76,7 +84,7 @@ namespace UI
             }
 
             Renderer::PathStyle style = {};
-            style.Stroke(data.DashColor, stroke).Cap(Renderer::PathStrokeCap::Round).AlignStrokeToPixelGrid();
+            style.Stroke(strokeColor, stroke).Cap(Renderer::PathStrokeCap::Round).AlignStrokeToPixelGrid();
             Renderer::DrawPath(builder.View(), style);
         }
 
@@ -188,7 +196,7 @@ namespace UI
                                       .AlignItems(AlignItems::Center)
                                       .JustifyContent(JustifyContent::Center)
                                       .BorderRadius(BorderRadius(Theme::PanelRadius()))
-                                      .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted))
+                                      .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken))
                                       .BorderColor(baseBorderColor)
                                       .RenderBackground(RenderDropZoneBackground);
 
@@ -209,11 +217,11 @@ namespace UI
         const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
         if (dragOver && !options.Style.BackgroundColor)
         {
-            element.Style.BackgroundColor = Color::Lerp(Theme::GetColor(Theme::ColorToken::SurfaceMuted), accent, 0.10f);
+            element.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::AccentSubtle);
         }
         else if (dragActive && !options.Style.BackgroundColor)
         {
-            element.Style.BackgroundColor = Color::Lerp(Theme::GetColor(Theme::ColorToken::SurfaceMuted), accent, 0.04f);
+            element.Style.BackgroundColor = Color::Lerp(Theme::GetColor(Theme::ColorToken::SurfaceSunken), accent, 0.05f);
         }
 
         const Color dashColor = options.Style.BorderColor.Or(dragOver ? accent : baseBorderColor);

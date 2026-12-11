@@ -89,7 +89,7 @@ namespace UI
                 if (data->FallbackIcon || data->FallbackColor.A > 0)
                 {
                     BorderRadius radius = element->Style.BorderRadius;
-                    const Color bg = data->FallbackColor.A > 0 ? data->FallbackColor : Theme::GetColor(Theme::ColorToken::SurfaceMuted);
+                    const Color bg = data->FallbackColor.A > 0 ? data->FallbackColor : Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
                     Renderer::FillRect(content, bg, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
                     if (data->FallbackIcon)
                     {

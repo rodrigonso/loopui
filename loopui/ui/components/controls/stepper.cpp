@@ -9,7 +9,11 @@ namespace UI
 {
     namespace
     {
-        constexpr u16 c_circleSize[(u32)ComponentSize::Count] = { 22, 28, 34 };
+        constexpr u16 c_circleSize[(u32)ComponentSize::Count] = {
+            DesignControlHeight(ComponentSize::Small),
+            DesignControlHeight(ComponentSize::Medium),
+            DesignControlHeight(ComponentSize::Large),
+        };
         constexpr u16 c_connectorThickness = 2;
 
         StepState ResolveState(const StepperItem& item, u32 index, u32 activeStep)
@@ -48,7 +52,7 @@ namespace UI
 
         void EmitStepCircle(u32 index, StepState state, Icons::Icon icon, ComponentSize size, u16 circlePx)
         {
-            Color fill = Theme::GetColor(Theme::ColorToken::SurfaceMuted);
+            Color fill = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
             Color fg = Theme::GetColor(Theme::ColorToken::TextSecondary);
             Color border = Chrome::EdgeColor(Chrome::Edge::Control);
 
@@ -66,12 +70,12 @@ namespace UI
             }
             else if (state == StepState::Error)
             {
-                fill = Theme::GetColor(Theme::ColorToken::Danger);
-                border = fill;
-                fg = Chrome::ContentOn(fill);
+                fill = Theme::GetColor(Theme::ColorToken::DangerSubtle);
+                border = Theme::GetColor(Theme::ColorToken::Danger);
+                fg = Theme::GetColor(Theme::ColorToken::Danger);
             }
 
-            const u16 fontSize = size == ComponentSize::Small ? Em(Theme::Type::Small) : Em(Theme::Type::Compact);
+            const u16 fontSize = size == ComponentSize::Small ? Em(Theme::Type::Caption) : Em(Theme::Type::Compact);
             ElementOptions circle = ElementOptions{}
                                         .Row()
                                         .Width(SizePixels(circlePx))
@@ -84,6 +88,10 @@ namespace UI
                                         .Border(Border(c_controlBorderWidth))
                                         .BorderColor(border)
                                         .BorderRadius(BorderRadius(circlePx / 2));
+            if (state == StepState::Active && fill.A == 255)
+            {
+                circle.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
+            }
 
             BeginContainer(S("__indicator"), circle);
             if (state == StepState::Completed)
@@ -152,7 +160,7 @@ namespace UI
 
         i32 clicked = -1;
         const u16 labelSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        const u16 descSize = size == ComponentSize::Large ? Em(Theme::Type::Compact) : Em(Theme::Type::Small);
+        const u16 descSize = size == ComponentSize::Large ? Em(Theme::Type::Small) : Em(Theme::Type::Caption);
 
         for (u32 i = 0; i < count; ++i)
         {

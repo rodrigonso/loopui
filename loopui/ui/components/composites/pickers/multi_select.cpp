@@ -71,7 +71,7 @@ namespace UI::MultiSelect
         {
             const CheckboxMetrics m = GetCheckboxMetrics(size, fontSize);
             const u16 radius = SquareCornerRadius((f32)m.Box);
-            const Color fill = checked ? Theme::GetColor(Theme::ColorToken::Accent) : Theme::GetColor(Theme::ColorToken::SurfaceMuted);
+            const Color fill = checked ? Theme::GetColor(Theme::ColorToken::Accent) : Theme::GetColor(Theme::ColorToken::SurfaceSunken);
             const Color border = checked ? fill : Chrome::EdgeColor(Chrome::Edge::Control);
 
             BeginContainer(S("__check"),
@@ -208,7 +208,15 @@ namespace UI::MultiSelect
         i64 removedChipIndex = -1;
         bool clearClicked = false;
 
-        const ButtonOptions btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
+        ButtonOptions btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
+        if (!options.Layout.Padding.Set && options._MaxVisibleChips > 0)
+        {
+            const ComponentMetrics metrics = GetComponentMetrics(size);
+            const u16 chipH = ChipHeight(ComponentSize::Small);
+            const f32 inner = ComputeControlHeightNoBorder(size);
+            const u16 padV = inner > (f32)chipH ? (u16)((inner - (f32)chipH) / 2.0f) : (u16)0;
+            btnOpts.Layout.Padding = Padding(padV, metrics.Insets.Right, padV, metrics.Insets.Left);
+        }
         Element& triggerElement = BeginButton<Result>(id, btnOpts);
         const u16 fontSize = PickerCore::FontSize(btnOpts);
 
