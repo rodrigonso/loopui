@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/filterable_list_view.h"
-#include "loopui/ui/components/composites/internal/filter_bar.h"
+#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -22,7 +22,7 @@ namespace UI::FilterableListView
     {
         TextInput::State* FilterInput = nullptr;
         ListView::State* InnerList = nullptr;
-        FilterBar::Session FilterSession = {};
+        FilterCore::Session FilterSession = {};
         u8 _FrameListStarted : 1 = false;
 
         Element* _FrameOuter = nullptr;
@@ -96,7 +96,7 @@ namespace UI::FilterableListView
         state->_FrameOuter = &outer;
 
         BorderRadius outerRadius = outerOpts.Style.BorderRadius.Or(BorderRadius(0));
-        const FilterBar::Result bar = FilterBar::Build(S("__flv_filter"), state->FilterInput, &state->FilterSession,
+        const FilterCore::Result bar = FilterCore::Build(S("__flv_filter"), state->FilterInput, &state->FilterSession,
             {
                 .Size = options._Size,
                 .Placeholder = options._Placeholder,
@@ -119,7 +119,7 @@ namespace UI::FilterableListView
     {
         S_FAIL_IF(state->_FrameListStarted);
 
-        const bool reseeded = FilterBar::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
+        const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
 
         const bool fitHeight = state->_FrameOuter->Layout.Height.Kind == SizeKind::Fit;
         const ComponentSize listSize = EffectiveComponentSize(state->_FrameSize);

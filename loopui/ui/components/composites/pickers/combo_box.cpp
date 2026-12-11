@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
-#include "loopui/ui/components/composites/internal/filter_bar.h"
+#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -29,7 +29,7 @@ namespace UI::ComboBox
         Overlay::FlyoutState Core = {};
         ListView::State* List = nullptr;
         TextInput::State* Search = nullptr;
-        FilterBar::Session SearchSession = {};
+        FilterCore::Session SearchSession = {};
         i64 SelectedIndex = -1;
 
         Element* _FrameTriggerBox = nullptr;
@@ -279,7 +279,7 @@ namespace UI::ComboBox
             if (!state->Search) state->Search = TextInput::MakeState(128);
             if (Overlay::IsFreshOpen(&state->Core)) state->SearchSession.FocusRequested = true;
 
-            const FilterBar::Result bar = FilterBar::Build(S("__cb_search"), state->Search, &state->SearchSession,
+            const FilterCore::Result bar = FilterCore::Build(S("__cb_search"), state->Search, &state->SearchSession,
                 {
                     .Size = state->_FrameSize,
                     .Placeholder = options._SearchPlaceholder ? options._SearchPlaceholder : S("Search..."),

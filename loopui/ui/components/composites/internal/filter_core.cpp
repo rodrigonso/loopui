@@ -1,8 +1,8 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/composites/internal/filter_bar.h"
+#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI::FilterBar
+namespace UI::FilterCore
 {
     Result Build(const SChar* id, TextInput::State* input, Session* session, const Params& params)
     {

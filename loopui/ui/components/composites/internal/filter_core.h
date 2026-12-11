@@ -2,7 +2,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 
-namespace UI::FilterBar
+namespace UI::FilterCore
 {
     struct Session
     {
