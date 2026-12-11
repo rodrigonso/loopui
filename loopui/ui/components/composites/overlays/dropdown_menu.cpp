@@ -452,7 +452,13 @@ namespace UI::DropdownMenu
                                                 .Column()
                                                 .AlignItems(AlignItems::Stretch)
                                                 .AlignContent(AlignContent::Start);
-            if (focusContent) contentOptions.KeyboardActivatable().Clickable().CaptureTab();
+            if (focusContent)
+            {
+                contentOptions.KeyboardActivatable()
+                    .Clickable()
+                    .CaptureTab()
+                    .SuppressKeyboardFocusRing(options.Behavior.SuppressKeyboardFocusRing.Or(true));
+            }
 
             Element& content = MakeElement(S("__dm_content"), contentOptions);
             BeginParent(&content);

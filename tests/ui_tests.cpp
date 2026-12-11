@@ -11282,6 +11282,142 @@ namespace
         Close(app);
     }
 
+    struct PopupFocusRingApp
+    {
+        static constexpr const SChar* c_labels[] = { S("Alpha"), S("Beta") };
+        static inline UI::DropdownMenu::State* Menu = nullptr;
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline UI::MultiSelect::State* Multi = nullptr;
+        static inline UI::TreeSelect::State* Tree = nullptr;
+        static inline UI::CommandPalette::State* Palette = nullptr;
+        static inline UI::TreeView::Node Nodes[2] = { { 1, 0, true }, { 2, 1, false } };
+        static inline UI::ListView::RowInfo Rows[2] = { { .Key = 1, .Height = 28.0f, .Selectable = true }, { .Key = 2, .Height = 28.0f, .Selectable = true } };
+        static inline bool AllowRing = false;
+        static inline const SChar* FocusedName = nullptr;
+        static inline bool FocusedSuppressed = false;
+
+        static SString LabelAt(i64 index, void*) { return SString_FromCStr(UI::GetArena(), c_labels[index]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Menu = UI::DropdownMenu::MakeState();
+            Combo = UI::ComboBox::MakeState();
+            Multi = UI::MultiSelect::MakeState();
+            Tree = UI::TreeSelect::MakeState();
+            Palette = UI::CommandPalette::MakeState();
+            AllowRing = FocusedSuppressed = false;
+            FocusedName = nullptr;
+        }
+
+        static void Shutdown()
+        {
+            UI::DropdownMenu::ReleaseState(Menu);
+            UI::ComboBox::ReleaseState(Combo);
+            UI::MultiSelect::ReleaseState(Multi);
+            UI::TreeSelect::ReleaseState(Tree);
+            UI::CommandPalette::ReleaseState(Palette);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
+            const UI::ButtonResult menuBtn = UI::Button(S("open_menu"), SString_Literal(frame, S("Menu")));
+            if (menuBtn.Activated()) UI::DropdownMenu::Open(Menu);
+            UI::ComboBox::Trigger(S("combo"), Combo, { .ItemCount = 2, .LabelAt = LabelAt }, UI::ComboBox::TriggerOptions{}.Width(UI::SizePixels(180)));
+            UI::MultiSelect::Build(S("multi"), Multi, { .ItemCount = 2, .LabelAt = LabelAt }, UI::MultiSelect::Options{}.Width(UI::SizePixels(180)));
+            UI::TreeSelect::Build(S("tree"), Tree, { .Nodes = Nodes, .NodeCount = 2, .LabelAt = LabelAt }, UI::TreeSelect::Options{}.Width(UI::SizePixels(180)));
+            if (UI::Button(S("open_palette"), SString_Literal(frame, S("Palette"))).Activated()) UI::CommandPalette::Open(Palette);
+            UI::EndContainer();
+
+            UI::DropdownMenu::Options menuOpts = {};
+            if (AllowRing) menuOpts.SuppressKeyboardFocusRing(false);
+            UI::DropdownMenu::Begin(S("menu"), Menu, UI::DropdownMenu::Params::FromResult(menuBtn), menuOpts);
+            UI::DropdownMenu::Item(S("m1"), Menu, SString_Literal(frame, S("One")));
+            UI::DropdownMenu::End(Menu);
+
+            UI::ComboBox::Options comboOpts = {};
+            if (AllowRing) comboOpts.SuppressKeyboardFocusRing(false);
+            UI::ComboBox::Begin(S("combo_flyout"), Combo, comboOpts);
+            for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo); ++i) UI::ComboBox::Item(Combo, i, LabelAt(i, nullptr));
+            UI::ComboBox::End(Combo);
+
+            UI::CommandPalette::Options paletteOpts = {};
+            if (AllowRing) paletteOpts.SuppressKeyboardFocusRing(false);
+            if (UI::ListView::State* list = UI::CommandPalette::Begin(S("palette"), Palette, { .Rows = { Rows, 2 } }, paletteOpts))
+            {
+                for (i64 i = 0; i < UI::ListView::BuildRowCount(list); ++i)
+                {
+                    const i64 row = UI::ListView::BuildRowIndex(list, i);
+                    UI::ListView::BeginRow(list, row);
+                    UI::Text(S("label"), LabelAt(row, nullptr));
+                    UI::ListView::EndRow(list);
+                }
+            }
+            UI::CommandPalette::End(Palette);
+
+            const UI::KeyboardFocusInfo focus = UI::GetKeyboardFocus();
+            const UI::Element* target = focus.TargetID.IsValid() ? UI::GetElement(focus.TargetID) : nullptr;
+            FocusedName = target ? UI::GetElementIDText(target->ID) : nullptr;
+            FocusedSuppressed = target && target->Behavior.SuppressKeyboardFocusRing;
+        }
+    };
+
+    void PopupFocusRingsSuppressedByDefault()
+    {
+        Session* app = OpenFor<PopupFocusRingApp>({ 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        auto CheckPopup = [&](const SChar* openCmd, const SChar* expectedID, bool supportsOptIn)
+        {
+            Do(engine, openCmd, __LINE__);
+            CHECK(PopupFocusRingApp::FocusedName && !SStr_Compare(PopupFocusRingApp::FocusedName, expectedID));
+            CHECK(PopupFocusRingApp::FocusedSuppressed);
+            if (supportsOptIn)
+            {
+                PopupFocusRingApp::AllowRing = true;
+                DO(engine, "wait --frames 2");
+                CHECK(PopupFocusRingApp::FocusedName && !SStr_Compare(PopupFocusRingApp::FocusedName, expectedID));
+                CHECK(!PopupFocusRingApp::FocusedSuppressed);
+                PopupFocusRingApp::AllowRing = false;
+            }
+            DO(engine, "key escape --wait");
+        };
+
+        CheckPopup(S("click open_menu --wait"), S("__dm_content"), true);
+        CheckPopup(S("click combo --wait"), S("__lv_scroll_content"), true);
+        CheckPopup(S("click multi --wait"), S("__lv_scroll_content"), false);
+        CheckPopup(S("click tree --wait"), S("__tv_scroll_content"), false);
+        UI::TreeSelect::Close(PopupFocusRingApp::Tree);
+        DO(engine, "wait --frames 2");
+        DO(engine, "click open_palette --wait");
+        const u64 filterX = QueryNumber(engine, S("query __cp_filter --fields geometry.border"), { S("geometry"), S("border"), S("x") })
+            + QueryNumber(engine, S("query __cp_filter --fields geometry.border"), { S("geometry"), S("border"), S("width") }) / 2;
+        const u64 filterBottom = QueryNumber(engine, S("query __cp_filter --fields geometry.border"), { S("geometry"), S("border"), S("y") })
+            + QueryNumber(engine, S("query __cp_filter --fields geometry.border"), { S("geometry"), S("border"), S("height") }) - 1;
+        auto SampleFilterEdge = [&]()
+        {
+            SChar cmd[64];
+            SStr_Format(cmd, S("ink --at %llu,%llu"), (unsigned long long)filterX, (unsigned long long)filterBottom);
+            const Json::Value* c = Json::Get(Automation::Result(Automation::Run(engine, cmd)), S("color"));
+            u64 h = 0;
+            for (const SChar* s = c && Json::IsString(c) ? Json::AsString(c) : S(""); *s; ++s) h = h * 31 + (u64)*s;
+            return h;
+        };
+        const u64 suppressedEdge = SampleFilterEdge();
+        PopupFocusRingApp::AllowRing = true;
+        DO(engine, "wait --frames 2");
+        const u64 focusedEdge = SampleFilterEdge();
+        CHECK(suppressedEdge != focusedEdge);
+        PopupFocusRingApp::AllowRing = false;
+        DO(engine, "wait --frames 2");
+        CHECK(SampleFilterEdge() == suppressedEdge);
+        CheckPopup(S("key tab --wait"), S("__lv_scroll_content"), true);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -11425,6 +11561,7 @@ namespace
         { "PaginationAndStepper", PaginationAndStepper },
         { "MultiSelectAndTreeSelect", MultiSelectAndTreeSelect },
         { "CommandPaletteFilterHeightStable", CommandPaletteFilterHeightStable },
+        { "PopupFocusRingsSuppressedByDefault", PopupFocusRingsSuppressedByDefault },
         { "Options", RunOptionsTests },
     };
 }
