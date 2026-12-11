@@ -10,13 +10,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
-### Changed
-
-- Made `UI::ElementID` an 8-byte explicit strong handle (removing implicit integer conversion and
-  moving the interned UTF-16 name off `ElementID` onto `UI::Element::IDText` with safe live lookup
-  via `UI::GetElementIDText(ElementID)`), replaced raw `u64` element IDs across UI/input/host
-  state (`FloatingRootID`, keyboard focus/scopes, `FrameRequester`), and upgraded
-  `UI::Toast::Handle` and `Http::RequestId` from `u32` aliases to distinct explicit strong handles.
+## [0.6.0] - 2026-12-10
 
 ### Added
 
@@ -60,6 +54,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Made `UI::ElementID` an 8-byte explicit strong handle (removing implicit integer conversion and
+  moving the interned UTF-16 name off `ElementID` onto `UI::Element::IDText` with safe live lookup
+  via `UI::GetElementIDText(ElementID)`), replaced raw `u64` element IDs across UI/input/host
+  state (`FloatingRootID`, keyboard focus/scopes, `FrameRequester`), and upgraded
+  `UI::Toast::Handle` and `Http::RequestId` from `u32` aliases to distinct explicit strong handles.
 - Simplified and unified the `loopui` CLI lifecycle and dispatch:
   - Merged `loopui dev` into `loopui start [app|path]`, which now builds or hot-reloads by default
     and accepts `--no-build`, `--restart`, `--config`, `--arch`, `--release-harness`, `--sdk`,
