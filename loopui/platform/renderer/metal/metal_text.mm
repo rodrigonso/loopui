@@ -1226,6 +1226,7 @@ namespace Renderer
             ClearFontCaches();
             ReleaseRasterScratch(&g_textState->GrayScratch);
             ReleaseRasterScratch(&g_textState->ColorScratch);
+            Typography::Internal::RefreshInstalledFamilies(nullptr);
             for (u32 index = g_textState->RegisteredFonts.Count; index > 0; --index)
             {
                 CGFontRef font = (CGFontRef)g_textState->RegisteredFonts.Data[index - 1];
@@ -1236,7 +1237,6 @@ namespace Renderer
             }
             SArray_ReleaseOwned(&g_textState->RegisteredFonts);
             [owner.RegisteredFontData removeAllObjects];
-            Typography::Internal::RefreshInstalledFamilies();
             GlyphAtlas::Shutdown();
             for (u32 index = 0; index < c_maxFramesInFlight; ++index)
             {
@@ -1351,7 +1351,7 @@ namespace Renderer
             [owner.RegisteredFontData addObject:data];
 
             ClearFontCaches();
-            Typography::Internal::RefreshInstalledFamilies();
+            Typography::Internal::RefreshInstalledFamilies(&g_textState->RegisteredFonts);
             Text::OnFontsChanged();
             return true;
         }

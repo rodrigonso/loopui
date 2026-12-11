@@ -468,12 +468,12 @@ namespace Renderer
         {
             if (width <= 0.0f || thickness <= 0.0f) return;
 
-            i32 left = (i32)floorf(x);
-            i32 right = (i32)ceilf(x + width);
-            i32 top = (i32)floorf(y);
-            i32 bottom = (i32)ceilf(y + thickness);
+            const i32 left = (i32)floorf(x);
+            const i32 right = (i32)ceilf(x + width);
+            const i32 pixelThickness = max(1, (i32)lroundf(thickness));
+            const i32 top = (i32)lroundf(y);
+            const i32 bottom = top + pixelThickness;
             if (right <= left) return;
-            if (bottom <= top) bottom = top + 1;
 
             FillRect({ left, top, right, bottom }, color);
         }
@@ -527,12 +527,19 @@ namespace Renderer
 
             const f32 underlineThickness = thicknessOverride > 0.0f ? thicknessOverride : metrics.UnderlineThickness;
             const f32 strikeThickness = thicknessOverride > 0.0f ? thicknessOverride : metrics.StrikethroughThickness;
+            const f32 lineTop = baselineY - metrics.Ascent;
+            const f32 lineBottom = baselineY + metrics.Descent + metrics.Leading;
+            const auto clampTop = [&](f32 y, f32 height) -> f32
+            {
+                if (y + height > lineBottom) y = max(lineTop, lineBottom - height);
+                return y;
+            };
 
             if (decorations & TextDecoration_DoubleUnderline)
             {
-                DrawDecorationLine(originX, baselineY + metrics.UnderlineOffset, drawWidth, underlineThickness, color);
-                DrawDecorationLine(originX, baselineY + metrics.UnderlineOffset + underlineThickness * 2.0f, drawWidth, underlineThickness,
-                    color);
+                const f32 y = clampTop(baselineY + metrics.UnderlineOffset, underlineThickness * 3.0f);
+                DrawDecorationLine(originX, y, drawWidth, underlineThickness, color);
+                DrawDecorationLine(originX, y + underlineThickness * 2.0f, drawWidth, underlineThickness, color);
             }
             else if (decorations & TextDecoration_WavyUnderline)
             {
@@ -540,16 +547,20 @@ namespace Renderer
             }
             else if (decorations & TextDecoration_DashedUnderline)
             {
-                DrawDashedDecorationLine(originX, baselineY + metrics.UnderlineOffset, drawWidth, underlineThickness, color);
+                DrawDashedDecorationLine(originX, clampTop(baselineY + metrics.UnderlineOffset, underlineThickness), drawWidth,
+                    underlineThickness, color);
             }
             else if (decorations & TextDecoration_Underline)
             {
-                DrawDecorationLine(originX, baselineY + metrics.UnderlineOffset, drawWidth, underlineThickness, color);
+                DrawDecorationLine(originX, clampTop(baselineY + metrics.UnderlineOffset, underlineThickness), drawWidth,
+                    underlineThickness, color);
             }
 
             if (decorations & TextDecoration_Strikethrough)
             {
-                DrawDecorationLine(originX, baselineY + metrics.StrikethroughOffset, drawWidth, strikeThickness, color);
+                const f32 strikeY = baselineY + metrics.StrikethroughOffset
+                    + (metrics.StrikethroughThickness - strikeThickness) * 0.5f;
+                DrawDecorationLine(originX, strikeY, drawWidth, strikeThickness, color);
             }
         }
 
