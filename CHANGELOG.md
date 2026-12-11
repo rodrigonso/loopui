@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-11
+
 ### Added
 
 - Added six new core UI components covering form ergonomics and navigation/flow:
