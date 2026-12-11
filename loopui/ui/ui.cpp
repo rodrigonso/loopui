@@ -140,12 +140,35 @@ namespace UI
         };
     }
 
+    namespace
+    {
+        f32 FocusRingDampen(Color focus)
+        {
+            const f32 delta = fabsf((f32)focus.Luminance() - (f32)Theme::GetColor(Theme::ColorToken::Background).Luminance()) / 255.0f;
+            const f32 scaled = 1.0f - (delta - 0.25f) * 0.75f;
+            return scaled < 0.50f ? 0.50f : (scaled > 1.0f ? 1.0f : scaled);
+        }
+    }
+
+    Color Internal::FocusedBorderColor()
+    {
+        const Color focus = Theme::GetColor(Theme::ColorToken::BorderFocus);
+        return focus.ScaleAlpha((Theme::Internal::IsActiveDark() ? 0.38f : 0.32f) * FocusRingDampen(focus));
+    }
+
     void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset)
     {
         if (t <= 0.0f) return;
-        const Rect32 ring = { rect.Left - offset, rect.Top - offset, rect.Right + offset, rect.Bottom + offset };
-        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), 2, (u16)(radius.TopLeft + offset),
-            (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
+        const i32 width = offset > 0 ? offset : 2;
+        const Color focus = Theme::GetColor(Theme::ColorToken::FocusRing);
+        const bool dark = Theme::Internal::IsActiveDark();
+        const f32 dampen = FocusRingDampen(focus);
+        const f32 haloAlpha = (dark ? 0.16f : 0.12f) * dampen;
+        const f32 edgeAlpha = (dark ? 0.32f : 0.28f) * dampen;
+        const Rect32 halo = { rect.Left - width, rect.Top - width, rect.Right + width, rect.Bottom + width };
+        Renderer::DrawRect(halo, focus.ScaleAlpha(t * haloAlpha), (i16)width, (u16)(radius.TopLeft + width),
+            (u16)(radius.TopRight + width), (u16)(radius.BottomRight + width), (u16)(radius.BottomLeft + width));
+        Renderer::DrawRect(rect, focus.ScaleAlpha(t * edgeAlpha), 1, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
     }
 
     namespace
@@ -993,7 +1016,7 @@ namespace UI
             const bool standardEdge = borderColor == controlBorder || borderColor == subtleBorder;
             if (standardEdge && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive())
             {
-                borderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
+                borderColor = Internal::FocusedBorderColor();
             }
             else if (standardEdge && element->Behavior.Hoverable)
             {

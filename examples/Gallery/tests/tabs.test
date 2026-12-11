@@ -86,13 +86,13 @@ assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.
 # Dragging a tab to the edge scrolls the strip.
 key Primary+1 --wait
 assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
-pointer move 86,234
-pointer down 86,234
-pointer move 120,234
-pointer move 1205,234
+pointer move 86,254
+pointer down 86,254
+pointer move 120,254
+pointer move 1205,254
 wait --frames 40
 assert --path page/documents_section/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
-pointer up 1205,234
+pointer up 1205,254
 wait
 assert tabs_event.text contains "Moved document 1 to position"
 assert documents.activeKey == 1

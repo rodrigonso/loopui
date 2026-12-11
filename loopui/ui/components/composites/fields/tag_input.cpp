@@ -300,7 +300,7 @@ namespace UI::TagInput
         const TextInput::Result fieldResult = TextInput::End(state->Field);
         if (!options.Style.BorderColor && options._Status == ValidationState::None && !disabled && field.State.IsKeyboardActive())
         {
-            frame.Style.BorderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
+            frame.Style.BorderColor = UI::Internal::FocusedBorderColor();
         }
         const f32 fieldFocusT = field.State.SampleFocusT();
 

@@ -50,7 +50,7 @@ touch move 1 500,350
 touch up 1 500,350 --wait
 assert page.scroll.y == 0
 # 1-finger tap on the Collections tab switches pages.
-touch down 1 516,135
-touch up 1 516,135 --wait
+touch down 1 560,141
+touch up 1 560,141 --wait
 assert open_palette
 

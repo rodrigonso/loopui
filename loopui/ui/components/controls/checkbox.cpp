@@ -57,7 +57,7 @@ namespace UI
         {
             const bool framed = options._Framed != 0;
             Color checkedColor = options._CheckedColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
-            Color uncheckedColor = options._UncheckedColor.Or(framed ? Color{} : Theme::GetColor(Theme::ColorToken::SurfaceSunken));
+            Color uncheckedColor = options._UncheckedColor.Or(framed ? Color{} : Chrome::FieldSurface());
 
             ComponentSize size = EffectiveComponentSize(options._Size);
             u16 fontSize = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());

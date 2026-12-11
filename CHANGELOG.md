@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- Refreshed the built-in Dark and Light themes with deeper neutral dark surfaces, translucent
+  dark-mode fields and crisp white light-mode fields, clearer control borders, lighter elevation
+  shadows, muted semantic status colors, soft-tinted badges, and a subtle translucent focus halo.
+- Increased default `ComponentSize` control heights (`Small` 28, `Medium` 32, `Large` 36 design
+  px) for more comfortable input and button proportions.
+- Changed `UI::Theme::DefaultAccent` to `Accent::Neutral`, added `UI::Theme::Accent::Indigo`, and
+  refined the preset accent palette.
+
 ## [0.6.1] - 2026-12-11
 
 ### Added
