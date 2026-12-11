@@ -10,13 +10,14 @@ namespace UI::NumberField
 {
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 7);
         Json::ObjectSet(arena, &value, S("value"), Json::MakeNumber(data.Value));
         Json::ObjectSet(arena, &value, S("min"), data.HasMin ? Json::MakeNumber(data.Min) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("max"), data.HasMax ? Json::MakeNumber(data.Max) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("step"), Json::MakeNumber(data.Step));
         Json::ObjectSet(arena, &value, S("decimals"), Json::MakeNumber(data.Decimals));
         Json::ObjectSet(arena, &value, S("editing"), Json::MakeBool(data.Editing));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -34,9 +35,11 @@ namespace UI::NumberField
         f64 _FrameMax = 0.0;
         f64 _FrameStep = 1.0;
         f64 _FramePageStep = 10.0;
+        f64 _FrameWheelDelta = 0.0;
         Padding _FrameStepperPadding = {};
         u16 _FrameFontSize = 0;
         u8 _FrameDecimals = 0;
+        ValidationState _FrameStatus = ValidationState::None;
         u8 _FrameHasMin : 1 = false;
         u8 _FrameHasMax : 1 = false;
         u8 _FrameDisabled : 1 = false;
@@ -215,19 +218,41 @@ namespace UI::NumberField
         state->_FrameMax = hi;
         state->_FrameStep = step;
         state->_FramePageStep = pageStep;
+        state->_FrameWheelDelta = 0.0;
         state->_FrameStepperPadding = fit.Button;
         state->_FrameFontSize = fontSize;
         state->_FrameDecimals = decimals;
+        state->_FrameStatus = options._Status;
         state->_FrameHasMin = options._Min.Set;
         state->_FrameHasMax = options._Max.Set;
         state->_FrameDisabled = disabled;
         state->_FrameWasFocused = TextInput::IsFocused(state->Field);
 
         ElementOptions defaults = ElementOptions{}.Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit());
-        state->_FrameRoot = &BeginContainer<Result>(id, MergeElementOptions(options, defaults));
+        ElementOptions rootOpts = MergeElementOptions(options, defaults);
+        if (!disabled && state->_FrameWasFocused)
+        {
+            rootOpts.Overflow(Overflow::Scroll).HideScrollbar();
+        }
+        state->_FrameRoot = &MakeElement<Result>(id, rootOpts);
+        BeginParent(state->_FrameRoot);
+
+        if (!disabled && state->_FrameWasFocused)
+        {
+            ReportScrollEnds(state->_FrameRoot, false, false, false, false);
+            ConsumeScrollEvents(state->_FrameRoot->ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta wheel)
+            {
+                if (wheel.Y == 0.0f) return;
+                const f64 magnitude = (evt.Modifiers & ::Input::Modifier::Shift) ? pageStep : step;
+                state->_FrameWheelDelta += wheel.Y < 0.0f ? magnitude : -magnitude;
+            });
+        }
 
         TextInput::Options fieldOptions = TextInput::Options{}
                                               .Placeholder(options._Placeholder)
+                                              .Prefix(options._Prefix)
+                                              .Suffix(options._Suffix)
+                                              .Status(options._Status)
                                               .Size(size)
                                               .Width(SizeFill())
                                               .MinWidth(SizePixels(0))
@@ -266,13 +291,14 @@ namespace UI::NumberField
         }
         EndContainer();
         const TextInput::Result field = TextInput::End(state->Field);
-        const ElementResult base = EndContainer();
         Element& root = *state->_FrameRoot;
         state->_FrameRoot = nullptr;
+        EndParent();
+        const ElementResult base = ResultFromElement(&root);
 
         if (field.Changed) state->Dirty = true;
 
-        f64 delta = 0.0;
+        f64 delta = state->_FrameWheelDelta;
         if (decrement) delta -= step;
         if (increment) delta += step;
         if (!disabled && field.Navigate.Valid && field.Navigate.DeltaY != 0)
@@ -302,6 +328,7 @@ namespace UI::NumberField
         data.Max = hi;
         data.Step = step;
         data.Decimals = decimals;
+        data.Status = state->_FrameStatus;
         data.HasMin = state->_FrameHasMin;
         data.HasMax = state->_FrameHasMax;
         data.Editing = state->Dirty;

@@ -17,13 +17,18 @@
 #include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/breadcrumb.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/card.h"
+#include "loopui/ui/components/controls/checkbox.h"
 #include "loopui/ui/components/controls/chip.h"
 #include "loopui/ui/components/controls/rich_text.h"
+#include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/controls/toggle.h"
+#include "loopui/ui/components/primitives/grid.h"
+#include "loopui/ui/components/primitives/image.h"
 #include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
@@ -8558,6 +8563,353 @@ namespace
         Close(app);
     }
 
+    struct Phase1ControlsApp
+    {
+        static inline UI::CheckState Check = UI::CheckState::Indeterminate;
+        static inline bool Toggled = false;
+        static inline u32 LoadingClicks = 0;
+        static inline bool ClearedFired = false;
+        static inline UI::TextInput::State* Text = nullptr;
+        static inline UI::NumberField::State* Number = nullptr;
+        static inline f64 NumValue = 10.0;
+        static inline UI::TagInput::State* Tags = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Check = UI::CheckState::Indeterminate;
+            Toggled = false;
+            LoadingClicks = 0;
+            ClearedFired = false;
+            Text = UI::TextInput::MakeState(64);
+            Number = UI::NumberField::MakeState();
+            NumValue = 10.0;
+            Tags = UI::TagInput::MakeState(0, 16);
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Text);
+            UI::NumberField::ReleaseState(Number);
+            UI::TagInput::ReleaseState(Tags);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8).Padding(UI::Padding(12)));
+            {
+                UI::BeginContainer(S("row1"), UI::ElementOptions{}.Row().Gap(8).AlignItems(UI::AlignItems::Center));
+                {
+                    const UI::CheckboxResult cb = UI::Checkbox(S("cb_ind"), Check, SString_Literal(frame, S("Select all")));
+                    if (cb.Toggled) Check = (Check == UI::CheckState::Checked) ? UI::CheckState::Unchecked : UI::CheckState::Checked;
+
+                    if (UI::Button(S("btn_load"), SString_Literal(frame, S("Saving")), UI::ButtonOptions{}.Primary().Loading()).Activated())
+                        ++LoadingClicks;
+                    if (UI::Button(S("btn_tog"), SString_Literal(frame, S("Bold")), UI::ButtonOptions{}.Toggled(Toggled)).Activated())
+                        Toggled = !Toggled;
+
+                    UI::Badge(S("bd_ok"), SString_Literal(frame, S("OK")), UI::BadgeOptions{}.Success());
+                    UI::Badge(S("bd_warn"), SString_Literal(frame, S("Warn")), UI::BadgeOptions{}.Warning());
+                    UI::Badge(S("bd_info"), SString_Literal(frame, S("Info")), UI::BadgeOptions{}.Info());
+                    UI::Badge(S("bd_dot"), SString{}, UI::BadgeOptions{}.Danger().Dot());
+                    UI::BadgeCount(S("bd_cnt"), 120, 99, UI::BadgeOptions{}.Accent());
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("row2"), UI::ElementOptions{}.Row().Gap(8).AlignItems(UI::AlignItems::Center));
+                {
+                    const UI::TextInput::Result ti = UI::TextInput::Build(S("ti"), Text,
+                        UI::TextInput::Options{}.Width(UI::SizePixels(220)).Status(UI::ValidationState::Error).Clearable().Prefix(S("$")).Suffix(S("USD")));
+                    if (ti.Cleared) ClearedFired = true;
+
+                    const UI::NumberField::Result nf = UI::NumberField::Build(S("nf"), Number, NumValue,
+                        UI::NumberField::Options{}.Range(0.0, 100.0).Step(2.0).Status(UI::ValidationState::Warning).Prefix(S("$")).Suffix(S("kg")));
+                    if (nf.Changed) NumValue = nf.Value;
+                }
+                UI::EndContainer();
+
+                UI::TagInput::Build(S("tags"), Tags,
+                    UI::TagInput::Options{}.Width(UI::SizePixels(360)).Status(UI::ValidationState::Success).Delimiters(S(",;")));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Phase1ControlsAndInputs()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase1ControlsApp::Initialize;
+        config.Shutdown = Phase1ControlsApp::Shutdown;
+        config.Build = Phase1ControlsApp::Build;
+        Session* app = OpenApp(config, { 720, 420 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+
+        // Tri-state checkbox
+        DO(engine, "assert cb_ind.indeterminate == true");
+        DO(engine, "assert cb_ind.checkState == indeterminate");
+        DO(engine, "assert cb_ind.checked == false");
+        DO(engine, "click cb_ind --wait");
+        DO(engine, "assert cb_ind.indeterminate == false");
+        DO(engine, "assert cb_ind.checkState == checked");
+        DO(engine, "assert cb_ind.checked == true");
+
+        // Button loading (non-activatable, looping spinner does not block settle) & toggled
+        DO(engine, "assert btn_load.loading == true");
+        FAILS(engine, "click btn_load", "disabled_target");
+        CHECK(Phase1ControlsApp::LoadingClicks == 0);
+        DO(engine, "assert btn_tog.toggled == false");
+        DO(engine, "click btn_tog --wait");
+        DO(engine, "assert btn_tog.toggled == true");
+
+        // Semantic badges, dot badge, and count cap badge
+        DO(engine, "assert bd_ok.variant == success");
+        DO(engine, "assert bd_warn.variant == warning");
+        DO(engine, "assert bd_info.variant == info");
+        DO(engine, "assert bd_dot.dot == true");
+        DO(engine, "assert bd_cnt.label == 99+");
+
+        // TextInput validation status, prefix/suffix, and clearable button
+        DO(engine, "assert ti.status == error");
+        DO(engine, "assert --in ti __prefix");
+        DO(engine, "assert --in ti __suffix");
+        DO(engine, "type ti 42 --wait");
+        DO(engine, "assert ti.value == 42");
+        DO(engine, "click --in ti __text_input_clear_button --wait");
+        DO(engine, "assert ti.value == ''");
+        CHECK(Phase1ControlsApp::ClearedFired);
+
+        // NumberField status, prefix/suffix, and focused mouse-wheel stepping (unfocused does not steal scroll)
+        DO(engine, "assert nf.status == warning");
+        DO(engine, "assert --in nf __prefix");
+        DO(engine, "assert --in nf __suffix");
+        FAILS(engine, "scroll nf --by 0,-3", "unsupported_target");
+        DO(engine, "click --in nf __field --wait");
+        DO(engine, "scroll nf --by 0,-3 --wait");
+        DO(engine, "assert nf.value == 12");
+        DO(engine, "scroll nf --by 0,3 --wait");
+        DO(engine, "assert nf.value == 10");
+
+        // TagInput status, custom delimiters, and growable capacity (maxTags == 0)
+        DO(engine, "assert tags.status == success");
+        DO(engine, "type --in tags __tag_input_field 'alpha;beta,' --wait");
+        DO(engine, "assert tags.count == 2");
+        for (u32 i = 0; i < 20; ++i)
+        {
+            SChar buf[16];
+            const u32 len = SStr_Format(buf, S("t%u"), i);
+            CHECK(UI::TagInput::Add(Phase1ControlsApp::Tags, buf, len));
+        }
+        CHECK(UI::TagInput::Count(Phase1ControlsApp::Tags) == 22);
+
+        Close(app);
+    }
+
+    struct Phase1InteractiveApp
+    {
+        static inline i32 SegSingle = 0;
+        static inline bool SegMulti[3] = { true, false, false };
+        static inline f32 VertVal = 40.0f;
+        static inline f32 VertLow = 20.0f;
+        static inline f32 VertHigh = 80.0f;
+        static inline UI::SplitView::State* Split = nullptr;
+        static inline UI::RichText::State* Rich = nullptr;
+        static inline i32 RichClicked = -1;
+        static inline bool BreadcrumbOverflow = false;
+        static inline i32 BreadcrumbClicked = -1;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            SegSingle = 0;
+            SegMulti[0] = true;
+            SegMulti[1] = false;
+            SegMulti[2] = false;
+            VertVal = 40.0f;
+            VertLow = 20.0f;
+            VertHigh = 80.0f;
+            Split = UI::SplitView::MakeState(0.4f);
+            Rich = UI::RichText::MakeState();
+            const UI::RichText::Span spans[] = {
+                { .Start = 0, .Length = 5, .LinkId = 0u },
+                { .Start = 10, .Length = 6, .LinkId = 1u },
+            };
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::RichText::Set(Rich, SString_Literal(scratch.Arena, S("First and Second links")), spans, 2);
+            SArena_EndScratch(scratch);
+            RichClicked = -1;
+            BreadcrumbOverflow = false;
+            BreadcrumbClicked = -1;
+        }
+
+        static void Shutdown()
+        {
+            UI::SplitView::ReleaseState(Split);
+            UI::RichText::ReleaseState(Rich);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8).Padding(UI::Padding(10)));
+            {
+                // SegmentedButton (disabled item + arrow nav) and SegmentedButtonMulti
+                UI::BeginContainer(S("seg_row"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Center));
+                {
+                    UI::SegmentedButtonItem items[] = {
+                        { SString_Literal(frame, S("Day")), {}, false },
+                        { SString_Literal(frame, S("Week")), {}, true },
+                        { SString_Literal(frame, S("Month")), {}, false },
+                    };
+                    const UI::SegmentedButtonResult sr = UI::SegmentedButton(S("seg_single"), items, 3, SegSingle);
+                    if (sr.ClickedIndex >= 0) SegSingle = sr.ClickedIndex;
+
+                    UI::SegmentedButtonItem multiItems[] = {
+                        { SString_Literal(frame, S("B")) },
+                        { SString_Literal(frame, S("I")) },
+                        { SString_Literal(frame, S("U")) },
+                    };
+                    const UI::SegmentedButtonResult mr = UI::SegmentedButtonMulti(S("seg_multi"), multiItems, 3, SegMulti);
+                    if (mr.ClickedIndex >= 0) SegMulti[mr.ClickedIndex] = !SegMulti[mr.ClickedIndex];
+                }
+                UI::EndContainer();
+
+                // Vertical Slider + Vertical RangeSlider + Vertical Toolbar + Image fallback + Avatar fallback
+                UI::BeginContainer(S("mid_row"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Start));
+                {
+                    VertVal = UI::Slider(S("v_slider"), VertVal, UI::SliderOptions{}.Vertical().ShowTicks().TickInterval(20.0f).ShowValue().Height(UI::SizePixels(120))).Value;
+                    const UI::RangeSliderResult vr = UI::RangeSlider(S("v_range"), VertLow, VertHigh, UI::SliderOptions{}.Vertical().ShowValue().Height(UI::SizePixels(120)));
+                    VertLow = vr.Low;
+                    VertHigh = vr.High;
+
+                    UI::BeginToolbar(S("v_toolbar"), UI::ToolbarOptions{}.Column().Framed().Height(UI::SizePixels(120)));
+                    UI::IconButton(S("tb_a"), Icons::Id::Add);
+                    UI::ToolbarSeparator(S("tb_sep"));
+                    UI::IconButton(S("tb_b"), Icons::Id::Remove);
+                    UI::EndToolbar();
+
+                    UI::Image(S("img_fallback"), ::Image::Handle{},
+                        UI::ImageOptions{}.Width(UI::SizePixels(48)).Height(UI::SizePixels(48)).FallbackIcon(Icons::Id::Picture));
+                    UI::Avatar(S("av_fallback"), SString_Literal(frame, S("Ada Lovelace")), UI::AvatarOptions{}.Image(::Image::Handle{}));
+
+                    const UI::RichText::Result rr = UI::RichText::Build(S("rt"), Rich, UI::RichText::Options{}.Width(UI::SizePixels(220)));
+                    if (rr.ClickedLink) RichClicked = (i32)*rr.ClickedLink;
+                }
+                UI::EndContainer();
+
+                // Collapsible SplitView
+                UI::SplitView::Begin(S("sv"), Split, UI::SplitView::Options{}.Width(UI::SizePixels(320)).Height(UI::SizePixels(60)).Collapsible());
+                UI::SplitView::BeginItem(Split, 0);
+                UI::Text(S("sv_p0"), SString_Literal(frame, S("Pane 0")));
+                UI::SplitView::EndItem(Split);
+                UI::SplitView::BeginItem(Split, 1);
+                UI::Text(S("sv_p1"), SString_Literal(frame, S("Pane 1")));
+                UI::SplitView::EndItem(Split);
+                UI::SplitView::End(Split);
+
+                // Exact-track Grid (3 columns, 320px width, 10px gap -> 100px each)
+                UI::BeginGrid(S("grid3"), UI::GridOptions{}.Columns(3).Gap(10).Width(UI::SizePixels(320)));
+                for (u32 i = 0; i < 3; ++i)
+                    UI::MakeElement(UI::KeyedID(S("gcell"), i), UI::ElementOptions{}.Height(UI::SizePixels(20)));
+                UI::EndGrid();
+
+                // Collapsible Breadcrumb with custom separator
+                const UI::BreadcrumbItem crumbs[] = {
+                    { SString_Literal(frame, S("Root")) },
+                    { SString_Literal(frame, S("A")) },
+                    { SString_Literal(frame, S("B")) },
+                    { SString_Literal(frame, S("C")) },
+                    { SString_Literal(frame, S("Leaf")) },
+                };
+                const UI::BreadcrumbResult bc = UI::Breadcrumb(S("bc"), crumbs, 5,
+                    UI::BreadcrumbOptions{}.MaxItems(3).Separator(Icons::Id::ArrowRight));
+                if (bc.OverflowClicked) BreadcrumbOverflow = true;
+                if (bc.Clicked >= 0) BreadcrumbClicked = bc.Clicked;
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Phase1InteractiveAndLayout()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase1InteractiveApp::Initialize;
+        config.Shutdown = Phase1InteractiveApp::Shutdown;
+        config.Build = Phase1InteractiveApp::Build;
+        Session* app = OpenApp(config, { 760, 560 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+
+        auto Border = [&](const SChar* line, const SChar* field) { return QueryNumber(engine, line, { S("geometry"), S("border"), field }); };
+
+        // SegmentedButton disabled item & roving keyboard navigation + multi-select
+        FAILS(engine, "click --in seg_single __segment:1", "disabled_target");
+        DO(engine, "assert seg_single.activeIndex == 0");
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "key enter --wait");
+        DO(engine, "assert seg_single.activeIndex == 2");
+
+        DO(engine, "click --in seg_multi __segment:2 --wait");
+        CHECK(Phase1InteractiveApp::SegMulti[0] && !Phase1InteractiveApp::SegMulti[1] && Phase1InteractiveApp::SegMulti[2]);
+        DO(engine, "click --in seg_multi __segment:0 --wait");
+        CHECK(!Phase1InteractiveApp::SegMulti[0] && Phase1InteractiveApp::SegMulti[2]);
+
+        // Vertical Slider & RangeSlider
+        DO(engine, "assert v_slider.vertical == true");
+        DO(engine, "assert v_range.vertical == true");
+        CHECK(Border(S("query v_slider --fields geometry.border"), S("height")) > Border(S("query v_slider --fields geometry.border"), S("width")));
+        DO(engine, "click v_slider --wait");
+        const u64 afterClickVal = QueryNumber(engine, S("query v_slider --fields data"), { S("data"), S("value") });
+        DO(engine, "key arrow-up --wait");
+        const u64 afterUpVal = QueryNumber(engine, S("query v_slider --fields data"), { S("data"), S("value") });
+        CHECK(afterUpVal > afterClickVal);
+
+        // Vertical Toolbar separator flips horizontally
+        CHECK(Border(S("query tb_sep --fields geometry.border"), S("width")) > Border(S("query tb_sep --fields geometry.border"), S("height")));
+
+        // Image fallback renders placeholder surface + icon ink; Avatar falls back cleanly
+        DO(engine, "assert img_fallback.ready == false");
+        const Json::Value* imgInk = Automation::Result(DO(engine, "ink img_fallback"));
+        CHECK(imgInk && Json::AsUInt(Json::Get(Json::Get(imgInk, S("bounds")), S("width")), 0) > 0);
+        DO(engine, "assert av_fallback.initials == AL");
+
+        // RichText keyboard focusable links (Tab from tb_b lands on rt)
+        DO(engine, "click tb_b --wait");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert rt.focusedLink == 0");
+        DO(engine, "key enter --wait");
+        CHECK(Phase1InteractiveApp::RichClicked == 0);
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert rt.focusedLink == 1");
+        DO(engine, "key enter --wait");
+        CHECK(Phase1InteractiveApp::RichClicked == 1);
+
+        // Collapsible SplitView: collapse pane 0 programmatically, restore via divider double-click
+        UI::SplitView::ToggleCollapse(Phase1InteractiveApp::Split, 0);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert sv.collapsedPane == 0");
+        CHECK(UI::SplitView::IsCollapsed(Phase1InteractiveApp::Split, 0));
+        DO(engine, "click --count 2 --in sv __handle --wait");
+        DO(engine, "assert sv.collapsedPane == null");
+        CHECK(!UI::SplitView::IsCollapsed(Phase1InteractiveApp::Split, 0));
+
+        // Exact-track Grid: 3 cols in 320px with 10px gap -> 100px each
+        CHECK(Border(S("query gcell:0 --fields geometry.border"), S("width")) == 100);
+        CHECK(Border(S("query gcell:1 --fields geometry.border"), S("width")) == 100);
+        CHECK(Border(S("query gcell:2 --fields geometry.border"), S("width")) == 100);
+
+        // Collapsible Breadcrumb
+        DO(engine, "assert bc.collapsedCount == 2");
+        DO(engine, "click --in bc __ellipsis --wait");
+        CHECK(Phase1InteractiveApp::BreadcrumbOverflow);
+        DO(engine, "click --in bc __crumb:0 --wait");
+        CHECK(Phase1InteractiveApp::BreadcrumbClicked == 0);
+>>>>>>> 396c7b7 (Close Phase 1 core UI component gaps across controls, inputs, and layout)
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -8685,6 +9037,8 @@ namespace
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
         { "IconInkCentersVertically", IconInkCentersVertically },
+        { "Phase1ControlsAndInputs", Phase1ControlsAndInputs },
+        { "Phase1InteractiveAndLayout", Phase1InteractiveAndLayout },
         { "Options", RunOptionsTests },
     };
 }

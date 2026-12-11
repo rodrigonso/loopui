@@ -4,6 +4,7 @@
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
+#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -16,17 +17,19 @@ namespace UI::TextInput
     struct Result::Data
     {
         TextCore::EditRenderData Edit = {};
+        ValidationState Status = ValidationState::None;
         bool Password = false;
         bool Masked = false;
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 8);
+        Json::Value value = Json::MakeObject(arena, 9);
         TextCore::CaptureEditData(arena, &value, data.Edit, data.Masked);
         Json::ObjectSet(arena, &value, S("multiline"), Json::MakeBool(data.Edit.Frame.Multiline));
         Json::ObjectSet(arena, &value, S("password"), Json::MakeBool(data.Password));
         Json::ObjectSet(arena, &value, S("masked"), Json::MakeBool(data.Masked));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -36,6 +39,15 @@ namespace UI::TextInput
 
         constexpr ComponentSize c_affixButtonSize = ComponentSize::Small;
         constexpr u16 c_affixDividerHeightDesign = 16;
+
+        void RenderAffixText(const SChar* id, const SChar* text, u16 fontSize)
+        {
+            if (text && text[0])
+            {
+                Text(id, SString_FromCStr(GetArena(), text),
+                    TextOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0).TextWrap(TextWrap::NoWrap));
+            }
+        }
 
         ButtonOptions AffixButtonOptions(u16 fontSize)
         {
@@ -86,6 +98,7 @@ namespace UI::TextInput
             u8 AutoFocus : 1 = false;
             u8 LeadingButtonClicked : 1 = false;
             u8 TrailingButtonClicked : 1 = false;
+            u8 ClearClicked : 1 = false;
         };
         BuildFrame _Frame = {};
     };
@@ -263,7 +276,7 @@ namespace UI::TextInput
         state->_Frame.MinLines = options._MinLines;
         state->_Frame.MaxLines = options._MaxLines;
 
-        ElementOptions defaults = Chrome::FieldFrame(size, options._Style)
+        ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status)
                                       .Width(SizeFill())
                                       .MinWidth(fitToText ? SizePixels(0) : SizePixels(Sp(c_minFieldWidthDesign)))
                                       .Height(SizeFit())
@@ -271,15 +284,22 @@ namespace UI::TextInput
                                       .AlignItems(multiline ? AlignItems::Start : AlignItems::Center)
                                       .KeyboardActivatable();
 
-        bool revealButton = password && options._Revealable && !options._TrailingButton;
+        const bool disabled = options.Behavior.Disabled.Or(false);
+        const bool revealButton = password && options._Revealable && !options._TrailingButton;
+        const bool canClear = options._Clearable && !options._ReadOnly && !disabled && !revealButton && !options._TrailingButton;
+        const SString liveText = TextCore::PeekText(state->Edit);
+        const bool showClearButton = canClear && liveText.Data && liveText.Data->Length > 0;
+
         Icons::Icon trailingButton = options._TrailingButton;
         if (revealButton) trailingButton = state->Revealed ? IconId::Hide : IconId::View;
+        else if (showClearButton) trailingButton = IconId::Clear;
 
+        const Icons::Icon trailingLayoutIcon = trailingButton ? trailingButton : (canClear ? Icons::Icon(IconId::Clear) : Icons::Icon{});
         ButtonOptions affixButton = AffixButtonOptions(fontSize);
-        if ((options._LeadingButton || trailingButton) && !options.Layout.Padding)
+        if ((options._LeadingButton || trailingLayoutIcon) && !options.Layout.Padding)
         {
             u16 inset = AffordanceInset(size);
-            Icons::Icon measured = trailingButton ? trailingButton : options._LeadingButton;
+            Icons::Icon measured = trailingLayoutIcon ? trailingLayoutIcon : options._LeadingButton;
             Padding padding = metrics.Insets;
 
             if (!multiline && options._Style == FieldStyle::Outlined && !options.Layout.Height.Set)
@@ -326,11 +346,14 @@ namespace UI::TextInput
             Icon(S("__leading_icon"), options._LeadingIcon, affixOpts);
         }
 
+        RenderAffixText(S("__prefix"), options._Prefix, fontSize);
+
         Result::Data* renderData = &container.DataAs<Result>();
         *renderData = {};
         renderData->Edit.ReadOnly = options._ReadOnly;
         renderData->Edit.EditorIdentity = container.ID;
         renderData->Edit.Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+        renderData->Status = options._Status;
         renderData->Password = password;
         renderData->Masked = masked;
 
@@ -374,12 +397,15 @@ namespace UI::TextInput
             state->_Frame.Scrollbar = bar.Box;
         }
 
+        RenderAffixText(S("__suffix"), options._Suffix, fontSize);
+
         if (options._TrailingIcon)
         {
             Icon(S("__trailing_icon"), options._TrailingIcon, affixOpts);
         }
 
         state->_Frame.TrailingButtonClicked = false;
+        state->_Frame.ClearClicked = false;
         if (trailingButton)
         {
             BeginContainer(S("__text_input_trailing_cluster"), ElementOptions{}
@@ -391,15 +417,16 @@ namespace UI::TextInput
                                                                    .AlignItems(AlignItems::Center)
                                                                    .AlignSelf(AlignSelf::Center));
             {
-                if (options._TrailingButtonDivider)
+                if (options._TrailingButtonDivider && !showClearButton)
                 {
                     Divider(S("__text_input_trailing_divider"),
                         DividerOptions{}.Vertical().Height(SizePixels(Sp(c_affixDividerHeightDesign))).AlignSelf(AlignSelf::Center));
                 }
 
-                bool clicked =
-                    IconButton(S("__text_input_trailing_button"), trailingButton, affixButton).Activated();
-                if (!revealButton) state->_Frame.TrailingButtonClicked = clicked;
+                const SChar* buttonID = showClearButton ? S("__text_input_clear_button") : S("__text_input_trailing_button");
+                bool clicked = IconButton(buttonID, trailingButton, affixButton).Activated();
+                if (showClearButton) state->_Frame.ClearClicked = clicked;
+                else if (!revealButton) state->_Frame.TrailingButtonClicked = clicked;
                 else if (clicked)
                 {
                     state->Revealed = !state->Revealed;
@@ -466,7 +493,15 @@ namespace UI::TextInput
         view.SelectLineOnTripleClick = multiline;
         const bool caretAtStart = TextCore::GetCursor(edit) == 0 && TextCore::GetMark(edit) == 0;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, edit, containerResult, view);
-        const bool changed = outcome.Changed;
+        bool cleared = false;
+        if (frame.ClearClicked && !TextCore::GetConfig(edit).ReadOnly)
+        {
+            TextCore::Clear(edit);
+            TextCore::RequestEditFocus(&state->Session, false);
+            UI::RequestNextFrame(UI::FrameReason::Input);
+            cleared = true;
+        }
+        const bool changed = outcome.Changed || cleared;
         const bool backspaceAtStart = caretAtStart && containerResult.Edit.Valid
             && containerResult.Edit.Op == Input::EditOp::Delete && containerResult.Edit.DeltaX < 0;
 
@@ -512,6 +547,7 @@ namespace UI::TextInput
 
         Result result = MakeResult<Result>(containerResult);
         result.Changed = changed;
+        result.Cleared = cleared;
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
         result.BackspaceAtStart = backspaceAtStart;

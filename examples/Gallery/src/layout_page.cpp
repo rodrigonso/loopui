@@ -314,6 +314,11 @@ namespace Gallery
             for (u32 i = 0; i < c_longCrumbCount; i++) longCrumbs[i] = { Label(c_longCrumbLabels[i]) };
             UI::Breadcrumb(S("breadcrumb_narrow"), longCrumbs, c_longCrumbCount, UI::BreadcrumbOptions{}.Small().MaxWidth(UI::SizePixels(UI::Sp(360))));
             Hint(S("breadcrumb_hint"), S("Small, in a narrow space: labels truncate rather than wrap."));
+
+            const UI::BreadcrumbItem deepCrumbs[] = {
+                { Label(S("Root")) }, { Label(S("Packages")) }, { Label(S("UI")) }, { Label(S("Controls")) }, { Label(S("Breadcrumb")) },
+            };
+            UI::Breadcrumb(S("breadcrumb_collapsed"), deepCrumbs, 5, UI::BreadcrumbOptions{}.MaxItems(3));
             EndSection();
         }
 

@@ -12,12 +12,16 @@ namespace UI::SplitView
         f32 Position = 0.0f;
         f32 Fraction = 0.0f;
         f32 InitialFraction = 0.0f;
+        f32 RestoreFraction = 0.0f;
         f32 Available = 0.0f;
 
         Element* Root = nullptr;
         Element* First = nullptr;
+        Element* Second = nullptr;
         bool Vertical = false;
         bool Proportional = false;
+        bool Collapsible = false;
+        i8 CollapsedPane = -1;
         f32 MinFirst = 0.0f;
         f32 MinSecond = 0.0f;
         f32 Step = 0.0f;
@@ -109,6 +113,30 @@ namespace UI::SplitView
             return options;
         }
 
+        f32 CollapsedPosition(const State* state) { return state->CollapsedPane == 0 ? 0.0f : state->Available; }
+
+        void ResolvePaneSizes(const State* state, u32 pane, Size* main, Size* minimum)
+        {
+            const bool collapsed = state->CollapsedPane == (i8)pane;
+            if (collapsed)
+            {
+                *main = SizePixels(0);
+                *minimum = SizePixels(0);
+                return;
+            }
+            *main = pane == 0 ? (state->Available > 0.0f ? SizePixels((u16)state->Position) : SizePercent((u16)(state->Fraction * 100.0f + 0.5f))) : SizeFill();
+            *minimum = SizePixels((u16)(pane == 0 ? state->MinFirst : state->MinSecond));
+        }
+
+        void ApplyPaneLayout(LayoutSpec* layout, const State* state, u32 pane)
+        {
+            Size main = {};
+            Size minimum = {};
+            ResolvePaneSizes(state, pane, &main, &minimum);
+            (state->Vertical ? layout->Height : layout->Width) = main;
+            (state->Vertical ? layout->MinHeight : layout->MinWidth) = minimum;
+        }
+
         f32 NavigatedPosition(const State* state, const UI::Input::NavigateInfo& nav, f32 position)
         {
             const i32 along = state->Vertical ? nav.DeltaY : nav.DeltaX;
@@ -135,6 +163,8 @@ namespace UI::SplitView
         state->Position = -1.0f;
         state->Fraction = fraction;
         state->InitialFraction = fraction;
+        state->RestoreFraction = fraction;
+        state->CollapsedPane = -1;
         return state;
     }
 
@@ -145,15 +175,46 @@ namespace UI::SplitView
     void SetPosition(State* state, f32 position)
     {
         if (!state) return;
+        state->CollapsedPane = -1;
         state->Position = max(0.0f, position);
         if (state->Available > 0.0f) state->Fraction = state->Position / state->Available;
     }
 
+    bool IsCollapsed(const State* state, u32 pane)
+    {
+        return state && pane <= 1 && state->CollapsedPane == (i8)pane;
+    }
+
+    void SetCollapsed(State* state, u32 pane, bool collapsed)
+    {
+        if (!state || pane > 1) return;
+        if (collapsed)
+        {
+            if (state->CollapsedPane < 0 && state->Fraction > 0.0f && state->Fraction < 1.0f)
+                state->RestoreFraction = state->Fraction;
+            state->CollapsedPane = (i8)pane;
+            if (state->Available > 0.0f) state->Position = CollapsedPosition(state);
+        }
+        else if (state->CollapsedPane == (i8)pane)
+        {
+            state->CollapsedPane = -1;
+            state->Fraction = state->RestoreFraction > 0.0f && state->RestoreFraction < 1.0f ? state->RestoreFraction : state->InitialFraction;
+            if (state->Available > 0.0f) state->Position = ClampPosition(state, state->Fraction * state->Available);
+        }
+    }
+
+    void ToggleCollapse(State* state, u32 pane)
+    {
+        if (!state || pane > 1) return;
+        SetCollapsed(state, pane, !IsCollapsed(state, pane));
+    }
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 4);
+        Json::Value value = Json::MakeObject(arena, 5);
         Json::ObjectSet(arena, &value, S("position"), Json::MakeNumber(data.Position));
         Json::ObjectSet(arena, &value, S("available"), Json::MakeNumber(data.Available));
+        Json::ObjectSet(arena, &value, S("collapsedPane"), data.CollapsedPane >= 0 ? Json::MakeNumber(data.CollapsedPane) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("vertical"), Json::MakeBool(data.Vertical));
         Json::ObjectSet(arena, &value, S("dragging"), Json::MakeBool(data.Dragging));
         return value;
@@ -181,9 +242,11 @@ namespace UI::SplitView
         Element& element = BeginContainer<Result>(id, root);
         state->Root = &element;
         state->First = nullptr;
+        state->Second = nullptr;
         state->PaneIndex = 0;
         state->Vertical = vertical;
         state->Proportional = options._Proportional;
+        state->Collapsible = options._Collapsible;
         state->MinFirst = (f32)options._MinFirst;
         state->MinSecond = (f32)options._MinSecond;
         state->Step = (f32)(options._Step ? options._Step : Sp(Theme::Spacing::M));
@@ -192,9 +255,16 @@ namespace UI::SplitView
         if (available > 0.0f)
         {
             const bool resized = available != state->Available;
-            if (state->Position < 0.0f || (state->Proportional && resized)) state->Position = state->Fraction * available;
             state->Available = available;
-            state->Position = ClampPosition(state, state->Position);
+            if (state->CollapsedPane >= 0)
+            {
+                state->Position = CollapsedPosition(state);
+            }
+            else
+            {
+                if (state->Position < 0.0f || (state->Proportional && resized)) state->Position = state->Fraction * available;
+                state->Position = ClampPosition(state, state->Position);
+            }
             if (resized) UI::RequestNextFrame(UI::FrameReason::Layout);
         }
         else
@@ -211,11 +281,9 @@ namespace UI::SplitView
         state->PaneIndex++;
 
         ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Column().Overflow(Overflow::Hidden));
-        const bool resolved = state->Available > 0.0f;
-        Size main = SizeFill();
-        if (pane == 0) main = resolved ? SizePixels((u16)state->Position) : SizePercent((u16)(state->Fraction * 100.0f + 0.5f));
-        const Size minimum = SizePixels((u16)(pane == 0 ? state->MinFirst : state->MinSecond));
-
+        Size main = {};
+        Size minimum = {};
+        ResolvePaneSizes(state, pane, &main, &minimum);
         if (state->Vertical)
         {
             merged.Layout.Height = main;
@@ -231,6 +299,7 @@ namespace UI::SplitView
 
         Element& element = BeginContainer(pane == 0 ? S("__first") : S("__second"), merged);
         if (pane == 0) state->First = &element;
+        else state->Second = &element;
         return element;
     }
 
@@ -271,20 +340,54 @@ namespace UI::SplitView
 
         if (resolved && handleResult.MouseDoubleClicked(::Input::PointerButton::Left))
         {
-            position = state->InitialFraction * state->Available;
+            if (state->CollapsedPane >= 0)
+            {
+                SetCollapsed(state, (u32)state->CollapsedPane, false);
+                position = state->Position;
+            }
+            else
+            {
+                position = state->InitialFraction * state->Available;
+            }
             if (dragging) SetDragStartValue(handle.ID, ClampPosition(state, position));
         }
 
         if (resolved)
         {
-            position = ClampPosition(state, position);
-            state->Position = position;
-            state->Fraction = position / state->Available;
-            if (state->First)
+            if (state->Collapsible && (dragging || handleResult.Navigate.Valid))
             {
-                if (vertical) state->First->Layout.Height = SizePixels((u16)position);
-                else state->First->Layout.Width = SizePixels((u16)position);
+                const f32 firstThresh = state->MinFirst > 0.0f ? state->MinFirst * 0.5f : 0.0f;
+                const f32 secondThresh = state->MinSecond > 0.0f ? state->Available - state->MinSecond * 0.5f : state->Available;
+                if (firstThresh > 0.0f && position < firstThresh)
+                {
+                    SetCollapsed(state, 0, true);
+                    position = 0.0f;
+                }
+                else if (state->MinSecond > 0.0f && position > secondThresh)
+                {
+                    SetCollapsed(state, 1, true);
+                    position = state->Available;
+                }
+                else
+                {
+                    state->CollapsedPane = -1;
+                    position = ClampPosition(state, position);
+                }
             }
+            else if (state->CollapsedPane >= 0)
+            {
+                position = CollapsedPosition(state);
+            }
+            else
+            {
+                position = ClampPosition(state, position);
+            }
+
+            state->Position = position;
+            if (state->CollapsedPane < 0 && state->Available > 0.0f) state->Fraction = position / state->Available;
+
+            if (state->First) ApplyPaneLayout(&state->First->Layout, state, 0);
+            if (state->Second) ApplyPaneLayout(&state->Second->Layout, state, 1);
             handle.Layout.Inset = HandleOffset(state, position);
         }
 
@@ -295,6 +398,7 @@ namespace UI::SplitView
         auto& data = state->Root->DataAs<Result>();
         data.Position = resolved ? state->Position : 0.0f;
         data.Available = state->Available;
+        data.CollapsedPane = state->CollapsedPane;
         data.Vertical = vertical;
         data.Dragging = handleData.Dragging;
 
@@ -303,6 +407,7 @@ namespace UI::SplitView
         result.Changed = resolved && state->Position != state->StartPosition;
         state->Root = nullptr;
         state->First = nullptr;
+        state->Second = nullptr;
         return result;
     }
 }

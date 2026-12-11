@@ -34,8 +34,9 @@ namespace UI
 
     Json::Value BreadcrumbResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 1);
+        Json::Value value = Json::MakeObject(arena, 2);
         Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber(data.Count));
+        Json::ObjectSet(arena, &value, S("collapsedCount"), Json::MakeNumber(data.CollapsedCount));
         return value;
     }
 
@@ -61,47 +62,78 @@ namespace UI
         root.Behavior.ArrowNav = ArrowNav::Horizontal;
         root.Text = {};
 
+        const bool collapse = options._MaxItems >= 2 && count > options._MaxItems;
+        const u32 collapsedCount = collapse ? (count - options._MaxItems) : 0;
+        const u32 tailStart = collapse ? (1 + collapsedCount) : 0;
+        const Icons::Icon separatorIcon = options._Separator ? options._Separator : Icons::Icon(Icons::Id::ChevronRight);
+
         Element& element = BeginContainer<BreadcrumbResult>(id, root);
         element.DataAs<BreadcrumbResult>().Count = count;
+        element.DataAs<BreadcrumbResult>().CollapsedCount = collapsedCount;
 
         i32 clicked = -1;
+        bool overflowClicked = false;
         const Color separatorColor = Chrome::FieldAffixColor();
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        for (u32 i = 0; i < count; ++i)
+
+        auto emitItem = [&](const SChar* itemID, SString label, Icons::Icon icon, u32 index, bool current, bool renderLabel) -> bool
         {
-            const BreadcrumbItem& item = items[i];
-            const bool current = i + 1 == count;
-
-            if (i > 0)
-            {
-                Icon(KeyedID(S("__sep"), i), Icons::Icon(Icons::Id::ChevronRight),
-                    IconOptions{}.FontColor(separatorColor).FontSize(Em(Theme::Type::Caption)));
-            }
-
-            Element& crumbElement = BeginContainer<BreadcrumbItemResult>(KeyedID(S("__crumb"), i), CrumbOptions(size, current));
+            Element& crumbElement = BeginContainer<BreadcrumbItemResult>(itemID, CrumbOptions(size, current));
             auto& data = crumbElement.DataAs<BreadcrumbItemResult>();
-            data.Label = CopyFrameString(item.Label);
-            data.Icon = item.Icon;
-            data.Index = i;
+            data.Label = CopyFrameString(label);
+            data.Icon = icon;
+            data.Index = index;
             data.Current = current;
 
             const f32 lit = current ? 1.0f : crumbElement.State.EngagedT();
             const Color color = options.Text.FontColor.Or(
                 Color::Lerp(Theme::GetColor(Theme::ColorToken::TextSecondary), Theme::GetColor(Theme::ColorToken::Text), lit));
-            if (item.Icon) Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(color).FontSize(fontSize));
-            if (!SString_IsEmpty(item.Label))
+            if (icon) Icon(S("__icon"), icon, IconOptions{}.FontColor(color).FontSize(fontSize));
+            if (renderLabel && !SString_IsEmpty(label))
             {
-                Text(S("__label"), item.Label,
+                Text(S("__label"), label,
                     TextOptions::Of(options).FontColor(color).FontSize(fontSize).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
             }
 
             const ElementResult crumbResult = EndContainer();
-            if (!current && crumbResult.Activated()) clicked = (i32)i;
             if (!current && crumbElement.State.EngagedT() != lit) UI::RequestNextFrame(UI::FrameReason::Animation);
+            return !current && crumbResult.Activated();
+        };
+
+        auto emitCrumb = [&](u32 i)
+        {
+            if (emitItem(KeyedID(S("__crumb"), i), items[i].Label, items[i].Icon, i, i + 1 == count, true)) clicked = (i32)i;
+        };
+
+        auto emitSeparator = [&](u32 sepIndex)
+        {
+            Icon(KeyedID(S("__sep"), sepIndex), separatorIcon,
+                IconOptions{}.FontColor(separatorColor).FontSize(Em(Theme::Type::Caption)));
+        };
+
+        if (collapse)
+        {
+            emitCrumb(0);
+            emitSeparator(1);
+            overflowClicked = emitItem(S("__ellipsis"), SString_Literal(GetArena(), S("\u2026")), Icons::Id::More, 1, false, false);
+            for (u32 i = tailStart; i < count; ++i)
+            {
+                emitSeparator(i + 1);
+                emitCrumb(i);
+            }
+        }
+        else
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                if (i > 0) emitSeparator(i);
+                emitCrumb(i);
+            }
         }
 
         BreadcrumbResult result = MakeResult<BreadcrumbResult>(EndContainer());
         result.Clicked = clicked;
+        result.OverflowClicked = overflowClicked;
         return result;
     }
 }

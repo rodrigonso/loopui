@@ -10,6 +10,28 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added shared `UI::ValidationState` (`None`, `Error`, `Warning`, `Success`) and semantic border
+  styling across `UI::TextInput::Options::Status(...)`, `UI::NumberField::Options::Status(...)`, and
+  `UI::TagInput::Options::Status(...)`.
+- Added tri-state `UI::CheckState` (`Unchecked`, `Checked`, `Indeterminate`) overloads to
+  `UI::Checkbox`, `.Loading(bool)` and `.Toggled(bool)` to `UI::ButtonOptions` (`UI::Button` and
+  `UI::IconButton`), and semantic variants (`.Success()`, `.Warning()`, `.Info()`), `.Dot(bool)`,
+  and `UI::BadgeCount(id, count, maxCount, options)` to `UI::Badge`.
+- Added `.Clearable(bool)` (`TextInput::Result::Cleared`), `.Prefix(const SChar*)`, and
+  `.Suffix(const SChar*)` to `UI::TextInput`; `.Prefix(...)`, `.Suffix(...)`, and focused
+  mouse-wheel stepping to `UI::NumberField`; and custom `.Delimiters(const SChar*)` plus growable
+  capacity (`MakeState(0, maxTagLength)`) to `UI::TagInput`.
+- Added per-item `Disabled`, single-tab-stop roving arrow navigation, and `UI::SegmentedButtonMulti`
+  to `UI::SegmentedButton`; `.Vertical(bool)`, `.ShowTicks(bool)`, and `.TickInterval(f32)` to
+  `UI::Slider` / `UI::RangeSlider`; `.Collapsible(bool)` + `IsCollapsed`/`SetCollapsed`/`ToggleCollapse`
+  to `UI::SplitView`; keyboard-focusable/activatable links to `UI::RichText`; `.Separator(...)` and
+  `.MaxItems(u32)` overflow collapsing (`BreadcrumbResult::OverflowClicked`) to `UI::Breadcrumb`;
+  vertical orientation support (`ArrowNav::Vertical`, horizontal `ToolbarSeparator`, vertical
+  `ToolbarSpacer`) to `UI::Toolbar`; and `.FallbackIcon(...)`/`.FallbackColor(...)` placeholder
+  rendering to `UI::Image` (plus `Image::Status::Ready` fallback in `UI::Avatar`).
+
 ### Changed
 
 - Refreshed the built-in `Dark` and `Light` themes with neutral graphite/zinc palettes, translucent
@@ -24,6 +46,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Updated default typography and sizing tokens for desktop density: `13 px` base font
   (`DesignFontSize = 13.0f`), rounded `UI::Em()` scaling, `24 / 28 / 32 px` `Small / Medium / Large`
   control heights with roomier horizontal padding, and dedicated `Modal` dialog insets.
+- Updated `UI::BeginGrid` to compute exact pixel track widths after initial layout measurement so
+  multi-column grids with gaps align to the full container width without fractional percentage drift.
 
 ### Fixed
 

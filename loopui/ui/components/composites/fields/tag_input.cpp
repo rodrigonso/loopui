@@ -17,6 +17,7 @@ namespace UI::TagInput
         u32 MaxTags = 0;
         u32 MaxTagLength = 0;
         u32 NextKey = 0;
+        u8 Growable : 1 = false;
         TextInput::State* Field = nullptr;
     };
 
@@ -25,6 +26,37 @@ namespace UI::TagInput
         constexpr u16 c_minFieldWidthDesign = 80;
         constexpr u16 c_minWidthDesign = 120;
         constexpr u16 c_maxChipWidthDesign = 240;
+        constexpr u32 c_growableInitialCapacity = 16;
+
+        bool IsDelimiter(SChar c, const SChar* delimiters)
+        {
+            if (!delimiters || !delimiters[0]) return c == u',';
+            for (const SChar* d = delimiters; *d; ++d)
+            {
+                if (*d == c) return true;
+            }
+            return false;
+        }
+
+        void ReserveTags(State* state, u32 newCap)
+        {
+            const u32 oldCap = state->MaxTags;
+            SString* newTags = SArena_PushArrayRaw<SString>(state->Arena, newCap);
+            u32* newKeys = SArena_PushArray<u32>(state->Arena, newCap);
+            for (u32 i = 0; i < oldCap; ++i)
+            {
+                newTags[i] = state->Tags[i];
+                newKeys[i] = state->Keys[i];
+            }
+            for (u32 i = oldCap; i < newCap; ++i)
+            {
+                newTags[i] = SString_MakeEmpty(state->Arena, state->MaxTagLength + 1);
+                newKeys[i] = 0;
+            }
+            state->Tags = newTags;
+            state->Keys = newKeys;
+            state->MaxTags = newCap;
+        }
 
         bool EqualsIgnoringAsciiCase(SString held, const SChar* text, u32 length)
         {
@@ -69,7 +101,11 @@ namespace UI::TagInput
                     if (EqualsIgnoringAsciiCase(state->Tags[i], text, length)) return AddOutcome::Duplicate;
                 }
             }
-            if (state->Count >= state->MaxTags) return AddOutcome::Full;
+            if (state->Count >= state->MaxTags)
+            {
+                if (!state->Growable) return AddOutcome::Full;
+                ReserveTags(state, state->MaxTags > 0 ? state->MaxTags * 2 : c_growableInitialCapacity);
+            }
 
             SString slot = state->Tags[state->Count];
             SString_Clear(slot);
@@ -79,16 +115,16 @@ namespace UI::TagInput
             return AddOutcome::Added;
         }
 
-        bool CommitText(State* state, bool submitted, bool allowDuplicates)
+        bool CommitText(State* state, bool submitted, bool allowDuplicates, const SChar* delimiters)
         {
             const SString text = TextInput::Text(state->Field);
             if (SString_IsEmpty(text)) return false;
 
             const u32 length = SString_Length(text);
             const SChar* typed = SString_Cstr(text);
-            bool hasComma = false;
-            for (u32 i = 0; i < length && !hasComma; i++) hasComma = typed[i] == u',';
-            if (!submitted && !hasComma) return false;
+            bool hasDelimiter = false;
+            for (u32 i = 0; i < length && !hasDelimiter; i++) hasDelimiter = IsDelimiter(typed[i], delimiters);
+            if (!submitted && !hasDelimiter) return false;
 
             SChar* chars = SArena_PushCopy<SChar>(GetArena(), typed, length);
 
@@ -97,7 +133,7 @@ namespace UI::TagInput
             for (u32 i = 0; i <= length; i++)
             {
                 const bool end = i == length;
-                if (!end && chars[i] != u',') continue;
+                if (!end && !IsDelimiter(chars[i], delimiters)) continue;
                 if (end && !submitted) break;
                 const AddOutcome outcome = TryAdd(state, chars + rest, i - rest, allowDuplicates);
                 if (outcome == AddOutcome::Full) break;
@@ -163,20 +199,17 @@ namespace UI::TagInput
 
     State* MakeState(u32 maxTags, u32 maxTagLength)
     {
-        S_FAIL_IF(maxTags == 0 || maxTagLength == 0, S("A tag input needs room for at least one tag of one character"));
+        S_FAIL_IF(maxTagLength == 0, S("A tag input needs room for tags of at least one character"));
+        const bool growable = maxTags == 0;
+        const u32 initialCap = growable ? c_growableInitialCapacity : maxTags;
         State* state = g_statePool.Alloc();
-        const size_t needed = (size_t)maxTags * (sizeof(SString) + sizeof(u32) + (size_t)(maxTagLength + 1) * sizeof(SChar)) + 4 * 1024;
-        SArena* arena = SArena_Create({ .Name = "TagInput", .Reserve = needed > 64 * 1024 ? needed : 64 * 1024 });
+        const size_t needed = (size_t)initialCap * (sizeof(SString) + sizeof(u32) + (size_t)(maxTagLength + 1) * sizeof(SChar)) + 4 * 1024;
+        const size_t reserve = growable ? (16ull << 20) : (needed > 64 * 1024 ? needed : 64 * 1024);
+        SArena* arena = SArena_Create({ .Name = "TagInput", .Reserve = reserve });
         state->Arena = arena;
-        state->MaxTags = maxTags;
         state->MaxTagLength = maxTagLength;
-        state->Tags = SArena_PushArrayRaw<SString>(arena, maxTags);
-        state->Keys = SArena_PushArray<u32>(arena, maxTags);
-        for (u32 i = 0; i < maxTags; i++)
-        {
-            state->Tags[i] = SString_MakeEmpty(arena, maxTagLength + 1);
-            state->Keys[i] = 0;
-        }
+        state->Growable = growable;
+        ReserveTags(state, initialCap);
         state->Field = TextInput::MakeState(maxTagLength + 1);
         return state;
     }
@@ -227,11 +260,12 @@ namespace UI::TagInput
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
+        Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber(data.Count));
         Json::Value tags = Json::MakeArray(arena, data.Tags ? data.Count : 0);
         for (u32 i = 0; data.Tags && i < data.Count; i++) Json::ArrayPush(arena, &tags, CaptureString(arena, data.Tags[i]));
         Json::ObjectSet(arena, &value, S("tags"), tags);
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -253,7 +287,7 @@ namespace UI::TagInput
 
         const u16 fieldInset = metrics.Insets.Left > padV ? (u16)(metrics.Insets.Left - padV) : (u16)0;
 
-        ElementOptions defaults = Chrome::FieldFrame(size, FieldStyle::Outlined)
+        ElementOptions defaults = Chrome::FieldFrame(size, FieldStyle::Outlined, options._Status)
                                       .Width(SizeFill())
                                       .MinWidth(SizePixels(Sp(c_minWidthDesign)))
                                       .Height(SizeFit())
@@ -297,7 +331,8 @@ namespace UI::TagInput
         }
 
         bool added = false;
-        if (!disabled && (fieldResult.Changed || fieldResult.Submitted)) added = CommitText(state, fieldResult.Submitted, options._AllowDuplicates);
+        if (!disabled && (fieldResult.Changed || fieldResult.Submitted))
+            added = CommitText(state, fieldResult.Submitted, options._AllowDuplicates, options._Delimiters);
 
         if (!disabled && base.Activated()) TextInput::RequestFocus(state->Field, false);
         if (removed || added) UI::RequestNextFrame(UI::FrameReason::Input);
@@ -308,6 +343,7 @@ namespace UI::TagInput
         d->Tags = tags;
         d->Count = state->Count;
         d->FieldFocusT = fieldFocusT;
+        d->Status = options._Status;
 
         Result result = MakeResult<Result>(base);
         result.Added = added;

@@ -336,7 +336,29 @@ namespace UI
             }
         }
 
-        inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style)
+        inline Color ValidationColor(ValidationState status)
+        {
+            switch (status)
+            {
+            case ValidationState::Error: return Theme::GetColor(Theme::ColorToken::Danger);
+            case ValidationState::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
+            case ValidationState::Success: return Theme::GetColor(Theme::ColorToken::Success);
+            default: return {};
+            }
+        }
+
+        inline const SChar* ValidationName(ValidationState status)
+        {
+            switch (status)
+            {
+            case ValidationState::Error: return LOOPUI_S("error");
+            case ValidationState::Warning: return LOOPUI_S("warning");
+            case ValidationState::Success: return LOOPUI_S("success");
+            default: return LOOPUI_S("none");
+            }
+        }
+
+        inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style, ValidationState status = ValidationState::None)
         {
             const ComponentMetrics metrics = GetComponentMetrics(size);
             ElementOptions frame = ElementOptions{}
@@ -346,7 +368,8 @@ namespace UI
                                        .BorderRadius(BorderRadius(ControlCornerRadius(size)));
             if (style == FieldStyle::Outlined)
             {
-                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken)).BorderColor(EdgeColor(Edge::Control));
+                const Color border = status != ValidationState::None ? ValidationColor(status) : EdgeColor(Edge::Control);
+                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken)).BorderColor(border);
             }
             return frame;
         }
@@ -418,6 +441,12 @@ namespace UI
             case Status::Danger: return Theme::GetColor(Theme::ColorToken::DangerSubtle);
             default: return Theme::GetColor(Theme::ColorToken::InfoSubtle);
             }
+        }
+
+        inline Paint FillFor(Status status)
+        {
+            const Color fill = StatusColor(status);
+            return { fill, ContentOn(fill), {} };
         }
 
         inline Icons::Icon StatusIcon(Status status)

@@ -131,7 +131,7 @@ namespace UI
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const u16 diameter = options._Diameter ? options._Diameter : Sp(c_diameterDesign[(u32)size]);
-        const bool hasImage = ::Image::IsValid(options._Image);
+        const bool hasImage = ::Image::GetStatus(options._Image) == ::Image::Status::Ready;
         const u16 radius = options._Square ? SquareCornerRadius((f32)diameter) : (u16)(diameter / 2);
 
         const Theme::AccentSwatch swatch = Theme::GetAccentSwatch(c_palette[HashName(name) % (sizeof(c_palette) / sizeof(c_palette[0]))]);

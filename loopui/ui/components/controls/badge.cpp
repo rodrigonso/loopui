@@ -9,23 +9,31 @@ namespace UI
 {
     namespace
     {
+        constexpr u16 c_dotDiameterDesign[(u32)ComponentSize::Count] = { 6, 8, 10 };
+
         Chrome::Paint ResolveBadgePaint(const BadgeOptions& options)
         {
-            Chrome::Emphasis emphasis = options._Variant == BadgeVariant::Accent ? Chrome::Emphasis::Accent
-                                        : options._Variant == BadgeVariant::Danger ? Chrome::Emphasis::Danger
-                                                                                     : Chrome::Emphasis::Neutral;
-            Chrome::Paint paint = Chrome::FillFor(emphasis);
-
-            if (emphasis == Chrome::Emphasis::Neutral)
+            Chrome::Paint paint = {};
+            bool neutral = false;
+            switch (options._Variant)
             {
+            case BadgeVariant::Accent: paint = Chrome::FillFor(Chrome::Emphasis::Accent); break;
+            case BadgeVariant::Danger: paint = Chrome::FillFor(Chrome::Emphasis::Danger); break;
+            case BadgeVariant::Success: paint = Chrome::FillFor(Chrome::Status::Success); break;
+            case BadgeVariant::Warning: paint = Chrome::FillFor(Chrome::Status::Warning); break;
+            case BadgeVariant::Info: paint = Chrome::FillFor(Chrome::Status::Info); break;
+            default:
+                paint = Chrome::FillFor(Chrome::Emphasis::Neutral);
                 paint.Fill = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
                 paint.Content = Theme::GetColor(Theme::ColorToken::TextSecondary);
+                neutral = true;
+                break;
             }
 
             if (options.Style.BackgroundColor)
             {
                 paint.Fill = *options.Style.BackgroundColor;
-                if (emphasis != Chrome::Emphasis::Neutral) paint.Content = Chrome::ContentOn(paint.Fill);
+                if (!neutral) paint.Content = Chrome::ContentOn(paint.Fill);
             }
             return paint;
         }
@@ -33,10 +41,11 @@ namespace UI
 
     Json::Value BadgeResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
+        Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
-        constexpr const SChar* variants[] = { S("neutral"), S("accent"), S("danger") };
+        constexpr const SChar* variants[] = { S("neutral"), S("accent"), S("danger"), S("success"), S("warning"), S("info") };
         Json::ObjectSet(arena, &value, S("variant"), Json::MakeString(arena, variants[(u8)data.Variant]));
+        Json::ObjectSet(arena, &value, S("dot"), Json::MakeBool(data.Dot));
         return value;
     }
 
@@ -44,8 +53,25 @@ namespace UI
     static TResult BadgeImpl(const SChar* id, SString label, const BadgeOptions& options)
     {
         const Chrome::Paint paint = ResolveBadgePaint(options);
+        const ComponentSize size = EffectiveComponentSize(options._Size);
 
-        ComponentSize size = EffectiveComponentSize(options._Size);
+        if (options._Dot)
+        {
+            const u16 diameter = Sp(c_dotDiameterDesign[(u32)size]);
+            ElementOptions defaults = ElementOptions{}
+                                          .Width(SizePixels(diameter))
+                                          .Height(SizePixels(diameter))
+                                          .Padding(Padding(0))
+                                          .Border(Border(0))
+                                          .FlexShrink(0)
+                                          .BorderRadius(BorderRadius((u16)(diameter / 2)));
+            ElementOptions co = MergeElementOptions(options, defaults);
+            co.Style.BackgroundColor = paint.Fill;
+            Element& element = BeginContainer<TResult>(id, co);
+            element.DataAs<TResult>() = { {}, options._Variant, true };
+            return MakeResult<TResult>(EndContainer());
+        }
+
         ComponentMetrics metrics = GetComponentMetrics(size);
         Padding pad = metrics.Insets;
         u16 fontSize = options.Text.FontSize.Or(BadgeFontSize(size));
@@ -67,7 +93,7 @@ namespace UI
         co.Style.BackgroundColor = paint.Fill;
 
         Element& element = BeginContainer<TResult>(id, co);
-        element.DataAs<TResult>() = { CopyFrameString(label), options._Variant };
+        element.DataAs<TResult>() = { CopyFrameString(label), options._Variant, false };
         {
             if (options._LeadingIcon)
             {
@@ -90,6 +116,14 @@ namespace UI
     BadgeResult Badge(const SChar* id, SString label, const BadgeOptions& options)
     {
         return BadgeImpl<BadgeResult>(id, label, options);
+    }
+
+    BadgeResult BadgeCount(const SChar* id, u32 count, u32 maxCount, const BadgeOptions& options)
+    {
+        SChar buf[24];
+        const bool capped = maxCount > 0 && count > maxCount;
+        SStr_Format(buf, capped ? S("%u+") : S("%u"), capped ? maxCount : count);
+        return Badge(id, SString_FromCStr(GetArena(), buf), options);
     }
 
     namespace

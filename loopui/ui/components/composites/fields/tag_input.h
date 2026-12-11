@@ -7,11 +7,23 @@ namespace UI::TagInput
     struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face>
     {
         const SChar* _Placeholder = nullptr;
+        const SChar* _Delimiters = nullptr;
+        ValidationState _Status = ValidationState::None;
         u8 _AllowDuplicates : 1 = false;
 
         Options& Placeholder(const SChar* p)
         {
             _Placeholder = p;
+            return *this;
+        }
+        Options& Delimiters(const SChar* chars)
+        {
+            _Delimiters = chars;
+            return *this;
+        }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
             return *this;
         }
         Options& AllowDuplicates(bool v = true)
@@ -29,6 +41,7 @@ namespace UI::TagInput
             const SString* Tags = nullptr;
             u32 Count = 0;
             f32 FieldFocusT = 0.0f;
+            ValidationState Status = ValidationState::None;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 

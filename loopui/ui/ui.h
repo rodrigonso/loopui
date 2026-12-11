@@ -258,6 +258,14 @@ namespace UI
         Bare,
     };
 
+    enum class ValidationState : u8
+    {
+        None = 0,
+        Error,
+        Warning,
+        Success,
+    };
+
     using EventKind = ::Input::EventKind;
 
     struct Event : ::Input::Event

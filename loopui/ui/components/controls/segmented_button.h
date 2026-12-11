@@ -9,6 +9,7 @@ namespace UI
     {
         SString Label = {};
         Icons::Icon Icon = {};
+        bool Disabled = false;
     };
 
     struct SegmentedButtonOptions : OptionsBase<SegmentedButtonOptions, OptionCap::TextControl>
@@ -53,5 +54,8 @@ namespace UI
     };
 
     SegmentedButtonResult SegmentedButton(const SChar* id, SegmentedButtonItem* items, u32 count, i32 activeIndex,
+        const SegmentedButtonOptions& options = {});
+
+    SegmentedButtonResult SegmentedButtonMulti(const SChar* id, SegmentedButtonItem* items, u32 count, const bool* selected,
         const SegmentedButtonOptions& options = {});
 }

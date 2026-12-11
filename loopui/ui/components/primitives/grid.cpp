@@ -42,12 +42,23 @@ namespace UI
         auto* data = &grid->DataAs<GridResult>();
 
         const bool fixedCols = (data->Columns > 0);
+        const i32 prevWidth = grid->Geometry.ContentRect.Right - grid->Geometry.ContentRect.Left;
         Size cellBasis;
         if (fixedCols)
         {
-            u16 pct = (u16)(100 / data->Columns);
-            if (pct > 1) pct = (u16)(pct - 1);
-            cellBasis = SizePercent(pct);
+            if (prevWidth > 0)
+            {
+                const i32 totalGap = (i32)grid->Layout.Gap * (i32)(data->Columns - 1);
+                const i32 trackWidth = max(1, (prevWidth - totalGap) / (i32)data->Columns);
+                cellBasis = SizePixels((u16)min(trackWidth, (i32)UINT16_MAX));
+            }
+            else
+            {
+                u16 pct = (u16)(100 / data->Columns);
+                if (pct > 1) pct = (u16)(pct - 1);
+                cellBasis = SizePercent(pct);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
+            }
         }
         else
         {
@@ -69,7 +80,6 @@ namespace UI
             }
             else
             {
-                i32 prevWidth = grid->Geometry.ContentRect.Right - grid->Geometry.ContentRect.Left;
                 u16 gap = grid->Layout.Gap;
                 if (prevWidth > 0 && data->MinColWidth > 0) cols = max(1, (i32)(prevWidth + gap) / (i32)(data->MinColWidth + gap));
             }

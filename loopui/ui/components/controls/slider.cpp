@@ -64,15 +64,17 @@ namespace UI
 
         i32 TravelExtent(const SliderTrackData& track) { return max(0, track.TravelRight - track.TravelLeft); }
 
-        i32 ThumbCenterX(const SliderTrackData& track, f32 fraction)
+        i32 ThumbCenterAxis(const SliderTrackData& track, f32 fraction)
         {
-            return track.TravelLeft + (i32)(fraction * (f32)TravelExtent(track) + 0.5f);
+            const i32 offset = (i32)(fraction * (f32)TravelExtent(track) + 0.5f);
+            return track.Config.Vertical ? (track.TravelRight - offset) : (track.TravelLeft + offset);
         }
 
-        f32 ValueAtX(const SliderRange& range, const SliderTrackData& track, i32 x)
+        f32 ValueAtAxis(const SliderRange& range, const SliderTrackData& track, i32 coord)
         {
             const i32 travel = TravelExtent(track);
-            const f32 fraction = travel > 0 ? ClampTo((f32)(x - track.TravelLeft) / (f32)travel, 0.0f, 1.0f) : 0.0f;
+            const f32 raw = track.Config.Vertical ? (f32)(track.TravelRight - coord) : (f32)(coord - track.TravelLeft);
+            const f32 fraction = travel > 0 ? ClampTo(raw / (f32)travel, 0.0f, 1.0f) : 0.0f;
             return range.Min + fraction * (range.Max - range.Min);
         }
 
@@ -114,9 +116,18 @@ namespace UI
             return id.IsValid() && drag.SourceID == id && !drag.Cancelled && (drag.DragID.IsValid() || drag.Released);
         }
 
-        i32 DragX(const Element& element, Point32 windowPoint) { return TransformPoint(windowPoint, element.Geometry.CumulativeScrollTransform).X; }
+        i32 DragCoord(const Element& element, Point32 windowPoint, bool vertical)
+        {
+            const Point32 p = TransformPoint(windowPoint, element.Geometry.CumulativeScrollTransform);
+            return vertical ? p.Y : p.X;
+        }
 
-        i32 DragDistance(const Element& element, const DragState& drag) { return DragX(element, drag.Position) - DragX(element, drag.PressPosition); }
+        i32 DragDistance(const Element& element, const DragState& drag, bool vertical)
+        {
+            const i32 cur = DragCoord(element, drag.Position, vertical);
+            const i32 press = DragCoord(element, drag.PressPosition, vertical);
+            return vertical ? (press - cur) : (cur - press);
+        }
 
         f32 DraggedValue(const SliderRange& range, const SliderTrackData& track, f32 start, i32 moved)
         {
@@ -170,25 +181,36 @@ namespace UI
 
         ElementOptions SliderRootOptions(const SliderOptions& options, ComponentSize size, const SliderMetrics& metrics, u16 labelSpace)
         {
-            ElementOptions defaults = ElementOptions{}.Width(SizePixels((u16)(metrics.Width + labelSpace)));
-            defaults.Layout.Height = ControlMinHeight(size);
+            const bool vertical = options._Vertical;
+            ElementOptions defaults = {};
+            if (vertical)
+            {
+                defaults.Layout.Width = ControlMinHeight(size);
+                defaults.Layout.Height = SizePixels((u16)(metrics.Width + labelSpace));
+            }
+            else
+            {
+                defaults.Layout.Width = SizePixels((u16)(metrics.Width + labelSpace));
+                defaults.Layout.Height = ControlMinHeight(size);
+            }
 
             ElementOptions root = MergeElementOptions(options, defaults);
             Padding padding = options.Layout.Padding.Or(Padding(0));
-            padding.Right = (u16)(padding.Right + labelSpace);
+            if (vertical) padding.Bottom = (u16)(padding.Bottom + labelSpace);
+            else padding.Right = (u16)(padding.Right + labelSpace);
             root.Layout.Padding = padding;
             TakePointer(&root);
             return root;
         }
 
-        ElementOptions ThumbOptions(u16 diameter, u16 offset, bool focusable, bool disabled)
+        ElementOptions ThumbOptions(u16 diameter, u16 offset, bool vertical, bool focusable, bool disabled)
         {
             ElementOptions thumb = ElementOptions{}
                                        .Position(Position::Absolute)
                                        .Width(SizePixels(diameter))
                                        .Height(SizePixels(diameter))
-                                       .Inset(Inset(InsetAuto, InsetAuto, InsetAuto, offset))
-                                       .Margin(Margin(MarginAuto, 0, MarginAuto, 0))
+                                       .Inset(vertical ? Inset(offset, InsetAuto, InsetAuto, InsetAuto) : Inset(InsetAuto, InsetAuto, InsetAuto, offset))
+                                       .Margin(vertical ? Margin(0, MarginAuto, 0, MarginAuto) : Margin(MarginAuto, 0, MarginAuto, 0))
                                        .KeyboardActivatable(focusable)
                                        .Disabled(disabled);
             TakePointer(&thumb);
@@ -200,19 +222,33 @@ namespace UI
         {
             SliderTrackConfig config = {};
             config.FillColor = options._FillColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
+            config.RangeMin = range.Min;
+            config.RangeMax = range.Max;
             config.TrackThickness = metrics.Track;
             config.ThumbDiameter = metrics.Thumb;
             config.Range = isRange;
+            config.Vertical = options._Vertical;
+            config.ShowTicks = options._ShowTicks;
+            if (options._ShowTicks)
+            {
+                const f32 span = range.Max - range.Min;
+                config.TickInterval = options._TickInterval > 0.0f ? options._TickInterval : (range.Step > 0.0f ? range.Step : (span > 0.0f ? span / 10.0f : 0.0f));
+            }
             if (options._ShowValue)
             {
                 config.FontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
                 config.LabelWidth = MeasureLabelWidth(range, isRange, options._Decimals, config.FontSize);
+                config.LabelHeight = Renderer::MeasureInlineLineHeight(nullptr, config.FontSize);
                 config.LabelGap = ComponentGap(size);
             }
             return config;
         }
 
-        u16 LabelSpace(const SliderTrackConfig& config) { return config.LabelWidth ? (u16)(config.LabelWidth + config.LabelGap) : (u16)0; }
+        u16 LabelSpace(const SliderTrackConfig& config)
+        {
+            if (config.Vertical) return config.LabelHeight ? (u16)(config.LabelHeight + config.LabelGap) : (u16)0;
+            return config.LabelWidth ? (u16)(config.LabelWidth + config.LabelGap) : (u16)0;
+        }
 
         void PaintThumb(const Element* host, const SliderTrackData& track, u32 index, i32 centerX, i32 centerY, bool rounded)
         {
@@ -239,43 +275,96 @@ namespace UI
             return target;
         }
 
+        Rect32 AxisRect(bool vertical, i32 mainStart, i32 mainEnd, i32 crossStart, i32 crossEnd)
+        {
+            return vertical ? Rect32{ crossStart, mainStart, crossEnd, mainEnd } : Rect32{ mainStart, crossStart, mainEnd, crossEnd };
+        }
+
+        void PaintTicks(const SliderTrackData& track, i32 crossCenter, f32 low, f32 high)
+        {
+            const SliderTrackConfig& cfg = track.Config;
+            const f32 span = cfg.RangeMax - cfg.RangeMin;
+            if (!cfg.ShowTicks || cfg.TickInterval <= 0.0f || span <= 0.0f) return;
+
+            const u32 count = (u32)(span / cfg.TickInterval + 0.001f);
+            if (count == 0 || count > 100) return;
+
+            const i32 tickLen = max((i32)Sp(4), 3);
+            const i32 tickThick = max((i32)Sp(2), 1);
+            const i32 crossStart = crossCenter + cfg.TrackThickness / 2 + max((i32)Sp(2), 2);
+            const Color inactiveColor = Theme::GetColor(Theme::ColorToken::Border);
+
+            for (u32 i = 0; i <= count; ++i)
+            {
+                const f32 frac = ClampTo(((f32)i * cfg.TickInterval) / span, 0.0f, 1.0f);
+                const bool active = cfg.Range ? (frac >= low - 0.001f && frac <= high + 0.001f) : (frac <= high + 0.001f);
+                const i32 pos = ThumbCenterAxis(track, frac);
+                const Rect32 r = AxisRect(cfg.Vertical, pos - tickThick / 2, pos - tickThick / 2 + tickThick, crossStart, crossStart + tickLen);
+                Renderer::FillRect(r, active ? cfg.FillColor : inactiveColor);
+            }
+        }
+
         void PaintSlider(Element* host, SliderTrackData* track)
         {
             const Rect32 area = host->Geometry.ContentRect;
             const i32 diameter = track->Config.ThumbDiameter;
-            const i32 centerY = (area.Top + area.Bottom) / 2;
+            const bool vertical = track->Config.Vertical;
 
-            const i32 travelLeft = area.Left + diameter / 2;
-            const i32 travelRight = max(travelLeft, area.Right - (diameter - diameter / 2));
-            if (travelLeft != track->TravelLeft || travelRight != track->TravelRight)
+            const i32 mainMin = vertical ? area.Top : area.Left;
+            const i32 mainMax = vertical ? area.Bottom : area.Right;
+            const i32 travelStart = mainMin + diameter / 2;
+            const i32 travelEnd = max(travelStart, mainMax - (diameter - diameter / 2));
+            if (travelStart != track->TravelLeft || travelEnd != track->TravelRight)
             {
-                track->TravelLeft = travelLeft;
-                track->TravelRight = travelRight;
+                track->TravelLeft = travelStart;
+                track->TravelRight = travelEnd;
                 if (track->Config.Range) UI::RequestNextFrame(UI::FrameReason::Layout);
             }
 
             const f32 low = track->Config.Range ? AdvanceThumb(&track->Low, track->TargetLow, track->Snapping) : 0.0f;
             const f32 high = AdvanceThumb(&track->High, track->TargetHigh, track->Snapping);
-            const i32 lowX = ThumbCenterX(*track, low);
-            const i32 highX = ThumbCenterX(*track, high);
+            const i32 lowPos = ThumbCenterAxis(*track, low);
+            const i32 highPos = ThumbCenterAxis(*track, high);
 
             const bool rounded = Settings::IsRoundedCornersEnabled();
             const i32 thickness = track->Config.TrackThickness;
-            const i32 trackTop = centerY - thickness / 2;
             const u16 trackCR = rounded ? (u16)(thickness / 2) : (u16)0;
-            const Rect32 rail = { area.Left, trackTop, area.Right, trackTop + thickness };
+            const i32 crossCenter = vertical ? (area.Left + area.Right) / 2 : (area.Top + area.Bottom) / 2;
+            const i32 trackStart = crossCenter - thickness / 2;
+
+            const Rect32 rail = AxisRect(vertical, mainMin, mainMax, trackStart, trackStart + thickness);
             Renderer::FillRect(rail, Theme::GetColor(Theme::ColorToken::ControlTrack), trackCR, trackCR, trackCR, trackCR);
 
-            const Rect32 fill = { track->Config.Range ? lowX : area.Left, trackTop, highX, trackTop + thickness };
-            if (fill.Right > fill.Left) Renderer::FillRect(fill, track->Config.FillColor, trackCR, trackCR, trackCR, trackCR);
-
-            if (track->Config.Range) PaintThumb(host, *track, 0, lowX, centerY, rounded);
-            PaintThumb(host, *track, 1, highX, centerY, rounded);
-
-            if (track->Config.LabelWidth > 0 && track->Label.Data)
+            const i32 fillStart = vertical ? highPos : (track->Config.Range ? lowPos : mainMin);
+            const i32 fillEnd = vertical ? (track->Config.Range ? lowPos : mainMax) : highPos;
+            if (fillEnd > fillStart)
             {
-                const Rect32 slot = { area.Right + track->Config.LabelGap, area.Top, area.Right + track->Config.LabelGap + track->Config.LabelWidth, area.Bottom };
-                Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), nullptr, track->Config.FontSize, Renderer::TextAlign::MiddleLeft);
+                const Rect32 fill = AxisRect(vertical, fillStart, fillEnd, trackStart, trackStart + thickness);
+                Renderer::FillRect(fill, track->Config.FillColor, trackCR, trackCR, trackCR, trackCR);
+            }
+
+            PaintTicks(*track, crossCenter, low, high);
+
+            auto paintThumbAt = [&](u32 idx, i32 mainPos)
+            {
+                PaintThumb(host, *track, idx, vertical ? crossCenter : mainPos, vertical ? mainPos : crossCenter, rounded);
+            };
+            if (track->Config.Range) paintThumbAt(0, lowPos);
+            paintThumbAt(1, highPos);
+
+            if (track->Label.Data)
+            {
+                if (vertical && track->Config.LabelHeight > 0)
+                {
+                    const Rect32 slot = { area.Left - track->Config.LabelWidth / 2, area.Bottom + track->Config.LabelGap,
+                        area.Right + track->Config.LabelWidth / 2, area.Bottom + track->Config.LabelGap + track->Config.LabelHeight };
+                    Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), nullptr, track->Config.FontSize, Renderer::TextAlign::Center);
+                }
+                else if (!vertical && track->Config.LabelWidth > 0)
+                {
+                    const Rect32 slot = { area.Right + track->Config.LabelGap, area.Top, area.Right + track->Config.LabelGap + track->Config.LabelWidth, area.Bottom };
+                    Renderer::DrawString(track->Label, slot, Theme::GetColor(Theme::ColorToken::Text), nullptr, track->Config.FontSize, Renderer::TextAlign::MiddleLeft);
+                }
             }
         }
 
@@ -285,25 +374,32 @@ namespace UI
             PaintSlider(element, &element->DataAs<TResult>().Track);
         }
 
-        f32 DragStartValue(const SliderRange& range, const SliderTrackData& track, i32 pressX, f32 value)
+        f32 DragStartValue(const SliderRange& range, const SliderTrackData& track, i32 pressCoord, f32 value)
         {
-            const i32 thumbX = ThumbCenterX(track, FractionOf(range, value));
+            const i32 thumbCoord = ThumbCenterAxis(track, FractionOf(range, value));
             const i32 reach = track.Config.ThumbDiameter / 2;
-            return pressX < thumbX - reach || pressX > thumbX + reach ? ValueAtX(range, track, pressX) : value;
+            return pressCoord < thumbCoord - reach || pressCoord > thumbCoord + reach ? ValueAtAxis(range, track, pressCoord) : value;
         }
 
-        bool StartTrackDrag(const Element& root, const ElementResult& base, const SliderTrackData& track, i32* pressX)
+        bool StartTrackDrag(const Element& root, const ElementResult& base, const SliderTrackData& track, i32* pressCoord)
         {
             if (!base.DragStarted() || GetDragState(root.ID).Cancelled) return false;
-            *pressX = DragX(root, GetDragState(root.ID).PressPosition);
-            if (*pressX <= track.TravelRight + track.Config.ThumbDiameter) return true;
+            *pressCoord = DragCoord(root, GetDragState(root.ID).PressPosition, track.Config.Vertical);
+            if (*pressCoord <= track.TravelRight + track.Config.ThumbDiameter) return true;
             CancelDrag(root.ID);
             return false;
         }
 
         void MoveThumb(f32 values[2], u32 thumb, f32 value) { values[thumb] = thumb == 0 ? min(value, values[1]) : max(value, values[0]); }
 
-        u32 NearerThumb(i32 x, i32 lowX, i32 highX) { return abs(x - lowX) < abs(x - highX) || (lowX == highX && x < lowX) ? 0 : 1; }
+        u32 NearerThumb(i32 coord, i32 lowCoord, i32 highCoord, bool vertical)
+        {
+            const i32 dLow = abs(coord - lowCoord);
+            const i32 dHigh = abs(coord - highCoord);
+            if (dLow != dHigh) return dLow < dHigh ? 0 : 1;
+            if (lowCoord == highCoord) return (vertical ? coord > lowCoord : coord < lowCoord) ? 0 : 1;
+            return 1;
+        }
     }
 
     namespace
@@ -318,10 +414,11 @@ namespace UI
 
     Json::Value SliderResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 5);
+        Json::Value value = Json::MakeObject(arena, 6);
         Json::ObjectSet(arena, &value, S("value"), Json::MakeNumber(data.Value));
         CaptureRange(arena, &value, data.Min, data.Max, data.Step);
         Json::ObjectSet(arena, &value, S("dragging"), Json::MakeBool(data.Dragging));
+        Json::ObjectSet(arena, &value, S("vertical"), Json::MakeBool(data.Track.Config.Vertical));
         return value;
     }
 
@@ -334,12 +431,13 @@ namespace UI
 
     Json::Value RangeSliderResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 7);
         Json::ObjectSet(arena, &value, S("low"), Json::MakeNumber(data.Low));
         Json::ObjectSet(arena, &value, S("high"), Json::MakeNumber(data.High));
         CaptureRange(arena, &value, data.Min, data.Max, data.Step);
         Json::ObjectSet(arena, &value, S("dragging"),
             data.DragThumb >= 0 ? Json::MakeString(arena, data.DragThumb == 0 ? S("low") : S("high")) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("vertical"), Json::MakeBool(data.Track.Config.Vertical));
         return value;
     }
 
@@ -369,13 +467,13 @@ namespace UI
 
         if (!disabled)
         {
-            i32 pressX = 0;
-            if (StartTrackDrag(root, base, track, &pressX)) SetDragStartValue(root.ID, DragStartValue(range, track, pressX, value));
+            i32 pressCoord = 0;
+            if (StartTrackDrag(root, base, track, &pressCoord)) SetDragStartValue(root.ID, DragStartValue(range, track, pressCoord, value));
 
             if (IsDragActive(root.ID))
             {
                 const DragState drag = GetDragState(root.ID);
-                const i32 moved = DragDistance(root, drag);
+                const i32 moved = DragDistance(root, drag, config.Vertical);
                 next = DraggedValue(range, track, drag.DragStartValue, moved);
                 dragging = true;
                 following = moved != 0;
@@ -394,7 +492,7 @@ namespace UI
         track.HotThumb = 1;
         track.ThumbIDs[0] = {};
         track.ThumbIDs[1] = root.ID;
-        track.Label = config.LabelWidth ? FormatLabel(next, next, false, options._Decimals) : SString{};
+        track.Label = (config.LabelWidth || config.LabelHeight) ? FormatLabel(next, next, false, options._Decimals) : SString{};
 
         SliderResult result = MakeResult<SliderResult>(base);
         result.Value = next;
@@ -429,8 +527,8 @@ namespace UI
         bool following = false;
         for (u32 i = 0; i < 2; ++i)
         {
-            const u16 offset = (u16)max(0, ThumbCenterX(track, FractionOf(range, values[i])) - track.TravelLeft);
-            Element& thumb = MakeElement<SliderThumbResult>(i == 0 ? S("__low") : S("__high"), ThumbOptions(metrics.Thumb, offset, focusable, disabled));
+            const u16 offset = (u16)max(0, ThumbCenterAxis(track, FractionOf(range, values[i])) - track.TravelLeft);
+            Element& thumb = MakeElement<SliderThumbResult>(i == 0 ? S("__low") : S("__high"), ThumbOptions(metrics.Thumb, offset, config.Vertical, focusable, disabled));
             thumb.DataAs<SliderThumbResult>().Value = values[i];
             thumbIDs[i] = thumb.ID;
 
@@ -447,7 +545,7 @@ namespace UI
             {
                 const DragState drag = GetDragState(thumb.ID);
                 const f32 start = drag.DragStartValue;
-                const f32 dragged = DraggedValue(range, track, start, DragDistance(root, drag));
+                const f32 dragged = DraggedValue(range, track, start, DragDistance(root, drag, config.Vertical));
                 if (data.StackedDrag)
                 {
                     values[0] = min(dragged, start);
@@ -469,15 +567,15 @@ namespace UI
 
         if (!disabled)
         {
-            i32 pressX = 0;
-            if (StartTrackDrag(root, base, track, &pressX))
+            i32 pressCoord = 0;
+            if (StartTrackDrag(root, base, track, &pressCoord))
             {
-                const i32 lowX = ThumbCenterX(track, FractionOf(range, values[0]));
-                const i32 highX = ThumbCenterX(track, FractionOf(range, values[1]));
-                u32 thumb = NearerThumb(pressX, lowX, highX);
-                if (lowX == highX && pressX == lowX) thumb = values[1] >= range.Max ? 0 : 1;
+                const i32 lowCoord = ThumbCenterAxis(track, FractionOf(range, values[0]));
+                const i32 highCoord = ThumbCenterAxis(track, FractionOf(range, values[1]));
+                u32 thumb = NearerThumb(pressCoord, lowCoord, highCoord, config.Vertical);
+                if (lowCoord == highCoord && pressCoord == lowCoord) thumb = values[1] >= range.Max ? 0 : 1;
 
-                SetDragStartValue(root.ID, DragStartValue(range, track, pressX, values[thumb]));
+                SetDragStartValue(root.ID, DragStartValue(range, track, pressCoord, values[thumb]));
                 data.TrackDragThumb = (i8)thumb;
                 if (focusable) SetKeyboardFocus(thumbIDs[thumb], KeyboardFocusState::Active);
             }
@@ -485,7 +583,7 @@ namespace UI
             if (IsDragActive(root.ID) && data.TrackDragThumb >= 0)
             {
                 const DragState drag = GetDragState(root.ID);
-                const i32 moved = DragDistance(root, drag);
+                const i32 moved = DragDistance(root, drag, config.Vertical);
                 MoveThumb(values, (u32)data.TrackDragThumb, DraggedValue(range, track, drag.DragStartValue, moved));
                 following = moved != 0;
                 if (!base.DragEnded()) dragThumb = data.TrackDragThumb;
@@ -508,10 +606,11 @@ namespace UI
         if (dragThumb >= 0) track.HotThumb = dragThumb;
         else if (base.Hovering())
         {
-            const i32 mouseX = GetMousePositionInScrollSpace(&root).X;
-            track.HotThumb = (i8)NearerThumb(mouseX, ThumbCenterX(track, track.TargetLow), ThumbCenterX(track, track.TargetHigh));
+            const Point32 mouse = GetMousePositionInScrollSpace(&root);
+            const i32 mouseAxis = config.Vertical ? mouse.Y : mouse.X;
+            track.HotThumb = (i8)NearerThumb(mouseAxis, ThumbCenterAxis(track, track.TargetLow), ThumbCenterAxis(track, track.TargetHigh), config.Vertical);
         }
-        track.Label = config.LabelWidth ? FormatLabel(values[0], values[1], true, options._Decimals) : SString{};
+        track.Label = (config.LabelWidth || config.LabelHeight) ? FormatLabel(values[0], values[1], true, options._Decimals) : SString{};
 
         RangeSliderResult result = MakeResult<RangeSliderResult>(base);
         result.Low = values[0];
