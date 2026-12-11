@@ -10,6 +10,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- Refreshed the built-in Dark and Light themes with deeper neutral dark surfaces, crisp white
+  light-mode fields and checkboxes, softer hairline borders, lighter elevation shadows, muted
+  semantic status colors, soft-tinted badges, and a subtle translucent focus halo.
+- Changed `UI::Theme::DefaultAccent` to `Accent::Neutral`, added `UI::Theme::Accent::Indigo`, and
+  refined the preset accent palette.
+
 ## [0.6.1] - 2026-12-11
 
 ### Added

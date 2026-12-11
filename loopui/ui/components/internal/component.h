@@ -2,6 +2,7 @@
 #include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/theme.h"
+#include "loopui/ui/theme_internal.h"
 #include "loopui/platform/icons/icons.h"
 #include "loopui/platform/renderer/renderer.h"
 
@@ -358,6 +359,11 @@ namespace UI
             }
         }
 
+        inline Color FieldSurface()
+        {
+            return Theme::GetColor(Theme::Internal::IsActiveDark() ? Theme::ColorToken::SurfaceSunken : Theme::ColorToken::Surface);
+        }
+
         inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style, ValidationState status = ValidationState::None)
         {
             const ComponentMetrics metrics = GetComponentMetrics(size);
@@ -369,7 +375,7 @@ namespace UI
             if (style == FieldStyle::Outlined)
             {
                 const Color border = status != ValidationState::None ? ValidationColor(status) : EdgeColor(Edge::Control);
-                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken)).BorderColor(border);
+                frame.BackgroundColor(FieldSurface()).BorderColor(border);
             }
             return frame;
         }

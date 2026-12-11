@@ -72,6 +72,7 @@ namespace UI::Theme
     {
         Neutral,
         Blue,
+        Indigo,
         Violet,
         Green,
         Amber,
@@ -105,7 +106,7 @@ namespace UI::Theme
         u8 Surface = 12;
     };
 
-    inline constexpr Accent DefaultAccent = Accent::Orange;
+    inline constexpr Accent DefaultAccent = Accent::Neutral;
 
     inline constexpr f32 DisabledOpacity = 0.45f;
 

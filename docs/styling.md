@@ -40,25 +40,25 @@ Translucent roles are white (dark) or black (light) at the alpha shown unless no
 
 | Role | Dark | Light | Use |
 |---|---|---|---|
-| `Background` | `#161619` | `#f6f6f7` | Window clear colour |
-| `SurfaceSunken` | black α56 | black α11 | Recessed wells, text inputs, fields, segmented track |
-| `Surface` | `#1d1d21` | `#ffffff` | Panels, cards, lists, app bar |
-| `SurfaceSubtle` | white α11 | black α10 | Quiet fills: filled cards, neutral badges, alternating rows |
-| `SurfaceControl` | white α22 | `#ffffff` | Resting interactive controls: buttons, pickers, active segments |
-| `SurfaceRaised` | `#25252a` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
-| `Text` / `TextSecondary` / `TextMuted` | `#f4f4f6` / `#a6a6b0` / `#767680` | `#18181b` / `#52525b` / `#71717a` | Body / labels / placeholders |
-| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α24 / α48 | black α16 / α28 / α52 | Quiet panels & dividers / resting controls / hovered controls |
-| `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α84 / white α16 | accent (≥3:1) / black α96 / white α72 | Active field edge / strong opt-in / subtle top specular highlight |
+| `Background` | `#0e0e11` | `#f6f6f8` | Window clear colour |
+| `SurfaceSunken` | `#0a0a0d` | black α11 | Recessed wells, dark-mode fields, segmented tracks, drop zones |
+| `Surface` | `#15151a` | `#ffffff` | Panels, cards, lists, app bar, light-mode fields |
+| `SurfaceSubtle` | white α12 | black α9 | Quiet fills: filled cards, neutral badges, alternating rows |
+| `SurfaceControl` | `#24242d` | `#ffffff` | Resting interactive controls: buttons, pickers, active segments |
+| `SurfaceRaised` | `#1c1c23` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
+| `Text` / `TextSecondary` / `TextMuted` | `#f3f3f6` / `#9a9aa6` / `#6b6b78` | `#141417` / `#52525c` / `#767684` | Body / labels / placeholders |
+| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α22 / α38 | black α14 / α24 / α42 | Quiet panels & dividers / resting controls / hovered controls |
+| `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α72 / white α20 | accent (≥3:1) / black α84 / white α80 | Active field edge / strong opt-in / subtle top specular highlight |
 | `Accent`, `AccentSubtle`, `AccentForeground` | per accent | per accent | Accent fill, tint, and 4.5:1 foreground |
-| `Success` / `Warning` / `Danger` / `Info` | `#4ade80` / `#fbbf24` / `#f87171` / `#60a5fa` | `#15803d` / `#b45309` / `#dc2626` / `#2563eb` | Status roles |
-| `SuccessSubtle` / `WarningSubtle` / `DangerSubtle` / `InfoSubtle` | status α26 | status α22 | Soft tinted status fills (alerts, status surfaces) |
-| `Hover` / `Pressed` / `Selection` | white α14 / α24 / α28 | black α10 / α18 / α20 | Interactive overlays and selection |
+| `Success` / `Warning` / `Danger` / `Info` | `#349e72` / `#c78c32` / `#b5333c` / `#4f81bd` | `#267352` / `#9e6216` / `#b52d36` / `#3664a8` | Status roles |
+| `SuccessSubtle` / `WarningSubtle` / `DangerSubtle` / `InfoSubtle` | status α30 (Danger α34) | status α22 | Soft tinted status fills (alerts, badges, status surfaces) |
+| `Hover` / `Pressed` / `Selection` | white α13 / α22 / α24 | black α9 / α16 / α16 | Interactive overlays and selection |
 | `FocusRing` | accent (≥3:1 vs `Background`) | accent (≥3:1 vs `Background`) | Keyboard focus ring |
-| `Scrim` | black α88 | black α64 | Modal backdrop |
-| `ControlTrack` / `ControlThumb` | white α42 / `#d4d4d8` | black α38 / `#71717a` | Off-state switch track and thumb |
+| `Scrim` | black α112 | black α56 | Modal backdrop |
+| `ControlTrack` / `ControlThumb` | white α36 / `#e4e4e8` | black α34 / `#71717a` | Off-state switch track and thumb |
 
-**Accents (`UI::Settings::SetAccent`):** `Neutral`, `Blue`, `Violet`, `Green`, `Amber`, `Orange`
-(default), `Coral`, `Rose` — each tuned per theme for 4.5:1 contrast.
+**Accents (`UI::Settings::SetAccent`):** `Neutral` (default), `Blue`, `Indigo`, `Violet`, `Green`,
+`Amber`, `Orange`, `Coral`, `Rose` — each tuned per theme for 4.5:1 contrast.
 `UI::Settings::SetCustomAccent(color)` accepts any `#RRGGBB` colour, derives `AccentSubtle` and
 `AccentForeground` by contrast, and shifts `FocusRing` toward black/white to keep ≥3:1 against
 `Background`.

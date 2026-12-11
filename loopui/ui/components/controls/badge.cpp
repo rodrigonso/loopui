@@ -11,17 +11,48 @@ namespace UI
     {
         constexpr u16 c_dotDiameterDesign[(u32)ComponentSize::Count] = { 6, 8, 10 };
 
+        Color ResolveDotColor(BadgeVariant variant)
+        {
+            switch (variant)
+            {
+            case BadgeVariant::Accent: return Theme::GetColor(Theme::ColorToken::Accent);
+            case BadgeVariant::Danger: return Theme::GetColor(Theme::ColorToken::Danger);
+            case BadgeVariant::Success: return Theme::GetColor(Theme::ColorToken::Success);
+            case BadgeVariant::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
+            case BadgeVariant::Info: return Theme::GetColor(Theme::ColorToken::Info);
+            default: return Theme::GetColor(Theme::ColorToken::TextSecondary);
+            }
+        }
+
+        Chrome::Paint ResolveTintedBadgePaint(Color tint, Color subtle)
+        {
+            const bool dark = Theme::Internal::IsActiveDark();
+            const Color content = dark ? Color::Lerp(tint, Theme::GetColor(Theme::ColorToken::Text), 0.35f) : tint;
+            const Color outline = tint.ScaleAlpha(dark ? 0.26f : 0.22f);
+            return { subtle, content, outline };
+        }
+
         Chrome::Paint ResolveBadgePaint(const BadgeOptions& options)
         {
             Chrome::Paint paint = {};
             bool neutral = false;
             switch (options._Variant)
             {
-            case BadgeVariant::Accent: paint = Chrome::FillFor(Chrome::Emphasis::Accent); break;
-            case BadgeVariant::Danger: paint = Chrome::FillFor(Chrome::Emphasis::Danger); break;
-            case BadgeVariant::Success: paint = Chrome::FillFor(Chrome::Status::Success); break;
-            case BadgeVariant::Warning: paint = Chrome::FillFor(Chrome::Status::Warning); break;
-            case BadgeVariant::Info: paint = Chrome::FillFor(Chrome::Status::Info); break;
+            case BadgeVariant::Accent:
+                paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Accent), Theme::GetColor(Theme::ColorToken::AccentSubtle));
+                break;
+            case BadgeVariant::Danger:
+                paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Danger), Theme::GetColor(Theme::ColorToken::DangerSubtle));
+                break;
+            case BadgeVariant::Success:
+                paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Success), Theme::GetColor(Theme::ColorToken::SuccessSubtle));
+                break;
+            case BadgeVariant::Warning:
+                paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Warning), Theme::GetColor(Theme::ColorToken::WarningSubtle));
+                break;
+            case BadgeVariant::Info:
+                paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Info), Theme::GetColor(Theme::ColorToken::InfoSubtle));
+                break;
             default:
                 paint = Chrome::FillFor(Chrome::Emphasis::Neutral);
                 paint.Fill = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
@@ -52,7 +83,6 @@ namespace UI
     template <typename TResult>
     static TResult BadgeImpl(const SChar* id, SString label, const BadgeOptions& options)
     {
-        const Chrome::Paint paint = ResolveBadgePaint(options);
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
         if (options._Dot)
@@ -66,11 +96,13 @@ namespace UI
                                           .FlexShrink(0)
                                           .BorderRadius(BorderRadius((u16)(diameter / 2)));
             ElementOptions co = MergeElementOptions(options, defaults);
-            co.Style.BackgroundColor = paint.Fill;
+            co.Style.BackgroundColor = options.Style.BackgroundColor.Or(ResolveDotColor(options._Variant));
             Element& element = BeginContainer<TResult>(id, co);
             element.DataAs<TResult>() = { {}, options._Variant, true };
             return MakeResult<TResult>(EndContainer());
         }
+
+        const Chrome::Paint paint = ResolveBadgePaint(options);
 
         ComponentMetrics metrics = GetComponentMetrics(size);
         Padding pad = metrics.Insets;
