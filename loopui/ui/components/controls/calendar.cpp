@@ -553,6 +553,7 @@ namespace UI::Calendar
                     {
                         cellElement.Style.RenderBackground = RenderDayCell;
                         cellElement.Measure = MeasureDayCell;
+                        cellElement.ContentMinHeightIsNatural = 1;
                     }
                     else
                     {

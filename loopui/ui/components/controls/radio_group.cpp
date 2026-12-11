@@ -166,6 +166,7 @@ namespace UI
             const bool hasDescription = !SString_IsEmpty(items[i].Description);
             Element& item = BeginContainer<RadioItemResult>(KeyedID(S("__item"), i),
                 ItemOptions(size, metrics.Box, itemGap, itemDisabled, groupDisabled, hasDescription));
+            item.ContentMinHeightIsNatural = 1;
             auto& itemData = item.DataAs<RadioItemResult>();
             itemData.Label = CopyFrameString(items[i].Label);
             itemData.Description = CopyFrameString(items[i].Description);

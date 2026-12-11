@@ -7711,9 +7711,12 @@ namespace
                         UI::Text(S("body"),
                             SString_Literal(frame, S("Wrapped paragraph text long enough to span multiple lines across the card width.")));
 
-                        UI::BeginContainer(S("tags"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap().Gap(4));
+                        UI::BeginContainer(S("tags"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap().AlignItems(UI::AlignItems::Center).Gap(4));
                         UI::Text(S("t0"), SString_Literal(frame, S("one")));
                         UI::Text(S("t1"), SString_Literal(frame, S("two")));
+                        UI::Button(S("btn"), SString_Literal(frame, S("Open")));
+                        UI::Icon(S("ico"), UI::IconId::Checkmark);
+                        UI::Checkbox(S("chk"), true, SString_Literal(frame, S("Ok")));
                         UI::EndContainer();
                     }
                     UI::EndContainer();
@@ -7741,8 +7744,8 @@ namespace
         const u64 pctH = QueryNumber(engine, S("query pct_child --fields geometry.border"), { S("geometry"), S("border"), S("height") });
         CHECK(bodyH >= 30);
         CHECK(pctH == 50);
-        DO(engine, "perf layout.computed <= 200");
-        DO(engine, "perf layout.cached == 0");
+        DO(engine, "perf layout.computed <= 280");
+        DO(engine, "perf layout.cached <= 20");
         Close(app);
     }
 

@@ -7,6 +7,12 @@
 #include <mutex>
 #include <thread>
 
+#if defined(__APPLE__)
+#include <pthread.h>
+#elif defined(_WIN32)
+extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+#endif
+
 static_assert(std::atomic_ref<u32>::is_always_lock_free, "u32 atomics must be lock-free");
 
 u32 SAtomicLoad(const u32* value) { return std::atomic_ref<u32>(*const_cast<u32*>(value)).load(std::memory_order_seq_cst); }
@@ -120,7 +126,13 @@ bool SEventWaitFor(SEvent* event, u32 timeoutMs)
 
 u64 SCurrentThreadId()
 {
+#if defined(__APPLE__)
+    return (u64)(uintptr_t)pthread_self();
+#elif defined(_WIN32)
+    return (u64)GetCurrentThreadId();
+#else
     thread_local u64 tls_id = 0;
     if (!tls_id) tls_id = (u64)std::hash<std::thread::id>{}(std::this_thread::get_id());
     return tls_id;
+#endif
 }

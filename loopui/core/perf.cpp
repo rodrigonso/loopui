@@ -1,6 +1,8 @@
 #include "loopui/pch.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/types/arena_internal.h"
+#include "loopui/core/types/synchronization.h"
+#include <atomic>
 
 namespace
 {
@@ -122,9 +124,15 @@ namespace
 
 namespace Perf::Internal
 {
-    thread_local bool t_enabled = false;
+    std::atomic<u64> g_enabledThread{ 0 };
     u64 g_counters[(u32)Counter::Count] = {};
     u32 g_scope = NoElement;
+
+    S_FORCEINLINE bool EnabledOnThisThread()
+    {
+        const u64 owner = g_enabledThread.load(std::memory_order_relaxed);
+        return owner != 0 && owner == SCurrentThreadId();
+    }
 
     void CountScoped(Counter counter, ElementCounter elementCounter)
     {
@@ -135,26 +143,33 @@ namespace Perf::Internal
 
 void Perf::Enable(bool enabled)
 {
-    if (enabled) EnsureInitialized();
-    Internal::t_enabled = enabled;
+    if (enabled)
+    {
+        EnsureInitialized();
+        Internal::g_enabledThread.store(SCurrentThreadId(), std::memory_order_relaxed);
+    }
+    else if (Internal::g_enabledThread.load(std::memory_order_relaxed) == SCurrentThreadId())
+    {
+        Internal::g_enabledThread.store(0, std::memory_order_relaxed);
+    }
 }
 
-bool Perf::IsEnabled() { return Internal::t_enabled; }
+bool Perf::IsEnabled() { return Internal::EnabledOnThisThread(); }
 
 void Perf::Count(Counter counter, u64 n)
 {
-    if (Internal::t_enabled) Internal::g_counters[(u32)counter] += n;
+    if (Internal::EnabledOnThisThread()) Internal::g_counters[(u32)counter] += n;
 }
 
 void Perf::CountText(Counter counter)
 {
-    if (Internal::t_enabled)
+    if (Internal::EnabledOnThisThread())
         Internal::CountScoped(counter, counter == Counter::TextShaped ? ElementCounter::TextShaped : ElementCounter::TextRequests);
 }
 
 void Perf::ElementBuilt(u32* place, u64 key, const SChar* id, bool created)
 {
-    if (!Internal::t_enabled) return;
+    if (!Internal::EnabledOnThisThread()) return;
     Internal::g_counters[(u32)Counter::ElementsBuilt]++;
     Internal::g_counters[(u32)Counter::ElementsCreated] += created;
     const u32 slot = *place = Place(*place, key, id);
@@ -166,7 +181,7 @@ void Perf::ElementBuilt(u32* place, u64 key, const SChar* id, bool created)
 
 u32 Perf::EnterLayout(u32 place)
 {
-    if (!Internal::t_enabled) return NoElement;
+    if (!Internal::EnabledOnThisThread()) return NoElement;
     const u32 previous = Internal::g_scope;
     Internal::g_scope = place;
     if (place < g_state.Count) g_state.Entries[place].Counts[(u32)ElementCounter::LayoutComputed]++;
@@ -175,7 +190,7 @@ u32 Perf::EnterLayout(u32 place)
 
 u32 Perf::SetScope(u32 place)
 {
-    if (!Internal::t_enabled) return NoElement;
+    if (!Internal::EnabledOnThisThread()) return NoElement;
     const u32 previous = Internal::g_scope;
     Internal::g_scope = place;
     return previous;
@@ -219,14 +234,14 @@ u64 Perf::GetFrameArenaPeak() { return g_state.FrameArenaPeak; }
 
 void Perf::RecordUiPhases(f32 layoutMs, f32 renderMs)
 {
-    if (!Internal::t_enabled) return;
+    if (!Internal::EnabledOnThisThread()) return;
     g_state.PendingLayoutMs = layoutMs;
     g_state.PendingRenderMs = renderMs;
 }
 
 void Perf::EndFrame(f32 cpuMs, f32 buildMs, f32 gpuMs, u64 frameArenaPeak)
 {
-    if (!Internal::t_enabled) return;
+    if (!Internal::EnabledOnThisThread()) return;
     Internal::g_counters[(u32)Counter::Frames]++;
     if (frameArenaPeak > g_state.FrameArenaPeak) g_state.FrameArenaPeak = frameArenaPeak;
     g_state.Timings[g_state.TimingNext] = { cpuMs, buildMs, g_state.PendingLayoutMs, g_state.PendingRenderMs, gpuMs };
