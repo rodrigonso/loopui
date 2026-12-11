@@ -59,6 +59,25 @@ namespace UI
             return node;
         }
 
+        static bool ShadowStylesEqual(const Renderer::ShadowStyle& a, const Renderer::ShadowStyle& b)
+        {
+            return a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.BlurRadius == b.BlurRadius
+                && a.Spread == b.Spread && a.ShadowColor == b.ShadowColor;
+        }
+
+        static const Theme::ElevationShadow* ResolveShadow(const Theme::ElevationShadow& target)
+        {
+            for (u8 i = 0; i < (u8)Theme::Elevation::Count; i++)
+            {
+                const Theme::ElevationShadow& preset = Theme::Shadow((Theme::Elevation)i);
+                if (ShadowStylesEqual(preset.Key, target.Key) && ShadowStylesEqual(preset.Ambient, target.Ambient))
+                    return &preset;
+            }
+            Theme::ElevationShadow* shadow = SArena_Push<Theme::ElevationShadow>(GetArena());
+            *shadow = target;
+            return shadow;
+        }
+
         void DrainDeferredCleanups(Context* ctx)
         {
             if (!ctx) return;
@@ -556,34 +575,7 @@ namespace UI
             style.Material = so.Material.Or(Material::Solid);
             style.HasShadow = so.Shadow.Set;
             style.PixelSnapping = so.PixelSnapping.Set ? (so.PixelSnapping.Value ? 2u : 1u) : 0u;
-            if (style.HasShadow)
-            {
-                const auto shadowEqual = [](const Renderer::ShadowStyle& a, const Renderer::ShadowStyle& b) {
-                    return a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.BlurRadius == b.BlurRadius
-                        && a.Spread == b.Spread && a.ShadowColor == b.ShadowColor;
-                };
-                const Theme::ElevationShadow& target = *so.Shadow;
-                const Theme::ElevationShadow* matched = nullptr;
-                for (u8 i = 0; i < (u8)Theme::Elevation::Count; i++)
-                {
-                    const Theme::ElevationShadow& preset = Theme::Shadow((Theme::Elevation)i);
-                    if (shadowEqual(preset.Key, target.Key) && shadowEqual(preset.Ambient, target.Ambient))
-                    {
-                        matched = &preset;
-                        break;
-                    }
-                }
-                if (matched)
-                {
-                    style.Shadow = matched;
-                }
-                else
-                {
-                    Theme::ElevationShadow* shadow = SArena_Push<Theme::ElevationShadow>(GetArena());
-                    *shadow = target;
-                    style.Shadow = shadow;
-                }
-            }
+            if (style.HasShadow) style.Shadow = Internal::ResolveShadow(*so.Shadow);
             style.SurfaceMaterial = ctx->CurrentParent ? ctx->CurrentParent->Style.Material : Material::Solid;
 
             const ElementBehaviorOptions& bo = options.Behavior;
@@ -1012,7 +1004,9 @@ namespace UI
 
         const Color bg = element->Style.BackgroundColor;
         const Color highlight = Theme::GetColor(Theme::ColorToken::BorderHighlight);
-        if (highlight.A > 0 && bg.A > 0
+        const bool visibleHighlight = highlight.A > 0 && bg.A > 0
+            && !(bg == Color(255, 255, 255, 255) && highlight.R == 255 && highlight.G == 255 && highlight.B == 255);
+        if (visibleHighlight
             && (bg == Theme::GetColor(Theme::ColorToken::SurfaceRaised) || bg == Theme::GetColor(Theme::ColorToken::SurfaceControl)
                 || bg == Theme::GetColor(Theme::ColorToken::Accent) || bg == Theme::GetColor(Theme::ColorToken::Danger)))
         {

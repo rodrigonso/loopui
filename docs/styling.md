@@ -36,26 +36,26 @@ headers. `examples/Gallery` shows every component in every state, theme, accent 
 
 ## Colour roles & accents
 
-Translucent roles are white (dark) or slate `#0f172a` (light) at the alpha shown.
+Translucent roles are white (dark) or black (light) at the alpha shown unless noted otherwise.
 
 | Role | Dark | Light | Use |
 |---|---|---|---|
-| `Background` | `#0b0c0f` | `#f3f4f7` | Window clear colour |
-| `SurfaceSunken` | `#08090c` | `#f7f8fa` | Recessed wells, text inputs, fields, segmented track |
-| `Surface` | `#13151a` | `#ffffff` | Panels, cards, lists, app bar |
-| `SurfaceSubtle` | white α13 | slate α12 | Quiet fills: filled cards, neutral badges, alternating rows |
-| `SurfaceControl` | `#1c1f26` | `#ffffff` | Resting interactive controls: buttons, pickers, active segments |
-| `SurfaceRaised` | `#1e2128` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
-| `Text` / `TextSecondary` / `TextMuted` | `#f0f1f4` / `#9da3b0` / `#6c7382` | `#111318` / `#525866` / `#7c8494` | Body / labels / placeholders |
-| `BorderSubtle` / `Border` / `BorderHover` | white α18 / α30 / α56 | slate α18 / α34 / α62 | Quiet panels & dividers / resting controls / hovered controls |
-| `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α96 / white α22 | accent (≥3:1) / slate α108 / white α64 | Active field edge / strong opt-in / subtle top specular highlight |
+| `Background` | `#161619` | `#f6f6f7` | Window clear colour |
+| `SurfaceSunken` | black α56 | black α11 | Recessed wells, text inputs, fields, segmented track |
+| `Surface` | `#1d1d21` | `#ffffff` | Panels, cards, lists, app bar |
+| `SurfaceSubtle` | white α11 | black α10 | Quiet fills: filled cards, neutral badges, alternating rows |
+| `SurfaceControl` | white α22 | `#ffffff` | Resting interactive controls: buttons, pickers, active segments |
+| `SurfaceRaised` | `#25252a` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
+| `Text` / `TextSecondary` / `TextMuted` | `#f4f4f6` / `#a6a6b0` / `#767680` | `#18181b` / `#52525b` / `#71717a` | Body / labels / placeholders |
+| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α24 / α48 | black α16 / α28 / α52 | Quiet panels & dividers / resting controls / hovered controls |
+| `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α84 / white α16 | accent (≥3:1) / black α96 / white α72 | Active field edge / strong opt-in / subtle top specular highlight |
 | `Accent`, `AccentSubtle`, `AccentForeground` | per accent | per accent | Accent fill, tint, and 4.5:1 foreground |
 | `Success` / `Warning` / `Danger` / `Info` | `#4ade80` / `#fbbf24` / `#f87171` / `#60a5fa` | `#15803d` / `#b45309` / `#dc2626` / `#2563eb` | Status roles |
-| `SuccessSubtle` / `WarningSubtle` / `DangerSubtle` / `InfoSubtle` | status α30 | status α24 | Soft tinted status fills (alerts, status surfaces) |
-| `Hover` / `Pressed` / `Selection` | white α14 / α22 / α28 | slate α11 / α18 / α20 | Interactive overlays and selection |
+| `SuccessSubtle` / `WarningSubtle` / `DangerSubtle` / `InfoSubtle` | status α26 | status α22 | Soft tinted status fills (alerts, status surfaces) |
+| `Hover` / `Pressed` / `Selection` | white α14 / α24 / α28 | black α10 / α18 / α20 | Interactive overlays and selection |
 | `FocusRing` | accent (≥3:1 vs `Background`) | accent (≥3:1 vs `Background`) | Keyboard focus ring |
-| `Scrim` | black α128 | slate α82 | Modal backdrop |
-| `ControlTrack` / `ControlThumb` | white α44 / `#c4c9d4` | slate α42 / `#646b7a` | Off-state switch track and thumb |
+| `Scrim` | black α88 | black α64 | Modal backdrop |
+| `ControlTrack` / `ControlThumb` | white α42 / `#d4d4d8` | black α38 / `#71717a` | Off-state switch track and thumb |
 
 **Accents (`UI::Settings::SetAccent`):** `Neutral`, `Blue`, `Violet`, `Green`, `Amber`, `Orange`
 (default), `Coral`, `Rose` — each tuned per theme for 4.5:1 contrast.

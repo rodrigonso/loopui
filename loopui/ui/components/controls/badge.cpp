@@ -20,7 +20,6 @@ namespace UI
             {
                 paint.Fill = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
                 paint.Content = Theme::GetColor(Theme::ColorToken::TextSecondary);
-                paint.Outline = Chrome::EdgeColor(Chrome::Edge::Quiet);
             }
 
             if (options.Style.BackgroundColor)

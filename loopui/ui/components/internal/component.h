@@ -22,9 +22,9 @@ namespace UI
     };
 
     inline constexpr DesignMetrics c_sizeMetrics[(u32)ComponentSize::Count] = {
-        { Theme::Spacing::M, 2, Theme::Spacing::XS },
-        { Theme::Spacing::ML, 4, Theme::Spacing::S },
-        { 14, 6, Theme::Spacing::M },
+        { Theme::Spacing::M, Theme::Spacing::XXS, Theme::Spacing::XS },
+        { Theme::Spacing::ML, Theme::Spacing::XS, Theme::Spacing::S },
+        { 14, Theme::Spacing::S, Theme::Spacing::M },
     };
 
     inline constexpr u16 c_designLineHeight = 18;

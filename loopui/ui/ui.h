@@ -541,12 +541,12 @@ namespace UI
         Derived& BoxShadow(Theme::ElevationShadow s) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = s; return static_cast<Derived&>(*this); }
         Derived& BoxShadow(Renderer::ShadowStyle s) requires ((Caps & OptionCap::Surface) != 0)
         {
-            this->Style.Shadow = Theme::ElevationShadow{ s, { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f } };
+            this->Style.Shadow = Theme::ElevationShadow{ s };
             return static_cast<Derived&>(*this);
         }
         Derived& BoxShadow() requires ((Caps & OptionCap::Surface) != 0)
         {
-            this->Style.Shadow = Theme::ElevationShadow{ Renderer::ShadowStyle{}, { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f } };
+            this->Style.Shadow = Theme::ElevationShadow{};
             return static_cast<Derived&>(*this);
         }
         Derived& Material(UI::Material m) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = m; return static_cast<Derived&>(*this); }

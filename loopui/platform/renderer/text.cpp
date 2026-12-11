@@ -1203,9 +1203,9 @@ namespace Renderer
         if (hAlign != 0 || vAlign != 0)
         {
             f32 inkLeft = 0.0f;
-            f32 inkTop = -shaped.PrimaryMetrics.Ascent;
-            f32 inkRight = shaped.Width;
-            f32 inkBottom = shaped.PrimaryMetrics.LineHeight - shaped.PrimaryMetrics.Ascent;
+            f32 inkTop = 0.0f;
+            f32 inkRight = 0.0f;
+            f32 inkBottom = 0.0f;
             if (Text::Backend::ShapeInkBounds(shaped, &inkLeft, &inkTop, &inkRight, &inkBottom))
             {
                 if (inkRight > inkLeft)
