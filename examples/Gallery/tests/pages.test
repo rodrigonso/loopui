@@ -4,9 +4,9 @@ wait
 
 test "controls in both themes" --reduced-motion
 click --name Dark --wait
-assert field.style.borderColor == "#ffffff16"
-assert read_only.style.borderColor == "#ffffff16"
-assert picker.style.borderColor == "#ffffff16"
+assert field.style.borderColor == "#ffffff22"
+assert read_only.style.borderColor == "#ffffff22"
+assert picker.style.borderColor == "#ffffff22"
 assert spinner
 click picker --wait
 assert picker_popup.expanded == true
@@ -32,9 +32,9 @@ assert field.selectionEnd == null
 assert field.caret == 11
 click --name Light --wait
 assert --name Light .behavior.selected == true
-assert field.style.borderColor == "#00000018"
-assert read_only.style.borderColor == "#00000018"
-assert picker.style.borderColor == "#00000018"
+assert field.style.borderColor == "#00000022"
+assert read_only.style.borderColor == "#00000022"
+assert picker.style.borderColor == "#00000022"
 click frost --wait
 click open_dialog --wait
 screenshot

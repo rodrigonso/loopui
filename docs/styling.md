@@ -41,13 +41,13 @@ Translucent roles are white (dark) or black (light) at the alpha shown unless no
 | Role | Dark | Light | Use |
 |---|---|---|---|
 | `Background` | `#0e0e11` | `#f6f6f8` | Window clear colour |
-| `SurfaceSunken` | `#0a0a0d` | black α11 | Recessed wells, dark-mode fields, segmented tracks, drop zones |
+| `SurfaceSunken` | `#0a0a0d` | black α11 | Recessed wells, segmented tracks, drop zones |
 | `Surface` | `#15151a` | `#ffffff` | Panels, cards, lists, app bar, light-mode fields |
-| `SurfaceSubtle` | white α12 | black α9 | Quiet fills: filled cards, neutral badges, alternating rows |
+| `SurfaceSubtle` | white α14 | black α9 | Quiet fills: dark-mode fields, filled cards, neutral badges, alternating rows |
 | `SurfaceControl` | `#24242d` | `#ffffff` | Resting interactive controls: buttons, pickers, active segments |
 | `SurfaceRaised` | `#1c1c23` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
 | `Text` / `TextSecondary` / `TextMuted` | `#f3f3f6` / `#9a9aa6` / `#6b6b78` | `#141417` / `#52525c` / `#767684` | Body / labels / placeholders |
-| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α22 / α38 | black α14 / α24 / α42 | Quiet panels & dividers / resting controls / hovered controls |
+| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α34 / α54 | black α14 / α34 / α56 | Quiet panels & dividers / resting controls / hovered controls |
 | `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α72 / white α20 | accent (≥3:1) / black α84 / white α80 | Active field edge / strong opt-in / subtle top specular highlight |
 | `Accent`, `AccentSubtle`, `AccentForeground` | per accent | per accent | Accent fill, tint, and 4.5:1 foreground |
 | `Success` / `Warning` / `Danger` / `Info` | `#349e72` / `#c78c32` / `#b5333c` / `#4f81bd` | `#267352` / `#9e6216` / `#b52d36` / `#3664a8` | Status roles |
@@ -70,14 +70,14 @@ All design pixels are authored at 13 px base font and scale with the user's font
 
 | `ComponentSize` | Control height | Padding (h × v) | Gap |
 |---|---|---|---|
-| `Small` | 24 | 8 × 2 | 4 |
-| `Medium` | 28 | 10 × 4 | 6 |
-| `Large` | 32 | 14 × 6 | 8 |
+| `Small` | 28 | 10 × 4 | 4 |
+| `Medium` | 32 | 12 × 6 | 6 |
+| `Large` | 36 | 16 × 8 | 8 |
 
 - **Spacing (`Theme::Spacing`):** `XXS` 2, `XS` 4, `S` 6, `M` 8, `ML` 10, `L` 12, `XL` 16, `XXL` 24, `XXXL` 32.
 - **Type (`Theme::Type`):** `Caption` 0.85, `Small` 0.92, `Compact` 0.92, `Body` 1.0, `Large` 1.15, `Title` 1.38. Monospace uses `Theme::MonoFontFamily()`.
 - **Radii (design px, 0 when rounded corners are off):** `Control` 6 (rescaled per `ComponentSize` via `ControlCornerRadius`), `Panel` 10, `Surface` 12. Clipping elements mask children along their inner padding curve (`InnerClipRadii`).
-- **Elevation (`BoxShadow` / `ElevationShadow`):** `None` (resting panels), `Control` (filled buttons, active segmented pills), `Raised` (elevated cards, dragging), `Floating` (flyouts, menus, dialogs) — each elevation carries `Key` + `Ambient` shadow layers.
+- **Elevation (`BoxShadow` / `ElevationShadow`):** `None` (resting panels), `Control` (filled buttons, opaque fields, active segmented pills), `Raised` (elevated cards, dragging), `Floating` (flyouts, menus, dialogs) — each elevation carries `Key` + `Ambient` shadow layers.
 - **Control floor:** Controls declare `Height(SizeFit())` and pin `MinHeight(ControlMinHeight(size, border))` instead of manually summing line-height + padding + border.
 
 ## Component chrome & icons

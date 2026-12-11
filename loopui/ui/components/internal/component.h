@@ -23,9 +23,9 @@ namespace UI
     };
 
     inline constexpr DesignMetrics c_sizeMetrics[(u32)ComponentSize::Count] = {
-        { Theme::Spacing::M, Theme::Spacing::XXS, Theme::Spacing::XS },
-        { Theme::Spacing::ML, Theme::Spacing::XS, Theme::Spacing::S },
-        { 14, Theme::Spacing::S, Theme::Spacing::M },
+        { Theme::Spacing::ML, Theme::Spacing::XS, Theme::Spacing::XS },
+        { Theme::Spacing::L, Theme::Spacing::S, Theme::Spacing::S },
+        { Theme::Spacing::XL, Theme::Spacing::M, Theme::Spacing::M },
     };
 
     inline constexpr u16 c_designLineHeight = 18;
@@ -361,7 +361,7 @@ namespace UI
 
         inline Color FieldSurface()
         {
-            return Theme::GetColor(Theme::Internal::IsActiveDark() ? Theme::ColorToken::SurfaceSunken : Theme::ColorToken::Surface);
+            return Theme::GetColor(Theme::Internal::IsActiveDark() ? Theme::ColorToken::SurfaceSubtle : Theme::ColorToken::Surface);
         }
 
         inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style, ValidationState status = ValidationState::None)
@@ -374,8 +374,10 @@ namespace UI
                                        .BorderRadius(BorderRadius(ControlCornerRadius(size)));
             if (style == FieldStyle::Outlined)
             {
+                const Color fill = FieldSurface();
                 const Color border = status != ValidationState::None ? ValidationColor(status) : EdgeColor(Edge::Control);
-                frame.BackgroundColor(FieldSurface()).BorderColor(border);
+                frame.BackgroundColor(fill).BorderColor(border);
+                if (fill.A == 255) frame.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
             }
             return frame;
         }
