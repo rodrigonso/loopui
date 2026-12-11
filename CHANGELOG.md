@@ -20,6 +20,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- Added `UI::TextEditor::Options::LineHeight(f32)`, `GutterMinDigits(u32)`, and
+  `GutterPadding(u16, u16)`, undoable `UI::TextEditor::ReplaceRange(...)`, and
+  `UI::DropdownMenu::IsShowing(...)` / `UI::DropdownMenu::Reset(...)`.
 - Added generic per-range and per-line text highlighting (`UI::TextHighlight`, `UI::TextVisibleRange`,
   `UI::TextHighlightSink`, `UI::TextHighlightCallback`) to `UI::TextEditor::Options::Highlights(...)`
   and `UI::TextInput::Options::Highlights(...)`, monotonic `Revision(const State*)` on `TextEditor`
@@ -106,6 +109,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Fixed component layout, focus, painting, and sizing bugs across UI controls: `UI::ListView`
+  `FitHeight` lists now render growing content immediately while capping viewport overrides by
+  `MaxHeight`; `UI::MenuBar` switches menus cleanly on hover/keyboard navigation without lingering
+  closing menus or stale trigger focus; `UI::Tabs` preserves horizontal bar `MinHeight` with zero
+  tabs and vertically centers detached (`ShowCoverStrip = false`) tabs inside pinned `Bar.Height`;
+  `UI::IconButton` keeps uniform padding overrides and wide icons square; `UI::TextEditor` tiles
+  fractional line rects without overlap and paints full-width line bands behind the gutter and text;
+  `UI::TextInput` affix buttons match field affix color; and `UI::TreeView`/`UI::TableView` derive
+  row corner radii from row height instead of the outer container radius.
 - Fixed `AppBarOptions::JustifyContent(SpaceBetween|SpaceAround|SpaceEvenly)` so `__content` fills
   the available bar width, distributes child groups, and registers inter-group gaps as window drag
   areas.

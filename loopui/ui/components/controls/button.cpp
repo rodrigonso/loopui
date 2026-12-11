@@ -174,13 +174,22 @@ namespace UI
 
     Padding ResolveIconButtonPadding(Icons::Icon icon, const ButtonOptions& options)
     {
-        if (options.Layout.Padding) return *options.Layout.Padding;
+        const ComponentSize specSize = EffectiveComponentSize(options._Size);
+        const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
+        const Renderer::InlineMetrics iconMetrics = Renderer::MeasureIcon(icon, fontSize);
 
-        ComponentSize specSize = EffectiveComponentSize(options._Size);
-        u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        u16 padV = ComponentPadding(specSize).Top;
+        if (options.Layout.Padding)
+        {
+            const Padding p = *options.Layout.Padding;
+            const bool uniform = p.Top == p.Bottom && p.Left == p.Right && p.Top == p.Left;
+            if (uniform && !options.Layout.Width.Set && !options.Layout.Height.Set)
+            {
+                return SquareIconPadding(iconMetrics.Natural.Width, iconMetrics.LineBox.Height, p.Top);
+            }
+            return p;
+        }
 
-        Renderer::InlineMetrics iconMetrics = Renderer::MeasureIcon(icon, fontSize);
+        const u16 padV = ComponentPadding(specSize).Top;
         return SquareIconPadding(iconMetrics.Natural.Width, iconMetrics.LineBox.Height, padV);
     }
 

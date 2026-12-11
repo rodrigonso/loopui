@@ -75,8 +75,10 @@ namespace UI::ListCore
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;
         u64 RowMetricsRevision = 0;
+        f32 MaxViewportHeight = 0.0f;
         u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
+        u8 FitHeight : 1 = false;
     };
 
     using KeyboardHandler = void (*)(State* core, Element* scroll, void* context);

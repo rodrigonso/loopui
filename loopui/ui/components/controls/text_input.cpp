@@ -42,6 +42,7 @@ namespace UI::TextInput
             return ButtonOptions{}
                 .Ghost()
                 .Size(c_affixButtonSize)
+                .FontColor(Chrome::FieldAffixColor())
                 .FontSize(fontSize)
                 .FlexShrink(0)
                 .AlignSelf(AlignSelf::Center)

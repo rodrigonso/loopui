@@ -182,6 +182,19 @@ namespace UI::DropdownMenu
             state->PendingJump = 0;
         }
 
+        void ResetCascade(State* state)
+        {
+            if (!state) return;
+            state->HoverIntent = c_hoverIdle;
+            if (State* child = state->OpenChild)
+            {
+                state->OpenChild = nullptr;
+                ResetCascade(child);
+            }
+            Overlay::Reset(&state->Core);
+            ResetInteractionState(state);
+        }
+
         void OpenSubmenu(State* menu, State* child, bool fromKeyboard)
         {
             if (!child) return;
@@ -275,6 +288,7 @@ namespace UI::DropdownMenu
     }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
+    bool IsShowing(const State* state) { return state && Overlay::IsShowing(&state->Core); }
 
     void Open(State* state)
     {
@@ -289,6 +303,12 @@ namespace UI::DropdownMenu
     {
         if (!state) return;
         CloseCascade(state);
+    }
+
+    void Reset(State* state)
+    {
+        if (!state) return;
+        ResetCascade(state);
     }
 
     bool ContainsPoint(const State* state, Point32 point)

@@ -462,6 +462,12 @@ namespace UI::ListView
         const bool uniform = IsUniform(params.Rows);
         const u64 rowsRevision = params.Rows.Rows == state->RevisedRows ? params.RowsRevision : 0;
         state->RevisedRows = params.Rows.Rows;
+        const f32 verticalChrome = (f32)listPadding.Top + (f32)listPadding.Bottom + (f32)outer.Layout.Border.Top + (f32)outer.Layout.Border.Bottom;
+        f32 maxViewportHeight = 0.0f;
+        if (fitHeight && outer.Layout.MaxHeight.Kind == SizeKind::Pixels)
+        {
+            maxViewportHeight = max(0.0f, (f32)outer.Layout.MaxHeight.Value - verticalChrome);
+        }
         ListCore::Params coreParams = {
             .ItemCount = params.Rows.Count,
             .RowHeight = uniform ? params.Rows.UniformRowHeight : 0.0f,
@@ -470,8 +476,10 @@ namespace UI::ListView
             .ResolveRowMetrics = uniform ? nullptr : ResolveMetrics,
             .RowMetricsContext = uniform ? nullptr : &state->_FrameModel,
             .RowMetricsRevision = uniform ? 0 : rowsRevision,
+            .MaxViewportHeight = maxViewportHeight,
             .AlternatingRows = params.AlternatingRows,
             .RowSnap = params.RowSnap,
+            .FitHeight = fitHeight,
         };
         ListCore::Options coreOptions = {};
         coreOptions.ScrollOptions = scrollOptions;
@@ -487,7 +495,7 @@ namespace UI::ListView
         state->ScrollElementID = ListCore::Begin(S("__lv_scroll_content"), state->Core, coreParams, coreOptions).ID;
         if (fitHeight)
         {
-            const f32 height = (f32)listPadding.Top + (f32)listPadding.Bottom + (f32)outer.Layout.Border.Top + (f32)outer.Layout.Border.Bottom + ListCore::ContentHeight(state->Core);
+            const f32 height = verticalChrome + ListCore::ContentHeight(state->Core);
             outer.Layout.Height = SizePixels((u16)min(height, (f32)UINT16_MAX));
         }
 

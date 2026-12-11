@@ -231,13 +231,15 @@ namespace UI
 
     inline u16 SquareIconInset(u16 side, u16 iconWidth) { return side > iconWidth ? (u16)((side - iconWidth) / 2u) : (u16)0; }
 
-    inline Padding SquareIconPadding(u16 iconWidth, u16 iconHeight, u16 padV)
+    inline Padding SquareIconPadding(u16 iconWidth, u16 iconHeight, u16 pad)
     {
-        u16 side = (u16)(iconHeight + 2u * padV);
-        if (side <= iconWidth) return Padding(padV, padV, padV, padV);
-
-        u16 padLeft = SquareIconInset(side, iconWidth);
-        return Padding(padV, (u16)(side - iconWidth - padLeft), padV, padLeft);
+        const u16 maxDim = iconWidth > iconHeight ? iconWidth : iconHeight;
+        const u16 side = (u16)(maxDim + 2u * pad);
+        const u16 padLeft = SquareIconInset(side, iconWidth);
+        const u16 padRight = (u16)(side - iconWidth - padLeft);
+        const u16 padTop = SquareIconInset(side, iconHeight);
+        const u16 padBottom = (u16)(side - iconHeight - padTop);
+        return Padding(padTop, padRight, padBottom, padLeft);
     }
 
     inline Padding FitAffixPadding(u16 iconWidth, u16 iconHeight, u16 preferredPadV, u16 contentBox)

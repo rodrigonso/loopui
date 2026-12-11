@@ -356,7 +356,7 @@ namespace UI::TableView
         const bool isSelected = isSelectable && SelectionCore::Contains(&state->Sel, rowID);
 
         ElementOptions defaults = {};
-        defaults.Style.BorderRadius = state->_FrameOuter->Style.BorderRadius;
+        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(ListCore::RowHeight(state->Core)));
         if (isCursor || isSelected)
         {
             defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
