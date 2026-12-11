@@ -19,6 +19,8 @@ namespace Gallery
             bool DraftRemoved;
             bool OpenSelected;
             bool MineSelected;
+            bool Pinned;
+            UI::CheckState TriState;
         };
 
         State* g = nullptr;
@@ -86,9 +88,19 @@ namespace Gallery
                 UI::ProgressRing(S("ring_danger"), 0.6f, UI::ProgressOptions{}.Danger());
             }
             UI::EndContainer();
-            UI::BeginContainer(S("live"), Row());
+            UI::BeginContainer(S("live"), Row().FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::S)));
             {
                 if (UI::Button(S("progress_step"), Label(S("Advance"))).Activated()) g->Progress = g->Progress >= 1.0f ? 0.0f : g->Progress + 0.25f;
+                UI::Button(S("loading_button"), Label(S("Saving")), UI::ButtonOptions{}.Primary().Loading());
+                if (UI::Button(S("toggle_button"), Label(S("Pin")), UI::ButtonOptions{}.Toggled(g->Pinned)).Activated()) g->Pinned = !g->Pinned;
+                if (UI::Checkbox(S("indeterminate"), g->TriState, Label(S("Mixed"))).Toggled)
+                {
+                    g->TriState = g->TriState == UI::CheckState::Checked ? UI::CheckState::Unchecked : UI::CheckState::Checked;
+                }
+                UI::Badge(S("badge_success"), Label(S("Ready")), UI::BadgeOptions{}.Success());
+                UI::Badge(S("badge_warning"), Label(S("Pending")), UI::BadgeOptions{}.Warning());
+                UI::Badge(S("badge_dot"), SString{}, UI::BadgeOptions{}.Success().Dot());
+                UI::BadgeCount(S("badge_count"), 120, 99, UI::BadgeOptions{}.Accent());
                 UI::ProgressRing(S("ring_live"), g->Progress);
                 UI::ProgressBar(S("progress_live"), g->Progress);
             }
@@ -154,6 +166,9 @@ namespace Gallery
                 UI::Avatar(S("avatar_custom"), Label(S("Edsger Dijkstra")), UI::AvatarOptions{}.Diameter(UI::Sp(56)));
                 UI::Avatar(S("avatar_square"), Label(S("Platform team")), UI::AvatarOptions{}.Square());
                 UI::Avatar(S("avatar_photo"), Label(S("Margaret Hamilton")), UI::AvatarOptions{}.Image(Photo()));
+                UI::Image(S("image_fallback"), ::Image::Handle{},
+                    UI::ImageOptions{}.Width(UI::SizePixels(UI::Sp(40))).Height(UI::SizePixels(UI::Sp(40)))
+                        .FallbackIcon(UI::IconId::Picture).BorderRadius(UI::BorderRadius(UI::Sp(8))));
                 UI::Avatar(S("avatar_single"), Label(S("linus")));
                 UI::Avatar(S("avatar_anonymous"), Label(S("")));
             }
@@ -225,6 +240,7 @@ namespace Gallery
             g = SArena_Push<State>(permanentArena);
             g->Progress = 0.5f;
             g->OpenSelected = true;
+            g->TriState = UI::CheckState::Indeterminate;
             g->Tags = UI::TagInput::MakeState(16, 32);
             const SChar* tags[] = { S("design"), S("research"), S("accessibility"), S("motion") };
             for (const SChar* tag : tags) AddTag(g->Tags, tag);

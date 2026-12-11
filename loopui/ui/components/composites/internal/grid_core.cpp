@@ -64,16 +64,24 @@ namespace UI::GridCore
         u32 _FrameFrozenCount = 0;
         f32 _FrameFrozenWidth = 0.0f;
         Color _FrameHeaderBackground = {};
+        Color _FrameRowBackground = {};
         Params _FrameParams = {};
 
         i32 _FrameSortClickedColumn = -1;
         SortDirection _FrameSortClickedDirection = SortDirection::None;
+        i32 _FrameReorderFrom = -1;
+        i32 _FrameReorderTo = -1;
         u8 _FrameSortChanged : 1 = false;
         u8 _FrameHeaderRightClicked : 1 = false;
+        u8 _FrameColumnsReordered : 1 = false;
         u8 _FrameHeaderBuilt : 1 = false;
         i32 _FrameHeaderColumn = -1;
         ElementID* _FrameResizeHandles = nullptr;
+        f32* _FrameColumnShift = nullptr;
+        ReorderCore::Model _FrameReorderModel = {};
 
+        ReorderCore::State ColumnDrag = {};
+        ElementID ColumnDragElemID = {};
         i32 ResizeDragCol = -1;
         f32 ResizeLeftStartWeight = 0.0f;
         f32 ResizeLeftStartVisualPx = 0.0f;
@@ -152,6 +160,25 @@ namespace UI::GridCore
         return (u16)max(0.0f, min(width, 65535.0f));
     }
 
+    static u32 VisibleColumnCount(const Params& params)
+    {
+        u32 visible = 0;
+        for (u32 i = 0; i < params.ColumnCount; i++)
+        {
+            if (!params.Columns[i].Hidden) visible++;
+        }
+        return visible;
+    }
+
+    static i32 NextVisibleColumn(const Params& params, u32 afterCol)
+    {
+        for (u32 i = afterCol + 1; i < params.ColumnCount; i++)
+        {
+            if (!params.Columns[i].Hidden) return (i32)i;
+        }
+        return -1;
+    }
+
     static bool IsFrozenColumn(const State* state, i32 col) { return col >= 0 && (u32)col < state->_FrameFrozenCount; }
 
     static u16 FrozenCellOffsetX(const State* state, i32 col)
@@ -180,7 +207,7 @@ namespace UI::GridCore
         }
     }
 
-    void EmitFrozenSpacer(State* state)
+    static void EmitFrozenSpacer(State* state)
     {
         if (state->_FrameFrozenCount == 0) return;
         MakeElement(S("__frozen_spacer"), ElementOptions{}.Width(SizePixels((u16)state->_FrameFrozenWidth)).Height(SizePixels(0)));
@@ -199,7 +226,7 @@ namespace UI::GridCore
 
     static void ApplyCellColumnLayout(ElementOptions& opts, const State* state, i32 col, Color opaqueBase)
     {
-        if (col >= 0 && col < (i32)state->_FrameColumnCount)
+        if (col >= 0 && col < (i32)state->_FrameColumnCount && !state->_FrameParams.Columns[col].Hidden)
         {
             ApplyColumnLayout(opts, state->_FrameColumns[col]);
             ApplyFrozenCellLayout(opts, state, col, opaqueBase);
@@ -207,12 +234,20 @@ namespace UI::GridCore
         else
         {
             opts.Layout.Width = SizePixels(0);
+            opts.Layout.MinWidth = SizePixels(0);
+            opts.Layout.FlexGrow = 0;
+            opts.Layout.FlexShrink = 0;
+            opts.Layout.Padding = Padding(0);
+            opts.Layout.Overflow = Overflow::Hidden;
+            opts.Behavior.MouseClickable = false;
+            opts.Behavior.Hoverable = false;
         }
     }
 
     static void TrackCellContentWidth(State* state, const Element* cell, i32 col)
     {
         if (col < 0 || col >= (i32)state->_FrameColumnCount || !state->_FrameMaxContentWidth) return;
+        if (state->_FrameParams.Columns[col].Hidden) return;
         f32 contentW = (f32)cell->Geometry.MaxContentSize.Width;
         if (contentW > state->_FrameMaxContentWidth[col]) state->_FrameMaxContentWidth[col] = contentW;
     }
@@ -326,7 +361,8 @@ namespace UI::GridCore
 
         if (state->_FrameFixedColumns)
         {
-            if (!GetDragState().DragID.IsValid() || col >= (i32)params.ColumnCount || params.Columns[col].SizeKind != ColumnSizeKind::Flex)
+            if (!GetDragState().DragID.IsValid() || col >= (i32)params.ColumnCount || params.Columns[col].Hidden
+                || params.Columns[col].SizeKind != ColumnSizeKind::Flex)
             {
                 state->ResizeDragCol = -1;
                 return;
@@ -339,7 +375,8 @@ namespace UI::GridCore
             return;
         }
 
-        if (!GetDragState().DragID.IsValid() || col + 1 >= (i32)params.ColumnCount || params.Columns[col].SizeKind != ColumnSizeKind::Flex)
+        if (!GetDragState().DragID.IsValid() || col >= (i32)params.ColumnCount || params.Columns[col].Hidden
+            || NextVisibleColumn(params, (u32)col) < 0 || params.Columns[col].SizeKind != ColumnSizeKind::Flex)
         {
             state->ResizeDragCol = -1;
             return;
@@ -356,7 +393,7 @@ namespace UI::GridCore
         f32 minRightTotal = 0.0f;
         for (u32 r = (u32)col + 1; r < params.ColumnCount; r++)
         {
-            if (params.Columns[r].SizeKind == ColumnSizeKind::Flex)
+            if (!params.Columns[r].Hidden && params.Columns[r].SizeKind == ColumnSizeKind::Flex)
             {
                 minRightTotal += (f32)MinColumnWidthPx(params.Columns[r]) + cellPadH;
             }
@@ -369,7 +406,7 @@ namespace UI::GridCore
         f32 rightScale = (state->ResizeRightTotalStartWeight - (leftWeight - state->ResizeLeftStartWeight)) / state->ResizeRightTotalStartWeight;
         for (u32 r = (u32)col + 1; r < params.ColumnCount; r++)
         {
-            if (params.Columns[r].SizeKind == ColumnSizeKind::Flex)
+            if (!params.Columns[r].Hidden && params.Columns[r].SizeKind == ColumnSizeKind::Flex)
             {
                 state->FlexWeights[r] = max(c_minFlexWeight, state->DragStartWeights[r] * rightScale);
             }
@@ -392,6 +429,14 @@ namespace UI::GridCore
             ColumnLayout& layout = state->_FrameColumns[i];
             layout.SizeKind = col.SizeKind;
             layout.FlexWeight = state->FlexWeights[i];
+
+            if (col.Hidden)
+            {
+                layout.SizeKind = ColumnSizeKind::Pixels;
+                layout.ContentWidth = 0.0f;
+                layout.MinContentWidth = 0.0f;
+                continue;
+            }
 
             if (fixedColumns && col.SizeKind == ColumnSizeKind::Flex)
             {
@@ -429,7 +474,7 @@ namespace UI::GridCore
         u64 growAccum = 0;
         for (u32 i = 0; i < count; i++)
         {
-            if (fixedColumns || params.Columns[i].SizeKind != ColumnSizeKind::Flex) continue;
+            if (fixedColumns || params.Columns[i].Hidden || params.Columns[i].SizeKind != ColumnSizeKind::Flex) continue;
 
             ColumnLayout& layout = state->_FrameColumns[i];
             u32 growAmt = 0;
@@ -446,6 +491,13 @@ namespace UI::GridCore
         for (u32 i = 0; i < count; i++)
         {
             ColumnLayout& layout = state->_FrameColumns[i];
+            if (params.Columns[i].Hidden)
+            {
+                layout.VisualWidth = 0.0f;
+                layout.MinVisualWidth = 0.0f;
+                layout.BoundaryX = boundaryX;
+                continue;
+            }
             layout.VisualWidth = layout.ContentWidth + cellPadH;
             layout.MinVisualWidth = layout.MinContentWidth + cellPadH;
             boundaryX += layout.VisualWidth;
@@ -453,6 +505,79 @@ namespace UI::GridCore
         }
 
         state->ContentWidth = boundaryX;
+    }
+
+    static void UpdateColumnReorder(State* state, SArena* frameArena, const Params& params)
+    {
+        state->_FrameReorderModel = {};
+        state->_FrameColumnShift = nullptr;
+        state->_FrameColumnsReordered = false;
+        state->_FrameReorderFrom = -1;
+        state->_FrameReorderTo = -1;
+
+        if (!params.AllowColumnReorder || params.ColumnCount < 2 || state->ResizeDragCol >= 0)
+        {
+            ReorderCore::Cancel(&state->ColumnDrag);
+            state->ColumnDragElemID = {};
+            return;
+        }
+
+        auto* items = SArena_PushArray<ReorderCore::Item>(frameArena, params.ColumnCount);
+        const u32 frozenCount = min(params.FrozenColumnCount, params.ColumnCount);
+        const auto isFrozen = [&](i32 col) { return col >= 0 && (u32)col < frozenCount; };
+        const i32 sourceCol = state->ColumnDrag.SourceKey > 0 ? (i32)state->ColumnDrag.SourceKey - 1 : -1;
+        const bool hasSource = state->ColumnDrag.Active() && sourceCol >= 0 && (u32)sourceCol < params.ColumnCount;
+        const bool sourceFrozen = hasSource && isFrozen(sourceCol);
+        for (u32 i = 0; i < params.ColumnCount; i++)
+        {
+            const bool hidden = params.Columns[i].Hidden;
+            const f32 width = state->_FrameColumns[i].VisualWidth;
+            const f32 start = state->_FrameColumns[i].BoundaryX - width;
+            items[i] = {
+                .Key = (u64)i + 1,
+                .Start = start,
+                .Extent = width,
+                .Reorderable = !hidden,
+                .DropTarget = !hidden && (!hasSource || isFrozen((i32)i) == sourceFrozen),
+            };
+        }
+        state->_FrameReorderModel = { items, (i64)params.ColumnCount };
+        ReorderCore::Sync(&state->ColumnDrag, state->_FrameReorderModel, true);
+
+        if (state->ColumnDrag.Active())
+        {
+            const DragState drag = GetDragState(state->ColumnDragElemID);
+            const bool stillDragging = drag.DragID.IsValid() && drag.DragID == state->ColumnDragElemID;
+            ReorderCore::Input input = {};
+            input.Pointer = (f32)GetMousePosition().X;
+            input.Enabled = true;
+            input.AllowDrop = true;
+            input.Released = !stillDragging;
+            input.Cancel = drag.Cancelled;
+            const ReorderCore::Result res = ReorderCore::Update(&state->ColumnDrag, state->_FrameReorderModel, input);
+            if (res.Reorder.Valid)
+            {
+                const i32 from = (i32)res.Reorder.SourceKey - 1;
+                const i32 anchor = (i32)res.Reorder.AnchorKey - 1;
+                const i32 insertion = anchor + (res.Reorder.After ? 1 : 0);
+                const i32 to = insertion > from ? insertion - 1 : insertion;
+                if (from >= 0 && to >= 0 && (u32)from < params.ColumnCount && (u32)to < params.ColumnCount && from != to
+                    && isFrozen(from) == isFrozen(to))
+                {
+                    state->_FrameColumnsReordered = true;
+                    state->_FrameReorderFrom = from;
+                    state->_FrameReorderTo = to;
+                }
+                ReorderCore::Cancel(&state->ColumnDrag);
+            }
+            if (!state->ColumnDrag.Active()) state->ColumnDragElemID = {};
+        }
+
+        if (state->ColumnDrag.Arranged())
+        {
+            state->_FrameColumnShift = SArena_PushArray<f32>(frameArena, params.ColumnCount);
+            ReorderCore::Displacements(state->ColumnDrag, state->_FrameReorderModel, state->_FrameColumnShift);
+        }
     }
 
     void BeginFrame(State* state, ListCore::State* list, const Params& params, f32 outerWidth)
@@ -466,7 +591,7 @@ namespace UI::GridCore
 
         Padding pad = CollectionItemPadding();
         f32 cellPadH = (f32)pad.Left + (f32)pad.Right;
-        f32 totalCellPadding = cellPadH * (f32)params.ColumnCount;
+        f32 totalCellPadding = cellPadH * (f32)VisibleColumnCount(params);
         f32 availableWidth = max(0.0f, outerWidth - totalCellPadding);
 
         Params frameParams = params;
@@ -487,6 +612,7 @@ namespace UI::GridCore
         if (params.ColumnCount > 0) ResolveColumnWidths(state, frameParams, availableWidth, cellPadH);
         else state->ContentWidth = 0.0f;
         ResolveFrozenColumns(state, frameParams);
+        UpdateColumnReorder(state, frameArena, frameParams);
 
         state->_FrameMaxContentWidth = params.ColumnCount > 0 ? SArena_PushArray<f32>(frameArena, params.ColumnCount) : nullptr;
         state->_FrameResizeHandles = params.ColumnCount > 0 ? SArena_PushArray<ElementID>(frameArena, params.ColumnCount) : nullptr;
@@ -507,6 +633,8 @@ namespace UI::GridCore
         state->_FrameRecords = nullptr;
         state->_FrameMaxContentWidth = nullptr;
         state->_FrameResizeHandles = nullptr;
+        state->_FrameColumnShift = nullptr;
+        state->_FrameReorderModel = {};
         state->_FrameColumnCount = 0;
         state->_FrameFixedColumns = false;
         state->_FrameFrozenCount = 0;
@@ -517,6 +645,11 @@ namespace UI::GridCore
         state->_FrameSortClickedColumn = -1;
         state->_FrameSortClickedDirection = SortDirection::None;
         state->_FrameHeaderRightClicked = false;
+        state->_FrameColumnsReordered = false;
+        state->_FrameReorderFrom = -1;
+        state->_FrameReorderTo = -1;
+        ReorderCore::Cancel(&state->ColumnDrag);
+        state->ColumnDragElemID = {};
         state->_FrameHeaderBuilt = false;
         state->ContentWidth = 0.0f;
     }
@@ -541,7 +674,10 @@ namespace UI::GridCore
         for (u32 col = 0; col < handleCount; col++)
         {
             const Column& colDef = params.Columns[col];
-            bool canResize = colDef.Resizable && colDef.SizeKind == ColumnSizeKind::Flex && (fixedColumns || params.Columns[col + 1].SizeKind == ColumnSizeKind::Flex);
+            if (colDef.Hidden) continue;
+            const i32 nextVis = fixedColumns ? -1 : NextVisibleColumn(params, col);
+            bool canResize = colDef.Resizable && colDef.SizeKind == ColumnSizeKind::Flex
+                             && (fixedColumns || (nextVis >= 0 && params.Columns[nextVis].SizeKind == ColumnSizeKind::Flex));
             if (!canResize) continue;
 
             u16 handleW = Sp(c_resizeHandleDesign);
@@ -584,7 +720,7 @@ namespace UI::GridCore
                     state->ResizeTotalWeight = 0.0f;
                     for (u32 r = 0; r < params.ColumnCount; r++)
                     {
-                        if (params.Columns[r].SizeKind != ColumnSizeKind::Flex) continue;
+                        if (params.Columns[r].Hidden || params.Columns[r].SizeKind != ColumnSizeKind::Flex) continue;
                         state->ResizeTotalGrowPx += state->_FrameColumns[r].ContentWidth - state->_FrameColumns[r].MinContentWidth;
                         state->ResizeTotalWeight += state->FlexWeights[r];
                         if (r <= col) continue;
@@ -614,7 +750,7 @@ namespace UI::GridCore
             f32 totalFlexWeight = 0.0f;
             for (u32 r = 0; r < params.ColumnCount; r++)
             {
-                if (params.Columns[r].SizeKind == ColumnSizeKind::Flex)
+                if (!params.Columns[r].Hidden && params.Columns[r].SizeKind == ColumnSizeKind::Flex)
                 {
                     totalGrowPx += state->_FrameColumns[r].ContentWidth - state->_FrameColumns[r].MinContentWidth;
                     totalFlexWeight += state->FlexWeights[r];
@@ -633,7 +769,7 @@ namespace UI::GridCore
             {
                 for (u32 r = 0; r < params.ColumnCount; r++)
                 {
-                    if (r == col || params.Columns[r].SizeKind != ColumnSizeKind::Flex) continue;
+                    if (r == col || params.Columns[r].Hidden || params.Columns[r].SizeKind != ColumnSizeKind::Flex) continue;
                     f32 share = state->FlexWeights[r] / otherFlexWeight;
                     state->FlexWeights[r] = max(c_minFlexWeight, state->FlexWeights[r] - weightDelta * share);
                 }
@@ -670,6 +806,7 @@ namespace UI::GridCore
             for (u32 col = 0; col < params.ColumnCount; col++)
             {
                 const Column& colDef = params.Columns[col];
+                if (colDef.Hidden) continue;
                 bool isSorted = (params.SortColumnIndex == (i32)col && params.SortDirection != SortDirection::None);
 
                 BeginHeaderCell(state, col, colDef.HeaderCellOptions);
@@ -805,12 +942,24 @@ namespace UI::GridCore
         {
             cellDefaults.Style.Cursor = Cursor::Hand;
         }
+        const bool reorderable = params.AllowColumnReorder && col < params.ColumnCount && !params.Columns[col].Hidden;
+        if (reorderable)
+        {
+            cellDefaults.Behavior.Draggable = true;
+            cellDefaults.Behavior.TouchAction = TouchAction::None;
+        }
 
         ElementOptions merged = MergeElementOptions(options, cellDefaults);
         ApplyCellColumnLayout(merged, state, (i32)col, state->_FrameHeaderBackground);
+        const bool isDragged = state->ColumnDrag.Active() && state->ColumnDrag.SourceKey == (u64)col + 1;
+        if (isDragged) merged.Style.Layer = Layer::Drag;
 
         Element& cell = MakeElement<CellResult>(KeyedID(S("__col_hdr"), col), merged);
         cell.DataAs<CellResult>() = { (i32)col, col < params.ColumnCount ? params.Columns[col].ColumnKey : 0, true };
+        if (state->_FrameColumnShift && col < params.ColumnCount)
+        {
+            cell.VisualTransform.TranslateX = state->_FrameColumnShift[col];
+        }
         BeginParent(&cell);
 
         state->_FrameHeaderColumn = (i32)col;
@@ -828,7 +977,17 @@ namespace UI::GridCore
         ElementResult cellResult = ResultFromElement(cell);
 
         auto& params = state->_FrameParams;
-        if (col >= 0 && col < (i32)params.ColumnCount && params.Columns[col].Sortable && cellResult.Activated())
+        if (params.AllowColumnReorder && col >= 0 && col < (i32)params.ColumnCount && !params.Columns[col].Hidden && state->ResizeDragCol < 0
+            && cellResult.DragStarted())
+        {
+            const DragState drag = GetDragState(cell->ID);
+            if (!drag.Cancelled && ReorderCore::Begin(&state->ColumnDrag, state->_FrameReorderModel, (u64)col + 1, (f32)drag.PressPosition.X))
+            {
+                state->ColumnDragElemID = cell->ID;
+            }
+        }
+        if (col >= 0 && col < (i32)params.ColumnCount && !params.Columns[col].Hidden && params.Columns[col].Sortable
+            && !state->ColumnDrag.Active() && !cellResult.DragEnded() && cellResult.Activated())
         {
             state->_FrameSortChanged = true;
             state->_FrameSortClickedColumn = col;
@@ -844,7 +1003,57 @@ namespace UI::GridCore
         return cellResult;
     }
 
-    Element& BeginCell(State* state, i32 col, Color opaqueBase, const ElementOptions& options, bool horizontalContent)
+    Element& BeginRow(State* state, ListCore::State* list, const RowParams& params, const ElementOptions& options)
+    {
+        const f32 rowHeight = ListCore::RowHeight(list);
+        ElementOptions defaults = {};
+        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(rowHeight));
+        if (!params.HasColumns)
+        {
+            defaults.Layout.Width = SizeFill();
+            defaults.Layout.Padding = CollectionRowPadding();
+            defaults.Layout.Direction = FlexDirection::Row;
+            defaults.Layout.AlignItems = AlignItems::Center;
+        }
+        if (params.Selected)
+        {
+            defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
+            defaults.Behavior.Selected = true;
+        }
+
+        ElementOptions merged = MergeElementOptions(options, defaults);
+        merged.Layout.Height = SizePixels((u16)max(0.0f, rowHeight));
+        if (params.HasColumns)
+        {
+            merged.Layout.Width = FixedColumns(state) ? SizePixels(RowWidthPixels(state)) : SizeFill();
+            merged.Layout.Direction = FlexDirection::Row;
+            merged.Layout.AlignItems = AlignItems::Stretch;
+            if (!options.Layout.Padding) merged.Layout.Padding = Padding{};
+        }
+        merged.Behavior.Hoverable = params.Selectable;
+        merged.Behavior.MouseClickable = true;
+
+        if (state && params.HasColumns && FrozenCount(state) > 0)
+        {
+            const Color rowBase = ListCore::OpaqueRowColor(params.OuterBackground, params.AlternatingRows, params.Index);
+            state->_FrameRowBackground = ListCore::CompositeOver(rowBase, merged.Style.BackgroundColor.Or(Color{}));
+        }
+
+        Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), params.Key), merged);
+        row.DataAs<Collections::RowResult>() = { params.Key, params.Index, params.Selected != 0, params.Expanded != 0, params.Depth };
+        BeginParent(&row);
+        if (params.HasColumns) EmitFrozenSpacer(state);
+        return row;
+    }
+
+    ElementResult EndRow()
+    {
+        Element* row = GetCurrentParent();
+        EndParent();
+        return ResultFromElement(row);
+    }
+
+    Element& BeginCell(State* state, i32 col, const ElementOptions& options, bool horizontalContent)
     {
         Renderer::TextAlign align = (col >= 0 && col < (i32)state->_FrameColumnCount) ? state->_FrameParams.Columns[col].Alignment : Renderer::TextAlign::MiddleLeft;
 
@@ -865,7 +1074,7 @@ namespace UI::GridCore
             merged.Layout.AlignItems = AlignItems::Center;
             merged.Layout.JustifyContent = JustifyContent::Start;
         }
-        ApplyCellColumnLayout(merged, state, col, opaqueBase);
+        ApplyCellColumnLayout(merged, state, col, state->_FrameRowBackground);
 
         Element& cell = MakeElement<CellResult>(KeyedID(S("__cell"), (u64)col), merged);
         cell.DataAs<CellResult>() = { col,
@@ -898,7 +1107,7 @@ namespace UI::GridCore
         if (dividerCount == 0) return;
 
         f32 actualWidth = (f32)(bounds.Right - bounds.Left);
-        f32 totalCellPadding = state->_FrameCellPadH * (f32)state->_FrameColumnCount;
+        f32 totalCellPadding = state->_FrameCellPadH * (f32)VisibleColumnCount(params);
         f32 availableWidth = max(0.0f, actualWidth - totalCellPadding);
         ResolveColumnWidths(state, params, availableWidth, state->_FrameCellPadH);
 
@@ -906,6 +1115,8 @@ namespace UI::GridCore
 
         for (u32 i = 0; i < dividerCount; i++)
         {
+            if (params.Columns[i].Hidden) continue;
+            if (!state->_FrameFixedColumns && NextVisibleColumn(params, i) < 0) continue;
             bool frozen = IsFrozenColumn(state, (i32)i);
             f32 boundaryX = state->_FrameColumns[i].BoundaryX;
             f32 screenX = frozen ? boundaryX : boundaryX - state->ScrollX;
@@ -1053,242 +1264,7 @@ namespace UI::GridCore
     HeaderEvent CaptureHeaderEvent(const State* state)
     {
         if (!state) return {};
-        return { state->_FrameSortClickedColumn, state->_FrameSortClickedDirection, state->_FrameSortChanged, state->_FrameHeaderRightClicked };
-    }
-}
-
-namespace UI::SelectionCore
-{
-    namespace
-    {
-        constexpr u16 c_dragScrollStepDesign = 15;
-
-        u64 IDAt(const Rows& rows, i64 index) { return index >= 0 && index < rows.Count ? rows.IDAt(rows.Context, index) : 0; }
-        i64 IndexOf(const Rows& rows, u64 id) { return id ? rows.IndexOf(rows.Context, id) : -1; }
-
-        bool Shifted(u16 modifiers) { return (modifiers & ::Input::Modifier::Shift) != 0; }
-
-        void SetAdd(State* state, u64 id)
-        {
-            if (IdTableSet(&state->Table, id, 1)) state->Revision++;
-        }
-
-        void SetToggle(State* state, u64 id)
-        {
-            if (!IdTableRemove(&state->Table, id)) IdTableSet(&state->Table, id, 1);
-            state->Revision++;
-        }
-
-        void SetClear(State* state)
-        {
-            if (state->Table.Count == 0) return;
-            IdTableClear(&state->Table);
-            state->Revision++;
-        }
-
-        void SelectSingle(State* state, const Rows& rows, i64 index)
-        {
-            const u64 id = IDAt(rows, index);
-            SetClear(state);
-            if (id) SetAdd(state, id);
-            state->Cursor = id;
-            state->Anchor = id;
-        }
-
-        void SelectRange(State* state, const Rows& rows, i64 from, i64 to)
-        {
-            SetClear(state);
-            const i64 lo = max(0LL, min(from, to));
-            const i64 hi = min(max(from, to), rows.Count - 1);
-            for (i64 i = lo; i <= hi; ++i)
-            {
-                if (const u64 id = IDAt(rows, i)) SetAdd(state, id);
-            }
-        }
-
-        i64 AnchorIndex(State* state, const Rows& rows, u64 fallback)
-        {
-            i64 anchor = IndexOf(rows, state->Anchor);
-            if (anchor >= 0) return anchor;
-            state->Anchor = fallback;
-            return IndexOf(rows, fallback);
-        }
-    }
-
-    void Release(State* state)
-    {
-        if (!state) return;
-        IdTableRelease(&state->Table);
-        state->Revision++;
-    }
-
-    bool Contains(const State* state, u64 id) { return state && id && IdTableGet(&state->Table, id) != 0; }
-
-    i64 Count(const State* state) { return state ? (i64)state->Table.Count : 0; }
-
-    u32 Revision(const State* state) { return state ? state->Revision : 0; }
-
-    void Clear(State* state) { SelectOnly(state, 0); }
-
-    void SelectOnly(State* state, u64 id)
-    {
-        SetClear(state);
-        if (id) SetAdd(state, id);
-        state->Cursor = id;
-        state->Anchor = id;
-        state->DragAnchor = 0;
-        state->DragSelecting = false;
-    }
-
-    void SelectAll(State* state, const Rows& rows)
-    {
-        SetClear(state);
-        state->DragAnchor = 0;
-        state->DragSelecting = false;
-        u64 first = 0;
-        bool cursorFound = false;
-        for (i64 i = 0; i < rows.Count; ++i)
-        {
-            const u64 id = IDAt(rows, i);
-            if (!id) continue;
-            if (!first) first = id;
-            cursorFound = cursorFound || id == state->Cursor;
-            SetAdd(state, id);
-        }
-        if (!cursorFound) state->Cursor = first;
-        state->Anchor = state->Cursor;
-    }
-
-    void Retain(State* state, const u64* ids, const u8* keep, i64 count, SArena* scratch)
-    {
-        if (!state || state->Table.Count == 0) return;
-        const IdTable& table = state->Table;
-
-        u8* marks = SArena_PushArray<u8>(scratch, table.Capacity);
-        u32 found = 0;
-        for (i64 i = 0; ids && i < count && found < table.Count; ++i)
-        {
-            const u64 id = ids[i];
-            if (!id || (keep && !keep[i])) continue;
-            const u32 slot = Internal::IdTableProbe(&table, id);
-            if (!table.Values[slot] || marks[slot]) continue;
-            marks[slot] = 1;
-            found++;
-        }
-        if (found == table.Count) return;
-
-        u64* kept = SArena_PushArrayRaw<u64>(scratch, found);
-        u32 keptCount = 0;
-        for (u32 slot = 0; slot < table.Capacity; ++slot)
-        {
-            if (table.Values[slot] && marks[slot]) kept[keptCount++] = table.IDs[slot];
-        }
-        SetClear(state);
-        for (u32 i = 0; i < keptCount; ++i) SetAdd(state, kept[i]);
-    }
-
-    void Click(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect)
-    {
-        const u64 id = IDAt(rows, index);
-        if (!id) return;
-        if (multiSelect && ::Input::HasMultiSelectModifier(modifiers))
-        {
-            SetToggle(state, id);
-            state->Cursor = id;
-            state->Anchor = id;
-        }
-        else if (multiSelect && Shifted(modifiers))
-        {
-            SelectRange(state, rows, AnchorIndex(state, rows, id), index);
-            state->Cursor = id;
-        }
-        else
-        {
-            SelectSingle(state, rows, index);
-        }
-    }
-
-    void PressRow(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect)
-    {
-        const u64 id = IDAt(rows, index);
-        if (!multiSelect || !id || ::Input::HasMultiSelectModifier(modifiers) || Shifted(modifiers)) return;
-        state->DragSelecting = true;
-        state->DragAnchor = id;
-        state->Anchor = id;
-    }
-
-    void CursorMoved(State* state, const Rows& rows, u64 previousCursor, u16 modifiers, bool multiSelect)
-    {
-        if (multiSelect && Shifted(modifiers))
-        {
-            const i64 anchor = AnchorIndex(state, rows, previousCursor);
-            const i64 cursor = IndexOf(rows, state->Cursor);
-            if (anchor >= 0 && cursor >= 0) SelectRange(state, rows, anchor, cursor);
-        }
-        else if (!multiSelect || !::Input::HasMultiSelectModifier(modifiers))
-        {
-            const i64 cursor = IndexOf(rows, state->Cursor);
-            if (cursor >= 0) SelectSingle(state, rows, cursor);
-        }
-    }
-
-    void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect)
-    {
-        if (!state->DragSelecting || !multiSelect) return;
-        if (!scroll.State.IsKeyboardActive() || !IsMouseButtonDown(::Input::PointerButton::Left))
-        {
-            state->DragSelecting = false;
-            return;
-        }
-        if (rows.Count <= 0) return;
-
-        const f32 viewportHeight = ListCore::ViewportExtent(core, FlexDirection::Column);
-        const f32 mouseY = (f32)(GetMousePosition().Y - scroll.Geometry.ContentRect.Top);
-        const i64 hover = max(0LL, min(ListCore::RowIndexAtViewportY(core, mouseY), rows.Count - 1));
-
-        const i64 anchor = IndexOf(rows, state->DragAnchor);
-        const u64 hoverID = IDAt(rows, hover);
-        if (hoverID != state->DragAnchor)
-        {
-            if (anchor >= 0) SelectRange(state, rows, anchor, hover);
-            if (hoverID) state->Cursor = hoverID;
-        }
-        else if (anchor >= 0)
-        {
-            SelectSingle(state, rows, anchor);
-        }
-
-        const f32 edgeZone = ListCore::RowHeight(core);
-        const f32 step = (f32)Sp(c_dragScrollStepDesign);
-        if (mouseY < edgeZone) ListCore::ScrollBy(core, FlexDirection::Column, -step, true);
-        else if (mouseY > viewportHeight - edgeZone) ListCore::ScrollBy(core, FlexDirection::Column, step, true);
-    }
-
-    void ClearOnEmptyClick(State* state, const ElementResult& bodyResult)
-    {
-        if (!state->Cursor && Count(state) == 0) return;
-        const bool plainClick = bodyResult.Activated() && !::Input::HasMultiSelectModifier(bodyResult.Modifiers) && !Shifted(bodyResult.Modifiers);
-        if (bodyResult.Cancelled || plainClick) Clear(state);
-    }
-
-    void RequestReveal(State* state, u64 id)
-    {
-        state->Reveal = id;
-        state->RevealBuilds = 3;
-        UI::RequestNextFrame(UI::FrameReason::Input);
-    }
-
-    void RevealPending(State* state, const Rows& rows, ListCore::State* core)
-    {
-        if (!state->Reveal) return;
-        const i64 row = IndexOf(rows, state->Reveal);
-        if (row >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
-        {
-            ListCore::EnsureRowVisible(core, row);
-            state->Reveal = 0;
-            return;
-        }
-        if (--state->RevealBuilds == 0) state->Reveal = 0;
-        else UI::RequestNextFrame(UI::FrameReason::Input);
+        return { state->_FrameSortClickedColumn, state->_FrameSortClickedDirection, state->_FrameReorderFrom, state->_FrameReorderTo,
+            state->_FrameSortChanged, state->_FrameHeaderRightClicked, state->_FrameColumnsReordered };
     }
 }

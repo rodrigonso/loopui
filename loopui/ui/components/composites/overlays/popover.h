@@ -39,7 +39,7 @@ namespace UI::Popover
     State* MakeState();
     void ReleaseState(State* state);
 
-    bool Open(State* state);
+    void Open(State* state);
     void Close(State* state);
     void Toggle(State* state);
     void Reset(State* state);

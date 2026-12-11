@@ -1,5 +1,9 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -18,16 +22,18 @@ namespace UI::TextEditor
         Color GutterColor = {};
         f32 GutterWidth = 0.0f;
         u16 GutterRightPad = 0;
+        ValidationState Status = ValidationState::None;
         bool LineNumbers = false;
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 8);
+        Json::Value value = Json::MakeObject(arena, 9);
         TextCore::CaptureEditData(arena, &value, data.Edit);
         Json::ObjectSet(arena, &value, S("lineNumbers"), Json::MakeBool(data.LineNumbers));
         Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Edit.Frame.ScrollLine));
         Json::ObjectSet(arena, &value, S("scrollOffsetY"), Json::MakeNumber(data.Edit.Frame.ScrollOffsetY));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -65,7 +71,9 @@ namespace UI::TextEditor
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TextEditor::State");
+        void DestroyState(State* state) { TextCore::ReleaseState(state->Edit); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TextEditor::State");
     }
 
     State* MakeState(u32 initialCapacity)
@@ -80,12 +88,7 @@ namespace UI::TextEditor
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextCore::ReleaseState(state->Edit);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     SString Text(State* state) { return state ? TextCore::GetText(state->Edit) : SString{}; }
 
@@ -115,12 +118,161 @@ namespace UI::TextEditor
         SetText(state, nullptr, 0);
     }
 
+    namespace
+    {
+        bool IsWordChar(SChar c)
+        {
+            return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'_';
+        }
+
+        bool MatchesAt(const SChar* buf, u32 len, u32 at, const SChar* query, u32 queryLen, const FindOptions& options)
+        {
+            if (at + queryLen > len) return false;
+            if (!SStr_EqualsCounted(buf + at, queryLen, query, queryLen, options.CaseSensitive)) return false;
+            if (options.WholeWord)
+            {
+                if (at > 0 && IsWordChar(buf[at - 1])) return false;
+                if (at + queryLen < len && IsWordChar(buf[at + queryLen])) return false;
+            }
+            return true;
+        }
+    }
+
+    Match FindNext(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0) return {};
+        const SString text = TextCore::PeekText(state->Edit);
+        const u32 len = text.Data ? text.Data->Length : 0;
+        if (queryLength > len) return {};
+        const SChar* buf = SString_Cstr(text);
+        const u32 maxStart = len - queryLength;
+        const u32 start = min(fromOffset, len);
+
+        for (u32 i = start; i <= maxStart; ++i)
+        {
+            if (MatchesAt(buf, len, i, query, queryLength, options)) return { i, i + queryLength, true };
+        }
+        if (options.WrapAround)
+        {
+            const u32 wrapEnd = min(start, maxStart + 1);
+            for (u32 i = 0; i < wrapEnd; ++i)
+            {
+                if (MatchesAt(buf, len, i, query, queryLength, options)) return { i, i + queryLength, true };
+            }
+        }
+        return {};
+    }
+
+    Match FindPrevious(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0) return {};
+        const SString text = TextCore::PeekText(state->Edit);
+        const u32 len = text.Data ? text.Data->Length : 0;
+        if (queryLength > len) return {};
+        const SChar* buf = SString_Cstr(text);
+        const u32 maxStart = len - queryLength;
+        const u32 limit = min(fromOffset, len);
+
+        if (limit >= queryLength)
+        {
+            const u32 first = min(limit - queryLength, maxStart);
+            for (u32 i = first + 1; i > 0; --i)
+            {
+                const u32 at = i - 1;
+                if (MatchesAt(buf, len, at, query, queryLength, options)) return { at, at + queryLength, true };
+            }
+        }
+        if (options.WrapAround)
+        {
+            const u32 stop = limit >= queryLength ? min(limit - queryLength, maxStart) + 1 : 0;
+            for (u32 i = maxStart + 1; i > stop; --i)
+            {
+                const u32 at = i - 1;
+                if (MatchesAt(buf, len, at, query, queryLength, options)) return { at, at + queryLength, true };
+            }
+        }
+        return {};
+    }
+
+    u32 CountMatches(const State* state, const SChar* query, u32 queryLength, const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0) return 0;
+        FindOptions noWrap = options;
+        noWrap.WrapAround = false;
+        u32 count = 0;
+        u32 pos = 0;
+        while (true)
+        {
+            const Match m = FindNext(state, query, queryLength, pos, noWrap);
+            if (!m.Found) break;
+            count++;
+            pos = m.End;
+        }
+        return count;
+    }
+
+    u32 ReplaceAll(State* state, const SChar* query, u32 queryLength, const SChar* replacement, u32 replacementLength,
+        const FindOptions& options)
+    {
+        if (!state || !query || queryLength == 0 || (replacementLength > 0 && !replacement)) return 0;
+        const SString text = TextCore::PeekText(state->Edit);
+        const u32 len = text.Data ? text.Data->Length : 0;
+        if (queryLength > len) return 0;
+        const SChar* buf = SString_Cstr(text);
+
+        FindOptions noWrap = options;
+        noWrap.WrapAround = false;
+
+        u32 count = 0;
+        u32 firstStart = 0;
+        u32 lastEnd = 0;
+        for (u32 pos = 0;;)
+        {
+            const Match m = FindNext(state, query, queryLength, pos, noWrap);
+            if (!m.Found) break;
+            if (count == 0) firstStart = m.Start;
+            lastEnd = m.End;
+            count++;
+            pos = m.End;
+        }
+        if (count == 0) return 0;
+
+        const u64 spanLen = (u64)(lastEnd - firstStart);
+        const u64 outLen64 = spanLen - (u64)count * queryLength + (u64)count * replacementLength;
+        if (outLen64 > UINT32_MAX) return 0;
+        const u32 outLen = (u32)outLen64;
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        SChar* out = outLen > 0 ? SArena_PushArray<SChar>(scratch.Arena, outLen) : nullptr;
+        u32 write = 0;
+        u32 cursor = firstStart;
+        for (u32 n = 0; n < count; ++n)
+        {
+            const Match m = FindNext(state, query, queryLength, cursor, noWrap);
+            if (m.Start > cursor)
+            {
+                const u32 gap = m.Start - cursor;
+                memcpy(out + write, buf + cursor, gap * sizeof(SChar));
+                write += gap;
+            }
+            if (replacementLength > 0)
+            {
+                memcpy(out + write, replacement, replacementLength * sizeof(SChar));
+                write += replacementLength;
+            }
+            cursor = m.End;
+        }
+        const bool ok = ReplaceRange(state, firstStart, lastEnd, out, outLen);
+        SArena_EndScratch(scratch);
+        return ok ? count : 0;
+    }
+
     u64 Revision(const State* state)
     {
         return state ? TextCore::GetRevision(state->Edit) : 0;
     }
 
-    SelectionRange Selection(State* state)
+    SelectionRange Selection(const State* state)
     {
         if (!state) return {};
         const u32 cursor = TextCore::GetCursor(state->Edit);
@@ -152,7 +304,7 @@ namespace UI::TextEditor
         if (state) TextCore::RequestEditFocus(&state->Session, selectAll);
     }
 
-    bool IsFocused(State* state) { return state && state->Session.WasKeyboardActive; }
+    bool IsFocused(const State* state) { return state && state->Session.WasKeyboardActive; }
 
     namespace
     {
@@ -301,7 +453,7 @@ namespace UI::TextEditor
 
     }
 
-    ViewportInfo Viewport(State* state)
+    ViewportInfo Viewport(const State* state)
     {
         return state ? state->FrameViewport : ViewportInfo{};
     }
@@ -321,7 +473,7 @@ namespace UI::TextEditor
         u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         u16 styleFlags = options.Text.StyleFlags.Or(Renderer::TextStyle_None);
 
-        ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined)
+        ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined, options._Status)
                                       .Width(SizeFill())
                                       .Height(SizeFill())
                                       .Row()
@@ -431,7 +583,7 @@ namespace UI::TextEditor
         view.ViewportHeight = state->ViewportHeight;
         view.SelectLineOnTripleClick = true;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
-        if (!options.Style.BorderColor && !options.Behavior.Disabled.Or(false) && state->Session.WasKeyboardActive)
+        if (!options.Style.BorderColor && options._Status == ValidationState::None && !options.Behavior.Disabled.Or(false) && state->Session.WasKeyboardActive)
         {
             outer.Style.BorderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
         }
@@ -451,6 +603,7 @@ namespace UI::TextEditor
         renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
         renderData->GutterWidth = gutterWidth;
         renderData->GutterRightPad = gutterRightPad;
+        renderData->Status = options._Status;
         renderData->LineNumbers = options._LineNumbers;
 
         const ScrollCore::Pt framePt = ScrollPt(state);
@@ -544,5 +697,351 @@ namespace UI::TextEditor
     {
         Begin(id, state, options);
         return End(state);
+    }
+
+    struct FindBarResult::Data
+    {
+        u32 MatchCount = 0;
+        u32 CurrentMatch = 0;
+        u8 Open : 1 = false;
+        u8 ShowReplace : 1 = false;
+        u8 CaseSensitive : 1 = false;
+        u8 WholeWord : 1 = false;
+    };
+
+    Json::Value FindBarResult::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 6);
+        Json::ObjectSet(arena, &value, S("open"), Json::MakeBool(data.Open));
+        Json::ObjectSet(arena, &value, S("showReplace"), Json::MakeBool(data.ShowReplace));
+        Json::ObjectSet(arena, &value, S("caseSensitive"), Json::MakeBool(data.CaseSensitive));
+        Json::ObjectSet(arena, &value, S("wholeWord"), Json::MakeBool(data.WholeWord));
+        Json::ObjectSet(arena, &value, S("matchCount"), Json::MakeNumber(data.MatchCount));
+        Json::ObjectSet(arena, &value, S("currentMatch"), Json::MakeNumber(data.CurrentMatch));
+        return value;
+    }
+
+    struct FindBarState
+    {
+        TextInput::State* Query = nullptr;
+        TextInput::State* Replace = nullptr;
+        u8 Open : 1 = false;
+        u8 ShowReplace : 1 = false;
+        u8 CaseSensitive : 1 = false;
+        u8 WholeWord : 1 = false;
+    };
+
+    namespace
+    {
+        void DestroyFindBarState(FindBarState* bar)
+        {
+            TextInput::ReleaseState(bar->Query);
+            TextInput::ReleaseState(bar->Replace);
+        }
+
+        UI::Internal::StatePool<FindBarState, DestroyFindBarState> g_findBarPool("UI::TextEditor::FindBarState");
+    }
+
+    FindBarState* MakeFindBarState()
+    {
+        FindBarState* bar = g_findBarPool.Alloc();
+        bar->Query = TextInput::MakeState(128);
+        bar->Replace = TextInput::MakeState(128);
+        return bar;
+    }
+
+    void ReleaseFindBarState(FindBarState* bar) { g_findBarPool.Free(bar); }
+
+    void OpenFindBar(FindBarState* bar, bool showReplace)
+    {
+        if (!bar) return;
+        bar->Open = true;
+        bar->ShowReplace = showReplace;
+        TextInput::RequestFocus(bar->Query, true);
+    }
+
+    void CloseFindBar(FindBarState* bar)
+    {
+        if (!bar) return;
+        bar->Open = false;
+    }
+
+    bool IsFindBarOpen(const FindBarState* bar) { return bar && bar->Open; }
+
+    SString FindBarQuery(const FindBarState* bar) { return bar && bar->Query ? TextInput::Text(bar->Query) : SString{}; }
+
+    namespace
+    {
+        void CountAndLocateMatch(State* editor, SString query, const FindOptions& findOpts, u32* outTotal, u32* outCurrent)
+        {
+            *outTotal = 0;
+            *outCurrent = 0;
+            if (!editor || SString_IsEmpty(query)) return;
+
+            const SelectionRange sel = Selection(editor);
+            const u32 selStart = min(sel.Start, sel.End);
+            const u32 selEnd = max(sel.Start, sel.End);
+
+            FindOptions noWrap = findOpts;
+            noWrap.WrapAround = false;
+            u32 offset = 0;
+            u32 total = 0;
+            u32 current = 0;
+            while (true)
+            {
+                const Match m = FindNext(editor, query.Data->Base, query.Data->Length, offset, noWrap);
+                if (!m.Found) break;
+                total++;
+                if (current == 0 && m.Start == selStart && m.End == selEnd) current = total;
+                offset = m.End > offset ? m.End : offset + 1;
+            }
+            *outTotal = total;
+            *outCurrent = current;
+        }
+
+        bool NavigateMatch(State* editor, SString query, const FindOptions& findOpts, bool forward, bool fromSelectionStart)
+        {
+            if (!editor || SString_IsEmpty(query)) return false;
+            const SelectionRange sel = Selection(editor);
+            const u32 selStart = min(sel.Start, sel.End);
+            const u32 selEnd = max(sel.Start, sel.End);
+            const Match m = forward
+                ? FindNext(editor, query.Data->Base, query.Data->Length, fromSelectionStart ? selStart : selEnd, findOpts)
+                : FindPrevious(editor, query.Data->Base, query.Data->Length, selStart, findOpts);
+            if (!m.Found) return false;
+            SelectRange(editor, m.Start, m.End, false, RevealAlignment::Center);
+            return true;
+        }
+    }
+
+    FindBarResult BuildFindBar(const SChar* id, State* editor, FindBarState* bar, const FindBarOptions& options)
+    {
+        S_FAIL_IF(!editor);
+        S_FAIL_IF(!bar);
+        if (!bar->Open) return {};
+
+        const ComponentSize size = options._Size.Or(ComponentSize::Small);
+        const u16 gap = Sp(Theme::Spacing::XS);
+        const ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Panel)
+                                            .Column()
+                                            .Width(SizeFill())
+                                            .Height(SizeFit())
+                                            .Padding(Padding(Sp(Theme::Spacing::S)))
+                                            .Gap(gap);
+        Element& root = BeginContainer<FindBarResult>(id, MergeElementOptions(options, defaults));
+
+        bool navigated = false;
+        bool replaced = false;
+        bool closed = false;
+        bool requestNext = false;
+        bool requestPrev = false;
+        bool requestReplaceOne = false;
+        bool requestReplaceAll = false;
+        bool queryOrOptsChanged = false;
+
+        FindOptions findOpts = {};
+        findOpts.CaseSensitive = bar->CaseSensitive;
+        findOpts.WholeWord = bar->WholeWord;
+        findOpts.WrapAround = true;
+
+        // Find row.
+        BeginContainer(S("__find_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(gap));
+
+        if (options._AllowReplace)
+        {
+            const Icons::Id chevron = bar->ShowReplace ? Icons::Id::ChevronDown : Icons::Id::ChevronRight;
+            if (IconButton(S("__toggle_replace"), chevron, ButtonOptions{}.Ghost().Size(size)).Activated())
+            {
+                bar->ShowReplace = !bar->ShowReplace;
+            }
+        }
+
+        const TextInput::Result queryResult = TextInput::Build(S("__find_query"), bar->Query,
+            TextInput::Options{}
+                .Placeholder(S("Find"))
+                .LeadingIcon(Icons::Id::Search)
+                .Clearable()
+                .Width(SizeFill())
+                .Size(size));
+        if (queryResult.Changed || queryResult.Cleared) queryOrOptsChanged = true;
+        if (queryResult.Cancelled) closed = true;
+        else if (queryResult.Submitted)
+        {
+            if (queryResult.SubmitModifiers & ::Input::Modifier::Shift) requestPrev = true;
+            else requestNext = true;
+        }
+
+        const ButtonOptions caseBtnOpts = bar->CaseSensitive ? ButtonOptions{}.Primary().Size(size) : ButtonOptions{}.Ghost().Size(size);
+        if (Button(S("__find_case"), SString_Literal(GetArena(), S("Aa")), caseBtnOpts).Activated())
+        {
+            bar->CaseSensitive = !bar->CaseSensitive;
+            findOpts.CaseSensitive = bar->CaseSensitive;
+            queryOrOptsChanged = true;
+        }
+
+        const ButtonOptions wordBtnOpts = bar->WholeWord ? ButtonOptions{}.Primary().Size(size) : ButtonOptions{}.Ghost().Size(size);
+        if (Button(S("__find_word"), SString_Literal(GetArena(), S("W")), wordBtnOpts).Activated())
+        {
+            bar->WholeWord = !bar->WholeWord;
+            findOpts.WholeWord = bar->WholeWord;
+            queryOrOptsChanged = true;
+        }
+
+        const SString query = TextInput::Text(bar->Query);
+        if (queryOrOptsChanged && !SString_IsEmpty(query) && !closed && !requestNext && !requestPrev)
+        {
+            if (NavigateMatch(editor, query, findOpts, true, true)) navigated = true;
+        }
+
+        u32 matchCount = 0;
+        u32 currentMatch = 0;
+        CountAndLocateMatch(editor, query, findOpts, &matchCount, &currentMatch);
+
+        SString statusText = {};
+        if (!SString_IsEmpty(query))
+        {
+            if (matchCount == 0)
+            {
+                statusText = SString_Literal(GetArena(), S("No matches"));
+            }
+            else
+            {
+                SChar buf[48] = {};
+                if (currentMatch > 0) SStr_Format(buf, S("%u of %u"), currentMatch, matchCount);
+                else SStr_Format(buf, matchCount == 1 ? S("%u match") : S("%u matches"), matchCount);
+                statusText = SString_FromCStr(GetArena(), buf);
+            }
+        }
+        Text(S("__find_count"), statusText,
+            TextOptions{}
+                .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
+                .FontSize(Em(Theme::Type::Caption))
+                .FlexShrink(0));
+
+        if (IconButton(S("__find_prev"), Icons::Id::ChevronUp, ButtonOptions{}.Ghost().Size(size).Disabled(matchCount == 0)).Activated())
+        {
+            requestPrev = true;
+        }
+        if (IconButton(S("__find_next"), Icons::Id::ChevronDown, ButtonOptions{}.Ghost().Size(size).Disabled(matchCount == 0)).Activated())
+        {
+            requestNext = true;
+        }
+        if (IconButton(S("__find_close"), Icons::Id::Close, ButtonOptions{}.Ghost().Size(size)).Activated())
+        {
+            closed = true;
+        }
+
+        EndContainer();
+
+        // Replace row (when enabled and expanded).
+        if (options._AllowReplace && bar->ShowReplace)
+        {
+            BeginContainer(S("__replace_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(gap));
+
+            const TextInput::Result replaceResult = TextInput::Build(S("__replace_input"), bar->Replace,
+                TextInput::Options{}.Placeholder(S("Replace")).Width(SizeFill()).Size(size));
+            if (replaceResult.Cancelled) closed = true;
+            else if (replaceResult.Submitted) requestReplaceOne = true;
+
+            if (Button(S("__replace_one"), SString_Literal(GetArena(), S("Replace")), ButtonOptions{}.Secondary().Size(size).Disabled(matchCount == 0)).Activated())
+            {
+                requestReplaceOne = true;
+            }
+            if (Button(S("__replace_all"), SString_Literal(GetArena(), S("All")), ButtonOptions{}.Secondary().Size(size).Disabled(matchCount == 0)).Activated())
+            {
+                requestReplaceAll = true;
+            }
+
+            EndContainer();
+        }
+
+        // Execute requested find/replace/close action.
+        const SString rep = TextInput::Text(bar->Replace);
+        const SChar* repData = rep.Data ? rep.Data->Base : S("");
+        const u32 repLen = rep.Data ? rep.Data->Length : 0;
+
+        bool postEmittedMutation = false;
+        if (closed)
+        {
+            bar->Open = false;
+            RequestFocus(editor, false);
+            postEmittedMutation = true;
+        }
+        else if (requestReplaceAll && !SString_IsEmpty(query))
+        {
+            if (ReplaceAll(editor, query.Data->Base, query.Data->Length, repData, repLen, findOpts) > 0)
+            {
+                replaced = true;
+                postEmittedMutation = true;
+            }
+        }
+        else if (requestReplaceOne && !SString_IsEmpty(query))
+        {
+            const SelectionRange sel = Selection(editor);
+            const u32 selStart = min(sel.Start, sel.End);
+            const u32 selEnd = max(sel.Start, sel.End);
+            FindOptions noWrap = findOpts;
+            noWrap.WrapAround = false;
+            const Match atSel = FindNext(editor, query.Data->Base, query.Data->Length, selStart, noWrap);
+            if (atSel.Found && atSel.Start == selStart && atSel.End == selEnd)
+            {
+                if (ReplaceRange(editor, selStart, selEnd, repData, repLen))
+                {
+                    replaced = true;
+                    const Match next = FindNext(editor, query.Data->Base, query.Data->Length, selStart + repLen, findOpts);
+                    if (next.Found)
+                    {
+                        SelectRange(editor, next.Start, next.End, false, RevealAlignment::Center);
+                        navigated = true;
+                    }
+                    postEmittedMutation = true;
+                }
+            }
+            else if (NavigateMatch(editor, query, findOpts, true, true))
+            {
+                navigated = true;
+                postEmittedMutation = true;
+            }
+        }
+        else if (requestNext)
+        {
+            if (NavigateMatch(editor, query, findOpts, true, false))
+            {
+                navigated = true;
+                postEmittedMutation = true;
+            }
+        }
+        else if (requestPrev)
+        {
+            if (NavigateMatch(editor, query, findOpts, false, false))
+            {
+                navigated = true;
+                postEmittedMutation = true;
+            }
+        }
+
+        if (postEmittedMutation)
+        {
+            CountAndLocateMatch(editor, query, findOpts, &matchCount, &currentMatch);
+            UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+
+        root.DataAs<FindBarResult>() = {
+            .MatchCount = matchCount,
+            .CurrentMatch = currentMatch,
+            .Open = bar->Open,
+            .ShowReplace = (u8)(options._AllowReplace && bar->ShowReplace),
+            .CaseSensitive = bar->CaseSensitive,
+            .WholeWord = bar->WholeWord,
+        };
+
+        FindBarResult result = MakeResult<FindBarResult>(EndContainer());
+        result.MatchCount = matchCount;
+        result.CurrentMatch = currentMatch;
+        result.Open = bar->Open;
+        result.Navigated = navigated;
+        result.Replaced = replaced;
+        result.Closed = closed;
+        return result;
     }
 }

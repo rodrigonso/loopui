@@ -124,6 +124,8 @@ namespace UI::RichText
         TextCore::Selection Selection = {};
         Opt<u32> HoveredLink = {};
         Opt<u32> PressedLink = {};
+        Opt<u32> FocusedLink = {};
+        i32 FocusedLinkIndex = -1;
         u8 DragMovedSelection : 1 = false;
     };
 
@@ -299,14 +301,50 @@ namespace UI::RichText
                 }
             }
 
-            if (data.HoveredLink && data.Spans.PaintCount > 0)
+            const bool hasLinks = data.Spans.LinkCount > 0;
+            if (!disabled && hasLinks && result.KeyboardFocus != KeyboardFocusState::None)
+            {
+                if (data.FocusedLinkIndex < 0 || (u32)data.FocusedLinkIndex >= data.Spans.LinkCount) data.FocusedLinkIndex = 0;
+                if (result.Navigate.Valid)
+                {
+                    const i32 dir = result.Navigate.DeltaX != 0 ? result.Navigate.DeltaX : result.Navigate.DeltaY;
+                    if (dir != 0)
+                    {
+                        const u32 curId = data.Spans.Links[data.FocusedLinkIndex].LinkId;
+                        const u32 count = data.Spans.LinkCount;
+                        for (u32 step = 1; step <= count; ++step)
+                        {
+                            const i32 next = (i32)(((i32)data.FocusedLinkIndex + (dir > 0 ? (i32)step : -(i32)step) + (i32)count * 2) % (i32)count);
+                            if (data.Spans.Links[next].LinkId != curId)
+                            {
+                                data.FocusedLinkIndex = next;
+                                break;
+                            }
+                        }
+                    }
+                }
+                data.FocusedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;
+                if ((result.Submitted || result.SpacePressed) && !result.ClickedLink)
+                {
+                    result.ClickedLink = data.FocusedLink;
+                }
+            }
+            else
+            {
+                data.FocusedLink = {};
+                if (result.KeyboardFocus == KeyboardFocusState::None) data.FocusedLinkIndex = -1;
+            }
+
+            if ((data.HoveredLink || data.FocusedLink) && data.Spans.PaintCount > 0)
             {
                 auto* paints = SArena_PushArray<Renderer::Text::PaintSpan>(GetArena(), data.Spans.PaintCount);
                 memcpy(paints, data.Spans.Paints, (size_t)data.Spans.PaintCount * sizeof(Renderer::Text::PaintSpan));
                 for (u32 i = 0; i < data.Spans.LinkCount; i++)
                 {
                     const TextCore::LinkMark& mark = data.Spans.Links[i];
-                    if (mark.LinkId != data.HoveredLink.Value || mark.PaintIndex == UINT32_MAX) continue;
+                    const bool matchHover = data.HoveredLink && mark.LinkId == data.HoveredLink.Value;
+                    const bool matchFocus = data.FocusedLink && mark.LinkId == data.FocusedLink.Value;
+                    if ((!matchHover && !matchFocus) || mark.PaintIndex == UINT32_MAX) continue;
                     Renderer::Text::PaintSpan& paint = paints[mark.PaintIndex];
                     paint.Decorations = (u16)(paint.Decorations.Or(Renderer::Text::DecorationStyleFlags(data.Text.StyleFlags))
                         | Renderer::TextStyle_Underline);
@@ -329,7 +367,7 @@ namespace UI::RichText
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 9);
+        Json::Value value = Json::MakeObject(arena, 10);
         const bool selection = data.Selectable && !data.Selection.IsEmpty();
         const SChar* base = nullptr;
         u32 len = 0;
@@ -341,6 +379,7 @@ namespace UI::RichText
         Json::ObjectSet(arena, &value, S("selectionStart"), selection ? Json::MakeNumber(data.Selection.Low()) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("selectionEnd"), selection ? Json::MakeNumber(data.Selection.High()) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("hoveredLink"), data.HoveredLink ? Json::MakeNumber(data.HoveredLink.Value) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("focusedLink"), data.FocusedLink ? Json::MakeNumber(data.FocusedLink.Value) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("wrap"), Json::MakeBool(data.Text.Wrapping == TextWrap::Wrap));
         Json::ObjectSet(arena, &value, S("truncated"), Json::MakeBool(data.Text.Truncated));
         return value;
@@ -362,7 +401,7 @@ namespace UI::RichText
                 resolved.Behavior.MouseClickable = resolved.Behavior.MouseClickable.Or(true);
                 resolved.Behavior.SuppressHoverOverlay = true;
                 resolved.Behavior.SuppressPressedOverlay = true;
-                if (selectable)
+                if (selectable || hasLinks)
                 {
                     resolved.Behavior.KeyboardFocusable = resolved.Behavior.KeyboardFocusable.Or(true);
                     resolved.Behavior.KeyboardActivatable = resolved.Behavior.KeyboardActivatable.Or(true);

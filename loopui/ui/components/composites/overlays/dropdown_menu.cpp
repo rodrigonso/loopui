@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -139,14 +140,6 @@ namespace UI::DropdownMenu
             }
         }
 
-        bool PointerOver(const Element* element)
-        {
-            if (!element) return false;
-            const Point32 point = GetMousePositionInScrollSpace(element);
-            const Rect32& rect = element->Geometry.BorderRect;
-            return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
-        }
-
         void CloseOpenChild(State* state)
         {
             state->HoverIntent = c_hoverIdle;
@@ -260,7 +253,18 @@ namespace UI::DropdownMenu
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::DropdownMenu::State");
+        void DestroyState(State* state)
+        {
+            for (State* child = state->FirstChild; child;)
+            {
+                State* next = child->NextSibling;
+                ReleaseState(child);
+                child = next;
+            }
+            Overlay::Reset(&state->Core);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::DropdownMenu::State");
     }
 
     State* MakeState()
@@ -274,18 +278,7 @@ namespace UI::DropdownMenu
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        for (State* child = state->FirstChild; child;)
-        {
-            State* next = child->NextSibling;
-            ReleaseState(child);
-            child = next;
-        }
-        Overlay::Reset(&state->Core);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
     bool IsShowing(const State* state) { return state && Overlay::IsShowing(&state->Core); }
@@ -787,7 +780,7 @@ namespace UI::DropdownMenu
             ElementResult elementResult = EndContainer();
             elementResult.Box->DataAs<ItemResult>().Submenu = isTrigger;
             State* root = RootOf(menu);
-            const bool dragOver = root->DragArmed && !item.Disabled && PointerOver(elementResult.Box);
+            const bool dragOver = root->DragArmed && !item.Disabled && Overlay::Internal::PointerOver(elementResult.Box);
             if (dragOver)
             {
                 root->_FrameDragHit = true;

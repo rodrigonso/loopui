@@ -28,6 +28,7 @@ namespace Gallery
             f32 Volume = 40.0f;
             f32 Opacity = 0.5f;
             f32 Rating = 3.0f;
+            f32 VerticalLevel = 60.0f;
             f32 PriceLow = 20.0f;
             f32 PriceHigh = 80.0f;
             i32 Plan = 1;
@@ -74,6 +75,8 @@ namespace Gallery
                 g->PriceLow = price.Low;
                 g->PriceHigh = price.High;
                 UI::RangeSlider(S("disabled_range"), 30.0f, 70.0f, UI::SliderOptions{}.ShowValue().Disabled());
+                g->VerticalLevel = UI::Slider(S("vertical_slider"), g->VerticalLevel,
+                    UI::SliderOptions{}.Vertical().ShowTicks().TickInterval(25.0f).Height(UI::SizePixels(UI::Sp(100)))).Value;
             }
             UI::EndContainer();
             EndSection();
@@ -116,12 +119,11 @@ namespace Gallery
                     S("price_field"), g->PriceField, g->Price, UI::NumberField::Options{}.Min(0.0).Step(0.25).Decimals(2));
                 if (price.Changed) g->Price = price.Value;
 
-                UI::NumberField::Begin(S("weight_field"), g->WeightField, g->Weight, UI::NumberField::Options{}.Range(0.0, 50.0).Step(0.5));
-                UI::Text(S("unit"), Label(S("kg")), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).FlexShrink(0));
-                UI::NumberField::Result weight = UI::NumberField::End(g->WeightField);
+                UI::NumberField::Result weight = UI::NumberField::Build(
+                    S("weight_field"), g->WeightField, g->Weight, UI::NumberField::Options{}.Range(0.0, 50.0).Step(0.5).Suffix(S("kg")));
                 if (weight.Changed) g->Weight = weight.Value;
 
-                UI::NumberField::Build(S("max_field"), g->MaxField, 10.0, UI::NumberField::Options{}.Range(0.0, 10.0));
+                UI::NumberField::Build(S("max_field"), g->MaxField, 10.0, UI::NumberField::Options{}.Range(0.0, 10.0).Status(UI::ValidationState::Warning));
                 UI::NumberField::Build(S("disabled_field"), g->DisabledField, 42.0, UI::NumberField::Options{}.Disabled());
             }
             UI::EndContainer();

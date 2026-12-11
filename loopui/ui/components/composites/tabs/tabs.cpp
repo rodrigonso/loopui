@@ -45,7 +45,7 @@ namespace UI::Tabs
         Options _FrameOptions = {};
 
         BarResult _BarResult = {};
-        Item* _BarTabs = nullptr;
+        const Item* _BarTabs = nullptr;
         u32 _BarCount = 0;
         i32 _BarActiveIndex = -1;
         u32 _BarDragKey = 0;
@@ -69,11 +69,13 @@ namespace UI::Tabs
 
     Json::Value TabResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 4);
+        Json::Value value = Json::MakeObject(arena, 6);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("key"), data.Key ? Json::MakeNumber(data.Key) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
         Json::ObjectSet(arena, &value, S("closable"), Json::MakeBool(data.Closable));
+        Json::ObjectSet(arena, &value, S("disabled"), Json::MakeBool(data.Disabled));
+        Json::ObjectSet(arena, &value, S("pinned"), Json::MakeBool(data.Pinned));
         return value;
     }
 
@@ -489,10 +491,17 @@ namespace UI::Tabs
             return bg;
         }
 
+        bool IsClosable(const Item& item) { return item.Closable && !item.Pinned && !item.Disabled; }
+
+        bool IsCompactPinned(const BarMetrics& m, const Item& item) { return !m.TabAxis.Vertical && item.Pinned && (bool)item.Icon; }
+
         ElementOptions ResolveTabElementOptions(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, Color tabBg, BorderRadius radius)
         {
             const bool isVertical = m.TabAxis.Vertical;
             const bool collapsed = m.RenderCollapsed;
+            const bool compactPinned = IsCompactPinned(m, item);
+            const bool iconOnly = collapsed || compactPinned;
+            const bool itemDisabled = m.Disabled || item.Disabled;
 
             Padding pad = m.TabPad;
             if (isVertical && !collapsed && item.Icon)
@@ -500,6 +509,12 @@ namespace UI::Tabs
                 Renderer::InlineMetrics tw = Renderer::MeasureIcon(item.Icon, m.TabIconSize);
                 if (m.TabHeight > tw.Natural.Width) pad.Left = SquareIconInset(m.TabHeight, tw.Natural.Width);
             }
+
+            const Size tabWidth = iconOnly    ? SizePixels(m.TabHeight)
+                                  : isVertical ? SizeFill()
+                                  : item.Pinned ? SizeFit()
+                                                : SizePixels(m.MinTabWidth);
+            const Size tabMinWidth = iconOnly || isVertical || item.Pinned ? SizeFit() : SizePixels(m.ShrinkTabWidth);
 
             return ElementOptions{}
                 .Margin(options.Tab.Margin.Or(Margin{}))
@@ -511,25 +526,23 @@ namespace UI::Tabs
                 .Layer(isLifted   ? Layer::Drag
                        : isActive ? Layer::Raised
                                   : Layer::Normal)
-                .Clickable()
-                .Hoverable()
+                .Clickable(!itemDisabled)
+                .Hoverable(!itemDisabled)
                 .Selected(isActive)
-                .SuppressHoverOverlay(isActive)
-                .SuppressPressedOverlay(isActive)
-                .Draggable(options._AllowReorder || options._AllowTearOut)
-                .KeyboardFocusable(options.Behavior.KeyboardFocusable.Or(true))
-                .SkipTabOrder(!isTabStop)
-                .Disabled(m.Disabled)
-                .Padding(collapsed ? Padding(0) : pad)
-                .Width(!isVertical ? SizePixels(m.MinTabWidth)
-                       : collapsed ? SizePixels(m.TabHeight)
-                                   : SizeFill())
-                .Height(collapsed ? SizePixels(m.TabHeight) : SizeFit())
-                .MinWidth(isVertical ? SizeFit() : SizePixels(m.ShrinkTabWidth))
-                .MinHeight(collapsed ? SizeFit() : SizePixels(m.TabHeight))
-                .FlexShrink(isVertical ? (u8)0 : (u8)1)
+                .SuppressHoverOverlay(isActive || itemDisabled)
+                .SuppressPressedOverlay(isActive || itemDisabled)
+                .Draggable(!itemDisabled && (options._AllowReorder || options._AllowTearOut))
+                .KeyboardFocusable(!itemDisabled && options.Behavior.KeyboardFocusable.Or(true))
+                .SkipTabOrder(!isTabStop || itemDisabled)
+                .Disabled(itemDisabled)
+                .Padding(iconOnly ? Padding(0) : pad)
+                .Width(tabWidth)
+                .Height(iconOnly ? SizePixels(m.TabHeight) : SizeFit())
+                .MinWidth(tabMinWidth)
+                .MinHeight(iconOnly ? SizeFit() : SizePixels(m.TabHeight))
+                .FlexShrink((isVertical || item.Pinned) ? (u8)0 : (u8)1)
                 .Overflow(isVertical ? Overflow::Visible : Overflow::Hidden)
-                .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::SpaceBetween);
+                .JustifyContent(iconOnly ? JustifyContent::Center : JustifyContent::SpaceBetween);
         }
 
         void BuildCollapsedTabBody(const Item& item, const BarMetrics& m, Color iconColor)
@@ -580,7 +593,7 @@ namespace UI::Tabs
             }
             EndContainer();
 
-            if (!options._ShowCloseButtons || !item.Closable) return;
+            if (!options._ShowCloseButtons || !IsClosable(item)) return;
 
             UI::ButtonOptions closeOpts =
                 UI::ButtonOptions{}
@@ -746,7 +759,8 @@ namespace UI::Tabs
             BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
 
             ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isTabStop, isLifted, tabBg, radius);
-            if (opacity < 1.0f) tabOpts.Style.Opacity = opacity;
+            const f32 effectiveOpacity = (!m.Disabled && item.Disabled) ? opacity * Theme::DisabledOpacity : opacity;
+            if (effectiveOpacity < 1.0f) tabOpts.Style.Opacity = effectiveOpacity;
 
             Element& tabElement = BeginContainer<TabResult>(KeyedID(S("__tabs_item"), item.StableID), tabOpts);
             auto& data = tabElement.DataAs<TabResult>();
@@ -755,13 +769,15 @@ namespace UI::Tabs
             data.Label = CopyFrameString(item.Label);
             data.Key = item.StableID;
             data.Selected = isActive;
-            data.Closable = item.Closable;
+            data.Closable = IsClosable(item);
+            data.Disabled = m.Disabled || item.Disabled;
+            data.Pinned = item.Pinned;
             data.IsLifted = frame.IsLifted;
             {
                 Color labelColor = isActive ? options.Tab.ActiveTextColor.Or(Theme::GetColor(Theme::ColorToken::Text)) : options.Tab.TextColor.Or(Theme::GetColor(Theme::ColorToken::Text));
                 Color iconColor = isActive ? options.Tab.ActiveIconColor.Or(options.Tab.IconColor.Or(labelColor)) : options.Tab.IconColor.Or(labelColor);
 
-                if (m.RenderCollapsed)
+                if (m.RenderCollapsed || IsCompactPinned(m, item))
                 {
                     BuildCollapsedTabBody(item, m, iconColor);
                 }
@@ -773,12 +789,12 @@ namespace UI::Tabs
             ElementResult res = EndContainer();
 
             out.ID = tabElement.ID;
-            out.Clicked = res.Activated();
-            out.RightClicked = res.MouseClicked(::Input::PointerButton::Right);
-            out.MiddleClicked = res.MouseClicked(::Input::PointerButton::Middle);
-            out.DragStarted = res.DragStarted();
+            out.Clicked = !item.Disabled && res.Activated();
+            out.RightClicked = !item.Disabled && res.MouseClicked(::Input::PointerButton::Right);
+            out.MiddleClicked = !item.Disabled && res.MouseClicked(::Input::PointerButton::Middle);
+            out.DragStarted = !item.Disabled && res.DragStarted();
             out.DragEnded = res.DragEnded();
-            out.RemoveKey = options._ShowCloseButtons && item.Closable && !m.Disabled && res.DeletePressed();
+            out.RemoveKey = options._ShowCloseButtons && IsClosable(item) && !m.Disabled && res.DeletePressed();
             return out;
         }
 
@@ -876,7 +892,7 @@ namespace UI::Tabs
             return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
 
-        void EnsureDragModel(Item* tabs, u32 count, DragFrame* frame)
+        void EnsureDragModel(const Item* tabs, u32 count, DragFrame* frame)
         {
             if (frame->Model.Items || count == 0) return;
             auto* items = SArena_PushArrayRaw<ReorderCore::Item>(GetArena(), count);
@@ -885,7 +901,7 @@ namespace UI::Tabs
             frame->Model = { items, count };
         }
 
-        bool DragSync(State* state, Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
+        bool DragSync(State* state, const Item* tabs, u32 count, DragFrame* frame, bool dragAllowed)
         {
             State::DragMachine* drag = &state->Drag;
             const bool open = drag->Core.Active();
@@ -909,7 +925,7 @@ namespace UI::Tabs
             return snap;
         }
 
-        void DragBegin(State* state, Item* tabs, u32 count, DragFrame* frame, ElementID tabID, u32 index, u32 stableID)
+        void DragBegin(State* state, const Item* tabs, u32 count, DragFrame* frame, ElementID tabID, u32 index, u32 stableID)
         {
             state->Drag = {};
             Element* tab = GetElement(tabID);
@@ -978,10 +994,22 @@ namespace UI::Tabs
             const auto& move = frame->Result.Reorder;
             if (move.Valid)
             {
-                result->TabsReordered = true;
-                result->ReorderFromIndex = (i32)ReorderCore::Find(frame->Model, move.SourceKey);
+                const i32 from = (i32)ReorderCore::Find(frame->Model, move.SourceKey);
                 const i32 insertion = (i32)ReorderCore::Find(frame->Model, move.AnchorKey) + (move.After ? 1 : 0);
-                result->ReorderToIndex = insertion > result->ReorderFromIndex ? insertion - 1 : insertion;
+                const i32 to = insertion > from ? insertion - 1 : insertion;
+                const bool crossesPinned = state->_BarTabs && from >= 0 && to >= 0 && (u32)from < state->_BarCount && (u32)to < state->_BarCount
+                                           && state->_BarTabs[from].Pinned != state->_BarTabs[to].Pinned;
+                if (!crossesPinned)
+                {
+                    result->TabsReordered = true;
+                    result->ReorderFromIndex = from;
+                    result->ReorderToIndex = to;
+                }
+                else
+                {
+                    state->Drag = {};
+                    frame->DragIndex = -1;
+                }
             }
             else
             {
@@ -1114,6 +1142,35 @@ namespace UI::Tabs
             return true;
         }
 
+        i32 ConsumeHotkeysImpl(const Item* tabs, u32 count, i32 activeIndex, HotKeys hotkeys)
+        {
+            if (count == 0 || !hotkeys._Enabled) return -1;
+
+            auto stepEnabled = [&](i32 delta) -> i32 {
+                if (!tabs) return delta < 0 ? PreviousTabIndex(count, activeIndex, hotkeys._Wrap) : NextTabIndex(count, activeIndex, hotkeys._Wrap);
+                i32 idx = activeIndex < 0 ? (delta > 0 ? -1 : (i32)count) : activeIndex;
+                for (u32 n = 0; n < count; ++n)
+                {
+                    idx += delta;
+                    if (hotkeys._Wrap) idx = (idx + (i32)count) % (i32)count;
+                    else if (idx < 0 || idx >= (i32)count) return -1;
+                    if (!tabs[idx].Disabled) return idx;
+                }
+                return -1;
+            };
+
+            if (ConsumeTabAction(Input::Builtins::PreviousTab)) return stepEnabled(-1);
+            if (ConsumeTabAction(Input::Builtins::NextTab)) return stepEnabled(1);
+
+            for (u32 number = 1; number <= Input::Builtins::SelectTabCount; number++)
+            {
+                const i32 target = NumberedTabIndex(count, number);
+                if (target < 0 || (tabs && tabs[target].Disabled)) continue;
+                if (ConsumeTabAction(Input::Builtins::SelectTab[number - 1])) return target;
+            }
+            return -1;
+        }
+
         void ProcessTabHotKeys(State* state, const Options& options, BarResult* result)
         {
             if (!options.HotKeys._Enabled || options.Behavior.Disabled.Or(false) || state->Drag.Core.Active())
@@ -1130,12 +1187,13 @@ namespace UI::Tabs
 
             const u32 count = state->_BarCount;
             const i32 activeIndex = state->_BarActiveIndex;
+            const Item* tabs = state->_BarTabs;
             if (count == 0) return;
 
-            const i32 selected = ConsumeHotkeys(count, activeIndex, options.HotKeys);
+            const i32 selected = ConsumeHotkeysImpl(tabs, count, activeIndex, options.HotKeys);
             if (selected >= 0 && result->ClickedIndex < 0) result->ClickedIndex = selected;
 
-            if (options._ShowCloseButtons && activeIndex >= 0 && activeIndex < (i32)count && state->_BarTabs && state->_BarTabs[activeIndex].Closable && ConsumeTabAction(Input::Builtins::CloseTab) && result->ClosedIndex < 0)
+            if (options._ShowCloseButtons && activeIndex >= 0 && activeIndex < (i32)count && tabs && IsClosable(tabs[activeIndex]) && ConsumeTabAction(Input::Builtins::CloseTab) && result->ClosedIndex < 0)
             {
                 result->ClosedIndex = activeIndex;
             }
@@ -1182,7 +1240,7 @@ namespace UI::Tabs
             }
         }
 
-        i32 FindTabIndexByStableID(Item* tabs, u32 count, u32 stableID)
+        i32 FindTabIndexByStableID(const Item* tabs, u32 count, u32 stableID)
         {
             for (u32 i = 0; i < count; ++i) if (tabs[i].StableID == stableID) return (i32)i;
             return -1;
@@ -1193,7 +1251,7 @@ namespace UI::Tabs
             const u32 seeded = state->ContentSeededStableID;
             state->ContentSeededStableID = 0;
 
-            Item* tabs = state->_BarTabs;
+            const Item* tabs = state->_BarTabs;
             const u32 count = state->_BarCount;
             const i32 activeIndex = state->_BarActiveIndex;
             if (!options._AnimateTransitions || state->_BarSnapFrame || !tabs || count == 0) return;
@@ -1218,7 +1276,7 @@ namespace UI::Tabs
 
         struct BarBuild
         {
-            Item* Tabs = nullptr;
+            const Item* Tabs = nullptr;
             u32 Count = 0;
             i32 ActiveIndex = -1;
             ElementID* TabElements = nullptr;
@@ -1245,7 +1303,18 @@ namespace UI::Tabs
         void BuildTabs(State* state, const BarMetrics& m, BarBuild* b, Result::Data* strip, bool dragAllowed, BarResult* result)
         {
             const Options& options = state->_FrameOptions;
-            const i32 tabStop = b->HasActive() ? b->ActiveIndex : 0;
+            i32 tabStop = b->HasActive() && !b->Tabs[b->ActiveIndex].Disabled ? b->ActiveIndex : -1;
+            if (tabStop < 0)
+            {
+                for (u32 i = 0; i < b->Count; ++i)
+                {
+                    if (!b->Tabs[i].Disabled)
+                    {
+                        tabStop = (i32)i;
+                        break;
+                    }
+                }
+            }
             for (u32 index = 0; index < b->Count; index++)
             {
                 const Item& item = b->Tabs[index];
@@ -1258,14 +1327,14 @@ namespace UI::Tabs
                 if (isActive) b->ActiveFresh = tab.Fresh;
                 if (strip && isLifted && !isActive && b->HideT < 1.0f) strip->LiftedTabElementID = tab.ID;
 
-                if (item.Closable && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
+                if (IsClosable(item) && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
                 {
                     result->ClosedIndex = (i32)index;
                     CancelDrag(state->Drag.ElemID);
                     state->Drag = {};
                     b->Drag.DragIndex = -1;
                 }
-                if (dragAllowed && tab.DragStarted) DragBegin(state, b->Tabs, b->Count, &b->Drag, tab.ID, index, item.StableID);
+                if (dragAllowed && !item.Disabled && tab.DragStarted) DragBegin(state, b->Tabs, b->Count, &b->Drag, tab.ID, index, item.StableID);
                 if (tab.Clicked)
                 {
                     b->ClickedIndex = (i32)index;
@@ -1328,7 +1397,7 @@ namespace UI::Tabs
             {
                 const u16 tabMargin = options.Tab.Margin.Or(Margin{}).Right;
                 u16 tabInset = (u16)((tabMargin == MarginAuto ? 0 : tabMargin) + m.TabPad.Right);
-                if (options._ShowCloseButtons && b.Tabs[b.Count - 1].Closable) tabInset = (u16)(tabInset + c_controlBorderWidth + m.ClosePad.Right);
+                if (options._ShowCloseButtons && IsClosable(b.Tabs[b.Count - 1])) tabInset = (u16)(tabInset + c_controlBorderWidth + m.ClosePad.Right);
                 const u16 glyphInset = (u16)(c_controlBorderWidth + m.NewTabPad.Left);
                 const Margin centring(0, tabInset > glyphInset ? (u16)(tabInset - glyphInset) : (u16)0, 0, glyphInset > tabInset ? (u16)(glyphInset - tabInset) : (u16)0);
                 Divider(S("__tabs_newtab_divider"), DividerOptions{}
@@ -1404,18 +1473,7 @@ namespace UI::Tabs
 
     i32 ConsumeHotkeys(u32 count, i32 activeIndex, HotKeys hotkeys)
     {
-        if (count == 0 || !hotkeys._Enabled) return -1;
-
-        if (ConsumeTabAction(Input::Builtins::PreviousTab)) return PreviousTabIndex(count, activeIndex, hotkeys._Wrap);
-        if (ConsumeTabAction(Input::Builtins::NextTab)) return NextTabIndex(count, activeIndex, hotkeys._Wrap);
-
-        for (u32 number = 1; number <= Input::Builtins::SelectTabCount; number++)
-        {
-            const i32 target = NumberedTabIndex(count, number);
-            if (target < 0) continue;
-            if (ConsumeTabAction(Input::Builtins::SelectTab[number - 1])) return target;
-        }
-        return -1;
+        return ConsumeHotkeysImpl(nullptr, count, activeIndex, hotkeys);
     }
 
     namespace
@@ -1455,7 +1513,7 @@ namespace UI::Tabs
         return root;
     }
 
-    Element& BeginBar(State* state, Item* tabs, u32 count, i32 activeIndex)
+    Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex)
     {
         const Options& options = state->_FrameOptions;
         const bool enabled = !options.Behavior.Disabled.Or(false);
@@ -1523,7 +1581,7 @@ namespace UI::Tabs
         return result;
     }
 
-    HitTestResult HitTestBar(State* state, Point32 point)
+    HitTestResult HitTestBar(const State* state, Point32 point)
     {
         HitTestResult result = {};
         if (!state) return result;

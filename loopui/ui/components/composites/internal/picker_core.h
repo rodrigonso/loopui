@@ -6,7 +6,8 @@
 
 namespace UI::PickerCore
 {
-    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth);
+    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
+        ValidationState status);
 
     u16 FontSize(const ElementOptionsData& options);
     Color TextColor(const ElementOptionsData& options, const Element& trigger);
@@ -14,6 +15,7 @@ namespace UI::PickerCore
     void Label(SString text, u16 fontSize, Color color, const ElementOptions& options = {});
     void Placeholder(SString text, u16 fontSize);
     void TrailingIcon(IconId icon, u16 fontSize);
+    bool ClearButton(u16 fontSize);
 
     Overlay::FlyoutParams FlyoutParams(const Element* trigger, Overlay::Anchor anchor);
     inline Overlay::FlyoutParams FlyoutParams(const ElementResult& trigger, Overlay::Anchor anchor) { return FlyoutParams(trigger.Box, anchor); }
@@ -40,9 +42,10 @@ namespace UI::PickerCore
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel);
 
     template <typename TResult, typename TValue>
-    TResult FinishResult(Element& trigger, const ElementResult& triggerResult, TValue value, bool changed, bool committed, bool open)
+    TResult FinishResult(Element& trigger, const ElementResult& triggerResult, TValue value, bool changed, bool committed, bool open,
+        ValidationState status)
     {
-        trigger.DataAs<TResult>() = { value, open };
+        trigger.DataAs<TResult>() = { value, open, status };
         TResult result = MakeResult<TResult>(triggerResult);
         result.Value = value;
         result.Changed = changed;

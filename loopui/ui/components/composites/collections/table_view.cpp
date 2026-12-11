@@ -2,6 +2,7 @@
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/internal/grid_core.h"
+#include "loopui/ui/components/composites/internal/selection_core.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
@@ -39,7 +40,6 @@ namespace UI::TableView
         u8 FitHeight : 1 = false;
 
         Element* _FrameOuter = nullptr;
-        Color _FrameRowBackground = {};
         i32 _FrameCurrentColumn = -1;
         i64 _FrameCurrentRow = -1;
         Params _FrameParams = {};
@@ -51,7 +51,16 @@ namespace UI::TableView
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TableView::State");
+        void DestroyState(State* state)
+        {
+            ListCore::ReleaseState(state->Core);
+            SelectionCore::Release(&state->Sel);
+            GridCore::ReleaseState(state->GridState);
+            SArray_ReleaseOwned(&state->RowIDStore);
+            SArray_ReleaseOwned(&state->RowSelectableStore);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TableView::State");
     }
 
     State* MakeState()
@@ -62,16 +71,7 @@ namespace UI::TableView
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        ListCore::ReleaseState(state->Core);
-        SelectionCore::Release(&state->Sel);
-        GridCore::ReleaseState(state->GridState);
-        SArray_ReleaseOwned(&state->RowIDStore);
-        SArray_ReleaseOwned(&state->RowSelectableStore);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     static i64 FindRowIndex(const State* state, u64 rowID)
     {
@@ -132,6 +132,16 @@ namespace UI::TableView
     }
 
     i64 SelectionCount(const State* state) { return state ? SelectionCore::Count(&state->Sel) : 0; }
+
+    void ClearSelection(State* state)
+    {
+        if (state) SelectionCore::Clear(&state->Sel);
+    }
+
+    void SelectAll(State* state)
+    {
+        if (state) SelectionCore::SelectAll(&state->Sel, RowsOf(state));
+    }
 
     void RequestFocus(State* state)
     {
@@ -269,7 +279,7 @@ namespace UI::TableView
         }
         else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && params.MultiSelect)
         {
-            SelectionCore::SelectAll(&state->Sel, RowsOf(state));
+            SelectAll(state);
         }
     }
 
@@ -352,61 +362,35 @@ namespace UI::TableView
         }
 
         const bool isSelectable = IsSelectableRow(state, rowIndex);
-        const bool isCursor = isSelectable && rowID == state->Sel.Cursor;
-        const bool isSelected = isSelectable && SelectionCore::Contains(&state->Sel, rowID);
+        const bool isSelected = isSelectable && (rowID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, rowID));
 
-        ElementOptions defaults = {};
-        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(ListCore::RowHeight(state->Core)));
-        if (isCursor || isSelected)
-        {
-            defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
-            defaults.Behavior.Selected = true;
-        }
-
-        ElementOptions merged = MergeElementOptions(options, defaults);
-        merged.Layout.Width =
-            GridCore::FixedColumns(state->GridState) ? SizePixels(GridCore::RowWidthPixels(state->GridState)) : SizeFill();
-        merged.Layout.Height = SizePixels((u16)ListCore::RowHeight(state->Core));
-        merged.Layout.Direction = FlexDirection::Row;
-        merged.Layout.AlignItems = AlignItems::Stretch;
-        merged.Behavior.Hoverable = isSelectable;
-        merged.Behavior.MouseClickable = true;
-
-        if (GridCore::FrozenCount(state->GridState) > 0)
-        {
-            Color rowBase =
-                ListCore::OpaqueRowColor(state->_FrameOuter->Style.BackgroundColor, state->_FrameParams.AlternatingRows, rowIndex);
-            state->_FrameRowBackground = ListCore::CompositeOver(rowBase, merged.Style.BackgroundColor.Or(Color{}));
-        }
-
-        Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), rowID), merged);
-        row.DataAs<Collections::RowResult>() = { rowID, rowIndex, isCursor || isSelected };
-        BeginParent(&row);
-
-        GridCore::EmitFrozenSpacer(state->GridState);
-        return row;
+        return GridCore::BeginRow(state->GridState, state->Core,
+            {
+                .Key = rowID,
+                .Index = rowIndex,
+                .OuterBackground = state->_FrameOuter->Style.BackgroundColor,
+                .Selected = isSelected,
+                .Selectable = isSelectable,
+                .AlternatingRows = state->_FrameParams.AlternatingRows,
+                .HasColumns = true,
+            },
+            options);
     }
 
     ElementResult EndRow(State* state)
     {
-        Element* row = GetCurrentParent();
-        i64 rowIndex = state->_FrameCurrentRow;
+        const i64 rowIndex = state->_FrameCurrentRow;
         state->_FrameCurrentColumn = -1;
         state->_FrameCurrentRow++;
-        EndParent();
-        ElementResult result = ResultFromElement(row);
-
-        const SelectionCore::Rows rows = RowsOf(state);
-        const bool multiSelect = state->_FrameParams.MultiSelect;
-        if (result.Activated()) SelectionCore::Click(&state->Sel, rows, rowIndex, result.Modifiers, multiSelect);
-        if (result.Activating()) SelectionCore::PressRow(&state->Sel, rows, rowIndex, result.Modifiers, multiSelect);
+        const ElementResult result = GridCore::EndRow();
+        SelectionCore::HandleRowResult(&state->Sel, RowsOf(state), rowIndex, result, state->_FrameParams.MultiSelect);
         return result;
     }
 
     Element& BeginCell(State* state, const ElementOptions& options)
     {
         i32 col = state->_FrameCurrentColumn;
-        Element& cell = GridCore::BeginCell(state->GridState, col, state->_FrameRowBackground, options);
+        Element& cell = GridCore::BeginCell(state->GridState, col, options);
         state->_FrameCurrentColumn = col + 1;
         return cell;
     }

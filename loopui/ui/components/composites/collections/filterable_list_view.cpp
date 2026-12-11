@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/composites/collections/filterable_list_view_internal.h"
+#include "loopui/ui/components/composites/collections/filterable_list_view.h"
+#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -21,7 +22,7 @@ namespace UI::FilterableListView
     {
         TextInput::State* FilterInput = nullptr;
         ListView::State* InnerList = nullptr;
-        Internal::FilterSession FilterSession = {};
+        FilterCore::Session FilterSession = {};
         u8 _FrameListStarted : 1 = false;
 
         Element* _FrameOuter = nullptr;
@@ -31,62 +32,15 @@ namespace UI::FilterableListView
         Result _FrameResult = {};
     };
 
-    Internal::FilterBarResult Internal::BuildFilterBar(const SChar* id, TextInput::State* input, FilterSession* session,
-        const FilterBarParams& params)
-    {
-        const u32 currentFrame = GetCurrentFrame();
-        if (session->LastFrameBuilt + 1 < currentFrame) session->AppearanceApplied = false;
-        session->LastFrameBuilt = currentFrame;
-
-        TextInput::Options inputOpts = {};
-        inputOpts._Size = params.Size;
-        inputOpts.Layout.Width = SizeFill();
-        inputOpts._Style = FieldStyle::Bare;
-        inputOpts.Style.BorderRadius = params.Radius;
-        inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
-        inputOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
-        inputOpts.Behavior.SuppressKeyboardFocusRing = params.SuppressKeyboardFocusRing;
-        if (params.CaptureTab) inputOpts.Behavior.CaptureTab = true;
-        if (params.Placeholder) inputOpts._Placeholder = params.Placeholder;
-        if (params.LeadingButton) inputOpts._LeadingButton = params.LeadingButton;
-        else if (params.LeadingIcon) inputOpts._LeadingIcon = params.LeadingIcon;
-        if (params.ShowCloseButton)
-        {
-            inputOpts._TrailingButton = IconId::Close;
-            inputOpts._TrailingButtonDivider = true;
-        }
-
-        FilterBarResult out = {};
-        out.Input = TextInput::Build(id, input, inputOpts);
-
-        const bool firstAppearance = !session->AppearanceApplied;
-        const bool requestFocus = session->FocusRequested || (firstAppearance && params.AutoFocus);
-        session->AppearanceApplied = true;
-        session->FocusRequested = false;
-        if (requestFocus && out.Input.Box)
-        {
-            SetKeyboardFocus(out.Input.Box->ID, KeyboardFocusState::Active);
-        }
-
-        if (firstAppearance || out.Input.Changed) session->ReseedPending = true;
-        out.Navigate = out.Input.Navigate.DeltaY != 0 ? out.Input.Navigate : Input::NavigateInfo{};
-        return out;
-    }
-
-    bool Internal::ApplyPendingCursorReseed(FilterSession* session, ListView::State* list, const ListView::Model& rows, bool defer)
-    {
-        if (!session->ReseedPending || defer) return false;
-        if (ListView::SelectFirstRow(list, rows))
-        {
-            session->ReseedPending = false;
-            return true;
-        }
-        return false;
-    }
-
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::FilterableListView::State");
+        void DestroyState(State* state)
+        {
+            TextInput::ReleaseState(state->FilterInput);
+            ListView::ReleaseState(state->InnerList);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::FilterableListView::State");
     }
 
     State* MakeState(u32 inputCapacity)
@@ -97,13 +51,7 @@ namespace UI::FilterableListView
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        TextInput::ReleaseState(state->FilterInput);
-        ListView::ReleaseState(state->InnerList);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     f32 ComputeHeight(const Options& options, const ListView::Model& rows, f32 dividerThickness)
     {
@@ -148,7 +96,7 @@ namespace UI::FilterableListView
         state->_FrameOuter = &outer;
 
         BorderRadius outerRadius = outerOpts.Style.BorderRadius.Or(BorderRadius(0));
-        const Internal::FilterBarResult bar = Internal::BuildFilterBar(S("__flv_filter"), state->FilterInput, &state->FilterSession,
+        const FilterCore::Result bar = FilterCore::Build(S("__flv_filter"), state->FilterInput, &state->FilterSession,
             {
                 .Size = options._Size,
                 .Placeholder = options._Placeholder,
@@ -171,7 +119,7 @@ namespace UI::FilterableListView
     {
         S_FAIL_IF(state->_FrameListStarted);
 
-        const bool reseeded = Internal::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
+        const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
 
         const bool fitHeight = state->_FrameOuter->Layout.Height.Kind == SizeKind::Fit;
         const ComponentSize listSize = EffectiveComponentSize(state->_FrameSize);

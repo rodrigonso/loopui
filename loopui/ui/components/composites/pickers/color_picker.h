@@ -34,6 +34,7 @@ namespace UI::ColorPicker
         u8 _SwatchOnly : 1 = false;
         Overlay::Anchor _Anchor = Overlay::Anchor::Auto;
         FieldStyle _Style = FieldStyle::Outlined;
+        ValidationState _Status = ValidationState::None;
 
         Options& Presets(const Color* colors, u32 count)
         {
@@ -61,6 +62,11 @@ namespace UI::ColorPicker
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
             return *this;
         }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -70,6 +76,7 @@ namespace UI::ColorPicker
         {
             Color Value = {};
             bool Expanded = false;
+            ValidationState Status = ValidationState::None;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 

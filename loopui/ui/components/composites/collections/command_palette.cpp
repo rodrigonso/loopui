@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/input/actions.h"
-#include "loopui/ui/components/composites/collections/filterable_list_view_internal.h"
+#include "loopui/ui/components/composites/internal/filter_core.h"
 
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
@@ -32,7 +32,7 @@ namespace UI::CommandPalette
         u32 PageStack[MaxPageDepth] = {};
         u32 PageDepth = 1;
 
-        FilterableListView::Internal::FilterSession FilterSession = {};
+        FilterCore::Session FilterSession = {};
 
         u8 _FrameBackRequested : 1 = false;
         u8 _FrameBackspaceOnEmpty : 1 = false;
@@ -46,7 +46,14 @@ namespace UI::CommandPalette
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::CommandPalette::State");
+        void DestroyState(State* state)
+        {
+            Modal::ReleaseState(state->Modal);
+            TextInput::ReleaseState(state->Filter);
+            ListView::ReleaseState(state->List);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::CommandPalette::State");
         constexpr u16 c_defaultWidthDesign = 800;
         constexpr u16 c_viewportMarginDesign = 140;
         constexpr i32 c_viewportHeightPercent = 80;
@@ -63,16 +70,9 @@ namespace UI::CommandPalette
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Modal::ReleaseState(state->Modal);
-        TextInput::ReleaseState(state->Filter);
-        ListView::ReleaseState(state->List);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
-    bool IsOpen(State* state) { return state && Modal::IsOpen(state->Modal); }
+    bool IsOpen(const State* state) { return state && Modal::IsOpen(state->Modal); }
 
     u32 CurrentPage(const State* state)
     {
@@ -207,7 +207,7 @@ namespace UI::CommandPalette
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
         bool drilledIn = state->PageDepth > 1;
 
-        const FilterableListView::Internal::FilterBarResult bar = FilterableListView::Internal::BuildFilterBar(
+        const FilterCore::Result bar = FilterCore::Build(
             S("__cp_filter"), state->Filter, &state->FilterSession,
             {
                 .Size = options._Size,
@@ -232,8 +232,7 @@ namespace UI::CommandPalette
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
         // CommandPalette callers compute params.Rows from FilterText before Begin() runs, so defer reseeding
         // until the next frame whenever this frame's keystroke changed the filter text.
-        const bool reseeded = FilterableListView::Internal::ApplyPendingCursorReseed(
-            &state->FilterSession, state->List, params.Rows, bar.Input.Changed);
+        const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->List, params.Rows, bar.Input.Changed);
 
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
@@ -262,6 +261,7 @@ namespace UI::CommandPalette
         {
             Modal::Result modalResult = Modal::End(state->Modal);
             Result closed = {};
+            static_cast<ElementResult&>(closed) = modalResult;
             closed.Cancelled = modalResult.Closed;
             return closed;
         }
@@ -275,6 +275,10 @@ namespace UI::CommandPalette
         data.Open = IsOpen(state);
 
         Result result = state->_FrameResult;
+        content.Submitted = result.Submitted;
+        content.SubmitModifiers = result.SubmitModifiers;
+        content.Cancelled = result.Cancelled;
+        static_cast<ElementResult&>(result) = content;
         result.ActivatedIndex = listResult.ActivatedIndex;
         result.CompletionRequested = state->_FrameCompletionRequested;
 

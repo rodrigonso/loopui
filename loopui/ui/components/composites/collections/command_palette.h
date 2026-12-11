@@ -13,7 +13,7 @@ namespace UI::CommandPalette
     State* MakeState(u32 inputCapacity = 256);
     void ReleaseState(State* state);
 
-    bool IsOpen(State* state);
+    bool IsOpen(const State* state);
     void Open(State* state, u32 rootPageID = 0);
     void OpenToPath(State* state, const u32* pagePath, u32 pathCount);
 
@@ -64,7 +64,7 @@ namespace UI::CommandPalette
         }
     };
 
-    struct Result
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("commandPalette");
         struct Data
@@ -79,10 +79,7 @@ namespace UI::CommandPalette
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         i64 ActivatedIndex = -1;
-        u16 SubmitModifiers = 0;
         u8 FilterChanged : 1 = false;
-        u8 Submitted : 1 = false;
-        u8 Cancelled : 1 = false;
         u8 CompletionRequested : 1 = false;
     };
 

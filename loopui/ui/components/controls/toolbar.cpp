@@ -13,8 +13,13 @@ namespace UI
             ElementOptions bar = MergeElementOptions(options, defaults);
             bar.Layout.Direction = bar.Layout.Direction.Or(FlexDirection::Row);
             bar.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
-            bar.Behavior.ArrowNav = ArrowNav::Horizontal;
+            bar.Behavior.ArrowNav = bar.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column ? ArrowNav::Vertical : ArrowNav::Horizontal;
             return bar;
+        }
+        bool InVerticalToolbar()
+        {
+            const Element* parent = GetCurrentParent();
+            return parent && parent->Layout.Direction == FlexDirection::Column;
         }
     }
 
@@ -27,9 +32,10 @@ namespace UI
 
     Element& BeginToolbar(const SChar* id, const ToolbarOptions& options)
     {
+        const bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
         ElementOptions defaults = options._Framed ? Chrome::Surface(Chrome::SurfaceRole::Panel).Padding(Padding(Sp(Theme::Spacing::XS)))
                                                   : ElementOptions{}.Padding(Padding(0));
-        defaults.Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS));
+        defaults.Width(vertical ? SizeFit() : SizeFill()).Height(vertical ? SizeFill() : SizeFit()).Gap(Sp(Theme::Spacing::XXS));
 
         Element& element = BeginContainer<ToolbarResult>(id, BarOptions(options, defaults));
         element.DataAs<ToolbarResult>().Framed = options._Framed;
@@ -40,6 +46,13 @@ namespace UI
 
     DividerResult ToolbarSeparator(const SChar* id)
     {
+        if (InVerticalToolbar())
+        {
+            return Divider(id, DividerOptions{}
+                                   .Width(SizePixels(Sp(Theme::Spacing::XL)))
+                                   .AlignSelf(AlignSelf::Center)
+                                   .Margin(Margin(Sp(Theme::Spacing::XS), 0)));
+        }
         return Divider(id, DividerOptions{}
                                .Vertical()
                                .Height(SizePixels(Sp(Theme::Spacing::XL)))
@@ -49,7 +62,8 @@ namespace UI
 
     ElementResult ToolbarSpacer(const SChar* id)
     {
-        Element& spacer = MakeElement(id, ElementOptions{}.Width(SizeFill()).Height(SizePixels(1)));
+        Element& spacer = MakeElement(id, InVerticalToolbar() ? ElementOptions{}.Width(SizePixels(1)).Height(SizeFill())
+                                                              : ElementOptions{}.Width(SizeFill()).Height(SizePixels(1)));
         return ResultFromElement(&spacer);
     }
 

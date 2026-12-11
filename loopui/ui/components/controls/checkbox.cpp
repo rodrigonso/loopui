@@ -13,17 +13,19 @@ namespace UI
         void DrawCheckboxBox(Element* outer, Rect32 boxRect)
         {
             auto* data = &outer->DataAs<CheckboxResult>();
+            const bool active = data->State != CheckState::Unchecked;
             const Border border = ControlBorder();
             const u16 radius = SquareCornerRadius((f32)data->BoxSize);
-            const Color bgColor = Animate(&data->BackgroundColor, data->IsChecked ? data->CheckedColor : data->UncheckedColor, Motion::State);
-            const Color borderColor = data->IsChecked ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
+            const Color bgColor = Animate(&data->BackgroundColor, active ? data->CheckedColor : data->UncheckedColor, Motion::State);
+            const Color borderColor = active ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
             Renderer::DrawBorder(boxRect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
             Chrome::DrawStateOverlays(outer, boxRect, radius);
 
-            const f32 checkOpacity = Animate(&data->CheckOpacity, data->IsChecked ? 1.0f : 0.0f, Motion::State);
+            const f32 checkOpacity = Animate(&data->CheckOpacity, active ? 1.0f : 0.0f, Motion::State);
             if (checkOpacity > 0.01f)
             {
-                Renderer::DrawIcon(Icons::Id::Checkmark, boxRect, Chrome::ContentOn(data->CheckedColor).ScaleAlpha(checkOpacity), data->IconSize);
+                const Icons::Icon glyph = data->State == CheckState::Indeterminate ? Icons::Id::Remove : Icons::Id::Checkmark;
+                Renderer::DrawIcon(glyph, boxRect, Chrome::ContentOn(data->CheckedColor).ScaleAlpha(checkOpacity), data->IconSize);
             }
         }
 
@@ -51,7 +53,7 @@ namespace UI
             return { 0, data.BoxSize };
         }
 
-        CheckboxResult CheckboxImpl(const SChar* id, bool isChecked, SString* label, const CheckboxOptions& options)
+        CheckboxResult CheckboxImpl(const SChar* id, CheckState state, SString* label, const CheckboxOptions& options)
         {
             const bool framed = options._Framed != 0;
             Color checkedColor = options._CheckedColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
@@ -100,7 +102,7 @@ namespace UI
             data.UncheckedColor = uncheckedColor;
             data.BoxSize = metrics.Box;
             data.IconSize = metrics.Glyph;
-            data.IsChecked = isChecked;
+            data.State = state;
             data.Label = label ? CopyFrameString(*label) : SString{};
             data.LabelSide = options._LabelSide;
 
@@ -130,8 +132,11 @@ namespace UI
 
     Json::Value CheckboxResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 7);
-        Json::ObjectSet(arena, &value, S("checked"), Json::MakeBool(data.IsChecked));
+        Json::Value value = Json::MakeObject(arena, 9);
+        constexpr const SChar* states[] = { S("unchecked"), S("checked"), S("indeterminate") };
+        Json::ObjectSet(arena, &value, S("checked"), Json::MakeBool(data.State == CheckState::Checked));
+        Json::ObjectSet(arena, &value, S("indeterminate"), Json::MakeBool(data.State == CheckState::Indeterminate));
+        Json::ObjectSet(arena, &value, S("checkState"), Json::MakeString(arena, states[(u8)data.State]));
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("labelSide"), Json::MakeString(arena, data.LabelSide == CheckboxLabelSide::Left ? S("left") : S("right")));
         Json::ObjectSet(arena, &value, S("boxSize"), Json::MakeNumber(data.BoxSize));
@@ -143,11 +148,21 @@ namespace UI
 
     CheckboxResult Checkbox(const SChar* id, bool isChecked, const CheckboxOptions& options)
     {
-        return CheckboxImpl(id, isChecked, nullptr, options);
+        return CheckboxImpl(id, isChecked ? CheckState::Checked : CheckState::Unchecked, nullptr, options);
     }
 
     CheckboxResult Checkbox(const SChar* id, bool isChecked, SString label, const CheckboxOptions& options)
     {
-        return CheckboxImpl(id, isChecked, &label, options);
+        return CheckboxImpl(id, isChecked ? CheckState::Checked : CheckState::Unchecked, &label, options);
+    }
+
+    CheckboxResult Checkbox(const SChar* id, CheckState state, const CheckboxOptions& options)
+    {
+        return CheckboxImpl(id, state, nullptr, options);
+    }
+
+    CheckboxResult Checkbox(const SChar* id, CheckState state, SString label, const CheckboxOptions& options)
+    {
+        return CheckboxImpl(id, state, &label, options);
     }
 }

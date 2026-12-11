@@ -14,7 +14,7 @@ namespace UI::Sheet
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
-        constexpr const SChar* sides[] = { S("right"), S("left"), S("bottom") };
+        constexpr const SChar* sides[] = { S("right"), S("left"), S("bottom"), S("top") };
         Json::ObjectSet(arena, &value, S("open"), Json::MakeBool(data.Open));
         Json::ObjectSet(arena, &value, S("side"), Json::MakeString(arena, sides[(u8)data.Side]));
         Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
@@ -57,6 +57,11 @@ namespace UI::Sheet
                 defaults.Height(SizePixels(Sp(c_defaultHeightDesign))).MaxHeight(SizePercent(90)).Width(SizeFill());
                 defaults.Inset(Inset(InsetAuto, InsetAuto, 0, 0));
                 break;
+            case Sheet::Side::Top:
+                defaults.Border(Border(0, 0, w, 0)).BorderRadius(BorderRadius(0, 0, r, r));
+                defaults.Height(SizePixels(Sp(c_defaultHeightDesign))).MaxHeight(SizePercent(90)).Width(SizeFill());
+                defaults.Inset(Inset(top, InsetAuto, InsetAuto, 0));
+                break;
             default:
                 defaults.Border(Border(0, 0, 0, w)).BorderRadius(BorderRadius(r, 0, 0, r));
                 defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
@@ -75,22 +80,27 @@ namespace UI::Sheet
 
         i32 SlideExtent(const State* state, Sheet::Side side, Size32 window)
         {
-            const bool bottom = side == Sheet::Side::Bottom;
-            i32 extent = bottom ? (i32)window.Height : (i32)window.Width;
+            const bool vertical = side == Sheet::Side::Bottom || side == Sheet::Side::Top;
+            i32 extent = vertical ? (i32)window.Height : (i32)window.Width;
             if (const Element* last = GetElement(state->PanelID))
             {
                 const Rect32 rect = last->Geometry.BorderRect;
-                const i32 measured = bottom ? rect.Bottom - rect.Top : rect.Right - rect.Left;
+                const i32 measured = vertical ? rect.Bottom - rect.Top : rect.Right - rect.Left;
                 if (measured > 0) extent = measured;
             }
             return extent;
         }
+
+        constexpr u16 c_sheetPadding[(u32)ComponentSize::Count] = { Theme::Spacing::XL, 20, Theme::Spacing::XXL };
+        constexpr u16 c_sheetGap[(u32)ComponentSize::Count] = { Theme::Spacing::M, Theme::Spacing::L, Theme::Spacing::XL };
 
         void BuildHeader(State* state, const Overlay::Internal::PanelFrame* frame)
         {
             const bool hasTitle = !SString_IsEmpty(frame->Title);
             if (!hasTitle && !frame->Dismissable) return;
 
+            const u16 padH = Sp(c_sheetPadding[(u32)frame->Size]);
+            const u16 padV = Sp(Theme::Spacing::L);
             BeginContainer(S("__header"), ElementOptions{}
                                               .Width(SizeFill())
                                               .Height(SizeFit())
@@ -99,7 +109,7 @@ namespace UI::Sheet
                                               .JustifyContent(JustifyContent::End)
                                               .Gap(Sp(Theme::Spacing::M))
                                               .FlexShrink(0)
-                                              .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                              .Padding(Padding(padV, padH))
                                               .Border(Border(0, 0, c_controlBorderWidth, 0))
                                               .BorderColor(Chrome::DividerColor()));
             if (hasTitle)
@@ -137,19 +147,22 @@ namespace UI::Sheet
         {
         case Sheet::Side::Left: panel.VisualTransform.TranslateX = -slide; break;
         case Sheet::Side::Bottom: panel.VisualTransform.TranslateY = slide; break;
+        case Sheet::Side::Top: panel.VisualTransform.TranslateY = -slide; break;
         default: panel.VisualTransform.TranslateX = slide; break;
         }
         Overlay::Internal::AttachPanel(state, frame, &panel);
         BuildHeader(state, frame);
 
+        const u16 pad = Sp(c_sheetPadding[(u32)size]);
+        const u16 gap = Sp(c_sheetGap[(u32)size]);
         ElementOptions body = ElementOptions{}
                                   .Width(SizeFill())
                                   .Height(SizeFill())
                                   .Column()
                                   .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
-                                  .Padding(Padding(Sp(Theme::Spacing::XL)));
+                                  .Padding(Padding(pad));
         body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
-        ElementOptions content = Overlay::Internal::BodyContent(options, ComponentGap(size));
+        ElementOptions content = Overlay::Internal::BodyContent(options, gap);
         content.MinHeight(SizePercent(100));
         Overlay::Internal::BeginBody(frame, body, content);
         return true;
@@ -160,6 +173,7 @@ namespace UI::Sheet
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
         if (!frame || !frame->Emitted || frame->FooterOpen) return;
         const ComponentSize size = frame->Size;
+        const u16 padH = Sp(c_sheetPadding[(u32)size]);
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(SizeFit())
@@ -168,7 +182,7 @@ namespace UI::Sheet
                                             .AlignItems(AlignItems::Center)
                                             .Gap(ComponentGap(size))
                                             .FlexShrink(0)
-                                            .Padding(Padding(Sp(Theme::Spacing::L), Sp(Theme::Spacing::XL)))
+                                            .Padding(Padding(Sp(Theme::Spacing::L), padH))
                                             .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
         Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));

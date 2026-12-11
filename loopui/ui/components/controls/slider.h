@@ -11,9 +11,12 @@ namespace UI
         f32 _Max = 100.0f;
         f32 _Step = 0.0f;
         f32 _PageStep = 0.0f;
+        f32 _TickInterval = 0.0f;
         Opt<Color> _FillColor = {};
         u8 _Decimals = 0;
         u8 _ShowValue : 1 = false;
+        u8 _Vertical : 1 = false;
+        u8 _ShowTicks : 1 = false;
 
         SliderOptions& Min(f32 v)
         {
@@ -51,6 +54,22 @@ namespace UI
             _ShowValue = v;
             return *this;
         }
+        SliderOptions& Vertical(bool v = true)
+        {
+            _Vertical = v;
+            return *this;
+        }
+        SliderOptions& ShowTicks(bool v = true)
+        {
+            _ShowTicks = v;
+            return *this;
+        }
+        SliderOptions& TickInterval(f32 interval)
+        {
+            _TickInterval = interval;
+            if (interval > 0.0f) _ShowTicks = true;
+            return *this;
+        }
         SliderOptions& Decimals(u8 v)
         {
             _Decimals = v;
@@ -61,12 +80,18 @@ namespace UI
     struct SliderTrackConfig
     {
         Color FillColor = {};
+        f32 RangeMin = 0.0f;
+        f32 RangeMax = 100.0f;
+        f32 TickInterval = 0.0f;
         u16 TrackThickness = 0;
         u16 ThumbDiameter = 0;
         u16 LabelWidth = 0;
+        u16 LabelHeight = 0;
         u16 LabelGap = 0;
         u16 FontSize = 0;
         u8 Range : 1 = false;
+        u8 Vertical : 1 = false;
+        u8 ShowTicks : 1 = false;
     };
 
     struct SliderTrackData

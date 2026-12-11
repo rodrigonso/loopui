@@ -82,9 +82,28 @@ namespace UI
             };
             f32 boundsWidth = bounds.Right - bounds.Left;
             f32 boundsHeight = bounds.Bottom - bounds.Top;
+            if (boundsWidth <= 0.0f || boundsHeight <= 0.0f) return;
+
+            if (!data->Ready)
+            {
+                if (data->FallbackIcon || data->FallbackColor.A > 0)
+                {
+                    BorderRadius radius = element->Style.BorderRadius;
+                    const Color bg = data->FallbackColor.A > 0 ? data->FallbackColor : Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
+                    Renderer::FillRect(content, bg, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
+                    if (data->FallbackIcon)
+                    {
+                        const f32 minDim = boundsWidth < boundsHeight ? boundsWidth : boundsHeight;
+                        const u16 iconSize = (u16)max(12.0f, min(minDim * 0.4f, 48.0f));
+                        Renderer::DrawIcon(data->FallbackIcon, content, Theme::GetColor(Theme::ColorToken::TextSecondary), iconSize);
+                    }
+                }
+                return;
+            }
+
             f32 sourceWidth = data->Source.Right - data->Source.Left;
             f32 sourceHeight = data->Source.Bottom - data->Source.Top;
-            if (boundsWidth <= 0.0f || boundsHeight <= 0.0f || sourceWidth <= 0.0f || sourceHeight <= 0.0f)
+            if (sourceWidth <= 0.0f || sourceHeight <= 0.0f)
             {
                 return;
             }
@@ -141,7 +160,7 @@ namespace UI
 
     Json::Value ImageResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 5);
+        Json::Value value = Json::MakeObject(arena, 6);
         constexpr const SChar* fits[] = { S("fill"), S("contain"), S("cover"), S("none"), S("scaleDown") };
         constexpr const SChar* alignments[] = { S("topLeft"), S("topCenter"), S("topRight"), S("middleLeft"), S("center"),
             S("middleRight"), S("bottomLeft"), S("bottomCenter"), S("bottomRight") };
@@ -155,6 +174,7 @@ namespace UI
         Json::ObjectSet(arena, &source, S("height"), Json::MakeNumber(data.Source.Bottom - data.Source.Top));
         Json::ObjectSet(arena, &value, S("source"), source);
         Json::ObjectSet(arena, &value, S("tint"), CaptureColor(arena, data.Tint));
+        Json::ObjectSet(arena, &value, S("ready"), Json::MakeBool(data.Ready));
         return value;
     }
 
@@ -162,12 +182,14 @@ namespace UI
     {
         Image::Info info = {};
         Rect32f source = {};
-        if (Image::GetInfo(image, &info))
+        const bool infoOk = Image::GetInfo(image, &info);
+        if (infoOk)
         {
             source = { 0.0f, 0.0f, (f32)info.Width, (f32)info.Height };
         }
 
         if (options._Source) source = *options._Source;
+        const bool ready = Image::GetStatus(image) == Image::Status::Ready && source.Right > source.Left && source.Bottom > source.Top;
 
         ElementOptions elementOptions = options;
         elementOptions.Layout.Width = elementOptions.Layout.Width.Or(SizeFit());
@@ -176,7 +198,7 @@ namespace UI
         elementOptions.Style.MeasureContent = MeasureImage;
         Element& element = MakeElement<ImageResult>(id, elementOptions);
         element.DataAs<ImageResult>() = { image, options._Fit, options._Alignment, options._Sampling, source,
-            options._Tint.Or(Color(255, 255, 255, 255)) };
+            options._Tint.Or(Color(255, 255, 255, 255)), options._FallbackIcon, options._FallbackColor.Or(Color{}), ready };
         return MakeResult<ImageResult>(ResultFromElement(&element));
     }
 }

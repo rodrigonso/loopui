@@ -10,6 +10,57 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added six new core UI components covering form ergonomics and navigation/flow:
+  - `UI::BeginFormField` / `UI::EndFormField` (vertical & horizontal form field wrapper with label,
+    required indicator, helper text, and validation status messages).
+  - `UI::FileDropZone` (drag-and-drop file zone with dashed/active border feedback, extension
+    filtering, accepted/rejected drop counts, and browse action).
+  - `UI::MultiSelect` (multi-value searchable dropdown picker with removable chips, `+N` overflow
+    badge, optional select-all/clear bar, and virtualized checkbox list).
+  - `UI::Pagination` (1-based page navigation bar with stable sibling/boundary ellipsis window,
+    optional first/last edge buttons, and compact mode).
+  - `UI::Stepper` (horizontal and vertical multi-step indicator with auto/explicit `Pending`,
+    `Active`, `Completed`, `Error` states, descriptions, and optional interactive step navigation).
+  - `UI::TreeSelect` (hierarchical dropdown picker composing `TreeView` with ancestor-preserving
+    search, optional path display, and leaf-only selection mode).
+- Added column hiding (`UI::Collections::Column::Hidden`) and header drag-reorder
+  (`AllowColumnReorder`, `ReorderFromColumn`, `ReorderToColumn`, `ColumnsReordered`, respecting
+  `FrozenColumnCount`) to `UI::TableView` and `UI::TreeView`, plus `UI::TableView::SelectAll` and
+  `UI::TableView::ClearSelection`.
+- Added per-option muted `Description` text to `UI::RadioGroupItem`, `UI::Sheet::Side::Top`
+  support to `UI::Sheet`, and an opt-in find/replace bar (`UI::TextEditor::FindBarState` /
+  `UI::TextEditor::BuildFindBar`) to `UI::TextEditor`.
+- Added shared `UI::ValidationState` (`None`, `Error`, `Warning`, `Success`) and semantic border
+  styling across `UI::TextInput`, `UI::NumberField`, `UI::TagInput`, `UI::TextEditor`, `UI::ComboBox`,
+  `UI::DatePicker`, `UI::TimePicker`, and `UI::ColorPicker`.
+- Added `.Placeholder(...)`, `.Clearable(bool)`, and `.Searchable(bool)` / `.SearchPlaceholder(...)`
+  (with `ItemIndex`, `FilteredCount`, `SearchText`, `ClearSearch`) to `UI::ComboBox`.
+- Added date-range selection (`UI::Calendar::DateRange`, `UI::Calendar::BuildRange`,
+  `UI::DatePicker::BuildRange`) with span highlighting and hover preview.
+- Added per-tab `Disabled` and `Pinned` flags to `UI::Tabs::Item` (respecting keyboard focus,
+  hotkeys, close rules, compact pinned rendering, and pinned reorder boundaries) and in-place
+  `UI::Toast::Update(state, handle, params)`.
+- Added `FindNext`, `FindPrevious`, `CountMatches`, and `ReplaceAll` search helpers (supporting
+  case-sensitive, whole-word, and wrap-around options) to `UI::TextEditor`.
+- Added tri-state `UI::CheckState` (`Unchecked`, `Checked`, `Indeterminate`) overloads to
+  `UI::Checkbox`, `.Loading(bool)` and `.Toggled(bool)` to `UI::ButtonOptions` (`UI::Button` and
+  `UI::IconButton`), and semantic variants (`.Success()`, `.Warning()`, `.Info()`), `.Dot(bool)`,
+  and `UI::BadgeCount(id, count, maxCount, options)` to `UI::Badge`.
+- Added `.Clearable(bool)` (`TextInput::Result::Cleared`), `.Prefix(const SChar*)`, and
+  `.Suffix(const SChar*)` to `UI::TextInput`; `.Prefix(...)`, `.Suffix(...)`, and focused
+  mouse-wheel stepping to `UI::NumberField`; and custom `.Delimiters(const SChar*)` plus growable
+  capacity (`MakeState(0, maxTagLength)`) to `UI::TagInput`.
+- Added per-item `Disabled`, single-tab-stop roving arrow navigation, and `UI::SegmentedButtonMulti`
+  to `UI::SegmentedButton`; `.Vertical(bool)`, `.ShowTicks(bool)`, and `.TickInterval(f32)` to
+  `UI::Slider` / `UI::RangeSlider`; `.Collapsible(bool)` + `IsCollapsed`/`SetCollapsed`/`ToggleCollapse`
+  to `UI::SplitView`; keyboard-focusable/activatable links to `UI::RichText`; `.Separator(...)` and
+  `.MaxItems(u32)` overflow collapsing (`BreadcrumbResult::OverflowClicked`) to `UI::Breadcrumb`;
+  vertical orientation support (`ArrowNav::Vertical`, horizontal `ToolbarSeparator`, vertical
+  `ToolbarSpacer`) to `UI::Toolbar`; and `.FallbackIcon(...)`/`.FallbackColor(...)` placeholder
+  rendering to `UI::Image` (plus `Image::Status::Ready` fallback in `UI::Avatar`).
+
 ### Changed
 
 - Refreshed the built-in `Dark` and `Light` themes with neutral graphite/zinc palettes, translucent
@@ -24,6 +75,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Updated default typography and sizing tokens for desktop density: `13 px` base font
   (`DesignFontSize = 13.0f`), rounded `UI::Em()` scaling, `24 / 28 / 32 px` `Small / Medium / Large`
   control heights with roomier horizontal padding, and dedicated `Modal` dialog insets.
+- Updated `UI::BeginGrid` to compute exact pixel track widths after initial layout measurement so
+  multi-column grids with gaps align to the full container width without fractional percentage drift.
+- Unified overlay `Open(State*)` across `UI::Overlay`, `UI::Modal`, `UI::Sheet`, and `UI::Popover`
+  to return `void` (matching all other overlays and pickers), inherited `UI::ElementResult` on
+  `UI::CommandPalette::Result`, tightened `const`-correctness on read-only component getters and
+  input arrays (`TreeView::Params::Nodes`, `Modal::Options::Buttons`, `Tabs::BeginBar`), and
+  deferred all stateful component teardown through `StatePool` `DestroyState` callbacks.
 
 ### Fixed
 

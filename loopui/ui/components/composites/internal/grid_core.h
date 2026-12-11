@@ -1,52 +1,9 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/ui/components/internal/id_table.h"
 #include "loopui/ui/components/composites/collections/collections.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
-
-namespace UI::SelectionCore
-{
-    struct Rows
-    {
-        i64 Count = 0;
-        u64 (*IDAt)(const void* context, i64 index) = nullptr;
-        i64 (*IndexOf)(const void* context, u64 id) = nullptr;
-        const void* Context = nullptr;
-    };
-
-    struct State
-    {
-        IdTable Table = { .Name = "list selection" };
-        u32 Revision = 0;
-        u64 Cursor = 0;
-        u64 Anchor = 0;
-        u64 DragAnchor = 0;
-        u64 Reveal = 0;
-        u8 RevealBuilds = 0;
-        u8 DragSelecting : 1 = false;
-    };
-
-    void Release(State* state);
-
-    bool Contains(const State* state, u64 id);
-    i64 Count(const State* state);
-    u32 Revision(const State* state);
-
-    void Clear(State* state);
-    void SelectOnly(State* state, u64 id);
-    void SelectAll(State* state, const Rows& rows);
-    void Retain(State* state, const u64* ids, const u8* keep, i64 count, SArena* scratch);
-
-    void Click(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);
-    void PressRow(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);
-    void CursorMoved(State* state, const Rows& rows, u64 previousCursor, u16 modifiers, bool multiSelect);
-    void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect);
-    void ClearOnEmptyClick(State* state, const ElementResult& bodyResult);
-
-    void RequestReveal(State* state, u64 id);
-    void RevealPending(State* state, const Rows& rows, ListCore::State* core);
-}
+#include "loopui/ui/components/composites/internal/selection_core.h"
 
 namespace UI::GridCore
 {
@@ -68,6 +25,7 @@ namespace UI::GridCore
         ElementOptions HeaderOptions = {};
         Opt<ComponentSize> ComponentSize = {};
         Color OpaqueBaseColor = {};
+        u8 AllowColumnReorder : 1 = false;
     };
 
     template <typename ViewParams>
@@ -85,6 +43,7 @@ namespace UI::GridCore
         params.HeaderOptions = view.HeaderOptions;
         params.ComponentSize = componentSize;
         params.OpaqueBaseColor = opaqueBase;
+        params.AllowColumnReorder = view.AllowColumnReorder;
         return params;
     }
 
@@ -145,16 +104,34 @@ namespace UI::GridCore
     ElementResult EndHeaderCell(State* state);
     void EmitDefaultHeader(State* state);
 
-    Element& BeginCell(State* state, i32 col, Color opaqueBase, const ElementOptions& options = {}, bool horizontalContent = false);
+    struct RowParams
+    {
+        u64 Key = 0;
+        i64 Index = 0;
+        Color OuterBackground = {};
+        u32 Depth = 0;
+        u8 Selected : 1 = false;
+        u8 Selectable : 1 = true;
+        u8 Expanded : 1 = false;
+        u8 AlternatingRows : 1 = false;
+        u8 HasColumns : 1 = true;
+    };
+
+    Element& BeginRow(State* state, ListCore::State* list, const RowParams& params, const ElementOptions& options = {});
+    ElementResult EndRow();
+
+    Element& BeginCell(State* state, i32 col, const ElementOptions& options = {}, bool horizontalContent = false);
     ElementResult EndCell(State* state, i32 col);
-    void EmitFrozenSpacer(State* state);
 
     struct HeaderEvent
     {
         i32 SortColumn = -1;
         SortDirection SortDirection = SortDirection::None;
+        i32 ReorderFromColumn = -1;
+        i32 ReorderToColumn = -1;
         u8 SortChanged : 1 = false;
         u8 HeaderRightClicked : 1 = false;
+        u8 ColumnsReordered : 1 = false;
     };
 
     struct BodyParams
@@ -188,5 +165,8 @@ namespace UI::GridCore
         result->SortDirection = header.SortDirection;
         result->SortChanged = header.SortChanged;
         result->HeaderRightClicked = header.HeaderRightClicked;
+        result->ReorderFromColumn = header.ReorderFromColumn;
+        result->ReorderToColumn = header.ReorderToColumn;
+        result->ColumnsReordered = header.ColumnsReordered;
     }
 }

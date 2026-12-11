@@ -9,7 +9,8 @@ namespace UI::Sheet
     {
         Right = 0,
         Left,
-        Bottom
+        Bottom,
+        Top
     };
 
     struct Options : OptionsBase<Options, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Size>
@@ -66,7 +67,7 @@ namespace UI::Sheet
     State* MakeState();
     void ReleaseState(State* state);
 
-    bool Open(State* state);
+    void Open(State* state);
     void Close(State* state);
     void Toggle(State* state);
     void Reset(State* state);

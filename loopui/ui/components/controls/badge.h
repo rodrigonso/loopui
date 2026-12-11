@@ -10,6 +10,9 @@ namespace UI
         Neutral = 0,
         Accent,
         Danger,
+        Success,
+        Warning,
+        Info,
     };
 
     struct BadgeOptions : OptionsBase<BadgeOptions, OptionCap::TextControl>
@@ -17,6 +20,7 @@ namespace UI
         BadgeVariant _Variant = BadgeVariant::Neutral;
         Icons::Icon _LeadingIcon = {};
         Icons::Icon _TrailingIcon = {};
+        u8 _Dot : 1 = false;
 
         BadgeOptions& Variant(BadgeVariant v)
         {
@@ -38,6 +42,26 @@ namespace UI
             _Variant = BadgeVariant::Danger;
             return *this;
         }
+        BadgeOptions& Success()
+        {
+            _Variant = BadgeVariant::Success;
+            return *this;
+        }
+        BadgeOptions& Warning()
+        {
+            _Variant = BadgeVariant::Warning;
+            return *this;
+        }
+        BadgeOptions& Info()
+        {
+            _Variant = BadgeVariant::Info;
+            return *this;
+        }
+        BadgeOptions& Dot(bool v = true)
+        {
+            _Dot = v;
+            return *this;
+        }
         BadgeOptions& LeadingIcon(Icons::Icon i)
         {
             _LeadingIcon = i;
@@ -57,6 +81,7 @@ namespace UI
         {
             SString Label = {};
             BadgeVariant Variant = BadgeVariant::Neutral;
+            bool Dot = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
@@ -67,6 +92,8 @@ namespace UI
     };
 
     BadgeResult Badge(const SChar* id, SString label, const BadgeOptions& options = {});
+
+    BadgeResult BadgeCount(const SChar* id, u32 count, u32 maxCount = 99, const BadgeOptions& options = {});
 
     HotKeyBadgeResult HotKeyBadge(const SChar* id, ::Input::KeyChord hotkey, const BadgeOptions& options = {});
 

@@ -8,15 +8,19 @@ namespace UI::TextInput
     struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face>
     {
         const SChar* _Placeholder = nullptr;
+        const SChar* _Prefix = nullptr;
+        const SChar* _Suffix = nullptr;
         TextHighlightCallback _Highlights = nullptr;
         void* _HighlightsUserData = nullptr;
         FieldStyle _Style = FieldStyle::Outlined;
+        ValidationState _Status = ValidationState::None;
         Icons::Icon _LeadingIcon = {};
         Icons::Icon _TrailingIcon = {};
 
         Icons::Icon _LeadingButton = {};
         Icons::Icon _TrailingButton = {};
         u8 _TrailingButtonDivider : 1 = false;
+        u8 _Clearable : 1 = false;
         u16 _MinLines = 1;
         u16 _MaxLines = 0;
 
@@ -33,9 +37,29 @@ namespace UI::TextInput
             _Placeholder = p;
             return *this;
         }
+        Options& Prefix(const SChar* p)
+        {
+            _Prefix = p;
+            return *this;
+        }
+        Options& Suffix(const SChar* s)
+        {
+            _Suffix = s;
+            return *this;
+        }
         Options& Bare(bool v = true)
         {
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
+            return *this;
+        }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
+            return *this;
+        }
+        Options& Clearable(bool v = true)
+        {
+            _Clearable = v;
             return *this;
         }
         Options& LeadingIcon(Icons::Icon i)
@@ -123,6 +147,7 @@ namespace UI::TextInput
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         u8 Changed : 1 = false;
+        u8 Cleared : 1 = false;
         u8 LeadingButtonClicked : 1 = false;
         u8 TrailingButtonClicked : 1 = false;
         u8 BackspaceAtStart : 1 = false;
@@ -132,7 +157,6 @@ namespace UI::TextInput
 
     struct State;
 
-    // The arena must outlive every frame that builds the field, until the next frame begins.
     State* MakeState(u32 initialCapacity = 256);
     void ReleaseState(State* state);
 

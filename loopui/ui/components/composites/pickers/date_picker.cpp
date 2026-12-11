@@ -11,6 +11,21 @@ namespace UI::DatePicker
     namespace
     {
         constexpr f32 c_defaultWidthEm = 12.0f;
+        constexpr f32 c_defaultRangeWidthEm = 18.0f;
+
+        Json::Value CaptureIsoDate(SArena* arena, Calendar::Date date)
+        {
+            if (!Calendar::IsValid(date)) return Json::MakeNull();
+            SChar buffer[16];
+            Calendar::FormatDateIso(date, buffer, 16);
+            return Json::MakeString(arena, buffer);
+        }
+
+        void FormatSingleDate(Calendar::Date date, Format format, SChar* buffer, u32 capacity)
+        {
+            if (format == Format::Long) Calendar::FormatDateLong(date, buffer, capacity);
+            else Calendar::FormatDateIso(date, buffer, capacity);
+        }
     }
 
     struct State
@@ -19,24 +34,45 @@ namespace UI::DatePicker
         Calendar::State* Calendar = nullptr;
     };
 
+    namespace
+    {
+        void SeedCalendarCursor(State* state, Calendar::Date anchor, const Options& options)
+        {
+            Calendar::Date start = Calendar::IsValid(anchor) ? anchor : Calendar::Today();
+            if (Calendar::IsValid(options._Min) && Calendar::Compare(start, options._Min) < 0) start = options._Min;
+            if (Calendar::IsValid(options._Max) && Calendar::Compare(start, options._Max) > 0) start = options._Max;
+            Calendar::SetCursor(state->Calendar, start);
+        }
+    }
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
-        Json::Value date = Json::MakeNull();
-        if (Calendar::IsValid(data.Value))
-        {
-            SChar buffer[16];
-            Calendar::FormatDateIso(data.Value, buffer, 16);
-            date = Json::MakeString(arena, buffer);
-        }
-        Json::ObjectSet(arena, &value, S("value"), date);
+        Json::Value value = Json::MakeObject(arena, 3);
+        Json::ObjectSet(arena, &value, S("value"), CaptureIsoDate(arena, data.Value));
         Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
+        return value;
+    }
+
+    Json::Value RangeResult::CaptureData(const Data& data, SArena* arena)
+    {
+        Json::Value value = Json::MakeObject(arena, 4);
+        Json::ObjectSet(arena, &value, S("start"), CaptureIsoDate(arena, data.Value.Start));
+        Json::ObjectSet(arena, &value, S("end"), CaptureIsoDate(arena, data.Value.End));
+        Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::DatePicker::State");
+        void DestroyState(State* state)
+        {
+            Overlay::Reset(&state->Core);
+            Calendar::ReleaseState(state->Calendar);
+        }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::DatePicker::State");
     }
 
     State* MakeState()
@@ -46,13 +82,7 @@ namespace UI::DatePicker
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Overlay::Reset(&state->Core);
-        Calendar::ReleaseState(state->Calendar);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
 
@@ -71,28 +101,26 @@ namespace UI::DatePicker
 
     namespace
     {
-        Result BuildImpl(const SChar* id, State* state, Calendar::Date value, const Options& options)
+        template <typename TResult, typename TValue, typename FormatFn, typename FlyoutFn>
+        TResult BuildPicker(const SChar* id, State* state, TValue chosen, Calendar::Date anchor, bool hasValue, f32 defaultWidthEm,
+            const Options& options, FormatFn formatTrigger, FlyoutFn buildCalendar)
         {
             S_FAIL_IF(!id || !id[0]);
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
             const bool disabled = options.Behavior.Disabled.Or(false);
-
-            Calendar::Date chosen = Calendar::IsValid(value) ? value : Calendar::Date{};
             bool changed = false;
             bool committed = false;
 
-            const ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
-            Element& trigger = BeginButton<Result>(id, buttonOptions);
+            const ButtonOptions buttonOptions =
+                PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(defaultWidthEm)), options._Status);
+            Element& trigger = BeginButton<TResult>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
-                if (Calendar::IsValid(chosen))
+                if (hasValue)
                 {
-                    SChar formatted[48];
-                    if (options._Format == Format::Long) Calendar::FormatDateLong(chosen, formatted, 48);
-                    else Calendar::FormatDateIso(chosen, formatted, 48);
-                    PickerCore::Label(SString_FromCStr(GetArena(), formatted), fontSize, PickerCore::TextColor(buttonOptions, trigger));
+                    PickerCore::Label(formatTrigger(chosen, options._Format), fontSize, PickerCore::TextColor(buttonOptions, trigger));
                 }
                 else
                 {
@@ -106,37 +134,86 @@ namespace UI::DatePicker
             if (toggle == PickerCore::Toggle::Opened)
             {
                 Open(state);
-                Calendar::Date start = Calendar::IsValid(chosen) ? chosen : Calendar::Today();
-                if (Calendar::IsValid(options._Min) && Calendar::Compare(start, options._Min) < 0) start = options._Min;
-                if (Calendar::IsValid(options._Max) && Calendar::Compare(start, options._Max) > 0) start = options._Max;
-                Calendar::SetCursor(state->Calendar, start);
+                SeedCalendarCursor(state, anchor, options);
             }
-            if (PickerCore::TakeClear(triggerResult, options._Required, Calendar::IsValid(chosen)))
+            if (PickerCore::TakeClear(triggerResult, options._Required, hasValue))
             {
                 chosen = {};
                 changed = committed = true;
             }
 
             PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::M);
-            bool pick = false;
+            bool commitPick = false;
             bool cancel = false;
             if (Overlay::AcceptsContent(&state->Core))
             {
-                const Calendar::Result calendar = Calendar::Build(Overlay::SuffixedID(id, S("_calendar")), state->Calendar, chosen,
-                    Calendar::Options{}.Min(options._Min).Max(options._Max).FirstDayOfWeek(options._FirstDayOfWeek).Size(size));
-                if (calendar.Changed)
-                {
-                    chosen = calendar.Selected;
-                    changed = pick = true;
-                }
-                cancel = calendar.Cancelled;
+                buildCalendar(Overlay::SuffixedID(id, S("_calendar")), state->Calendar, &chosen, size, &changed, &commitPick, &cancel);
             }
-            const PickerCore::Ending ending = PickerCore::ResolveEnding(&state->Core, toggle, pick, cancel);
+            const PickerCore::Ending ending = PickerCore::ResolveEnding(&state->Core, toggle, commitPick, cancel);
             if (ending == PickerCore::Ending::Commit) committed = true;
             if (ending != PickerCore::Ending::None) Close(state);
             Overlay::EndFlyout(&state->Core);
 
-            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<TResult>(trigger, triggerResult, chosen, changed, committed, IsOpen(state), options._Status);
+        }
+
+        Result BuildImpl(const SChar* id, State* state, Calendar::Date value, const Options& options)
+        {
+            const Calendar::Date initial = Calendar::IsValid(value) ? value : Calendar::Date{};
+            return BuildPicker<Result>(
+                id, state, initial, initial, Calendar::IsValid(initial), c_defaultWidthEm, options,
+                [](Calendar::Date date, Format format) {
+                    SChar formatted[48];
+                    FormatSingleDate(date, format, formatted, 48);
+                    return SString_FromCStr(GetArena(), formatted);
+                },
+                [&](const SChar* calId, Calendar::State* calState, Calendar::Date* chosen, ComponentSize size, bool* changed, bool* commit,
+                    bool* cancel) {
+                    const Calendar::Result cal = Calendar::Build(calId, calState, *chosen,
+                        Calendar::Options{}.Min(options._Min).Max(options._Max).FirstDayOfWeek(options._FirstDayOfWeek).Size(size));
+                    if (cal.Changed)
+                    {
+                        *chosen = cal.Selected;
+                        *changed = *commit = true;
+                    }
+                    *cancel = cal.Cancelled;
+                });
+        }
+
+        RangeResult BuildRangeImpl(const SChar* id, State* state, Calendar::DateRange value, const Options& options)
+        {
+            const Calendar::DateRange initial = Calendar::Normalize({
+                Calendar::IsValid(value.Start) ? value.Start : Calendar::Date{},
+                Calendar::IsValid(value.End) ? value.End : Calendar::Date{},
+            });
+            return BuildPicker<RangeResult>(
+                id, state, initial, initial.Start, Calendar::IsValid(initial.Start), c_defaultRangeWidthEm, options,
+                [](Calendar::DateRange range, Format format) {
+                    SChar startText[48], endText[48], combined[112];
+                    FormatSingleDate(range.Start, format, startText, 48);
+                    if (Calendar::IsValid(range.End))
+                    {
+                        FormatSingleDate(range.End, format, endText, 48);
+                        SStr_Format(combined, 112, S("%s - %s"), startText, endText);
+                    }
+                    else
+                    {
+                        SStr_Format(combined, 112, S("%s - ..."), startText);
+                    }
+                    return SString_FromCStr(GetArena(), combined);
+                },
+                [&](const SChar* calId, Calendar::State* calState, Calendar::DateRange* chosen, ComponentSize size, bool* changed,
+                    bool* commit, bool* cancel) {
+                    const Calendar::RangeResult cal = Calendar::BuildRange(calId, calState, *chosen,
+                        Calendar::Options{}.Min(options._Min).Max(options._Max).FirstDayOfWeek(options._FirstDayOfWeek).Size(size));
+                    if (cal.Changed)
+                    {
+                        *chosen = cal.Range;
+                        *changed = true;
+                        *commit = cal.Complete;
+                    }
+                    *cancel = cal.Cancelled;
+                });
         }
     }
 
@@ -148,4 +225,16 @@ namespace UI::DatePicker
     }
 
     Result Build(const SChar* id, State* state, Calendar::Date value, const Options& options) { return BuildImpl(id, state, value, options); }
+
+    RangeResult BuildRange(const SChar* id, State* state, Calendar::DateRange* value, const Options& options)
+    {
+        RangeResult result = BuildRangeImpl(id, state, value ? *value : Calendar::DateRange{}, options);
+        if (value && result.Changed) *value = result.Value;
+        return result;
+    }
+
+    RangeResult BuildRange(const SChar* id, State* state, Calendar::DateRange value, const Options& options)
+    {
+        return BuildRangeImpl(id, state, value, options);
+    }
 }

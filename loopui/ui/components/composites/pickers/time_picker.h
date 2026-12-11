@@ -38,6 +38,7 @@ namespace UI::TimePicker
         u8 _Required : 1 = false;
         Overlay::Anchor _Anchor = Overlay::Anchor::Auto;
         FieldStyle _Style = FieldStyle::Outlined;
+        ValidationState _Status = ValidationState::None;
 
         Options& Placeholder(SString p)
         {
@@ -70,6 +71,11 @@ namespace UI::TimePicker
             _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
             return *this;
         }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -79,6 +85,7 @@ namespace UI::TimePicker
         {
             TimeOfDay Value = {};
             bool Expanded = false;
+            ValidationState Status = ValidationState::None;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 

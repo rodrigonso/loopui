@@ -12,6 +12,7 @@ namespace UI::SplitView
         u16 _MinSecond = 0;
         u16 _Step = 0;
         bool _Proportional = false;
+        bool _Collapsible = false;
 
         Options& MinFirst(u16 px)
         {
@@ -33,6 +34,11 @@ namespace UI::SplitView
             _Proportional = v;
             return *this;
         }
+        Options& Collapsible(bool v = true)
+        {
+            _Collapsible = v;
+            return *this;
+        }
     };
 
     struct State;
@@ -42,6 +48,9 @@ namespace UI::SplitView
 
     f32 Position(const State* state);
     void SetPosition(State* state, f32 position);
+    bool IsCollapsed(const State* state, u32 pane);
+    void SetCollapsed(State* state, u32 pane, bool collapsed);
+    void ToggleCollapse(State* state, u32 pane);
 
     struct Result : ElementResult
     {
@@ -50,6 +59,7 @@ namespace UI::SplitView
         {
             f32 Position = 0.0f;
             f32 Available = 0.0f;
+            i8 CollapsedPane = -1;
             bool Vertical = false;
             bool Dragging = false;
         };

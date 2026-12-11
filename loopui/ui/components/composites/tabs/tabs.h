@@ -23,6 +23,8 @@ namespace UI::Tabs
         u32 StableID = 0;
         Icons::Icon Icon = {};
         u8 Closable : 1 = true;
+        u8 Disabled : 1 = false;
+        u8 Pinned : 1 = false;
     };
 
     struct Result : ElementResult
@@ -57,6 +59,8 @@ namespace UI::Tabs
             u32 Key = 0;
             bool Selected = false;
             bool Closable = false;
+            bool Disabled = false;
+            bool Pinned = false;
             bool IsLifted = false;
             bool Built = false;
         };
@@ -254,12 +258,11 @@ namespace UI::Tabs
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
 
-    Element& BeginBar(State* state, Item* tabs, u32 count, i32 activeIndex);
+    Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex);
     BarResult EndBar(State* state);
-
     Result End(State* state);
 
-    HitTestResult HitTestBar(State* state, Point32 point);
+    HitTestResult HitTestBar(const State* state, Point32 point);
 
     u16 DefaultBarHeight(Opt<ComponentSize> size = {});
 

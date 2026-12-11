@@ -17,13 +17,23 @@
 #include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/breadcrumb.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/card.h"
+#include "loopui/ui/components/controls/checkbox.h"
 #include "loopui/ui/components/controls/chip.h"
+#include "loopui/ui/components/controls/file_drop_zone.h"
+#include "loopui/ui/components/controls/form_field.h"
+#include "loopui/ui/components/controls/pagination.h"
+#include "loopui/ui/components/controls/radio_group.h"
 #include "loopui/ui/components/controls/rich_text.h"
+#include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
+#include "loopui/ui/components/controls/stepper.h"
 #include "loopui/ui/components/controls/toggle.h"
+#include "loopui/ui/components/primitives/grid.h"
+#include "loopui/ui/components/primitives/image.h"
 #include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/controls/calendar.h"
@@ -39,6 +49,10 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
+#include "loopui/ui/components/composites/pickers/date_picker.h"
+#include "loopui/ui/components/composites/pickers/multi_select.h"
+#include "loopui/ui/components/composites/pickers/time_picker.h"
+#include "loopui/ui/components/composites/pickers/tree_select.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
@@ -8558,6 +8572,1496 @@ namespace
         Close(app);
     }
 
+    struct Phase1ControlsApp
+    {
+        static inline UI::CheckState Check = UI::CheckState::Indeterminate;
+        static inline bool Toggled = false;
+        static inline u32 LoadingClicks = 0;
+        static inline bool ClearedFired = false;
+        static inline UI::TextInput::State* Text = nullptr;
+        static inline UI::NumberField::State* Number = nullptr;
+        static inline f64 NumValue = 10.0;
+        static inline UI::TagInput::State* Tags = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Check = UI::CheckState::Indeterminate;
+            Toggled = false;
+            LoadingClicks = 0;
+            ClearedFired = false;
+            Text = UI::TextInput::MakeState(64);
+            Number = UI::NumberField::MakeState();
+            NumValue = 10.0;
+            Tags = UI::TagInput::MakeState(0, 16);
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Text);
+            UI::NumberField::ReleaseState(Number);
+            UI::TagInput::ReleaseState(Tags);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8).Padding(UI::Padding(12)));
+            {
+                UI::BeginContainer(S("row1"), UI::ElementOptions{}.Row().Gap(8).AlignItems(UI::AlignItems::Center));
+                {
+                    const UI::CheckboxResult cb = UI::Checkbox(S("cb_ind"), Check, SString_Literal(frame, S("Select all")));
+                    if (cb.Toggled) Check = (Check == UI::CheckState::Checked) ? UI::CheckState::Unchecked : UI::CheckState::Checked;
+
+                    if (UI::Button(S("btn_load"), SString_Literal(frame, S("Saving")), UI::ButtonOptions{}.Primary().Loading()).Activated())
+                        ++LoadingClicks;
+                    if (UI::Button(S("btn_tog"), SString_Literal(frame, S("Bold")), UI::ButtonOptions{}.Toggled(Toggled)).Activated())
+                        Toggled = !Toggled;
+
+                    UI::Badge(S("bd_ok"), SString_Literal(frame, S("OK")), UI::BadgeOptions{}.Success());
+                    UI::Badge(S("bd_warn"), SString_Literal(frame, S("Warn")), UI::BadgeOptions{}.Warning());
+                    UI::Badge(S("bd_info"), SString_Literal(frame, S("Info")), UI::BadgeOptions{}.Info());
+                    UI::Badge(S("bd_dot"), SString{}, UI::BadgeOptions{}.Danger().Dot());
+                    UI::BadgeCount(S("bd_cnt"), 120, 99, UI::BadgeOptions{}.Accent());
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("row2"), UI::ElementOptions{}.Row().Gap(8).AlignItems(UI::AlignItems::Center));
+                {
+                    const UI::TextInput::Result ti = UI::TextInput::Build(S("ti"), Text,
+                        UI::TextInput::Options{}.Width(UI::SizePixels(220)).Status(UI::ValidationState::Error).Clearable().Prefix(S("$")).Suffix(S("USD")));
+                    if (ti.Cleared) ClearedFired = true;
+
+                    const UI::NumberField::Result nf = UI::NumberField::Build(S("nf"), Number, NumValue,
+                        UI::NumberField::Options{}.Range(0.0, 100.0).Step(2.0).Status(UI::ValidationState::Warning).Prefix(S("$")).Suffix(S("kg")));
+                    if (nf.Changed) NumValue = nf.Value;
+                }
+                UI::EndContainer();
+
+                UI::TagInput::Build(S("tags"), Tags,
+                    UI::TagInput::Options{}.Width(UI::SizePixels(360)).Status(UI::ValidationState::Success).Delimiters(S(",;")));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Phase1ControlsAndInputs()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase1ControlsApp::Initialize;
+        config.Shutdown = Phase1ControlsApp::Shutdown;
+        config.Build = Phase1ControlsApp::Build;
+        Session* app = OpenApp(config, { 720, 420 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+
+        // Tri-state checkbox
+        DO(engine, "assert cb_ind.indeterminate == true");
+        DO(engine, "assert cb_ind.checkState == indeterminate");
+        DO(engine, "assert cb_ind.checked == false");
+        DO(engine, "click cb_ind --wait");
+        DO(engine, "assert cb_ind.indeterminate == false");
+        DO(engine, "assert cb_ind.checkState == checked");
+        DO(engine, "assert cb_ind.checked == true");
+
+        // Button loading (non-activatable, looping spinner does not block settle) & toggled
+        DO(engine, "assert btn_load.loading == true");
+        FAILS(engine, "click btn_load", "disabled_target");
+        CHECK(Phase1ControlsApp::LoadingClicks == 0);
+        DO(engine, "assert btn_tog.toggled == false");
+        DO(engine, "click btn_tog --wait");
+        DO(engine, "assert btn_tog.toggled == true");
+
+        // Semantic badges, dot badge, and count cap badge
+        DO(engine, "assert bd_ok.variant == success");
+        DO(engine, "assert bd_warn.variant == warning");
+        DO(engine, "assert bd_info.variant == info");
+        DO(engine, "assert bd_dot.dot == true");
+        DO(engine, "assert bd_cnt.label == 99+");
+
+        // TextInput validation status, prefix/suffix, and clearable button
+        DO(engine, "assert ti.status == error");
+        DO(engine, "assert --in ti __prefix");
+        DO(engine, "assert --in ti __suffix");
+        DO(engine, "type ti 42 --wait");
+        DO(engine, "assert ti.value == 42");
+        DO(engine, "click --in ti __text_input_clear_button --wait");
+        DO(engine, "assert ti.value == ''");
+        CHECK(Phase1ControlsApp::ClearedFired);
+
+        // NumberField status, prefix/suffix, and focused mouse-wheel stepping (unfocused does not steal scroll)
+        DO(engine, "assert nf.status == warning");
+        DO(engine, "assert --in nf __prefix");
+        DO(engine, "assert --in nf __suffix");
+        FAILS(engine, "scroll nf --by 0,-3", "unsupported_target");
+        DO(engine, "click --in nf __field --wait");
+        DO(engine, "scroll nf --by 0,-3 --wait");
+        DO(engine, "assert nf.value == 12");
+        DO(engine, "scroll nf --by 0,3 --wait");
+        DO(engine, "assert nf.value == 10");
+
+        // TagInput status, custom delimiters, and growable capacity (maxTags == 0)
+        DO(engine, "assert tags.status == success");
+        DO(engine, "type --in tags __tag_input_field 'alpha;beta,' --wait");
+        DO(engine, "assert tags.count == 2");
+        for (u32 i = 0; i < 20; ++i)
+        {
+            SChar buf[16];
+            const u32 len = SStr_Format(buf, S("t%u"), i);
+            CHECK(UI::TagInput::Add(Phase1ControlsApp::Tags, buf, len));
+        }
+        CHECK(UI::TagInput::Count(Phase1ControlsApp::Tags) == 22);
+
+        Close(app);
+    }
+
+    struct Phase1InteractiveApp
+    {
+        static inline i32 SegSingle = 0;
+        static inline bool SegMulti[3] = { true, false, false };
+        static inline f32 VertVal = 40.0f;
+        static inline f32 VertLow = 20.0f;
+        static inline f32 VertHigh = 80.0f;
+        static inline UI::SplitView::State* Split = nullptr;
+        static inline UI::RichText::State* Rich = nullptr;
+        static inline i32 RichClicked = -1;
+        static inline bool BreadcrumbOverflow = false;
+        static inline i32 BreadcrumbClicked = -1;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            SegSingle = 0;
+            SegMulti[0] = true;
+            SegMulti[1] = false;
+            SegMulti[2] = false;
+            VertVal = 40.0f;
+            VertLow = 20.0f;
+            VertHigh = 80.0f;
+            Split = UI::SplitView::MakeState(0.4f);
+            Rich = UI::RichText::MakeState();
+            const UI::RichText::Span spans[] = {
+                { .Start = 0, .Length = 5, .LinkId = 0u },
+                { .Start = 10, .Length = 6, .LinkId = 1u },
+            };
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::RichText::Set(Rich, SString_Literal(scratch.Arena, S("First and Second links")), spans, 2);
+            SArena_EndScratch(scratch);
+            RichClicked = -1;
+            BreadcrumbOverflow = false;
+            BreadcrumbClicked = -1;
+        }
+
+        static void Shutdown()
+        {
+            UI::SplitView::ReleaseState(Split);
+            UI::RichText::ReleaseState(Rich);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8).Padding(UI::Padding(10)));
+            {
+                // SegmentedButton (disabled item + arrow nav) and SegmentedButtonMulti
+                UI::BeginContainer(S("seg_row"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Center));
+                {
+                    UI::SegmentedButtonItem items[] = {
+                        { SString_Literal(frame, S("Day")), {}, false },
+                        { SString_Literal(frame, S("Week")), {}, true },
+                        { SString_Literal(frame, S("Month")), {}, false },
+                    };
+                    const UI::SegmentedButtonResult sr = UI::SegmentedButton(S("seg_single"), items, 3, SegSingle);
+                    if (sr.ClickedIndex >= 0) SegSingle = sr.ClickedIndex;
+
+                    UI::SegmentedButtonItem multiItems[] = {
+                        { SString_Literal(frame, S("B")) },
+                        { SString_Literal(frame, S("I")) },
+                        { SString_Literal(frame, S("U")) },
+                    };
+                    const UI::SegmentedButtonResult mr = UI::SegmentedButtonMulti(S("seg_multi"), multiItems, 3, SegMulti);
+                    if (mr.ClickedIndex >= 0) SegMulti[mr.ClickedIndex] = !SegMulti[mr.ClickedIndex];
+                }
+                UI::EndContainer();
+
+                // Vertical Slider + Vertical RangeSlider + Vertical Toolbar + Image fallback + Avatar fallback
+                UI::BeginContainer(S("mid_row"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Start));
+                {
+                    VertVal = UI::Slider(S("v_slider"), VertVal, UI::SliderOptions{}.Vertical().ShowTicks().TickInterval(20.0f).ShowValue().Height(UI::SizePixels(120))).Value;
+                    const UI::RangeSliderResult vr = UI::RangeSlider(S("v_range"), VertLow, VertHigh, UI::SliderOptions{}.Vertical().ShowValue().Height(UI::SizePixels(120)));
+                    VertLow = vr.Low;
+                    VertHigh = vr.High;
+
+                    UI::BeginToolbar(S("v_toolbar"), UI::ToolbarOptions{}.Column().Framed().Height(UI::SizePixels(120)));
+                    UI::IconButton(S("tb_a"), Icons::Id::Add);
+                    UI::ToolbarSeparator(S("tb_sep"));
+                    UI::IconButton(S("tb_b"), Icons::Id::Remove);
+                    UI::EndToolbar();
+
+                    UI::Image(S("img_fallback"), ::Image::Handle{},
+                        UI::ImageOptions{}.Width(UI::SizePixels(48)).Height(UI::SizePixels(48)).FallbackIcon(Icons::Id::Picture));
+                    UI::Avatar(S("av_fallback"), SString_Literal(frame, S("Ada Lovelace")), UI::AvatarOptions{}.Image(::Image::Handle{}));
+
+                    const UI::RichText::Result rr = UI::RichText::Build(S("rt"), Rich, UI::RichText::Options{}.Width(UI::SizePixels(220)));
+                    if (rr.ClickedLink) RichClicked = (i32)*rr.ClickedLink;
+                }
+                UI::EndContainer();
+
+                // Collapsible SplitView
+                UI::SplitView::Begin(S("sv"), Split, UI::SplitView::Options{}.Width(UI::SizePixels(320)).Height(UI::SizePixels(60)).Collapsible());
+                UI::SplitView::BeginItem(Split, 0);
+                UI::Text(S("sv_p0"), SString_Literal(frame, S("Pane 0")));
+                UI::SplitView::EndItem(Split);
+                UI::SplitView::BeginItem(Split, 1);
+                UI::Text(S("sv_p1"), SString_Literal(frame, S("Pane 1")));
+                UI::SplitView::EndItem(Split);
+                UI::SplitView::End(Split);
+
+                // Exact-track Grid (3 columns, 320px width, 10px gap -> 100px each)
+                UI::BeginGrid(S("grid3"), UI::GridOptions{}.Columns(3).Gap(10).Width(UI::SizePixels(320)));
+                for (u32 i = 0; i < 3; ++i)
+                    UI::MakeElement(UI::KeyedID(S("gcell"), i), UI::ElementOptions{}.Height(UI::SizePixels(20)));
+                UI::EndGrid();
+
+                // Collapsible Breadcrumb with custom separator
+                const UI::BreadcrumbItem crumbs[] = {
+                    { SString_Literal(frame, S("Root")) },
+                    { SString_Literal(frame, S("A")) },
+                    { SString_Literal(frame, S("B")) },
+                    { SString_Literal(frame, S("C")) },
+                    { SString_Literal(frame, S("Leaf")) },
+                };
+                const UI::BreadcrumbResult bc = UI::Breadcrumb(S("bc"), crumbs, 5,
+                    UI::BreadcrumbOptions{}.MaxItems(3).Separator(Icons::Id::ArrowRight));
+                if (bc.OverflowClicked) BreadcrumbOverflow = true;
+                if (bc.Clicked >= 0) BreadcrumbClicked = bc.Clicked;
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Phase1InteractiveAndLayout()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase1InteractiveApp::Initialize;
+        config.Shutdown = Phase1InteractiveApp::Shutdown;
+        config.Build = Phase1InteractiveApp::Build;
+        Session* app = OpenApp(config, { 760, 560 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+
+        auto Border = [&](const SChar* line, const SChar* field) { return QueryNumber(engine, line, { S("geometry"), S("border"), field }); };
+
+        // SegmentedButton disabled item & roving keyboard navigation + multi-select
+        FAILS(engine, "click --in seg_single __segment:1", "disabled_target");
+        DO(engine, "assert seg_single.activeIndex == 0");
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "key enter --wait");
+        DO(engine, "assert seg_single.activeIndex == 2");
+
+        DO(engine, "click --in seg_multi __segment:2 --wait");
+        CHECK(Phase1InteractiveApp::SegMulti[0] && !Phase1InteractiveApp::SegMulti[1] && Phase1InteractiveApp::SegMulti[2]);
+        DO(engine, "click --in seg_multi __segment:0 --wait");
+        CHECK(!Phase1InteractiveApp::SegMulti[0] && Phase1InteractiveApp::SegMulti[2]);
+
+        // Vertical Slider & RangeSlider
+        DO(engine, "assert v_slider.vertical == true");
+        DO(engine, "assert v_range.vertical == true");
+        CHECK(Border(S("query v_slider --fields geometry.border"), S("height")) > Border(S("query v_slider --fields geometry.border"), S("width")));
+        DO(engine, "click v_slider --wait");
+        const u64 afterClickVal = QueryNumber(engine, S("query v_slider --fields data"), { S("data"), S("value") });
+        DO(engine, "key arrow-up --wait");
+        const u64 afterUpVal = QueryNumber(engine, S("query v_slider --fields data"), { S("data"), S("value") });
+        CHECK(afterUpVal > afterClickVal);
+
+        // Vertical Toolbar separator flips horizontally
+        CHECK(Border(S("query tb_sep --fields geometry.border"), S("width")) > Border(S("query tb_sep --fields geometry.border"), S("height")));
+
+        // Image fallback renders placeholder surface + icon ink; Avatar falls back cleanly
+        DO(engine, "assert img_fallback.ready == false");
+        const Json::Value* imgInk = Automation::Result(DO(engine, "ink img_fallback"));
+        CHECK(imgInk && Json::AsUInt(Json::Get(Json::Get(imgInk, S("bounds")), S("width")), 0) > 0);
+        DO(engine, "assert av_fallback.initials == AL");
+
+        // RichText keyboard focusable links (Tab from tb_b lands on rt)
+        DO(engine, "click tb_b --wait");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert rt.focusedLink == 0");
+        DO(engine, "key enter --wait");
+        CHECK(Phase1InteractiveApp::RichClicked == 0);
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert rt.focusedLink == 1");
+        DO(engine, "key enter --wait");
+        CHECK(Phase1InteractiveApp::RichClicked == 1);
+
+        // Collapsible SplitView: collapse pane 0 programmatically, restore via divider double-click
+        UI::SplitView::ToggleCollapse(Phase1InteractiveApp::Split, 0);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert sv.collapsedPane == 0");
+        CHECK(UI::SplitView::IsCollapsed(Phase1InteractiveApp::Split, 0));
+        DO(engine, "click --count 2 --in sv __handle --wait");
+        DO(engine, "assert sv.collapsedPane == null");
+        CHECK(!UI::SplitView::IsCollapsed(Phase1InteractiveApp::Split, 0));
+
+        // Exact-track Grid: 3 cols in 320px with 10px gap -> 100px each
+        CHECK(Border(S("query gcell:0 --fields geometry.border"), S("width")) == 100);
+        CHECK(Border(S("query gcell:1 --fields geometry.border"), S("width")) == 100);
+        CHECK(Border(S("query gcell:2 --fields geometry.border"), S("width")) == 100);
+
+        // Collapsible Breadcrumb
+        DO(engine, "assert bc.collapsedCount == 2");
+        DO(engine, "click --in bc __ellipsis --wait");
+        CHECK(Phase1InteractiveApp::BreadcrumbOverflow);
+        DO(engine, "click --in bc __crumb:0 --wait");
+        CHECK(Phase1InteractiveApp::BreadcrumbClicked == 0);
+
+        Close(app);
+    }
+
+    struct Phase2PickersApp
+    {
+        static constexpr const SChar* c_fruits[] = { S("Apple"), S("Apricot"), S("Banana"), S("Blueberry"), S("Cherry") };
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline UI::Calendar::State* RangeCal = nullptr;
+        static inline UI::DatePicker::State* RangePicker = nullptr;
+        static inline UI::DatePicker::State* ErrDate = nullptr;
+        static inline UI::TimePicker::State* WarnTime = nullptr;
+        static inline UI::ColorPicker::State* OkColor = nullptr;
+        static inline UI::TextEditor::State* ErrEditor = nullptr;
+        static inline UI::Calendar::DateRange CalRange = {};
+        static inline UI::Calendar::DateRange PickerRange = {};
+        static inline UI::Calendar::Date ErrDateVal = { 2024, 5, 17 };
+        static inline UI::TimePicker::TimeOfDay WarnTimeVal = { 9, 30 };
+        static inline Color OkColorVal = Color(0x0090FF);
+        static inline bool ComboCleared = false;
+        static inline i64 ComboLastFiltered = -1;
+
+        static SString FruitAt(i64 index, void*) { return SString_FromCStr(UI::GetArena(), c_fruits[index]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Combo = UI::ComboBox::MakeState();
+            UI::ComboBox::SetSelectedIndex(Combo, 2);
+            RangeCal = UI::Calendar::MakeState();
+            UI::Calendar::SetCursor(RangeCal, { 2024, 5, 10 });
+            RangePicker = UI::DatePicker::MakeState();
+            ErrDate = UI::DatePicker::MakeState();
+            WarnTime = UI::TimePicker::MakeState();
+            OkColor = UI::ColorPicker::MakeState();
+            ErrEditor = UI::TextEditor::MakeState(256);
+            CalRange = {};
+            PickerRange = { { 2024, 5, 10 }, {} };
+            ErrDateVal = { 2024, 5, 17 };
+            WarnTimeVal = { 9, 30 };
+            OkColorVal = Color(0x0090FF);
+            ComboCleared = false;
+            ComboLastFiltered = -1;
+        }
+
+        static void Shutdown()
+        {
+            UI::ComboBox::ReleaseState(Combo);
+            UI::Calendar::ReleaseState(RangeCal);
+            UI::DatePicker::ReleaseState(RangePicker);
+            UI::DatePicker::ReleaseState(ErrDate);
+            UI::TimePicker::ReleaseState(WarnTime);
+            UI::ColorPicker::ReleaseState(OkColor);
+            UI::TextEditor::ReleaseState(ErrEditor);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(10));
+            {
+                UI::BeginContainer(S("row"), UI::ElementOptions{}.Row().Gap(10).AlignItems(UI::AlignItems::Center));
+                {
+                    const i64 sel = UI::ComboBox::SelectedIndex(Combo);
+                    const SString selLabel = sel >= 0 ? SString_FromCStr(frame, c_fruits[sel]) : SString{};
+                    UI::ComboBox::Params cbParams = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
+                    UI::ComboBox::Trigger(S("cb"), Combo, cbParams,
+                        UI::ComboBox::TriggerOptions{}
+                            .Width(UI::SizePixels(180))
+                            .SelectedLabel(selLabel)
+                            .Placeholder(SString_Literal(frame, S("Pick fruit")))
+                            .Clearable()
+                            .Status(UI::ValidationState::Error));
+                    UI::ComboBox::Begin(S("cb_popup"), Combo,
+                        UI::ComboBox::Options{}.Searchable().SearchPlaceholder(S("Filter fruits...")));
+                    if (UI::ComboBox::AcceptsContent(Combo))
+                    {
+                        ComboLastFiltered = UI::ComboBox::FilteredCount(Combo);
+                        for (i64 row = UI::ComboBox::FirstVisibleRow(Combo); row <= UI::ComboBox::LastVisibleRow(Combo); ++row)
+                        {
+                            const i64 idx = UI::ComboBox::ItemIndex(Combo, row);
+                            if (idx >= 0) UI::ComboBox::Item(Combo, idx, SString_FromCStr(frame, c_fruits[idx]));
+                        }
+                    }
+                    const UI::ComboBox::Result cbRes = UI::ComboBox::End(Combo);
+                    if (cbRes.Cleared) ComboCleared = true;
+
+                    UI::DatePicker::BuildRange(S("dp_range"), RangePicker, &PickerRange,
+                        UI::DatePicker::Options{}.Placeholder(SString_Literal(frame, S("Pick range"))).Status(UI::ValidationState::Success));
+                    UI::DatePicker::Build(S("dp_err"), ErrDate, &ErrDateVal, UI::DatePicker::Options{}.Status(UI::ValidationState::Error));
+                    UI::TimePicker::Build(S("tp_warn"), WarnTime, &WarnTimeVal, UI::TimePicker::Options{}.Status(UI::ValidationState::Warning));
+                    UI::ColorPicker::Build(S("cp_ok"), OkColor, &OkColorVal, UI::ColorPicker::Options{}.Status(UI::ValidationState::Success));
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("row2"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Start));
+                {
+                    UI::Calendar::BuildRange(S("range_cal"), RangeCal, &CalRange);
+                    UI::TextEditor::Build(S("ed_err"), ErrEditor,
+                        UI::TextEditor::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)).Status(UI::ValidationState::Error));
+                }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Phase2PickersAndDateRange()
+    {
+        // Calendar::DateRange utility checks
+        const UI::Calendar::DateRange reversed = { { 2024, 5, 20 }, { 2024, 5, 10 } };
+        const UI::Calendar::DateRange normalized = UI::Calendar::Normalize(reversed);
+        CHECK(normalized.Start == (UI::Calendar::Date{ 2024, 5, 10 }) && normalized.End == (UI::Calendar::Date{ 2024, 5, 20 }));
+        CHECK(UI::Calendar::IsComplete(normalized));
+        CHECK(!UI::Calendar::IsComplete({ { 2024, 5, 10 }, {} }));
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase2PickersApp::Initialize;
+        config.Build = Phase2PickersApp::Build;
+        config.Shutdown = Phase2PickersApp::Shutdown;
+        Session* app = OpenApp(config, { 960, 640 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Validation statuses across all pickers and TextEditor
+        DO(engine, "assert cb.status == error");
+        DO(engine, "assert dp_range.status == success");
+        DO(engine, "assert dp_err.status == error");
+        DO(engine, "assert tp_warn.status == warning");
+        DO(engine, "assert cp_ok.status == success");
+        DO(engine, "assert ed_err.status == error");
+
+        // Clearable ComboBox clears via inline clear button without opening popup
+        DO(engine, "assert cb.selectedIndex == 2");
+        DO(engine, "click --in cb __clear --wait");
+        DO(engine, "assert cb.selectedIndex == -1");
+        DO(engine, "assert cb.expanded == false");
+        CHECK(Phase2PickersApp::ComboCleared);
+
+        // Searchable ComboBox filters case-insensitively and maps row -> real index
+        DO(engine, "click cb --wait");
+        DO(engine, "assert cb.expanded == true");
+        DO(engine, "type __cb_search blu --wait");
+        CHECK(Phase2PickersApp::ComboLastFiltered == 1);
+        CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 1);
+        DO(engine, "key enter --wait");
+        DO(engine, "assert cb.expanded == false");
+        DO(engine, "assert cb.selectedIndex == 3");
+        CHECK(SString_IsEmpty(UI::ComboBox::SearchText(Phase2PickersApp::Combo)));
+
+        // Delete key also clears Clearable ComboBox
+        DO(engine, "click cb --wait");
+        DO(engine, "key escape --wait");
+        DO(engine, "key delete --wait");
+        DO(engine, "assert cb.selectedIndex == -1");
+
+        // Search with no matches renders empty state safely
+        DO(engine, "click cb --wait");
+        DO(engine, "type __cb_search zzz --wait");
+        DO(engine, "assert __cb_empty");
+        DO(engine, "key escape --wait");
+
+        // Calendar::BuildRange: 2-click reversed selection normalizes and marks inRange days
+        DO(engine, "click range_cal:20240518 --wait");
+        CHECK(Phase2PickersApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 18 }) && !UI::Calendar::IsValid(Phase2PickersApp::CalRange.End));
+        DO(engine, "click range_cal:20240512 --wait");
+        CHECK(Phase2PickersApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 12 }) && Phase2PickersApp::CalRange.End == (UI::Calendar::Date{ 2024, 5, 18 }));
+        DO(engine, "assert range_cal:20240512.selected == true");
+        DO(engine, "assert range_cal:20240515.inRange == true");
+        DO(engine, "assert range_cal:20240515.selected == false");
+        DO(engine, "assert range_cal:20240518.selected == true");
+        DO(engine, "assert range_cal:20240520.inRange == false");
+        // Third click starts a fresh range
+        DO(engine, "click range_cal:20240522 --wait");
+        CHECK(Phase2PickersApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 22 }) && !UI::Calendar::IsValid(Phase2PickersApp::CalRange.End));
+
+        // DatePicker::BuildRange: first click stays open, second click commits & closes, Delete clears
+        DO(engine, "click dp_range --wait");
+        DO(engine, "assert dp_range.expanded == true");
+        DO(engine, "click dp_range_calendar:20240514 --wait");
+        DO(engine, "assert dp_range.expanded == false");
+        DO(engine, "assert dp_range.start == 2024-05-10");
+        DO(engine, "assert dp_range.end == 2024-05-14");
+        DO(engine, "key delete --wait");
+        DO(engine, "assert dp_range.start == null");
+        DO(engine, "assert dp_range.end == null");
+
+        Close(app);
+    }
+
+    struct Phase2TabsToastApp
+    {
+        static inline UI::Tabs::State* Tabs = nullptr;
+        static inline UI::Toast::State* Toasts = nullptr;
+        static inline UI::Toast::Handle ToastHandle = {};
+        static inline i32 ActiveTab = 0;
+        static inline i32 ClosedTab = -1;
+        static inline bool UpdatedOk = false;
+        static inline bool UpdatedAfterDismiss = true;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Tabs = UI::Tabs::MakeState();
+            Toasts = UI::Toast::MakeState(4);
+            ToastHandle = {};
+            ActiveTab = 0;
+            ClosedTab = -1;
+            UpdatedOk = false;
+            UpdatedAfterDismiss = true;
+        }
+
+        static void Shutdown()
+        {
+            UI::Tabs::ReleaseState(Tabs);
+            UI::Toast::ReleaseState(Toasts);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(12));
+            {
+                UI::Tabs::Item items[3] = {};
+                items[0] = { .Label = SString_Literal(frame, S("Pinned")), .StableID = 1, .Icon = UI::IconId::Home, .Closable = true, .Pinned = true };
+                items[1] = { .Label = SString_Literal(frame, S("Disabled")), .StableID = 2, .Closable = true, .Disabled = true };
+                items[2] = { .Label = SString_Literal(frame, S("Regular")), .StableID = 3, .Closable = true };
+
+                UI::Tabs::Begin(S("tabs"), Tabs,
+                    UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).ShowCloseButtons().AllowReorder());
+                UI::Tabs::BeginBar(Tabs, items, 3, ActiveTab);
+                const UI::Tabs::BarResult bar = UI::Tabs::EndBar(Tabs);
+                if (bar.ClickedIndex >= 0) ActiveTab = bar.ClickedIndex;
+                if (bar.ClosedIndex >= 0) ClosedTab = bar.ClosedIndex;
+                UI::Tabs::BeginContent(Tabs, S("tab_body"));
+                UI::Text(S("tab_text"), SString_Literal(frame, S("Body")));
+                UI::Tabs::EndContent(Tabs);
+                UI::Tabs::End(Tabs);
+
+                UI::BeginContainer(S("toast_btns"), UI::ElementOptions{}.Row().Gap(8));
+                if (UI::Button(S("show_toast"), SString_Literal(frame, S("Show"))).Activated())
+                {
+                    ToastHandle = UI::Toast::Show(Toasts,
+                        { .Title = SString_Literal(frame, S("Saving...")), .Message = SString_Literal(frame, S("Working")), .Kind = UI::Toast::Kind::Info, .DurationMs = 5000 });
+                }
+                if (UI::Button(S("update_toast"), SString_Literal(frame, S("Update"))).Activated())
+                {
+                    UpdatedOk = UI::Toast::Update(Toasts, ToastHandle,
+                        { .Title = SString_Literal(frame, S("Saved")), .Message = SString_Literal(frame, S("All done")), .Kind = UI::Toast::Kind::Success, .DurationMs = 5000 });
+                }
+                if (UI::Button(S("dismiss_toast"), SString_Literal(frame, S("Dismiss"))).Activated())
+                {
+                    UI::Toast::Dismiss(Toasts, ToastHandle);
+                    UpdatedAfterDismiss = UI::Toast::Update(Toasts, ToastHandle, { .Title = SString_Literal(frame, S("Late")) });
+                }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+
+            UI::Toast::Build(S("toasts"), Toasts);
+        }
+    };
+
+    void Phase2TabsToastAndEditorFind()
+    {
+        // TextEditor FindNext / FindPrevious / CountMatches / ReplaceAll
+        UI::TextEditor::State* ed = UI::TextEditor::MakeState(1024);
+        const SChar* sample = S("cat Catalog cat_1 CAT cat");
+        UI::TextEditor::SetText(ed, sample, (u32)SStr_Length(sample));
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3) == 5);
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3, { .CaseSensitive = true }) == 3);
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3, { .WholeWord = true }) == 3);
+        CHECK(UI::TextEditor::CountMatches(ed, S("cat"), 3, { .CaseSensitive = true, .WholeWord = true }) == 2);
+
+        const UI::TextEditor::Match m1 = UI::TextEditor::FindNext(ed, S("cat"), 3, 0, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(m1.Found && m1.Start == 0 && m1.End == 3);
+        const UI::TextEditor::Match m2 = UI::TextEditor::FindNext(ed, S("cat"), 3, m1.End, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(m2.Found && m2.Start == 22 && m2.End == 25);
+        const UI::TextEditor::Match mWrap = UI::TextEditor::FindNext(ed, S("cat"), 3, m2.End, { .CaseSensitive = true, .WholeWord = true, .WrapAround = true });
+        CHECK(mWrap.Found && mWrap.Start == 0);
+        const UI::TextEditor::Match mNoWrap = UI::TextEditor::FindNext(ed, S("cat"), 3, m2.End, { .CaseSensitive = true, .WholeWord = true, .WrapAround = false });
+        CHECK(!mNoWrap.Found);
+        const UI::TextEditor::Match prev = UI::TextEditor::FindPrevious(ed, S("cat"), 3, m2.Start, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(prev.Found && prev.Start == 0);
+        const UI::TextEditor::Match prevWrap = UI::TextEditor::FindPrevious(ed, S("cat"), 3, 0, { .CaseSensitive = true, .WholeWord = true, .WrapAround = true });
+        CHECK(prevWrap.Found && prevWrap.Start == 22);
+
+        // ReplaceAll where replacement contains the query must terminate cleanly
+        const u32 replaced = UI::TextEditor::ReplaceAll(ed, S("cat"), 3, S("cats"), 4, { .CaseSensitive = true, .WholeWord = true });
+        CHECK(replaced == 2);
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ed)), S("cats Catalog cat_1 CAT cats")) == 0);
+        UI::TextEditor::ReleaseState(ed);
+
+        // Tabs disabled & pinned + Toast::Update
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase2TabsToastApp::Initialize;
+        config.Build = Phase2TabsToastApp::Build;
+        config.Shutdown = Phase2TabsToastApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Pinned tab has no close button, is compact, and cannot be closed
+        DO(engine, "assert __tabs_item:1.pinned == true");
+        DO(engine, "assert __tabs_item:1.closable == false");
+        DO(engine, "assert __tabs_item:2.disabled == true");
+        DO(engine, "assert __tabs_item:3.closable == true");
+        const u64 pinnedW = QueryNumber(engine, S("query __tabs_item:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 regularW = QueryNumber(engine, S("query __tabs_item:3 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        CHECK(pinnedW < regularW);
+
+        // Disabled tab cannot be clicked and NextTab hotkey skips it from 0 -> 2
+        FAILS(engine, "click __tabs_item:2", "disabled_target");
+        CHECK(Phase2TabsToastApp::ActiveTab == 0);
+        DO(engine, "click __tabs_item:1 --wait");
+        DO(engine, "key --action tabs.next --wait");
+        CHECK(Phase2TabsToastApp::ActiveTab == 2);
+        // CloseTab on pinned tab does not close it
+        DO(engine, "click __tabs_item:1 --wait");
+        DO(engine, "key --action tabs.close --wait");
+        CHECK(Phase2TabsToastApp::ClosedTab == -1);
+
+        // Toast::Update updates active toast in-place without changing count
+        DO(engine, "click show_toast --wait");
+        DO(engine, "assert toasts.count == 1");
+        DO(engine, "assert toast:1.title == \"Saving...\"");
+        DO(engine, "assert toast:1.kind == info");
+        DO(engine, "click update_toast --wait");
+        CHECK(Phase2TabsToastApp::UpdatedOk);
+        DO(engine, "assert toasts.count == 1");
+        DO(engine, "assert toast:1.title == Saved");
+        DO(engine, "assert toast:1.kind == success");
+        DO(engine, "click dismiss_toast --wait");
+        CHECK(!Phase2TabsToastApp::UpdatedAfterDismiss);
+        CHECK(!UI::Toast::Update(Phase2TabsToastApp::Toasts, UI::Toast::Handle{}, {}));
+
+        Close(app);
+    }
+
+    struct Phase3GridTableApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline u32 Order[4] = { 0, 1, 2, 3 };
+        static inline const u64 RowIDs[4] = { 1, 2, 3, 4 };
+        static inline bool HideSecond = true;
+        static inline i32 LastReorderFrom = -1;
+        static inline i32 LastReorderTo = -1;
+        static inline u32 ReorderCount = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
+        static void Shutdown()
+        {
+            UI::TableView::ReleaseState(Table);
+            Table = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            const SChar* names[4] = { S("Col0"), S("Col1"), S("Col2"), S("Col3") };
+            Collections::Column cols[4] = {};
+            for (u32 i = 0; i < 4; i++)
+            {
+                const u32 id = Order[i];
+                cols[i].Header = names[id];
+                cols[i].ColumnKey = id + 1;
+                cols[i].SizeKind = Collections::ColumnSizeKind::Pixels;
+                cols[i].PixelWidth = 120;
+                cols[i].Hidden = (id == 1) && HideSecond;
+            }
+
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(8));
+
+            BeginContainer(S("actions"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
+            if (Button(S("select_all"), SString_Literal(arena, S("Select All"))).Activated()) TableView::SelectAll(Table);
+            if (Button(S("clear_sel"), SString_Literal(arena, S("Clear"))).Activated()) TableView::ClearSelection(Table);
+            if (Button(S("toggle_hide"), SString_Literal(arena, S("Toggle Hide"))).Activated()) HideSecond = !HideSecond;
+            EndContainer();
+
+            TableView::Params params = {};
+            params.Columns = cols;
+            params.ColumnCount = 4;
+            params.ItemCount = 4;
+            params.RowIDs = RowIDs;
+            params.MultiSelect = true;
+            params.FrozenColumnCount = 1;
+            params.AllowColumnReorder = true;
+
+            TableView::Begin(S("tbl"), Table, params, TableView::Options{}.Width(SizeFill()).Height(SizePixels(240)));
+            for (i64 r = TableView::FirstVisibleRow(Table); r < TableView::LastVisibleRow(Table); r++)
+            {
+                TableView::BeginRow(Table, RowIDs[r]);
+                for (u32 c = 0; c < 4; c++)
+                {
+                    TableView::BeginCell(Table);
+                    SChar buf[24] = {};
+                    SStr_Format(buf, S("R%uC%u"), (u32)r, Order[c]);
+                    Text(S("v"), SString_FromCStr(arena, buf));
+                    TableView::EndCell(Table);
+                }
+                TableView::EndRow(Table);
+            }
+            const TableView::Result endRes = TableView::End(Table);
+            if (endRes.ColumnsReordered && endRes.ReorderFromColumn >= 0 && endRes.ReorderToColumn >= 0)
+            {
+                LastReorderFrom = endRes.ReorderFromColumn;
+                LastReorderTo = endRes.ReorderToColumn;
+                ReorderCount++;
+                const u32 from = (u32)endRes.ReorderFromColumn;
+                const u32 to = (u32)endRes.ReorderToColumn;
+                const u32 moved = Order[from];
+                if (from < to)
+                {
+                    for (u32 i = from; i < to; i++) Order[i] = Order[i + 1];
+                }
+                else
+                {
+                    for (u32 i = from; i > to; i--) Order[i] = Order[i - 1];
+                }
+                Order[to] = moved;
+            }
+
+            EndContainer();
+        }
+    };
+
+    void Phase3GridAndTable()
+    {
+        Phase3GridTableApp::Order[0] = 0;
+        Phase3GridTableApp::Order[1] = 1;
+        Phase3GridTableApp::Order[2] = 2;
+        Phase3GridTableApp::Order[3] = 3;
+        Phase3GridTableApp::HideSecond = true;
+        Phase3GridTableApp::LastReorderFrom = -1;
+        Phase3GridTableApp::LastReorderTo = -1;
+        Phase3GridTableApp::ReorderCount = 0;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase3GridTableApp::Initialize;
+        config.Build = Phase3GridTableApp::Build;
+        config.Shutdown = Phase3GridTableApp::Shutdown;
+        Session* app = OpenApp(config, { 720, 420 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Hidden column 1 should not emit a header cell, while 0, 2, 3 are present.
+        DO(engine, "assert __col_hdr:0.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:1 missing");
+        DO(engine, "assert __col_hdr:2.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:3.geometry.border.width > 0");
+
+        // SelectAll and ClearSelection.
+        DO(engine, "click select_all");
+        CHECK(UI::TableView::SelectionCount(Phase3GridTableApp::Table) == 4);
+        DO(engine, "click clear_sel");
+        CHECK(UI::TableView::SelectionCount(Phase3GridTableApp::Table) == 0);
+
+        // Dragging unfrozen header 2 onto unfrozen header 3 reorders columns 2 <-> 3.
+        DO(engine, "drag __col_hdr:2 --to __col_hdr:3");
+        CHECK(Phase3GridTableApp::ReorderCount == 1);
+        CHECK(Phase3GridTableApp::LastReorderFrom == 2);
+        CHECK(Phase3GridTableApp::LastReorderTo == 3);
+        CHECK(Phase3GridTableApp::Order[2] == 3);
+        CHECK(Phase3GridTableApp::Order[3] == 2);
+
+        // Frozen boundary: dragging frozen column 0 over unfrozen column 2 must NOT reorder.
+        DO(engine, "drag __col_hdr:0 --to __col_hdr:2");
+        CHECK(Phase3GridTableApp::ReorderCount == 1);
+        CHECK(Phase3GridTableApp::Order[0] == 0);
+
+        // Unhiding column 1 makes its header appear.
+        DO(engine, "click toggle_hide");
+        DO(engine, "assert __col_hdr:1 exists");
+        DO(engine, "assert __col_hdr:1.geometry.border.width > 0");
+
+        Close(app);
+    }
+
+    struct Phase3RadioSheetFindApp
+    {
+        static inline i32 RadioSel = 0;
+        static inline UI::Sheet::State* TopSheet = nullptr;
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::TextEditor::FindBarState* FindBar = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            TopSheet = UI::Sheet::MakeState();
+            Editor = UI::TextEditor::MakeState();
+            FindBar = UI::TextEditor::MakeFindBarState();
+            const SChar* doc = S("foo Foo foobar foo");
+            UI::TextEditor::SetText(Editor, doc, (u32)SStr_Length(doc));
+        }
+
+        static void Shutdown()
+        {
+            UI::Sheet::ReleaseState(TopSheet);
+            UI::TextEditor::ReleaseFindBarState(FindBar);
+            UI::TextEditor::ReleaseState(Editor);
+            TopSheet = nullptr;
+            FindBar = nullptr;
+            Editor = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(10));
+
+            const RadioGroupItem items[] = {
+                { .Label = SString_Literal(arena, S("Fast")), .Description = SString_Literal(arena, S("Runs locally in milliseconds")) },
+                { .Label = SString_Literal(arena, S("Thorough")), .Description = SString_Literal(arena, S("Full verification suite")) },
+            };
+            const RadioGroupResult rr = RadioGroup(S("modes"), items, 2, RadioSel);
+            if (rr.Changed) RadioSel = rr.Selected;
+
+            BeginContainer(S("bar_btns"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
+            if (Button(S("open_sheet"), SString_Literal(arena, S("Top Sheet"))).Activated()) Sheet::Open(TopSheet);
+            if (Button(S("open_find"), SString_Literal(arena, S("Find"))).Activated()) TextEditor::OpenFindBar(FindBar, false);
+            EndContainer();
+
+            TextEditor::BuildFindBar(S("find_bar"), Editor, FindBar);
+            TextEditor::Build(S("editor"), Editor, TextEditor::Options{}.Width(SizeFill()).Height(SizePixels(160)));
+
+            if (Sheet::Begin(S("top_sheet"), TopSheet, Sheet::Options{}.Side(Sheet::Side::Top).Title(S("Announcements")).Height(SizePixels(140))))
+            {
+                Text(S("sheet_msg"), SString_Literal(arena, S("Anchored to top")));
+            }
+            Sheet::End(TopSheet);
+
+            EndContainer();
+        }
+    };
+
+    void Phase3RadioSheetAndFindBar()
+    {
+        Phase3RadioSheetFindApp::RadioSel = 0;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = Phase3RadioSheetFindApp::Initialize;
+        config.Build = Phase3RadioSheetFindApp::Build;
+        config.Shutdown = Phase3RadioSheetFindApp::Shutdown;
+        Session* app = OpenApp(config, { 760, 520 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // RadioGroup item descriptions captured and selectable.
+        DO(engine, "assert __item:0.description == \"Runs locally in milliseconds\"");
+        DO(engine, "assert __item:1.description == \"Full verification suite\"");
+        DO(engine, "click __item:1");
+        CHECK(Phase3RadioSheetFindApp::RadioSel == 1);
+
+        // Sheet::Side::Top opens anchored to top edge and spans full width.
+        DO(engine, "click open_sheet --wait");
+        DO(engine, "assert top_sheet.open == true");
+        DO(engine, "assert top_sheet.side == top");
+        DO(engine, "assert top_sheet.geometry.border.y == 0");
+        DO(engine, "assert top_sheet.geometry.border.width == 760");
+        DO(engine, "click __close --in top_sheet --wait");
+        DO(engine, "assert top_sheet missing");
+
+        // TextEditor FindBar: open, type query, navigate next/prev, toggle Aa & W, replace & replace all, Escape closes.
+        CHECK(!UI::TextEditor::IsFindBarOpen(Phase3RadioSheetFindApp::FindBar));
+        DO(engine, "click open_find");
+        CHECK(UI::TextEditor::IsFindBarOpen(Phase3RadioSheetFindApp::FindBar));
+        DO(engine, "type __find_query foo");
+        DO(engine, "assert find_bar.matchCount == 4");
+        DO(engine, "assert find_bar.currentMatch == 1");
+
+        // Enter advances to match 2; Shift+Enter returns to match 1 (including live counter text).
+        DO(engine, "key Enter --wait");
+        DO(engine, "assert find_bar.currentMatch == 2");
+        DO(engine, "assert __find_count.text == \"2 of 4\"");
+        DO(engine, "key Shift+Enter --wait");
+        DO(engine, "assert find_bar.currentMatch == 1");
+        DO(engine, "assert __find_count.text == \"1 of 4\"");
+
+        // Case-sensitive narrows 4 -> 3 ("foo", "foobar", "foo"); WholeWord narrows 3 -> 2 ("foo", "foo").
+        DO(engine, "click __find_case");
+        DO(engine, "assert find_bar.caseSensitive == true");
+        DO(engine, "assert find_bar.matchCount == 3");
+        DO(engine, "click __find_word");
+        DO(engine, "assert find_bar.wholeWord == true");
+        DO(engine, "assert find_bar.matchCount == 2");
+
+        // Expand replace row, replace one match, then replace remaining via All.
+        DO(engine, "click __toggle_replace");
+        DO(engine, "assert find_bar.showReplace == true");
+        DO(engine, "type __replace_input baz");
+        DO(engine, "click __replace_one");
+        DO(engine, "assert find_bar.matchCount == 1");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(Phase3RadioSheetFindApp::Editor)), S("baz Foo foobar foo")) == 0);
+        DO(engine, "click __replace_all");
+        DO(engine, "assert find_bar.matchCount == 0");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(Phase3RadioSheetFindApp::Editor)), S("baz Foo foobar baz")) == 0);
+
+        // Escape closes FindBar and returns focus to editor; reopening with showReplace=false collapses replace row.
+        DO(engine, "click __find_query");
+        DO(engine, "key Escape --wait");
+        CHECK(!UI::TextEditor::IsFindBarOpen(Phase3RadioSheetFindApp::FindBar));
+        DO(engine, "assert find_bar missing");
+        DO(engine, "click open_find");
+        DO(engine, "assert find_bar.showReplace == false");
+
+        Close(app);
+    }
+
+    struct MidFrameReleaseApp
+    {
+        static constexpr const SChar* c_items[] = { S("One"), S("Two") };
+        static inline UI::Accordion::State* Acc = nullptr;
+        static inline UI::TableView::State* Table = nullptr;
+        static inline UI::TreeView::State* Tree = nullptr;
+        static inline UI::DropdownMenu::State* Menu = nullptr;
+        static inline UI::MenuBar::State* Bar = nullptr;
+        static inline UI::ColorPicker::State* PickerColor = nullptr;
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline UI::DatePicker::State* PickerDate = nullptr;
+        static inline UI::TimePicker::State* PickerTime = nullptr;
+        static inline Color Col = Color(0x3366CC);
+        static inline UI::Calendar::Date DateVal = { 2024, 5, 17 };
+        static inline UI::TimePicker::TimeOfDay TimeVal = { 10, 15 };
+        static inline bool Alive = true;
+        static inline bool ReleaseNextFrame = false;
+
+        static SString ItemAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_items[i]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Acc = UI::Accordion::MakeState();
+            Table = UI::TableView::MakeState();
+            Tree = UI::TreeView::MakeState();
+            Menu = UI::DropdownMenu::MakeState();
+            Bar = UI::MenuBar::MakeState();
+            PickerColor = UI::ColorPicker::MakeState();
+            Combo = UI::ComboBox::MakeState();
+            PickerDate = UI::DatePicker::MakeState();
+            PickerTime = UI::TimePicker::MakeState();
+            Alive = true;
+            ReleaseNextFrame = false;
+            UI::DropdownMenu::Open(Menu);
+            UI::ColorPicker::Open(PickerColor);
+            UI::ComboBox::Open(Combo);
+            UI::DatePicker::Open(PickerDate);
+            UI::TimePicker::Open(PickerTime);
+        }
+
+        static void ReleaseAll()
+        {
+            if (!Alive) return;
+            Alive = false;
+            UI::Accordion::ReleaseState(Acc); Acc = nullptr;
+            UI::TableView::ReleaseState(Table); Table = nullptr;
+            UI::TreeView::ReleaseState(Tree); Tree = nullptr;
+            UI::DropdownMenu::ReleaseState(Menu); Menu = nullptr;
+            UI::MenuBar::ReleaseState(Bar); Bar = nullptr;
+            UI::ColorPicker::ReleaseState(PickerColor); PickerColor = nullptr;
+            UI::ComboBox::ReleaseState(Combo); Combo = nullptr;
+            UI::DatePicker::ReleaseState(PickerDate); PickerDate = nullptr;
+            UI::TimePicker::ReleaseState(PickerTime); PickerTime = nullptr;
+        }
+
+        static void Shutdown() { ReleaseAll(); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(UI::Sp(4)));
+            if (Alive)
+            {
+                UI::MenuBar::Begin(S("bar"), Bar);
+                if (UI::DropdownMenu::State* fileMenu = UI::MenuBar::BeginMenu(S("file"), Bar, SString_Literal(frame, S("File"))))
+                {
+                    UI::DropdownMenu::Item(S("new"), fileMenu, SString_Literal(frame, S("New")));
+                    UI::MenuBar::EndMenu(Bar);
+                }
+                UI::MenuBar::End(Bar);
+
+                UI::Accordion::Begin(S("acc"), Acc, UI::Accordion::Options{}.Width(UI::SizePixels(200)));
+                if (UI::Accordion::BeginItem(Acc, 1, SString_Literal(frame, S("Section")), UI::Accordion::ItemOptions{}.Expanded(true)))
+                {
+                    UI::Text(S("sec_body"), SString_Literal(frame, S("Body")));
+                }
+                UI::Accordion::EndItem(Acc);
+                UI::Accordion::End(Acc);
+
+                static UI::TableView::Column cols[] = { { S("Col"), 100.0f } };
+                static const u64 rowIds[] = { 1, 2 };
+                UI::TableView::Params tp = {};
+                tp.Columns = cols;
+                tp.ColumnCount = 1;
+                tp.ItemCount = 2;
+                tp.RowIDs = rowIds;
+                UI::TableView::Begin(S("tbl"), Table, tp, UI::TableView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)));
+                for (i64 r = UI::TableView::FirstVisibleRow(Table); r < UI::TableView::LastVisibleRow(Table); ++r)
+                {
+                    UI::TableView::BeginRow(Table, rowIds[r]);
+                    UI::TableView::BeginCell(Table);
+                    UI::Text(S("cell"), SString_Literal(frame, S("Row")));
+                    UI::TableView::EndCell(Table);
+                    UI::TableView::EndRow(Table);
+                }
+                UI::TableView::End(Table);
+
+                static UI::TreeView::Node nodes[] = { { 1, 0, true }, { 2, 1, false } };
+                UI::TreeView::Params trp = {};
+                trp.Nodes = nodes;
+                trp.NodeCount = 2;
+                trp.ForceExpanded = true;
+                UI::TreeView::Begin(S("tree"), Tree, trp, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)));
+                for (i64 r = UI::TreeView::FirstVisibleRow(Tree); r < UI::TreeView::LastVisibleRow(Tree); ++r)
+                {
+                    UI::TreeView::BeginRow(Tree);
+                    UI::Text(S("node"), SString_Literal(frame, S("Node")));
+                    UI::TreeView::EndRow(Tree);
+                }
+                UI::TreeView::End(Tree);
+
+                UI::ColorPicker::Build(S("cp"), PickerColor, Col);
+                UI::ComboBox::Params cbp = { .ItemCount = 2, .LabelAt = ItemAt };
+                UI::ComboBox::Trigger(S("cb_trig"), Combo, cbp);
+                UI::ComboBox::Begin(S("cb"), Combo, UI::ComboBox::Options{}.Searchable());
+                if (UI::ComboBox::AcceptsContent(Combo))
+                {
+                    for (i64 r = UI::ComboBox::FirstVisibleRow(Combo); r < UI::ComboBox::LastVisibleRow(Combo); ++r)
+                        UI::ComboBox::Item(Combo, UI::ComboBox::ItemIndex(Combo, r), ItemAt(UI::ComboBox::ItemIndex(Combo, r), nullptr));
+                }
+                UI::ComboBox::End(Combo);
+                UI::DatePicker::Build(S("dp"), PickerDate, DateVal);
+                UI::TimePicker::Build(S("tp"), PickerTime, TimeVal);
+
+                UI::DropdownMenu::Begin(S("dd"), Menu, {});
+                UI::DropdownMenu::Item(S("dd_a"), Menu, SString_Literal(frame, S("Alpha")));
+                UI::DropdownMenu::BeginSubmenu(S("dd_sub"), Menu, SString_Literal(frame, S("More")));
+                UI::DropdownMenu::Item(S("dd_b"), Menu, SString_Literal(frame, S("Beta")));
+                UI::DropdownMenu::EndSubmenu(Menu);
+                UI::DropdownMenu::End(Menu);
+
+                // Release every state mid-Build right after referencing them in frame data.
+                if (ReleaseNextFrame) ReleaseAll();
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void MidFrameStateRelease()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MidFrameReleaseApp::Initialize;
+        config.Shutdown = MidFrameReleaseApp::Shutdown;
+        config.Build = MidFrameReleaseApp::Build;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        CHECK(MidFrameReleaseApp::Alive);
+        MidFrameReleaseApp::ReleaseNextFrame = true;
+        DO(engine, "wait --frames 3");
+        CHECK(!MidFrameReleaseApp::Alive);
+        Close(app);
+    }
+
+    struct FormAndDropApp
+    {
+        static inline UI::TextInput::State* Email = nullptr;
+        static inline bool HasError = false;
+        static inline u32 BrowseClicks = 0;
+        static inline u32 DirectBrowseClicks = 0;
+        static inline u32 LastAccepted = 0;
+        static inline u32 LastRejected = 0;
+        static inline SChar LastAcceptedFile[64] = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Email = UI::TextInput::MakeState(64);
+            HasError = false;
+            BrowseClicks = 0;
+            DirectBrowseClicks = 0;
+            LastAccepted = 0;
+            LastRejected = 0;
+            LastAcceptedFile[0] = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Email);
+            Email = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(12));
+
+            if (Button(S("toggle_err"), SString_Literal(arena, S("Toggle Error"))).Activated()) HasError = !HasError;
+
+            FormFieldOptions fOpts = FormFieldOptions{}
+                                         .Label(SString_Literal(arena, S("Email")))
+                                         .HelperText(SString_Literal(arena, S("Work address")))
+                                         .Required();
+            if (HasError) fOpts.Status(ValidationState::Error).Message(SString_Literal(arena, S("Invalid email")));
+
+            BeginFormField(S("email_field"), fOpts);
+            TextInput::Build(S("email_input"), Email,
+                TextInput::Options{}.Width(SizeFill()).Status(HasError ? ValidationState::Error : ValidationState::None));
+            EndFormField();
+
+            BeginFormField(S("horiz_field"),
+                FormFieldOptions{}
+                    .Label(SString_Literal(arena, S("Theme")))
+                    .Horizontal()
+                    .LabelWidth(SizePixels(100))
+                    .HelperText(SString_Literal(arena, S("Applied immediately"))));
+            Text(S("horiz_val"), SString_Literal(arena, S("Dark")));
+            EndFormField();
+
+            const FileDropZoneResult dz = FileDropZone(S("drop_zone"),
+                FileDropZoneOptions{}
+                    .Title(SString_Literal(arena, S("Drop images")))
+                    .Description(SString_Literal(arena, S("PNG or JPG")))
+                    .BrowseLabel(SString_Literal(arena, S("Browse...")))
+                    .AcceptExtensions(SString_Literal(arena, S(".png, jpg"))));
+            if (dz.BrowseClicked) BrowseClicks++;
+            if (dz.Dropped())
+            {
+                LastAccepted = dz.FileCount;
+                LastRejected = dz.RejectedCount;
+                if (dz.FileCount > 0 && dz.Files) SStr_Copy(LastAcceptedFile, dz.Files[0]);
+            }
+
+            const FileDropZoneResult direct = FileDropZone(S("direct_zone"),
+                FileDropZoneOptions{}.Title(SString_Literal(arena, S("Click or drop"))));
+            if (direct.BrowseClicked) DirectBrowseClicks++;
+
+            EndContainer();
+        }
+    };
+
+    void FormFieldAndFileDropZone()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = FormAndDropApp::Initialize;
+        config.Shutdown = FormAndDropApp::Shutdown;
+        config.Build = FormAndDropApp::Build;
+        Session* app = OpenApp(config, { 640, 560 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // FormField vertical & horizontal data + validation message override.
+        DO(engine, "assert email_field.label == Email");
+        DO(engine, "assert email_field.required == true");
+        DO(engine, "assert email_field.status == none");
+        DO(engine, "assert email_field.message == \"Work address\"");
+        DO(engine, "assert horiz_field.horizontal == true");
+
+        DO(engine, "click toggle_err --wait");
+        DO(engine, "assert email_field.status == error");
+        DO(engine, "assert email_field.message == \"Invalid email\"");
+
+        // FileDropZone browse actions.
+        DO(engine, "click __browse --in drop_zone --wait");
+        CHECK(FormAndDropApp::BrowseClicks == 1);
+        DO(engine, "click direct_zone --wait");
+        CHECK(FormAndDropApp::DirectBrowseClicks == 1);
+
+        // FileDropZone drag-over feedback + extension filtering.
+        DO(engine, "drop drop_zone --files C:/img/photo.PNG,C:/docs/readme.txt,C:/img/banner.jpg --hold");
+        DO(engine, "assert drop_zone.dragActive == true");
+        DO(engine, "assert drop_zone.dragOver == true");
+        DO(engine, "drop drop_zone");
+        CHECK(FormAndDropApp::LastAccepted == 2);
+        CHECK(FormAndDropApp::LastRejected == 1);
+        CHECK(SStr_Compare(FormAndDropApp::LastAcceptedFile, S("C:/img/photo.PNG")) == 0);
+
+        Close(app);
+    }
+
+    struct PaginationStepperApp
+    {
+        static inline u32 Page = 1;
+        static inline u32 ActiveStep = 1;
+        static inline i32 LastStepClick = -1;
+        static inline bool AllowFuture = false;
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(14));
+
+            const PaginationResult p = Pagination(S("pager"), Page, 10, PaginationOptions{}.ShowEdges());
+            if (p.Changed) Page = p.Page;
+
+            const PaginationResult compact = Pagination(S("compact_pager"), Page, 10, PaginationOptions{}.Compact());
+            if (compact.Changed) Page = compact.Page;
+
+            const StepperItem steps[3] = {
+                { .Label = SString_Literal(arena, S("Account")), .Description = SString_Literal(arena, S("Create login")) },
+                { .Label = SString_Literal(arena, S("Profile")), .Description = SString_Literal(arena, S("Add details")) },
+                { .Label = SString_Literal(arena, S("Finish")), .Description = SString_Literal(arena, S("Confirm")) },
+            };
+            const StepperResult sr = Stepper(S("stepper"), steps, 3, ActiveStep,
+                StepperOptions{}.Interactive().AllowFutureNavigation(AllowFuture));
+            if (sr.Clicked >= 0)
+            {
+                LastStepClick = sr.Clicked;
+                ActiveStep = (u32)sr.Clicked;
+            }
+
+            const StepperItem vSteps[2] = {
+                { .Label = SString_Literal(arena, S("Build")), .State = StepState::Completed },
+                { .Label = SString_Literal(arena, S("Deploy")), .State = StepState::Error },
+            };
+            Stepper(S("vstepper"), vSteps, 2, 1, StepperOptions{}.Column());
+
+            EndContainer();
+        }
+    };
+
+    void PaginationAndStepper()
+    {
+        PaginationStepperApp::Page = 1;
+        PaginationStepperApp::ActiveStep = 1;
+        PaginationStepperApp::LastStepClick = -1;
+        PaginationStepperApp::AllowFuture = false;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = PaginationStepperApp::Build;
+        Session* app = OpenApp(config, { 720, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Pagination initial state & navigation.
+        DO(engine, "assert pager.page == 1");
+        DO(engine, "assert pager.pageCount == 10");
+        DO(engine, "assert compact_pager.compact == true");
+        DO(engine, "assert __summary.text == \"1 / 10\"");
+        DO(engine, "click __next --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 2);
+        DO(engine, "click __last --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 10);
+        DO(engine, "click __first --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 1);
+        const auto nextX = [&] { return QueryNumber(engine, S("query --path root/pager/__next --fields geometry.border"), { S("geometry"), S("border"), S("x") }); };
+        const u64 nextXPage1 = nextX();
+        DO(engine, "click __page:5 --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 5);
+        // Page 5 of 10 shows both left and right ellipses: 1 ... 4 5 6 ... 10.
+        DO(engine, "assert __ellipsis:0 exists");
+        DO(engine, "assert __ellipsis:1 exists");
+        // Ellipses match button width so navigation buttons do not jump horizontally across pages.
+        CHECK(nextX() == nextXPage1);
+
+        // Stepper states & interactive navigation rules.
+        DO(engine, "assert stepper.activeStep == 1");
+        DO(engine, "assert --path root/stepper/__step:0 .data.state == completed");
+        DO(engine, "assert --path root/stepper/__step:1 .data.state == active");
+        DO(engine, "assert --path root/stepper/__step:2 .data.state == pending");
+        DO(engine, "assert vstepper.vertical == true");
+        DO(engine, "assert --path root/vstepper/__step:1 .data.state == error");
+
+        // Completed step 0 is clickable when AllowFutureNavigation == false; pending step 2 is not.
+        // Step geometry must stay pixel-identical across activeStep transitions (no Bold width jitter).
+        const auto step1X = [&] { return QueryNumber(engine, S("query --path root/stepper/__step:1 --fields geometry.border"), { S("geometry"), S("border"), S("x") }); };
+        const auto step1W = [&] { return QueryNumber(engine, S("query --path root/stepper/__step:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") }); };
+        const u64 xBefore = step1X();
+        const u64 wBefore = step1W();
+        FAILS(engine, "click --path root/stepper/__step:2", "unsupported_target");
+        DO(engine, "click --path root/stepper/__step:0 --wait");
+        CHECK(PaginationStepperApp::ActiveStep == 0 && PaginationStepperApp::LastStepClick == 0);
+        CHECK(step1X() == xBefore && step1W() == wBefore);
+
+        PaginationStepperApp::AllowFuture = true;
+        DO(engine, "wait --frames 1");
+        DO(engine, "click --path root/stepper/__step:2 --wait");
+        CHECK(PaginationStepperApp::ActiveStep == 2 && PaginationStepperApp::LastStepClick == 2);
+        CHECK(step1X() == xBefore && step1W() == wBefore);
+
+        Close(app);
+    }
+
+    struct MultiAndTreeSelectApp
+    {
+        static constexpr const SChar* c_fruits[5] = { S("Apple"), S("Apricot"), S("Banana"), S("Cherry"), S("Date") };
+        static constexpr UI::TreeSelect::Node c_nodes[4] = {
+            { 1, 0, true },
+            { 2, 1, true },
+            { 3, 2, false },
+            { 4, 0, false },
+        };
+        static constexpr const SChar* c_nodeLabels[4] = { S("Engineering"), S("Platform"), S("UI"), S("Design") };
+
+        static inline UI::MultiSelect::State* Multi = nullptr;
+        static inline UI::TreeSelect::State* Tree = nullptr;
+        static inline bool SelectParents = false;
+        static inline bool ReleaseMidFrame = false;
+        static inline bool Alive = true;
+
+        static SString FruitAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_fruits[i]); }
+        static SString NodeLabelAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_nodeLabels[i]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Multi = UI::MultiSelect::MakeState();
+            Tree = UI::TreeSelect::MakeState();
+            SelectParents = false;
+            ReleaseMidFrame = false;
+            Alive = true;
+        }
+
+        static void ReleaseAll()
+        {
+            if (!Alive) return;
+            Alive = false;
+            UI::MultiSelect::ReleaseState(Multi);
+            Multi = nullptr;
+            UI::TreeSelect::ReleaseState(Tree);
+            Tree = nullptr;
+        }
+
+        static void Shutdown() { ReleaseAll(); }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(16));
+            if (Alive)
+            {
+                MultiSelect::Params mp = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
+                MultiSelect::Build(S("fruits"), Multi, mp,
+                    MultiSelect::Options{}
+                        .Width(SizePixels(280))
+                        .Placeholder(SString_Literal(arena, S("Pick fruits")))
+                        .MaxVisibleChips(2)
+                        .Clearable()
+                        .Searchable()
+                        .ShowSelectAll());
+
+                TreeSelect::Params tp = { .Nodes = c_nodes, .NodeCount = 4, .PopupMaxRows = 6, .LabelAt = NodeLabelAt };
+                TreeSelect::Build(S("org"), Tree, tp,
+                    TreeSelect::Options{}
+                        .Width(SizePixels(280))
+                        .Placeholder(SString_Literal(arena, S("Pick team")))
+                        .Clearable()
+                        .Searchable()
+                        .ShowPath()
+                        .SelectParents(SelectParents));
+
+                if (ReleaseMidFrame) ReleaseAll();
+            }
+            EndContainer();
+        }
+    };
+
+    void MultiSelectAndTreeSelect()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MultiAndTreeSelectApp::Initialize;
+        config.Shutdown = MultiAndTreeSelectApp::Shutdown;
+        config.Build = MultiAndTreeSelectApp::Build;
+        Session* app = OpenApp(config, { 700, 520 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // MultiSelect: open, toggle 3 items while staying open, see 2 chips + "+1" badge.
+        const u64 fruitsHeightEmpty = QueryNumber(engine, S("query fruits --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        DO(engine, "click fruits --wait");
+        DO(engine, "assert fruits.expanded == true");
+        DO(engine, "click __row:1 --in fruits_flyout --wait");
+        DO(engine, "click __row:3 --in fruits_flyout --wait");
+        DO(engine, "click __row:4 --in fruits_flyout --wait");
+        DO(engine, "assert fruits.expanded == true");
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 3);
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 0));
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 2));
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 3));
+        DO(engine, "assert __more.label == \"+1\"");
+        CHECK(QueryNumber(engine, S("query fruits --fields geometry.border"), { S("geometry"), S("border"), S("height") }) == fruitsHeightEmpty);
+
+        // Search inside MultiSelect and toggle filtered item via Enter.
+        DO(engine, "type __ms_search Date --wait");
+        DO(engine, "key Enter --wait");
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 4));
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 4);
+
+        // Select all & Clear inside flyout actions bar, then Escape closes and resets search text.
+        DO(engine, "click __select_all --in fruits_flyout --wait");
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 5);
+        DO(engine, "key Escape --wait");
+        DO(engine, "assert fruits.expanded == false");
+        CHECK(SString_IsEmpty(UI::MultiSelect::SearchText(MultiAndTreeSelectApp::Multi)));
+
+        // Removing a chip directly from the trigger removes that item without opening flyout.
+        DO(engine, "click --path root/fruits/__chips/__chip:0/__remove --wait");
+        CHECK(!UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 0));
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 4);
+        DO(engine, "assert fruits.expanded == false");
+
+        // Trigger clear button clears all selections.
+        DO(engine, "click __clear --in fruits --wait");
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 0);
+
+        // TreeSelect: open, SelectParents=false expands parent node 1 instead of closing.
+        DO(engine, "click org --wait");
+        DO(engine, "assert org.expanded == true");
+        DO(engine, "click __row:1 --in org_flyout --wait");
+        DO(engine, "assert org.expanded == true");
+        CHECK(UI::TreeSelect::IsExpanded(MultiAndTreeSelectApp::Tree, 1));
+        CHECK(UI::TreeSelect::SelectedNodeID(MultiAndTreeSelectApp::Tree) == 0);
+
+        // Search for leaf "UI": auto-expands ancestors Engineering -> Platform -> UI and selects on click.
+        DO(engine, "type __ts_search UI --wait");
+        DO(engine, "click __row:3 --in org_flyout --wait");
+        CHECK(UI::TreeSelect::SelectedNodeID(MultiAndTreeSelectApp::Tree) == 3);
+        DO(engine, "assert org.expanded == false");
+        DO(engine, "assert org.selectedLabel == \"Engineering / Platform / UI\"");
+        const u64 orgRight = QueryNumber(engine, S("query org --fields geometry.border"), { S("geometry"), S("border"), S("x") })
+            + QueryNumber(engine, S("query org --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 chevronRight = QueryNumber(engine, S("query --path root/org/__icon --fields geometry.border"), { S("geometry"), S("border"), S("x") })
+            + QueryNumber(engine, S("query --path root/org/__icon --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        CHECK(chevronRight <= orgRight);
+
+        // Clearable resets selection.
+        DO(engine, "click __clear --in org --wait");
+        CHECK(UI::TreeSelect::SelectedNodeID(MultiAndTreeSelectApp::Tree) == 0);
+
+        // Mid-frame StatePool release while both pickers are open does not crash or leak.
+        UI::MultiSelect::Open(MultiAndTreeSelectApp::Multi);
+        UI::TreeSelect::Open(MultiAndTreeSelectApp::Tree);
+        DO(engine, "wait --frames 2");
+        MultiAndTreeSelectApp::ReleaseMidFrame = true;
+        DO(engine, "wait --frames 3");
+        CHECK(!MultiAndTreeSelectApp::Alive);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -8685,6 +10189,16 @@ namespace
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
         { "IconInkCentersVertically", IconInkCentersVertically },
+        { "Phase1ControlsAndInputs", Phase1ControlsAndInputs },
+        { "Phase1InteractiveAndLayout", Phase1InteractiveAndLayout },
+        { "Phase2PickersAndDateRange", Phase2PickersAndDateRange },
+        { "Phase2TabsToastAndEditorFind", Phase2TabsToastAndEditorFind },
+        { "Phase3GridAndTable", Phase3GridAndTable },
+        { "Phase3RadioSheetAndFindBar", Phase3RadioSheetAndFindBar },
+        { "MidFrameStateRelease", MidFrameStateRelease },
+        { "FormFieldAndFileDropZone", FormFieldAndFileDropZone },
+        { "PaginationAndStepper", PaginationAndStepper },
+        { "MultiSelectAndTreeSelect", MultiSelectAndTreeSelect },
         { "Options", RunOptionsTests },
     };
 }

@@ -162,16 +162,15 @@ namespace UI::Overlay
         }
     }
 
-    bool Open(State* state)
+    void Open(State* state)
     {
-        if (!state || (state->IsOpen && !state->PendingClose)) return false;
+        if (!state || (state->IsOpen && !state->PendingClose)) return;
         const bool reopening = state->IsOpen;
         if (!reopening) Snap(&state->Presence, 0.0f);
         state->IsOpen = true;
         state->PendingClose = false;
         if (reopening) state->PanelID = {};
         UI::RequestNextFrame(UI::FrameReason::Animation);
-        return reopening;
     }
 
     void Close(State* state)
@@ -673,4 +672,12 @@ namespace UI::Overlay
 
     u16 DefaultMinWidth() { return Em(DefaultMinWidthEm); }
     u16 DefaultMaxWidth() { return Em(DefaultMaxWidthEm); }
+
+    bool Internal::PointerOver(const Element* element)
+    {
+        if (!element) return false;
+        const Point32 point = GetMousePositionInScrollSpace(element);
+        const Rect32& rect = element->Geometry.BorderRect;
+        return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
+    }
 }

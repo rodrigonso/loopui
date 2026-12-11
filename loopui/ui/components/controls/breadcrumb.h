@@ -13,6 +13,19 @@ namespace UI
 
     struct BreadcrumbOptions : OptionsBase<BreadcrumbOptions, OptionCap::TextControl>
     {
+        Icons::Icon _Separator = {};
+        u32 _MaxItems = 0;
+
+        BreadcrumbOptions& Separator(Icons::Icon icon)
+        {
+            _Separator = icon;
+            return *this;
+        }
+        BreadcrumbOptions& MaxItems(u32 maxVisible)
+        {
+            _MaxItems = maxVisible;
+            return *this;
+        }
     };
 
     struct BreadcrumbResult : ElementResult
@@ -21,10 +34,12 @@ namespace UI
         struct Data
         {
             u32 Count = 0;
+            u32 CollapsedCount = 0;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         i32 Clicked = -1;
+        bool OverflowClicked = false;
     };
 
     struct BreadcrumbItemResult : ElementResult

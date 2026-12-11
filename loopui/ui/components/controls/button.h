@@ -48,6 +48,8 @@ namespace UI
         TextOptions _Label;
         Input::ActionHandle _Action = {};
         bool _Square = false;
+        bool _Loading = false;
+        bool _Toggled = false;
     };
 
     struct ButtonOptions : OptionsBase<ButtonOptions, OptionCap::Control | OptionCap::Flow | OptionCap::Text, ButtonOptionsData>
@@ -65,6 +67,8 @@ namespace UI
         ButtonOptions& Trailing(ButtonAffix s) { _Trailing = s; return *this; }
         ButtonOptions& Label(TextOptions l) { _Label = l; return *this; }
         ButtonOptions& Action(Input::ActionHandle handle) { _Action = handle; return *this; }
+        ButtonOptions& Loading(bool v = true) { _Loading = v; return *this; }
+        ButtonOptions& Toggled(bool v = true) { _Toggled = v; return *this; }
     };
 
     Padding ResolveIconButtonPadding(Icons::Icon icon, const ButtonOptions& options = {});
@@ -80,6 +84,8 @@ namespace UI
             ButtonVariant Variant = ButtonVariant::Secondary;
             Icons::Icon Icon = {};
             TextResult::Data LabelText = {};
+            bool Loading = false;
+            bool Toggled = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

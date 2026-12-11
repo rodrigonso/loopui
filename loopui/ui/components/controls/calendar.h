@@ -14,6 +14,14 @@ namespace UI::Calendar
         constexpr bool operator==(const Date& other) const = default;
     };
 
+    struct DateRange
+    {
+        Date Start = {};
+        Date End = {};
+
+        constexpr bool operator==(const DateRange& other) const = default;
+    };
+
     enum class Weekday : u8
     {
         Sunday = 0,
@@ -28,6 +36,8 @@ namespace UI::Calendar
     bool IsLeapYear(i32 year);
     u8 DaysInMonth(i32 year, u8 month);
     bool IsValid(Date date);
+    bool IsComplete(DateRange range);
+    DateRange Normalize(DateRange range);
     Weekday DayOfWeek(Date date);
     i32 Compare(Date a, Date b);
     Date AddDays(Date date, i32 days);
@@ -81,6 +91,7 @@ namespace UI::Calendar
         {
             Date Month = {};
             Date Selected = {};
+            Date SelectedEnd = {};
             Date Min = {};
             Date Max = {};
         };
@@ -88,6 +99,13 @@ namespace UI::Calendar
 
         Date Selected = {};
         u8 Changed : 1 = false;
+    };
+
+    struct RangeResult : ElementResult
+    {
+        DateRange Range = {};
+        u8 Changed : 1 = false;
+        u8 Complete : 1 = false;
     };
 
     struct DayResult : ElementResult
@@ -98,6 +116,7 @@ namespace UI::Calendar
             SString Label = {};
             Date Day = {};
             bool Selected = false;
+            bool InRange = false;
             bool Today = false;
             bool Outside = false;
             TextResult::Data LabelText = {};
@@ -119,4 +138,6 @@ namespace UI::Calendar
 
     Result Build(const SChar* id, State* state, Date* selected, const Options& options = {});
     Result Build(const SChar* id, State* state, Date selected, const Options& options = {});
+    RangeResult BuildRange(const SChar* id, State* state, DateRange* selected, const Options& options = {});
+    RangeResult BuildRange(const SChar* id, State* state, DateRange selected, const Options& options = {});
 }

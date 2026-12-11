@@ -68,11 +68,12 @@ namespace UI::TimePicker
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 2);
+        Json::Value value = Json::MakeObject(arena, 3);
         SChar buffer[8];
         FormatTime24(data.Value, buffer, 8);
         Json::ObjectSet(arena, &value, S("value"), IsValid(data.Value) ? Json::MakeString(arena, buffer) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("expanded"), Json::MakeBool(data.Expanded));
+        Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
 
@@ -85,7 +86,9 @@ namespace UI::TimePicker
 
     namespace
     {
-        UI::Internal::StatePool<State> g_statePool("UI::TimePicker::State");
+        void DestroyState(State* state) { Overlay::Reset(&state->Core); }
+
+        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TimePicker::State");
     }
 
     State* MakeState()
@@ -95,12 +98,7 @@ namespace UI::TimePicker
         return state;
     }
 
-    void ReleaseState(State* state)
-    {
-        if (!state) return;
-        Overlay::Reset(&state->Core);
-        g_statePool.Free(state);
-    }
+    void ReleaseState(State* state) { g_statePool.Free(state); }
 
     bool IsOpen(const State* state) { return state && Overlay::IsOpen(&state->Core); }
 
@@ -399,7 +397,8 @@ namespace UI::TimePicker
             if (!IsValid(value)) value = NoTime;
             const bool hasValue = IsValid(value);
 
-            const ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)));
+            const ButtonOptions buttonOptions =
+                PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
             Element& trigger = BeginButton<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
@@ -471,7 +470,7 @@ namespace UI::TimePicker
             }
             Overlay::EndFlyout(&state->Core);
 
-            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state));
+            return PickerCore::FinishResult<Result>(trigger, triggerResult, chosen, changed, committed, IsOpen(state), options._Status);
         }
     }
 

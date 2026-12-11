@@ -11,6 +11,9 @@ namespace UI::NumberField
         f64 _Step = 1.0;
         f64 _PageStep = 0.0;
         const SChar* _Placeholder = nullptr;
+        const SChar* _Prefix = nullptr;
+        const SChar* _Suffix = nullptr;
+        ValidationState _Status = ValidationState::None;
         u8 _Decimals = 0;
 
         Options& Min(f64 v)
@@ -49,6 +52,21 @@ namespace UI::NumberField
             _Placeholder = p;
             return *this;
         }
+        Options& Prefix(const SChar* p)
+        {
+            _Prefix = p;
+            return *this;
+        }
+        Options& Suffix(const SChar* s)
+        {
+            _Suffix = s;
+            return *this;
+        }
+        Options& Status(ValidationState s)
+        {
+            _Status = s;
+            return *this;
+        }
     };
 
     struct Result : ElementResult
@@ -61,6 +79,7 @@ namespace UI::NumberField
             f64 Max = 0.0;
             f64 Step = 1.0;
             u8 Decimals = 0;
+            ValidationState Status = ValidationState::None;
             u8 HasMin : 1 = false;
             u8 HasMax : 1 = false;
             u8 Editing : 1 = false;

@@ -5,6 +5,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/renderer/renderer.h"
 
@@ -28,6 +29,12 @@ namespace UI
         {
             Chrome::Paint paint = Chrome::FillFor(EmphasisOf(options._Variant));
             if (options._Variant == ButtonVariant::None) paint.Fill = {};
+            if (options._Toggled && options._Variant != ButtonVariant::Primary && options._Variant != ButtonVariant::Danger)
+            {
+                paint.Fill = Theme::GetColor(Theme::ColorToken::Selection);
+                paint.Content = Theme::GetColor(Theme::ColorToken::Text);
+                paint.Outline = Theme::GetColor(Theme::ColorToken::Accent);
+            }
             if (options.Style.BackgroundColor)
             {
                 paint.Fill = *options.Style.BackgroundColor;
@@ -100,23 +107,27 @@ namespace UI
             co.Style.BackgroundColor = paint.Fill;
             co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
             co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
+            if (options._Loading) co.Behavior.Disabled = true;
+            if (options._Toggled) co.Behavior.Selected = co.Behavior.Selected.Or(true);
             co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
 
             Element& element = BeginContainer(id, co, type);
-            if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { {}, options._Variant, {} };
-            if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { {}, options._Variant, {} };
+            if (element.Is<ButtonResult>()) element.DataAs<ButtonResult>() = { {}, options._Variant, {}, {}, options._Loading, options._Toggled };
+            if (element.Is<IconButtonResult>()) element.DataAs<IconButtonResult>() = { {}, options._Variant, {}, {}, options._Loading, options._Toggled };
             return element;
         }
     }
 
     Json::Value ButtonResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 4);
+        Json::Value value = Json::MakeObject(arena, 6);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         constexpr const SChar* variants[] = { S("none"), S("secondary"), S("primary"), S("ghost"), S("danger"), S("outline") };
         Json::ObjectSet(arena, &value, S("variant"), Json::MakeString(arena, variants[(u8)data.Variant]));
         Json::ObjectSet(arena, &value, S("icon"), CaptureIcon(arena, data.Icon));
         Json::ObjectSet(arena, &value, S("truncated"), Json::MakeBool(data.LabelText.Truncated));
+        Json::ObjectSet(arena, &value, S("loading"), Json::MakeBool(data.Loading));
+        Json::ObjectSet(arena, &value, S("toggled"), Json::MakeBool(data.Toggled));
         return value;
     }
 
@@ -143,7 +154,7 @@ namespace UI
         textOpts.Text.FontSize = options._Label.Text.FontSize.Or(fontSize);
 
         const LayoutSpec& layout = button.Layout;
-        const bool loneLabel = !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && OnlyText(options._Label) &&
+        const bool loneLabel = !options._Loading && !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && OnlyText(options._Label) &&
                                textOpts.Text.Overflow.Or(Renderer::TextOverflow::Hidden) == Renderer::TextOverflow::Hidden;
         const bool simpleLayout = layout.Direction == FlexDirection::Row && !layout.Reverse && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center &&
                                   layout.AlignContent == AlignContent::Stretch && (layout.Overflow == Overflow::Visible || layout.Overflow == Overflow::Hidden);
@@ -154,7 +165,11 @@ namespace UI
         }
         else
         {
-            if (options._Leading._AffixIcon)
+            if (options._Loading)
+            {
+                Spinner(S("__spinner"), SpinnerOptions{}.Diameter(fontSize).Color(partColor));
+            }
+            else if (options._Leading._AffixIcon)
             {
                 Icon(S("__leading"), options._Leading._AffixIcon, IconOptions{}
                                                       .FontColor(options._Leading._FontColor.Or(partColor))
@@ -221,7 +236,14 @@ namespace UI
         button.DataAs<IconButtonResult>().Icon = icon;
         {
             Color iconColor = options.Text.FontColor.Or(ResolvePaint(options).Content);
-            Icon(S("__icon"), icon, IconOptions{}.FontColor(iconColor).FontSize(fontSize));
+            if (options._Loading)
+            {
+                Spinner(S("__spinner"), SpinnerOptions{}.Diameter(fontSize).Color(iconColor));
+            }
+            else
+            {
+                Icon(S("__icon"), icon, IconOptions{}.FontColor(iconColor).FontSize(fontSize));
+            }
         }
         return MakeResult<IconButtonResult>(EndButton());
     }
