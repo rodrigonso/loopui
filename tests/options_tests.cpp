@@ -11,13 +11,17 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/controls/empty_state.h"
+#include "loopui/ui/components/controls/file_drop_zone.h"
+#include "loopui/ui/components/controls/form_field.h"
 #include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/controls/link.h"
+#include "loopui/ui/components/controls/pagination.h"
 #include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/controls/radio_group.h"
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
+#include "loopui/ui/components/controls/stepper.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/toggle.h"
@@ -28,8 +32,10 @@
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/pickers/date_picker.h"
+#include "loopui/ui/components/composites/pickers/multi_select.h"
 #include "loopui/ui/components/composites/overlays/popover.h"
 #include "loopui/ui/components/composites/pickers/time_picker.h"
+#include "loopui/ui/components/composites/pickers/tree_select.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
 #include "loopui/ui/components/composites/overlays/sheet.h"
 #include "loopui/ui/components/controls/split_view.h"
@@ -469,6 +475,54 @@ namespace
                 UI::ListView::End(state);
             } },
         { "AppBar", [] { UI::AppBar(S("c"), Label(S("A title")), Options<UI::AppBarOptions>()); } },
+        { "FormField",
+            []
+            {
+                UI::BeginFormField(S("c"), Options<UI::FormFieldOptions>().Label(Label(S("Email"))).HelperText(Label(S("We will not share it"))));
+                UI::Text(S("a"), Label(S("Input")));
+                UI::EndFormField();
+            } },
+        { "FileDropZone",
+            []
+            {
+                UI::FileDropZone(S("c"), Options<UI::FileDropZoneOptions>().Title(Label(S("Drop files"))).Description(Label(S("PNG or JPG"))));
+            } },
+        { "Pagination", [] { UI::Pagination(S("c"), 3, 10, Options<UI::PaginationOptions>()); } },
+        { "Stepper",
+            []
+            {
+                const UI::StepperItem items[3] = {
+                    { .Label = Label(S("Details")), .Description = Label(S("Enter info")) },
+                    { .Label = Label(S("Review")), .Description = Label(S("Check data")) },
+                    { .Label = Label(S("Finish")), .Description = Label(S("Confirm")) },
+                };
+                UI::Stepper(S("c"), items, 3, 1, Options<UI::StepperOptions>());
+            } },
+        { "MultiSelect",
+            []
+            {
+                static constexpr const SChar* kLabels[3] = { S("Alpha"), S("Beta"), S("Gamma") };
+                auto* state = State<UI::MultiSelect::State, UI::MultiSelect::ReleaseState>([] { return UI::MultiSelect::MakeState(); });
+                UI::MultiSelect::Params params = {
+                    .ItemCount = 3,
+                    .LabelAt = [](i64 i, void*) { return SString_FromCStr(UI::GetArena(), kLabels[i]); },
+                };
+                UI::MultiSelect::Build(S("c"), state, params, Options<UI::MultiSelect::Options>().Placeholder(Label(S("Pick items"))));
+            } },
+        { "TreeSelect",
+            []
+            {
+                static const UI::TreeSelect::Node kNodes[3] = { { 1, 0, true }, { 2, 1, false }, { 3, 0, false } };
+                static constexpr const SChar* kLabels[3] = { S("Root"), S("Child"), S("Other") };
+                auto* state = State<UI::TreeSelect::State, UI::TreeSelect::ReleaseState>([] { return UI::TreeSelect::MakeState(); });
+                if (g_created) UI::TreeSelect::SetSelectedNodeID(state, 2);
+                UI::TreeSelect::Params params = {
+                    .Nodes = kNodes,
+                    .NodeCount = 3,
+                    .LabelAt = [](i64 i, void*) { return SString_FromCStr(UI::GetArena(), kLabels[i]); },
+                };
+                UI::TreeSelect::Build(S("c"), state, params, Options<UI::TreeSelect::Options>().Placeholder(Label(S("Pick node"))));
+            } },
     };
 
     const Component* g_component = nullptr;

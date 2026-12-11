@@ -24,14 +24,21 @@ namespace UI::PickerCore
 
     void Label(SString text, u16 fontSize, Color color, const ElementOptions& options)
     {
-        Text(S("__label"), text, TextOptions::Of(options).Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color).TextWrap(TextWrap::NoWrap));
+        Text(S("__label"), text,
+            TextOptions::Of(options)
+                .Width(SizeFill())
+                .FlexGrow(1)
+                .FontSize(fontSize)
+                .FontColor(color)
+                .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis))
+                .TextWrap(TextWrap::NoWrap));
     }
 
     void Placeholder(SString text, u16 fontSize) { Label(CopyFrameString(text), fontSize, Theme::GetColor(Theme::ColorToken::TextMuted)); }
 
     void TrailingIcon(IconId icon, u16 fontSize)
     {
-        Icon(S("__icon"), icon, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize));
+        Icon(S("__icon"), icon, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0));
     }
 
     bool ClearButton(u16 fontSize)
@@ -40,8 +47,10 @@ namespace UI::PickerCore
             ButtonOptions{}
                 .Ghost()
                 .Padding(Padding(0))
+                .Border(Border(0))
                 .FontSize(fontSize)
                 .FontColor(Chrome::FieldAffixColor())
+                .FlexShrink(0)
                 .KeyboardFocusable(false))
             .Activated();
     }

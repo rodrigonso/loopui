@@ -240,8 +240,14 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/controls/chip.cpp
     loopui/ui/components/composites/fields/tag_input.cpp
     loopui/ui/components/controls/calendar.cpp
+    loopui/ui/components/controls/file_drop_zone.cpp
+    loopui/ui/components/controls/form_field.cpp
+    loopui/ui/components/controls/pagination.cpp
+    loopui/ui/components/controls/stepper.cpp
     loopui/ui/components/composites/pickers/date_picker.cpp
+    loopui/ui/components/composites/pickers/multi_select.cpp
     loopui/ui/components/composites/pickers/time_picker.cpp
+    loopui/ui/components/composites/pickers/tree_select.cpp
     loopui/ui/components/composites/pickers/color_picker.cpp
     loopui/ui/components/composites/internal/picker_core.cpp
     loopui/ui/components/composites/internal/selection_core.cpp

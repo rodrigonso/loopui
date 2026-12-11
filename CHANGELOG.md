@@ -12,6 +12,19 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- Added six new core UI components covering form ergonomics and navigation/flow:
+  - `UI::BeginFormField` / `UI::EndFormField` (vertical & horizontal form field wrapper with label,
+    required indicator, helper text, and validation status messages).
+  - `UI::FileDropZone` (drag-and-drop file zone with dashed/active border feedback, extension
+    filtering, accepted/rejected drop counts, and browse action).
+  - `UI::MultiSelect` (multi-value searchable dropdown picker with removable chips, `+N` overflow
+    badge, optional select-all/clear bar, and virtualized checkbox list).
+  - `UI::Pagination` (1-based page navigation bar with stable sibling/boundary ellipsis window,
+    optional first/last edge buttons, and compact mode).
+  - `UI::Stepper` (horizontal and vertical multi-step indicator with auto/explicit `Pending`,
+    `Active`, `Completed`, `Error` states, descriptions, and optional interactive step navigation).
+  - `UI::TreeSelect` (hierarchical dropdown picker composing `TreeView` with ancestor-preserving
+    search, optional path display, and leaf-only selection mode).
 - Added column hiding (`UI::Collections::Column::Hidden`) and header drag-reorder
   (`AllowColumnReorder`, `ReorderFromColumn`, `ReorderToColumn`, `ColumnsReordered`, respecting
   `FrozenColumnCount`) to `UI::TableView` and `UI::TreeView`, plus `UI::TableView::SelectAll` and

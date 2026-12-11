@@ -18,6 +18,10 @@ namespace Gallery
             u32 CrumbClicks;
             i32 LastCrumb;
             u32 LinkClicks;
+            u32 Page;
+            u32 CompactPage;
+            u32 ActiveStep;
+            bool AllowFutureSteps;
         };
 
         State* g = nullptr;
@@ -338,6 +342,57 @@ namespace Gallery
             EndSection();
         }
 
+        void PaginationAndStepper()
+        {
+            BeginSection(S("pagination_section"), S("Pagination"));
+            const UI::PaginationResult pr = UI::Pagination(S("gallery_pagination"), g->Page, 12, UI::PaginationOptions{}.ShowEdges());
+            if (pr.Changed) g->Page = pr.Page;
+
+            UI::BeginContainer(S("pagination_compact_row"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
+            const UI::PaginationResult cpr = UI::Pagination(S("gallery_pagination_compact"), g->CompactPage, 8, UI::PaginationOptions{}.Compact());
+            if (cpr.Changed) g->CompactPage = cpr.Page;
+            SChar pageInfo[64];
+            SStr_Format(pageInfo, S("Page %u of 12  |  Compact: %u of 8"), g->Page, g->CompactPage);
+            UI::Text(S("pagination_info"), Label(pageInfo),
+                UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)).FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
+            UI::EndContainer();
+            EndSection();
+
+            BeginSection(S("stepper_section"), S("Stepper"));
+            UI::BeginCard(S("stepper_card"), UI::CardOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(16)));
+            {
+                const UI::StepperItem steps[4] = {
+                    { .Label = Label(S("Account")), .Description = Label(S("Credentials")) },
+                    { .Label = Label(S("Workspace")), .Description = Label(S("Region & name")) },
+                    { .Label = Label(S("Integrations")), .Description = Label(S("Webhooks")) },
+                    { .Label = Label(S("Launch")), .Description = Label(S("Review & deploy")) },
+                };
+                const UI::StepperResult sr = UI::Stepper(S("gallery_stepper"), steps, 4, g->ActiveStep,
+                    UI::StepperOptions{}.Interactive().AllowFutureNavigation(g->AllowFutureSteps));
+                if (sr.Clicked >= 0) g->ActiveStep = (u32)sr.Clicked;
+
+                UI::BeginContainer(S("stepper_actions"), RowOptions());
+                if (UI::Button(S("step_prev"), Label(S("Back")), UI::ButtonOptions{}.Outline().Disabled(g->ActiveStep == 0)).Activated() && g->ActiveStep > 0)
+                    g->ActiveStep--;
+                if (UI::Button(S("step_next"), Label(S("Continue")), UI::ButtonOptions{}.Primary().Disabled(g->ActiveStep >= 3)).Activated() && g->ActiveStep < 3)
+                    g->ActiveStep++;
+                if (UI::Toggle(S("step_allow_future"), g->AllowFutureSteps, Label(S("Allow jumping ahead"))).Toggled)
+                    g->AllowFutureSteps = !g->AllowFutureSteps;
+                UI::EndContainer();
+
+                UI::Divider(S("stepper_divider"));
+
+                const UI::StepperItem vSteps[3] = {
+                    { .Label = Label(S("Compile sources")), .Description = Label(S("Completed in 4.2s")), .State = UI::StepState::Completed },
+                    { .Label = Label(S("Run integration suite")), .Description = Label(S("1 test failed in checkout flow")), .State = UI::StepState::Error },
+                    { .Label = Label(S("Publish artifacts")), .Description = Label(S("Waiting for green build")), .State = UI::StepState::Pending },
+                };
+                UI::Stepper(S("gallery_stepper_vertical"), vSteps, 3, 2, UI::StepperOptions{}.Column());
+            }
+            UI::EndCard();
+            EndSection();
+        }
+
         void Initialize(SArena* permanentArena)
         {
             g = SArena_Push<State>(permanentArena);
@@ -347,6 +402,9 @@ namespace Gallery
             g->Settings = UI::Accordion::MakeState();
             g->Files = UI::Accordion::MakeState();
             g->LastCrumb = -1;
+            g->Page = 4;
+            g->CompactPage = 2;
+            g->ActiveStep = 1;
             UI::Accordion::SetExpanded(g->Faq, 1, true);
             UI::Accordion::SetExpanded(g->Settings, 1, true);
         }
@@ -361,6 +419,7 @@ namespace Gallery
             Breadcrumbs();
             Links();
             CustomScrollbar();
+            PaginationAndStepper();
         }
 
         void BuildLayers() {}

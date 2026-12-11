@@ -100,7 +100,13 @@ namespace UI
         {
             if (options._Icon) Icon(S("__icon"), options._Icon, IconOptions{}.FontColor(content).FontSize(fontSize).FlexShrink(0));
 
-            Text(S("__label"), label, TextOptions::Of(options).FontColor(content).FontSize(fontSize).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+            Text(S("__label"), label,
+                TextOptions::Of(options)
+                    .FontColor(content)
+                    .FontSize(fontSize)
+                    .FlexShrink(1)
+                    .MinWidth(SizePixels(0))
+                    .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
 
             if (options._Removable) removeClicked = RemoveButton(size, fontSize, options.Text.FontFamily, content, disabled);
         }

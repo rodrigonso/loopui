@@ -22,11 +22,15 @@
 #include "loopui/ui/components/controls/card.h"
 #include "loopui/ui/components/controls/checkbox.h"
 #include "loopui/ui/components/controls/chip.h"
+#include "loopui/ui/components/controls/file_drop_zone.h"
+#include "loopui/ui/components/controls/form_field.h"
+#include "loopui/ui/components/controls/pagination.h"
 #include "loopui/ui/components/controls/radio_group.h"
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
+#include "loopui/ui/components/controls/stepper.h"
 #include "loopui/ui/components/controls/toggle.h"
 #include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/image.h"
@@ -46,7 +50,9 @@
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
 #include "loopui/ui/components/composites/pickers/date_picker.h"
+#include "loopui/ui/components/composites/pickers/multi_select.h"
 #include "loopui/ui/components/composites/pickers/time_picker.h"
+#include "loopui/ui/components/composites/pickers/tree_select.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
@@ -9677,6 +9683,386 @@ namespace
         Close(app);
     }
 
+    struct FormAndDropApp
+    {
+        static inline UI::TextInput::State* Email = nullptr;
+        static inline bool HasError = false;
+        static inline u32 BrowseClicks = 0;
+        static inline u32 DirectBrowseClicks = 0;
+        static inline u32 LastAccepted = 0;
+        static inline u32 LastRejected = 0;
+        static inline SChar LastAcceptedFile[64] = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Email = UI::TextInput::MakeState(64);
+            HasError = false;
+            BrowseClicks = 0;
+            DirectBrowseClicks = 0;
+            LastAccepted = 0;
+            LastRejected = 0;
+            LastAcceptedFile[0] = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Email);
+            Email = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(12));
+
+            if (Button(S("toggle_err"), SString_Literal(arena, S("Toggle Error"))).Activated()) HasError = !HasError;
+
+            FormFieldOptions fOpts = FormFieldOptions{}
+                                         .Label(SString_Literal(arena, S("Email")))
+                                         .HelperText(SString_Literal(arena, S("Work address")))
+                                         .Required();
+            if (HasError) fOpts.Status(ValidationState::Error).Message(SString_Literal(arena, S("Invalid email")));
+
+            BeginFormField(S("email_field"), fOpts);
+            TextInput::Build(S("email_input"), Email,
+                TextInput::Options{}.Width(SizeFill()).Status(HasError ? ValidationState::Error : ValidationState::None));
+            EndFormField();
+
+            BeginFormField(S("horiz_field"),
+                FormFieldOptions{}
+                    .Label(SString_Literal(arena, S("Theme")))
+                    .Horizontal()
+                    .LabelWidth(SizePixels(100))
+                    .HelperText(SString_Literal(arena, S("Applied immediately"))));
+            Text(S("horiz_val"), SString_Literal(arena, S("Dark")));
+            EndFormField();
+
+            const FileDropZoneResult dz = FileDropZone(S("drop_zone"),
+                FileDropZoneOptions{}
+                    .Title(SString_Literal(arena, S("Drop images")))
+                    .Description(SString_Literal(arena, S("PNG or JPG")))
+                    .BrowseLabel(SString_Literal(arena, S("Browse...")))
+                    .AcceptExtensions(SString_Literal(arena, S(".png, jpg"))));
+            if (dz.BrowseClicked) BrowseClicks++;
+            if (dz.Dropped())
+            {
+                LastAccepted = dz.FileCount;
+                LastRejected = dz.RejectedCount;
+                if (dz.FileCount > 0 && dz.Files) SStr_Copy(LastAcceptedFile, dz.Files[0]);
+            }
+
+            const FileDropZoneResult direct = FileDropZone(S("direct_zone"),
+                FileDropZoneOptions{}.Title(SString_Literal(arena, S("Click or drop"))));
+            if (direct.BrowseClicked) DirectBrowseClicks++;
+
+            EndContainer();
+        }
+    };
+
+    void FormFieldAndFileDropZone()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = FormAndDropApp::Initialize;
+        config.Shutdown = FormAndDropApp::Shutdown;
+        config.Build = FormAndDropApp::Build;
+        Session* app = OpenApp(config, { 640, 560 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // FormField vertical & horizontal data + validation message override.
+        DO(engine, "assert email_field.label == Email");
+        DO(engine, "assert email_field.required == true");
+        DO(engine, "assert email_field.status == none");
+        DO(engine, "assert email_field.message == \"Work address\"");
+        DO(engine, "assert horiz_field.horizontal == true");
+
+        DO(engine, "click toggle_err --wait");
+        DO(engine, "assert email_field.status == error");
+        DO(engine, "assert email_field.message == \"Invalid email\"");
+
+        // FileDropZone browse actions.
+        DO(engine, "click __browse --in drop_zone --wait");
+        CHECK(FormAndDropApp::BrowseClicks == 1);
+        DO(engine, "click direct_zone --wait");
+        CHECK(FormAndDropApp::DirectBrowseClicks == 1);
+
+        // FileDropZone drag-over feedback + extension filtering.
+        DO(engine, "drop drop_zone --files C:/img/photo.PNG,C:/docs/readme.txt,C:/img/banner.jpg --hold");
+        DO(engine, "assert drop_zone.dragActive == true");
+        DO(engine, "assert drop_zone.dragOver == true");
+        DO(engine, "drop drop_zone");
+        CHECK(FormAndDropApp::LastAccepted == 2);
+        CHECK(FormAndDropApp::LastRejected == 1);
+        CHECK(SStr_Compare(FormAndDropApp::LastAcceptedFile, S("C:/img/photo.PNG")) == 0);
+
+        Close(app);
+    }
+
+    struct PaginationStepperApp
+    {
+        static inline u32 Page = 1;
+        static inline u32 ActiveStep = 1;
+        static inline i32 LastStepClick = -1;
+        static inline bool AllowFuture = false;
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(14));
+
+            const PaginationResult p = Pagination(S("pager"), Page, 10, PaginationOptions{}.ShowEdges());
+            if (p.Changed) Page = p.Page;
+
+            const PaginationResult compact = Pagination(S("compact_pager"), Page, 10, PaginationOptions{}.Compact());
+            if (compact.Changed) Page = compact.Page;
+
+            const StepperItem steps[3] = {
+                { .Label = SString_Literal(arena, S("Account")), .Description = SString_Literal(arena, S("Create login")) },
+                { .Label = SString_Literal(arena, S("Profile")), .Description = SString_Literal(arena, S("Add details")) },
+                { .Label = SString_Literal(arena, S("Finish")), .Description = SString_Literal(arena, S("Confirm")) },
+            };
+            const StepperResult sr = Stepper(S("stepper"), steps, 3, ActiveStep,
+                StepperOptions{}.Interactive().AllowFutureNavigation(AllowFuture));
+            if (sr.Clicked >= 0)
+            {
+                LastStepClick = sr.Clicked;
+                ActiveStep = (u32)sr.Clicked;
+            }
+
+            const StepperItem vSteps[2] = {
+                { .Label = SString_Literal(arena, S("Build")), .State = StepState::Completed },
+                { .Label = SString_Literal(arena, S("Deploy")), .State = StepState::Error },
+            };
+            Stepper(S("vstepper"), vSteps, 2, 1, StepperOptions{}.Column());
+
+            EndContainer();
+        }
+    };
+
+    void PaginationAndStepper()
+    {
+        PaginationStepperApp::Page = 1;
+        PaginationStepperApp::ActiveStep = 1;
+        PaginationStepperApp::LastStepClick = -1;
+        PaginationStepperApp::AllowFuture = false;
+
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = PaginationStepperApp::Build;
+        Session* app = OpenApp(config, { 720, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // Pagination initial state & navigation.
+        DO(engine, "assert pager.page == 1");
+        DO(engine, "assert pager.pageCount == 10");
+        DO(engine, "assert compact_pager.compact == true");
+        DO(engine, "assert __summary.text == \"1 / 10\"");
+        DO(engine, "click __next --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 2);
+        DO(engine, "click __last --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 10);
+        DO(engine, "click __first --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 1);
+        const auto nextX = [&] { return QueryNumber(engine, S("query --path root/pager/__next --fields geometry.border"), { S("geometry"), S("border"), S("x") }); };
+        const u64 nextXPage1 = nextX();
+        DO(engine, "click __page:5 --in pager --wait");
+        CHECK(PaginationStepperApp::Page == 5);
+        // Page 5 of 10 shows both left and right ellipses: 1 ... 4 5 6 ... 10.
+        DO(engine, "assert __ellipsis:0 exists");
+        DO(engine, "assert __ellipsis:1 exists");
+        // Ellipses match button width so navigation buttons do not jump horizontally across pages.
+        CHECK(nextX() == nextXPage1);
+
+        // Stepper states & interactive navigation rules.
+        DO(engine, "assert stepper.activeStep == 1");
+        DO(engine, "assert --path root/stepper/__step:0 .data.state == completed");
+        DO(engine, "assert --path root/stepper/__step:1 .data.state == active");
+        DO(engine, "assert --path root/stepper/__step:2 .data.state == pending");
+        DO(engine, "assert vstepper.vertical == true");
+        DO(engine, "assert --path root/vstepper/__step:1 .data.state == error");
+
+        // Completed step 0 is clickable when AllowFutureNavigation == false; pending step 2 is not.
+        // Step geometry must stay pixel-identical across activeStep transitions (no Bold width jitter).
+        const auto step1X = [&] { return QueryNumber(engine, S("query --path root/stepper/__step:1 --fields geometry.border"), { S("geometry"), S("border"), S("x") }); };
+        const auto step1W = [&] { return QueryNumber(engine, S("query --path root/stepper/__step:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") }); };
+        const u64 xBefore = step1X();
+        const u64 wBefore = step1W();
+        FAILS(engine, "click --path root/stepper/__step:2", "unsupported_target");
+        DO(engine, "click --path root/stepper/__step:0 --wait");
+        CHECK(PaginationStepperApp::ActiveStep == 0 && PaginationStepperApp::LastStepClick == 0);
+        CHECK(step1X() == xBefore && step1W() == wBefore);
+
+        PaginationStepperApp::AllowFuture = true;
+        DO(engine, "wait --frames 1");
+        DO(engine, "click --path root/stepper/__step:2 --wait");
+        CHECK(PaginationStepperApp::ActiveStep == 2 && PaginationStepperApp::LastStepClick == 2);
+        CHECK(step1X() == xBefore && step1W() == wBefore);
+
+        Close(app);
+    }
+
+    struct MultiAndTreeSelectApp
+    {
+        static constexpr const SChar* c_fruits[5] = { S("Apple"), S("Apricot"), S("Banana"), S("Cherry"), S("Date") };
+        static constexpr UI::TreeSelect::Node c_nodes[4] = {
+            { 1, 0, true },
+            { 2, 1, true },
+            { 3, 2, false },
+            { 4, 0, false },
+        };
+        static constexpr const SChar* c_nodeLabels[4] = { S("Engineering"), S("Platform"), S("UI"), S("Design") };
+
+        static inline UI::MultiSelect::State* Multi = nullptr;
+        static inline UI::TreeSelect::State* Tree = nullptr;
+        static inline bool SelectParents = false;
+        static inline bool ReleaseMidFrame = false;
+        static inline bool Alive = true;
+
+        static SString FruitAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_fruits[i]); }
+        static SString NodeLabelAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_nodeLabels[i]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Multi = UI::MultiSelect::MakeState();
+            Tree = UI::TreeSelect::MakeState();
+            SelectParents = false;
+            ReleaseMidFrame = false;
+            Alive = true;
+        }
+
+        static void ReleaseAll()
+        {
+            if (!Alive) return;
+            Alive = false;
+            UI::MultiSelect::ReleaseState(Multi);
+            Multi = nullptr;
+            UI::TreeSelect::ReleaseState(Tree);
+            Tree = nullptr;
+        }
+
+        static void Shutdown() { ReleaseAll(); }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(16));
+            if (Alive)
+            {
+                MultiSelect::Params mp = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
+                MultiSelect::Build(S("fruits"), Multi, mp,
+                    MultiSelect::Options{}
+                        .Width(SizePixels(280))
+                        .Placeholder(SString_Literal(arena, S("Pick fruits")))
+                        .MaxVisibleChips(2)
+                        .Clearable()
+                        .Searchable()
+                        .ShowSelectAll());
+
+                TreeSelect::Params tp = { .Nodes = c_nodes, .NodeCount = 4, .PopupMaxRows = 6, .LabelAt = NodeLabelAt };
+                TreeSelect::Build(S("org"), Tree, tp,
+                    TreeSelect::Options{}
+                        .Width(SizePixels(280))
+                        .Placeholder(SString_Literal(arena, S("Pick team")))
+                        .Clearable()
+                        .Searchable()
+                        .ShowPath()
+                        .SelectParents(SelectParents));
+
+                if (ReleaseMidFrame) ReleaseAll();
+            }
+            EndContainer();
+        }
+    };
+
+    void MultiSelectAndTreeSelect()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = MultiAndTreeSelectApp::Initialize;
+        config.Shutdown = MultiAndTreeSelectApp::Shutdown;
+        config.Build = MultiAndTreeSelectApp::Build;
+        Session* app = OpenApp(config, { 700, 520 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        // MultiSelect: open, toggle 3 items while staying open, see 2 chips + "+1" badge.
+        const u64 fruitsHeightEmpty = QueryNumber(engine, S("query fruits --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        DO(engine, "click fruits --wait");
+        DO(engine, "assert fruits.expanded == true");
+        DO(engine, "click __row:1 --in fruits_flyout --wait");
+        DO(engine, "click __row:3 --in fruits_flyout --wait");
+        DO(engine, "click __row:4 --in fruits_flyout --wait");
+        DO(engine, "assert fruits.expanded == true");
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 3);
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 0));
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 2));
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 3));
+        DO(engine, "assert __more.label == \"+1\"");
+        CHECK(QueryNumber(engine, S("query fruits --fields geometry.border"), { S("geometry"), S("border"), S("height") }) == fruitsHeightEmpty);
+
+        // Search inside MultiSelect and toggle filtered item via Enter.
+        DO(engine, "type __ms_search Date --wait");
+        DO(engine, "key Enter --wait");
+        CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 4));
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 4);
+
+        // Select all & Clear inside flyout actions bar, then Escape closes and resets search text.
+        DO(engine, "click __select_all --in fruits_flyout --wait");
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 5);
+        DO(engine, "key Escape --wait");
+        DO(engine, "assert fruits.expanded == false");
+        CHECK(SString_IsEmpty(UI::MultiSelect::SearchText(MultiAndTreeSelectApp::Multi)));
+
+        // Removing a chip directly from the trigger removes that item without opening flyout.
+        DO(engine, "click --path root/fruits/__chips/__chip:0/__remove --wait");
+        CHECK(!UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 0));
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 4);
+        DO(engine, "assert fruits.expanded == false");
+
+        // Trigger clear button clears all selections.
+        DO(engine, "click __clear --in fruits --wait");
+        CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 0);
+
+        // TreeSelect: open, SelectParents=false expands parent node 1 instead of closing.
+        DO(engine, "click org --wait");
+        DO(engine, "assert org.expanded == true");
+        DO(engine, "click __row:1 --in org_flyout --wait");
+        DO(engine, "assert org.expanded == true");
+        CHECK(UI::TreeSelect::IsExpanded(MultiAndTreeSelectApp::Tree, 1));
+        CHECK(UI::TreeSelect::SelectedNodeID(MultiAndTreeSelectApp::Tree) == 0);
+
+        // Search for leaf "UI": auto-expands ancestors Engineering -> Platform -> UI and selects on click.
+        DO(engine, "type __ts_search UI --wait");
+        DO(engine, "click __row:3 --in org_flyout --wait");
+        CHECK(UI::TreeSelect::SelectedNodeID(MultiAndTreeSelectApp::Tree) == 3);
+        DO(engine, "assert org.expanded == false");
+        DO(engine, "assert org.selectedLabel == \"Engineering / Platform / UI\"");
+        const u64 orgRight = QueryNumber(engine, S("query org --fields geometry.border"), { S("geometry"), S("border"), S("x") })
+            + QueryNumber(engine, S("query org --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 chevronRight = QueryNumber(engine, S("query --path root/org/__icon --fields geometry.border"), { S("geometry"), S("border"), S("x") })
+            + QueryNumber(engine, S("query --path root/org/__icon --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        CHECK(chevronRight <= orgRight);
+
+        // Clearable resets selection.
+        DO(engine, "click __clear --in org --wait");
+        CHECK(UI::TreeSelect::SelectedNodeID(MultiAndTreeSelectApp::Tree) == 0);
+
+        // Mid-frame StatePool release while both pickers are open does not crash or leak.
+        UI::MultiSelect::Open(MultiAndTreeSelectApp::Multi);
+        UI::TreeSelect::Open(MultiAndTreeSelectApp::Tree);
+        DO(engine, "wait --frames 2");
+        MultiAndTreeSelectApp::ReleaseMidFrame = true;
+        DO(engine, "wait --frames 3");
+        CHECK(!MultiAndTreeSelectApp::Alive);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -9811,6 +10197,9 @@ namespace
         { "Phase3GridAndTable", Phase3GridAndTable },
         { "Phase3RadioSheetAndFindBar", Phase3RadioSheetAndFindBar },
         { "MidFrameStateRelease", MidFrameStateRelease },
+        { "FormFieldAndFileDropZone", FormFieldAndFileDropZone },
+        { "PaginationAndStepper", PaginationAndStepper },
+        { "MultiSelectAndTreeSelect", MultiSelectAndTreeSelect },
         { "Options", RunOptionsTests },
     };
 }
