@@ -20,6 +20,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Changed `UI::Theme::DefaultAccent` to `Accent::Neutral`, added `UI::Theme::Accent::Indigo`, and
   refined the preset accent palette.
 
+### Fixed
+
+- Fixed `UI::CommandPalette`, `UI::FilterableListView`, and searchable picker filter bars shrinking or changing height when their list overflows `MaxHeight` or when bare `UI::TextInput` affix buttons toggle.
+
 ## [0.6.1] - 2026-12-11
 
 ### Added
