@@ -13,20 +13,25 @@ namespace UI
         constexpr u16 c_zonePadding[(u32)ComponentSize::Count] = { Theme::Spacing::L, Theme::Spacing::XL, Theme::Spacing::XXL };
         constexpr u16 c_zoneMinHeight[(u32)ComponentSize::Count] = { 96, 128, 160 };
 
-        void DrawDashedLine(Renderer::PathBuilder& builder, f32 x0, f32 y0, f32 x1, f32 y1, f32 dashLen, f32 gapLen)
+        void DrawHorizontalDashes(i32 x0, i32 x1, i32 y, i32 thickness, i32 dashLen, i32 gapLen, Color color)
         {
-            const f32 dx = x1 - x0;
-            const f32 dy = y1 - y0;
-            const f32 total = dx != 0.0f ? (dx > 0.0f ? dx : -dx) : (dy > 0.0f ? dy : -dy);
-            if (total <= 0.5f) return;
-
-            const f32 ux = dx / total;
-            const f32 uy = dy / total;
-            const f32 stride = dashLen + gapLen;
-            for (f32 d = 0.0f; d < total; d += stride)
+            if (x1 <= x0) return;
+            const i32 stride = dashLen + gapLen;
+            for (i32 x = x0; x < x1; x += stride)
             {
-                const f32 end = (d + dashLen < total) ? (d + dashLen) : total;
-                builder.MoveTo(x0 + ux * d, y0 + uy * d).LineTo(x0 + ux * end, y0 + uy * end);
+                const i32 end = (x + dashLen < x1) ? (x + dashLen) : x1;
+                Renderer::FillRect({ x, y, end, y + thickness }, color);
+            }
+        }
+
+        void DrawVerticalDashes(i32 x, i32 y0, i32 y1, i32 thickness, i32 dashLen, i32 gapLen, Color color)
+        {
+            if (y1 <= y0) return;
+            const i32 stride = dashLen + gapLen;
+            for (i32 y = y0; y < y1; y += stride)
+            {
+                const i32 end = (y + dashLen < y1) ? (y + dashLen) : y1;
+                Renderer::FillRect({ x, y, x + thickness, end }, color);
             }
         }
 
@@ -43,11 +48,6 @@ namespace UI
             if (w <= 2.0f || h <= 2.0f) return;
 
             const f32 stroke = data.DragOver ? 2.0f : 1.0f;
-            const f32 half = stroke * 0.5f;
-            const f32 left = (f32)r.Left + half;
-            const f32 top = (f32)r.Top + half;
-            const f32 right = (f32)r.Right - half;
-            const f32 bottom = (f32)r.Bottom - half;
 
             Color strokeColor = data.DashColor;
             if (!data.DragOver && !element->Behavior.Disabled && element->Behavior.Hoverable
@@ -64,28 +64,39 @@ namespace UI
                 return;
             }
 
-            const f32 cr = (f32)ClampCornerRadius(element->Style.BorderRadius.TopLeft, w, h);
-            const f32 dash = (f32)Sp(Theme::Spacing::S);
-            const f32 gap = (f32)Sp(Theme::Spacing::XS);
+            const i32 crPx = (i32)ClampCornerRadius(element->Style.BorderRadius.TopLeft, w, h);
+            const i32 dash = (i32)Sp(Theme::Spacing::S);
+            const i32 gap = (i32)Sp(Theme::Spacing::XS);
+            const i32 t = (i32)stroke;
 
-            Renderer::PathBuilder builder(GetArena(), 64);
-            DrawDashedLine(builder, left + cr, top, right - cr, top, dash, gap);
-            DrawDashedLine(builder, right, top + cr, right, bottom - cr, dash, gap);
-            DrawDashedLine(builder, right - cr, bottom, left + cr, bottom, dash, gap);
-            DrawDashedLine(builder, left, bottom - cr, left, top + cr, dash, gap);
+            // Axis-aligned dashes batch directly into the instanced rect pass instead of CPU path tessellation.
+            DrawHorizontalDashes(r.Left + crPx, r.Right - crPx, r.Top, t, dash, gap, strokeColor);
+            DrawHorizontalDashes(r.Left + crPx, r.Right - crPx, r.Bottom - t, t, dash, gap, strokeColor);
+            DrawVerticalDashes(r.Left, r.Top + crPx, r.Bottom - crPx, t, dash, gap, strokeColor);
+            DrawVerticalDashes(r.Right - t, r.Top + crPx, r.Bottom - crPx, t, dash, gap, strokeColor);
 
-            if (cr > 0.5f)
+            if (crPx > 0)
             {
-                constexpr f32 halfPi = 1.57079632679f;
-                builder.MoveTo(right - cr, top).Arc(right - cr, top + cr, cr, cr, -halfPi, halfPi);
-                builder.MoveTo(right, bottom - cr).Arc(right - cr, bottom - cr, cr, cr, 0.0f, halfPi);
-                builder.MoveTo(left + cr, bottom).Arc(left + cr, bottom - cr, cr, cr, halfPi, halfPi);
-                builder.MoveTo(left, top + cr).Arc(left + cr, top + cr, cr, cr, 2.0f * halfPi, halfPi);
-            }
+                const f32 half = stroke * 0.5f;
+                const f32 left = (f32)r.Left + half;
+                const f32 top = (f32)r.Top + half;
+                const f32 right = (f32)r.Right - half;
+                const f32 bottom = (f32)r.Bottom - half;
+                const f32 cr = (f32)crPx - half;
+                if (cr > 0.5f)
+                {
+                    constexpr f32 halfPi = 1.57079632679f;
+                    Renderer::PathBuilder builder(GetArena(), 16);
+                    builder.MoveTo(right - cr, top).Arc(right - cr, top + cr, cr, cr, -halfPi, halfPi);
+                    builder.MoveTo(right, bottom - cr).Arc(right - cr, bottom - cr, cr, cr, 0.0f, halfPi);
+                    builder.MoveTo(left + cr, bottom).Arc(left + cr, bottom - cr, cr, cr, halfPi, halfPi);
+                    builder.MoveTo(left, top + cr).Arc(left + cr, top + cr, cr, cr, 2.0f * halfPi, halfPi);
 
-            Renderer::PathStyle style = {};
-            style.Stroke(strokeColor, stroke).Cap(Renderer::PathStrokeCap::Round).AlignStrokeToPixelGrid();
-            Renderer::DrawPath(builder.View(), style);
+                    Renderer::PathStyle style = {};
+                    style.Stroke(strokeColor, stroke).Cap(Renderer::PathStrokeCap::Butt).AlignStrokeToPixelGrid();
+                    Renderer::DrawPath(builder.View(), style);
+                }
+            }
         }
 
         bool MatchesExtensionList(const SChar* path, SString extensions)

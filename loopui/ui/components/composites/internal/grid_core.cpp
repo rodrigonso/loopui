@@ -1040,7 +1040,7 @@ namespace UI::GridCore
         }
 
         Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), params.Key), merged);
-        row.DataAs<Collections::RowResult>() = { params.Key, params.Index, params.Selected, params.Expanded, params.Depth };
+        row.DataAs<Collections::RowResult>() = { params.Key, params.Index, params.Selected != 0, params.Expanded != 0, params.Depth };
         BeginParent(&row);
         if (params.HasColumns) EmitFrozenSpacer(state);
         return row;
