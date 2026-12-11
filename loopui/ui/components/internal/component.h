@@ -286,8 +286,8 @@ namespace UI
         {
             switch (edge)
             {
-            case Edge::Quiet:
-            case Edge::Control: return Theme::GetColor(Theme::ColorToken::BorderSubtle);
+            case Edge::Quiet: return Theme::GetColor(Theme::ColorToken::BorderSubtle);
+            case Edge::Control: return Theme::GetColor(Theme::ColorToken::Border);
             default: return {};
             }
         }
@@ -297,7 +297,7 @@ namespace UI
             return fill == Theme::GetColor(Theme::ColorToken::Accent) ? Theme::GetColor(Theme::ColorToken::AccentForeground) : Theme::TextOn(fill);
         }
 
-        inline Color DividerColor() { return Theme::GetColor(Theme::ColorToken::Border); }
+        inline Color DividerColor() { return Theme::GetColor(Theme::ColorToken::BorderSubtle); }
 
         enum class Emphasis : u8
         {
@@ -330,9 +330,9 @@ namespace UI
                 const Color fill = Theme::GetColor(Theme::ColorToken::Danger);
                 return { fill, ContentOn(fill), {} };
             }
-            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Quiet) };
+            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Control) };
             case Emphasis::Quiet: return { {}, text, {} };
-            default: return { Theme::GetColor(Theme::ColorToken::SurfaceMuted), text, EdgeColor(Edge::Quiet) };
+            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Control) };
             }
         }
 
@@ -346,7 +346,7 @@ namespace UI
                                        .BorderRadius(BorderRadius(ControlCornerRadius(size)));
             if (style == FieldStyle::Outlined)
             {
-                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted)).BorderColor(EdgeColor(Edge::Control));
+                frame.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken)).BorderColor(EdgeColor(Edge::Control));
             }
             return frame;
         }
@@ -406,6 +406,17 @@ namespace UI
             case Status::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
             case Status::Danger: return Theme::GetColor(Theme::ColorToken::Danger);
             default: return Theme::GetColor(Theme::ColorToken::Info);
+            }
+        }
+
+        inline Color StatusSubtleColor(Status status)
+        {
+            switch (status)
+            {
+            case Status::Success: return Theme::GetColor(Theme::ColorToken::SuccessSubtle);
+            case Status::Warning: return Theme::GetColor(Theme::ColorToken::WarningSubtle);
+            case Status::Danger: return Theme::GetColor(Theme::ColorToken::DangerSubtle);
+            default: return Theme::GetColor(Theme::ColorToken::InfoSubtle);
             }
         }
 

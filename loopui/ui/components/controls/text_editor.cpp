@@ -329,6 +329,7 @@ namespace UI::TextEditor
                                       .Padding(metrics.Insets);
         ElementOptions outerOpts = MergeElementOptions(options, defaults);
         outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
+        outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
 
         outerOpts.Behavior.SuppressHoverOverlay = true;
         outerOpts.Behavior.SuppressPressedOverlay = true;
@@ -430,6 +431,10 @@ namespace UI::TextEditor
         view.ViewportHeight = state->ViewportHeight;
         view.SelectLineOnTripleClick = true;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
+        if (!options.Style.BorderColor && !options.Behavior.Disabled.Or(false) && state->Session.WasKeyboardActive)
+        {
+            outer.Style.BorderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
+        }
         const bool changed = outcome.Changed;
 
         if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags, nullptr, 0, options._LineHeight);

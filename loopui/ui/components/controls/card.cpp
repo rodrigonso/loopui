@@ -22,7 +22,7 @@ namespace UI
             case CardVariant::Filled:
                 return Chrome::Surface(Chrome::SurfaceRole::Panel)
                     .BorderColor(Chrome::EdgeColor(Chrome::Edge::None))
-                    .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceMuted));
+                    .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSubtle));
             default: return Chrome::Surface(Chrome::SurfaceRole::Panel);
             }
         }

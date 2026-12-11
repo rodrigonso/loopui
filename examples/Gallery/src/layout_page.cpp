@@ -242,7 +242,7 @@ namespace Gallery
                                                      .Width(UI::SizePixels(UI::Sp(12)))
                                                      .Height(UI::SizeFill())
                                                      .BorderRadius(UI::BorderRadius(UI::Sp(6)))
-                                                     .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceMuted)));
+                                                     .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceSubtle)));
             UI::Scrollbar(&log);
             UI::EndContainer();
             UI::EndContainer();

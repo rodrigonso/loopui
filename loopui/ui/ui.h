@@ -148,18 +148,18 @@ namespace UI
     {
         ElementRenderFn RenderBackground = nullptr;
         ElementRenderFn RenderForeground = nullptr;
+        const Theme::ElevationShadow* Shadow = nullptr;
         UI::Cursor Cursor = UI::Cursor::Arrow;
         UI::Layer Layer = UI::Layer::Normal;
+        UI::Material Material = UI::Material::Solid;
+        UI::Material SurfaceMaterial = UI::Material::Solid;
         Color BackgroundColor = {};
         Color BorderColor = {};
         UI::BorderRadius BorderRadius = {};
         f32 Opacity = 1.0f;
-        UI::Material Material = UI::Material::Solid;
-        UI::Material SurfaceMaterial = UI::Material::Solid;
 
         u8 HasShadow : 1 = false;
         u8 PixelSnapping : 2 = 0;
-        Renderer::ShadowStyle Shadow = {};
     };
 
     struct ElementState
@@ -463,7 +463,7 @@ namespace UI
         Opt<f32> Opacity = {};
         Opt<bool> PixelSnapping = {};
         Opt<Material> Material = {};
-        Opt<Renderer::ShadowStyle> Shadow = {};
+        Opt<Theme::ElevationShadow> Shadow = {};
     };
 
     struct ElementOptions;
@@ -538,8 +538,17 @@ namespace UI
         Derived& BackgroundColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BackgroundColor = c; return static_cast<Derived&>(*this); }
         Derived& BorderColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderColor = c; return static_cast<Derived&>(*this); }
         Derived& BorderRadius(UI::BorderRadius r) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderRadius = r; return static_cast<Derived&>(*this); }
-        Derived& BoxShadow(Renderer::ShadowStyle s) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = s; return static_cast<Derived&>(*this); }
-        Derived& BoxShadow() requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = Renderer::ShadowStyle{}; return static_cast<Derived&>(*this); }
+        Derived& BoxShadow(Theme::ElevationShadow s) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = s; return static_cast<Derived&>(*this); }
+        Derived& BoxShadow(Renderer::ShadowStyle s) requires ((Caps & OptionCap::Surface) != 0)
+        {
+            this->Style.Shadow = Theme::ElevationShadow{ s, { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f } };
+            return static_cast<Derived&>(*this);
+        }
+        Derived& BoxShadow() requires ((Caps & OptionCap::Surface) != 0)
+        {
+            this->Style.Shadow = Theme::ElevationShadow{ Renderer::ShadowStyle{}, { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f } };
+            return static_cast<Derived&>(*this);
+        }
         Derived& Material(UI::Material m) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = m; return static_cast<Derived&>(*this); }
         Derived& Frost(bool v = true) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = v ? UI::Material::Frost : UI::Material::Solid; return static_cast<Derived&>(*this); }
         Derived& RenderBackground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderBackground = fn; return static_cast<Derived&>(*this); }

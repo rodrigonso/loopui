@@ -809,7 +809,7 @@ namespace UI::ListCore
             renderData->RowCount = renderedCount;
             renderData->DividerThickness = params.DividerThickness;
             renderData->DividerColor = params.DividerColor;
-            renderData->AlternatingRowColor = params.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceMuted) : Color{};
+            renderData->AlternatingRowColor = params.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceSubtle) : Color{};
 
             ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column().Gap((u16)state->DividerHeight);
             if (options.Project)
@@ -944,7 +944,8 @@ namespace UI::ListCore
     {
         if (fade <= 0.0f || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
 
-        Color themeShadow = Theme::Shadow(Theme::Elevation::Raised).ShadowColor;
+        const Theme::ElevationShadow& raised = Theme::Shadow(Theme::Elevation::Raised);
+        Color themeShadow = raised.Ambient.ShadowColor.A > 0 ? raised.Ambient.ShadowColor : raised.Key.ShadowColor;
         f32 peakAlpha = (f32)themeShadow.A * c_stickyShadowStrength * fade;
         if (peakAlpha > 255.0f) peakAlpha = 255.0f;
 
@@ -971,7 +972,7 @@ namespace UI::ListCore
 
         if (alternatingRows && rowIndex % 2 != 0)
         {
-            base = CompositeOver(base, Theme::GetColor(Theme::ColorToken::SurfaceMuted));
+            base = CompositeOver(base, Theme::GetColor(Theme::ColorToken::SurfaceSubtle));
         }
         return base;
     }

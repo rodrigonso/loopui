@@ -84,6 +84,12 @@ namespace UI
                                           .BorderRadius(BorderRadius(ControlCornerRadius(size)))
                                           .KeyboardFocusable();
 
+            if (paint.Fill.A == 255
+                && (options._Variant == ButtonVariant::Secondary || options._Variant == ButtonVariant::Primary || options._Variant == ButtonVariant::Danger))
+            {
+                defaults.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
+            }
+
             if (!options._Square && !options.Layout.Height.Set)
             {
                 defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));

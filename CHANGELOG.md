@@ -10,6 +10,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- Refreshed the built-in `Dark` and `Light` themes with a cleaner obsidian/porcelain palette,
+  dual-layer (`Key` + `Ambient`) `UI::Theme::ElevationShadow` depth (`None`, `Control`, `Raised`,
+  `Floating`), subtle top specular highlights (`BorderHighlight`), and interactive hover/focus
+  border states (`BorderHover`, `BorderFocus`).
+- Expanded and unified `UI::Theme::ColorToken`: renamed `SurfaceMuted` to `SurfaceSubtle`, added
+  `SurfaceSunken`, `SurfaceControl`, `BorderHover`, `BorderFocus`, `BorderHighlight`, and subtle
+  status fill tokens (`SuccessSubtle`, `WarningSubtle`, `DangerSubtle`, `InfoSubtle`), and clarified
+  `BorderSubtle` (quiet panels/dividers) vs. `Border` (resting control/input outlines).
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

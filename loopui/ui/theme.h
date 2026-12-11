@@ -20,26 +20,35 @@ namespace UI::Theme
     enum class ColorToken : u8
     {
         Background,
+        SurfaceSunken,
         Surface,
+        SurfaceSubtle,
+        SurfaceControl,
         SurfaceRaised,
-        SurfaceMuted,
 
         Text,
         TextSecondary,
         TextMuted,
 
-        Border,
         BorderSubtle,
+        Border,
+        BorderHover,
+        BorderFocus,
         BorderStrong,
+        BorderHighlight,
 
         Accent,
         AccentSubtle,
         AccentForeground,
 
         Success,
+        SuccessSubtle,
         Warning,
+        WarningSubtle,
         Danger,
+        DangerSubtle,
         Info,
+        InfoSubtle,
 
         Hover,
         Pressed,
@@ -75,9 +84,18 @@ namespace UI::Theme
     enum class Elevation : u8
     {
         None,
+        Control,
         Raised,
         Floating,
         Count
+    };
+
+    struct ElevationShadow
+    {
+        Renderer::ShadowStyle Key = { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f };
+        Renderer::ShadowStyle Ambient = { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f };
+
+        constexpr bool IsVisible() const { return Key.ShadowColor.A > 0 || Ambient.ShadowColor.A > 0; }
     };
 
     struct Radii
@@ -129,11 +147,11 @@ namespace UI::Theme
 
         Radii Radii = {};
 
-        Renderer::ShadowStyle Shadows[(u8)Elevation::Count] = {};
+        ElevationShadow Shadows[(u8)Elevation::Count] = {};
         Renderer::MaterialStyle FrostMaterial;
 
-        // The user's accent replaces Accent, AccentSubtle, AccentForeground and FocusRing. The
-        // built-in Dark and Light themes always follow it.
+        // The user's accent replaces Accent, AccentSubtle, AccentForeground, FocusRing, and
+        // BorderFocus. The built-in Dark and Light themes always follow it.
         bool FollowsAccent = false;
     };
 
@@ -166,7 +184,7 @@ namespace UI::Theme
     u16 ControlRadius();
     u16 PanelRadius();
     u16 SurfaceRadius();
-    const Renderer::ShadowStyle& Shadow(Elevation elevation);
+    const ElevationShadow& Shadow(Elevation elevation);
     const Renderer::MaterialStyle& FrostMaterial();
     f32 MaxOverlayOpacity();
 

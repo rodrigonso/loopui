@@ -266,6 +266,9 @@ namespace UI::TagInput
 
         ElementOptions co = MergeElementOptions(options, defaults);
         co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
+        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
+        co.Behavior.SuppressHoverOverlay = true;
+        co.Behavior.SuppressPressedOverlay = true;
         co.Style.Cursor = options.Style.Cursor.Or(disabled ? Cursor::Arrow : Cursor::IBeam);
         co.Style.RenderForeground = RenderTagFrame;
 
@@ -273,6 +276,10 @@ namespace UI::TagInput
         const i32 removeIndex = BuildChips(state, size, disabled);
         Element& field = TextInput::Begin(S("__tag_input_field"), state->Field, FieldOptions(options, state->Count > 0, fontSize, fieldInset, disabled));
         const TextInput::Result fieldResult = TextInput::End(state->Field);
+        if (!options.Style.BorderColor && !disabled && field.State.IsKeyboardActive())
+        {
+            frame.Style.BorderColor = Theme::GetColor(Theme::ColorToken::BorderFocus);
+        }
         const f32 fieldFocusT = field.State.SampleFocusT();
 
         const ElementResult base = EndContainer();

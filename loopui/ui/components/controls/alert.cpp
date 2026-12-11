@@ -10,8 +10,7 @@ namespace UI
 {
     namespace
     {
-        constexpr f32 c_fillTint = 0.12f;
-        constexpr f32 c_edgeTint = 0.45f;
+        constexpr f32 c_edgeTint = 0.35f;
 
         static_assert((u8)AlertKind::Danger == (u8)Chrome::Status::Danger && (u8)AlertKind::Warning == (u8)Chrome::Status::Warning
                       && (u8)AlertKind::Success == (u8)Chrome::Status::Success);
@@ -53,8 +52,10 @@ namespace UI
         const bool hasAction = !SString_IsEmpty(options._ActionLabel);
         const bool banner = options._Banner;
 
+        const Chrome::Status status = StatusOf(options._Kind);
         const Color surface = Theme::GetColor(Theme::ColorToken::Surface);
-        const Color kindColor = Chrome::StatusColor(StatusOf(options._Kind));
+        const Color kindColor = Chrome::StatusColor(status);
+        const Color fillColor = Chrome::StatusSubtleColor(status);
         const TextOptions text = TextOptions{}.Width(SizeFill()).TextWrap(TextWrap::Wrap).FontSize((u16)Theme::FontSize());
         const TextOptions titleOptions =
             MergeTextOptions(options._Title, TextOptions(text).Bold().FontColor(Theme::GetColor(Theme::ColorToken::Text)));
@@ -81,7 +82,7 @@ namespace UI
                                       .Padding(Padding(padV, trailing ? padV : padH, padV, padH))
                                       .Border(banner ? Border(0, 0, ControlBorder().Bottom, 0) : ControlBorder())
                                       .BorderColor(Color::Lerp(surface, kindColor, c_edgeTint))
-                                      .BackgroundColor(Color::Lerp(surface, kindColor, c_fillTint))
+                                      .BackgroundColor(fillColor)
                                       .BorderRadius(BorderRadius(radius));
 
         ElementOptions co = MergeElementOptions(options, defaults);

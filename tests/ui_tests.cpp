@@ -847,7 +847,11 @@ namespace
         CHECK(UI::Settings::IsAccentApplied());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
+        CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::BorderFocus) == UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing));
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Background) == Color(0x102030));
+        CHECK(UI::Theme::Shadow(UI::Theme::Elevation::Control).IsVisible());
+        CHECK(UI::Theme::Shadow(UI::Theme::Elevation::Floating).Key.ShadowColor.A > 0
+            && UI::Theme::Shadow(UI::Theme::Elevation::Floating).Ambient.ShadowColor.A > 0);
         CHECK(UI::Theme::FrostMaterial().BlurSigma == 41.0f);
 
         CHECK(UI::Settings::SetThemeId(S("Brand")));
