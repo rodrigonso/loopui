@@ -2,6 +2,7 @@
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/internal/grid_core.h"
+#include "loopui/ui/components/composites/internal/selection_core.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/scrollbar.h"

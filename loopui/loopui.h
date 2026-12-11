@@ -37,7 +37,6 @@
 #include "loopui/platform/windowing/windowing.h"
 
 // UI foundation
-#include "loopui/ui/action_types.h"
 #include "loopui/ui/animations.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"

@@ -3,7 +3,7 @@
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
-#include "loopui/ui/action_types.h"
+#include "loopui/ui/input/actions.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"

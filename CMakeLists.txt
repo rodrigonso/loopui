@@ -244,6 +244,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/pickers/time_picker.cpp
     loopui/ui/components/composites/pickers/color_picker.cpp
     loopui/ui/components/composites/internal/picker_core.cpp
+    loopui/ui/components/composites/internal/selection_core.cpp
     loopui/ui/components/composites/collections/tree_view.cpp)
 
 set(LOOPUI_WINDOWS_BACKEND_SOURCES
