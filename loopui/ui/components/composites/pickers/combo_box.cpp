@@ -271,6 +271,7 @@ namespace UI::ComboBox
             state->_FrameStatus, state->_FrameSearchText };
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
+        const bool suppressFocusRing = options.Behavior.SuppressKeyboardFocusRing.Or(true);
         i64 displayCount = params.ItemCount;
         Input::NavigateInfo searchNavigate = {};
         bool revealCursor = Overlay::IsFreshOpen(&state->Core);
@@ -287,7 +288,7 @@ namespace UI::ComboBox
                     .Radius = BorderRadius(0),
                     .Clearable = true,
                     .AutoFocus = true,
-                    .SuppressKeyboardFocusRing = true,
+                    .SuppressKeyboardFocusRing = suppressFocusRing,
                 });
 
             const SString query = TextInput::Text(state->Search);
@@ -342,6 +343,7 @@ namespace UI::ComboBox
                 .Border(Border(0))
                 .BackgroundColor(Color{})
                 .BorderRadius(BorderRadius(0))
+                .SuppressKeyboardFocusRing(suppressFocusRing)
                 .Size(state->_FrameSize));
 
         if (!searchable && Overlay::IsFreshOpen(&state->Core))

@@ -206,6 +206,7 @@ namespace UI::CommandPalette
 
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
         bool drilledIn = state->PageDepth > 1;
+        const bool suppressFocusRing = outer.Behavior.SuppressKeyboardFocusRing;
 
         const FilterCore::Result bar = FilterCore::Build(
             S("__cp_filter"), state->Filter, &state->FilterSession,
@@ -217,7 +218,7 @@ namespace UI::CommandPalette
                 .Radius = BorderRadius(0),
                 .ShowCloseButton = options._ShowCloseButton,
                 .AutoFocus = options._AutoFocus,
-                .SuppressKeyboardFocusRing = true,
+                .SuppressKeyboardFocusRing = suppressFocusRing,
                 .CaptureTab = options.Behavior.CaptureTab.Or(false),
             });
         state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.Input.TabDirection > 0;
@@ -249,7 +250,7 @@ namespace UI::CommandPalette
                 .Border(Border(0))
                 .BackgroundColor(Color{})
                 .BorderRadius(BorderRadius(0))
-                .SuppressKeyboardFocusRing()
+                .SuppressKeyboardFocusRing(suppressFocusRing)
                 .Size(size));
 
         return state->List;

@@ -1014,7 +1014,7 @@ namespace UI
             const Color controlBorder = Theme::GetColor(Theme::ColorToken::Border);
             const Color subtleBorder = Theme::GetColor(Theme::ColorToken::BorderSubtle);
             const bool standardEdge = borderColor == controlBorder || borderColor == subtleBorder;
-            if (standardEdge && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive())
+            if (standardEdge && !element->Behavior.SuppressKeyboardFocusRing && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive())
             {
                 borderColor = Internal::FocusedBorderColor();
             }

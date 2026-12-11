@@ -19,6 +19,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   px) for more comfortable input and button proportions.
 - Changed `UI::Theme::DefaultAccent` to `Accent::Neutral`, added `UI::Theme::Accent::Indigo`, and
   refined the preset accent palette.
+- Suppressed keyboard focus rings by default on internal popup list/menu containers in
+  `UI::DropdownMenu`, `UI::ComboBox`, `UI::MultiSelect`, and `UI::TreeSelect`, skipped
+  `BorderFocus` edge recoloring when `SuppressKeyboardFocusRing` is set (such as `FilterCore`
+  dividers in `UI::FilterableListView` and `UI::CommandPalette`), and made `UI::CommandPalette`,
+  `UI::DropdownMenu`, and `UI::ComboBox` honor explicit `SuppressKeyboardFocusRing(false)`
+  overrides.
 
 ### Fixed
 

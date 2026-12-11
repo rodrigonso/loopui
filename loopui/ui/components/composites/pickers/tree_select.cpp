@@ -363,6 +363,7 @@ namespace UI::TreeSelect
                         .Border(Border(0))
                         .BackgroundColor(Color{})
                         .BorderRadius(BorderRadius(0))
+                        .SuppressKeyboardFocusRing()
                         .Size(size));
 
                 if (!searchable && Overlay::IsFreshOpen(&state->Core)) TreeView::RequestFocus(state->Tree);
