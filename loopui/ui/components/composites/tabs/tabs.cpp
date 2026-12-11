@@ -597,9 +597,10 @@ namespace UI::Tabs
             out->CloseClicked = IconButton(S("__tabs_close"), IconId::Close, closeOpts).Activated();
         }
 
-        void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, Padding* barPad, Padding* tabPad)
+        void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, bool attached, bool hasCustomBarPad, Padding* barPad, Padding* tabPad)
         {
-            u16 room = barHeight > barPad->Bottom ? (u16)(barHeight - barPad->Bottom) : 0;
+            const u16 reservedV = attached ? barPad->Bottom : (hasCustomBarPad ? (u16)(barPad->Top + barPad->Bottom) : (u16)0);
+            const u16 room = barHeight > reservedV ? (u16)(barHeight - reservedV) : 0;
 
             if (room < (u16)(contentMinHeight + tabPad->Top + tabPad->Bottom))
             {
@@ -608,13 +609,23 @@ namespace UI::Tabs
                 tabPad->Bottom = (u16)(slack - tabPad->Top);
             }
 
-            u16 tabHeight = (u16)(contentMinHeight + tabPad->Top + tabPad->Bottom);
-            barPad->Top = room > tabHeight ? (u16)(room - tabHeight) : 0;
+            const u16 tabHeight = (u16)(contentMinHeight + tabPad->Top + tabPad->Bottom);
+            if (attached)
+            {
+                barPad->Top = room > tabHeight ? (u16)(room - tabHeight) : 0;
+            }
+            else if (!hasCustomBarPad)
+            {
+                const u16 freeV = barHeight > tabHeight ? (u16)(barHeight - tabHeight) : 0;
+                barPad->Top = (u16)(freeV / 2);
+                barPad->Bottom = (u16)(freeV - barPad->Top);
+            }
         }
 
-        Padding DefaultBarPadding(const Padding& insets, u16 gap, bool isVertical)
+        Padding DefaultBarPadding(const Padding& insets, u16 gap, bool isVertical, bool showCoverStrip = true)
         {
-            return isVertical ? Padding((u16)(insets.Top + gap), 0, insets.Top, insets.Left) : Padding(insets.Top, (u16)(insets.Left + gap), 0, (u16)(insets.Left + gap));
+            if (isVertical) return Padding((u16)(insets.Top + gap), 0, insets.Top, insets.Left);
+            return Padding(insets.Top, (u16)(insets.Left + gap), showCoverStrip ? (u16)0 : insets.Top, (u16)(insets.Left + gap));
         }
 
         BarMetrics ResolveBarMetrics(State* state, const Options& options)
@@ -646,7 +657,8 @@ namespace UI::Tabs
             const Renderer::InlineMetrics newTabIcon = Renderer::MeasureIcon(options.NewTabButton.Icon, m.NewTabIconSize);
             m.NewTabPad = options.NewTabButton.Padding.Or(SquareIconPadding(newTabIcon.Natural.Width, newTabIcon.LineBox.Height, insets.Top));
 
-            m.BarPad = options.Bar.Padding.Or(options.Layout.Padding.Or(DefaultBarPadding(insets, m.Gap, isVertical)));
+            const bool hasCustomBarPad = bool(options.Bar.Padding) || bool(options.Layout.Padding);
+            m.BarPad = options.Bar.Padding.Or(options.Layout.Padding.Or(DefaultBarPadding(insets, m.Gap, isVertical, m.ShowCoverStrip)));
             m.TabPad = options.Tab.Padding.Or(insets);
 
             if (!isVertical)
@@ -658,7 +670,7 @@ namespace UI::Tabs
                 }
                 if (options.Bar.Height)
                 {
-                    FitTabsToPinnedHeight(*options.Bar.Height, m.TabContentMinHeight, &m.BarPad, &m.TabPad);
+                    FitTabsToPinnedHeight(*options.Bar.Height, m.TabContentMinHeight, m.ShowCoverStrip, hasCustomBarPad, &m.BarPad, &m.TabPad);
                 }
             }
 
@@ -677,18 +689,24 @@ namespace UI::Tabs
             return m;
         }
 
+        bool IsDetachedHorizontal(const BarMetrics& m) { return !m.TabAxis.Vertical && !m.ShowCoverStrip; }
+
         Element& OpenBar(const Options& options, const BarMetrics& m)
         {
             const bool isVertical = m.TabAxis.Vertical;
+            const Padding barPad = IsDetachedHorizontal(m)
+                ? Padding(0, m.BarPad.Right, 0, m.BarPad.Left)
+                : Padding(0, m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left);
 
             ElementOptions o = ElementOptions{}
-                                   .Padding(Padding(0, m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left))
+                                   .Padding(barPad)
                                    .Gap(m.Gap)
                                    .Layer(Layer::Raised);
 
             o = isVertical ? o.Width(SizePixels(m.RailWidth)).Height(SizeFill()).FlexDirection(FlexDirection::Column).Overflow(Overflow::Visible)
                            : o.Width(SizeFill())
                                  .Height(options.Bar.Height ? SizePixels(*options.Bar.Height) : SizeFit())
+                                 .MinHeight(options.Bar.Height ? SizeFit() : SizePixels((u16)(m.BarPad.Top + m.BarPad.Bottom + m.TabHeight)))
                                  .FlexDirection(FlexDirection::Row)
                                  .AlignItems(AlignItems::Center)
                                  .Overflow(Overflow::Hidden);
@@ -710,9 +728,13 @@ namespace UI::Tabs
             ElementOptions o =
                 m.TabAxis.Vertical
                     ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).HideScrollbar().Width(SizeFill()).Height(SizePixels(0))
-                    : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(AlignSelf::End).Overflow(Overflow::Auto).HideScrollbar();
+                    : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(m.ShowCoverStrip ? AlignSelf::End : AlignSelf::Center).Overflow(Overflow::Auto).HideScrollbar();
 
-            return BeginContainer(S("__tabs_scroll"), o.Padding(Padding(m.BarPad.Top, 0, 0, 0)).Gap(m.Gap).FlexGrow(m.TabAxis.Vertical ? 1 : 0));
+            const Padding listPad = IsDetachedHorizontal(m)
+                ? Padding(m.BarPad.Top, 0, m.BarPad.Bottom, 0)
+                : Padding(m.BarPad.Top, 0, 0, 0);
+
+            return BeginContainer(S("__tabs_scroll"), o.Padding(listPad).Gap(m.Gap).FlexGrow(m.TabAxis.Vertical ? 1 : 0));
         }
 
         TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity)

@@ -133,6 +133,7 @@ namespace UI::TextCore
         u32 ParagraphCount = 0;
         u32 TextRevision = 0;
         f32 WrapWidth = 0.0f;
+        f32 LineHeightMultiplier = 0.0f;
         const SChar* FontFamily = nullptr; // the current layout's copy
         u16 FontSize = 0;
         u16 StyleFlags = 0;
@@ -1836,10 +1837,11 @@ namespace UI::TextCore
         }
 
         void Rebuild(State* cache, SArena* scratch, const SChar* text, u32 length, f32 wrapWidth, const SChar* fontFamily, u16 fontSize,
-            u16 styleFlags, const Renderer::Text::StyleSpan* spans, u32 spanCount, bool shapeUsable, bool linesUsable)
+            u16 styleFlags, const Renderer::Text::StyleSpan* spans, u32 spanCount, f32 lineHeightMultiplier, bool shapeUsable, bool linesUsable)
         {
             const Renderer::FontMetrics metrics = Renderer::MeasureFontMetrics(fontFamily, fontSize, styleFlags);
             f32 lineHeight = metrics.LineHeight;
+            if (lineHeightMultiplier > 0.0f) lineHeight = max(lineHeight, ceilf((f32)fontSize * lineHeightMultiplier));
             text = NormalizeText(text, &length);
 
             Paragraph* ownedPrevious = cache->Flow.Paragraphs;
@@ -1992,7 +1994,7 @@ namespace UI::TextCore
     }
 
     const Layout* ResolveLayout(State* cache, SArena* scratch, f32 wrapWidth, const SChar* fontFamily, u16 fontSize, u16 styleFlags,
-        const Renderer::Text::StyleSpan* spans, u32 spanCount)
+        const Renderer::Text::StyleSpan* spans, u32 spanCount, f32 lineHeightMultiplier)
     {
         if (!cache || !scratch) return nullptr;
         const SString content = GetText(cache);
@@ -2001,12 +2003,14 @@ namespace UI::TextCore
         const u32 revision = SString_Revision(content);
         const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
         const u64 spansHash = spanCount ? HashSpans(spans, spanCount, length) : 0;
+        const f32 normalizedLineHeight = lineHeightMultiplier > 0.0f ? lineHeightMultiplier : 0.0f;
         const bool sameText =
             !cache->Flow.Invalid && cache->Flow.Current && cache->Flow.Current->TextLength == length
             && cache->Flow.Current->Text == text && cache->Flow.TextRevision == revision;
         const bool sameFont = cache->Flow.FontFamily == fontFamily
             || (cache->Flow.FontFamily && fontFamily && SStr_Compare(cache->Flow.FontFamily, fontFamily) == 0);
         const bool sameShape = sameFont && cache->Flow.FontSize == fontSize
+                               && cache->Flow.LineHeightMultiplier == normalizedLineHeight
                                && Renderer::Text::FontStyleFlags(cache->Flow.StyleFlags) == Renderer::Text::FontStyleFlags(styleFlags)
                                && cache->Flow.MetricsGeneration == metricsGeneration && cache->Flow.SpansHash == spansHash;
         const bool sameWrap = cache->Flow.WrapWidth == wrapWidth;
@@ -2022,7 +2026,7 @@ namespace UI::TextCore
         const bool rewrapped = widthOnly && RewrapWidth(cache, scratch, text, length, wrapWidth);
         if (!rewrapped)
         {
-            Rebuild(cache, scratch, text, length, wrapWidth, fontFamily, fontSize, styleFlags, spans, spanCount,
+            Rebuild(cache, scratch, text, length, wrapWidth, fontFamily, fontSize, styleFlags, spans, spanCount, normalizedLineHeight,
                 sameShape && cache->Flow.Current != nullptr, sameShape && sameWrap && cache->Flow.Current != nullptr);
         }
         SArena_EndTemp(scratchTemp);
@@ -2030,6 +2034,7 @@ namespace UI::TextCore
         cache->Flow.TextRevision = revision;
         cache->Flow.Invalid = false;
         cache->Flow.WrapWidth = wrapWidth;
+        cache->Flow.LineHeightMultiplier = normalizedLineHeight;
         cache->Flow.FontFamily = cache->Flow.Current->FontFamily;
         cache->Flow.FontSize = fontSize;
         cache->Flow.StyleFlags = styleFlags;
@@ -2447,8 +2452,9 @@ namespace UI::TextCore
     Rect32 LineRect(const Block& block, u32 lineIndex)
     {
         Rect32 rect = block.Content;
-        rect.Top = block.Top + (i32)((f32)((i64)lineIndex - (i64)block.FirstLine) * block.LineHeight);
-        rect.Bottom = rect.Top + (i32)ceilf(block.LineHeight);
+        const i64 rel = (i64)lineIndex - (i64)block.FirstLine;
+        rect.Top = block.Top + (i32)floorf((f32)rel * block.LineHeight);
+        rect.Bottom = block.Top + (i32)floorf((f32)(rel + 1) * block.LineHeight);
         return rect;
     }
 
@@ -2526,6 +2532,25 @@ namespace UI::TextCore
         }
     }
 
+    namespace
+    {
+        void FillLineBands(const Block& block, u32 firstLine, u32 lastLine, i32 left, i32 right, const LineBand* bands, u32 bandCount)
+        {
+            const Layout* layout = block.Layout;
+            if (!layout || !bands || bandCount == 0) return;
+            for (u32 i = firstLine; i < lastLine; i++)
+            {
+                const u32 paragraph = layout->Lines[i].ParagraphIndex;
+                const Rect32 row = LineRect(block, i);
+                for (u32 b = 0; b < bandCount; b++)
+                {
+                    if (bands[b].ParagraphIndex == paragraph)
+                        Renderer::FillRect({ left, row.Top, right, row.Bottom }, bands[b].Fill);
+                }
+            }
+        }
+    }
+
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const PaintLayers& layers, u16 decorations)
     {
@@ -2536,18 +2561,8 @@ namespace UI::TextCore
         if (layers.LineBands && layers.LineBandCount > 0)
         {
             const i32 sx = (i32)floorf(block.ScrollX);
-            const i32 left = block.Content.Left + sx;
-            const i32 right = block.Content.Right + sx + 1;
-            for (u32 i = prepared.FirstLine; i < endLine; i++)
-            {
-                const u32 paragraph = layout->Lines[i].ParagraphIndex;
-                const Rect32 row = LineRect(block, i);
-                for (u32 b = 0; b < layers.LineBandCount; b++)
-                {
-                    if (layers.LineBands[b].ParagraphIndex == paragraph)
-                        Renderer::FillRect({ left, row.Top, right, row.Bottom }, layers.LineBands[b].Fill);
-                }
-            }
+            FillLineBands(block, prepared.FirstLine, endLine, block.Content.Left + sx, block.Content.Right + sx + 1,
+                layers.LineBands, layers.LineBandCount);
         }
 
         const bool hasSelection = layers.SelectionEnd > layers.SelectionStart;
@@ -3252,13 +3267,65 @@ namespace UI::TextCore
             return changed;
         }
 
-        Renderer::TextAlign LineAlign(bool multiline) { return multiline ? Renderer::TextAlign::TopLeft : Renderer::TextAlign::MiddleLeft; }
-
         bool IsEditorActive(ElementID identity)
         {
             const KeyboardFocusInfo focus = GetKeyboardFocus();
             return focus.TargetID == identity && focus.State == KeyboardFocusState::Active;
         }
+    }
+
+    bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)
+    {
+        if (!state) return false;
+        if (!text && length)
+        {
+            Log::Error("TextCore: invalid replacement range");
+            return false;
+        }
+        if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
+        EnsureContent(state);
+
+        const u32 bufferLength = state->Buffer.Data->Length;
+        const u32 clampedStart = min(start, bufferLength);
+        const u32 clampedEnd = min(max(end, clampedStart), bufferLength);
+        if (clampedStart == clampedEnd && length == 0) return false;
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const SChar* insertText = text;
+        if (text && length > 0)
+        {
+            const uintptr_t p = (uintptr_t)text;
+            const uintptr_t first = (uintptr_t)state->Buffer.Data->Base;
+            const uintptr_t last = first + (size_t)bufferLength * sizeof(SChar);
+            if (p >= first && p <= last)
+            {
+                const size_t offset = (p - first) / sizeof(SChar);
+                if (length > bufferLength - offset)
+                {
+                    Log::Error("TextCore: aliased content exceeds the current buffer");
+                    SArena_EndScratch(scratch);
+                    return false;
+                }
+                insertText = SArena_PushCopy<SChar>(scratch.Arena, text, length);
+            }
+        }
+
+        if (UI::Internal::IsFrameDataActive() && state->PaintedFrame == UI::GetCurrentFrame())
+        {
+            const SString oldBuffer = state->Buffer;
+            RetireLiveLayoutAndContent(state);
+            EnsureContent(state);
+            if (oldBuffer.Data && oldBuffer.Data->Length > 0)
+            {
+                SString_Reserve(state->Buffer, oldBuffer.Data->Length + 1);
+                SString_InsertRange(state->Buffer, 0, oldBuffer.Data->Base, oldBuffer.Data->Length);
+            }
+        }
+
+        const bool changed = ReplaceRange(state, clampedStart, clampedEnd, insertText, length, false, scratch.Arena);
+        if (changed) state->Flow.Invalid = true;
+        SArena_EndScratch(scratch);
+        return changed;
     }
 
     Block FrameBlock(const Frame& frame, const Rect32& content)
@@ -3272,7 +3339,7 @@ namespace UI::TextCore
         block.LineHeight = frame.Multiline ? (frame.Layout ? frame.Layout->LineHeight : 0.0f) : (f32)(content.Bottom - content.Top);
         block.ScrollX = frame.ScrollX;
         block.ScrollY = frame.ScrollOffsetY;
-        block.Align = LineAlign(frame.Multiline);
+        block.Align = Renderer::TextAlign::MiddleLeft;
         return block;
     }
 
@@ -3467,7 +3534,30 @@ namespace UI::TextCore
         SArena_EndScratch(scratch);
     }
 
-    void PaintEdit(const EditRenderData& data, const Rect32& content)
+    void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    {
+        const Layout* layout = data.Frame.Layout;
+        const PaintLayers& layers = data.Highlights;
+        if (!layout || !layers.LineBands || layers.LineBandCount == 0) return;
+
+        Renderer::PushClipRect(bandBounds);
+        const bool translated = data.Frame.ScrollOffsetY != 0.0f;
+        if (translated)
+        {
+            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -data.Frame.ScrollOffsetY });
+        }
+
+        const Block block = FrameBlock(data.Frame, lineOrigin);
+        u32 firstLine = 0;
+        u32 lastLine = 0;
+        VisibleLines(block, &firstLine, &lastLine);
+        FillLineBands(block, firstLine, lastLine, bandBounds.Left, bandBounds.Right, layers.LineBands, layers.LineBandCount);
+
+        if (translated) Renderer::PopMatrix();
+        Renderer::PopClipRect();
+    }
+
+    void PaintEditContent(const EditRenderData& data, const Rect32& content)
     {
         Frame frame = data.Frame;
         frame.Focused = IsEditorActive(data.EditorIdentity);
@@ -3494,6 +3584,8 @@ namespace UI::TextCore
         PrepareLines(layout, firstLine, lastLine, &prepared, scratch.Arena);
 
         PaintLayers layers = data.Highlights;
+        layers.LineBands = nullptr;
+        layers.LineBandCount = 0;
         if (frame.Focused && hasText && hasSelection)
         {
             layers.SelectionStart = min(frame.Cursor, frame.Mark);
@@ -3502,7 +3594,7 @@ namespace UI::TextCore
             layers.MarkSelectionNewline = frame.Multiline;
         }
 
-        if (hasText || layers.LineBandCount > 0)
+        if (hasText)
         {
             DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, layers, layout->StyleFlags);
         }
@@ -3534,6 +3626,12 @@ namespace UI::TextCore
         SArena_EndScratch(scratch);
         if (translated) Renderer::PopMatrix();
         Renderer::PopClipRect();
+    }
+
+    void PaintEdit(const EditRenderData& data, const Rect32& content)
+    {
+        PaintLineBands(data, content, content);
+        PaintEditContent(data, content);
     }
 
     Palette PaletteFor(Color text)

@@ -220,6 +220,8 @@ namespace UI::ListCore
         f32 ContentWidth = 0.0f;
         f32 ViewportWidth = 0.0f;
         f32 ViewportHeight = 0.0f;
+        f32 LastBuiltContentHeight = -1.0f;
+        f32 MeasuredContentHeight = -1.0f;
         f32 RowHeight = 0.0f;
         f32 DividerHeight = 0.0f;
         f32 Stride = 0.0f;
@@ -240,9 +242,11 @@ namespace UI::ListCore
         i64* _FrameBuildRows = nullptr;
         u32 _FrameBuildRowsFrame = 0; // _FrameBuildRows is frame memory, good only in this frame
         i64 _FrameBuildCount = 0;
+        f32 _FrameViewportOverride = 0.0f;
         f32 _FrameViewportAssumed = 0.0f;
         u32 _BuiltFrame = 0;
         u8 _HorizontalSettled : 1 = false;
+        u8 _FrameNeedsMeasure : 1 = false;
     };
 
     namespace
@@ -340,6 +344,7 @@ namespace UI::ListCore
 
         f32 EffectiveViewportHeight(const State* state)
         {
+            if (state->_FrameViewportOverride > 0.0f) return state->_FrameViewportOverride;
             return state->ViewportHeight > 0.0f ? state->ViewportHeight : ColdViewportExtent();
         }
 
@@ -696,8 +701,7 @@ namespace UI::ListCore
             state->Stride = state->RowHeight + state->DividerHeight;
         }
 
-        ScrollCore::Metrics metrics = RefreshMetrics(state);
-        state->_FrameViewportAssumed = metrics.ViewportExtent;
+        const f32 contentHeight = ContentHeight(state);
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Column().Overflow(Overflow::Scroll).Clickable();
         ElementOptions scrollOptions = MergeElementOptions(options.ScrollOptions, defaults);
@@ -707,6 +711,30 @@ namespace UI::ListCore
         Element& scroll = MakeElement(id, scrollOptions, *options.Type);
         BeginParent(&scroll);
         state->_FrameScroll = &scroll;
+
+        const u32 frame = GetCurrentFrame();
+        const bool laidOut = state->_BuiltFrame != 0 && state->_BuiltFrame + 1 == frame;
+        if (laidOut)
+        {
+            state->ViewportWidth = (f32)(scroll.Geometry.ContentRect.Right - scroll.Geometry.ContentRect.Left);
+            state->ViewportHeight = (f32)(scroll.Geometry.ContentRect.Bottom - scroll.Geometry.ContentRect.Top);
+            state->MeasuredContentHeight = state->LastBuiltContentHeight;
+        }
+        state->LastBuiltContentHeight = contentHeight;
+
+        state->_FrameViewportOverride = 0.0f;
+        const bool fitResized = params.FitHeight && contentHeight != state->MeasuredContentHeight;
+        if (fitResized)
+        {
+            const f32 cap = params.MaxViewportHeight > 0.0f
+                ? min(params.MaxViewportHeight, ColdViewportExtent())
+                : ColdViewportExtent();
+            state->_FrameViewportOverride = min(contentHeight, cap);
+        }
+        state->_FrameNeedsMeasure = !laidOut || fitResized;
+
+        ScrollCore::Metrics metrics = RefreshMetrics(state);
+        state->_FrameViewportAssumed = metrics.ViewportExtent;
 
         if (options.HandleKeyboard) options.HandleKeyboard(state, &scroll, options.KeyboardContext);
 
@@ -806,16 +834,11 @@ namespace UI::ListCore
         EndParent();
         ElementResult contentResult = ResultFromElement(scroll);
 
-        const u32 frame = GetCurrentFrame();
-        const bool laidOut = state->_BuiltFrame != 0 && state->_BuiltFrame + 1 == frame;
-        state->_BuiltFrame = frame;
-        if (laidOut)
+        state->_BuiltFrame = GetCurrentFrame();
+        if (state->_FrameNeedsMeasure || EffectiveViewportHeight(state) != state->_FrameViewportAssumed)
         {
-            state->ViewportWidth = (f32)(scroll->Geometry.ContentRect.Right - scroll->Geometry.ContentRect.Left);
-            state->ViewportHeight = (f32)(scroll->Geometry.ContentRect.Bottom - scroll->Geometry.ContentRect.Top);
+            UI::RequestNextFrame(UI::FrameReason::Layout);
         }
-
-        if (!laidOut || EffectiveViewportHeight(state) != state->_FrameViewportAssumed) UI::RequestNextFrame(UI::FrameReason::Layout);
 
         if (horizontalScrollbarID && state->ContentWidth > 0.0f)
         {
@@ -831,7 +854,7 @@ namespace UI::ListCore
 
         if (scrollbarID)
         {
-            ScrollbarResult scrollbar = Scrollbar(scrollbarID, ScrollbarParams{ .ViewportExtent = state->ViewportHeight,
+            ScrollbarResult scrollbar = Scrollbar(scrollbarID, ScrollbarParams{ .ViewportExtent = EffectiveViewportHeight(state),
                                                                    .ContentExtent = ContentHeight(state),
                                                                    .ScrollPixels = ScrollPixels(state, FlexDirection::Column) });
 

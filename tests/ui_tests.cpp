@@ -387,6 +387,52 @@ namespace
         }
     };
 
+    struct FitListApp
+    {
+        struct State
+        {
+            UI::ListView::State* List = nullptr;
+            i64 Count = 3;
+            u16 ListMaxHeight = 0;
+            i64 BuiltEnd = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_Push<State>(permanentArena);
+            g->List = UI::ListView::MakeState();
+        }
+        static void Shutdown() { UI::ListView::ReleaseState(g->List); }
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column());
+            UI::BeginContainer(S("box"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizeFit()).MaxHeight(UI::SizePixels(400)).Column());
+            UI::ListView::Options opts = UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFit());
+            if (g->ListMaxHeight > 0) opts.MaxHeight(UI::SizePixels(g->ListMaxHeight));
+            UI::ListView::Begin(S("fit_list"), g->List, { .Rows = { .Count = g->Count, .UniformRowHeight = 28.0f } }, opts);
+            g->BuiltEnd = UI::ListView::LastVisibleRow(g->List);
+            for (i64 r = UI::ListView::FirstVisibleRow(g->List); r < g->BuiltEnd; r++)
+            {
+                UI::ListView::BeginRow(g->List);
+                UI::Text(S("lbl"), SString_Make(UI::GetArena(), 8, S("item"), 4));
+                UI::ListView::EndRow(g->List);
+            }
+            UI::ListView::End(g->List);
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+        static Host::Config Config()
+        {
+            Host::Config config = {};
+            config.AppName = S("LoopUIUiTests");
+            config.Initialize = Initialize;
+            config.Build = Build;
+            config.Shutdown = Shutdown;
+            return config;
+        }
+    };
+
     struct HotkeyApp
     {
         static inline bool s_withLater = false;
@@ -1775,6 +1821,42 @@ namespace
         CHECK(ListApp::g->Max == ListApp::c_rows * ListApp::c_rowHeight - 480.0f);
         CHECK(ListApp::g->Scroll == ListApp::g->Max);
         DO(app->Engine, "wait");
+        Close(app);
+    }
+
+    void FitHeightListGrowsWithoutEmptyBottom()
+    {
+        Session* app = OpenApp(FitListApp::Config());
+        DO(app->Engine, "wait");
+        CHECK(FitListApp::g->BuiltEnd == 3);
+
+        FitListApp::g->Count = 15;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(FitListApp::g->BuiltEnd == 15);
+        DO(app->Engine, "wait");
+        CHECK(FitListApp::g->BuiltEnd == 15);
+
+        FitListApp::g->Count = 0;
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "wait");
+        CHECK(FitListApp::g->BuiltEnd == 0);
+
+        FitListApp::g->Count = 15;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(FitListApp::g->BuiltEnd == 15);
+
+        // Large jump on a MaxHeight-capped FitHeight list must stay virtualized (never materialize all rows).
+        FitListApp::g->ListMaxHeight = 300;
+        FitListApp::g->Count = 3;
+        DO(app->Engine, "wait");
+        CHECK(FitListApp::g->BuiltEnd == 3);
+        FitListApp::g->Count = 10000;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(FitListApp::g->BuiltEnd >= 10);
+        CHECK(FitListApp::g->BuiltEnd < 40);
+        DO(app->Engine, "wait");
+        CHECK(FitListApp::g->BuiltEnd >= 10);
+        CHECK(FitListApp::g->BuiltEnd < 40);
         Close(app);
     }
 
@@ -5359,8 +5441,23 @@ namespace
         DO(engine, "wait --frames 2");
         DO(engine, "assert file_menu.open == true");
         Pointer(engine, S("move"), CenterOf(engine, S("edit")));
-        DO(engine, "wait --frames 2");
+        DO(engine, "wait --frames 1");
         DO(engine, "assert bar.openIndex == 1");
+        DO(engine, "assert file_menu.open == false");
+        DO(engine, "assert edit_menu.open == true");
+        Pointer(engine, S("move"), CenterOf(engine, S("view")));
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert bar.openIndex == 2");
+        DO(engine, "assert edit_menu.open == false");
+        DO(engine, "assert view_menu.open == true");
+        Pointer(engine, S("move"), CenterOf(engine, S("edit")));
+        DO(engine, "wait --frames 1");
+        Pointer(engine, S("move"), file);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert bar.openIndex == 0");
+        DO(engine, "assert file_menu.open == true");
+        DO(engine, "assert edit_menu.open == false");
+        DO(engine, "assert view_menu.open == false");
         DO(engine, "key escape --wait");
 
         Pointer(engine, S("move"), file);
@@ -7884,6 +7981,7 @@ namespace
             {
                 UI::TextEditor::Build(S("hl_editor"), Editor,
                     UI::TextEditor::Options{}
+                        .LineNumbers()
                         .Width(UI::SizePixels(360))
                         .Height(UI::SizePixels(90))
                         .Highlights(EditorHighlights));
@@ -7943,6 +8041,8 @@ namespace
             u32 editorYellowBg = 0;
             u32 editorRedUnderline = 0;
             u32 editorMagentaLine = 0;
+            u32 editorMagentaLeftEdge = 0;
+            u32 editorMagentaRightEdge = 0;
             u32 inputCyanBg = 0;
             u32 richOrangeUnderline = 0;
             u32 richCyanText = 0;
@@ -7961,7 +8061,12 @@ namespace
                         if (b > 170 && r < 90 && g < 160) editorBlue++;
                         if (r > 180 && g > 170 && b < 60) editorYellowBg++;
                         if (r > 180 && g < 80 && b < 80) editorRedUnderline++;
-                        if (x > 250 && r > 110 && g < 50 && b > 130) editorMagentaLine++;
+                        if (r > 110 && g < 50 && b > 130)
+                        {
+                            if (x > 250) editorMagentaLine++;
+                            if (x >= 10 && x <= 15) editorMagentaLeftEdge++;
+                            if (x >= 361 && x <= 366) editorMagentaRightEdge++;
+                        }
                     }
                     else if (y < 165)
                     {
@@ -7979,6 +8084,8 @@ namespace
             CHECK(editorYellowBg > 50);
             CHECK(editorRedUnderline > 8);
             CHECK(editorMagentaLine > 100);
+            CHECK(editorMagentaLeftEdge > 10);
+            CHECK(editorMagentaRightEdge > 10);
             CHECK(inputCyanBg > 40);
             CHECK(richOrangeUnderline > 8);
             CHECK(richCyanText > 10);
@@ -8005,6 +8112,97 @@ namespace
         DO(engine, "wait --frames 2");
         DO(engine, "assert hl_editor missing");
 
+        Close(app);
+    }
+
+    void LineRectsTileWithoutOverlap()
+    {
+        const f32 heights[] = { 16.0f, 16.3f, 17.5f, 18.75f };
+        for (f32 lh : heights)
+        {
+            for (u32 firstLine : { 0u, 5u })
+            {
+                UI::TextCore::Block block = {};
+                block.Content = { 0, 10, 400, 600 };
+                block.Top = 10;
+                block.LineHeight = lh;
+                block.FirstLine = firstLine;
+                Rect32 prev = UI::TextCore::LineRect(block, 0);
+                CHECK(prev.Bottom > prev.Top);
+                for (u32 i = 1; i < 30; i++)
+                {
+                    Rect32 cur = UI::TextCore::LineRect(block, i);
+                    CHECK(cur.Top == prev.Bottom);
+                    CHECK(cur.Bottom > cur.Top);
+                    prev = cur;
+                }
+            }
+        }
+    }
+
+    struct ReplaceRangeApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline f32 LineHeightMult = 0.0f;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            LineHeightMult = 0.0f;
+            Editor = UI::TextEditor::MakeState(1024);
+            UI::TextEditor::SetText(Editor, S("alpha\nbeta\ngamma"), 16);
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column());
+            {
+                if (UI::Button(S("replace_btn"), SString_Literal(frame, S("Replace"))).Activated())
+                {
+                    UI::TextEditor::ReplaceRange(Editor, 6, 10, S("// beta"), 7);
+                    UI::TextEditor::SelectRange(Editor, 6, 13, true);
+                }
+                UI::TextEditor::Build(S("ed"), Editor,
+                    UI::TextEditor::Options{}.FontSize(14).LineHeight(LineHeightMult).Width(UI::SizeFill()).Height(UI::SizePixels(200)));
+                if (UI::Button(S("shrink_after_btn"), SString_Literal(frame, S("Shrink"))).Activated())
+                {
+                    UI::TextEditor::ReplaceRange(Editor, 0, 19, S("ok"), 2);
+                }
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TextEditorReplaceRangeIsUndoable()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ReplaceRangeApp::Initialize;
+        config.Build = ReplaceRangeApp::Build;
+        config.Shutdown = ReplaceRangeApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        const f32 naturalLineHeight = UI::TextEditor::Viewport(ReplaceRangeApp::Editor).LineHeight;
+        ReplaceRangeApp::LineHeightMult = 1.6f;
+        DO(engine, "wait --frames 2");
+        const f32 expandedLineHeight = UI::TextEditor::Viewport(ReplaceRangeApp::Editor).LineHeight;
+        CHECK(expandedLineHeight > naturalLineHeight);
+        CHECK(expandedLineHeight >= 22.0f);
+        DO(engine, "click replace_btn --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        DO(engine, "key --action edit.undo --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ReplaceRangeApp::Editor)), S("alpha\nbeta\ngamma")) == 0);
+        DO(engine, "key --action edit.redo --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        // Mutating after TextEditor::Build in the same frame must keep the painted frame valid and stay undoable.
+        DO(engine, "click shrink_after_btn --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ReplaceRangeApp::Editor)), S("ok")) == 0);
+        DO(engine, "click ed --wait");
+        DO(engine, "key --action edit.undo --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
         Close(app);
     }
 
@@ -8156,6 +8354,151 @@ namespace
         StrongIDsApp::EmitEphemeral = false;
         DO(app->Engine, "wait --frames 3");
         CHECK(StrongIDsApp::PrunedTextNull);
+
+        Close(app);
+    }
+
+    struct PinnedTabsAlignmentApp
+    {
+        static inline UI::Tabs::State* Attached = nullptr;
+        static inline UI::Tabs::State* Detached = nullptr;
+        static inline UI::Tabs::State* Tight = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Attached = UI::Tabs::MakeState();
+            Detached = UI::Tabs::MakeState();
+            Tight = UI::Tabs::MakeState();
+        }
+
+        static void Shutdown()
+        {
+            UI::Tabs::ReleaseState(Attached);
+            UI::Tabs::ReleaseState(Detached);
+            UI::Tabs::ReleaseState(Tight);
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(UI::Sp(8)));
+            {
+                UI::Tabs::Item item = {};
+                item.StableID = 1;
+                item.Label = SString_Literal(frame, S("Tab"));
+
+                UI::Tabs::Options attachedOpts = UI::Tabs::Options{}.Small().Width(UI::SizeFill()).Height(UI::SizePixels(90));
+                attachedOpts.Bar.Height = 48;
+                UI::Tabs::Begin(S("attached"), Attached, attachedOpts);
+                UI::Tabs::BeginBar(Attached, &item, 1, 0);
+                UI::Tabs::EndBar(Attached);
+                UI::Tabs::BeginContent(Attached, S("attached_content"));
+                UI::Tabs::EndContent(Attached);
+                UI::Tabs::End(Attached);
+
+                UI::Tabs::Options detachedOpts = UI::Tabs::Options{}.Small().ShowCoverStrip(false).Width(UI::SizeFill()).Height(UI::SizePixels(90));
+                detachedOpts.Bar.Height = 48;
+                UI::Tabs::Begin(S("detached"), Detached, detachedOpts);
+                UI::Tabs::BeginBar(Detached, &item, 1, 0);
+                UI::Tabs::EndBar(Detached);
+                UI::Tabs::BeginContent(Detached, S("detached_content"));
+                UI::Tabs::EndContent(Detached);
+                UI::Tabs::End(Detached);
+
+                UI::Tabs::Options tightOpts = UI::Tabs::Options{}.Small().ShowCoverStrip(false).Width(UI::SizeFill()).Height(UI::SizePixels(60));
+                tightOpts.Bar.Height = 24;
+                UI::Tabs::Begin(S("tight"), Tight, tightOpts);
+                UI::Tabs::BeginBar(Tight, &item, 1, 0);
+                UI::Tabs::EndBar(Tight);
+                UI::Tabs::BeginContent(Tight, S("tight_content"));
+                UI::Tabs::EndContent(Tight);
+                UI::Tabs::End(Tight);
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void PinnedTabsBarAlignment()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = PinnedTabsAlignmentApp::Initialize;
+        config.Build = PinnedTabsAlignmentApp::Build;
+        config.Shutdown = PinnedTabsAlignmentApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        DO(app->Engine, "wait --frames 2");
+
+        auto Border = [&](const SChar* line, const SChar* field) { return QueryNumber(app->Engine, line, { S("geometry"), S("border"), field }); };
+
+        const u64 attBarTop = Border(S("query --id __tabs_bar --in attached --fields geometry.border"), S("y"));
+        const u64 attBarH = Border(S("query --id __tabs_bar --in attached --fields geometry.border"), S("height"));
+        const u64 attBarBottom = attBarTop + attBarH;
+        const u64 attTabTop = Border(S("query --id __tabs_item:1 --in attached --fields geometry.border"), S("y"));
+        const u64 attTabH = Border(S("query --id __tabs_item:1 --in attached --fields geometry.border"), S("height"));
+        const u64 attTabBottom = attTabTop + attTabH;
+        CHECK(attBarH == 48);
+        CHECK(attTabH > 0 && attTabH < attBarH);
+        CHECK(attTabBottom == attBarBottom);
+        CHECK(attTabTop > attBarTop);
+
+        const u64 detBarTop = Border(S("query --id __tabs_bar --in detached --fields geometry.border"), S("y"));
+        const u64 detBarH = Border(S("query --id __tabs_bar --in detached --fields geometry.border"), S("height"));
+        const u64 detBarBottom = detBarTop + detBarH;
+        const u64 detTabTop = Border(S("query --id __tabs_item:1 --in detached --fields geometry.border"), S("y"));
+        const u64 detTabH = Border(S("query --id __tabs_item:1 --in detached --fields geometry.border"), S("height"));
+        const u64 detTabBottom = detTabTop + detTabH;
+        const i64 detTopGap = (i64)detTabTop - (i64)detBarTop;
+        const i64 detBottomGap = (i64)detBarBottom - (i64)detTabBottom;
+        CHECK(detBarH == 48);
+        CHECK(detTabH > 0 && detTabH < detBarH);
+        CHECK(detTopGap > 0 && detBottomGap > 0);
+        CHECK(detTopGap - detBottomGap >= -1 && detTopGap - detBottomGap <= 1);
+
+        const u64 tightBarTop = Border(S("query --id __tabs_bar --in tight --fields geometry.border"), S("y"));
+        const u64 tightBarH = Border(S("query --id __tabs_bar --in tight --fields geometry.border"), S("height"));
+        const u64 tightBarBottom = tightBarTop + tightBarH;
+        const u64 tightTabTop = Border(S("query --id __tabs_item:1 --in tight --fields geometry.border"), S("y"));
+        const u64 tightTabH = Border(S("query --id __tabs_item:1 --in tight --fields geometry.border"), S("height"));
+        const u64 tightTabBottom = tightTabTop + tightTabH;
+        CHECK(tightBarH == 24);
+        CHECK(tightTabH > 0 && tightTabTop >= tightBarTop && tightTabBottom <= tightBarBottom);
+
+        Close(app);
+    }
+
+    struct IconButtonSquareApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(8)));
+            {
+                UI::IconButton(S("default_btn"), UI::IconId::Add, UI::ButtonOptions{}.Ghost());
+                UI::IconButton(S("uniform_pad"), UI::IconId::Search, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(UI::Sp(4))));
+                UI::IconButton(S("zero_pad"), UI::IconId::ArrowLeft, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(0)));
+                UI::IconButton(S("asym_pad"), UI::IconId::Add, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(UI::Sp(2), UI::Sp(16))));
+                UI::IconButton(S("explicit_w"), UI::IconId::Add, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(UI::Sp(4))).Width(UI::SizePixels(60)));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void IconButtonUniformPaddingStaysSquare()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = IconButtonSquareApp::Build;
+        Session* app = OpenApp(config, { 400, 200 });
+        DO(app->Engine, "wait --frames 2");
+
+        auto Border = [&](const SChar* line, const SChar* field) { return QueryNumber(app->Engine, line, { S("geometry"), S("border"), field }); };
+
+        CHECK(Border(S("query default_btn --fields geometry.border"), S("width")) == Border(S("query default_btn --fields geometry.border"), S("height")));
+        CHECK(Border(S("query uniform_pad --fields geometry.border"), S("width")) == Border(S("query uniform_pad --fields geometry.border"), S("height")));
+        CHECK(Border(S("query zero_pad --fields geometry.border"), S("width")) == Border(S("query zero_pad --fields geometry.border"), S("height")));
+        CHECK(Border(S("query asym_pad --fields geometry.border"), S("width")) > Border(S("query asym_pad --fields geometry.border"), S("height")));
+        CHECK(Border(S("query explicit_w --fields geometry.border"), S("width")) == 60);
+        CHECK(Border(S("query explicit_w --fields geometry.border"), S("width")) > Border(S("query explicit_w --fields geometry.border"), S("height")));
+
         Close(app);
     }
 
@@ -8210,6 +8553,7 @@ namespace
         { "BuildDiagnosticsAreRead", BuildDiagnosticsAreRead },
         { "ListKeepsViewportWhileAway", ListKeepsViewportWhileAway },
         { "ListMaxScrollBeforeLayout", ListMaxScrollBeforeLayout },
+        { "FitHeightListGrowsWithoutEmptyBottom", FitHeightListGrowsWithoutEmptyBottom },
         { "OffscreenHasNoWindow", OffscreenHasNoWindow },
         { "ContextIsolation", ContextIsolation },
         { "RandomInput", RandomInput },
@@ -8280,6 +8624,10 @@ namespace
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },
         { "TextHighlightsAndSharedFlattening", TextHighlightsAndSharedFlattening },
         { "StrongIDsAndElementIDText", StrongIDsAndElementIDText },
+        { "LineRectsTileWithoutOverlap", LineRectsTileWithoutOverlap },
+        { "TextEditorReplaceRangeIsUndoable", TextEditorReplaceRangeIsUndoable },
+        { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
+        { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
         { "Options", RunOptionsTests },
     };
 }

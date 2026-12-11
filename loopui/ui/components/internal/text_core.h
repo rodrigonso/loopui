@@ -74,6 +74,7 @@ namespace UI::TextCore
     SString PeekText(const State* state);
     u64 GetRevision(const State* state);
     void SetText(State* state, const SChar* text, u32 length);
+    bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length);
     void Clear(State* state);
 
     struct Line
@@ -122,7 +123,8 @@ namespace UI::TextCore
     const Layout* LayoutOf(const CachedLayout* cached);
 
     const Layout* ResolveLayout(State* state, SArena* scratch, f32 wrapWidth, const SChar* fontFamily,
-        u16 fontSize, u16 styleFlags, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0);
+        u16 fontSize, u16 styleFlags, const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0,
+        f32 lineHeightMultiplier = 0.0f);
     const Layout* GetLayout(const State* state);
 
     f32 UnwrappedContentWidth(const Layout* layout);
@@ -291,6 +293,8 @@ namespace UI::TextCore
         PaintLayers Highlights = {};
     };
     Block FrameBlock(const Frame& frame, const Rect32& content);
+    void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
+    void PaintEditContent(const EditRenderData& data, const Rect32& content);
     void PaintEdit(const EditRenderData& data, const Rect32& content);
     Palette PaletteFor(Color text);
     void CaptureEditData(SArena* arena, Json::Value* value, const EditRenderData& data, bool masked = false);

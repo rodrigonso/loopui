@@ -17,6 +17,7 @@ namespace UI::TextEditor
         TextCore::EditRenderData Edit = {};
         Color GutterColor = {};
         f32 GutterWidth = 0.0f;
+        u16 GutterRightPad = 0;
         bool LineNumbers = false;
     };
 
@@ -101,6 +102,12 @@ namespace UI::TextEditor
         state->RevealViewportWidth = -1.0f;
         state->RevealViewportHeight = -1.0f;
         state->FrameViewport = {};
+    }
+
+    bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)
+    {
+        if (!state) return false;
+        return TextCore::ReplaceRange(state->Edit, start, end, text, length);
     }
 
     void Clear(State* state)
@@ -213,7 +220,6 @@ namespace UI::TextEditor
             u32 lastLine = 0;
             TextCore::VisibleLines(block, &firstLine, &lastLine);
 
-            u16 gap = Sp(c_gutterGapDesign);
             for (u32 i = firstLine; i < lastLine; i++)
             {
                 bool startsLogicalLine = i == 0 || layout->Lines[i - 1].HardBreak;
@@ -223,9 +229,9 @@ namespace UI::TextEditor
                     SStr_Format(text, S("%u"), layout->Lines[i].ParagraphIndex + 1);
                     Rect32 row = TextCore::LineRect(block, i);
                     row.Left = gutter.Left;
-                    row.Right = gutter.Right - (i32)gap;
+                    row.Right = gutter.Right - (i32)d->GutterRightPad;
                     Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->FontFamily, layout->FontSize,
-                        Renderer::TextAlign::TopRight, Renderer::TextOverflow::Visible, layout->StyleFlags);
+                        Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Visible, layout->StyleFlags);
                 }
             }
 
@@ -241,8 +247,11 @@ namespace UI::TextEditor
             if (!d->Edit.Frame.Layout) return;
 
             Rect32 content = element->Geometry.ContentRect;
+            Rect32 fullWidth = element->Geometry.PaddingRect;
+            Rect32 bandBounds = { fullWidth.Left, content.Top, fullWidth.Right, content.Bottom };
+            TextCore::PaintLineBands(d->Edit, bandBounds, content);
             if (d->LineNumbers) RenderGutter(d, content);
-            TextCore::PaintEdit(d->Edit, TextRect(content, d->GutterWidth));
+            TextCore::PaintEditContent(d->Edit, TextRect(content, d->GutterWidth));
         }
 
         void SetScroll(State* state, ScrollCore::Pt pt)
@@ -331,18 +340,23 @@ namespace UI::TextEditor
 
         f32 wrapWidth = options._WrapText ? max(0.0f, state->ViewportWidth) : 0.0f;
         const TextCore::Layout* layout =
-            TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
+            TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags, nullptr, 0, options._LineHeight);
 
         f32 gutterWidth = 0.0f;
+        const u16 defaultGutterPad = Sp(c_gutterGapDesign);
+        const u16 gutterLeftPad = options._GutterLeftPad.Or(defaultGutterPad);
+        const u16 gutterRightPad = options._GutterRightPad.Or(defaultGutterPad);
         if (options._LineNumbers)
         {
             u32 digits = 1;
             for (u32 value = layout->ParagraphCount; value >= 10; value /= 10) digits++;
+            const u32 minDigits = min(max(1u, options._GutterMinDigits), 15u);
+            if (digits < minDigits) digits = minDigits;
 
             SChar sample[16] = {};
             for (u32 i = 0; i < digits; i++) sample[i] = u'0';
             Size16 measured = Renderer::MeasureString(sample, digits, fontFamily, fontSize, styleFlags);
-            gutterWidth = (f32)measured.Width + (f32)Sp(c_gutterGapDesign) * 2.0f;
+            gutterWidth = (f32)gutterLeftPad + (f32)measured.Width + (f32)gutterRightPad;
         }
 
         Result::Data* renderData = &outer.DataAs<Result>();
@@ -418,7 +432,7 @@ namespace UI::TextEditor
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
         const bool changed = outcome.Changed;
 
-        if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags);
+        if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, fontFamily, fontSize, styleFlags, nullptr, 0, options._LineHeight);
         u32 cursor = TextCore::GetCursor(state->Edit);
 
         if (outcome.CaretMoved || state->RevealSelectionRequested)
@@ -431,6 +445,7 @@ namespace UI::TextEditor
         renderData->Edit.Palette = TextCore::PaletteFor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
         renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
         renderData->GutterWidth = gutterWidth;
+        renderData->GutterRightPad = gutterRightPad;
         renderData->LineNumbers = options._LineNumbers;
 
         const ScrollCore::Pt framePt = ScrollPt(state);

@@ -12,7 +12,11 @@ namespace UI::TextEditor
         TextHighlightCallback _Highlights = nullptr;
         void* _HighlightsUserData = nullptr;
 
+        f32 _LineHeight = 0.0f;
         u32 _MaxLength = 0;
+        u32 _GutterMinDigits = 1;
+        Opt<u16> _GutterLeftPad = {};
+        Opt<u16> _GutterRightPad = {};
         u8 _AutoFocus : 1 = false;
         u8 _WrapText : 1 = true;
         u8 _LineNumbers : 1 = false;
@@ -60,6 +64,22 @@ namespace UI::TextEditor
             _ScrollPastEnd = v;
             return *this;
         }
+        Options& LineHeight(f32 multiplier)
+        {
+            _LineHeight = multiplier;
+            return *this;
+        }
+        Options& GutterMinDigits(u32 digits)
+        {
+            _GutterMinDigits = digits;
+            return *this;
+        }
+        Options& GutterPadding(u16 left, u16 right)
+        {
+            _GutterLeftPad = left;
+            _GutterRightPad = right;
+            return *this;
+        }
         Options& Highlights(TextHighlightCallback fn, void* userData = nullptr)
         {
             _Highlights = fn;
@@ -86,6 +106,7 @@ namespace UI::TextEditor
     SString Text(State* state);
     u64 Revision(const State* state);
     void SetText(State* state, const SChar* text, u32 length);
+    bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length);
     void Clear(State* state);
 
     struct SelectionRange

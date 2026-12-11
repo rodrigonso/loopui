@@ -12,8 +12,10 @@ namespace UI::DropdownMenu
     void ReleaseState(State* state);
 
     bool IsOpen(const State* state);
+    bool IsShowing(const State* state);
     void Open(State* state);
     void Close(State* state);
+    void Reset(State* state);
 
     bool ContainsPoint(const State* state, Point32 point);
 

@@ -772,7 +772,7 @@ namespace UI::TreeView
         defaults.Layout.Padding = CollectionRowPadding();
         defaults.Layout.Direction = FlexDirection::Row;
         defaults.Layout.AlignItems = AlignItems::Center;
-        defaults.Style.BorderRadius = state->_FrameOuter ? state->_FrameOuter->Style.BorderRadius : BorderRadius(rowCR);
+        defaults.Style.BorderRadius = BorderRadius(rowCR);
         if (isSelected)
         {
             defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
