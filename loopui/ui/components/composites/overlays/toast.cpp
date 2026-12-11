@@ -58,7 +58,7 @@ namespace UI::Toast
         Json::ObjectSet(arena, &value, S("message"), CaptureString(arena, data.Message));
         Json::ObjectSet(arena, &value, S("action"), CaptureString(arena, data.Action));
         Json::ObjectSet(arena, &value, S("kind"), Json::MakeString(arena, c_kindNames[(u32)data.Kind]));
-        Json::ObjectSet(arena, &value, S("handle"), data.Handle ? Json::MakeNumber(data.Handle) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("handle"), data.Handle.IsValid() ? Json::MakeNumber(data.Handle.Value) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("sticky"), Json::MakeBool(data.Sticky));
         return value;
     }
@@ -67,7 +67,7 @@ namespace UI::Toast
     {
         struct Entry
         {
-            Toast::Handle ID = 0;
+            Toast::Handle ID = {};
             SString Title = {};
             SString Message = {};
             SString Action = {};
@@ -76,7 +76,7 @@ namespace UI::Toast
             u64 RemainingUs = 0;
             u64 LastTickUs = 0;
             AnimFloat Presence = {};
-            ElementID CardID = 0;
+            ElementID CardID = {};
             u8 Leaving : 1 = false;
             u8 Paused : 1 = false;
         };
@@ -87,7 +87,7 @@ namespace UI::Toast
         u32 Capacity = 0;
         u32 SlotCapacity = 0;
         u32 Count = 0;
-        Toast::Handle NextHandle = 1;
+        u32 NextHandle = 1;
 
         Element* BuildRegion = nullptr;
         ElementOptions BuildCardOptions = {};
@@ -106,7 +106,7 @@ namespace UI::Toast
     {
         void RemoveAt(State* state, u32 orderIndex)
         {
-            state->Slots[state->Order[orderIndex]].ID = 0;
+            state->Slots[state->Order[orderIndex]].ID = {};
             for (u32 i = orderIndex + 1; i < state->Count; ++i)
             {
                 state->Order[i - 1] = state->Order[i];
@@ -116,7 +116,7 @@ namespace UI::Toast
 
         State::Entry* Find(State* state, Toast::Handle handle)
         {
-            if (!state || handle == 0) return nullptr;
+            if (!state || !handle.IsValid()) return nullptr;
             for (u32 i = 0; i < state->Count; ++i)
             {
                 State::Entry& entry = state->Slots[state->Order[i]];
@@ -219,12 +219,12 @@ namespace UI::Toast
             }
             if (!SString_IsEmpty(item.Action))
             {
-                controls.Action = Button(KeyedID(S("toast_action"), item.Handle), item.Action,
+                controls.Action = Button(KeyedID(S("toast_action"), item.Handle.Value), item.Action,
                     ButtonOptions{}.Secondary().Size(controlSize).AlignSelf(AlignSelf::Start).Margin(Margin(Sp(Theme::Spacing::XS), 0, 0, 0)));
             }
             EndContainer();
 
-            controls.Close = IconButton(KeyedID(S("toast_close"), item.Handle), Icons::Id::Close, ButtonOptions{}.Ghost().Size(controlSize));
+            controls.Close = IconButton(KeyedID(S("toast_close"), item.Handle.Value), Icons::Id::Close, ButtonOptions{}.Ghost().Size(controlSize));
             return controls;
         }
     }
@@ -253,7 +253,7 @@ namespace UI::Toast
 
     Handle Show(State* state, const Params& params)
     {
-        if (!state) return 0;
+        if (!state) return {};
         if (Count(state) >= state->Capacity)
         {
             for (u32 i = 0; i < state->Count; ++i)
@@ -267,13 +267,13 @@ namespace UI::Toast
         if (state->Count == state->SlotCapacity) RemoveAt(state, 0);
 
         u32 slot = 0;
-        while (state->Slots[slot].ID != 0)
+        while (state->Slots[slot].ID.IsValid())
         {
             slot++;
         }
 
         State::Entry& entry = state->Slots[slot];
-        entry.ID = state->NextHandle++;
+        entry.ID = Handle(state->NextHandle++);
         if (state->NextHandle == 0) state->NextHandle = 1;
         CopyInto(state->Arena, entry.Title, params.Title, c_titleLimit);
         CopyInto(state->Arena, entry.Message, params.Message, c_messageLimit);
@@ -282,7 +282,7 @@ namespace UI::Toast
         entry.DurationMs = params.DurationMs;
         entry.RemainingUs = (u64)params.DurationMs * 1000;
         entry.LastTickUs = 0;
-        entry.CardID = 0;
+        entry.CardID = {};
         entry.Leaving = false;
         entry.Paused = false;
         Snap(&entry.Presence, 0.0f);
@@ -368,21 +368,21 @@ namespace UI::Toast
         state->BuildItemOpen = true;
 
         const f32 presence = entry.Presence.Value;
-        const Element* lastCard = entry.CardID.IsValid() ? GetElement(entry.CardID) : nullptr;
+        const Element* lastCard = GetElement(entry.CardID);
         const i32 cardHeight = lastCard ? lastCard->Geometry.BorderRect.Bottom - lastCard->Geometry.BorderRect.Top : 0;
         const i32 extent = cardHeight + state->BuildGap;
 
         ElementOptions slotOptions =
             ElementOptions{}.Width(SizeFit()).Column().AlignItems(state->BuildRight ? AlignItems::End : AlignItems::Start).FlexShrink(0);
         slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePixels((u16)max(0, (i32)(presence * extent + 0.5f)));
-        BeginContainer(KeyedID(S("__slot"), entry.ID), slotOptions);
+        BeginContainer(KeyedID(S("__slot"), entry.ID.Value), slotOptions);
 
         const ElementOptions resolvedCard =
             FinalizeCardOptions(MergeElementOptions(cardOptions, state->BuildCardOptions), state->BuildCardOptions.Layout.Margin.Or(Margin{}));
         const SString title = SString_IsEmpty(entry.Title) ? SString{} : CopyFrameString(entry.Title);
         const SString message = SString_IsEmpty(entry.Message) ? SString{} : CopyFrameString(entry.Message);
         const SString action = SString_IsEmpty(entry.Action) ? SString{} : CopyFrameString(entry.Action);
-        Element& card = BeginContainer<ItemResult>(KeyedID(S("toast"), entry.ID), resolvedCard);
+        Element& card = BeginContainer<ItemResult>(KeyedID(S("toast"), entry.ID.Value), resolvedCard);
         card.DataAs<ItemResult>() = { title, message, action, entry.Kind, entry.ID, entry.DurationMs == 0 };
         if (presence < 1.0f)
         {
@@ -426,7 +426,7 @@ namespace UI::Toast
         if (!state) return {};
         Begin(id, state, options);
 
-        Handle actionToast = 0;
+        Handle actionToast = {};
         Item item;
         while (BeginItem(state, &item))
         {

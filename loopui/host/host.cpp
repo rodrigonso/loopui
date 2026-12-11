@@ -100,8 +100,8 @@ namespace Host
 
             auto IdText = [frame](UI::ElementID id) -> const SChar*
             {
-                if (id == 0) return S("(none)");
-                if (id.Text) return id.Text;
+                if (!id.IsValid()) return S("(none)");
+                if (const SChar* name = UI::GetElementIDText(id)) return name;
 
                 constexpr u32 capacity = 24;
                 SChar* text = SArena_PushArrayRaw<SChar>(frame, capacity);
@@ -532,7 +532,7 @@ namespace Host
                 {
                     Context* ctx = (Context*)user;
                     ctx->FrameReasons |= reason;
-                    const u64 elementId = ctx->Ui ? UI::Internal::CurrentFrameElementID() : 0;
+                    const UI::ElementID elementId = ctx->Ui ? UI::Internal::CurrentFrameElementID() : UI::ElementID{};
                     for (u32 i = 0; i < ctx->FrameRequesterCount; ++i)
                     {
                         if (ctx->FrameRequesters[i].ElementID == elementId)

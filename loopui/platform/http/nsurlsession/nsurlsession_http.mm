@@ -63,7 +63,7 @@ namespace Http
 - (Http::RequestId)requestIdForTask:(NSURLSessionTask*)task
 {
     long long value = task.taskDescription.longLongValue;
-    return value > 0 && value <= UINT32_MAX ? (Http::RequestId)value : Http::InvalidRequestId;
+    return value > 0 && value <= UINT32_MAX ? Http::RequestId((u32)value) : Http::InvalidRequestId;
 }
 
 - (void)URLSession:(NSURLSession*)session
@@ -579,7 +579,7 @@ namespace Http
                         QueueSyntheticCompletion(requestId, Error::Transport, NSURLErrorDomain, NSURLErrorUnknown);
                         return;
                     }
-                    task.taskDescription = [NSString stringWithFormat:@"%u", requestId];
+                    task.taskDescription = [NSString stringWithFormat:@"%u", requestId.Value];
 
                     bool installed = false;
                     SLock* lock = Internal::SystemLock();

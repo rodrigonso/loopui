@@ -80,9 +80,10 @@ namespace Http
         {
             for (;;)
             {
-                const RequestId id = system->NextRequestId++;
-                if (system->NextRequestId == InvalidRequestId) system->NextRequestId = 1;
-                if (id != InvalidRequestId && !Internal::FindSlotByIdLocked(id)) return id;
+                const u32 raw = system->NextRequestId++;
+                if (system->NextRequestId == 0) system->NextRequestId = 1;
+                const RequestId id(raw);
+                if (id.IsValid() && !Internal::FindSlotByIdLocked(id)) return id;
             }
         }
 
@@ -127,7 +128,7 @@ namespace Http
 
         void Complete(void* data)
         {
-            const RequestId requestId = (RequestId)(uintptr_t)data;
+            const RequestId requestId((u32)(uintptr_t)data);
             HTTPSystem* system = g_httpSystem;
             if (!system) return;
 
@@ -225,7 +226,7 @@ namespace Http
         Slot* FindSlotByIdLocked(RequestId requestId)
         {
             HTTPSystem* system = g_httpSystem;
-            if (!system) return nullptr;
+            if (!system || !requestId.IsValid()) return nullptr;
             for (u32 i = 0; i < c_maxRequestSlots; i++)
             {
                 if (system->Slots[i].Public.Id == requestId) return &system->Slots[i];
@@ -317,7 +318,7 @@ namespace Http
                 else
                 {
                     slot->EventPosted = 1;
-                    EventQueue::Call(slot->Completions, Complete, (void*)(uintptr_t)requestId);
+                    EventQueue::Call(slot->Completions, Complete, (void*)(uintptr_t)requestId.Value);
                 }
             }
             SLockRelease(&system->Lock);

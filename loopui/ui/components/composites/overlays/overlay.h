@@ -19,7 +19,7 @@ namespace UI::Overlay
     {
         u8 IsOpen : 1 = false;
         u8 PendingClose : 1 = false;
-        ElementID PanelID = 0;
+        ElementID PanelID = {};
         AnimFloat Presence = {};
     };
 
@@ -86,7 +86,7 @@ namespace UI::Overlay
 
     struct FlyoutState : State
     {
-        ElementID SurfaceID = 0;
+        ElementID SurfaceID = {};
         u8 BackdropDismissed : 1 = false;
     };
 

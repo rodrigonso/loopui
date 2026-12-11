@@ -173,7 +173,7 @@ namespace UI
         outer.Style.Layer = Layer::Chrome;
 
         Element& outerElement = BeginContainer<AppBarResult>(id, outer);
-        outerElement.DataAs<AppBarResult>() = { {}, metrics, false, false, justify, 0, (bool)options.Content.Layout.Width };
+        outerElement.DataAs<AppBarResult>() = { {}, metrics, false, false, justify, {}, (bool)options.Content.Layout.Width };
 
         if (justify == JustifyContent::Center || justify == JustifyContent::End)
         {
@@ -219,7 +219,7 @@ namespace UI
             }
             else
             {
-                if (const Element* lead = data.LeadingDragArea.IsValid() ? GetElement(data.LeadingDragArea) : nullptr)
+                if (const Element* lead = GetElement(data.LeadingDragArea))
                 {
                     AddAppBarDragArea(lead->Geometry.BorderRect);
                 }

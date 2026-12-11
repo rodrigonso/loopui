@@ -173,13 +173,14 @@ IDs are scoped by parent: use `S("title")` in each row, but give sibling rows di
 keys. `UI::KeyedID(S("row"), modelKey)` generates a frame-local name; collections do this
 automatically from row keys, so reordering or virtualizing rows does not rename them.
 
-`ElementID` holds a scoped numeric `Value` and the full, interned UTF-16 `Text`. Equality uses
-`Value`. `Text` is valid while its element is in the pool; `GetHotID`, `GetActiveID` and
-`GetKeyboardFocus` look it up from the live element, and return null `Text` once it is gone. An
-`ElementID` you keep after its element is pruned still identifies it by `Value`, but its `Text`
-may have been reclaimed: interned text that no live element uses is freed once it builds up, so
-ids that come and go (keyed rows scrolling through a list) do not grow memory without bound.
-There is no separate automation name or diagnostic-only ID table.
+`ElementID` is an 8-byte strong handle wrapping the scoped numeric `Value` (`IsValid()`,
+`explicit operator bool()`, `==`, `!=`); raw integers do not convert implicitly to `ElementID`.
+The interned UTF-16 name lives on the live `Element` (`IDText`) and is queried safely via
+`UI::GetElementIDText(ElementID)`, which returns `nullptr` for invalid or pruned elements.
+An `ElementID` kept after its element is pruned still identifies it by `Value` without holding a
+pointer into interned string storage; interned text that no live element uses is freed once it
+builds up, so ids that come and go (keyed rows scrolling through a list) do not grow memory
+without bound. There is no separate automation name or diagnostic-only ID table.
 
 An element exposes:
 

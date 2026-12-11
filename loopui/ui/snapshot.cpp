@@ -326,7 +326,7 @@ namespace UI
             {
                 if (!Json::IsObject(&v) || v.ObjectValue.Count) Json::ObjectSet(arena, &r, key, v);
             };
-            field(S("id"), Json::MakeString(arena, el.ID.Text));
+            field(S("id"), Json::MakeString(arena, el.IDText));
             field(S("elementId"), w.ID(el.ID));
             field(S("type"), Json::MakeString(arena, el.Type->Name));
             if (Json::IsString(&name)) field(S("name"), name);

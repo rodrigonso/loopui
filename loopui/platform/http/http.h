@@ -4,8 +4,19 @@
 
 namespace Http
 {
-    using RequestId = u32;
-    inline constexpr RequestId InvalidRequestId = 0;
+    struct RequestId
+    {
+        u32 Value = 0;
+
+        constexpr RequestId() = default;
+        constexpr explicit RequestId(u32 value) : Value(value) {}
+        constexpr bool IsValid() const { return Value != 0; }
+        constexpr explicit operator bool() const { return Value != 0; }
+        constexpr bool operator==(RequestId other) const { return Value == other.Value; }
+        constexpr bool operator!=(RequestId other) const { return Value != other.Value; }
+    };
+    static_assert(sizeof(RequestId) == 4);
+    inline constexpr RequestId InvalidRequestId = {};
 
     struct Response;
 

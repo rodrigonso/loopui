@@ -251,7 +251,7 @@ namespace UI
             ResizeStringBuckets(ctx, bucketCount);
             SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element)
             {
-                if (element.ID.Text) element.ID.Text = InternString(element.ID.Text, HashString(element.ID.Text));
+                if (element.IDText) element.IDText = InternString(element.IDText, HashString(element.IDText));
             });
             SArena_Reset(previous);
             table.BytesAfterCompaction = StringArena(ctx)->Used;
@@ -468,9 +468,10 @@ namespace UI
             return element;
         }
 
-        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const ElementOptionsData& options, const ElementType& type)
+        Element& MakeElementImpl(Context* ctx, Element* element, ElementID elementId, const SChar* idText, const ElementOptionsData& options,
+            const ElementType& type)
         {
-            Crash::NoteElement(elementId.Text, ctx->CurrentParent ? ctx->CurrentParent->ID.Text : nullptr);
+            Crash::NoteElement(idText, ctx->CurrentParent ? ctx->CurrentParent->IDText : nullptr);
 
             const bool wasVisible = element->Internal.Visible;
             const bool wasScrollable = element->Internal.Scrollable;
@@ -480,7 +481,7 @@ namespace UI
             {
                 SChar message[256];
                 SStr_Format(message, S("UI::MakeElement: element id '%s' was used twice in one frame (0x%llx)."),
-                    elementId.Text ? elementId.Text : S("(implicit)"), (unsigned long long)elementId.Value);
+                    idText ? idText : S("(implicit)"), (unsigned long long)elementId.Value);
                 S_FAIL(message);
             }
 
@@ -491,8 +492,9 @@ namespace UI
                 element->Data = AllocateElementData(type);
             }
             element->ID = elementId;
+            element->IDText = idText;
             ctx->BuiltThisFrame++;
-            Perf::ElementBuilt(&element->PerfPlace, elementId.Value, elementId.Text, isFirstFrame);
+            Perf::ElementBuilt(&element->PerfPlace, elementId.Value, idText, isFirstFrame);
 
             Element* oldFirst = isFirstFrame ? nullptr : FirstChildOf(element);
             if (oldFirst && oldFirst->State.LastFrameUsed == ctx->CurrentFrame) oldFirst = nullptr;
@@ -587,8 +589,12 @@ namespace UI
             element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
             element->VisualTransform = {};
 
-            if (ctx->Floating.RootClaimID == UINT64_MAX) ctx->Floating.RootClaimID = elementId;
-            element->State.FloatingRootID = ctx->Floating.RootClaimID.Value;
+            if (ctx->Floating.AwaitingRootClaim)
+            {
+                ctx->Floating.RootClaimID = elementId;
+                ctx->Floating.AwaitingRootClaim = false;
+            }
+            element->State.FloatingRootID = ctx->Floating.RootClaimID;
 
             element->Hierarchy.Parent = ctx->CurrentParent;
             element->LogicalParent = ctx->CurrentLogicalParent;
@@ -640,7 +646,7 @@ namespace UI
             for (u32 i = min(count, c_shown); i > 0; --i)
             {
                 SStr_Append(message, S("'"));
-                SStr_Append(message, open[i - 1]->ID.Text ? open[i - 1]->ID.Text : S("?"));
+                SStr_Append(message, open[i - 1]->IDText ? open[i - 1]->IDText : S("?"));
                 SStr_Append(message, i > 1 ? S("' > ") : S("'"));
             }
             SStr_Append(message, S(". A Begin is missing its End: the innermost may be the one, or may have been closed by an End meant for another."));
@@ -979,12 +985,12 @@ namespace UI
         const u64 textHash = HashString(id);
         u64 idValue = 0;
         Element* element = AcquireElement(ctx, textHash, &idValue);
-        const SChar* internedText = element->ID.Text;
+        const SChar* internedText = element->IDText;
         if (!internedText) internedText = InternString(id, textHash);
 #if defined(_DEBUG)
         else S_FAIL_IF(SStr_Compare(internedText, id) != 0, S("Element ID hash collision"));
 #endif
-        return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
+        return MakeElementImpl(ctx, element, ElementID(idValue), internedText, options, type);
     }
 
     Element& MakeElement(const SChar* prefix, u64 key, const ElementOptionsData& options, const ElementType& type)
@@ -994,7 +1000,7 @@ namespace UI
         const u64 textHash = HashKeyed(prefix, key);
         u64 idValue = 0;
         Element* element = AcquireElement(ctx, textHash, &idValue);
-        const SChar* internedText = element->ID.Text;
+        const SChar* internedText = element->IDText;
         if (!internedText)
         {
             SChar stackBuf[128];
@@ -1007,20 +1013,26 @@ namespace UI
             S_FAIL_IF(SStr_Compare(internedText, FormatKeyedInto(prefix, key, stackBuf, 128)) != 0, S("Element ID hash collision"));
         }
 #endif
-        return MakeElementImpl(ctx, element, { idValue, internedText }, options, type);
+        return MakeElementImpl(ctx, element, ElementID(idValue), internedText, options, type);
     }
 
-    Element* GetElement(ElementID ID) { return SSparseSet_Find(&g_Context->ElementPool, ID.Value); }
+    Element* GetElement(ElementID ID) { return g_Context && ID.IsValid() ? SSparseSet_Find(&g_Context->ElementPool, ID.Value) : nullptr; }
+
+    const SChar* GetElementIDText(ElementID ID)
+    {
+        const Element* el = GetElement(ID);
+        return el ? el->IDText : nullptr;
+    }
 
     void Internal::RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
 
-    u64 Internal::CurrentFrameElementID()
+    ElementID Internal::CurrentFrameElementID()
     {
         const Context* ctx = g_Context;
-        if (!ctx) return 0;
-        if (ctx->RenderingElement) return ctx->RenderingElement->ID.Value;
-        if (ctx->CurrentParent && ctx->CurrentParent != ctx->RootElement) return ctx->CurrentParent->ID.Value;
-        return 0;
+        if (!ctx) return {};
+        if (ctx->RenderingElement) return ctx->RenderingElement->ID;
+        if (ctx->CurrentParent && ctx->CurrentParent != ctx->RootElement) return ctx->CurrentParent->ID;
+        return {};
     }
 
     const Element* GetRootElement()
@@ -1034,7 +1046,7 @@ namespace UI
         if (!g_Context || !parent || parent->State.LastFrameUsed != g_Context->CurrentFrame || !id) return nullptr;
         u64 childID = HashCombine(parent->ID.Value, HashString(id));
         if (childID == 0) childID = 1;
-        const Element* child = SSparseSet_Find(&g_Context->ElementPool, childID);
+        const Element* child = GetElement(ElementID(childID));
         return child && child->State.LastFrameUsed == g_Context->CurrentFrame && VisualParentOf(child) == parent ? child : nullptr;
     }
 
@@ -1088,11 +1100,12 @@ namespace UI
         auto& f = ctx->Floating;
         S_FAIL_IF(f.Depth >= Internal::FloatingState::MAX_DEPTH);
         auto& cc = ctx->ChildCursor;
-        f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer, cc.Depth };
+        f.Stack[f.Depth++] = { ctx->CurrentParent, ctx->CurrentLogicalParent, f.RootClaimID, f.CurrentLayer, cc.Depth, f.AwaitingRootClaim };
         ctx->CurrentParent = ctx->RootElement;
         SyncParentPerfScope(ctx);
         f.CurrentLayer = layer;
-        f.RootClaimID = UINT64_MAX;
+        f.RootClaimID = {};
+        f.AwaitingRootClaim = true;
         if (cc.Depth < Internal::ChildCursorState::MAX_DEPTH) cc.Next[cc.Depth] = nullptr;
         cc.Depth++;
         cc.PendingParent = cc.PendingFirst = nullptr;
@@ -1106,6 +1119,7 @@ namespace UI
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(S("A floating layer"));
         const auto& saved = f.Stack[--f.Depth];
         f.RootClaimID = saved.FloatingRootID;
+        f.AwaitingRootClaim = saved.AwaitingRootClaim;
         f.CurrentLayer = saved.FloatingLayer;
         ctx->CurrentParent = saved.Parent;
         ctx->CurrentLogicalParent = saved.LogicalParent;
@@ -1322,7 +1336,7 @@ namespace UI
         {
             SChar message[384];
             SStr_Format(message, S("Expected a '%s' element, but '%s' is a '%s'. When this is a component's End, the element open is not the one it began: a Begin and End are unbalanced."),
-                type.Name, element.ID.Text ? element.ID.Text : S("?"), element.Type ? element.Type->Name : S("?"));
+                type.Name, element.IDText ? element.IDText : S("?"), element.Type ? element.Type->Name : S("?"));
             S_FAIL(message);
         }
     }

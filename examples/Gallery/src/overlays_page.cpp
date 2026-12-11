@@ -28,7 +28,7 @@ namespace Gallery
             UI::Sheet::State* Sheet = nullptr;
             UI::TextInput::State* Name = nullptr;
             UI::Sheet::Side SheetSide = UI::Sheet::Side::Right;
-            UI::Toast::Handle Undoable = 0;
+            UI::Toast::Handle Undoable = {};
             bool ShowArchived = true;
             bool CompactRows = false;
             bool Updates = true;
@@ -341,7 +341,7 @@ namespace Gallery
             const UI::Toast::Result toasts = UI::Toast::Build(S("toast_stack"), g->Toasts);
             if (toasts.ActionToast && toasts.ActionToast == g->Undoable)
             {
-                g->Undoable = 0;
+                g->Undoable = {};
                 ShowToast(UI::Toast::Kind::Success, S("Note restored"), S("It is back in your notes."));
             }
         }

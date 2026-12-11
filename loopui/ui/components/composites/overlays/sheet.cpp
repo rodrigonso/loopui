@@ -77,7 +77,7 @@ namespace UI::Sheet
         {
             const bool bottom = side == Sheet::Side::Bottom;
             i32 extent = bottom ? (i32)window.Height : (i32)window.Width;
-            if (const Element* last = state->PanelID.IsValid() ? GetElement(state->PanelID) : nullptr)
+            if (const Element* last = GetElement(state->PanelID))
             {
                 const Rect32 rect = last->Geometry.BorderRect;
                 const i32 measured = bottom ? rect.Bottom - rect.Top : rect.Right - rect.Left;

@@ -8,6 +8,7 @@
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/text.h"
+#include "loopui/platform/http/http.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/host/host_internal.h"
@@ -55,6 +56,7 @@
 #include "loopui/ui/settings.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include <stdlib.h>
+#include <type_traits>
 
 void RunOptionsTests();
 
@@ -3275,7 +3277,7 @@ namespace
             while (UI::Toast::BeginItem(g->Toasts, &item))
             {
                 UI::Text(S("custom_title"), item.Title);
-                if (UI::Button(UI::KeyedID(S("custom_close"), item.Handle), SString_Literal(frame, S("OK")), UI::ButtonOptions{}.Ghost().Small())
+                if (UI::Button(UI::KeyedID(S("custom_close"), item.Handle.Value), SString_Literal(frame, S("OK")), UI::ButtonOptions{}.Ghost().Small())
                         .Activated()
                     && !item.Leaving)
                 {
@@ -8075,6 +8077,88 @@ namespace
         Close(app);
     }
 
+    struct StrongIDsApp
+    {
+        static inline bool EmitEphemeral = true;
+        static inline UI::ElementID SavedID = {};
+        static inline bool LiveTextMatches = false;
+        static inline bool InvalidTextNull = false;
+        static inline bool PrunedTextNull = false;
+        static inline bool FloatingRootsValid = false;
+
+        static void Build()
+        {
+            static_assert(sizeof(UI::ElementID) == 8);
+            static_assert(sizeof(UI::ElementState) == 32);
+            static_assert(!std::is_convertible_v<u64, UI::ElementID>);
+            static_assert(!std::is_convertible_v<int, UI::ElementID>);
+            static_assert(!std::is_convertible_v<UI::ElementID, u64>);
+            static_assert(sizeof(UI::Toast::Handle) == 4);
+            static_assert(!std::is_convertible_v<u32, UI::Toast::Handle>);
+            static_assert(!std::is_convertible_v<UI::Toast::Handle, u32>);
+            static_assert(sizeof(Http::RequestId) == 4);
+            static_assert(!std::is_convertible_v<u32, Http::RequestId>);
+            static_assert(!std::is_convertible_v<Http::RequestId, u32>);
+            static_assert(!std::is_same_v<UI::Toast::Handle, Http::RequestId>);
+            static_assert(!std::is_convertible_v<UI::Toast::Handle, Http::RequestId>);
+
+            InvalidTextNull = UI::GetElement({}) == nullptr && UI::GetElementIDText({}) == nullptr;
+
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            if (EmitEphemeral)
+            {
+                UI::Element& e = UI::MakeElement(S("ephemeral"));
+                SavedID = e.ID;
+                const SChar* text = UI::GetElementIDText(SavedID);
+                LiveTextMatches = SavedID.IsValid() && text && SStr_Compare(text, S("ephemeral")) == 0;
+            }
+            else if (SavedID.IsValid())
+            {
+                PrunedTextNull = UI::GetElementIDText(SavedID) == nullptr;
+            }
+
+            UI::BeginFloatingLayer(UI::Layer::Popup);
+            UI::Element& outer = UI::BeginContainer(S("outer_float"));
+            UI::BeginFloatingLayer(UI::Layer::Modal);
+            UI::Element& inner = UI::MakeElement(S("inner_float"));
+            UI::EndFloatingLayer();
+            UI::Element& outerChild = UI::MakeElement(S("outer_child"));
+            UI::EndContainer();
+            UI::EndFloatingLayer();
+
+            FloatingRootsValid = outer.State.FloatingRootID == outer.ID
+                && inner.State.FloatingRootID == inner.ID
+                && inner.State.FloatingRootID != outer.ID
+                && outerChild.State.FloatingRootID == outer.ID;
+
+            UI::EndContainer();
+        }
+    };
+
+    void StrongIDsAndElementIDText()
+    {
+        CHECK(UI::GetElement({}) == nullptr);
+        CHECK(UI::GetElementIDText({}) == nullptr);
+
+        StrongIDsApp::EmitEphemeral = true;
+        StrongIDsApp::SavedID = {};
+        StrongIDsApp::LiveTextMatches = false;
+        StrongIDsApp::InvalidTextNull = false;
+        StrongIDsApp::PrunedTextNull = false;
+        StrongIDsApp::FloatingRootsValid = false;
+
+        Session* app = OpenFor<StrongIDsApp>({ 320, 200 });
+        DO(app->Engine, "wait --frames 1");
+        CHECK(StrongIDsApp::InvalidTextNull);
+        CHECK(StrongIDsApp::LiveTextMatches);
+        CHECK(StrongIDsApp::FloatingRootsValid);
+
+        StrongIDsApp::EmitEphemeral = false;
+        DO(app->Engine, "wait --frames 3");
+        CHECK(StrongIDsApp::PrunedTextNull);
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -8195,6 +8279,7 @@ namespace
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },
         { "TextHighlightsAndSharedFlattening", TextHighlightsAndSharedFlattening },
+        { "StrongIDsAndElementIDText", StrongIDsAndElementIDText },
         { "Options", RunOptionsTests },
     };
 }

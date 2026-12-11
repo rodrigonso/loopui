@@ -16,9 +16,9 @@ namespace UI::ListView
         u64 CursorKey = InvalidRowKey;
         i64 CursorIndex = -1;
         ReorderCore::State Reorder = {};
-        ElementID SourceElementID = 0;
+        ElementID SourceElementID = {};
         u64 CapturedKey = 0;
-        ElementID ScrollElementID = 0;
+        ElementID ScrollElementID = {};
         const RowInfo* RevisedRows = nullptr;
         TypeAhead::State TypeAhead = {};
         u32 LastBuiltFrame = 0;
