@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-11
+
 ### Changed
 
 - Softened resting and hover borders in the built-in Dark and Light themes for quieter inputs,
