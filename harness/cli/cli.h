@@ -140,7 +140,8 @@ namespace Harness::Cli
     };
 
     bool ValidSessionName(const SChar* name);
-    bool SessionFile(const SChar* name, const SChar* extension, SChar* path);
+    bool SessionFile(const SChar* name, const SChar* extension, SChar* path, bool create = true);
+    void CleanupSession(const SChar* name);
     u32 ListActiveSessions(SArena* scratch, ActiveSession* out, u32 capacity);
     bool LoadSession();
     bool ProcessAlive(u64 pid);
@@ -183,6 +184,7 @@ namespace Harness::Cli
         const Platform::EnvVar* env = nullptr, u32 envCount = 0);
     bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs);
     void AddCompilerWarnings(Json::Value* result);
+    void DiscardBuildOutput();
 
     void Record(const Platform::Arguments& arguments, const SChar* session);
     void ReadActivityTail(const SChar* path, u32 tailLines, SArena* arena, u64* offset,
@@ -226,8 +228,8 @@ namespace Harness::Cli
     const SChar* DefaultArch();
     Json::Value ListInstalledSdks(SChar* sdkBaseOut = nullptr, u32 capacity = 0);
     void MaybeWarnCliOlder(Json::Value* result, const SChar* sdkVersion, const SChar* context, const SChar* note = nullptr);
-    bool FindProjectAt(const SChar* directory, Project* project);
-    bool FindProject(Project* project);
+    bool FindProjectAt(const SChar* directory, Project* project, SArena* arena = nullptr);
+    bool FindProject(Project* project, SArena* arena = nullptr);
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
     bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
         bool* isLocalOut = nullptr, bool reportError = true);

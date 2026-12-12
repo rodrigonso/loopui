@@ -452,7 +452,7 @@ namespace Harness::Cli
         else if (!command) Invalid(arguments.Count > 1 ? S("Unknown command.") : S("No command given."));
         else if (Parse(arguments, command->Options, command->MinPositionals, command->MaxPositionals))
             command->Run();
-        Record(arguments, g_session.Name);
+        if (!Is(name, S("stop")) || g_error) Record(arguments, g_session.Name);
     }
 
     int Execute(const Platform::Arguments& arguments, u32 line)

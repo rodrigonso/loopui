@@ -25,11 +25,11 @@ namespace Harness::Cli
             bool FromProject = false;
         };
 
-        bool ResolveScope(SessionScope* out)
+        bool ResolveScope(SessionScope* out, SArena* scratch = nullptr)
         {
             *out = {};
             Project project;
-            if (FindProject(&project))
+            if (FindProject(&project, scratch))
             {
                 SStr_Copy(out->Home, c_maxPath, project.Root);
                 out->FromProject = true;
@@ -134,6 +134,7 @@ namespace Harness::Cli
 
         bool SaveSession()
         {
+            if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
             u32 length = 0;
             const char* bytes = Protocol::Encode(g_arena, SessionInfo(false), &length, true);
             g_session.Exists = true;
@@ -290,22 +291,64 @@ namespace Harness::Cli
         return true;
     }
 
-    bool SessionFile(const SChar* name, const SChar* extension, SChar* path)
+    namespace
     {
-        SessionScope scope;
+        bool SessionScopeDirectory(SChar* out, bool create)
+        {
+            SessionScope scope;
+            if (!ResolveScope(&scope) || !FileSystem::JoinPath(scope.Root, scope.Key, out, c_maxPath)) return false;
+            return !create || (FileSystem::MakeDirectory(scope.Root) && FileSystem::MakeDirectory(out));
+        }
+
+        void RemoveSessionExtension(const SChar* scopeDir, const SChar* name, const SChar* extension)
+        {
+            SChar file[64] = {}, path[c_maxPath] = {};
+            SStr_Format(file, S("%s%s"), name, extension);
+            if (FileSystem::JoinPath(scopeDir, file, path, c_maxPath)) FileSystem::RemoveFile(path);
+        }
+
+        void CleanupLiveFiles(const SChar* scopeDir, const SChar* name, bool removeControl)
+        {
+            if (removeControl) RemoveSessionExtension(scopeDir, name, S(".live"));
+
+            SChar matchPrefix[64] = {};
+            if (SStr_Format(matchPrefix, 64, S("%s."), name) >= 64) return;
+
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const SChar** files = nullptr;
+            u32 count = 0;
+            if (Platform::ListFiles(scopeDir, S(".frame"), false, scratch.Arena, &files, &count))
+            {
+                for (u32 i = 0; i < count; ++i)
+                    if (StartsWith(LastComponent(files[i]), matchPrefix)) FileSystem::RemoveFile(files[i]);
+            }
+            SArena_EndScratch(scratch);
+        }
+    }
+
+    bool SessionFile(const SChar* name, const SChar* extension, SChar* path, bool create)
+    {
         SChar own[c_maxPath] = {}, file[64] = {};
-        if (!ResolveScope(&scope)) return false;
         SStr_Format(file, S("%s%s"), name, extension);
-        return FileSystem::MakeDirectory(scope.Root)
-            && FileSystem::JoinPath(scope.Root, scope.Key, own, c_maxPath) && FileSystem::MakeDirectory(own)
-            && FileSystem::JoinPath(own, file, path, c_maxPath);
+        return SessionScopeDirectory(own, create) && FileSystem::JoinPath(own, file, path, c_maxPath);
+    }
+
+    void CleanupSession(const SChar* name)
+    {
+        SChar scopeDir[c_maxPath] = {};
+        if (!name || !name[0] || !SessionScopeDirectory(scopeDir, false)) return;
+        CleanupLiveFiles(scopeDir, name, true);
+        RemoveSessionExtension(scopeDir, name, S(".json"));
+        RemoveSessionExtension(scopeDir, name, S(".log"));
+        RemoveSessionExtension(scopeDir, name, S(".build.txt"));
+        Platform::RemoveEmptyDirectory(scopeDir);
     }
 
     u32 ListActiveSessions(SArena* scratch, ActiveSession* out, u32 capacity)
     {
         if (!scratch || !out || !capacity) return 0;
         SessionScope scope;
-        if (!ResolveScope(&scope)) return 0;
+        if (!ResolveScope(&scope, scratch)) return 0;
         const SChar** dirs = nullptr;
         u32 dirCount = 0;
         if (!Platform::ListSubdirectories(scope.Root, scratch, &dirs, &dirCount) || !dirCount) return 0;
@@ -354,7 +397,7 @@ namespace Harness::Cli
 
     bool LoadSession()
     {
-        if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
+        if (!SessionFile(g_session.Name, S(".json"), g_session.File, false)) return FailTransport(S("session_failed"));
         Json::Value value;
         if (!ReadSessionJson(g_arena, g_session.File, &value)) return true;
         const auto* pid = Field(&value, S("pid"));
@@ -504,6 +547,9 @@ namespace Harness::Cli
             if (exited == Result::Success) Set(&result, S("exitCode"), Json::MakeNumber(code));
             Platform::Release(&process);
         }
+        SChar scopeDir[c_maxPath] = {};
+        if (g_session.Name && g_session.Name[0] && SessionScopeDirectory(scopeDir, false))
+            CleanupLiveFiles(scopeDir, g_session.Name, false);
         g_session.Pid = 0;
         SaveSession();
         return result;
@@ -638,7 +684,10 @@ namespace Harness::Cli
 
     void Stop()
     {
-        if (LoadSession()) g_result = StopApp();
+        if (!LoadSession()) return;
+        g_result = StopApp();
+        CleanupSession(g_session.Name);
+        g_session.Exists = false;
     }
 
     void Reload()

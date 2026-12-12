@@ -591,6 +591,11 @@ namespace Harness::Platform
 
     bool MarkExecutable(const SChar*) { return true; }
 
+    bool RemoveEmptyDirectory(const SChar* directory)
+    {
+        return directory && directory[0] && RemoveDirectoryW((LPCWSTR)directory) != FALSE;
+    }
+
     bool RemoveTree(const SChar* directory)
     {
         ForEachEntry(directory, [](const SChar* path, const WIN32_FIND_DATAW& entry)

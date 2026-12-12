@@ -569,6 +569,12 @@ namespace Harness::Platform
         return Utf8(path, name, sizeof(name)) && !stat(name, &info) && !chmod(name, (info.st_mode & 07777) | ((info.st_mode & 0444) >> 2));
     }
 
+    bool RemoveEmptyDirectory(const SChar* directory)
+    {
+        char path[PATH_MAX];
+        return Utf8(directory, path, sizeof(path)) && !rmdir(path);
+    }
+
     bool RemoveTree(const SChar* directory)
     {
         char path[PATH_MAX];

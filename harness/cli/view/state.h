@@ -84,7 +84,15 @@ namespace Harness::Cli::ViewApp
 
         ActiveSession Sessions[c_maxSessions] = {};
         u32 SessionCount = 0;
-        u64 LastSessionScanUs = 0;
+        ActiveSession ScannedSessions[c_maxSessions] = {};
+        u32 ScannedSessionCount = 0;
+        bool SessionsUpdated = false;
+        u32 MetaGeneration = 0;
+        SChar MetaAppName[128] = {};
+        u64 MetaAppPid = 0;
+        bool MetaAppAlive = false;
+        u64 MetaLastAliveUs = 0;
+        bool MetaUpdated = false;
         UI::DropdownMenu::State* SessionMenu = nullptr;
 
         Image::Handle FrameImage = {};
@@ -107,7 +115,8 @@ namespace Harness::Cli::ViewApp
         Point32 PanDragAnchor = {};
         f32 PanDragStartX = 0.0f;
         f32 PanDragStartY = 0.0f;
-        Size32 CanvasSize = {};
+        Size32 LastWindowSize = {};
+        Size32 ChromeSize = {};
         UI::Input::ActionHandle ActionZoomIn = {};
         UI::Input::ActionHandle ActionZoomOut = {};
         UI::Input::ActionHandle ActionZoomFit = {};
@@ -127,7 +136,10 @@ namespace Harness::Cli::ViewApp
         EventQueue::Queue* Queue = nullptr;
         std::thread Watcher;
         std::atomic<bool> Stop{ false };
-        std::atomic<bool> Dirty{ true };
+        std::atomic<bool> FrameDirty{ true };
+        std::atomic<bool> LogDirty{ false };
+        std::atomic<bool> StateDirty{ false };
+        std::atomic<bool> ScanRequested{ false };
     };
 
     struct ViewerPalette
