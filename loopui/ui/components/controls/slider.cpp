@@ -260,7 +260,14 @@ namespace UI
             thumb.Bottom = thumb.Top + diameter;
             const u16 cr = rounded ? (u16)(diameter / 2) : (u16)0;
 
-            Renderer::FillRect(thumb, Theme::GetColor(Theme::ColorToken::ControlThumb), cr, cr, cr, cr);
+            const Color fill = Theme::GetColor(Theme::ColorToken::ControlThumb);
+            if (Settings::IsShadowsEnabled())
+            {
+                const Theme::ElevationShadow& shadow = Theme::Shadow(Theme::Elevation::Control);
+                if (shadow.Key.ShadowColor.A > 0) Renderer::DrawShadow(thumb, shadow.Key, cr, cr, cr, cr, true);
+            }
+            const Border bw = ControlBorder();
+            Renderer::DrawBorder(thumb, fill, Chrome::EdgeColor(Chrome::Edge::Control), bw.Left, bw.Top, bw.Right, bw.Bottom, cr, cr, cr, cr);
             const Element* owner = GetElement(track.ThumbIDs[index]);
             if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr);
             if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr);

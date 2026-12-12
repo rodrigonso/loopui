@@ -23,9 +23,9 @@ namespace UI
     };
 
     inline constexpr DesignMetrics c_sizeMetrics[(u32)ComponentSize::Count] = {
-        { Theme::Spacing::ML, Theme::Spacing::XS, Theme::Spacing::XS },
-        { Theme::Spacing::L, Theme::Spacing::S, Theme::Spacing::S },
-        { Theme::Spacing::XL, Theme::Spacing::M, Theme::Spacing::M },
+        { Theme::Spacing::M, Theme::Spacing::XXS, Theme::Spacing::XS },
+        { Theme::Spacing::ML, Theme::Spacing::XS, Theme::Spacing::S },
+        { 14, Theme::Spacing::S, Theme::Spacing::M },
     };
 
     inline constexpr u16 c_designLineHeight = 18;
@@ -333,7 +333,7 @@ namespace UI
             }
             case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Control) };
             case Emphasis::Quiet: return { {}, text, {} };
-            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Quiet) };
+            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Control) };
             }
         }
 
@@ -361,7 +361,7 @@ namespace UI
 
         inline Color FieldSurface()
         {
-            return Theme::GetColor(Theme::Internal::IsActiveDark() ? Theme::ColorToken::SurfaceSubtle : Theme::ColorToken::Surface);
+            return Theme::GetColor(Theme::ColorToken::Surface);
         }
 
         inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style, ValidationState status = ValidationState::None)
