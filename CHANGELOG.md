@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- Further softened `Border`, `BorderHover`, and `BorderHighlight` in the built-in Dark and Light
+  themes for quieter control edges and top specular highlights, while giving unfilled `Outline`
+  buttons (`BorderSubtle`) and selection indicators (`Checkbox`, `RadioGroup`, `MultiSelect` check
+  boxes, and `Slider` thumbs via `ControlTrack`) distinct resting borders.
+
 ## [0.6.5] - 2026-12-11
 
 ### Changed

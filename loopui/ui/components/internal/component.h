@@ -281,6 +281,7 @@ namespace UI
             None,
             Quiet,
             Control,
+            Indicator,
         };
 
         inline Color EdgeColor(Edge edge)
@@ -289,6 +290,7 @@ namespace UI
             {
             case Edge::Quiet: return Theme::GetColor(Theme::ColorToken::BorderSubtle);
             case Edge::Control: return Theme::GetColor(Theme::ColorToken::Border);
+            case Edge::Indicator: return Theme::GetColor(Theme::ColorToken::ControlTrack);
             default: return {};
             }
         }
@@ -331,7 +333,7 @@ namespace UI
                 const Color fill = Theme::GetColor(Theme::ColorToken::Danger);
                 return { fill, ContentOn(fill), {} };
             }
-            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Control) };
+            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Quiet) };
             case Emphasis::Quiet: return { {}, text, {} };
             default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Control) };
             }

@@ -17,7 +17,7 @@ namespace UI
             const Border border = ControlBorder();
             const u16 radius = SquareCornerRadius((f32)data->BoxSize);
             const Color bgColor = Animate(&data->BackgroundColor, active ? data->CheckedColor : data->UncheckedColor, Motion::State);
-            const Color borderColor = active ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Control);
+            const Color borderColor = active ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
             Renderer::DrawBorder(boxRect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
             Chrome::DrawStateOverlays(outer, boxRect, radius);
 
