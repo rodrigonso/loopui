@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-11
+
 ### Added
 
 - Added `.Bare()` styling to `UI::TextEditor::Options` and `UI::TagInput::Options` for parity with
