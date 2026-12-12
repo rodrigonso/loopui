@@ -68,7 +68,7 @@ namespace UI
             const Border bw = ControlBorder();
             Renderer::DrawBorder(box, fill, edge, bw.Left, bw.Top, bw.Right, bw.Bottom, radius, radius, radius, radius);
 
-            Chrome::DrawStateOverlays(item, box, radius);
+            Chrome::DrawStateOverlays(item, box, radius, fill);
 
             const f32 dotT = Animate(&data.Dot, data.Selected ? 1.0f : 0.0f, Motion::State);
             if (dotT > 0.01f)

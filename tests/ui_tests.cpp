@@ -11596,6 +11596,101 @@ namespace
         Close(app);
     }
 
+    struct EmphasizedControlChromeApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Padding(UI::Padding(24)).Gap(16));
+            {
+                UI::Button(S("primary"), SString_Literal(frame, S("Primary")), UI::ButtonOptions{}.Primary().Width(UI::SizePixels(120)));
+                UI::Button(S("danger"), SString_Literal(frame, S("Delete")), UI::ButtonOptions{}.Danger().Width(UI::SizePixels(120)));
+                UI::Button(S("ghost"), SString_Literal(frame, S("Ghost")), UI::ButtonOptions{}.Ghost().Width(UI::SizePixels(120)));
+                UI::Toggle(S("toggle_on"), true, SString_Literal(frame, S("On")));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void EmphasizedControlChrome()
+    {
+        Session* app = OpenFor<EmphasizedControlChromeApp>({ 560, 160 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "prefer motion reduced --wait");
+        DO(engine, "prefer theme dark --wait");
+
+        auto lumaAt = [](const Renderer::FramePixels& frame, u64 x, u64 y) {
+            const u8* px = frame.Pixels + y * frame.Stride + x * 4;
+            return (i32)px[0] + (i32)px[1] + (i32)px[2];
+        };
+
+        auto boxOf = [&](const SChar* query) {
+            struct Box { u64 X, Y, W, H; };
+            return Box{
+                QueryNumber(engine, query, { S("geometry"), S("border"), S("x") }),
+                QueryNumber(engine, query, { S("geometry"), S("border"), S("y") }),
+                QueryNumber(engine, query, { S("geometry"), S("border"), S("width") }),
+                QueryNumber(engine, query, { S("geometry"), S("border"), S("height") }),
+            };
+        };
+
+        const auto pBox = boxOf(S("query primary --fields geometry.border"));
+        const auto dBox = boxOf(S("query danger --fields geometry.border"));
+        const auto tBox = boxOf(S("query --path root/toggle_on/__toggle_track --fields geometry.border"));
+
+        auto withFrame = [&](auto&& fn) {
+            const SArenaTemp readArena = SArena_BeginScratch();
+            fn(Host::Offscreen::ReadFrame(app->Host, { 0, 0, 560, 160 }, readArena.Arena));
+            SArena_EndScratch(readArena);
+        };
+
+        // Dark mode: Neutral Primary (#ececf0) top rim + Danger (#b5333c) border & top rim.
+        i32 pRestMid = 0, dRestMid = 0, dRestEdge = 0, dtRest = 0;
+        withFrame([&](const Renderer::FramePixels& frame) {
+            pRestMid = lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2);
+            CHECK(lumaAt(frame, pBox.X + pBox.W / 2, pBox.Y + 1) > pRestMid + 15);
+            dRestMid = lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2);
+            dRestEdge = lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y);
+            CHECK(dRestEdge > dRestMid + 20);
+            CHECK(lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y + 1) > dRestMid + 30);
+            dtRest = lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2);
+        });
+
+        DO(engine, "hover primary --wait");
+        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) < pRestMid - 30); });
+
+        DO(engine, "hover danger --wait");
+        withFrame([&](const Renderer::FramePixels& frame) {
+            CHECK(lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2) > dRestMid + 15);
+            CHECK(lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y) > dRestEdge + 25);
+        });
+
+        DO(engine, "hover toggle_on --wait");
+        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) < dtRest - 20); });
+
+        // Light mode: Neutral Primary (#1c1c21) & Danger (#b52d36) framing borders, top rims, and hover lift.
+        DO(engine, "hover ghost --wait");
+        DO(engine, "prefer theme light --wait");
+        i32 lpRestMid = 0, ltRest = 0;
+        withFrame([&](const Renderer::FramePixels& frame) {
+            lpRestMid = lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2);
+            CHECK(lumaAt(frame, pBox.X + pBox.W / 2, pBox.Y + 1) > lpRestMid + 40);
+            const i32 ldRestMid = lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2);
+            CHECK(lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y) < ldRestMid - 10);
+            CHECK(lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y + 1) > ldRestMid + 40);
+            ltRest = lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2);
+        });
+
+        DO(engine, "hover primary --wait");
+        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) > lpRestMid + 30); });
+
+        DO(engine, "hover toggle_on --wait");
+        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) > ltRest + 20); });
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -11741,6 +11836,7 @@ namespace
         { "CommandPaletteFilterHeightStable", CommandPaletteFilterHeightStable },
         { "PopupFocusRingsSuppressedByDefault", PopupFocusRingsSuppressedByDefault },
         { "FieldSurfaceBareAndShadowCutout", FieldSurfaceBareAndShadowCutout },
+        { "EmphasizedControlChrome", EmphasizedControlChrome },
         { "Options", RunOptionsTests },
     };
 }

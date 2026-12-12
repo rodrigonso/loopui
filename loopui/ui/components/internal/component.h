@@ -326,12 +326,12 @@ namespace UI
             case Emphasis::Accent:
             {
                 const Color fill = Theme::GetColor(Theme::ColorToken::Accent);
-                return { fill, ContentOn(fill), {} };
+                return { fill, ContentOn(fill), EdgeColor(Edge::Control) };
             }
             case Emphasis::Danger:
             {
                 const Color fill = Theme::GetColor(Theme::ColorToken::Danger);
-                return { fill, ContentOn(fill), {} };
+                return { fill, ContentOn(fill), EdgeColor(Edge::Control) };
             }
             case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Quiet) };
             case Emphasis::Quiet: return { {}, text, {} };
@@ -405,20 +405,15 @@ namespace UI
                 .BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
         }
 
-        inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius)
+        inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius, Color fill)
         {
             if (!host || !host->Behavior.Hoverable) return;
             const f32 hotT = host->State.SampleHotT();
-            if (hotT > 0.0f)
-            {
-                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Hover).ScaleAlpha(hotT), radius, radius, radius, radius);
-            }
             const f32 activeT = host->State.SampleActiveT();
-            if (activeT > 0.0f)
-            {
-                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Pressed).ScaleAlpha(activeT), radius, radius, radius,
-                    radius);
-            }
+            if (hotT <= 0.0f && activeT <= 0.0f) return;
+            const Theme::Internal::ForegroundChrome chrome = Theme::Internal::ResolveForegroundChrome(fill, {});
+            if (hotT > 0.0f) Renderer::FillRect(rect, chrome.HoverOverlay.ScaleAlpha(hotT), radius, radius, radius, radius);
+            if (activeT > 0.0f) Renderer::FillRect(rect, chrome.PressedOverlay.ScaleAlpha(activeT), radius, radius, radius, radius);
         }
 
         enum class Status : u8
@@ -454,7 +449,7 @@ namespace UI
         inline Paint FillFor(Status status)
         {
             const Color fill = StatusColor(status);
-            return { fill, ContentOn(fill), {} };
+            return { fill, ContentOn(fill), EdgeColor(Edge::Control) };
         }
 
         inline Icons::Icon StatusIcon(Status status)

@@ -19,7 +19,7 @@ namespace UI
             const Color bgColor = Animate(&data->BackgroundColor, active ? data->CheckedColor : data->UncheckedColor, Motion::State);
             const Color borderColor = active ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
             Renderer::DrawBorder(boxRect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
-            Chrome::DrawStateOverlays(outer, boxRect, radius);
+            Chrome::DrawStateOverlays(outer, boxRect, radius, bgColor);
 
             const f32 checkOpacity = Animate(&data->CheckOpacity, active ? 1.0f : 0.0f, Motion::State);
             if (checkOpacity > 0.01f)

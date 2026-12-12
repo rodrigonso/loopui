@@ -51,12 +51,17 @@ namespace UI::Theme
             return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
         }
 
-        f32 ContrastRatio(Color a, Color b)
+        f32 Luminance(Color c)
         {
-            const f32 la = 0.2126f * LinearChannel(a.R) + 0.7152f * LinearChannel(a.G) + 0.0722f * LinearChannel(a.B);
-            const f32 lb = 0.2126f * LinearChannel(b.R) + 0.7152f * LinearChannel(b.G) + 0.0722f * LinearChannel(b.B);
+            return 0.2126f * LinearChannel(c.R) + 0.7152f * LinearChannel(c.G) + 0.0722f * LinearChannel(c.B);
+        }
+
+        f32 ContrastRatio(f32 la, f32 lb)
+        {
             return la > lb ? (la + 0.05f) / (lb + 0.05f) : (lb + 0.05f) / (la + 0.05f);
         }
+
+        f32 ContrastRatio(Color a, Color b) { return ContrastRatio(Luminance(a), Luminance(b)); }
 
         AccentColors CustomAccentColors(Appearance appearance, Color color)
         {
@@ -79,6 +84,22 @@ namespace UI::Theme
                 result = Color::Lerp(color, target, step / 20.0f);
             }
             return result;
+        }
+
+        // Finds the translucent alpha of pure black or white over opaque `base` that reaches the
+        // requested WCAG contrast ratio against `base`. Returns empty if `tint` adds no visible contrast.
+        Color OverlayForContrast(Color base, Color tint, f32 ratio)
+        {
+            const f32 lb = Luminance(base);
+            if (ContrastRatio(Luminance(tint), lb) < 1.03f) return {};
+            f32 lo = 0.0f, hi = 1.0f;
+            for (u32 i = 0; i < 8; i++)
+            {
+                const f32 mid = 0.5f * (lo + hi);
+                if (ContrastRatio(Luminance(Color::Lerp(base, tint, mid)), lb) < ratio) lo = mid;
+                else hi = mid;
+            }
+            return Color(tint.R, tint.G, tint.B, (u8)(hi * 255.0f + 0.5f));
         }
 
         void ApplyAccent(Definition* theme, const AccentColors& colors)
@@ -524,6 +545,51 @@ namespace UI::Theme
         const Color black = Color(0, 0, 0, 255);
         const Color white = Color(255, 255, 255, 255);
         return ContrastRatio(black, fill) > ContrastRatio(white, fill) ? black : white;
+    }
+
+    Internal::ForegroundChrome Internal::ResolveForegroundChrome(Color fill, Color border)
+    {
+        const Color* p = g_theme->Presented;
+        const bool hasControlBorder = border == p[(u8)ColorToken::Border];
+        ForegroundChrome chrome = {
+            .Border = border,
+            .HoverBorder = p[(u8)ColorToken::BorderHover],
+            .TopHighlight = {},
+            .HoverOverlay = p[(u8)ColorToken::Hover],
+            .PressedOverlay = p[(u8)ColorToken::Pressed],
+            .InteractiveEdge = hasControlBorder || border == p[(u8)ColorToken::BorderSubtle],
+        };
+
+        const Color themeHighlight = p[(u8)ColorToken::BorderHighlight];
+        if (fill == p[(u8)ColorToken::SurfaceRaised] || fill == p[(u8)ColorToken::SurfaceControl])
+        {
+            if (themeHighlight.A > 0 && (fill.A < 255 || ContrastRatio(themeHighlight, fill) >= 1.03f))
+                chrome.TopHighlight = themeHighlight;
+            return chrome;
+        }
+
+        if (fill.A != 255 || fill == p[(u8)ColorToken::Background] || fill == p[(u8)ColorToken::SurfaceSunken]
+            || fill == p[(u8)ColorToken::Surface] || fill == p[(u8)ColorToken::SurfaceSubtle])
+        {
+            return chrome;
+        }
+
+        const Color white = Color(255, 255, 255, 255);
+        const Color black = Color(0, 0, 0, 255);
+        const bool dark = g_theme->Active.Appearance == Appearance::Dark;
+
+        const Color overlayTint = ContrastRatio(white, fill) >= 2.2f ? white : black;
+        chrome.HoverOverlay = OverlayForContrast(fill, overlayTint, 1.12f);
+        chrome.PressedOverlay = OverlayForContrast(fill, overlayTint, 1.24f);
+
+        if (hasControlBorder)
+        {
+            const Color edgeTint = dark ? white : black;
+            chrome.Border = OverlayForContrast(fill, edgeTint, dark ? 1.10f : 1.14f);
+            chrome.HoverBorder = OverlayForContrast(fill, edgeTint, dark ? 1.26f : 1.30f);
+            if (themeHighlight.A > 0) chrome.TopHighlight = OverlayForContrast(fill, white, 1.22f);
+        }
+        return chrome;
     }
 
     AccentSwatch GetAccentSwatch(Accent accent)

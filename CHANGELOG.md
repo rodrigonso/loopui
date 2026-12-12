@@ -12,6 +12,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Give filled `Primary`, `Danger`, and status controls the standard control border, and adapt
+  control borders, top `BorderHighlight` rims, and `Hover`/`Pressed` overlays (including `Toggle`,
+  `Checkbox`, `RadioGroup`, and `Slider` thumbs) by fill contrast so edges, top highlights, and
+  hover/press states remain visible across all themes, accents, and custom colours.
 - Further softened `Border`, `BorderHover`, and `BorderHighlight` in the built-in Dark and Light
   themes for quieter control edges and top specular highlights, while giving unfilled `Outline`
   buttons (`BorderSubtle`) and selection indicators (`Checkbox`, `RadioGroup`, `MultiSelect` check
