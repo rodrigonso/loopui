@@ -4,11 +4,12 @@ wait
 
 test "controls in both themes" --reduced-motion
 click --name Dark --wait
-assert field.style.borderColor == "#ffffff0a"
-assert read_only.style.borderColor == "#ffffff0a"
-assert picker.style.borderColor == "#ffffff0a"
-assert --path page/buttons/row/secondary .style.borderColor == "#ffffff0a"
-assert segmented.style.borderColor == "#ffffff0a"
+assert field.style.borderColor == "#ffffff07"
+assert read_only.style.borderColor == "#ffffff07"
+assert picker.style.borderColor == "#ffffff07"
+assert --path page/buttons/row/secondary .style.borderColor == "#ffffff07"
+assert --path page/buttons/row/outline .style.borderColor == "#ffffff0e"
+assert segmented.style.borderColor == "#ffffff07"
 assert spinner
 click picker --wait
 assert picker_popup.expanded == true
@@ -34,11 +35,12 @@ assert field.selectionEnd == null
 assert field.caret == 11
 click --name Light --wait
 assert --name Light .behavior.selected == true
-assert field.style.borderColor == "#0000000a"
-assert read_only.style.borderColor == "#0000000a"
-assert picker.style.borderColor == "#0000000a"
-assert --path page/buttons/row/secondary .style.borderColor == "#0000000a"
-assert segmented.style.borderColor == "#0000000a"
+assert field.style.borderColor == "#00000007"
+assert read_only.style.borderColor == "#00000007"
+assert picker.style.borderColor == "#00000007"
+assert --path page/buttons/row/secondary .style.borderColor == "#00000007"
+assert --path page/buttons/row/outline .style.borderColor == "#0000000e"
+assert segmented.style.borderColor == "#00000007"
 click frost --wait
 click open_dialog --wait
 screenshot

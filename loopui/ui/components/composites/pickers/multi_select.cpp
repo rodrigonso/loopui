@@ -72,7 +72,7 @@ namespace UI::MultiSelect
             const CheckboxMetrics m = GetCheckboxMetrics(size, fontSize);
             const u16 radius = SquareCornerRadius((f32)m.Box);
             const Color fill = checked ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::FieldSurface();
-            const Color border = checked ? fill : Chrome::EdgeColor(Chrome::Edge::Control);
+            const Color border = checked ? fill : Chrome::EdgeColor(Chrome::Edge::Indicator);
 
             BeginContainer(S("__check"),
                 ElementOptions{}

@@ -47,15 +47,15 @@ Translucent roles are white (dark) or black (light) at the alpha shown unless no
 | `SurfaceControl` | white α20 | `#ffffff` | Resting interactive controls: buttons, fields, pickers, active segments |
 | `SurfaceRaised` | `#1c1c23` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
 | `Text` / `TextSecondary` / `TextMuted` | `#f3f3f6` / `#9a9aa6` / `#6b6b78` | `#141417` / `#52525c` / `#767684` | Body / labels / placeholders |
-| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α34 / α54 | black α14 / α34 / α56 | Quiet panels & dividers / resting controls / hovered controls |
-| `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α72 / white α20 | accent (≥3:1) / black α84 / white α80 | Active field edge / strong opt-in / subtle top specular highlight |
+| `BorderSubtle` / `Border` / `BorderHover` | white α14 / α7 / α16 | black α14 / α7 / α18 | Quiet panels & dividers / resting controls / hovered controls |
+| `BorderFocus` / `BorderStrong` / `BorderHighlight` | accent (≥3:1) / white α72 / white α10 | accent (≥3:1) / black α84 / white α48 | Active field edge / strong opt-in / subtle top specular highlight |
 | `Accent`, `AccentSubtle`, `AccentForeground` | per accent | per accent | Accent fill, tint, and 4.5:1 foreground |
 | `Success` / `Warning` / `Danger` / `Info` | `#349e72` / `#c78c32` / `#b5333c` / `#4f81bd` | `#267352` / `#9e6216` / `#b52d36` / `#3664a8` | Status roles |
 | `SuccessSubtle` / `WarningSubtle` / `DangerSubtle` / `InfoSubtle` | status α30 (Danger α34) | status α22 | Soft tinted status fills (alerts, badges, status surfaces) |
 | `Hover` / `Pressed` / `Selection` | white α13 / α22 / α24 | black α9 / α16 / α16 | Interactive overlays and selection |
 | `FocusRing` | accent (≥3:1 vs `Background`) | accent (≥3:1 vs `Background`) | Keyboard focus ring |
 | `Scrim` | black α112 | black α56 | Modal backdrop |
-| `ControlTrack` / `ControlThumb` | white α36 / `#e4e4e8` | black α42 / `#ffffff` | Off-state switch track and thumb |
+| `ControlTrack` / `ControlThumb` | white α36 / `#e4e4e8` | black α42 / `#ffffff` | Off-state switch track, indicator outlines (checkbox, radio, slider thumb), and thumb fill |
 
 **Accents (`UI::Settings::SetAccent`):** `Neutral` (default), `Blue`, `Indigo`, `Violet`, `Green`,
 `Amber`, `Orange`, `Coral`, `Rose` — each tuned per theme for 4.5:1 contrast.

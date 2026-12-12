@@ -64,7 +64,7 @@ namespace UI
             const u16 radius = (u16)(circle / 2);
 
             const Color fill = Animate(&data.Fill, data.Selected ? data.SelectedColor : Chrome::FieldSurface(), Motion::State);
-            const Color edge = data.Selected ? data.SelectedColor : Chrome::EdgeColor(Chrome::Edge::Control);
+            const Color edge = data.Selected ? data.SelectedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
             const Border bw = ControlBorder();
             Renderer::DrawBorder(box, fill, edge, bw.Left, bw.Top, bw.Right, bw.Bottom, radius, radius, radius, radius);
 
