@@ -422,7 +422,18 @@ elseif(APPLE)
                 ${_loopui_air_outputs} -o "${LOOPUI_METALLIB}"
         DEPENDS ${_loopui_air_outputs}
         VERBATIM)
-    set(LOOPUI_SHADER_OUTPUTS "${LOOPUI_METALLIB}")
+    set(LOOPUI_METALLIB_HEADER "${LOOPUI_SHADER_OUTPUT_DIR}/loopui_metallib.h")
+    add_custom_command(
+        OUTPUT "${LOOPUI_METALLIB_HEADER}"
+        COMMAND "${CMAKE_COMMAND}"
+                "-DINPUT=${LOOPUI_METALLIB}"
+                "-DOUTPUT=${LOOPUI_METALLIB_HEADER}"
+                "-DSYMBOL=g_loopui_metallib"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake"
+        DEPENDS "${LOOPUI_METALLIB}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake"
+        VERBATIM)
+    set(LOOPUI_SHADER_OUTPUTS "${LOOPUI_METALLIB}" "${LOOPUI_METALLIB_HEADER}")
+    set(LOOPUI_LIBRARY_SHADER_SOURCES "${LOOPUI_METALLIB_HEADER}")
 endif()
 add_custom_target(loopui_shaders DEPENDS ${LOOPUI_SHADER_OUTPUTS})
 if(APPLE)
@@ -524,7 +535,9 @@ elseif(APPLE)
     add_dependencies(LoopUIMacOS loopui_shaders)
     target_precompile_headers(LoopUIMacOS PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch_platform.h")
-    target_include_directories(LoopUIMacOS PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(LoopUIMacOS PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${LOOPUI_SHADER_OUTPUT_DIR}")
     target_compile_features(LoopUIMacOS PRIVATE cxx_std_20)
     set_target_properties(LoopUIMacOS PROPERTIES
         OBJCXX_STANDARD 20

@@ -5,6 +5,7 @@
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/material.h"
 #include "loopui/platform/renderer/metal/metal_renderer_internal.h"
+#include "loopui_metallib.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
 @implementation LoopUIMetalOwner
@@ -390,15 +391,18 @@ namespace Renderer
             if (!owner.CommandQueue) FailMetal("command queue creation");
             owner.CommandQueue.label = @"LoopUI render queue";
 
-            NSURL* libraryURL = [[NSBundle mainBundle] URLForResource:@"LoopUI" withExtension:@"metallib"];
-            if (!libraryURL)
-            {
-                Log::Error("Metal renderer: LoopUI.metallib is missing from NSBundle Resources");
-                S_FAIL(S("LoopUI.metallib missing"));
-            }
-
             NSError* libraryError = nil;
-            owner.Library = [owner.Device newLibraryWithURL:libraryURL error:&libraryError];
+            NSURL* libraryURL = [[NSBundle mainBundle] URLForResource:@"LoopUI" withExtension:@"metallib"];
+            if (libraryURL)
+            {
+                owner.Library = [owner.Device newLibraryWithURL:libraryURL error:&libraryError];
+            }
+            else
+            {
+                dispatch_data_t data =
+                    dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+                owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
+            }
             if (!owner.Library) FailMetal("offline LoopUI.metallib load", libraryError);
             owner.Library.label = @"LoopUI offline shaders";
 

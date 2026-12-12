@@ -10,6 +10,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Fixed
+
+- Embed `LoopUI.metallib` into the macOS `LoopUI` library as a fallback when `NSBundle` does not contain it, fixing `loopui view` crashing on macOS.
+
 ## [0.6.2] - 2026-12-11
 
 ### Changed
