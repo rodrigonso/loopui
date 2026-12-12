@@ -82,6 +82,7 @@ namespace UI::ListCore
     };
 
     using KeyboardHandler = void (*)(State* core, Element* scroll, void* context);
+    using BeforeScrollHandler = void (*)(State* core, void* context);
     using BeforeResolveHandler = void (*)(State* core, void* context);
 
     struct Projection
@@ -105,6 +106,8 @@ namespace UI::ListCore
         Opt<Size> RowWidth = {};
         KeyboardHandler HandleKeyboard = nullptr;
         void* KeyboardContext = nullptr;
+        BeforeScrollHandler BeforeScroll = nullptr;
+        void* BeforeScrollContext = nullptr;
         BeforeResolveHandler BeforeResolve = nullptr;
         void* BeforeResolveContext = nullptr;
         ProjectHandler Project = nullptr;
@@ -133,6 +136,8 @@ namespace UI::ListCore
     i64 RowIndexAtViewportY(const State* state, f32 viewportY);
     Element* ScrollElement(const State* state);
     f32 RowStart(const State* state, i64 rowIndex);
+    i64 RowAtScroll(const State* state);
+    void AnchorScrollTo(State* state, f32 displayedPixels);
     void PositionRow(State* state, Element* row, i64 rowIndex);
 
     ElementOptions SurfaceDefaults(FlexDirection direction);

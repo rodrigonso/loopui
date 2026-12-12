@@ -1384,6 +1384,11 @@ namespace UI
     Layer GetCurrentFloatingLayer() { return g_Context->Floating.CurrentLayer; }
     bool IsFrostEnabled() { return g_Context->FrostEnabled; }
     Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
+    void Internal::SetElementCursor(Element& element, Cursor cursor)
+    {
+        element.Style.Cursor = cursor;
+        if (g_Context && g_Context->Input.HotID == element.ID) g_Context->FrameCursor = cursor;
+    }
     u32 GetCurrentFrame() { return g_Context->CurrentFrame; }
     bool Internal::IsFrameRendering() { return g_Context && g_Context->FrameDataActive && !g_Context->FrameComplete; }
     bool Internal::IsFrameDataActive() { return g_Context && g_Context->FrameDataActive; }

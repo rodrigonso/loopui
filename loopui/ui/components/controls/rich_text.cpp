@@ -324,8 +324,8 @@ namespace UI::RichText
 
             if (!options.Style.Cursor && !disabled)
             {
-                if (data.HoveredLink) element.Style.Cursor = Cursor::Hand;
-                else if (selectable) element.Style.Cursor = Cursor::IBeam;
+                const Cursor cursor = data.HoveredLink ? Cursor::Hand : (selectable ? Cursor::IBeam : Cursor::Arrow);
+                Internal::SetElementCursor(element, cursor);
             }
 
             result.HoveredLink = data.HoveredLink;

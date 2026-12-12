@@ -228,3 +228,5 @@ HardDrive           fluent=HardDrive            sf=internaldrive
 UsbDrive            fluent=USB                  sf=externaldrive
 OpticalDrive        fluent=StorageOptical       sf=opticaldiscdrive
 NetworkDrive        fluent=MapDrive             sf=externaldrive.connected.to.line.below
+Bullseye            fluent=Bullseye             sf=target
+Eject               fluent=Eject                sf=eject

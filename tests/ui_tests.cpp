@@ -6421,6 +6421,100 @@ namespace
         Close(app);
     }
 
+    struct ListAnchorScrollApp
+    {
+        static inline UI::ListView::State* List = nullptr;
+        static inline UI::ListView::RowInfo Rows[200] = {};
+        static inline i64 Count = 0;
+        static inline u64 NextKey = 1000;
+
+        static void ResetRows(i64 count)
+        {
+            Count = count;
+            for (i64 i = 0; i < count; ++i)
+                Rows[i] = { .Key = (u64)(i + 1), .Height = 30.0f, .SpacingBefore = i > 0 ? 4.0f : 0.0f };
+        }
+
+        static void Prepend(i64 n)
+        {
+            for (i64 i = Count - 1; i >= 0; --i) Rows[i + n] = Rows[i];
+            for (i64 i = 0; i < n; ++i)
+                Rows[i] = { .Key = NextKey++, .Height = 30.0f, .SpacingBefore = i > 0 ? 4.0f : 0.0f };
+            if (Count > 0) Rows[n].SpacingBefore = 4.0f;
+            Count += n;
+        }
+
+        static void RemoveTop(i64 n)
+        {
+            for (i64 i = n; i < Count; ++i) Rows[i - n] = Rows[i];
+            Count -= n;
+            if (Count > 0) Rows[0].SpacingBefore = 0.0f;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            List = UI::ListView::MakeState();
+            NextKey = 1000;
+            ResetRows(40);
+        }
+
+        static void Shutdown() { UI::ListView::ReleaseState(List); }
+
+        static void Build()
+        {
+            if (UI::Button(S("prepend"), SString_Literal(UI::GetArena(), S("Prepend"))).Activated()) Prepend(5);
+            if (UI::Button(S("remove"), SString_Literal(UI::GetArena(), S("Remove"))).Activated()) RemoveTop(3);
+            UI::ListView::Params params = {};
+            params.Rows = { Rows, Count };
+            params.AnchorScroll = true;
+            UI::ListView::Begin(S("list"), List, params, UI::ListView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
+            {
+                UI::ListView::BeginRow(List, UI::ListView::BuildRowIndex(List, i));
+                UI::ListView::EndRow(List);
+            }
+            UI::ListView::End(List);
+        }
+    };
+
+    void ListAnchorScroll()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ListAnchorScrollApp::Initialize;
+        config.Build = ListAnchorScrollApp::Build;
+        config.Shutdown = ListAnchorScrollApp::Shutdown;
+        Session* app = OpenApp(config, { 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+
+        DO(engine, "click prepend --wait");
+        DO(engine, "wait --frames 2");
+        CHECK(UI::ListView::ScrollPixels(ListAnchorScrollApp::List) == 0.0f);
+        CHECK(UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List) == 0);
+
+        DO(engine, "scroll list down 200 --wait");
+        DO(engine, "wait --frames 3");
+        const f32 scrollBefore = UI::ListView::ScrollPixels(ListAnchorScrollApp::List);
+        CHECK(scrollBefore > 100.0f);
+        const i64 firstBefore = UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List);
+        const u64 anchoredKey = ListAnchorScrollApp::Rows[firstBefore].Key;
+
+        DO(engine, "click prepend --wait");
+        DO(engine, "wait --frames 2");
+        const i64 firstAfterPrepend = UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List);
+        CHECK(ListAnchorScrollApp::Rows[firstAfterPrepend].Key == anchoredKey);
+        CHECK(fabsf(UI::ListView::ScrollPixels(ListAnchorScrollApp::List) - (scrollBefore + 5.0f * 34.0f)) < 1.0f);
+
+        DO(engine, "click remove --wait");
+        DO(engine, "wait --frames 2");
+        const i64 firstAfterRemove = UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List);
+        CHECK(ListAnchorScrollApp::Rows[firstAfterRemove].Key == anchoredKey);
+        CHECK(fabsf(UI::ListView::ScrollPixels(ListAnchorScrollApp::List) - (scrollBefore + 2.0f * 34.0f)) < 1.0f);
+
+        Close(app);
+    }
+
     void ClosedMenuBuildsNothing()
     {
         Session* app = Open<0>();
@@ -8202,6 +8296,9 @@ namespace
                 }
                 UI::EndContainer();
 
+                UI::Text(S("sel_plain"), SString_Literal(arena, S("Selectable plain text")),
+                    UI::TextOptions{}.Selectable().Width(UI::SizeFit()));
+
                 const SChar* docStr = S("Open link now\nSecond paragraph has bold colored words that wrap cleanly");
                 const UI::RichText::Span docSpans[] = {
                     { .Start = 5, .Length = 4, .LinkId = 42u },
@@ -8260,7 +8357,17 @@ namespace
 
         DO(engine, "hover wrapped --offset 48,8");
         CHECK(RichTextTestApp::LastHoveredLink && RichTextTestApp::LastHoveredLink.Value == 42u);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).Cursor == UI::Cursor::Hand);
         DO(engine, "assert wrapped.hoveredLink == 42");
+
+        DO(engine, "hover wrapped --offset 12,8");
+        CHECK(!RichTextTestApp::LastHoveredLink);
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).Cursor == UI::Cursor::IBeam);
+
+        DO(engine, "hover sel_plain");
+        CHECK(Host::Offscreen::GetLastOutput(app->Host).Cursor == UI::Cursor::IBeam);
+
+        DO(engine, "hover wrapped --offset 48,8");
 
         DO(engine, "click wrapped --offset 48,8");
         CHECK(RichTextTestApp::LinkClickCount == 1);
@@ -9702,6 +9809,63 @@ namespace
             const i64 topMargin = inkY - boxY;
             const i64 bottomMargin = (boxY + boxH) - (inkY + inkH);
             CHECK(leftMargin - rightMargin >= -1 && leftMargin - rightMargin <= 1);
+            CHECK(topMargin - bottomMargin >= -1 && topMargin - bottomMargin <= 1);
+        }
+
+        Close(app);
+    }
+
+    struct TextCenteringApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Padding(UI::Padding(16)).Gap(16));
+            {
+                UI::Text(S("sans_cap"), SString_Literal(frame, S("H")),
+                    UI::TextOptions{}
+                        .Width(UI::SizePixels(80))
+                        .Height(UI::SizePixels(80))
+                        .FontSize(48)
+                        .TextAlign(Renderer::TextAlign::Center));
+                UI::Text(S("mono_cap"), SString_Literal(frame, S("H")),
+                    UI::TextOptions{}
+                        .Width(UI::SizePixels(80))
+                        .Height(UI::SizePixels(80))
+                        .FontFamily(UI::Theme::MonoFontFamily())
+                        .FontSize(48)
+                        .TextAlign(Renderer::TextAlign::Center));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TextCapHeightCentersVertically()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = TextCenteringApp::Build;
+        Session* app = OpenApp(config, { 240, 120 });
+        DO(app->Engine, "wait --frames 2");
+
+        const SChar* ids[] = { S("sans_cap"), S("mono_cap") };
+        for (const SChar* id : ids)
+        {
+            SChar q[64], inkCmd[64];
+            SStr_Format(q, S("query %s --fields geometry.border"), id);
+            SStr_Format(inkCmd, S("ink %s"), id);
+            const i64 boxY = (i64)QueryNumber(app->Engine, q, { S("geometry"), S("border"), S("y") });
+            const i64 boxH = (i64)QueryNumber(app->Engine, q, { S("geometry"), S("border"), S("height") });
+
+            const Json::Value* bounds = Json::Get(Automation::Result(Automation::Run(app->Engine, inkCmd)), S("bounds"));
+            CHECK(Json::IsObject(bounds));
+            const i64 inkY = (i64)Json::AsUInt(Json::Get(bounds, S("y")), 0);
+            const i64 inkH = (i64)Json::AsUInt(Json::Get(bounds, S("height")), 0);
+            CHECK(inkH > 0);
+
+            const i64 topMargin = inkY - boxY;
+            const i64 bottomMargin = (boxY + boxH) - (inkY + inkH);
             CHECK(topMargin - bottomMargin >= -1 && topMargin - bottomMargin <= 1);
         }
 
@@ -11776,6 +11940,7 @@ namespace
         { "ChangingLabelsStayBounded", ChangingLabelsStayBounded },
         { "HiddenLabelsKeepTheirShapes", HiddenLabelsKeepTheirShapes },
         { "ListRowsRevision", ListRowsRevision },
+        { "ListAnchorScroll", ListAnchorScroll },
         { "ToastStackAndLockedSheet", ToastStackAndLockedSheet },
         { "ToastWindowMarginsAndCustomItems", ToastWindowMarginsAndCustomItems },
         { "AccordionPresetAndStatusBar", AccordionPresetAndStatusBar },
@@ -11823,6 +11988,7 @@ namespace
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
         { "IconInkCentersVertically", IconInkCentersVertically },
+        { "TextCapHeightCentersVertically", TextCapHeightCentersVertically },
         { "Phase1ControlsAndInputs", Phase1ControlsAndInputs },
         { "Phase1InteractiveAndLayout", Phase1InteractiveAndLayout },
         { "Phase2PickersAndDateRange", Phase2PickersAndDateRange },

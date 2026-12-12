@@ -9,7 +9,7 @@ namespace UI
 {
     namespace
     {
-        constexpr u16 c_appBarHeightDesign = 35;
+        constexpr u16 c_appBarHeightDesign = 36;
         constexpr u16 c_captionButtonWidthDesign = 46;
     }
 

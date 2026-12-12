@@ -29,6 +29,7 @@ namespace UI::Internal
     void PushEvent(const Event& evt);
     bool ConsumeActionEvent(Input::ActionHandle handle);
     Cursor GetFrameCursor();
+    void SetElementCursor(Element& element, Cursor cursor);
     bool IsFrameRendering();
     bool IsFrameDataActive();
     void DeferFrameCleanup(void (*fn)(void*), void* ctx);
