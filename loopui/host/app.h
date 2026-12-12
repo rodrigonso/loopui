@@ -12,6 +12,8 @@ namespace Host
         const SChar* AppName = LOOPUI_S("App");
         const SChar* AppDataDirectory = nullptr;
         const SChar* LogName = nullptr;
+        const u8* AppIconPng = nullptr;
+        u32 AppIconPngSize = 0;
 
         UI::Theme::AppCatalog Themes = {};
 

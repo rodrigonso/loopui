@@ -1359,6 +1359,15 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
         [application setActivationPolicy:NSApplicationActivationPolicyRegular];
         [NSEvent setMouseCoalescingEnabled:NO];
 
+        if (config.AppIconPng && config.AppIconPngSize)
+        {
+            NSData* iconData = [NSData dataWithBytesNoCopy:const_cast<u8*>(config.AppIconPng)
+                                                    length:config.AppIconPngSize
+                                              freeWhenDone:NO];
+            NSImage* iconImage = [[NSImage alloc] initWithData:iconData];
+            if (iconImage) [application setApplicationIconImage:iconImage];
+        }
+
         NSString* appName = StringFromSChar(config.AppName);
         LoopUIApplicationDelegate* delegate = [[LoopUIApplicationDelegate alloc] init];
         application.delegate = delegate;

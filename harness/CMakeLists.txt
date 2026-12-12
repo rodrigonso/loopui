@@ -62,11 +62,29 @@ if(LOOPUI_BUILD_CLI)
         set(_cli_manifest "${_loopui_root}/cmake/windows/LoopUIApp.manifest")
         file(REAL_PATH "${_cli_manifest}" _cli_manifest)
         string(REPLACE "\\" "/" _cli_manifest_rc "${_cli_manifest}")
+        set(_cli_icon "${CMAKE_CURRENT_SOURCE_DIR}/cli/view/view.ico")
+        file(REAL_PATH "${_cli_icon}" _cli_icon)
+        string(REPLACE "\\" "/" _cli_icon_rc "${_cli_icon}")
         set(_cli_rc "${CMAKE_CURRENT_BINARY_DIR}/LoopUICli.manifest.rc")
-        file(CONFIGURE OUTPUT "${_cli_rc}" CONTENT "1 24 \"${_cli_manifest_rc}\"\n")
-        set_source_files_properties("${_cli_rc}" PROPERTIES OBJECT_DEPENDS "${_cli_manifest}")
+        file(CONFIGURE OUTPUT "${_cli_rc}" CONTENT "1 24 \"${_cli_manifest_rc}\"\nLOOPUI_APP_ICON ICON \"${_cli_icon_rc}\"\n")
+        set_source_files_properties("${_cli_rc}" PROPERTIES OBJECT_DEPENDS "${_cli_manifest};${_cli_icon}")
         target_sources(LoopUICli PRIVATE "${_cli_rc}")
         target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+    elseif(APPLE)
+        set(_cli_view_icon_png "${CMAKE_CURRENT_SOURCE_DIR}/cli/view/view.png")
+        set(_cli_view_icon_header "${CMAKE_CURRENT_BINARY_DIR}/generated/loopui_view_icon.h")
+        add_custom_command(
+            OUTPUT "${_cli_view_icon_header}"
+            COMMAND "${CMAKE_COMMAND}"
+                "-DINPUT=${_cli_view_icon_png}"
+                "-DOUTPUT=${_cli_view_icon_header}"
+                "-DSYMBOL=g_loopui_view_icon_png"
+                -P "${_loopui_root}/cmake/embed_binary.cmake"
+            DEPENDS "${_cli_view_icon_png}" "${_loopui_root}/cmake/embed_binary.cmake"
+            COMMENT "Embedding LoopUI View macOS icon"
+            VERBATIM)
+        target_sources(LoopUICli PRIVATE "${_cli_view_icon_header}")
+        target_include_directories(LoopUICli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     endif()
     if(LOOPUI_HOT_RELOAD)
         if(APPLE)

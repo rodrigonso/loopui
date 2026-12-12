@@ -722,6 +722,8 @@ namespace Host
         Windowing::Initialize(arena);
         const Windowing::LaunchConfig launch = {
             .AppName = config.AppName,
+            .AppIconPng = config.AppIconPng,
+            .AppIconPngSize = config.AppIconPngSize,
             .Events = host->Events,
             .OnShutdownRequested = [](void*) { RequestShutdown(); },
             .OnTextRenderingChanged = [](void*)

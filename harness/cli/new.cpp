@@ -50,23 +50,30 @@ namespace Harness::Cli
                 SChar target[c_maxPath], parent[c_maxPath];
                 byte* data = nullptr;
                 u64 size = 0;
-                if (!FileSystem::ReadEntireFile(files[i], g_arena, &data, &size, 1 << 20))
+                if (!FileSystem::ReadEntireFile(files[i], g_arena, &data, &size, 16 << 20))
                     return CopyFailed(files[i], S("Could not read a file of the template."));
-                auto* copy = SArena_PushArrayRaw<char>(g_arena, (size_t)size + (size / c_placeholderLength + 1) * nameLength + 1);
-                u64 length = 0;
-                for (u64 at = 0; at < size;)
+                const void* outBytes = data;
+                u64 outLength = size;
+                if (size && !memchr(data, 0, (size_t)size))
                 {
-                    if (size - at >= c_placeholderLength && !memcmp(data + at, c_placeholder, c_placeholderLength))
+                    auto* copy = SArena_PushArrayRaw<char>(g_arena, (size_t)size + (size / c_placeholderLength + 1) * nameLength + 1);
+                    u64 length = 0;
+                    for (u64 at = 0; at < size;)
                     {
-                        memcpy(copy + length, utf8Name, nameLength);
-                        length += nameLength;
-                        at += c_placeholderLength;
+                        if (size - at >= c_placeholderLength && !memcmp(data + at, c_placeholder, c_placeholderLength))
+                        {
+                            memcpy(copy + length, utf8Name, nameLength);
+                            length += nameLength;
+                            at += c_placeholderLength;
+                        }
+                        else copy[length++] = (char)data[at++];
                     }
-                    else copy[length++] = (char)data[at++];
+                    outBytes = copy;
+                    outLength = length;
                 }
                 if (!FileSystem::JoinPath(destination, relative, target, c_maxPath)) return CopyFailed(relative, S("The app's path is too long."));
                 ParentDirectory(target, parent);
-                if (!MakeDirectories(parent) || !FileSystem::WriteEntireFileAtomic(target, copy, length))
+                if (!MakeDirectories(parent) || !FileSystem::WriteEntireFileAtomic(target, outBytes, outLength))
                     return CopyFailed(target, S("Could not write a file of the app."));
                 if (EndsWith(relative, S(".sh"))) Platform::MarkExecutable(target);
             }

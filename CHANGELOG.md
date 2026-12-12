@@ -19,6 +19,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Added `UI::TextEditor::SetScroll`, `SetScrollY`, `SetScrollX`, `Options::HideScrollbar`, and
   extended `UI::TextEditor::ViewportInfo` (`ScrollY`, `ScrollX`, `ContentHeight`, `ViewportHeight`,
   `TotalVisualRows`) for programmatic and synchronized scrolling.
+- Added default blue-purple LoopUI app icons (`src/app.ico` and `src/app.icns`) to the `loopui new`
+  app template, updated the Gallery app icon and `assets/logo.png`, and added a dedicated amber
+  ring icon for `LoopUI View` on Windows and macOS.
 
 ### Fixed
 

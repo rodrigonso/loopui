@@ -43,7 +43,14 @@ loopui_add_harness_test(LoopUIStressTests COMMAND test Stress --session ctest-st
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
 # The app template loopui new copies, built and tested as an app named LoopUITemplateApp.
-loopui_add_app(LoopUITemplateApp HARNESS SOURCES "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp")
+loopui_add_app(LoopUITemplateApp
+    HARNESS
+    SOURCES
+        "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
+    WINDOWS_ICON
+        "${PROJECT_SOURCE_DIR}/templates/app/src/app.ico"
+    MACOS_ICON
+        "${PROJECT_SOURCE_DIR}/templates/app/src/app.icns")
 loopui_add_harness_test(LoopUITemplateTests
     COMMAND test LoopUITemplateApp "${PROJECT_SOURCE_DIR}/templates/app/tests" --session ctest-template
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)

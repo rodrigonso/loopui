@@ -10,6 +10,9 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
+#if defined(__APPLE__)
+#include "loopui_view_icon.h"
+#endif
 
 namespace Harness::Cli::ViewApp
 {
@@ -783,6 +786,10 @@ namespace Harness::Cli::ViewApp
         Host::Config config = {};
         config.AppName = S("LoopUI View");
         config.LogName = S("loopui-view");
+#if defined(__APPLE__)
+        config.AppIconPng = g_loopui_view_icon_png;
+        config.AppIconPngSize = (u32)sizeof(g_loopui_view_icon_png);
+#endif
         config.Initialize = ViewInitialize;
         config.Begin = ViewBegin;
         config.Build = ViewBuild;

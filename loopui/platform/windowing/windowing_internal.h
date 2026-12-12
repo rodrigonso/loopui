@@ -18,6 +18,8 @@ namespace Windowing
     struct LaunchConfig
     {
         const SChar* AppName = nullptr;
+        const u8* AppIconPng = nullptr;
+        u32 AppIconPngSize = 0;
         EventQueue::Queue* Events = nullptr;
         void (*OnShutdownRequested)(void* user) = nullptr;
         // Win32-only: macOS has no ClearType setting-change message.

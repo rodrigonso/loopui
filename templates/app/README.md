@@ -37,6 +37,7 @@ the pinned SDK's documentation.
 |---|---|
 | `loopui.json` | App name and pinned LoopUI SDK version + SHA-256 |
 | `src/app.cpp` | The app: its `App::` lifecycle and UI |
+| `src/app.ico`, `src/app.icns` | Windows and macOS app icons |
 | `tests/*.test` | End-to-end tests, run by `loopui test` |
 | `CMakeLists.txt` | The app's target, declared with `loopui_add_app` |
 | `AGENTS.md` | How an agent builds, drives and tests the app |
