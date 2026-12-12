@@ -2643,7 +2643,7 @@ namespace UI::TextCore
         {
             hit.WrappedLine = 0;
             hit.BeforeFirst = true;
-            hit.InGap = true;
+            hit.InGap = (vrow >= 0);
             return hit;
         }
         u32 lo = 0, hi = maxLines;
@@ -2655,7 +2655,7 @@ namespace UI::TextCore
         }
         const u32 line = lo > 0 ? lo - 1 : 0;
         hit.WrappedLine = line;
-        hit.InGap = ((i64)VisualRowOfLine(map, line) < vrow);
+        hit.InGap = ((i64)VisualRowOfLine(map, line) < vrow && vrow < (i64)map.TotalRows());
         return hit;
     }
 

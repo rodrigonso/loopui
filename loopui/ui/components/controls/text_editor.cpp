@@ -61,18 +61,35 @@ namespace UI::TextEditor
             f32 Height = 0.0f;
             f32 PendingScrollY = 0.0f;
             f32 PendingScrollX = 0.0f;
+            f32 MaxY = 0.0f;
+            f32 MaxX = 0.0f;
+            u32 LastBuildFrame = 0;
             ViewportInfo Frame = {};
             u8 ScrollPastEnd : 1 = true;
             u8 HasPendingScrollY : 1 = false;
             u8 HasPendingScrollX : 1 = false;
+            u8 HasBounds : 1 = false;
 
             void Reset()
             {
                 Vertical = {};
                 Horizontal = 0.0f;
+                MaxY = 0.0f;
+                MaxX = 0.0f;
+                LastBuildFrame = 0;
                 HasPendingScrollY = false;
                 HasPendingScrollX = false;
+                HasBounds = false;
                 Frame = {};
+            }
+
+            void UpdateBounds(const TextCore::LineMap& map, bool wrapText, u32 buildFrame)
+            {
+                const ScrollCore::Metrics metrics = Metrics(map);
+                MaxY = ScrollCore::ToPixels(metrics, ScrollCore::MaxPt(metrics));
+                MaxX = MaxScrollX(map, wrapText);
+                LastBuildFrame = buildFrame;
+                HasBounds = true;
             }
 
             ScrollCore::Metrics Metrics(const TextCore::LineMap& map) const
@@ -503,7 +520,8 @@ namespace UI::TextEditor
                 if (!layout || layout->LineCount == 0) return g->LaneRect.Top;
                 if (beforeLine < layout->ParagraphCount)
                     return TextCore::LineRect(*g->Block, TextCore::FirstLineOfParagraph(layout, beforeLine)).Top;
-                return TextCore::LineRect(*g->Block, layout->LineCount - 1).Bottom;
+                const i64 rel = (i64)g->Block->Map.TotalRows() - (i64)g->Block->FirstLine;
+                return g->Block->Top + (i32)floorf((f32)rel * g->Block->LineHeight);
             }
         };
 
@@ -513,15 +531,68 @@ namespace UI::TextEditor
             const bool hasCols = d->GutterColumns && d->GutterColumnCount > 0;
             if (!layout || (!d->LineNumbers && !hasCols)) return;
 
-            const i32 clipRight = d->GutterWidth > 0.0f ? min(bandBounds.Right, content.Left + (i32)d->GutterWidth) : bandBounds.Right;
-            Renderer::PushClipRect({ bandBounds.Left, content.Top, clipRight, content.Bottom });
-            const bool translated = d->Edit.Frame.ScrollOffsetY != 0.0f;
-            if (translated) Renderer::PushMatrix({ 1, 0, 0, 1, 0, -d->Edit.Frame.ScrollOffsetY });
+            i32 gutterRight = min(bandBounds.Right, content.Left + (i32)d->GutterWidth);
+            if (d->GutterWidth <= 0.0f && hasCols)
+            {
+                for (u32 i = 0; i < d->GutterColumnCount; i++)
+                {
+                    const GutterColumn& col = d->GutterColumns[i].Column;
+                    if (col.Side == GutterSide::LeftEdge && col.Width > 0)
+                        gutterRight = max(gutterRight, min(bandBounds.Right, bandBounds.Left + (i32)col.Width));
+                }
+            }
+
+            Renderer::PushClipRect({ bandBounds.Left, content.Top, gutterRight, content.Bottom });
+            const f32 scrollY = d->Edit.Frame.ScrollOffsetY;
+            const bool translated = scrollY != 0.0f;
+            if (translated) Renderer::PushMatrix({ 1, 0, 0, 1, 0, -scrollY });
+
+            const i32 drawTop = content.Top + (i32)floorf(scrollY);
+            const i32 drawBottom = content.Bottom + (i32)ceilf(scrollY);
+            const Rect32 gutterBand = { bandBounds.Left, drawTop, gutterRight, drawBottom };
 
             const TextCore::Block block = TextCore::FrameBlock(d->Edit.Frame, content);
             u32 firstWrapped = 0;
             u32 lastWrapped = 0;
             TextCore::VisibleLines(block, &firstWrapped, &lastWrapped);
+
+            const u32 firstLogical = (firstWrapped < lastWrapped) ? layout->Lines[firstWrapped].ParagraphIndex : 0;
+            const u32 lastLogical = (firstWrapped < lastWrapped) ? (layout->Lines[lastWrapped - 1].ParagraphIndex + 1) : 0;
+
+            auto drawColumns = [&](bool leftEdgeOnly)
+            {
+                if (!hasCols) return;
+                for (u32 i = 0; i < d->GutterColumnCount; i++)
+                {
+                    const PlacedGutterColumn& placed = d->GutterColumns[i];
+                    const bool isLeftEdge = placed.Column.Side == GutterSide::LeftEdge;
+                    if (isLeftEdge != leftEdgeOnly || !placed.Column.Draw) continue;
+
+                    Rect32 lane = { content.Left + (i32)placed.OffsetX, drawTop,
+                                    content.Left + (i32)(placed.OffsetX + (f32)placed.Column.Width), drawBottom };
+                    if (isLeftEdge)
+                    {
+                        lane.Left = bandBounds.Left;
+                        lane.Right = placed.Column.Width > 0 ? min(gutterRight, bandBounds.Left + (i32)placed.Column.Width) : gutterRight;
+                    }
+
+                    GutterGeometry geom = { &block, lane };
+                    const GutterDrawContext drawCtx = {
+                        .LaneRect = lane,
+                        .BandRect = gutterBand,
+                        .FirstLine = firstLogical,
+                        .LastLine = lastLogical,
+                        .LineCount = layout->ParagraphCount,
+                        .LineHeight = layout->LineHeight,
+                        ._LineRect = GutterGeometry::LineRect,
+                        ._BoundaryY = GutterGeometry::BoundaryY,
+                        ._Ctx = &geom,
+                    };
+                    placed.Column.Draw(placed.Column.UserData, drawCtx);
+                }
+            };
+
+            drawColumns(true);
 
             if (d->LineNumbers)
             {
@@ -542,38 +613,7 @@ namespace UI::TextEditor
                 }
             }
 
-            if (hasCols)
-            {
-                const u32 firstLogical = (firstWrapped < lastWrapped) ? layout->Lines[firstWrapped].ParagraphIndex : 0;
-                const u32 lastLogical = (firstWrapped < lastWrapped) ? (layout->Lines[lastWrapped - 1].ParagraphIndex + 1) : 0;
-                for (u32 i = 0; i < d->GutterColumnCount; i++)
-                {
-                    const PlacedGutterColumn& placed = d->GutterColumns[i];
-                    if (!placed.Column.Draw) continue;
-
-                    Rect32 lane = { content.Left + (i32)placed.OffsetX, content.Top,
-                                    content.Left + (i32)(placed.OffsetX + (f32)placed.Column.Width), content.Bottom };
-                    if (placed.Column.Side == GutterSide::LeftEdge)
-                    {
-                        lane.Left = bandBounds.Left;
-                        lane.Right = placed.Column.Width > 0 ? min(clipRight, bandBounds.Left + (i32)placed.Column.Width) : clipRight;
-                    }
-
-                    GutterGeometry geom = { &block, lane };
-                    const GutterDrawContext drawCtx = {
-                        .LaneRect = lane,
-                        .BandRect = bandBounds,
-                        .FirstLine = firstLogical,
-                        .LastLine = lastLogical,
-                        .LineCount = layout->ParagraphCount,
-                        .LineHeight = layout->LineHeight,
-                        ._LineRect = GutterGeometry::LineRect,
-                        ._BoundaryY = GutterGeometry::BoundaryY,
-                        ._Ctx = &geom,
-                    };
-                    placed.Column.Draw(placed.Column.UserData, drawCtx);
-                }
-            }
+            drawColumns(false);
 
             if (translated) Renderer::PopMatrix();
             Renderer::PopClipRect();
@@ -605,27 +645,37 @@ namespace UI::TextEditor
     void SetScrollY(State* state, f32 scrollY)
     {
         if (!state) return;
-        const f32 clamped = max(0.0f, scrollY);
-        if (!state->View.HasPendingScrollY || state->View.PendingScrollY != clamped)
+        const f32 target = isfinite(scrollY) ? max(0.0f, scrollY) : 0.0f;
+        const f32 effective = state->View.HasBounds ? min(target, state->View.MaxY) : target;
+        const bool movesDisplayed = !state->View.HasBounds
+            || state->View.Vertical.Debt != 0.0f
+            || fabsf(state->View.Frame.ScrollY - effective) > 1e-3f;
+        const bool changedPending = !state->View.HasPendingScrollY || state->View.PendingScrollY != target;
+        if (!movesDisplayed && !changedPending) return;
+        if (changedPending && (movesDisplayed || state->View.LastBuildFrame != UI::GetCurrentFrame()))
         {
-            state->View.PendingScrollY = clamped;
+            state->View.PendingScrollY = target;
             state->View.HasPendingScrollY = true;
-            if (fabsf(state->View.Frame.ScrollY - clamped) > 0.25f)
-                UI::RequestNextFrame(UI::FrameReason::Input);
         }
+        if (movesDisplayed && (!state->View.HasBounds || state->View.LastBuildFrame == UI::GetCurrentFrame()))
+            UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     void SetScrollX(State* state, f32 scrollX)
     {
         if (!state) return;
-        const f32 clamped = max(0.0f, scrollX);
-        if (!state->View.HasPendingScrollX || state->View.PendingScrollX != clamped)
+        const f32 target = isfinite(scrollX) ? max(0.0f, scrollX) : 0.0f;
+        const f32 effective = state->View.HasBounds ? min(target, state->View.MaxX) : target;
+        const bool movesDisplayed = !state->View.HasBounds || fabsf(state->View.Frame.ScrollX - effective) > 1e-3f;
+        const bool changedPending = !state->View.HasPendingScrollX || state->View.PendingScrollX != target;
+        if (!movesDisplayed && !changedPending) return;
+        if (changedPending && (movesDisplayed || state->View.LastBuildFrame != UI::GetCurrentFrame()))
         {
-            state->View.PendingScrollX = clamped;
+            state->View.PendingScrollX = target;
             state->View.HasPendingScrollX = true;
-            if (fabsf(state->View.Frame.ScrollX - clamped) > 0.25f)
-                UI::RequestNextFrame(UI::FrameReason::Input);
         }
+        if (movesDisplayed && (!state->View.HasBounds || state->View.LastBuildFrame == UI::GetCurrentFrame()))
+            UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     void SetScroll(State* state, f32 scrollY, f32 scrollX)
@@ -706,14 +756,20 @@ namespace UI::TextEditor
         if (options._LineNumbers || hasDedicatedCol)
         {
             f32 cursorX = (f32)gutterLeftPad;
+            bool hasBefore = false;
+            u16 pendingGap = 0;
             for (u32 i = 0; i < colCount; i++)
             {
                 if (placedCols[i].Column.Side != GutterSide::BeforeNumbers) continue;
+                if (hasBefore) cursorX += (f32)pendingGap;
                 placedCols[i].OffsetX = cursorX;
-                cursorX += (f32)placedCols[i].Column.Width + (f32)placedCols[i].Column.Gap;
+                cursorX += (f32)placedCols[i].Column.Width;
+                pendingGap = placedCols[i].Column.Gap;
+                hasBefore = true;
             }
             if (options._LineNumbers)
             {
+                if (hasBefore) cursorX += (f32)pendingGap;
                 u32 digits = 1;
                 for (u32 value = layout->ParagraphCount; value >= 10; value /= 10) digits++;
                 const u32 minDigits = min(max(1u, options._GutterMinDigits), 15u);
@@ -725,11 +781,13 @@ namespace UI::TextEditor
                 numbersLeftOffset = cursorX;
                 cursorX += (f32)measured.Width;
                 numbersRightOffset = cursorX;
+                pendingGap = 0;
             }
             for (u32 i = 0; i < colCount; i++)
             {
                 if (placedCols[i].Column.Side != GutterSide::AfterNumbers) continue;
-                if (cursorX > (f32)gutterLeftPad) cursorX += (f32)placedCols[i].Column.Gap;
+                if (cursorX > (f32)gutterLeftPad) cursorX += (f32)max(pendingGap, placedCols[i].Column.Gap);
+                pendingGap = 0;
                 placedCols[i].OffsetX = cursorX;
                 cursorX += (f32)placedCols[i].Column.Width;
             }
@@ -840,6 +898,7 @@ namespace UI::TextEditor
         const Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
         state->View.Width = (f32)(textBox.Right - textBox.Left);
         state->View.Height = (f32)(textBox.Bottom - textBox.Top);
+        state->View.UpdateBounds(lineMap, options._WrapText, UI::GetCurrentFrame());
 
         const ScrollCore::Pt framePt = state->View.DisplayedPt(lineMap);
         TextCore::CommitEditFrame(&renderData->Edit, state->Edit, layout, CopyFrameText(options._Placeholder),
